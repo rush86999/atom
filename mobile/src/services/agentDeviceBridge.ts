@@ -133,7 +133,7 @@ const MATURITY_HIERARCHY: Record<AgentMaturityLevel, number> = {
  */
 class AgentDeviceBridgeService {
   private auditLog: DeviceAuditLog[] = [];
-  private pendingRequests: Map<string, NodeJS.Timeout> = new Map();
+  private pendingRequests: Map<string, number> = new Map();
 
   /**
    * Initialize the service

@@ -9,10 +9,10 @@
  * - Platform-specific camera types (front/back for iOS vs Android)
  */
 
-import { Camera, CameraType } from 'expo-camera';
+import { Camera, CameraView } from 'expo-camera';
 import * as MediaLibrary from 'expo-media-library';
 import * as ImagePicker from 'expo-image-picker';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { Platform } from 'react-native';
 import { cameraService } from '../../services/cameraService';
@@ -22,11 +22,9 @@ jest.mock('expo-camera', () => ({
   Camera: {
     requestCameraPermissionsAsync: jest.fn(),
     getCameraPermissionsAsync: jest.fn(),
-    isAvailableAsync: jest.fn(),
   },
-  CameraType: {
-    front: 'front',
-    back: 'back',
+  CameraView: {
+    isAvailableAsync: jest.fn(),
   },
   PermissionStatus: {
     GRANTED: 'granted',
@@ -56,10 +54,13 @@ jest.mock('expo-image-picker', () => ({
   },
 }));
 
-// Mock expo-file-system
-jest.mock('expo-file-system', () => ({
-  getInfoAsync: jest.fn(),
-}));
+// Mock expo-file-system/legacy
+jest.mock('expo-file-system/legacy', () => {
+  const fileSystem = {
+    getInfoAsync: jest.fn(),
+  };
+  return { ...fileSystem, default: fileSystem };
+});
 
 // Mock expo-image-manipulator
 jest.mock('expo-image-manipulator', () => {
@@ -131,7 +132,7 @@ describe('CameraService', () => {
       expires: 'never',
     });
 
-    (Camera.isAvailableAsync as jest.Mock).mockResolvedValue(true);
+    (CameraView.isAvailableAsync as jest.Mock).mockResolvedValue(true);
 
     (FileSystem.getInfoAsync as jest.Mock).mockResolvedValue({
       exists: true,
@@ -237,16 +238,16 @@ describe('CameraService', () => {
 
   describe('Camera Availability', () => {
     test('should check camera availability', async () => {
-      (Camera.isAvailableAsync as jest.Mock).mockResolvedValue(true);
+      (CameraView.isAvailableAsync as jest.Mock).mockResolvedValue(true);
 
       const isAvailable = await cameraService.isAvailable();
 
       expect(isAvailable).toBe(true);
-      expect(Camera.isAvailableAsync).toHaveBeenCalledTimes(1);
+      expect(CameraView.isAvailableAsync).toHaveBeenCalledTimes(1);
     });
 
     test('should return false when camera not available', async () => {
-      (Camera.isAvailableAsync as jest.Mock).mockResolvedValue(false);
+      (CameraView.isAvailableAsync as jest.Mock).mockResolvedValue(false);
 
       const isAvailable = await cameraService.isAvailable();
 
@@ -260,11 +261,11 @@ describe('CameraService', () => {
       const isAvailable = await cameraService.isAvailable();
 
       expect(isAvailable).toBe(false);
-      expect(Camera.isAvailableAsync).not.toHaveBeenCalled();
+      expect(CameraView.isAvailableAsync).not.toHaveBeenCalled();
     });
 
     test('should return false on availability check error', async () => {
-      (Camera.isAvailableAsync as jest.Mock).mockRejectedValue(
+      (CameraView.isAvailableAsync as jest.Mock).mockRejectedValue(
         new Error('Camera check failed')
       );
 
@@ -418,10 +419,10 @@ describe('CameraService', () => {
 
     test('should get CameraType for Camera', () => {
       cameraService.setCamera('back');
-      expect(cameraService.getCameraType()).toBe(CameraType.back);
+      expect(cameraService.getCameraType()).toBe('back');
 
       cameraService.setCamera('front');
-      expect(cameraService.getCameraType()).toBe(CameraType.front);
+      expect(cameraService.getCameraType()).toBe('front');
     });
   });
 
@@ -633,19 +634,23 @@ describe('CameraService', () => {
       expect(mockCameraRef.current.recordAsync).toHaveBeenCalled();
     });
 
-    test('should record with custom options', async () => {
+    test('should record with max duration and file size', async () => {
       // Ensure permission is granted
       await cameraService.requestPermissions();
 
       const options = {
-        quality: '720p' as const,
         maxDuration: 30,
-        mute: true,
+        maxFileSize: 100 * 1024 * 1024,
       };
 
       await cameraService.recordVideo(mockCameraRef, options);
 
-      expect(mockCameraRef.current.recordAsync).toHaveBeenCalledWith(options);
+      // In SDK 52, quality and mute are CameraView props, not recordAsync
+      // options. Only the recording limits belong on the recordAsync call.
+      expect(mockCameraRef.current.recordAsync).toHaveBeenCalledWith({
+        maxDuration: 30,
+        maxFileSize: 100 * 1024 * 1024,
+      });
     });
 
     test('should return null when camera ref not available for recording', async () => {
@@ -1305,7 +1310,7 @@ describe('CameraService', () => {
 
   describe('Availability Errors', () => {
     test('should return false when availability check throws', async () => {
-      (Camera.isAvailableAsync as jest.Mock).mockRejectedValue(
+      (CameraView.isAvailableAsync as jest.Mock).mockRejectedValue(
         new Error('Camera check failed')
       );
 

@@ -73,7 +73,7 @@ const MAX_PENDING_SUBMISSIONS = 50;
 class CanvasSyncService {
   private cache: CanvasCache;
   private initialized: boolean = false;
-  private refreshTimer: NodeJS.Timeout | null = null;
+  private refreshTimer: number | null = null;
 
   constructor() {
     this.cache = {

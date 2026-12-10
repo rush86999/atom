@@ -149,7 +149,12 @@ jest.mock('@react-native-community/netinfo', () => {
     fetch: mockFetch,
     addEventListener: jest.fn((cb) => {
       listeners.push(cb);
-      return { remove: jest.fn(() => {}) };
+      return jest.fn(() => {
+        const index = listeners.indexOf(cb);
+        if (index !== -1) {
+          listeners.splice(index, 1);
+        }
+      });
     }),
     // Test helper to fire connectivity changes
     _emit: (state: any) => listeners.forEach((cb) => cb(state)),

@@ -21,7 +21,12 @@ import {
 import { useTheme, Icon, Avatar, IconButton, Chip } from 'react-native-paper';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
-import { Audio } from 'expo-av';
+import {
+  useAudioRecorder,
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+} from 'expo-audio';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // Types
@@ -77,8 +82,9 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   const [inputHeight, setInputHeight] = useState(40);
 
   const textInputRef = useRef<TextInput>(null);
-  const recordingRef = useRef<Audio.Recording | null>(null);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recordingActiveRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   /**
    * Filter agents when @ is typed
@@ -127,6 +133,18 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       }
     };
   }, [isRecording]);
+
+  /**
+   * Stop an in-flight recording when the component unmounts
+   */
+  useEffect(() => {
+    return () => {
+      if (recordingActiveRef.current) {
+        recordingActiveRef.current = false;
+        audioRecorder.stop().catch(() => {});
+      }
+    };
+  }, [audioRecorder]);
 
   /**
    * Handle text change with auto-grow
@@ -250,22 +268,21 @@ export const MessageInput: React.FC<MessageInputProps> = ({
    */
   const handleStartRecording = async () => {
     try {
-      const permissionResult = await Audio.requestPermissionsAsync();
+      const permissionResult = await requestRecordingPermissionsAsync();
       if (!permissionResult.granted) {
         Alert.alert('Permission required', 'Microphone permission is required');
         return;
       }
 
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
       });
 
-      const recording = new Audio.Recording();
-      await recording.prepareToRecordAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
-      await recording.startAsync();
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
 
-      recordingRef.current = recording;
+      recordingActiveRef.current = true;
       setIsRecording(true);
     } catch (error) {
       console.error('Failed to start recording:', error);
@@ -277,11 +294,11 @@ export const MessageInput: React.FC<MessageInputProps> = ({
    * Handle voice record stop
    */
   const handleStopRecording = async () => {
-    if (!recordingRef.current) return;
+    if (!recordingActiveRef.current) return;
 
     try {
-      await recordingRef.current.stopAndUnloadAsync();
-      const uri = recordingRef.current.getURI();
+      await audioRecorder.stop();
+      const uri = audioRecorder.uri;
 
       if (uri) {
         const attachment: Attachment = {
@@ -293,11 +310,11 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         };
         setAttachments((prev) => [...prev, attachment]);
       }
-
-      recordingRef.current = null;
-      setIsRecording(false);
     } catch (error) {
       console.error('Failed to stop recording:', error);
+    } finally {
+      recordingActiveRef.current = false;
+      setIsRecording(false);
     }
   };
 

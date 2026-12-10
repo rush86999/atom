@@ -20,13 +20,16 @@
  */
 
 import {
-  Camera,
-  CameraType,
+  Camera as ExpoCamera,
+  CameraView,
   PermissionStatus,
-  BarCodeScanningResult as BarcodeScanningResult,
+} from 'expo-camera';
+import type {
+  BarcodeScanningResult,
+  CameraType,
 } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as MediaLibrary from 'expo-media-library';
 import { Platform } from 'react-native';
@@ -132,7 +135,7 @@ class CameraService {
    */
   async initialize(): Promise<void> {
     try {
-      const { status } = await Camera.getCameraPermissionsAsync();
+      const { status } = await ExpoCamera.getCameraPermissionsAsync();
       this.permissionStatus = this.normalizePermission(status);
 
       console.log('CameraService: Initialized, permission:', this.permissionStatus);
@@ -146,7 +149,7 @@ class CameraService {
    */
   async requestPermissions(): Promise<CameraPermission> {
     try {
-      const { status } = await Camera.requestCameraPermissionsAsync();
+      const { status } = await ExpoCamera.requestCameraPermissionsAsync();
       this.permissionStatus = this.normalizePermission(status);
 
       console.log('CameraService: Permission requested, status:', this.permissionStatus);
@@ -162,7 +165,7 @@ class CameraService {
    */
   async getPermissionStatus(): Promise<CameraPermission> {
     try {
-      const { status } = await Camera.getCameraPermissionsAsync();
+      const { status } = await ExpoCamera.getCameraPermissionsAsync();
       this.permissionStatus = this.normalizePermission(status);
       return this.permissionStatus;
     } catch (error) {
@@ -180,8 +183,8 @@ class CameraService {
         return false; // Camera not supported on web
       }
 
-      const isAvailable = await Camera.isAvailableAsync();
-      return isAvailable;
+      // expo-camera v16 exposes the hardware availability probe on CameraView.
+      return await CameraView.isAvailableAsync();
     } catch (error) {
       console.error('CameraService: Failed to check availability:', error);
       return false;
@@ -192,7 +195,7 @@ class CameraService {
    * Take a picture
    */
   async takePicture(
-    cameraRef: React.RefObject<Camera>,
+    cameraRef: React.RefObject<CameraView | null>,
     options: PhotoOptions = {
       quality: COMPRESSION_QUALITY,
       skipProcessing: false,
@@ -212,6 +215,10 @@ class CameraService {
         skipProcessing: false,
         ...options,
       });
+
+      if (!photo) {
+        throw new Error('Camera capture returned no photo');
+      }
 
       // Get file info
       const fileInfo = await FileSystem.getInfoAsync(photo.uri);
@@ -255,7 +262,7 @@ class CameraService {
    * Record video
    */
   async recordVideo(
-    cameraRef: React.RefObject<Camera>,
+    cameraRef: React.RefObject<CameraView | null>,
     options: VideoOptions = {
       quality: '1080p',
       maxDuration: 60, // 1 minute
@@ -271,7 +278,17 @@ class CameraService {
         throw new Error('Camera permission not granted');
       }
 
-      const video = await cameraRef.current.recordAsync(options);
+      // In SDK 52, video quality and mute are CameraView props supplied by the
+      // screen. `recordAsync` only accepts the recording limits below.
+      const { maxDuration, maxFileSize } = options;
+      const video = await cameraRef.current.recordAsync({
+        maxDuration,
+        maxFileSize,
+      });
+
+      if (!video) {
+        throw new Error('Camera recording returned no video');
+      }
 
       console.log('CameraService: Video recording started');
       // Note: The video recording is ongoing, caller must call stopRecording
@@ -289,13 +306,13 @@ class CameraService {
   /**
    * Stop video recording
    */
-  async stopRecording(cameraRef: React.RefObject<Camera>): Promise<CapturedMedia | null> {
+  async stopRecording(cameraRef: React.RefObject<CameraView | null>): Promise<CapturedMedia | null> {
     try {
       if (!cameraRef.current) {
         throw new Error('Camera ref not available');
       }
 
-      // expo-camera 14 resolves recordings through `recordAsync()`;
+      // expo-camera v16 resolves recordings through `recordAsync()`;
       // `stopRecording()` returns void. Some older callers/mocks still return
       // the media object, so accept either shape without asserting it.
       const stopResult: unknown = await cameraRef.current.stopRecording();
@@ -428,7 +445,7 @@ class CameraService {
         return null;
       }
 
-      // expo-camera 14 reports one barcode per callback; older versions
+      // expo-camera v16 reports one barcode per callback; older versions
       // wrapped results in a `barcodes` array.
       const barcode =
         'barcodes' in barcodeScanningResult
@@ -572,7 +589,7 @@ class CameraService {
    * Capture multiple photos
    */
   async captureMultiplePhotos(
-    cameraRef: React.RefObject<Camera>,
+    cameraRef: React.RefObject<CameraView | null>,
     count: number,
     options?: PhotoOptions
   ): Promise<CapturedMedia[]> {
@@ -741,7 +758,7 @@ class CameraService {
    * Get camera type for CameraView
    */
   getCameraType(): CameraType {
-    return this.currentCamera === 'front' ? CameraType.front : CameraType.back;
+    return this.currentCamera;
   }
 
   /**

@@ -136,7 +136,7 @@ const PRIORITY_LEVELS: Record<SyncPriority, number> = {
 class OfflineSyncService {
   private isOnline: boolean = true;
   private syncInProgress: boolean = false;
-  private syncTimer: NodeJS.Timeout | null = null;
+  private syncTimer: number | null = null;
   private listeners: Set<(state: SyncState) => void> = new Set();
   private progressListeners: Set<(progress: number, operation: string) => void> = new Set();
   private conflictListeners: Set<(conflict: OfflineAction) => void> = new Set();

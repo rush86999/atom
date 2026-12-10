@@ -100,8 +100,8 @@ export const CanvasGestures: React.FC<CanvasGesturesProps> = ({
 
   // Refs for gesture state
   const lastTapRef = useRef<{ x: number; y: number; time: number } | null>(null);
-  const doubleTapTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const longPressTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const doubleTapTimeoutRef = useRef<number | null>(null);
+  const longPressTimeoutRef = useRef<number | null>(null);
   const initialTouchRef = useRef<{ x: number; y: number; time: number }[]>([]);
   const panGestureRef = useRef<{ x: number; y: number } | null>(null);
   const pinchStartDistanceRef = useRef<number | null>(null);

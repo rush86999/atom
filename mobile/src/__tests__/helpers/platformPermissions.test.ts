@@ -10,7 +10,7 @@
  */
 
 import { Platform } from 'react-native';
-import * as Camera from 'expo-camera';
+import { Camera } from 'expo-camera';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import * as LocalAuthentication from 'expo-local-authentication';

@@ -93,7 +93,7 @@ const mockSecureStore = () => require('expo-secure-store');
 const mockNotifications = () => require('expo-notifications');
 const mockCamera = () => require('expo-camera');
 const mockLocation = () => require('expo-location');
-const mockFileSystem = () => require('expo-file-system');
+const mockFileSystem = () => require('expo-file-system/legacy');
 
 const flushMicrotasks = async () => {
   for (let i = 0; i < 10; i++) {
@@ -161,8 +161,8 @@ describe('deviceSocketService', () => {
     // (legacy 'auth_token' is never written since the #6 storage fix).
     await mockSecureStore().setItemAsync('atom_access_token', 'test-token');
 
-    // expo-file-system mock (jest.setup) lacks copyAsync; the service imports
-    // it as default, which shares the module object, so this is visible.
+    // expo-file-system/legacy mock (jest.setup) lacks copyAsync; production and
+    // this fixture both use the module namespace, so this is visible.
     Object.assign(mockFileSystem(), { copyAsync: jest.fn().mockResolvedValue(undefined) });
   });
 
@@ -177,7 +177,8 @@ describe('deviceSocketService', () => {
 
       const behavior = await handler.handleNotification();
       expect(behavior).toEqual({
-        shouldShowAlert: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
         shouldPlaySound: true,
         shouldSetBadge: true,
       });

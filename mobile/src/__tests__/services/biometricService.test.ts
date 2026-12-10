@@ -829,7 +829,7 @@ describe('BiometricService', () => {
       async (code, expectedAttemptError, expectedMessagePart) => {
         jest.spyOn(LocalAuthentication, 'authenticateAsync').mockResolvedValue({
           success: false,
-          error: code,
+          error: code as LocalAuthentication.LocalAuthenticationError,
         });
 
         const result = await biometricService.authenticate();

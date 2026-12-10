@@ -13,7 +13,7 @@
 import React from 'react';
 import { render, waitFor } from '@testing-library/react-native';
 import { Platform } from 'react-native';
-import * as Camera from 'expo-camera';
+import { Camera } from 'expo-camera';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import {
@@ -314,7 +314,7 @@ describe('Android Permissions - Foreground Service', () => {
 describe('Android Permissions - Permission Group Dependencies', () => {
   test('should handle storage permission group (READ/WRITE_EXTERNAL_STORAGE)', async () => {
     // When requesting WRITE_EXTERNAL_STORAGE, READ is automatically granted
-    // This is a simplified test - actual implementation uses expo-file-system
+    // This is a simplified test - actual implementation uses expo-file-system/legacy
 
     const storagePermission = {
       granted: true,

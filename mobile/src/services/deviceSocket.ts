@@ -16,10 +16,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { secureGet } from '../storage/secureTokenStorage';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
-import * as Camera from 'expo-camera';
+import { Camera as ExpoCamera } from 'expo-camera';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
-import FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { getActiveCameraCapture } from './cameraCaptureRegistry';
 
 // Types
@@ -67,7 +67,7 @@ class DeviceSocketService {
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 5;
   private reconnectDelay = 1000; // Start with 1 second
-  private heartbeatInterval: NodeJS.Timeout | null = null;
+  private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
   private pendingResults: ResultMessage[] = [];
   private pendingResultsMax = 50;
 
@@ -78,7 +78,8 @@ class DeviceSocketService {
     // Configure notification handler
     Notifications.setNotificationHandler({
       handleNotification: async () => ({
-        shouldShowAlert: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
         shouldPlaySound: true,
         shouldSetBadge: true,
       }),
@@ -348,7 +349,7 @@ class DeviceSocketService {
   private async handleCameraSnap(command: CommandMessage): Promise<ResultMessage> {
     try {
       // Request camera permissions
-      const { status } = await Camera.requestCameraPermissionsAsync();
+      const { status } = await ExpoCamera.requestCameraPermissionsAsync();
       if (status !== 'granted') {
         return {
           type: 'result',
@@ -359,7 +360,7 @@ class DeviceSocketService {
         };
       }
 
-      // expo-camera 14 captures through a mounted CameraView ref. The camera
+      // expo-camera v16 captures through a mounted CameraView ref. The camera
       // screen registers that ref while its preview is active; without one a
       // headless service must report a clear failure instead of throwing or
       // pretending the capture happened.
@@ -628,7 +629,7 @@ class DeviceSocketService {
     const capabilities: string[] = [];
 
     // Check camera permission
-    const cameraStatus = await Camera.getCameraPermissionsAsync();
+    const cameraStatus = await ExpoCamera.getCameraPermissionsAsync();
     if (cameraStatus.status === 'granted') {
       capabilities.push('camera');
     }

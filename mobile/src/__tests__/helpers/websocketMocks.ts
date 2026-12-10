@@ -99,7 +99,7 @@ class MockSocketImpl implements MockSocket {
   eventHandlers: Map<string, Array<(...args: any[]) => void>>;
   rooms: Set<string>;
   emittedEvents: Array<{ event: string; data: any }>;
-  private connectTimeout: NodeJS.Timeout | null = null;
+  private connectTimeout: number | null = null;
 
   constructor(url: string, opts: any) {
     this.id = generateSocketId();

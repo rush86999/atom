@@ -28,20 +28,23 @@ jest.mock('expo-haptics', () => ({
   },
 }));
 
-jest.mock('expo-file-system', () => ({
-  writeAsStringAsync: jest.fn().mockResolvedValue(undefined),
-  documentDirectory: '/tmp/',
-  EncodingType: {
-    UTF8: 'utf8',
-  },
-}));
+jest.mock('expo-file-system/legacy', () => {
+  const fileSystem = {
+    writeAsStringAsync: jest.fn().mockResolvedValue(undefined),
+    documentDirectory: '/tmp/',
+    EncodingType: {
+      UTF8: 'utf8',
+    },
+  };
+  return { ...fileSystem, default: fileSystem };
+});
 
 jest.mock('expo-sharing', () => ({
   isAvailableAsync: jest.fn(() => Promise.resolve(true)),
   shareAsync: jest.fn().mockResolvedValue(undefined),
 }));
 
-const mockWriteAsStringAsync = require('expo-file-system').writeAsStringAsync;
+const mockWriteAsStringAsync = require('expo-file-system/legacy').writeAsStringAsync;
 const mockShareAsync = require('expo-sharing').shareAsync;
 
 const baseSheet: SheetData = {

@@ -81,7 +81,7 @@ const MAX_EXECUTION_HISTORY = 50; // Max executions to keep
 class AgentSyncService {
   private cache: AgentCache;
   private initialized: boolean = false;
-  private refreshTimer: NodeJS.Timeout | null = null;
+  private refreshTimer: number | null = null;
 
   constructor() {
     this.cache = {

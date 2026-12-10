@@ -105,16 +105,28 @@ jest.mock('expo-notifications', () => ({
   requestPermissionsAsync: jest.fn(async () => ({ granted: true, status: 'granted' })),
 }));
 jest.mock('expo-device', () => ({ deviceName: 'test-device' }));
-jest.mock('expo-camera', () => ({
-  getCameraPermissionsAsync: jest.fn(async () => ({ granted: true, status: 'granted' })),
-}));
+jest.mock('expo-camera', () => {
+  const getCameraPermissionsAsync = jest.fn(async () => ({
+    granted: true,
+    status: 'granted',
+  }));
+  return {
+    // expo-camera 16 exposes the permission helper on the Camera object.
+    Camera: { getCameraPermissionsAsync },
+    // Keep the module-level helper for namespace imports.
+    getCameraPermissionsAsync,
+  };
+});
 jest.mock('expo-location', () => ({
   getForegroundPermissionsAsync: jest.fn(async () => ({ granted: true, status: 'granted' })),
 }));
-jest.mock('expo-file-system', () => ({
-  documentDirectory: '/tmp/',
-  getInfoAsync: jest.fn(async () => ({ exists: false })),
-}));
+jest.mock('expo-file-system/legacy', () => {
+  const fileSystem = {
+    documentDirectory: '/tmp/',
+    getInfoAsync: jest.fn(async () => ({ exists: false })),
+  };
+  return { ...fileSystem, default: fileSystem };
+});
 
 describe('M2 — deviceSocket uses atom_access_token', () => {
   it('connects with the token stored under atom_access_token', async () => {

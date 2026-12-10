@@ -14,8 +14,9 @@ import {
   registerActiveCameraCapture,
 } from '../../../services/cameraCaptureRegistry';
 
-// Mock expo-camera with a renderable Camera component and controllable
-// permission hook (jest.mock factories may only reference `mock*` variables)
+// Mock expo-camera (SDK 52) with a renderable CameraView and controllable
+// top-level permission hook (jest.mock factories may only reference
+// `mock*` variables)
 const mockPermissionState = { value: { granted: true, canAskAgain: true } };
 const mockRequestPermission = jest.fn().mockResolvedValue({ granted: true });
 const mockTakePicture = jest.fn();
@@ -29,18 +30,28 @@ const mockGetCameraPermissions = jest.fn().mockResolvedValue({
 jest.mock('expo-camera', () => {
   const React = require('react');
   const { View } = require('react-native');
-  const Camera = React.forwardRef((props: any, ref: any) => {
+  const CameraView = React.forwardRef((props: any, ref: any) => {
     React.useImperativeHandle(ref, () => ({ takePictureAsync: mockTakePicture }), []);
-    return React.createElement(View, { ...props, ref, testID: 'camera-view' });
+    return React.createElement(View, { ...props, testID: 'camera-view' });
   });
-  Camera.useCameraPermissions = () => [
+  const useCameraPermissions = () => [
     mockPermissionState.value,
     mockRequestPermission,
   ];
-  Camera.getCameraPermissionsAsync = (...args: any[]) =>
+  const getCameraPermissionsAsync = (...args: any[]) =>
     mockGetCameraPermissions(...args);
+
+  CameraView.useCameraPermissions = useCameraPermissions;
+  CameraView.getCameraPermissionsAsync = getCameraPermissionsAsync;
+  CameraView.requestCameraPermissionsAsync = mockRequestPermission;
+
   return {
-    Camera,
+    CameraView,
+    // Backwards-compatible alias for any legacy imports in this file.
+    Camera: CameraView,
+    useCameraPermissions,
+    getCameraPermissionsAsync,
+    requestCameraPermissionsAsync: mockRequestPermission,
     CameraType: { front: 'front', back: 'back' },
     FlashMode: { on: 'on', off: 'off', auto: 'auto', torch: 'torch' },
     PermissionStatus: {
@@ -424,11 +435,11 @@ describe('CameraScreen', () => {
       expect(getByText('BARCODE')).toBeTruthy();
       expect(getByText('Align QR code or barcode within frame')).toBeTruthy();
 
-      // Fire the onBarCodeScanned callback passed to CameraView
+      // Fire the onBarcodeScanned callback passed to CameraView
       const cameraView = screen.getByTestId('camera-view');
       const props = cameraView.props;
-      expect(props.barCodeScannerSettings).toBeDefined();
-      props.onBarCodeScanned({ data: 'QR-DATA-123', type: 'qr' });
+      expect(props.barcodeScannerSettings).toBeDefined();
+      props.onBarcodeScanned({ data: 'QR-DATA-123', type: 'qr' });
 
       await waitFor(() => {
         expect(mockNavigation.navigate).toHaveBeenCalledWith('BarcodeResult', {

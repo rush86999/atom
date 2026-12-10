@@ -99,7 +99,7 @@ const MAX_PENDING_TRIGGERS = 100;
 class WorkflowSyncService {
   private cache: WorkflowCache;
   private initialized: boolean = false;
-  private monitoringTimer: NodeJS.Timeout | null = null;
+  private monitoringTimer: number | null = null;
   private metrics: WorkflowMetrics;
 
   constructor() {

@@ -89,9 +89,7 @@ jest.mock('@react-native-community/netinfo', () => ({
     isConnected: true,
     isInternetReachable: true,
   }),
-  addEventListener: jest.fn().mockReturnValue({
-    remove: jest.fn(),
-  }),
+  addEventListener: jest.fn(() => jest.fn()),
 }));
 
 // Mock canvas components
