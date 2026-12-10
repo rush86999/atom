@@ -2,6 +2,24 @@
 
 Workflow engines, optimization, and automation systems.
 
+## Route a message by topic
+
+1. In **Workflow Automation**, choose **Topic Routing Starter** to open an
+   editable draft.
+2. Open **Classify topic**. Replace the sample text and categories with values
+   that make sense for your workflow. A configured model is needed for the
+   classification step.
+3. Save the workflow, then choose **Execute Workflow**. The starter notifies
+   you on the matching branch or asks you to review an unmatched topic.
+4. Inspect the execution and choose **Download run receipt** to keep a record
+   of which branch ran.
+
+The two notification steps are editable. To adapt the workflow, keep the
+matching and unmatched conditions and choose the supported action you want
+on each branch. For instance, test a quote-review category with a notification
+to yourself before attaching a connected action. The starter runs manually
+and sends in-app notifications to its caller.
+
 ## 📚 Quick Navigation
 
 - **[Enhanced Workflow Guide](ENHANCED_WORKFLOW_GUIDE.md)** - Complete workflow guide
