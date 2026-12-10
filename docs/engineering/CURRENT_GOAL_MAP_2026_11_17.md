@@ -17,6 +17,64 @@ had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
 
+## December 10 controlled verification checkpoint
+
+This checkpoint covers the merged product through `c6c6f82` and identifies
+drafts and diagnostic runs separately. The original 18 goals and their
+acceptance limits still apply.
+
+- **First use and profiles (Goals 1, 2, 15, 18).** The signed Core owner and
+  member browser checks covered 14 available and 22 deferred routes. The
+  owner could read the approval queue, and the member saw the role denial.
+  Core with only Automations enabled exposed the builder and schedule while
+  Search, Marketplace, and Integrations remained deferred. The Full owner
+  smoke opened those deferred surfaces. The unconfigured connector page
+  made two WhatsApp health calls that returned 503. A signed replay of
+  the draft fix passed without those requests or HTTP 5xx.
+  [First-run model check](https://github.com/rush86999/atom/pull/1399) ·
+  [Connected-provider health draft](https://github.com/rush86999/atom/pull/1417)
+- **Workbook and audit (Goals 4, 14).** The grouped workbook identifier
+  repair and manual Canvas attribution fix are merged. Local checks
+  covered WorkDrive confirmation with a simulated connector, workbook
+  readback, and manual edits and restores retaining their own attribution.
+  The live WorkDrive download awaits browser consent, and the original
+  held-out benchmark workbook is still missing.
+  [Workbook repair](https://github.com/rush86999/atom/pull/1404) ·
+  [Canvas attribution](https://github.com/rush86999/atom/pull/1405)
+- **Mini-apps, teaching and model evidence (Goals 5–7).** A hosted Linux
+  diagnostic ran a generated inventory controller in Firecracker guests
+  before and after a real API restart and retained both state transitions.
+  The per-agent evidence-floor regression is merged. The frozen taught-rule
+  assessment passed both policy versions in a local run. The CPU-only
+  Ollama run did not meet the planning and goal-routing bars. Its loaded
+  context was below the harness declaration, so it does not isolate
+  reasoning quality. Live qualification for unfamiliar model-dependent
+  work remains open.
+  [Firecracker diagnostic](https://github.com/rush86999/atom/actions/runs/48569640573) ·
+  [Per-agent evidence test](https://github.com/rush86999/atom/pull/1406)
+- **Workflows and Fleet (Goals 8–13).** The merged Chat retry fix retained
+  the recorded failure fields on a signed retry without creating another
+  message. The event-resume draft preserved the original event receipt,
+  enforced the owner policy, and forwarded once after approval with a
+  simulated provider. Live Outlook intake and independently scored live
+  Fleet work remain open.
+  [Chat retry contract](https://github.com/rush86999/atom/pull/1392) ·
+  [Event-resume draft](https://github.com/rush86999/atom/pull/1415)
+- **Recovery and mobile (Goals 16–18).** Hosted Compose passed Personal,
+  Standard, and the production example. The intended production topology,
+  failover under load, and operational recovery targets remain unverified.
+  Expo SDK 55 is merged. A signed iOS simulator replay and Android Hermes
+  export passed on the reviewed source. Android device launch and
+  production signing remain open.
+  [Compose persistence run](https://github.com/rush86999/atom/actions/runs/48548431816) ·
+  [Mobile SDK 55](https://github.com/rush86999/atom/pull/1391)
+- **GitHub onboarding.** The README leads with a verifiable model-free
+  quote, the About link points to Quick Start, and all 34 internal links
+  across the landing guides resolved. The observed GitHub traffic window
+  ended before the revised README shipped. Its effect on adoption is
+  unmeasured.
+  [README change](https://github.com/rush86999/atom/pull/1381)
+
 ## December 9 controlled verification checkpoint
 
 - **Ordinary sign-in (Goal 1).** On runtime main `a5189f5df`, the initial cold development sign-in form redirected to a NextAuth error. Two later fresh cold runs authenticated on the first attempt and landed on `/dashboard`. The retained sanitized result is [verification.json](../acceptance/evidence/typed_canvas_core_20261209/verification.json).
