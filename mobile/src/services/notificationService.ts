@@ -312,6 +312,7 @@ class NotificationService {
           badge: notification.badge,
         },
         trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
           seconds: triggerSeconds,
         },
         identifier: Date.now().toString(),
@@ -410,7 +411,8 @@ class NotificationService {
   private setNotificationHandler(): void {
     Notifications.setNotificationHandler({
       handleNotification: async () => ({
-        shouldShowAlert: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
         shouldPlaySound: true,
         shouldSetBadge: true,
       }),

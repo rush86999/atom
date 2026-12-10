@@ -109,9 +109,9 @@ export const CanvasWebView = React.forwardRef<any, CanvasWebViewProps>(({
   const [currentScale, setCurrentScale] = useState(1);
 
   // Health check interval
-  const healthCheckInterval = useRef<NodeJS.Timeout | null>(null);
+  const healthCheckInterval = useRef<number | null>(null);
   const lastTouchTime = useRef<number>(0);
-  const doubleTapTimeout = useRef<NodeJS.Timeout | null>(null);
+  const doubleTapTimeout = useRef<number | null>(null);
 
   /**
    * Generate HTML for canvas rendering with enhanced bridge

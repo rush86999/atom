@@ -36,43 +36,29 @@ jest.mock('expo-document-picker', () => ({
   getDocumentAsync: jest.fn(),
 }), { virtual: true });
 
-jest.mock('expo-av', () => ({
-  Audio: {
-    requestPermissionsAsync: jest.fn(() => Promise.resolve({ granted: true })),
-    setAudioModeAsync: jest.fn(),
-    setAudioEnabledAsync: jest.fn(),
-    Recording: jest.fn(),
-    RecordingOptionsPresets: {
-      // Mirrors expo-av's Audio.RecordingOptionsPresets.HIGH_QUALITY
+jest.mock('expo-audio', () => {
+  const recorder = {
+    prepareToRecordAsync: jest.fn(() => Promise.resolve()),
+    record: jest.fn(),
+    stop: jest.fn(() => Promise.resolve()),
+    uri: 'file://recording.aac',
+  };
+
+  return {
+    useAudioRecorder: jest.fn(() => recorder),
+    RecordingPresets: {
       HIGH_QUALITY: {
-        isMeteringEnabled: true,
-        android: {
-          extension: '.m4a',
-          outputFormat: 2,
-          audioEncoder: 3,
-          sampleRate: 44100,
-          numberOfChannels: 2,
-          bitRate: 128000,
-        },
-        ios: {
-          extension: '.m4a',
-          outputFormat: 'aac ',
-          audioQuality: 127,
-          sampleRate: 44100,
-          numberOfChannels: 2,
-          bitRate: 128000,
-          linearPCMBitDepth: 16,
-          linearPCMIsBigEndian: false,
-          linearPCMIsFloat: false,
-        },
-        web: {
-          mimeType: 'audio/webm',
-          bitsPerSecond: 128000,
-        },
+        extension: '.m4a',
+        sampleRate: 44100,
+        numberOfChannels: 2,
+        bitRate: 128000,
       },
     },
-  },
-}), { virtual: true });
+    requestRecordingPermissionsAsync: jest.fn(() => Promise.resolve({ granted: true })),
+    setAudioModeAsync: jest.fn(() => Promise.resolve()),
+    __mockRecorder: recorder,
+  };
+});
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: jest.fn(() => ({ bottom: 0, top: 0, left: 0, right: 0 })),
@@ -136,6 +122,14 @@ describe('MessageInput Component', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+
+    const audio = require('expo-audio');
+    audio.requestRecordingPermissionsAsync.mockResolvedValue({ granted: true });
+    audio.setAudioModeAsync.mockResolvedValue(undefined);
+    audio.__mockRecorder.prepareToRecordAsync.mockResolvedValue(undefined);
+    audio.__mockRecorder.record.mockReturnValue(undefined);
+    audio.__mockRecorder.stop.mockResolvedValue(undefined);
+    audio.__mockRecorder.uri = 'file://recording.aac';
   });
 
   afterEach(() => {
@@ -643,14 +637,7 @@ describe('MessageInput Component', () => {
 
   describe('Voice Recording', () => {
     test('should start recording on long press', async () => {
-      const Audio = require('expo-av').Audio;
-      const mockRecording = {
-        prepareToRecordAsync: jest.fn(),
-        startAsync: jest.fn(),
-        stopAndUnloadAsync: jest.fn(),
-        getURI: jest.fn(() => 'file://recording.aac'),
-      };
-      Audio.Recording = jest.fn(() => mockRecording);
+      const audio = require('expo-audio');
 
       const { getByTestId } = renderWithTheme(
         <MessageInput onSend={mockOnSend} />
@@ -660,12 +647,24 @@ describe('MessageInput Component', () => {
       fireEvent(voiceButton, 'onLongPress');
 
       await waitFor(() => {
-        expect(Audio.requestPermissionsAsync).toHaveBeenCalled();
-        expect(Audio.setAudioModeAsync).toHaveBeenCalled();
+        expect(getByTestId('stop-button')).toBeTruthy();
       });
+
+      expect(audio.useAudioRecorder).toHaveBeenCalledWith(
+        audio.RecordingPresets.HIGH_QUALITY
+      );
+      expect(audio.requestRecordingPermissionsAsync).toHaveBeenCalled();
+      expect(audio.setAudioModeAsync).toHaveBeenCalledWith({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
+      expect(audio.__mockRecorder.prepareToRecordAsync).toHaveBeenCalled();
+      expect(audio.__mockRecorder.record).toHaveBeenCalled();
     });
 
     test('should show recording indicator while recording', async () => {
+      const audio = require('expo-audio');
+
       const { getByTestId, getByText } = renderWithTheme(
         <MessageInput onSend={mockOnSend} />
       );
@@ -678,19 +677,14 @@ describe('MessageInput Component', () => {
       await waitFor(() => {
         expect(getByText('0:00')).toBeTruthy();
       });
+      expect(audio.__mockRecorder.record).toHaveBeenCalled();
     });
 
     test('should stop recording and add attachment', async () => {
-      const Audio = require('expo-av').Audio;
-      const mockRecording = {
-        prepareToRecordAsync: jest.fn(),
-        startAsync: jest.fn(),
-        stopAndUnloadAsync: jest.fn(),
-        getURI: jest.fn(() => 'file://recording.aac'),
-      };
-      Audio.Recording = jest.fn(() => mockRecording);
+      const audio = require('expo-audio');
+      audio.__mockRecorder.uri = 'file://recording.aac';
 
-      const { getByTestId } = renderWithTheme(
+      const { getByTestId, getByText, queryByTestId } = renderWithTheme(
         <MessageInput onSend={mockOnSend} />
       );
 
@@ -698,22 +692,23 @@ describe('MessageInput Component', () => {
       fireEvent(voiceButton, 'onLongPress');
 
       // Stop recording (appears once recording has started)
-      await waitFor(() => {
-        const stopButton = getByTestId('stop-button');
-        fireEvent.press(stopButton);
-      });
+      const stopButton = await waitFor(() => getByTestId('stop-button'));
+      fireEvent.press(stopButton);
 
-      // Should add audio attachment
+      // Should add audio attachment using the recorder's file URI
       await waitFor(() => {
         expect(getByTestId('audio-attachment')).toBeTruthy();
       });
+      expect(audio.__mockRecorder.stop).toHaveBeenCalled();
+      expect(getByText('voice_message.aac')).toBeTruthy();
+      expect(queryByTestId('stop-button')).toBeNull();
     });
 
     test('should handle recording permission denied', async () => {
-      const Audio = require('expo-av').Audio;
-      Audio.requestPermissionsAsync.mockResolvedValue({ granted: false });
+      const audio = require('expo-audio');
+      audio.requestRecordingPermissionsAsync.mockResolvedValue({ granted: false });
 
-      const { getByTestId } = renderWithTheme(
+      const { getByTestId, queryByTestId } = renderWithTheme(
         <MessageInput onSend={mockOnSend} />
       );
 
@@ -726,6 +721,67 @@ describe('MessageInput Component', () => {
           'Microphone permission is required'
         );
       });
+
+      expect(audio.setAudioModeAsync).not.toHaveBeenCalled();
+      expect(audio.__mockRecorder.prepareToRecordAsync).not.toHaveBeenCalled();
+      expect(audio.__mockRecorder.record).not.toHaveBeenCalled();
+      expect(queryByTestId('stop-button')).toBeNull();
+    });
+
+    test('should reset recording state if stopping fails', async () => {
+      const audio = require('expo-audio');
+      audio.__mockRecorder.stop.mockRejectedValueOnce(new Error('stop failed'));
+
+      const { getByTestId, queryByTestId } = renderWithTheme(
+        <MessageInput onSend={mockOnSend} />
+      );
+
+      fireEvent(getByTestId('voice-button'), 'onLongPress');
+
+      const stopButton = await waitFor(() => getByTestId('stop-button'));
+      fireEvent.press(stopButton);
+
+      await waitFor(() => {
+        expect(queryByTestId('stop-button')).toBeNull();
+      });
+      expect(queryByTestId('audio-attachment')).toBeNull();
+    });
+
+    test('should not add an attachment when recording has no file URI', async () => {
+      const audio = require('expo-audio');
+      audio.__mockRecorder.uri = undefined;
+
+      const { getByTestId, queryByTestId } = renderWithTheme(
+        <MessageInput onSend={mockOnSend} />
+      );
+
+      fireEvent(getByTestId('voice-button'), 'onLongPress');
+
+      const stopButton = await waitFor(() => getByTestId('stop-button'));
+      fireEvent.press(stopButton);
+
+      await waitFor(() => {
+        expect(queryByTestId('stop-button')).toBeNull();
+      });
+      expect(queryByTestId('audio-attachment')).toBeNull();
+    });
+
+    test('should stop the recorder on unmount while recording', async () => {
+      const audio = require('expo-audio');
+
+      const { getByTestId, unmount } = renderWithTheme(
+        <MessageInput onSend={mockOnSend} />
+      );
+
+      fireEvent(getByTestId('voice-button'), 'onLongPress');
+
+      await waitFor(() => {
+        expect(getByTestId('stop-button')).toBeTruthy();
+      });
+
+      unmount();
+
+      expect(audio.__mockRecorder.stop).toHaveBeenCalled();
     });
   });
 

@@ -100,7 +100,7 @@ class LocationService {
   private geofences: GeofenceRegion[] = [];
   private geofenceListeners: Set<(notification: GeofenceNotification) => void> = new Set();
   private lastLocationUpdate: number = 0;
-  private updateTimer: NodeJS.Timeout | null = null;
+  private updateTimer: number | null = null;
 
   /**
    * Initialize the location service

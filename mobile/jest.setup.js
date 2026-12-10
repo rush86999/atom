@@ -35,6 +35,19 @@ jest.mock('react-native/Libraries/Settings/NativeSettingsManager', () => ({
   },
 }), { virtual: true });
 
+// Shared, lazy Alert singleton. A function declaration is hoisted, so the
+// mock factories below can safely reference it even if they run before this
+// file's top-level declarations are initialized. Lazily creating the object
+// also avoids depending on Alert's subpath mock being registered first.
+function mockAlertSingleton() {
+  if (!mockAlertSingleton.instance) {
+    mockAlertSingleton.instance = {
+      alert: jest.fn(),
+    };
+  }
+  return mockAlertSingleton.instance;
+}
+
 // ============================================================================
 // Mock react-native with SettingsManager support BEFORE @testing-library/jest-native
 // ============================================================================
@@ -50,39 +63,83 @@ jest.mock('react-native', () => {
     watchSettings: jest.fn(() => ({ remove: jest.fn() })),
   };
 
-  // Create mock object without destructuring to avoid triggering Settings import
-  const mockReactNative = Object.keys(ReactNative).reduce((acc, key) => {
-    if (key !== 'Settings') {
-      acc[key] = ReactNative[key];
-    }
-    return acc;
-  }, {});
+  // Copy property descriptors instead of values. React Native 0.83 exports
+  // most of its API through lazy getters; eagerly reading every export (the
+  // previous reducer) invoked the real unmocked DevMenu and crashed every
+  // suite on SDK55. Copying descriptors keeps those getters lazy and
+  // preserves platform resolution.
+  const mockReactNativeDescriptors =
+    Object.getOwnPropertyDescriptors(ReactNative);
 
-  mockReactNative.NativeModules = {
-    ...ReactNative.NativeModules,
-    SettingsManager: MockSettingsManager,
+  // Drop the real Settings accessor without evaluating it.
+  delete mockReactNativeDescriptors.Settings;
+
+  // Replace the exports we mock with plain data descriptors. This must happen
+  // before defineProperties: React Native defines many exports as getter-only
+  // accessors, so assigning to them afterwards would be a silent no-op.
+  mockReactNativeDescriptors.NativeModules = {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: {
+      ...ReactNative.NativeModules,
+      SettingsManager: MockSettingsManager,
+    },
   };
 
-  mockReactNative.Settings = {
-    get: jest.fn(() => ({})),
-    set: jest.fn(() => {}),
-    watchKeys: jest.fn(() => ({ remove: jest.fn() })),
+  mockReactNativeDescriptors.Settings = {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: {
+      get: jest.fn(() => ({})),
+      set: jest.fn(() => {}),
+      watchKeys: jest.fn(() => ({ remove: jest.fn() })),
+    },
   };
 
-  mockReactNative.TurboModuleRegistry = {
-    getEnforcing: jest.fn((name) => {
-      if (name === 'SettingsManager') {
-        return MockSettingsManager;
-      }
-      return {};
-    }),
+  // Resolve the Alert subpath mock lazily so per-test overrides (e.g.
+  // `{ alert: jest.fn() }`) record calls on the spy tests actually assert on.
+  // This factory can run before that mock is initialized, so fall back to the
+  // hoisted singleton when the subpath has no spyable alert yet.
+  mockReactNativeDescriptors.Alert = {
+    configurable: true,
+    enumerable: true,
+    get() {
+      const mock = jest.requireMock('react-native/Libraries/Alert/Alert');
+      const resolved = mock.default ?? mock;
+      return resolved.alert ? resolved : mockAlertSingleton();
+    },
   };
 
-  return mockReactNative;
+  mockReactNativeDescriptors.TurboModuleRegistry = {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: {
+      // Expo Native Screens requests optional modules via get() and expects
+      // null when the native module is not available.
+      get: jest.fn((name) => {
+        if (name === 'SettingsManager') {
+          return MockSettingsManager;
+        }
+        return null;
+      }),
+      getEnforcing: jest.fn((name) => {
+        if (name === 'SettingsManager') {
+          return MockSettingsManager;
+        }
+        return {};
+      }),
+    },
+  };
+
+  return Object.defineProperties({}, mockReactNativeDescriptors);
 });
 
-// Import jest-native matchers after React Native is mocked
-import '@testing-library/jest-native';
+// Load jest-native matchers after React Native is mocked. Use require here
+// (not a static import) so Babel cannot hoist this above the mock setup.
+require('@testing-library/jest-native');
 
 // ============================================================================
 // Testing Library Configuration
@@ -112,6 +169,9 @@ jest.mock('expo/virtual/env', () => ({
 // ============================================================================
 
 jest.mock('expo-camera', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+
   const CameraType = {
     front: 'front',
     back: 'back',
@@ -145,6 +205,23 @@ jest.mock('expo-camera', () => {
   const recordAsync = jest.fn().mockResolvedValue({
     uri: 'file:///mock/video.mp4',
   });
+
+  const savePhotoToLibraryAsync = jest.fn().mockResolvedValue(undefined);
+
+  // SDK 52's CameraView is a mountable component with its availability and
+  // permission helpers exposed as statics. Render a native View so component
+  // tests can mount it and fire props such as onMountError, while keeping the
+  // existing statics available to service tests.
+  const CameraView = React.forwardRef((props, ref) => {
+    return React.createElement(View, { ...props, ref });
+  });
+  CameraView.displayName = 'CameraView';
+  CameraView.requestCameraPermissionsAsync = requestCameraPermissionsAsync;
+  CameraView.getCameraPermissionsAsync = getCameraPermissionsAsync;
+  CameraView.isAvailableAsync = isAvailableAsync;
+  CameraView.takePictureAsync = takePictureAsync;
+  CameraView.recordAsync = recordAsync;
+  CameraView.savePhotoToLibraryAsync = savePhotoToLibraryAsync;
 
   return {
     requestCameraPermissionsAsync,
@@ -182,14 +259,7 @@ jest.mock('expo-camera', () => {
       DENIED: 'denied',
       UNDETERMINED: 'undetermined',
     },
-    CameraView: {
-      requestCameraPermissionsAsync,
-      getCameraPermissionsAsync,
-      isAvailableAsync,
-      takePictureAsync,
-      recordAsync,
-      savePhotoToLibraryAsync: jest.fn().mockResolvedValue(undefined),
-    },
+    CameraView,
     CameraType,
   };
 });
@@ -275,16 +345,20 @@ jest.mock('expo-location', () => {
 // ============================================================================
 
 jest.mock('expo-notifications', () => {
+  // Both permission APIs return the same NotificationPermissionsStatus shape;
+  // keep the iOS defaults identical so services can read `.ios` from either.
+  const iosPermissionDefaults = {
+    allowsAlert: true,
+    allowsBadge: true,
+    allowsSound: true,
+  };
+
   const requestPermissionsAsync = jest.fn().mockResolvedValue({
     status: 'granted',
     canAskAgain: true,
     granted: true,
     expires: 'never',
-    ios: {
-      allowsAlert: true,
-      allowsBadge: true,
-      allowsSound: true,
-    },
+    ios: { ...iosPermissionDefaults },
     android: {},
   });
 
@@ -293,6 +367,7 @@ jest.mock('expo-notifications', () => {
     canAskAgain: true,
     granted: true,
     expires: 'never',
+    ios: { ...iosPermissionDefaults },
   });
 
   const getBadgeCountAsync = jest.fn().mockResolvedValue(0);
@@ -362,6 +437,14 @@ jest.mock('expo-notifications', () => {
       NEVER: 0,
       ALWAYS: 1,
       WHEN_AUTHENTICATED: 2,
+    },
+    SchedulableTriggerInputTypes: {
+      CALENDAR: 'calendar',
+      DAILY: 'daily',
+      DATE: 'date',
+      TIME_INTERVAL: 'timeInterval',
+      WEEKLY: 'weekly',
+      YEARLY: 'yearly',
     },
   };
 
@@ -811,9 +894,19 @@ jest.mock('expo-media-library', () => ({
 // Alert Mock (React Native)
 // ============================================================================
 
-jest.mock('react-native/Libraries/Alert/Alert', () => ({
-  alert: jest.fn(),
-}));
+jest.mock('react-native/Libraries/Alert/Alert', () => {
+  // Reuse the lazily-created singleton so react-native's Alert export and
+  // direct subpath consumers share the same spyable object.
+  const mockAlert = mockAlertSingleton();
+
+  return {
+    __esModule: true,
+    // RN 0.83's index getter reads `.default`; keep the named export too for
+    // direct subpath consumers. Both point at the same spyable jest.fn().
+    default: mockAlert,
+    alert: mockAlert.alert,
+  };
+});
 
 // ============================================================================
 // expo-image-manipulator Mock
@@ -834,23 +927,11 @@ jest.mock('expo-image-manipulator', () => ({
 }), { virtual: true });
 
 // ============================================================================
-// expo-file-system Mock
+// expo-file-system/legacy Mock
 // ============================================================================
 
-jest.mock('expo-file-system', () => ({
-  documentDirectory: '/mock/documents/',
-  cacheDirectory: '/mock/cache/',
-  getInfoAsync: jest.fn().mockResolvedValue({
-    exists: true,
-    isDirectory: false,
-    uri: 'file:///mock/file.txt',
-    size: 1024,
-  }),
-  readAsStringAsync: jest.fn().mockResolvedValue('mock file content'),
-  writeAsStringAsync: jest.fn().mockResolvedValue(undefined),
-  deleteAsync: jest.fn().mockResolvedValue(undefined),
-  makeDirectoryAsync: jest.fn().mockResolvedValue(undefined),
-  FileSystem: {
+jest.mock('expo-file-system/legacy', () => {
+  const mockFileSystem = {
     documentDirectory: '/mock/documents/',
     cacheDirectory: '/mock/cache/',
     getInfoAsync: jest.fn().mockResolvedValue({
@@ -863,8 +944,17 @@ jest.mock('expo-file-system', () => ({
     writeAsStringAsync: jest.fn().mockResolvedValue(undefined),
     deleteAsync: jest.fn().mockResolvedValue(undefined),
     makeDirectoryAsync: jest.fn().mockResolvedValue(undefined),
-  },
-}), { virtual: true });
+  };
+
+  // Named, default, and `FileSystem` consumers all share the same mock
+  // instances so patches on one export are observed by the others.
+  return {
+    __esModule: true,
+    ...mockFileSystem,
+    FileSystem: mockFileSystem,
+    default: mockFileSystem,
+  };
+}, { virtual: true });
 
 // ============================================================================
 // expo-web-browser Mock

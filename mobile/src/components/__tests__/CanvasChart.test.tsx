@@ -33,13 +33,16 @@ jest.mock('expo-haptics', () => ({
   },
 }));
 
-jest.mock('expo-file-system', () => ({
-  writeAsStringAsync: jest.fn(),
-  documentDirectory: '/tmp/',
-  EncodingType: {
-    UTF8: 'utf8',
-  },
-}));
+jest.mock('expo-file-system/legacy', () => {
+  const fileSystem = {
+    writeAsStringAsync: jest.fn(),
+    documentDirectory: '/tmp/',
+    EncodingType: {
+      UTF8: 'utf8',
+    },
+  };
+  return { ...fileSystem, default: fileSystem };
+});
 
 jest.mock('expo-sharing', () => ({
   isAvailableAsync: jest.fn(() => Promise.resolve(true)),
@@ -356,7 +359,7 @@ describe('CanvasChart Component', () => {
     });
 
     test('should export data as CSV', async () => {
-      const FileSystem = require('expo-file-system');
+      const FileSystem = require('expo-file-system/legacy');
       const Sharing = require('expo-sharing');
       FileSystem.writeAsStringAsync.mockResolvedValue(undefined);
 
@@ -375,7 +378,7 @@ describe('CanvasChart Component', () => {
     });
 
     test('should show exporting state while exporting', async () => {
-      const FileSystem = require('expo-file-system');
+      const FileSystem = require('expo-file-system/legacy');
       let resolveExport: any;
       FileSystem.writeAsStringAsync.mockImplementation(() => {
         return new Promise((resolve) => {
@@ -401,7 +404,7 @@ describe('CanvasChart Component', () => {
 
     test('should trigger haptic feedback on export', async () => {
       const Haptics = require('expo-haptics');
-      const FileSystem = require('expo-file-system');
+      const FileSystem = require('expo-file-system/legacy');
       FileSystem.writeAsStringAsync.mockResolvedValue(undefined);
 
       const { getByText } = renderWithTheme(
@@ -425,7 +428,7 @@ describe('CanvasChart Component', () => {
     });
 
     test('should not export when data is empty', async () => {
-      const FileSystem = require('expo-file-system');
+      const FileSystem = require('expo-file-system/legacy');
       const { queryByText } = renderWithTheme(
         <CanvasChart data={{ ...mockLineData, data: [] }} enableExport={true} />
       );
@@ -767,7 +770,7 @@ describe('CanvasChart Component', () => {
     });
 
     test('should log and recover when CSV export fails', async () => {
-      const FileSystem = require('expo-file-system');
+      const FileSystem = require('expo-file-system/legacy');
       FileSystem.writeAsStringAsync.mockRejectedValueOnce(new Error('Disk full'));
       const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
 

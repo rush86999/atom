@@ -69,7 +69,7 @@ const ROOM_KEY_PREFIX = 'socket_room_';
 export const WebSocketProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { isAuthenticated } = useAuth();
   const socketRef = useRef<Socket | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const reconnectTimeoutRef = useRef<number | null>(null);
   const reconnectAttemptsRef = useRef(0);
 
   const [isConnected, setIsConnected] = useState(false);
@@ -83,7 +83,7 @@ export const WebSocketProvider: React.FC<{ children: ReactNode }> = ({ children 
   }>>(new Map());
   const typingCallbacksRef = useRef<Array<(agents: Array<{ id: string; name: string }>) => void>>([]);
   const pendingMessagesRef = useRef<Array<{ agentId: string; message: string; sessionId: string }>>([]);
-  const heartbeatIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const heartbeatIntervalRef = useRef<number | null>(null);
 
   /**
    * Get current access token

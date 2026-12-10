@@ -10,9 +10,9 @@
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Platform, Alert } from 'react-native';
-import * as Camera from 'expo-camera';
+import { Camera, CameraView } from 'expo-camera';
 import * as Location from 'expo-location';
 import {
   mockPlatform,
@@ -107,9 +107,20 @@ describe('Platform Errors - Feature Unavailable', () => {
 
   test('should handle camera unavailable', async () => {
     await testEachPlatform(async (platform) => {
-      (Camera.Camera.isAvailableAsync as jest.Mock).mockResolvedValue(false);
+      let isAvailable = true;
 
-      const isAvailable = await Camera.Camera.isAvailableAsync();
+      const { getByTestId } = render(
+        <CameraView
+          testID="camera-view"
+          onMountError={() => {
+            isAvailable = false;
+          }}
+        />
+      );
+
+      fireEvent(getByTestId('camera-view'), 'onMountError', {
+        message: 'Camera not available on this device',
+      });
 
       expect(isAvailable).toBe(false);
       // Show error: "Camera not available on this device"

@@ -17,7 +17,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { secureGet, secureSet, secureDelete } from '../storage/secureTokenStorage';
 
 // Expo modules for permissions
-import * as Camera from 'expo-camera';
+import { Camera as ExpoCamera } from 'expo-camera';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -263,7 +263,7 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
       switch (capability) {
         case 'camera': {
-          const { status } = await Camera.requestCameraPermissionsAsync();
+          const { status } = await ExpoCamera.requestCameraPermissionsAsync();
           granted = status === 'granted';
           if (!granted) {
             Alert.alert(
@@ -388,7 +388,7 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     try {
       switch (capability) {
         case 'camera': {
-          const { status } = await Camera.getCameraPermissionsAsync();
+          const { status } = await ExpoCamera.getCameraPermissionsAsync();
           return status === 'granted';
         }
 

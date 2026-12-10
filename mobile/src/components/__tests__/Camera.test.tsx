@@ -17,24 +17,44 @@ import { render, waitFor, fireEvent } from '@testing-library/react-native';
 import { CameraScreen } from '../../screens/device/CameraScreen';
 import { cameraService } from '../../services/cameraService';
 
-// Mock expo-camera
+// Mock expo-camera (SDK 52)
 jest.mock('expo-camera', () => {
   const React = require('react');
   const { View } = require('react-native');
   const useCameraPermissions = jest.fn();
-  const Camera = React.forwardRef((props: any, ref: any) =>
-    React.createElement(View, { ...props, ref, testID: 'camera' })
-  );
-  Camera.useCameraPermissions = useCameraPermissions;
-  Camera.getCameraPermissionsAsync = jest.fn().mockResolvedValue({
+  const takePictureAsync = jest.fn().mockResolvedValue({
+    uri: 'file:///mock/photo.jpg',
+    width: 1920,
+    height: 1080,
+  });
+  const getCameraPermissionsAsync = jest.fn().mockResolvedValue({
     status: 'granted',
     granted: true,
     canAskAgain: true,
     expires: 'never',
   });
+  const requestCameraPermissionsAsync = jest.fn().mockResolvedValue({
+    status: 'granted',
+    granted: true,
+    canAskAgain: true,
+    expires: 'never',
+  });
+  const CameraView = React.forwardRef((props: any, ref: any) => {
+    React.useImperativeHandle(ref, () => ({ takePictureAsync }), []);
+    return React.createElement(View, { ...props, testID: 'camera-view' });
+  });
+
+  CameraView.useCameraPermissions = useCameraPermissions;
+  CameraView.getCameraPermissionsAsync = getCameraPermissionsAsync;
+  CameraView.requestCameraPermissionsAsync = requestCameraPermissionsAsync;
+
   return {
-    Camera,
+    CameraView,
+    // Backwards-compatible alias for any legacy imports in this file.
+    Camera: CameraView,
     useCameraPermissions,
+    getCameraPermissionsAsync,
+    requestCameraPermissionsAsync,
     CameraType: { front: 'front', back: 'back' },
     FlashMode: { on: 'on', off: 'off', auto: 'auto', torch: 'torch' },
     PermissionStatus: {

@@ -292,7 +292,8 @@ describe('Android Notification Channels - Presentation', () => {
 
     Notifications.setNotificationHandler({
       handleNotification: async () => ({
-        shouldShowAlert: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
         shouldPlaySound: true,
         shouldSetBadge: true,
       }),
@@ -305,23 +306,27 @@ describe('Android Notification Channels - Presentation', () => {
     );
   });
 
-  test('should present notification with channel ID', async () => {
-    (Notifications.presentNotificationAsync as jest.Mock).mockResolvedValue('notification-id');
+  test('should schedule notification with channel ID', async () => {
+    (Notifications.scheduleNotificationAsync as jest.Mock).mockResolvedValue('notification-id');
 
-    const content: Notifications.NotificationContentInput & {
-      channelId?: string;
-    } = {
+    const content: Notifications.NotificationContentInput = {
       title: 'Test Notification',
       body: 'Test body',
+    };
+    const trigger: Notifications.NotificationTriggerInput = {
       channelId: 'default-channel', // Required for Android Oreo+
     };
-    await Notifications.presentNotificationAsync(content);
+    await Notifications.scheduleNotificationAsync({ content, trigger });
 
-    expect(Notifications.presentNotificationAsync).toHaveBeenCalledWith(
-      expect.objectContaining({
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith({
+      content: {
+        title: 'Test Notification',
+        body: 'Test body',
+      },
+      trigger: {
         channelId: 'default-channel',
-      })
-    );
+      },
+    });
   });
 });
 

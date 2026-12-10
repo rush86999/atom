@@ -9,12 +9,74 @@ import { Platform } from 'react-native';
 import * as Device from 'expo-device';
 import { notificationService } from '../../services/notificationService';
 
+// The shared expo-device mock is a CommonJS-shaped object. Without
+// __esModule, Babel's namespace interop copies its exports into a separate
+// object for every importer, so assigning `Device.isDevice` in this test only
+// updates the test's copy and the service still sees the old value. Use a
+// getter/setter backed by shared state so every import surface observes the
+// same value.
+jest.mock('expo-device', () => {
+  const deviceState = { isDevice: true };
+
+  const Device = {
+    osName: 'iOS',
+    osVersion: '16.0',
+    modelName: 'iPhone 14',
+    modelId: 'iPhone14,7',
+    brand: 'Apple',
+    manufacturerName: 'Apple',
+    platformApiLevel: 16,
+    deviceYearClass: 2022,
+    totalMemory: 6 * 1024 * 1024 * 1024, // 6GB
+    supportedCpuArchitectures: ['arm64'],
+    get isDevice() {
+      return deviceState.isDevice;
+    },
+    set isDevice(value: boolean) {
+      deviceState.isDevice = value;
+    },
+  };
+
+  const moduleExports = {
+    __esModule: true,
+    default: Device,
+    ...Device,
+    Device,
+  };
+
+  // Keep the named export in sync with the default export as well.
+  Object.defineProperty(moduleExports, 'isDevice', {
+    enumerable: true,
+    configurable: true,
+    get() {
+      return deviceState.isDevice;
+    },
+    set(value: boolean) {
+      deviceState.isDevice = value;
+    },
+  });
+
+  return moduleExports;
+});
+
+const setMockDeviceStatus = (isDevice: boolean) => {
+  const deviceModule = jest.requireMock('expo-device') as any;
+  deviceModule.isDevice = isDevice;
+  if (deviceModule.default && typeof deviceModule.default === 'object') {
+    deviceModule.default.isDevice = isDevice;
+  }
+  if (deviceModule.Device && typeof deviceModule.Device === 'object') {
+    deviceModule.Device.isDevice = isDevice;
+  }
+};
+
 // Mock fetch
 global.fetch = jest.fn();
 
 describe('NotificationService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    setMockDeviceStatus(true);
     notificationService._resetState();
     (global.fetch as jest.Mock).mockReset();
     // Restore the default granted permission — an earlier test permanently
@@ -30,6 +92,12 @@ describe('NotificationService', () => {
       type: 'expo',
       data: 'ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]',
     });
+  });
+
+  afterEach(() => {
+    // Restore the physical-device default so simulator tests don't leak their
+    // Device.isDevice=false value into later tests.
+    setMockDeviceStatus(true);
   });
 
   // ========================================================================
@@ -108,7 +176,10 @@ describe('NotificationService', () => {
       expect(id).toBe('notification-id-123');
       expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          trigger: { seconds: 10 },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+            seconds: 10,
+          },
         })
       );
     });
@@ -757,11 +828,17 @@ describe('NotificationService', () => {
   // ========================================================================
 
   describe('Foreground Notifications', () => {
-    test('should present notification', async () => {
-      await Notifications.presentNotificationAsync({ title: 'Test', body: 'Test' }, 'id');
-      expect(Notifications.presentNotificationAsync).toHaveBeenCalledWith(
-        { title: 'Test', body: 'Test' },
-        'id'
+    test('should schedule immediate notification with null trigger', async () => {
+      await notificationService.initialize();
+      await notificationService.sendLocalNotification({ title: 'Test', body: 'Test' });
+      expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: expect.objectContaining({
+            title: 'Test',
+            body: 'Test',
+          }),
+          trigger: null,
+        })
       );
     });
 
@@ -890,7 +967,10 @@ describe('NotificationService', () => {
       expect(identifier).toBe('notification-id-123');
       expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          trigger: { seconds: 10 },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+            seconds: 10,
+          },
         })
       );
     });
@@ -1111,7 +1191,8 @@ describe('NotificationService', () => {
       expect(handler).not.toBeNull();
       const result = await handler.handleNotification();
       expect(result).toEqual({
-        shouldShowAlert: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
         shouldPlaySound: true,
         shouldSetBadge: true,
       });

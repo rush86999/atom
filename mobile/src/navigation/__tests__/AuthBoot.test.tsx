@@ -8,6 +8,9 @@
  * in. src/hooks/useColorScheme also did not exist (phantom import,
  * bundle-breaking).
  */
+// RNGH's real GestureHandlerRootView installs native handlers on mount; the
+// Jest environment has no native module, so load its scoped setup here.
+import 'react-native-gesture-handler/jestSetup';
 import React from 'react';
 import { render } from '@testing-library/react-native';
 

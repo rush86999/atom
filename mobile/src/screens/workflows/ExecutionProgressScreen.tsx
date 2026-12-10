@@ -52,7 +52,7 @@ export const ExecutionProgressScreen: React.FC = () => {
   // Polling interval for real-time updates (ref — the interval callback and
   // the fetch path both need the latest reference; state captured in the
   // interval closure would go stale after the first fetch)
-  const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const pollingIntervalRef = useRef<number | null>(null);
 
   // Fetch execution data
   const fetchExecutionData = useCallback(async (refresh: boolean = false) => {

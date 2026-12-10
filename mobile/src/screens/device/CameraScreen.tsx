@@ -27,13 +27,18 @@ import {
   Platform,
 } from 'react-native';
 import {
-  Camera,
-  CameraType,
-  FlashMode as ExpoFlashMode,
+  Camera as ExpoCamera,
+  CameraView,
   PermissionStatus,
+  useCameraPermissions,
+} from 'expo-camera';
+import type {
+  FlashMode as ExpoFlashMode,
+  VideoQuality as ExpoVideoQuality,
 } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
 import { cameraService, CameraMode, FlashMode, CapturedMedia } from '../../services/cameraService';
+import type { VideoQuality } from '../../services/cameraService';
 import { registerActiveCameraCapture, isActiveCameraCapture, CameraCaptureFn } from '../../services/cameraCaptureRegistry';
 
 interface CameraScreenProps {
@@ -43,13 +48,29 @@ interface CameraScreenProps {
       mode?: CameraMode;
       multiCapture?: boolean;
       maxCount?: number;
+      quality?: VideoQuality;
+      videoQuality?: ExpoVideoQuality;
+      mute?: boolean;
     };
   };
 }
 
+const toExpoVideoQuality = (quality?: VideoQuality): ExpoVideoQuality | undefined => {
+  switch (quality) {
+    case '2160p':
+    case '1080p':
+    case '720p':
+    case '480p':
+      return quality;
+    default:
+      // CameraView does not support the legacy '360p' video quality.
+      return undefined;
+  }
+};
+
 export const CameraScreen: React.FC<CameraScreenProps> = ({ navigation, route }) => {
-  const cameraRef = useRef<Camera>(null);
-  const [permission, requestPermission] = Camera.useCameraPermissions();
+  const cameraRef = useRef<CameraView>(null);
+  const [permission, requestPermission] = useCameraPermissions();
 
   // Camera state
   const [facing, setFacing] = useState<'back' | 'front'>('back');
@@ -99,6 +120,12 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({ navigation, route })
 
   const permissionGranted = permission?.granted === true;
 
+  // Video quality and mute are CameraView props in expo-camera v16. Only
+  // forward options that the caller already requested; no defaults are added.
+  const requestedVideoQuality =
+    route.params?.videoQuality ?? toExpoVideoQuality(route.params?.quality);
+  const requestedMute = route.params?.mute;
+
   // The preview can only become ready while it is rendered, which requires
   // permission. Drop readiness when permission is lost so a later grant waits
   // for onCameraReady instead of exposing a stale ref.
@@ -128,7 +155,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({ navigation, route })
         throw new Error('Camera preview is no longer available');
       }
 
-      const { status } = await Camera.getCameraPermissionsAsync();
+      const { status } = await ExpoCamera.getCameraPermissionsAsync();
 
       // The await above yields: the screen may have blurred, unmounted, or
       // been replaced by a newer preview. Re-validate before driving the ref
@@ -146,7 +173,11 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({ navigation, route })
         throw new Error('Camera preview is no longer available');
       }
 
-      return camera.takePictureAsync(options);
+      const photo = await camera.takePictureAsync(options);
+      if (!photo) {
+        throw new Error('Camera capture returned no photo');
+      }
+      return photo;
     };
 
     return registerActiveCameraCapture(captureFn);
@@ -243,13 +274,12 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({ navigation, route })
   const cameraFlashMode = (): ExpoFlashMode => {
     switch (flash) {
       case 'on':
-        return ExpoFlashMode.on;
+        return 'on';
       case 'auto':
-        return ExpoFlashMode.auto;
-      case 'torch':
-        return ExpoFlashMode.torch;
+        return 'auto';
       default:
-        return ExpoFlashMode.off;
+        // Torch is controlled separately by the `enableTorch` prop in v16.
+        return 'off';
     }
   };
 
@@ -257,20 +287,24 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({ navigation, route })
     <View style={styles.container}>
       <StatusBar barStyle="light-content" />
 
-      <Camera
+      <CameraView
         ref={cameraRef}
         style={styles.camera}
         onCameraReady={handleCameraReady}
-        type={facing === 'front' ? CameraType.front : CameraType.back}
-        flashMode={cameraFlashMode()}
-        barCodeScannerSettings={
+        facing={facing}
+        mode={mode === 'video' ? 'video' : 'picture'}
+        flash={cameraFlashMode()}
+        enableTorch={flash === 'torch'}
+        videoQuality={mode === 'video' ? requestedVideoQuality : undefined}
+        mute={mode === 'video' ? requestedMute : undefined}
+        barcodeScannerSettings={
           mode === 'barcode'
             ? {
-                barCodeTypes: ['qr', 'ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'code93'],
+                barcodeTypes: ['qr', 'ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'code93'],
               }
             : undefined
         }
-        onBarCodeScanned={
+        onBarcodeScanned={
           mode === 'barcode'
             ? ({ data }) => {
                 navigation.navigate('BarcodeResult', { data });
@@ -340,7 +374,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({ navigation, route })
             </Text>
           </View>
         )}
-      </Camera>
+      </CameraView>
     </View>
   );
 };

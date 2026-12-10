@@ -3,7 +3,7 @@
  *
  * Tests for Android-specific back button handling:
  * - BackHandler.addEventListener registration
- * - BackHandler.removeEventListener cleanup
+ * - BackHandler subscription cleanup
  * - Back button press handling (true = handled, false = exit)
  * - Back button behavior in stack navigators
  * - Back button vs swipe gesture interaction
@@ -92,7 +92,7 @@ describe('Android Back Button - BackHandler Registration', () => {
 describe('Android Back Button - Back Button Press Handling', () => {
   test('should handle back button press when return value is true', () => {
     const backHandlerMock = jest.fn(() => true);
-    BackHandler.addEventListener('hardwareBackPress', backHandlerMock);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', backHandlerMock);
 
     // Simulate back button press
     const subscriptions = (BackHandler as any).listeners?.hardwareBackPress || [];
@@ -101,12 +101,12 @@ describe('Android Back Button - Back Button Press Handling', () => {
       expect(handled).toBe(true); // Handler consumed the event
     }
 
-    BackHandler.removeEventListener('hardwareBackPress', backHandlerMock);
+    subscription.remove();
   });
 
   test('should exit app when back handler returns false', () => {
     const backHandlerMock = jest.fn(() => false); // Not handled, exit app
-    BackHandler.addEventListener('hardwareBackPress', backHandlerMock);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', backHandlerMock);
 
     // Simulate back button press
     const subscriptions = (BackHandler as any).listeners?.hardwareBackPress || [];
@@ -115,7 +115,7 @@ describe('Android Back Button - Back Button Press Handling', () => {
       expect(handled).toBe(false); // Not handled, app will exit
     }
 
-    BackHandler.removeEventListener('hardwareBackPress', backHandlerMock);
+    subscription.remove();
   });
 
   test('should call multiple back handlers in reverse order', () => {
@@ -123,9 +123,9 @@ describe('Android Back Button - Back Button Press Handling', () => {
     const handler2 = jest.fn(() => false);
     const handler3 = jest.fn(() => false);
 
-    BackHandler.addEventListener('hardwareBackPress', handler1);
-    BackHandler.addEventListener('hardwareBackPress', handler2);
-    BackHandler.addEventListener('hardwareBackPress', handler3);
+    const subscription1 = BackHandler.addEventListener('hardwareBackPress', handler1);
+    const subscription2 = BackHandler.addEventListener('hardwareBackPress', handler2);
+    const subscription3 = BackHandler.addEventListener('hardwareBackPress', handler3);
 
     // Handlers are called in LIFO order (last registered = first called)
     const subscriptions = (BackHandler as any).listeners?.hardwareBackPress || [];
@@ -135,9 +135,9 @@ describe('Android Back Button - Back Button Press Handling', () => {
       subscriptions[0]();
     }
 
-    BackHandler.removeEventListener('hardwareBackPress', handler1);
-    BackHandler.removeEventListener('hardwareBackPress', handler2);
-    BackHandler.removeEventListener('hardwareBackPress', handler3);
+    subscription1.remove();
+    subscription2.remove();
+    subscription3.remove();
   });
 });
 
@@ -160,7 +160,7 @@ describe('Android Back Button - Stack Navigator Integration', () => {
       return false; // Not handled, exit app
     });
 
-    BackHandler.addEventListener('hardwareBackPress', backHandler);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', backHandler);
 
     // Verify handler is registered (React Native mock doesn't actually call listeners)
     expect(backHandler).toBeDefined();
@@ -170,7 +170,7 @@ describe('Android Back Button - Stack Navigator Integration', () => {
     expect(result).toBe(true);
     expect(mockNavigation.goBack).toHaveBeenCalled();
 
-    BackHandler.removeEventListener('hardwareBackPress', backHandler);
+    subscription.remove();
   });
 
   test('should exit app when stack navigator is at root', () => {
@@ -185,7 +185,7 @@ describe('Android Back Button - Stack Navigator Integration', () => {
       return false; // Exit app
     });
 
-    BackHandler.addEventListener('hardwareBackPress', backHandler);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', backHandler);
 
     // Simulate back button press at root
     const subscriptions = (BackHandler as any).listeners?.hardwareBackPress || [];
@@ -194,7 +194,7 @@ describe('Android Back Button - Stack Navigator Integration', () => {
       expect(handled).toBe(false); // Not handled, exit app
     }
 
-    BackHandler.removeEventListener('hardwareBackPress', backHandler);
+    subscription.remove();
   });
 });
 
@@ -217,14 +217,14 @@ describe('Android Back Button - Modal/Dialog Behavior', () => {
       return false; // Not handled
     });
 
-    BackHandler.addEventListener('hardwareBackPress', backHandler);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', backHandler);
 
     // Test handler logic directly
     const result = backHandler();
     expect(result).toBe(true);
     expect(mockModal.close).toHaveBeenCalled();
 
-    BackHandler.removeEventListener('hardwareBackPress', backHandler);
+    subscription.remove();
   });
 
   test('should not exit app when modal is visible', () => {
@@ -236,7 +236,7 @@ describe('Android Back Button - Modal/Dialog Behavior', () => {
       return mockModal.visible; // true = handled
     });
 
-    BackHandler.addEventListener('hardwareBackPress', backHandler);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', backHandler);
 
     const subscriptions = (BackHandler as any).listeners?.hardwareBackPress || [];
     if (subscriptions.length > 0) {
@@ -244,7 +244,7 @@ describe('Android Back Button - Modal/Dialog Behavior', () => {
       expect(handled).toBe(true); // Modal consumed the event
     }
 
-    BackHandler.removeEventListener('hardwareBackPress', backHandler);
+    subscription.remove();
   });
 });
 
@@ -262,14 +262,14 @@ describe('Android Back Button - Swipe Gesture Interaction', () => {
       return true;
     });
 
-    BackHandler.addEventListener('hardwareBackPress', backHandler);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', backHandler);
 
     // Test handler logic directly
     const result = backHandler();
     expect(result).toBe(true);
     expect(navigationGoBack).toHaveBeenCalled();
 
-    BackHandler.removeEventListener('hardwareBackPress', backHandler);
+    subscription.remove();
   });
 
   test('should prevent accidental back button presses', () => {
@@ -280,7 +280,7 @@ describe('Android Back Button - Swipe Gesture Interaction', () => {
       return confirmCount < 2;
     });
 
-    BackHandler.addEventListener('hardwareBackPress', backHandler);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', backHandler);
 
     const subscriptions = (BackHandler as any).listeners?.hardwareBackPress || [];
 
@@ -296,7 +296,7 @@ describe('Android Back Button - Swipe Gesture Interaction', () => {
       expect(handled2).toBe(false); // Second press exits app
     }
 
-    BackHandler.removeEventListener('hardwareBackPress', backHandler);
+    subscription.remove();
   });
 });
 
@@ -325,9 +325,9 @@ describe('Android Back Button - Platform-Specific Behavior', () => {
 
     if (backHandlerRegistered) {
       const addEventListenerSpy = jest.spyOn(BackHandler, 'addEventListener');
-      BackHandler.addEventListener('hardwareBackPress', backHandler);
+      const subscription = BackHandler.addEventListener('hardwareBackPress', backHandler);
       expect(addEventListenerSpy).toHaveBeenCalledWith('hardwareBackPress', backHandler);
-      BackHandler.removeEventListener('hardwareBackPress', backHandler);
+      subscription.remove();
       addEventListenerSpy.mockRestore();
     }
 
@@ -342,7 +342,7 @@ describe('Android Back Button - Platform-Specific Behavior', () => {
 describe('Android Back Button - Edge Cases', () => {
   test('should handle rapid back button presses', () => {
     const backHandler = jest.fn(() => true);
-    BackHandler.addEventListener('hardwareBackPress', backHandler);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', backHandler);
 
     // Simulate rapid presses by calling handler directly
     for (let i = 0; i < 5; i++) {
@@ -351,7 +351,7 @@ describe('Android Back Button - Edge Cases', () => {
 
     expect(backHandler).toHaveBeenCalledTimes(5);
 
-    BackHandler.removeEventListener('hardwareBackPress', backHandler);
+    subscription.remove();
   });
 
   test('should cleanup back handler on component unmount', () => {
@@ -381,7 +381,7 @@ describe('Android Back Button - Edge Cases', () => {
       throw new Error('Back handler error');
     });
 
-    BackHandler.addEventListener('hardwareBackPress', errorHandler);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', errorHandler);
 
     const subscriptions = (BackHandler as any).listeners?.hardwareBackPress || [];
 
@@ -390,6 +390,6 @@ describe('Android Back Button - Edge Cases', () => {
       expect(() => subscriptions[0]()).toThrow('Back handler error');
     }
 
-    BackHandler.removeEventListener('hardwareBackPress', errorHandler);
+    subscription.remove();
   });
 });
