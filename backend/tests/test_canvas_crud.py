@@ -112,23 +112,168 @@ class TestCanvasAwareLearning:
 
 
 class TestEpisodeCanvasCapture:
+    """Execution action ids come only from this run's retained receipts.
 
-    def test_episode_has_canvas_snapshots_in_metadata(self):
-        """The episode metadata schema includes canvas_snapshots."""
-        from core.episode_service import EpisodeService
-        import inspect
-        source = inspect.getsource(EpisodeService._extract_canvas_metadata)
-        assert "canvas_snapshots" in source, \
-            "Episode metadata should capture canvas_snapshots (raw content, not just IDs)"
+    A same-session CanvasAudit edit is legitimate chat context, but it is not
+    evidence that the execution presented anything. The old source-string
+    checks could not prove that distinction, so these tests use the real ORM
+    rows and the production segmentation reader.
+    """
 
-    def test_episode_captures_canvas_by_session(self):
-        """Episode capture falls back to session-based CanvasAudit lookup."""
-        from core.episode_service import EpisodeService
-        import inspect
-        source = inspect.getsource(EpisodeService._extract_canvas_metadata)
-        assert "session_id" in source, \
-            "Episode canvas capture should use session_id as fallback when canvas_id is missing"
-        assert "CanvasAudit" in source
+    @staticmethod
+    def _service(db_session):
+        from core.episode_segmentation_service import EpisodeSegmentationService
+
+        # Only the DB-backed reader is under test; skip unrelated LLM/LanceDB
+        # construction.
+        service = EpisodeSegmentationService.__new__(EpisodeSegmentationService)
+        service.db = db_session
+        return service
+
+    def _seed_execution(self, db_session, *, session_id, include_present=True):
+        import uuid
+
+        from core.models import AgentExecution, Canvas, CanvasAudit
+
+        canvas_id = f"cv-{uuid.uuid4().hex[:8]}"
+        execution_id = f"exec-{uuid.uuid4().hex[:8]}"
+        present_id = f"present-{uuid.uuid4().hex[:8]}"
+        edit_id = f"edit-{uuid.uuid4().hex[:8]}"
+
+        db_session.add(Canvas(
+            id=canvas_id,
+            tenant_id="tenant-1",
+            workspace_id="workspace-1",
+            created_by="user-1",
+            name="Receipt canvas",
+            canvas_type="markdown",
+            status="active",
+        ))
+        db_session.add(CanvasAudit(
+            id=edit_id,
+            canvas_id=canvas_id,
+            tenant_id="tenant-1",
+            session_id=session_id,
+            action_type="update",
+            canvas_type="markdown",
+            user_id="user-1",
+            agent_id="agent-1",
+            details_json={
+                "tenant_id": "tenant-1",
+                "workspace_id": "workspace-1",
+                "operation_id": "same-session-edit-op",
+                "content": "edited in chat",
+            },
+        ))
+        receipts = []
+        if include_present:
+            db_session.add(CanvasAudit(
+                id=present_id,
+                canvas_id=canvas_id,
+                tenant_id="tenant-1",
+                session_id=session_id,
+                action_type="present",
+                canvas_type="markdown",
+                user_id="user-1",
+                agent_id="agent-1",
+                details_json={
+                    "tenant_id": "tenant-1",
+                    "workspace_id": "workspace-1",
+                    "operation_id": "present-op-1",
+                },
+            ))
+            receipts.append({
+                "audit_id": present_id,
+                "canvas_id": canvas_id,
+                "operation_id": "present-op-1",
+                "execution_id": execution_id,
+                "validated": True,
+            })
+
+        db_session.add(AgentExecution(
+            id=execution_id,
+            agent_id="agent-1",
+            tenant_id="tenant-1",
+            workspace_id="workspace-1",
+            status="completed",
+            metadata_json={"canvas_presentation_receipts": receipts},
+        ))
+        db_session.commit()
+        return db_session.get(AgentExecution, execution_id), present_id, edit_id
+
+    def test_same_session_edit_is_excluded_from_execution_action_ids(
+        self, db_session,
+    ):
+        session_id = "session-same-edit"
+        execution, present_id, edit_id = self._seed_execution(
+            db_session, session_id=session_id)
+
+        context = self._service(db_session)._execution_canvas_context(execution)
+
+        assert context["context_basis"] == "verified_presentation_receipt"
+        assert context["canvas_action_ids"] == [present_id]
+        assert edit_id not in context["canvas_action_ids"]
+
+    @pytest.mark.asyncio
+    async def test_chat_context_stays_separately_labelled(self, db_session):
+        import uuid
+
+        from core.models import ChatMessage, EpisodeSegment
+
+        session_id = "session-chat-labelled"
+        _execution, _present_id, _edit_id = self._seed_execution(
+            db_session, session_id=session_id)
+        episode_id = f"episode-{uuid.uuid4().hex[:8]}"
+        message = ChatMessage(
+            id=f"msg-{uuid.uuid4().hex[:8]}",
+            conversation_id=session_id,
+            tenant_id="tenant-1",
+            role="user",
+            content="please edit that canvas",
+        )
+        db_session.add(message)
+        db_session.commit()
+
+        service = self._service(db_session)
+        await service._create_segments(
+            {"id": episode_id},
+            [message],
+            [],
+            {0},
+            {
+                "canvas_id": "same-session-canvas",
+                "presentation_summary": "session-scoped canvas edit",
+            },
+        )
+
+        segment = db_session.query(EpisodeSegment).filter(
+            EpisodeSegment.episode_id == episode_id,
+            EpisodeSegment.segment_type == "conversation",
+        ).one()
+        assert segment.canvas_context["context_basis"] == "chat_session"
+        assert "canvas_action_ids" not in segment.canvas_context
+
+    def test_legacy_explicit_canvas_id_is_advisory_without_action_ids(
+        self, db_session,
+    ):
+        from core.models import CanvasAudit
+
+        execution, _present_id, edit_id = self._seed_execution(
+            db_session, session_id="session-legacy", include_present=False)
+        canvas_id = db_session.get(CanvasAudit, edit_id).canvas_id
+        execution.metadata_json = {"canvas_id": canvas_id}
+        db_session.commit()
+        db_session.refresh(execution)
+
+        context = self._service(db_session)._execution_canvas_context(execution)
+
+        assert context["canvas_id"] == canvas_id
+        assert "canvas_action_ids" not in context
+        assert context["context_basis"] == "legacy_explicit_metadata_advisory"
+
+
+
+
 
 
 class TestReadCanvasAfterEventRows:

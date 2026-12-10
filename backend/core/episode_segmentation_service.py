@@ -17,11 +17,13 @@ import os
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 import uuid
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.database import get_db_session
 from core.lancedb_handler import get_lancedb_handler
 from core.models import (
+    AgentEpisode,
     AgentExecution,
     AgentFeedback,
     AgentRegistry,
@@ -60,6 +62,61 @@ class SegmentationBoundary(NamedTuple):
 # Configuration
 TIME_GAP_THRESHOLD_MINUTES = 30
 SEMANTIC_SIMILARITY_THRESHOLD = 0.75
+
+
+def _as_utc(value: Any) -> Optional[datetime]:
+    """Normalize a persisted timestamp for safe cross-dialect comparison."""
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _persisted_session_identity(execution: AgentExecution) -> Optional[str]:
+    """Return the exact chat-session binding stored on an execution, if any.
+
+    The canonical chat execution writer already stamps
+    ``metadata_json["session_id"]``. GenericAgent uses the same convention, so
+    this is the durable receipt identity recall can trust.
+    """
+    metadata = getattr(execution, "metadata_json", None)
+    if not isinstance(metadata, dict):
+        return None
+    value = metadata.get("session_id")
+    if value is None:
+        return None
+    value = str(value).strip()
+    return value or None
+
+
+def _select_session_executions(
+    executions: List[AgentExecution],
+    session_id: str,
+    last_message_time: Optional[datetime] = None,
+) -> List[AgentExecution]:
+    """Bind executions to one chat session without same-agent time guessing.
+
+    An explicitly persisted ``metadata_json.session_id`` is authoritative: a
+    matching run is included even when its row was first written at completion
+    (after the last chat message), and a run bound to another session is
+    excluded even when its timestamps overlap. Rows written before session
+    affinity was persisted keep the legacy same-agent time-window behavior.
+    """
+    target = str(session_id)
+    cutoff = _as_utc(last_message_time)
+    selected: List[AgentExecution] = []
+    for execution in executions:
+        bound = _persisted_session_identity(execution)
+        if bound is not None:
+            if bound == target:
+                selected.append(execution)
+            continue
+        started = _as_utc(getattr(execution, "started_at", None))
+        if cutoff is not None and started is not None and started > cutoff:
+            continue
+        selected.append(execution)
+    return selected
 
 
 class EpisodeBoundaryDetector:
@@ -286,12 +343,217 @@ class EpisodeSegmentationService:
         """Construct the default ``LLMService`` used when no handler is injected."""
         return LLMService(workspace_id="default")
 
+    @staticmethod
+    def _deterministic_episode_id(
+        session_id: str, agent_id: str, execution_id: str
+    ) -> str:
+        """Stable uuid for the exact (agent, session, execution) run.
+
+        Uses uuid5 so sequential retries of the same run compute the same
+        primary key on every process/restart. The input includes all three
+        identity dimensions: the same execution in a different session (or by
+        a different agent) is deliberately a different episode.
+        """
+        return str(
+            uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"agent-chat-episode:{agent_id}:{session_id}:{execution_id}",
+            )
+        )
+
+    def _resolve_bound_execution(
+        self,
+        execution_id: str,
+        session: ChatSession,
+        agent_id: str,
+    ) -> Optional[AgentExecution]:
+        """Return the exact execution only when its persisted receipt matches.
+
+        An exact caller supplies one server-trusted execution id. That id is
+        accepted only when the execution itself persists
+        ``metadata_json["session_id"] == str(session.id)`` and its
+        ``agent_id`` exactly equals the requested agent. There is no reverse
+        link or same-agent/time-window inference here: missing or
+        contradictory linkage returns ``None`` so the caller can refuse the
+        exact path instead of silently relabeling a legacy episode.
+
+        Owner and tenant checks remain as additional contradictions when the
+        records expose them; the session/agent receipt is mandatory.
+        """
+        try:
+            execution = self.db.query(AgentExecution).filter(
+                AgentExecution.id == execution_id
+            ).first()
+        except Exception as e:
+            logger.warning(f"Failed to load execution {execution_id}: {e}")
+            return None
+
+        if execution is None:
+            logger.warning(f"Execution {execution_id} not found")
+            return None
+
+        # --- mandatory exact session receipt -------------------------------
+        target_session_id = getattr(session, "id", None)
+        persisted_session_id = _persisted_session_identity(execution)
+        if target_session_id is None or persisted_session_id is None:
+            logger.warning(
+                f"Execution {execution_id} has no persisted session_id "
+                f"receipt for session {target_session_id}"
+            )
+            return None
+        if persisted_session_id != str(target_session_id):
+            logger.warning(
+                f"Execution {execution_id} persists session "
+                f"{persisted_session_id}, not {target_session_id}"
+            )
+            return None
+
+        # --- mandatory exact agent identity --------------------------------
+        exec_agent_id = getattr(execution, "agent_id", None)
+        if exec_agent_id is None or str(exec_agent_id) != str(agent_id):
+            logger.warning(
+                f"Execution {execution_id} belongs to agent {exec_agent_id}, "
+                f"not {agent_id}"
+            )
+            return None
+
+        metadata = getattr(execution, "metadata_json", None) or {}
+        if not isinstance(metadata, dict):
+            metadata = {}
+
+        # --- owner binding --------------------------------------------------
+        agent_row = (
+            self.db.query(AgentRegistry)
+            .filter(AgentRegistry.id == agent_id)
+            .first()
+        )
+        owner_refs = set()
+        for key in ("user_id", "owner_id", "owner_user_id"):
+            value = metadata.get(key)
+            if value:
+                owner_refs.add(value)
+        if agent_row is not None and getattr(agent_row, "user_id", None):
+            owner_refs.add(agent_row.user_id)
+        session_user_id = getattr(session, "user_id", None)
+        if session_user_id and owner_refs and session_user_id not in owner_refs:
+            logger.warning(
+                f"Execution {execution_id} owner(s) {sorted(owner_refs)} do not "
+                f"match session owner {session_user_id}"
+            )
+            return None
+
+        # --- tenant binding (when both sides know it) ----------------------
+        exec_tenant_id = getattr(execution, "tenant_id", None)
+        service_tenant_id = getattr(self, "tenant_id", None)
+        if service_tenant_id and exec_tenant_id and service_tenant_id != exec_tenant_id:
+            logger.warning(
+                f"Execution {execution_id} tenant {exec_tenant_id} does not "
+                f"match service tenant {service_tenant_id}"
+            )
+            return None
+        agent_tenant_id = (
+            getattr(agent_row, "tenant_id", None) if agent_row is not None else None
+        )
+        if agent_tenant_id and exec_tenant_id and agent_tenant_id != exec_tenant_id:
+            logger.warning(
+                f"Execution {execution_id} tenant {exec_tenant_id} does not "
+                f"match agent tenant {agent_tenant_id}"
+            )
+            return None
+
+        return execution
+
+    @staticmethod
+    def _existing_episode_payload(
+        row: AgentEpisode,
+        session: ChatSession,
+        execution_id: str,
+    ) -> Dict[str, Any]:
+        """Reconstruct the episode dict a retry would otherwise rebuild.
+
+        Read-only: used when the deterministic ledger row already exists so
+        no columns, segments, back-links, or vector documents are rewritten.
+        """
+        metadata = getattr(row, "metadata_json", None) or {}
+        if not isinstance(metadata, dict):
+            metadata = {}
+        return {
+            "id": row.id,
+            "title": metadata.get("title") or row.task_description or "Episode",
+            "description": metadata.get("description") or "",
+            "summary": metadata.get("summary") or row.task_description or "",
+            "agent_id": row.agent_id,
+            "user_id": getattr(session, "user_id", None),
+            "workspace_id": getattr(row, "workspace_id", None) or "default",
+            "tenant_id": getattr(row, "tenant_id", None),
+            "session_id": getattr(row, "session_id", None)
+            or getattr(session, "id", None),
+            "execution_id": getattr(row, "execution_id", None) or execution_id,
+            "status": getattr(row, "status", None),
+            "outcome": getattr(row, "outcome", None),
+            "topics": metadata.get("topics", []),
+            "maturity_at_time": getattr(row, "maturity_at_time", None),
+            "human_intervention_count": getattr(
+                row, "human_intervention_count", 0
+            )
+            or 0,
+            "constitutional_score": getattr(row, "constitutional_score", None),
+            "canvas_ids": (
+                metadata.get("canvas_ids")
+                or getattr(row, "canvas_ids", None)
+                or []
+            ),
+            "canvas_action_count": (
+                metadata.get("canvas_action_count")
+                or getattr(row, "canvas_action_count", 0)
+                or 0
+            ),
+            "feedback_ids": metadata.get("feedback_ids", []),
+            "reused": True,
+        }
+
+    def _resolve_execution_canvas_audits(
+        self, execution: Optional[AgentExecution]
+    ) -> List[CanvasAudit]:
+        """Return the durable verified presentation rows for one execution.
+
+        Session-scoped ``CanvasAudit`` rows are chat context, not execution
+        provenance. Only receipts retained on this exact ``AgentExecution``
+        that still resolve to the same Canvas/audit agent and tenant/workspace
+        scope are returned. Missing, stale, or contradictory receipts prove
+        nothing and are therefore absent (never replaced by a session row).
+        """
+        if execution is None:
+            return []
+        metadata = getattr(execution, "metadata_json", None)
+        if not isinstance(metadata, dict):
+            metadata = {}
+        receipts = metadata.get("canvas_presentation_receipts")
+        if not receipts:
+            return []
+        try:
+            from tools.canvas_tool import resolve_retained_presentation_receipts
+
+            return resolve_retained_presentation_receipts(
+                self.db,
+                receipts,
+                execution_id=getattr(execution, "id", None),
+                agent_id=getattr(execution, "agent_id", None),
+                tenant_id=getattr(execution, "tenant_id", None),
+                workspace_id=getattr(execution, "workspace_id", None),
+            )
+        except Exception as exc:  # noqa: BLE001 - unavailable proof is absent
+            logger.debug(
+                "execution canvas receipts skipped: %s", type(exc).__name__)
+            return []
+
     async def create_episode_from_session(
         self,
         session_id: str,
         agent_id: str,
         title: Optional[str] = None,
-        force_create: bool = False
+        force_create: bool = False,
+        execution_id: Optional[str] = None,
     ) -> Optional[Any]:
         """
         Main method: Create episode from chat session
@@ -301,6 +563,21 @@ class EpisodeSegmentationService:
             agent_id: Agent ID
             title: Optional title (auto-generated if not provided)
             force_create: Force episode creation even if small
+            execution_id: Optional exact AgentExecution id supplied by the
+                server for the run that produced this session turn. When
+                provided, the execution must persist
+                ``metadata_json["session_id"] == session_id`` and an exact
+                matching ``agent_id``; missing or contradictory linkage
+                returns ``None`` rather than falling back to a legacy episode.
+                The exact run is the only execution bound to the episode. Its
+                real workspace/tenant are used for the ledger row and the
+                mapped AgentEpisode ``session_id``/``execution_id`` columns
+                are populated. A deterministic episode id makes sequential or
+                concurrent retries of the exact run + session reuse the
+                existing row instead of writing duplicate children. Positional
+                callers are unaffected because the argument is appended last;
+                omitting it preserves the legacy UUID / default-workspace
+                behavior exactly.
 
         Returns:
             Created Episode object or None
@@ -314,26 +591,112 @@ class EpisodeSegmentationService:
             logger.error(f"Session {session_id} not found")
             return None
 
+        # 1.5 Resolve the optional exact execution identity. When an
+        # execution id is supplied it is a hard identity contract: the
+        # execution must persist this exact chat session and agent. Missing
+        # or contradictory linkage returns None rather than silently falling
+        # back to a legacy episode that could relabel a different run.
+        bound_execution = None
+        episode_id: Optional[str] = None
+        exact_execution = bool(execution_id)
+        if exact_execution:
+            bound_execution = self._resolve_bound_execution(
+                execution_id=execution_id,
+                session=session,
+                agent_id=agent_id,
+            )
+            if bound_execution is None:
+                logger.warning(
+                    f"Execution {execution_id} lacks exact persisted linkage "
+                    f"to session {session_id}/agent {agent_id}; refusing to "
+                    f"create an episode"
+                )
+                return None
+
+            # Deterministic id: retrying the exact (agent, session,
+            # execution) triple lands on the same primary key, so the
+            # ledger keeps exactly one episode for the run.
+            episode_id = self._deterministic_episode_id(
+                session_id=session_id,
+                agent_id=agent_id,
+                execution_id=execution_id,
+            )
+            existing = self.db.query(AgentEpisode).filter(
+                AgentEpisode.id == episode_id
+            ).first()
+            if existing is not None:
+                # Sequential retry: the run already owns a ledger row.
+                # Do not rewrite it (in particular never rewrite a
+                # completed row) and do not create duplicate segments,
+                # feedback back-links, or LanceDB documents.
+                logger.info(
+                    f"Episode {episode_id} already exists for execution "
+                    f"{execution_id} (status={existing.status}); reusing"
+                )
+                return self._existing_episode_payload(
+                    existing, session=session, execution_id=execution_id
+                )
+
         # 2. Get messages and executions
         messages = self.db.query(ChatMessage).filter(
             ChatMessage.conversation_id == session_id
         ).order_by(ChatMessage.created_at.asc()).all()
 
-        # Executions are linked by agent_id and time range (AgentExecution has no session_id field)
-        executions_query = self.db.query(AgentExecution).filter(
-            AgentExecution.agent_id == agent_id,
-            AgentExecution.started_at >= session.created_at
-        )
-        if messages:
-            last_message_time = getattr(messages[-1], "created_at", None)
-            if isinstance(last_message_time, datetime):
-                executions_query = executions_query.filter(
-                    AgentExecution.started_at <= last_message_time
-                )
-        executions = executions_query.order_by(AgentExecution.started_at.asc()).all()
+        # An exact caller binds exactly one requested run. Inferred legacy
+        # rows (same agent/session time window) must not add execution
+        # segments to that run. Legacy callers keep the existing
+        # session-affinity query below unchanged.
+        if exact_execution:
+            executions = [bound_execution]
+        else:
+            # Executions carry an exact persisted chat identity (the same
+            # ``metadata_json.session_id`` convention used by the canonical
+            # chat execution writer). Bind on that identity first; apply the
+            # legacy same-agent time window only to rows that predate session
+            # affinity. A run bound to a different chat is never borrowed.
+            from sqlalchemy import and_, or_
+
+            last_message_time = None
+            if messages:
+                candidate_last_time = getattr(messages[-1], "created_at", None)
+                if isinstance(candidate_last_time, datetime):
+                    last_message_time = candidate_last_time
+            session_key = AgentExecution.metadata_json["session_id"].as_string()
+            legacy_window = [
+                AgentExecution.started_at >= session.created_at,
+            ]
+            if last_message_time is not None:
+                legacy_window.append(
+                    AgentExecution.started_at <= last_message_time)
+            executions_query = self.db.query(AgentExecution).filter(
+                AgentExecution.agent_id == agent_id,
+                or_(
+                    session_key == str(session_id),
+                    and_(
+                        or_(session_key.is_(None), session_key == ""),
+                        *legacy_window,
+                    ),
+                ),
+            )
+            executions = _select_session_executions(
+                executions_query.order_by(AgentExecution.started_at.asc()).all(),
+                session_id,
+                last_message_time,
+            )
 
         # 2.5. Fetch canvas and feedback context (NEW)
-        canvas_audits = self._fetch_canvas_context(session_id)
+        # An exact run derives its episode canvas provenance only from the
+        # verified presentation receipts retained on that AgentExecution.
+        # Session-scoped audits (including unrelated manual edits in the same
+        # chat) stay chat context and must not become this episode's metadata
+        # or receive its back-link. Legacy callers without an exact run keep
+        # the existing session-scoped behavior unchanged.
+        if exact_execution:
+            canvas_audits = self._resolve_execution_canvas_audits(
+                bound_execution
+            )
+        else:
+            canvas_audits = self._fetch_canvas_context(session_id)
         feedback_records = self._fetch_feedback_context(session_id, agent_id, [e.id for e in executions])
 
         # 2.6. Extract canvas context with LLM-generated summaries (Phase 21)
@@ -388,7 +751,24 @@ class EpisodeSegmentationService:
         # directly — segments + LanceDB archival are the source of truth).
         # We surface canvas_ids / feedback_ids / canvas_action_count on the
         # dict so callers (and tests) can verify source-record linkage.
-        episode_id = str(uuid.uuid4())
+        if episode_id is None:
+            # Legacy path (no exact execution supplied): random identity.
+            episode_id = str(uuid.uuid4())
+
+        # Real identity of the persisted run when an execution was supplied;
+        # legacy default otherwise. AgentEpisode.tenant_id is NOT NULL, so
+        # fall back to the service/env tenant or "default".
+        workspace_id = (
+            getattr(bound_execution, "workspace_id", None)
+            if bound_execution is not None
+            else None
+        ) or "default"
+        tenant_id = (
+            getattr(bound_execution, "tenant_id", None)
+            if bound_execution is not None
+            else None
+        ) or getattr(self, "tenant_id", None) or "default"
+
         episode = {
             "id": episode_id,
             "title": title or self._generate_title(messages, executions),
@@ -396,12 +776,17 @@ class EpisodeSegmentationService:
             "summary": self._generate_summary(messages, executions),
             "agent_id": agent_id,
             "user_id": session.user_id,
-            "workspace_id": "default",
+            "workspace_id": workspace_id,
+            "tenant_id": tenant_id,
             "session_id": session_id,
+            "execution_id": execution_id if bound_execution is not None else None,
             "status": "completed",
             "outcome": episode_outcome,  # derived once at line 274
             "topics": self._extract_topics(messages, executions),
-            "maturity_at_time": self._get_agent_maturity(agent_id),
+            "maturity_at_time": (
+                self._get_agent_maturity(agent_id)
+                if agent_id is not None else "STUDENT"
+            ),
             "human_intervention_count": self._count_interventions(executions),
             "constitutional_score": None,
             # Source-record linkage (populated by the back-linkage step
@@ -411,34 +796,27 @@ class EpisodeSegmentationService:
             "feedback_ids": [f.id for f in feedback_records],
         }
 
-        # 4.5. Link back to source records — BUT defer the commit until AFTER
-        # segments and LanceDB archival succeed (Bug #11). Previously the
-        # commit here ran before _create_segments, so a segment-creation
-        # failure left dangling episode_id references pointing at an episode
-        # with no segments, and a LanceDB failure left an episode invisible
-        # to semantic retrieval.
-        for canvas in canvas_audits:
-            canvas.episode_id = episode_id
+        # Legacy compatibility: a session can carry no agent identity.
+        # AgentEpisode.agent_id is NOT NULL, so writing the ledger parent would
+        # raise an IntegrityError and there is no valid parent for segments or
+        # feedback/canvas back-links to reference. Return the same advisory
+        # episode dict without a fake ledger entry, dangling children, or a
+        # mutated source record. The exact-execution path already requires a
+        # matching agent above, so it remains strict.
+        if agent_id is None:
+            logger.warning(
+                f"Session {session_id} has no agent_id; returning advisory "
+                f"episode without persisting AgentEpisode or segments"
+            )
+            return episode
 
-        for feedback in feedback_records:
-            feedback.episode_id = episode_id
-
-        # 5. Create segments (BEFORE commit so failure rolls back back-links too)
-        await self._create_segments(episode, messages, executions, message_boundaries, canvas_context)
-
-        # 6. Archive to LanceDB. Pass canvas_context so its presentation_summary
-        # is concatenated into the embedded text (Gap C).
-        await self._archive_to_lancedb(episode, canvas_context)
-
-        # 7. NOW commit — segments + back-links + episode all land together.
-        # Also persist the AgentEpisode row: graduation-progress counts
-        # AgentEpisode.outcome == "success" from SQL, so without this the
-        # episode-counter criteria could never advance for any agent (the
-        # dict above is intentionally not an ORM model — segments + LanceDB
-        # remain the retrieval source of truth; this row is the ledger).
+        # 4.5. Persist the AgentEpisode ledger parent FIRST and flush it in
+        # this transaction. EpisodeSegment.episode_id and the CanvasAudit /
+        # AgentFeedback back-links all reference this row; with foreign keys
+        # enforced, committing children before the parent fails. The flush is
+        # not a commit: the parent, every child segment, and every back-link
+        # still land together on the single SQL commit below.
         try:
-            from core.models import AgentEpisode
-
             # The agent's REAL confidence — a hardcoded 0.5 here fed the
             # readiness confidence factor (0.2 weight at INTERN) a constant
             # unrelated to how the hire is actually doing.
@@ -450,11 +828,33 @@ class EpisodeSegmentationService:
                 if _agent_row is not None and _agent_row.confidence_score is not None
                 else 0.5
             )
+            _ledger_metadata = {
+                "session_id": session_id,
+                "topics": episode.get("topics", []),
+            }
+            if bound_execution is not None:
+                # Keep enough identity on the row to reconstruct it on a
+                # retry without rewriting the completed episode.
+                _ledger_metadata.update({
+                    "execution_id": execution_id,
+                    "workspace_id": workspace_id,
+                    "tenant_id": tenant_id,
+                    "title": episode.get("title"),
+                    "description": episode.get("description"),
+                    "summary": episode.get("summary"),
+                    "canvas_ids": episode.get("canvas_ids", []),
+                    "canvas_action_count": episode.get("canvas_action_count", 0),
+                    "feedback_ids": episode.get("feedback_ids", []),
+                })
             self.db.add(AgentEpisode(
                 id=episode_id,
                 agent_id=agent_id,
-                tenant_id=getattr(self, "tenant_id", None) or "default",
-                workspace_id="default",
+                tenant_id=tenant_id,
+                execution_id=execution_id if bound_execution is not None else None,
+                workspace_id=workspace_id,
+                session_id=session_id if bound_execution is not None else None,
+                canvas_ids=episode.get("canvas_ids", []),
+                canvas_action_count=episode.get("canvas_action_count", 0),
                 task_description=episode.get("task_description") or episode.get("summary"),
                 maturity_at_time=episode.get("maturity_at_time") or "student",
                 constitutional_score=episode.get("constitutional_score"),
@@ -463,12 +863,82 @@ class EpisodeSegmentationService:
                 outcome="success" if episode_outcome in ("success", "completed") else (episode_outcome or "partial"),
                 success=episode_outcome in ("success", "completed"),
                 status="completed",
-                metadata_json={"session_id": session_id, "topics": episode.get("topics", [])},
+                metadata_json=_ledger_metadata,
             ))
-        except Exception as ep_row_err:  # ledger write must not kill archival
-            logger.warning(f"AgentEpisode ledger row not persisted: {ep_row_err}")
+            self.db.flush()
+        except IntegrityError:
+            # A concurrent exact retry may have inserted the same
+            # deterministic parent primary key first. Roll back this entire
+            # attempt and reuse the winner's committed row. If no such row
+            # exists this is a genuine integrity failure, not a retry race,
+            # so it must not be swallowed or mislabeled as a reused episode.
+            self.db.rollback()
+            if exact_execution:
+                existing = self.db.query(AgentEpisode).filter(
+                    AgentEpisode.id == episode_id
+                ).first()
+                if existing is not None:
+                    logger.info(
+                        f"Concurrent retry lost insert race for episode "
+                        f"{episode_id}; reusing committed row"
+                    )
+                    return self._existing_episode_payload(
+                        existing, session=session, execution_id=execution_id
+                    )
+            raise
+        except Exception:
+            self.db.rollback()
+            raise
 
-        self.db.commit()
+        # 4.6. Link source records to the now-flushed parent row.
+        for canvas in canvas_audits:
+            canvas.episode_id = episode_id
+
+        for feedback in feedback_records:
+            feedback.episode_id = episode_id
+
+        # 5. Create child segments without committing. The single commit
+        # below makes the ledger parent, all SQL segments, and all audit
+        # back-links durable together (or rolls them all back together).
+        try:
+            await self._create_segments(
+                episode,
+                messages,
+                executions,
+                message_boundaries,
+                canvas_context,
+                commit=False,
+            )
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()
+            if exact_execution:
+                existing = self.db.query(AgentEpisode).filter(
+                    AgentEpisode.id == episode_id
+                ).first()
+                if existing is not None:
+                    logger.info(
+                        f"Concurrent retry conflict for episode {episode_id}; "
+                        f"reusing committed row"
+                    )
+                    return self._existing_episode_payload(
+                        existing, session=session, execution_id=execution_id
+                    )
+            raise
+        except Exception:
+            self.db.rollback()
+            raise
+
+        # 6. Archive to LanceDB only after the SQL transaction is durable.
+        # LanceDB is a separate store: this is best-effort and is NOT atomic
+        # with the ledger/segments/back-links committed above.
+        try:
+            await self._archive_to_lancedb(episode, canvas_context)
+        except Exception as archive_err:
+            logger.error(
+                f"Failed to archive episode {episode_id} to LanceDB after "
+                f"SQL commit (separate store): {archive_err}"
+            )
 
         logger.info(f"Created episode {episode['id']} from session {session_id}")
         return episode
@@ -712,16 +1182,90 @@ class EpisodeSegmentationService:
         # Return default version
         return "v1.0"
 
+    def _execution_canvas_context(self, execution: AgentExecution) -> Optional[Dict[str, Any]]:
+        """Return exact receipt-backed canvas context for one execution.
+
+        Session-scoped CanvasAudit rows are chat context, not execution
+        provenance. An execution segment may carry canvas context only when the
+        AgentExecution itself persisted verified presentation receipts and each
+        receipt still resolves to the exact CanvasAudit row for the same agent
+        and scope.
+        """
+        try:
+            metadata = (
+                execution.metadata_json
+                if isinstance(execution.metadata_json, dict) else {})
+            receipts = metadata.get("canvas_presentation_receipts")
+            from tools.canvas_tool import resolve_retained_presentation_receipts
+
+            validated = resolve_retained_presentation_receipts(
+                self.db,
+                receipts,
+                execution_id=execution.id,
+                agent_id=execution.agent_id,
+                tenant_id=execution.tenant_id,
+                workspace_id=execution.workspace_id,
+            )
+            if not validated:
+                # Older executions may carry only an explicit canvas id. It
+                # is advisory context for the transcript, never an action id
+                # or proof that this run presented anything.
+                legacy_canvas_id = str(metadata.get("canvas_id") or "").strip()
+                if not legacy_canvas_id:
+                    return None
+                return {
+                    "canvas_id": legacy_canvas_id,
+                    "canvas_ids": [legacy_canvas_id],
+                    "presentation_summary": (
+                        "Legacy explicit canvas reference (advisory only; "
+                        "no verified presentation action)"),
+                    "context_basis": "legacy_explicit_metadata_advisory",
+                }
+            canvas_ids = []
+            for audit in validated:
+                canvas_id = str(audit.canvas_id or "")
+                if canvas_id and canvas_id not in canvas_ids:
+                    canvas_ids.append(canvas_id)
+            return {
+                "canvas_id": canvas_ids[-1] if canvas_ids else None,
+                "canvas_ids": canvas_ids,
+                "canvas_action_ids": [audit.id for audit in validated],
+                "canvas_action_count": len(validated),
+                "presentation_summary": (
+                    f"Verified canvas presentations: {len(validated)} "
+                    f"across {len(canvas_ids)} canvas"
+                    f"{'es' if len(canvas_ids) != 1 else ''}"),
+                "context_basis": "verified_presentation_receipt",
+            }
+        except Exception as exc:  # noqa: BLE001 - unavailable proof is absent
+            logger.debug(
+                "execution canvas context skipped: %s", type(exc).__name__)
+            return None
+
     async def _create_segments(
         self,
         episode: dict,
         messages: List[ChatMessage],
         executions: List[AgentExecution],
         boundaries: set,
-        canvas_context: Optional[Dict[str, Any]] = None
+        canvas_context: Optional[Dict[str, Any]] = None,
+        commit: bool = True,
     ):
-        """Create episode segments from messages and executions"""
+        """Create episode segments from messages and executions.
+
+        ``commit`` defaults to True so direct/legacy callers retain the old
+        contract. ``create_episode_from_session`` passes False and commits the
+        already-flushed ledger parent, back-links, and segments exactly once.
+        """
         segment_order = 0
+
+        # Session-scoped Canvas context is legitimate for the chat transcript
+        # only. Mark it explicitly so an execution segment can never inherit it
+        # as execution attribution (execution canvases come from exact verified
+        # presentation receipts on the AgentExecution).
+        chat_canvas_context = (
+            {**canvas_context, "context_basis": "chat_session"}
+            if isinstance(canvas_context, dict) else canvas_context)
 
         # Create conversation segments from messages
         if messages:
@@ -742,7 +1286,7 @@ class EpisodeSegmentationService:
                             content_summary=self._summarize_messages(current_segment_messages),
                             source_type="chat_message",
                             source_id=current_segment_messages[0].id,
-                            canvas_context=canvas_context  # Add canvas context for semantic understanding
+                            canvas_context=chat_canvas_context  # chat-only context
                         )
                         self.db.add(segment)
                         segment_order += 1
@@ -759,12 +1303,15 @@ class EpisodeSegmentationService:
                 content_summary=exec.result_summary or "Agent execution",
                 source_type="agent_execution",
                 source_id=exec.id,
-                canvas_context=canvas_context  # Add canvas context for semantic understanding
+                # Exact receipt-backed attribution for THIS execution. Never
+                # the enclosing chat session's CanvasAudit rows.
+                canvas_context=self._execution_canvas_context(exec),
             )
             self.db.add(segment)
             segment_order += 1
 
-        self.db.commit()
+        if commit:
+            self.db.commit()
 
     def _format_messages(self, messages: List[ChatMessage]) -> str:
         """Format messages as text"""

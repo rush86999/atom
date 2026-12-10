@@ -18,6 +18,19 @@ from core.operator.legacy_bridge import LEGACY_BROWSER_TOOL_NAMES
 
 logger = logging.getLogger(__name__)
 
+# Presentation producers whose CanvasAudit row must bind to the exact trusted
+# dispatch identity (operation + scope), never a model-authored argument.
+_CANVAS_PRESENTATION_TOOLS = frozenset({
+    "present_chart",
+    "present_markdown",
+    "present_form",
+    "update_canvas",
+})
+_SERVER_SCOPE_KEYS = (
+    "user_id", "tenant_id", "workspace_id",
+    "session_id", "operation_id", "agent_id",
+)
+
 
 # --- Agent-facing read shape (gap #1/#2 of the 2026-09 data-access audit) ---
 #
@@ -1481,6 +1494,19 @@ class MCPService(IntegrationService):
             if any(t["name"] == tool_name for t in server_info.get("tools", [])):
                 return await self.execute_tool(server_id, tool_name, arguments, context)
 
+        # 2b. ToolRegistry-backed local tools. get_all_tools advertises these
+        # (canvas present_chart/present_markdown/present_form, PDF canvas,
+        # etc.) but the hardcoded catalog above does not contain them, so a
+        # GenericAgent presentation could otherwise never reach its producer.
+        # Registry dispatch is after the hardcoded/dynamic catalogs so their
+        # existing special cases keep precedence.
+        try:
+            if get_tool_registry().get(tool_name):
+                return await self.execute_tool(
+                    "local-tools", tool_name, arguments, context)
+        except Exception as registry_err:  # noqa: BLE001 - lookup must not break
+            logger.debug("ToolRegistry lookup failed: %s", registry_err)
+
         # 3. P6: Look in external MCP servers connected via the revived core hub.
         # These are real external servers registered via POST /api/mcp/servers.
         try:
@@ -1841,11 +1867,11 @@ class MCPService(IntegrationService):
             # Get the tool function and execute it
             tool_func = get_tool_registry().get_function(tool_name)
             if tool_func:
-                # Execute the tool function with arguments. Context keys are only
-                # forwarded when the tool's signature accepts them (and never
-                # override explicit arguments), so untyped context splats
-                # (agent_id/tenant_id/...) can't blow up typed tools with
-                # TypeError or duplicate-key collisions.
+                # Execute the tool function with arguments. Context keys are
+                # forwarded only when the tool's signature accepts them.
+                # Presentation producers additionally take their authority keys
+                # (operation + scope) from the trusted context; every other
+                # tool keeps explicit arguments authoritative.
                 kwargs = dict(arguments)
                 # Operator tools: identity comes from the dispatch CONTEXT
                 # only. A model-supplied user_id/agent_id argument would
@@ -1861,9 +1887,23 @@ class MCPService(IntegrationService):
                         p.kind == inspect.Parameter.VAR_KEYWORD
                         for p in params.values()
                     )
-                    for _k, _v in (context or {}).items():
-                        if _k not in kwargs and (accepts_var_kw or _k in params):
-                            kwargs[_k] = _v
+                    if tool_name in _CANVAS_PRESENTATION_TOOLS:
+                        # The server operation + scope must reach the producer
+                        # so its durable CanvasAudit row belongs to this exact
+                        # dispatch. A model-supplied authority key cannot
+                        # override the trusted context.
+                        for _k in _SERVER_SCOPE_KEYS:
+                            if _k not in (context or {}):
+                                continue
+                            _v = context.get(_k)
+                            if _v is None or str(_v).strip() == "":
+                                continue
+                            if accepts_var_kw or _k in params:
+                                kwargs[_k] = _v
+                    else:
+                        for _k, _v in (context or {}).items():
+                            if _k not in kwargs and (accepts_var_kw or _k in params):
+                                kwargs[_k] = _v
                 except (TypeError, ValueError):
                     pass
                 if iscoroutinefunction(tool_func):
