@@ -694,14 +694,50 @@ async def pinned_structured_call(
             route="pinned", seconds=_time.monotonic() - _pinned_started,
             failure=dict(failure))
         if strict_pin:
-            if set_routing_error is not None:
-                set_routing_error(
-                    "provider_failure",
-                    "the qualification pin produced no usable result")
-            logger.warning(
-                "%s strict qualification pin (%s) returned no result — "
-                "failed qualification attempt, no unpinned fallback",
-                log_label, pin_kwargs.get("provider_model"))
+            # A strict pin that returned no result may still have been a
+            # SUCCESSFUL wire call whose structured sample was malformed. The
+            # handler publishes that diagnosis in the existing call-local
+            # routing attribution; preserve it instead of flattening every
+            # empty result to "provider_failure". Transport failures never set
+            # this code, so the two remain distinct without exposing raw
+            # provider content.
+            _terminal_error = None
+            if get_route_attribution is not None:
+                try:
+                    _terminal_error = (
+                        get_route_attribution() or {}).get("error")
+                except Exception:  # noqa: BLE001 — attribution is optional
+                    _terminal_error = None
+            _malformed_terminal = bool(
+                isinstance(_terminal_error, dict)
+                and _terminal_error.get("code")
+                == "malformed_structured_output")
+            if _malformed_terminal:
+                _safe_detail = (
+                    "the provider returned a successful response that was "
+                    "not valid structured output for the requested fields")
+                failure.update(
+                    kind="malformed_structured_output",
+                    detail=_safe_detail,
+                    label=log_label,
+                )
+                if set_routing_error is not None:
+                    set_routing_error(
+                        "malformed_structured_output", _safe_detail)
+                logger.warning(
+                    "%s strict qualification pin (%s) returned malformed "
+                    "structured output on a successful wire response — "
+                    "no unpinned fallback",
+                    log_label, pin_kwargs.get("provider_model"))
+            else:
+                if set_routing_error is not None:
+                    set_routing_error(
+                        "provider_failure",
+                        "the qualification pin produced no usable result")
+                logger.warning(
+                    "%s strict qualification pin (%s) returned no result — "
+                    "failed qualification attempt, no unpinned fallback",
+                    log_label, pin_kwargs.get("provider_model"))
             _capture_provenance(provenance)
             _finish_failure()
             return None
