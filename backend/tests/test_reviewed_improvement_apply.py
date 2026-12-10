@@ -7,6 +7,8 @@ work retrieval must see it after a new session.
 from __future__ import annotations
 
 import asyncio
+import copy
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -391,3 +393,177 @@ def test_scoped_workspace_read_outage_withholds_all_guidance(
     # not render any lesson content even though registry candidates matched.
     assert result == ""
     assert "outage_outlook_search" not in result
+
+
+def _replacement_candidate(
+    env, predecessor, name, *, link_overrides=None, summary=None,
+):
+    env["db"].refresh(predecessor)
+    applied = predecessor.validation_result["applied"]
+    link = {
+        "schema": "atom-reviewed-skill-replacement-1",
+        "candidate_id": predecessor.id,
+        "review_revision": applied["review_revision"],
+        "review_digest": applied["review_digest"],
+    }
+    if link_overrides:
+        link.update(link_overrides)
+    if summary is None:
+        source = predecessor.failure_pattern
+        summary = (
+            source.get("failure_summary")
+            if isinstance(source, dict) else None
+        ) or "replace the old reviewed lesson"
+    return _candidate(
+        env, name=name,
+        failure_pattern={"failure_summary": summary, "replacement": link})
+
+
+def _association_count(env, skill_id):
+    from core.models import workspace_skills
+
+    return env["db"].query(workspace_skills).filter(
+        workspace_skills.c.workspace_id == env["workspace"].id,
+        workspace_skills.c.skill_id == skill_id,
+    ).count()
+
+
+def test_replacement_serves_old_until_success_then_only_new(env):
+    from core.models import Skill, SkillExecution
+    from core.skill_retrieval_service import SkillRetrievalService
+
+    old = _candidate(env, name="outlook_old_lesson")
+    old_applied = _apply(env, old)
+    old_package = Path(old_applied["package_path"])
+    service = SkillRetrievalService()
+
+    def retrieve():
+        return service.retrieve_top_skills(
+            env["db"], env["tenant"].id, env["workspace"].id,
+            "outlook customer email search")
+
+    # The old lesson is the only published association before replacement.
+    assert "outlook_old_lesson" in retrieve()
+    successor = _replacement_candidate(env, old, "outlook_new_lesson")
+    assert "outlook_old_lesson" in retrieve()
+    assert "outlook_new_lesson" not in retrieve()
+
+    new_applied = _apply(env, successor)
+    assert new_applied["already_applied"] is False
+    assert new_applied["replaces"]["candidate_id"] == old.id
+    assert (new_applied["replaces"]["review_revision"]
+            == old_applied["review_revision"])
+    assert (new_applied["replaces"]["review_digest"]
+            == old_applied["review_digest"])
+    assert new_applied["predecessor"]["skill_id"] == old_applied["skill_id"]
+    assert (new_applied["predecessor"]["registry_execution_id"]
+            == old_applied["registry_execution_id"])
+    assert new_applied["package_path"] != old_applied["package_path"]
+
+    # The old package/artifact survives; only its workspace association is
+    # revoked. Retrieval now sees only the successor.
+    assert old_package.is_dir()
+    assert _association_count(env, old_applied["skill_id"]) == 0
+    assert _association_count(env, new_applied["skill_id"]) == 1
+    assert env["db"].get(Skill, old_applied["skill_id"]) is not None
+    assert env["db"].get(
+        SkillExecution, old_applied["registry_execution_id"]) is not None
+    text = retrieve()
+    assert "outlook_new_lesson" in text
+    assert "outlook_old_lesson" not in text
+
+    env["db"].refresh(old)
+    assert old.validation_status == "promoted"
+
+
+def test_replacement_replay_is_stable_and_retains_old_proposal(env):
+    from core.models import Skill, SkillExecution
+
+    old = _candidate(env, name="outlook_old_replay")
+    old_applied = _apply(env, old)
+    env["db"].refresh(old)
+    old_receipt = copy.deepcopy(old.validation_result["applied"])
+    successor = _replacement_candidate(env, old, "outlook_new_replay")
+    first = _apply(env, successor)
+
+    replay = _apply(env, successor)
+    assert replay["already_applied"] is True
+    assert replay["skill_id"] == first["skill_id"]
+    assert replay["package_path"] == first["package_path"]
+    assert replay["replaces"] == first["replaces"]
+    assert _association_count(env, old_applied["skill_id"]) == 0
+    assert _association_count(env, first["skill_id"]) == 1
+
+    # The predecessor candidate, artifact and applied receipt are retained
+    # unchanged; replaying the old application cannot republish it.
+    fresh = env["factory"]()
+    try:
+        old_row = fresh.get(SkillCandidate, old.id)
+        assert old_row.validation_status == "promoted"
+        assert old_row.validation_result["applied"] == old_receipt
+        assert fresh.get(Skill, old_applied["skill_id"]) is not None
+        assert fresh.get(
+            SkillExecution, old_applied["registry_execution_id"]) is not None
+    finally:
+        fresh.close()
+    old_replay = _apply(env, old)
+    assert old_replay["already_applied"] is True
+    assert old_replay["skill_id"] == old_receipt["skill_id"]
+    assert _association_count(env, old_applied["skill_id"]) == 0
+    assert _association_count(env, first["skill_id"]) == 1
+
+
+@pytest.mark.parametrize(
+    "mode", ["stale_revision", "stale_digest", "changed", "withdrawn",
+             "competing"])
+def test_replacement_refuses_stale_withdrawn_or_competing(env, mode):
+    from core.models import Skill, SkillExecution, workspace_skills
+
+    old = _candidate(env, name=f"outlook_old_{mode}")
+    old_applied = _apply(env, old)
+    if mode == "stale_revision":
+        successor = _replacement_candidate(
+            env, old, f"outlook_stale_revision_{mode}",
+            link_overrides={
+                "review_revision": old_applied["review_revision"] + 1})
+    elif mode == "stale_digest":
+        successor = _replacement_candidate(
+            env, old, f"outlook_stale_digest_{mode}",
+            link_overrides={"review_digest": "0" * 64})
+    elif mode == "changed":
+        successor = _replacement_candidate(
+            env, old, f"outlook_changed_{mode}")
+        document = copy.deepcopy(old.validation_result)
+        document["applied"]["review_digest"] = "f" * 64
+        old.validation_result = document
+        env["db"].commit()
+    elif mode == "withdrawn":
+        successor = _replacement_candidate(
+            env, old, f"outlook_withdrawn_{mode}")
+        env["db"].execute(workspace_skills.delete().where(
+            workspace_skills.c.workspace_id == env["workspace"].id,
+            workspace_skills.c.skill_id == old_applied["skill_id"],
+        ))
+        env["db"].commit()
+    else:
+        first = _replacement_candidate(
+            env, old, f"outlook_competing_first_{mode}")
+        _apply(env, first)
+        successor = _replacement_candidate(
+            env, old, f"outlook_competing_second_{mode}")
+
+    with pytest.raises(ValueError, match="replacement_"):
+        _apply(env, successor)
+
+    env["db"].refresh(successor)
+    assert successor.validation_status == "validated"
+    expected_artifacts = 2 if mode == "competing" else 1
+    assert env["db"].query(Skill).count() == expected_artifacts
+    assert env["db"].query(SkillExecution).count() == expected_artifacts
+    assert (len(list(env["tmp_path"].rglob("SKILL.md")))
+            == expected_artifacts)
+    assert env["db"].get(Skill, old_applied["skill_id"]) is not None
+    assert env["db"].get(
+        SkillExecution, old_applied["registry_execution_id"]) is not None
+    assert (_association_count(env, old_applied["skill_id"])
+            == (0 if mode in ("competing", "withdrawn") else 1))
