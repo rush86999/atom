@@ -20,13 +20,14 @@ import os
 os.environ.setdefault("TESTING", "1")
 
 from core.answer_presentation import validate_rendered_against_record
+from core.workbook_read_artifact import TARGET_EXTRACTION_VERSION
 import integrations.chat_orchestrator as chat
 
 
 ARTIFACT = {
     "file_name": "orders.xlsx",
     "content_hash": "410d51493a517d78dab8885819e934cf25c2a2b5",
-    "target_extraction_version": 3,
+    "target_extraction_version": TARGET_EXTRACTION_VERSION,
     "coverage": {"complete": True, "read_status": "ok"},
     "sheets": [{
         "name": "Orders",

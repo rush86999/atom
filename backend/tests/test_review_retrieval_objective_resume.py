@@ -26,6 +26,7 @@ from core.pending_file_task import (
     settle_retrieval_task,
 )
 from core.review_result import build_evidence_index
+from core.workbook_read_artifact import TARGET_EXTRACTION_VERSION
 
 ASK = (
     "Using the uploaded orders.xlsx, review order O-1010 against the "
@@ -100,7 +101,7 @@ def _pending_result(record):
     rendered = present_from_record(record)["answer"]
     return {
         "status": "retrieved",
-        "target_extraction_version": 3,
+        "target_extraction_version": TARGET_EXTRACTION_VERSION,
         "rendered": rendered,
         "identity": dict(IDENTITY),
         "workbook_read": None,

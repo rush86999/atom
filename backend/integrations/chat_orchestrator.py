@@ -26440,7 +26440,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                                         _retrieved))
                                                 session["_pending_file_result"] = {
                                                     "status": "delivered",
-                                                    "target_extraction_version": 3,
+                                                    "target_extraction_version":
+                                                        _TARGET_EXTRACTION_VERSION_NOW,
                                                     "rendered": _tool_block[:24000],
                                                     "identity": _identity,
                                                     "execution_id": execution_id,

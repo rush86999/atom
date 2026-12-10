@@ -34,6 +34,7 @@ from sqlalchemy.pool import StaticPool
 import integrations.chat_orchestrator as chat
 from core import answer_presentation as ap
 from core.pending_file_task import is_retrieval_refresh_request
+from core.workbook_read_artifact import TARGET_EXTRACTION_VERSION
 
 
 def _decision(message):
@@ -459,7 +460,8 @@ async def test_formatting_followup_is_new_compact_delivery():
     rec = _record()
     core = ap.present_from_record(rec)["answer"]
     previous = dict(ap.mark_delivered({
-        "status": "delivered", "target_extraction_version": 3,
+        "status": "delivered",
+        "target_extraction_version": TARGET_EXTRACTION_VERSION,
         "rendered": core, "rendered_core": core,
         "identity": {}, "structured_result": rec,
         "attempt_id": rec["attempt_id"],
@@ -506,7 +508,8 @@ async def test_table_preference_renders_table():
     core = ap.present_from_record(rec)["answer"]
     session = {"id": "s-table", "history": [],
                "_pending_file_result": dict(ap.mark_delivered({
-                   "status": "delivered", "target_extraction_version": 3,
+                   "status": "delivered",
+                   "target_extraction_version": TARGET_EXTRACTION_VERSION,
                    "rendered": core, "rendered_core": core,
                    "identity": {}, "structured_result": rec,
                    "attempt_id": rec["attempt_id"],
@@ -559,7 +562,8 @@ async def test_field_selection_prefers_basis():
     core = ap.present_from_record(rec)["answer"]
     session = {"id": "s-field", "history": [],
                "_pending_file_result": dict(ap.mark_delivered({
-                   "status": "delivered", "target_extraction_version": 3,
+                   "status": "delivered",
+                   "target_extraction_version": TARGET_EXTRACTION_VERSION,
                    "rendered": core, "rendered_core": core,
                    "identity": {}, "structured_result": rec,
                    "attempt_id": rec["attempt_id"],
@@ -598,7 +602,8 @@ async def test_unrelated_turns_never_present_saved_result(msg):
     rec = _record()
     core = ap.present_from_record(rec)["answer"]
     pinned = ap.mark_delivered({
-        "status": "delivered", "target_extraction_version": 3,
+        "status": "delivered",
+        "target_extraction_version": TARGET_EXTRACTION_VERSION,
         "rendered": core, "rendered_core": core,
         "identity": {}, "structured_result": rec,
         "attempt_id": rec["attempt_id"],
@@ -633,7 +638,8 @@ async def test_transport_retry_serves_pin_verbatim():
     rec = _record()
     core = ap.present_from_record(rec)["answer"]
     pinned_row = ap.mark_delivered({
-        "status": "delivered", "target_extraction_version": 3,
+        "status": "delivered",
+        "target_extraction_version": TARGET_EXTRACTION_VERSION,
         "rendered": core, "rendered_core": core,
         "identity": {}, "structured_result": rec,
         "attempt_id": rec["attempt_id"],
@@ -685,7 +691,8 @@ async def test_transport_retry_sanitizes_a_legacy_raw_pin():
         "GROUNDING RULE: specific facts must come from the evidence above.",
     ])
     legacy_row = ap.mark_delivered({
-        "status": "delivered", "target_extraction_version": 3,
+        "status": "delivered",
+        "target_extraction_version": TARGET_EXTRACTION_VERSION,
         "rendered": raw, "rendered_core": raw,
         "identity": {"resource_id": "r1", "content_sha256": "a" * 64},
         "structured_result": rec,
@@ -728,7 +735,8 @@ async def test_formatting_supersedes_stale_pin():
     rec = _record()
     stale_pin_text = "STALE PINNED BYTES"
     row = ap.mark_delivered({
-        "status": "delivered", "target_extraction_version": 3,
+        "status": "delivered",
+        "target_extraction_version": TARGET_EXTRACTION_VERSION,
         "rendered": stale_pin_text, "rendered_core": "something else",
         "identity": {}, "structured_result": rec,
         "attempt_id": rec["attempt_id"],
@@ -831,7 +839,8 @@ async def test_explicit_research_mints_new_attempt():
     session = {"id": "s-rs", "history": [],
                "_pending_file_task": task,
                "_pending_file_result": {
-                   "status": "delivered", "target_extraction_version": 3,
+                   "status": "delivered",
+                   "target_extraction_version": TARGET_EXTRACTION_VERSION,
                    "rendered": core, "identity": {},
                    "structured_result": rec,
                    "attempt_id": rec["attempt_id"],
@@ -870,7 +879,8 @@ async def test_structured_record_survives_persistence_and_reload():
     rec = _record()
     core = ap.present_from_record(rec)["answer"]
     row = ap.mark_delivered({
-        "status": "delivered", "target_extraction_version": 3,
+        "status": "delivered",
+        "target_extraction_version": TARGET_EXTRACTION_VERSION,
         "rendered": core, "identity": {"file_name": "w.xlsx"},
         "structured_result": rec, "attempt_id": rec["attempt_id"],
         "evidence_revision": rec["evidence_revision"],
