@@ -31,9 +31,29 @@ class ApiService {
     // Request interceptor to add auth token
     this.client.interceptors.request.use(
       async (config) => {
-        if (this.token) {
-          config.headers.Authorization = `Bearer ${this.token}`;
+        // AuthContext writes the canonical token directly to secure storage on
+        // native login/refresh and removes it on logout. Read it for every
+        // request so ordinary callers do not depend on setToken()/getToken()
+        // having run first, and so app restarts pick up the stored session.
+        const token = await this.readStoredToken();
+        this.token = token;
+
+        const headers: any = config.headers || {};
+        const explicitAuthorization =
+          headers.Authorization !== undefined ||
+          headers.authorization !== undefined ||
+          (typeof headers.get === 'function' &&
+            (headers.get('Authorization') != null ||
+              headers.get('authorization') != null));
+
+        if (!explicitAuthorization && token) {
+          headers.Authorization = `Bearer ${token}`;
+          config.headers = headers;
+          // Remember which token this request actually used. A late 401 must
+          // not clear a newer session created by a concurrent refresh.
+          (config as any).__authToken = token;
         }
+
         return config;
       },
       (error) => Promise.reject(error)
@@ -44,13 +64,35 @@ class ApiService {
       (response) => response,
       async (error) => {
         if (error.response?.status === 401) {
-          // Token expired - clear token and redirect to login
-          await this.clearToken();
-          // TODO: Navigate to login screen
+          const usedToken: string | undefined = (error.config as any)?.__authToken;
+          if (usedToken) {
+            const currentToken = await this.readStoredToken();
+            // Only clear the session if this request used the token that is
+            // still current. Requests with no token (e.g. a public endpoint)
+            // or with a token from before a refresh must not erase the session.
+            if (currentToken === usedToken) {
+              // Token expired - clear token and redirect to login
+              await this.clearToken();
+              // TODO: Navigate to login screen
+            } else {
+              this.token = currentToken;
+            }
+          }
         }
         return Promise.reject(error);
       }
     );
+  }
+
+  /**
+   * Read the canonical token from secure storage.
+   */
+  private async readStoredToken(): Promise<string | null> {
+    try {
+      return await secureGet('atom_access_token');
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -68,7 +110,7 @@ class ApiService {
    */
   async getToken(): Promise<string | null> {
     if (!this.token) {
-      this.token = await secureGet('atom_access_token');
+      this.token = await this.readStoredToken();
     }
     return this.token;
   }

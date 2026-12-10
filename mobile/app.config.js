@@ -53,7 +53,7 @@ export default {
   },
 
   // Deep linking
-  schemes: ['atom'],
+  scheme: ['atom'],
 
   // Deep linking configuration for React Navigation
   linking: {
