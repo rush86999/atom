@@ -90,6 +90,47 @@ def review_digest(candidate: Any) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
+_APPLICABILITY_ABSENT = object()
+
+
+def candidate_reviewed_applicability(candidate: Any) -> Any:
+    """Return ``failure_pattern.applicability`` or the absent sentinel.
+
+    The existing review digest already binds it. A present malformed value is
+    preserved for retrieval to reject; only an actually absent field is legacy.
+    """
+    failure = candidate.failure_pattern
+    if isinstance(failure, dict):
+        return failure.get("applicability", _APPLICABILITY_ABSENT)
+    return _APPLICABILITY_ABSENT
+
+
+def canonical_reviewed_applicability(scope: Any) -> Optional[Dict[str, Any]]:
+    """Validate and normalize a scope with the retrieval-owned parser.
+
+    ``None`` means the payload is not a usable canonical applicability object.
+    Stored/fingerprinted values are order-independent for dimensions and
+    lower-cased exactly like retrieval matching.
+    """
+    from core.skill_retrieval_service import (
+        REVIEWED_APPLICABILITY_SCHEMA,
+        parse_reviewed_applicability,
+    )
+
+    parsed = parse_reviewed_applicability(scope)
+    if parsed is None:
+        return None
+    subject, dimensions = parsed
+    canonical: Dict[str, Any] = {"schema": REVIEWED_APPLICABILITY_SCHEMA}
+    if subject is not None:
+        canonical["subject"] = subject
+    if dimensions:
+        canonical["dimensions"] = {
+            name: sorted(values) for name, values in dimensions.items()
+        }
+    return canonical
+
+
 def _binding_digest(
     candidate: Any, *, tenant_id: str, workspace_id: str, agent_id: str,
 ) -> str:
@@ -688,6 +729,10 @@ async def apply_reviewed_skill(
             (current.failure_pattern or {}).get("failure_summary")
             or current.skill_description or "")[:2000]
         skill_config: Dict[str, Any] = {"instructions": instructions}
+        reviewed_applicability = candidate_reviewed_applicability(current)
+        if (not executable
+                and reviewed_applicability is not _APPLICABILITY_ABSENT):
+            skill_config["reviewed_applicability"] = reviewed_applicability
         if executable and executable_binding_payload is not None:
             skill_config.update({
                 "entrypoint": EXECUTABLE_ENTRYPOINT,
@@ -962,15 +1007,33 @@ def _skill_review_rollback_confirmed(db, operation_id, before):
 
 def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
                                    workspace_id, observed_material, decision,
-                                   operation_id=None, expected_review_version=None):
+                                   operation_id=None, expected_review_version=None,
+                                   applicability=None):
     """Existing skill review, with one atomic AuditLog receipt and exact replay."""
     from types import SimpleNamespace
     from sqlalchemy.exc import IntegrityError
     from core.models import AuditLog, User
 
-    if decision not in ("approve", "reject"):
+    if decision not in ("approve", "reject", "revise_applicability"):
         raise ValueError("candidate_state_conflict: unsupported review decision")
     candidate_id = observed_material["id"]
+    if decision == "revise_applicability" and operation_id is None:
+        raise ReviewedSkillDecisionError(422, "INVALID_REVIEW_OPERATION",
+            candidate_id=candidate_id)
+    if decision == "revise_applicability" and expected_review_version is None:
+        raise ReviewedSkillDecisionError(422, "INVALID_REVIEW_VERSION",
+            candidate_id=candidate_id)
+    canonical_applicability = None
+    applicability_digest = None
+    if decision == "revise_applicability":
+        canonical_applicability = canonical_reviewed_applicability(applicability)
+        if canonical_applicability is None:
+            raise ReviewedSkillDecisionError(422, "INVALID_APPLICABILITY",
+                candidate_id=candidate_id)
+        applicability_digest = _skill_review_fingerprint(
+            "applicability", json.dumps(
+                canonical_applicability, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True))
     prefix = "reviewed-skill-decision:"
     operation = str(operation_id) if operation_id is not None else uuid.uuid4().hex
     if not operation.startswith(prefix):
@@ -984,6 +1047,9 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
         raise ReviewedSkillDecisionError(422, "INVALID_REVIEW_VERSION",
             operation_id=operation, candidate_id=candidate_id)
     request_digest = _skill_review_fingerprint(decision, actor_id, tenant_id, candidate_id)
+    if applicability_digest is not None:
+        request_digest = _skill_review_fingerprint(
+            request_digest, applicability_digest)
     if version:
         request_digest = _skill_review_fingerprint(request_digest, version)
     intent = {
@@ -991,6 +1057,8 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
         "tenant_id": str(tenant_id), "candidate_id": str(candidate_id),
         "request_digest": request_digest, "request_version": version,
     }
+    if applicability_digest is not None:
+        intent["applicability_digest"] = applicability_digest
     def failure(status, code, effect="none"):
         return ReviewedSkillDecisionError(status, code, effect=effect,
                                            operation_id=operation, candidate_id=candidate_id)
@@ -1010,6 +1078,22 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
     if version and version != skill_review_view_version(
             observed, tenant_id=tenant_id, workspace_id=workspace_id):
         raise failure(409, "STALE_REVIEW_VIEW")
+    if decision == "revise_applicability":
+        # This route is a dimensions-only editor until an authoritative record
+        # selector exists. Reject a new subject assertion rather than accepting
+        # one this endpoint cannot keep bound. Do it after exact receipt replay
+        # and the version check so those existing outcomes keep precedence.
+        if "subject" in canonical_applicability:
+            raise failure(422, "INVALID_APPLICABILITY")
+        recorded_scope = candidate_reviewed_applicability(observed)
+        if recorded_scope is not _APPLICABILITY_ABSENT:
+            # A present but malformed scope must not be silently replaced, and
+            # a subject-bound record must not lose its opaque restriction.
+            # Legacy absence remains editable.
+            canonical_recorded = canonical_reviewed_applicability(recorded_scope)
+            if (canonical_recorded is None
+                    or "subject" in canonical_recorded):
+                raise failure(409, "APPLICABILITY_SCOPE_NOT_EDITABLE")
     commit_started = False
     try:
         predicates = claim_skill_review_snapshot(
@@ -1029,6 +1113,24 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
                       "validation_result": {**(observed.validation_result or {}),
                                             "review": review,
                                             "review_decision_operation": operation}}
+        elif decision == "revise_applicability":
+            failure_pattern = observed.failure_pattern
+            if isinstance(failure_pattern, str):
+                failure_pattern = {"failure_summary": failure_pattern}
+            elif not isinstance(failure_pattern, dict):
+                failure_pattern = {}
+            # Keep the existing review revision/digest as the counter. The
+            # pending status revokes apply eligibility until a fresh approval
+            # binds the corrected material as the next revision.
+            values = {
+                "validation_status": "pending",
+                "validated_at": None,
+                "failure_pattern": {
+                    **failure_pattern, "applicability": canonical_applicability},
+                "validation_result": {
+                    **(observed.validation_result or {}),
+                    "review_decision_operation": operation},
+            }
         changed = db.query(SkillCandidate).filter(*predicates,
             SkillCandidate.validation_status.in_(("pending", "validated")),
             review_revision_predicate(db, revision)).update(values, synchronize_session=False)
@@ -1042,8 +1144,10 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
             **intent, "schema": "atom-reviewed-skill-decision-1",
             "workspace_id": str(workspace_id), "agent_id": str(observed.agent_id),
             "actor_role": str(actor.role), "result_status": saved.validation_status,
-            "material_digest": _binding_digest(observed, tenant_id=tenant_id,
-                workspace_id=workspace_id, agent_id=observed.agent_id),
+            "material_digest": _binding_digest(
+                saved if decision == "revise_applicability" else observed,
+                tenant_id=tenant_id, workspace_id=workspace_id,
+                agent_id=observed.agent_id),
             "review_revision": review_revision(saved),
             "review_digest": str(_review_snapshot(saved).get("digest") or ""),
             "result_digest": _skill_review_state_digest(saved),

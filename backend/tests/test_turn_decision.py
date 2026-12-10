@@ -19,7 +19,12 @@ from core.turn_decision import (
     AUTH_NEEDS_CONFIRMATION,
     AUTH_NEEDS_GRANT,
     _user_grounded_edit_instruction,
+    _source_family_key,
+    apply_degraded_continuation_references,
     build_turn_decision,
+    deterministic_source_read_ready,
+    interpretation_deterministic_continuation,
+    resolve_request_source_reference,
     turn_evidence_required,
     turn_presentation_only,
 )
@@ -340,3 +345,239 @@ def test_presentation_naming_a_live_source_is_not_presentation_only():
 
 def test_absent_decision_is_never_presentation_only():
     assert turn_presentation_only(None) is False
+
+
+# ---------------------------------------------------------------------------
+# Deterministic source-read admission
+# ---------------------------------------------------------------------------
+
+CEDAR_SOURCE_READ = (
+    "Search my documents for the Cedar Warehouse receiving policy. What is "
+    "the December confirmation phrase? Name the source.")
+CEDAR_TEACHING_COMPOUND = (
+    "Find the December confirmation phrase in my documents and learn that "
+    "receiving policies should always be checked first.")
+
+
+def test_fresh_explicit_source_read_is_admitted_deterministically():
+    """The Cedar lookup is already a complete deterministic contract: one
+    seek, one explicit source family, one granted research action."""
+    session = {"id": "s-cedar"}
+    decision = build_turn_decision(
+        CEDAR_SOURCE_READ, session, session_id="s-cedar")
+    signals = decision["provenance"]["signals"]
+    assert "requested_sources" in signals
+    assert "research_source_ask" in signals
+    assert _kinds(decision) == ["research"]
+
+    admitted = deterministic_source_read_ready(
+        CEDAR_SOURCE_READ, session, decision)
+    assert admitted is not None
+    assert admitted["reason"] == "explicit_source_read"
+    assert admitted["sources"] == [_source_family_key("documents")]
+    assert admitted["reference"]["state"] == "admitted_kind_only"
+    assert not admitted["reference"]["resolved_file"], (
+        "a fresh search must not invent a resolved source")
+
+
+def test_source_read_record_is_fresh_not_a_continuation():
+    """The accepted deterministic record records the skipped model step
+    honestly and uses a new-request scope, never 'continue'."""
+    session = {
+        "id": "s-cedar",
+        "_retrieval_source_observations_e1": [{
+            "source": "ingested",
+            "file_name": "Cedar Warehouse receiving policy.docx",
+        }],
+    }
+    decision = build_turn_decision(
+        CEDAR_SOURCE_READ, session, session_id="s-cedar")
+    admitted = deterministic_source_read_ready(
+        CEDAR_SOURCE_READ, session, decision)
+    assert admitted is not None
+
+    record = interpretation_deterministic_continuation(
+        CEDAR_SOURCE_READ, "req-cedar", decision,
+        admitted["reference"],
+        scope_change="replace",
+        origin="deterministic:source_read",
+        note="deterministic explicit source read",
+        model_step_reason="deterministic_source_read_admission")
+
+    assert record["origin"] == "deterministic:source_read"
+    assert record["scope_change"] == "replace"
+    assert record["scope_change"] != "continue", (
+        "a fresh explicit search is not a continuation")
+    assert record["model_step"] == {
+        "status": "skipped",
+        "reason": "deterministic_source_read_admission",
+    }
+    assert record["sources"] == [_source_family_key("documents")], (
+        "the requested source family is recorded; an observed filename is "
+        "not invented as this fresh search's antecedent")
+
+    composed = apply_degraded_continuation_references(
+        decision, record, session, CEDAR_SOURCE_READ,
+        fill_missing_source=True)
+    assert composed["references"].get("file") is None, (
+        "the degraded source-reference fill must not bind a fresh search "
+        "to a previously observed file")
+
+
+def test_teaching_compound_keeps_interpretation_despite_same_actions():
+    """The exact teaching wording has the SAME research action and
+    requested_sources/research_source_ask signals as the plain lookup on
+    baseline. Action shape therefore cannot be the admission's guard; the
+    shared compound veto must reject it."""
+    plain = build_turn_decision(
+        CEDAR_SOURCE_READ, {"id": "s-cedar"}, session_id="s-cedar")
+    compound = build_turn_decision(
+        CEDAR_TEACHING_COMPOUND, {"id": "s-cedar"}, session_id="s-cedar")
+
+    assert "research" in _kinds(compound)
+    for signal in ("requested_sources", "research_source_ask"):
+        assert signal in plain["provenance"]["signals"]
+        assert signal in compound["provenance"]["signals"], (
+            f"{signal!r} alone is indistinguishable from a plain lookup")
+
+    assert deterministic_source_read_ready(
+        CEDAR_SOURCE_READ, {"id": "s-cedar"}, plain) is not None
+    assert deterministic_source_read_ready(
+        CEDAR_TEACHING_COMPOUND, {"id": "s-cedar"}, compound) is None, (
+        "a teaching compound must retain the interpretation path")
+
+    # The same teaching wording, with an action table identical to a plain
+    # lookup (one granted source_ask research action), must still be
+    # rejected. This is the incident's precise baseline shape: action
+    # receipts alone cannot prove the turn is a bounded read.
+    single_research = {
+        "schema": "turn-decision-1",
+        "message": CEDAR_TEACHING_COMPOUND,
+        "requested_actions": [{
+            "kind": "research",
+            "reason": "source_ask",
+            "authorization": AUTH_GRANTED,
+        }],
+        "references": {
+            "sources": ["documents"],
+            "file": None,
+        },
+    }
+    assert deterministic_source_read_ready(
+        CEDAR_TEACHING_COMPOUND, {"id": "s-cedar"},
+        single_research) is None, (
+        "the compound/teaching guard must not depend on action kinds")
+
+
+def test_ambiguous_and_unresolved_named_sources_keep_interpretation():
+    ambiguous_message = (
+        "Search the approved document for the December confirmation phrase.")
+    ambiguous_session = {
+        "id": "s-amb",
+        "_retrieval_source_observations_e1": [
+            {"source": "ingested",
+             "file_name": "approved_document_A.txt"},
+            {"source": "ingested",
+             "file_name": "approved_document_B.txt"},
+        ],
+    }
+    ambiguous_decision = build_turn_decision(
+        ambiguous_message, ambiguous_session)
+    assert resolve_request_source_reference(
+        ambiguous_message, ambiguous_session)["state"] == "ambiguous"
+    assert deterministic_source_read_ready(
+        ambiguous_message, ambiguous_session,
+        ambiguous_decision) is None
+
+    unresolved_session = {"id": "s-unresolved"}
+    unresolved_decision = build_turn_decision(
+        ambiguous_message, unresolved_session)
+    assert deterministic_source_read_ready(
+        ambiguous_message, unresolved_session,
+        unresolved_decision) is None, (
+        "an unresolved named source must retain the interpretation path")
+
+
+def test_positively_resolved_named_source_is_admitted():
+    message = (
+        "Search the approved document for the December confirmation phrase.")
+    session = {
+        "id": "s-resolved",
+        "_retrieval_source_observations_e1": [{
+            "source": "ingested",
+            "file_name": "approved_document_A.txt",
+        }],
+    }
+    decision = build_turn_decision(message, session)
+    admitted = deterministic_source_read_ready(
+        message, session, decision)
+    assert admitted is not None
+    assert admitted["reference"]["state"] == "resolved"
+    assert admitted["reference"]["resolved_file"] == (
+        "approved_document_A.txt")
+
+    record = interpretation_deterministic_continuation(
+        message, "req-resolved", decision, admitted["reference"],
+        scope_change="replace", origin="deterministic:source_read",
+        note="deterministic explicit source read",
+        model_step_reason="deterministic_source_read_admission")
+    composed = apply_degraded_continuation_references(
+        decision, record, session, message, fill_missing_source=True)
+    assert (composed["references"].get("file") or {}).get(
+        "file_name") == "approved_document_A.txt", (
+        "a positively resolved named source keeps its identity")
+
+
+def test_source_read_admission_is_generic_across_source_kinds():
+    """No source-kind allowlist: the guard is the single explicit family,
+    not a documents-only rule."""
+    for message in (
+            "Search my email for the December confirmation phrase.",
+            "Search my calendar for the December confirmation phrase.",
+            "Search my tickets for the December confirmation phrase."):
+        session = {"id": "s-kind"}
+        decision = build_turn_decision(message, session)
+        assert deterministic_source_read_ready(
+            message, session, decision) is not None, message
+
+
+def test_cross_source_and_compound_actions_keep_interpretation():
+    messages = [
+        "Search my documents and my email for the Cedar Warehouse "
+        "receiving policy.",
+        "Search my documents for the receiving policy and update the "
+        "December confirmation phrase.",
+        "Search my documents for the receiving policy and schedule a "
+        "review.",
+        "Search my documents for the receiving policy and ask legal to "
+        "review the confirmation phrase.",
+        "Search my documents and compare the receiving policy with the "
+        "December confirmation phrase.",
+        "Search my email for the December confirmation phrase and email me "
+        "the answer.",
+        "Search my documents for the receiving policy and remind me to "
+        "check the December confirmation phrase.",
+        "Search my documents for the receiving policy and reschedule the "
+        "review.",
+    ]
+    for message in messages:
+        decision = build_turn_decision(message, {"id": "s-compound"})
+        assert deterministic_source_read_ready(
+            message, {"id": "s-compound"}, decision) is None, message
+
+    follow_up = (
+        "Search my documents again for the December confirmation phrase.")
+    follow_session = {
+        "id": "s-follow",
+        "_pending_file_task": {
+            "original_message": "find the December confirmation phrase",
+            "mention": "Cedar Warehouse receiving policy.docx",
+            "status": "delivered",
+            "resolved_file": {
+                "file_name": "Cedar Warehouse receiving policy.docx"},
+        },
+    }
+    follow_decision = build_turn_decision(follow_up, follow_session)
+    assert deterministic_source_read_ready(
+        follow_up, follow_session, follow_decision) is None, (
+        "a follow-up search must retain the interpretation path")

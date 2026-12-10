@@ -42,6 +42,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("TESTING", "1")
 
 import integrations.chat_orchestrator as chat  # noqa: E402
+from core.answer_presentation import validate_rendered_against_record  # noqa: E402
 from core.pending_file_task import (  # noqa: E402
     FILE_TASK_SESSION_KEY,
     build_pending_task,
@@ -449,13 +450,74 @@ def _runner():
     return module
 
 
-class TestHeadlineValues:
-    """The value the answer states per item, read off the rendered line.
+def _evidence_target(item, *, status="single", candidates=None,
+                     aliases=None, retrieval="searched"):
+    return {
+        "item": item,
+        "aliases": list(aliases or []),
+        "identity": {"status": status, "candidates": list(candidates or [])},
+        "retrieval": {"status": retrieval, "error_category": None},
+    }
 
-    The items legitimately contain hyphens ("U-22", "SLE24-16", "GSL48-16"),
-    so a separator-shaped regex splits "U-22" into item "U" and value "22" --
-    and a verifier that then reports "22" fails a correct answer, or accepts
-    "22" as a price because some row happens to contain it.
+
+def _evidence_candidate(ref, *, identity_cells=(), values=()):
+    sheet = str(ref).partition("!")[0]
+    references = [
+        {"sheet": sheet, "cell": cell, "role": "matched_target"}
+        for cell in identity_cells
+    ]
+    return {
+        "ref": ref,
+        "identity": {
+            "status": "bound" if references else "unverified",
+            "references": references,
+        },
+        "values": list(values),
+    }
+
+
+def _evidence_record(targets):
+    return {
+        "requested_items": [t["item"] for t in targets],
+        "targets": list(targets),
+    }
+
+
+def _correction_answer_record():
+    return _evidence_record([
+        _evidence_target("No. 381", status="multiple", candidates=[
+            _evidence_candidate("RoperWhitney!R88")]),
+        _evidence_target("U-22", candidates=[
+            _evidence_candidate(
+                "LINMAC!R26", identity_cells=("A26",), values=(
+                    {"col": "C26", "basis": "List Price",
+                     "display": "1,777", "value": 1777},
+                    {"col": "M26", "basis": "List Price_2",
+                     "display": "1,777", "value": 1777},
+                ))]),
+        _evidence_target("TK Multi Wheel Gang Slitter", status="multiple",
+                         candidates=[
+                             _evidence_candidate("Tennsmith!R105")]),
+        _evidence_target("SLE24-16", candidates=[
+            _evidence_candidate(
+                "Tennsmith!R101", identity_cells=("A101",), values=(
+                    {"col": "E101", "basis": "PRICE",
+                     "display": "8,880", "value": 8880},
+                    {"col": "M101", "basis": "U.S. LIST",
+                     "display": "4,500", "value": 4500},
+                ))]),
+        _evidence_target("U-38", status="none"),
+    ])
+
+
+class TestRenderedAgainstRecord:
+    """Migrated from the removed ad-hoc value-map extractor to the shared
+    ``validate_rendered_against_record`` contract.
+
+    The text and its evidence must be checked as one: item labels contain
+    hyphens, alias notes wrap values, and ambiguous/absent items state no
+    single value. Those are exactly the cases a second, ad-hoc parser kept
+    getting wrong.
     """
 
     ANSWER = (
@@ -472,39 +534,169 @@ class TestHeadlineValues:
     )
 
     def test_hyphenated_items_are_not_split(self):
-        got = _runner().headline_values(self.ANSWER)
-        assert got.get("U-22") == "1,777", got
-        assert got.get("SLE24-16") == "8,880", got
-        assert "U" not in got and "SLE24" not in got, got
+        result = validate_rendered_against_record(
+            self.ANSWER, _correction_answer_record())
+        assert result["ok"] is True, result
+        assert result["checks"]["items_not_stale"] is True
+        assert result["checks"]["values_grounded"] is True
+        assert result["violations"] == []
+
+    def test_a_hyphenated_item_value_must_still_be_grounded(self):
+        """The negative half: "22" is not accepted as U-22's price just
+        because a separator-shaped split could manufacture it."""
+        answer = ("- **U-22** - 22 (LINMAC!R26, identity A26, "
+                  "column C26 'List Price')\n")
+        record = _evidence_record([
+            _evidence_target("U-22", candidates=[
+                _evidence_candidate(
+                    "LINMAC!R26", identity_cells=("A26",),
+                    values=({"col": "C26", "basis": "List Price",
+                             "display": "1,777", "value": 1777},))]),
+        ])
+        result = validate_rendered_against_record(answer, record)
+        assert result["checks"]["values_grounded"] is False, result
+        detail = next(v["detail"] for v in result["violations"]
+                      if v["check"] == "values_grounded")
+        assert "'U-22'" in detail, detail
 
     def test_items_stating_no_single_value_are_skipped(self):
-        got = _runner().headline_values(self.ANSWER)
+        result = validate_rendered_against_record(
+            self.ANSWER, _correction_answer_record())
+        assert result["checks"]["items_not_stale"] is True
         # Ambiguous and absent items state no value; inventing one would be
         # the exact error the check exists to catch.
-        assert "No. 381" not in got
-        assert "TK Multi Wheel Gang Slitter" not in got
-        assert "U-38" not in got
+        assert not [v for v in result["violations"]
+                    if v["check"] == "values_grounded"], result
 
     def test_an_alias_note_does_not_hide_the_value(self):
-        text = ("- **TK 1624 Slitter** (matched via 'Slitter') - 8,040 "
-                "(Tinknocker!R101, identity A101)\n")
-        assert _runner().headline_values(text) == {"TK 1624 Slitter": "8,040"}
+        answer = ("- **TK 1624 Slitter** (matched via 'Slitter') - 8,040 "
+                  "(Tinknocker!R101, identity A101)\n")
+        record = _evidence_record([
+            _evidence_target("TK 1624 Slitter", aliases=["Slitter"],
+                             candidates=[_evidence_candidate(
+                                 "Tinknocker!R101", identity_cells=("A101",),
+                                 values=({"col": "B101", "basis": "PRICE",
+                                          "display": "8,040",
+                                          "value": 8040},))]),
+        ])
+        result = validate_rendered_against_record(answer, record)
+        assert result["ok"] is True, result
+        assert result["checks"]["values_grounded"] is True
+        assert result["violations"] == []
 
 
-class TestAsNumber:
+class TestBasisLabelsAreNotValues:
+    """A typed basis is exempt only in the renderer's quoted label slot.
+
+    A basis label can itself be numeric ("2"). Stripping its bare text erased
+    every occurrence on the line, so "- **U-22** - 2" passed: the unapproved
+    value was deleted along with the label. Quoting alone is not a slot
+    either: stripping every quoted "2" let "- **U-22** - '2'" pass. The
+    exemption must therefore be the LABEL SLOT the renderer emits (a quoted
+    basis beside a separate value or cell reference), not the label text
+    wherever it lands.
+    """
+
+    @staticmethod
+    def _numeric_basis_record():
+        return _evidence_record([
+            _evidence_target("U-22", candidates=[
+                _evidence_candidate(
+                    "LINMAC!R26", identity_cells=("A26",),
+                    values=({"col": "C26", "basis": "2",
+                             "display": "1,777", "value": 1777},))]),
+        ])
+
+    @staticmethod
+    def _list_price_2_record():
+        return _evidence_record([
+            _evidence_target("U-22", candidates=[
+                _evidence_candidate(
+                    "LINMAC!R26", identity_cells=("A26",),
+                    values=(
+                        {"col": "C26", "basis": "List Price",
+                         "display": "1,777", "value": 1777},
+                        {"col": "M26", "basis": "List Price_2",
+                         "display": "1,777", "value": 1777},
+                    ))]),
+        ])
+
+    def test_a_bare_value_matching_a_basis_is_still_scanned(self):
+        result = validate_rendered_against_record(
+            "- **U-22** - 2\n", self._numeric_basis_record())
+        assert result["checks"]["values_grounded"] is False, result
+        detail = next(v["detail"] for v in result["violations"]
+                      if v["check"] == "values_grounded")
+        assert "'U-22'" in detail and "shows 2 " in detail, detail
+
+    def test_a_quoted_standalone_value_matching_a_basis_is_still_scanned(self):
+        """Quoting alone is not a label slot.
+
+        The recorded basis is "2", so stripping every quoted "2" let the
+        standalone answer "- **U-22** - '2'" pass as though it were the
+        label. A real slot has a separate value or cell beside it; a quoted
+        standalone number is still the answer and must be grounded.
+        """
+        result = validate_rendered_against_record(
+            "- **U-22** - '2'\n", self._numeric_basis_record())
+        assert result["checks"]["values_grounded"] is False, result
+        detail = next(v["detail"] for v in result["violations"]
+                      if v["check"] == "values_grounded")
+        assert "'U-22'" in detail and "shows 2 " in detail, detail
+
+    def test_a_quoted_substituted_value_is_still_scanned(self):
+        """Quoting does not launder a number that is not the typed basis."""
+        result = validate_rendered_against_record(
+            "- **U-22** - '9,999'\n", self._numeric_basis_record())
+        assert result["checks"]["values_grounded"] is False, result
+        detail = next(v["detail"] for v in result["violations"]
+                      if v["check"] == "values_grounded")
+        assert "'U-22'" in detail and "shows 9,999 " in detail, detail
+
+    def test_the_quoted_label_slot_is_exempt_and_the_value_passes(self):
+        result = validate_rendered_against_record(
+            "- **U-22** - 1,777 '2'\n", self._numeric_basis_record())
+        assert result["checks"]["values_grounded"] is True, result
+        assert not [v for v in result["violations"]
+                    if v["check"] == "values_grounded"], result
+
+    def test_quoted_list_price_2_control_still_passes(self):
+        answer = ("- **U-22** - 1,777 (LINMAC!R26, identity A26, "
+                  "column C26 'List Price'; also M26 'List Price_2' 1,777)\n")
+        result = validate_rendered_against_record(
+            answer, self._list_price_2_record())
+        assert result["ok"] is True, result
+        assert result["checks"]["values_grounded"] is True, result
+        assert result["violations"] == []
+
+
+class TestNumericStrings:
     def test_numeric_strings_are_numbers(self):
         """After extraction a price column is often TEXT ('8880').
 
-        A verifier that only accepts int/float reports a correct answer as a
-        fabricated one, which trains people to ignore the check.
+        The shared validator coerces a numeric display through
+        ``_display_number``; a verifier that only accepted int/float would
+        report this correct answer as fabricated.
         """
-        as_number = _runner()._as_number
-        assert as_number("8880") == 8880.0
-        assert as_number("1,777") == 1777.0
-        assert as_number(1777) == 1777.0
-        assert as_number("") is None
-        assert as_number("Single Wheel Slitter") is None
-        assert as_number(True) is None, "a bool is not a measurement"
+        record = _evidence_record([
+            _evidence_target("U-22", candidates=[
+                _evidence_candidate(
+                    "LINMAC!R26", identity_cells=("A26",),
+                    values=({"col": "C26", "basis": "List Price",
+                             "display": "8880", "value": "8880"},))]),
+        ])
+        answer = ("- **U-22** - 8880 (LINMAC!R26, identity A26, "
+                  "column C26 'List Price')\n")
+        result = validate_rendered_against_record(answer, record)
+        assert result["ok"] is True, result
+        assert result["checks"]["values_grounded"] is True
+
+    def test_non_numeric_text_is_not_a_measurement(self):
+        from core.answer_presentation import _display_number
+        assert _display_number("8880") == 8880.0
+        assert _display_number("1,777") == 1777.0
+        assert _display_number("") is None
+        assert _display_number("Single Wheel Slitter") is None
 
 
 class TestStructuredForIsIdentityNotRecency:

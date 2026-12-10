@@ -97,6 +97,32 @@ def _fake_instructor(monkeypatch):
     return calls
 
 
+@pytest.fixture(autouse=True)
+def _fake_accounting(monkeypatch):
+    """Test-only durable-ledger boundary for this file's structured attempts.
+
+    ``BYOKHandler.__new__`` below has no tenant/execution usage scope, so the
+    real ``begin_llm_usage`` refuses every physical attempt before transport
+    (including the baseline success these recovery tests need). Replace ONLY
+    the two durable-ledger seams and record their calls, so each test still
+    proves the production admission path ran for every dispatch.
+    """
+    import core.spend_aggregation_service as spend_service
+
+    admissions: list = []
+    settlements: list = []
+
+    def _begin(**kwargs):
+        admissions.append(kwargs)
+
+    def _record(**kwargs):
+        settlements.append(kwargs)
+
+    monkeypatch.setattr(spend_service, "begin_llm_usage", _begin)
+    monkeypatch.setattr(spend_service, "record_llm_usage", _record)
+    return SimpleNamespace(admissions=admissions, settlements=settlements)
+
+
 def _handler():
     from core.llm.byok_handler import AwaitableResult, BYOKHandler
 
@@ -128,17 +154,32 @@ def _handler():
     return handler
 
 
-def _call(handler):
+def _call(handler, **kwargs):
     return handler.generate_structured_response(
         prompt="plan",
         system_instruction="json",
         response_model=object,
         disable_reasoning=True,
+        **kwargs,
     )
 
 
+def test_legacy_envelope_must_start_the_exception_text():
+    """Only the start-anchored OpenRouter envelope is provider evidence."""
+    from core.llm.byok_handler import BYOKHandler
+
+    assert BYOKHandler._legacy_reasoning_mandatory_status(_MANDATORY_MSG) == 400
+    for wrapped in (
+        "Local provider wrapper failed: " + _MANDATORY_MSG,
+        "status: 400\n" + _MANDATORY_MSG,
+        "upstream said: " + _MANDATORY_MSG,
+    ):
+        assert BYOKHandler._legacy_reasoning_mandatory_status(wrapped) is None
+
+
 @pytest.mark.asyncio
-async def test_retry_drops_the_disable_switch(_fake_instructor):
+async def test_retry_drops_the_disable_switch(
+        _fake_instructor, _fake_accounting):
     handler = _handler()
     await _call(handler)
 
@@ -150,10 +191,16 @@ async def test_retry_drops_the_disable_switch(_fake_instructor):
     assert "extra_body" not in _fake_instructor[1], (
         "the retry must drop the disable switch or it will 400 again"
     )
+    # The recovery runs on the REAL admission seam: one reservation per
+    # physical attempt, each under its own server-owned attempt identity.
+    assert len(_fake_accounting.admissions) == 2
+    first_admission, retry_admission = _fake_accounting.admissions
+    assert first_admission["attempt_id"] != retry_admission["attempt_id"]
 
 
 @pytest.mark.asyncio
-async def test_memoized_so_later_calls_skip_the_switch(_fake_instructor):
+async def test_memoized_so_later_calls_skip_the_switch(
+        _fake_instructor, _fake_accounting):
     handler = _handler()
     await _call(handler)
     first_round = len(_fake_instructor)
@@ -167,3 +214,105 @@ async def test_memoized_so_later_calls_skip_the_switch(_fake_instructor):
         f"got {len(later)}"
     )
     assert "extra_body" not in later[0]
+    # Every fake transport attempt still crossed the production admission
+    # seam: two on the first call (switch rejected, then retry), one here.
+    assert len(_fake_accounting.admissions) == len(_fake_instructor) == 3
+
+
+@pytest.mark.asyncio
+async def test_schema_reasoning_text_without_provider_400_is_not_recovery(
+        _fake_instructor, _fake_accounting, monkeypatch):
+    """Instructor/schema prose mentioning "reasoning" is not provider evidence.
+
+    The initial Ollama/Llama structured call can fail local validation while a
+    legacy ``extra_body.reasoning`` disable object is present. That failure has
+    no provider 400/422; it must not be logged/memoized as a
+    reasoning-mandatory rejection and must not re-dispatch the same route.
+    """
+    from core.llm import byok_handler
+
+    calls = []
+
+    def _from_openai(client):
+        def _create(**kwargs):
+            calls.append(kwargs)
+            raise RuntimeError(
+                "1 validation error for Plan\n"
+                "reasoning\n"
+                "  Field required [type=missing, input_value="
+                "{'reasoning': None}, input_type=dict]\n"
+                "Instructor validation failed; no provider response returned."
+            )
+        return SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=_create))
+        )
+
+    fake_module = MagicMock()
+    fake_module.from_openai.side_effect = _from_openai
+    fake_module.Mode = SimpleNamespace(JSON="json")
+    monkeypatch.setitem(sys.modules, "instructor", fake_module)
+    monkeypatch.setattr(byok_handler, "instructor", fake_module, raising=False)
+    monkeypatch.setattr(byok_handler, "INSTRUCTOR_AVAILABLE", True)
+
+    handler = _handler()
+    # The last-resort sweep is a separate caller-owned recovery; pin this test
+    # to the request-recovery loop so a failure cannot be hidden by a sweep.
+    result = await _call(handler, _sweep_depth=1)
+
+    assert result is None
+    assert len(calls) == 1, (
+        "a local Instructor/schema failure that merely mentions reasoning "
+        f"must not retry the same route; got {len(calls)} attempt(s)"
+    )
+    assert len(_fake_accounting.admissions) == 1
+    assert "openrouter/reasoning-only-model" not in (
+        byok_handler._REASONING_MANDATORY
+    ), "schema prose must never memoize the pair as reasoning-mandatory"
+
+
+@pytest.mark.asyncio
+async def test_wrapped_legacy_envelope_is_not_provider_evidence(
+        _fake_instructor, _fake_accounting, monkeypatch):
+    """Local wrapper prose that QUOTES the provider envelope is not evidence.
+
+    The statusless text fallback exists for gateways whose exception text IS
+    the OpenRouter envelope, starting at its beginning. Prefixing that same
+    envelope with local wrapper prose must not turn a local failure into a
+    provider 400, retry the same route, or memoize the pair.
+    """
+    from core.llm import byok_handler
+
+    calls = []
+
+    def _from_openai(client):
+        def _create(**kwargs):
+            calls.append(kwargs)
+            raise RuntimeError(
+                "Provider dispatch wrapper failed after retry: "
+                + _MANDATORY_MSG
+            )
+        return SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=_create))
+        )
+
+    fake_module = MagicMock()
+    fake_module.from_openai.side_effect = _from_openai
+    fake_module.Mode = SimpleNamespace(JSON="json")
+    monkeypatch.setitem(sys.modules, "instructor", fake_module)
+    monkeypatch.setattr(byok_handler, "instructor", fake_module, raising=False)
+    monkeypatch.setattr(byok_handler, "INSTRUCTOR_AVAILABLE", True)
+
+    handler = _handler()
+    # A last-resort sweep is a separate caller-owned recovery; pin this test
+    # to the request-recovery loop so a failure cannot be hidden by a sweep.
+    result = await _call(handler, _sweep_depth=1)
+
+    assert result is None
+    assert len(calls) == 1, (
+        "quoted provider text inside local wrapper prose must not retry the "
+        f"same route; got {len(calls)} attempt(s)"
+    )
+    assert len(_fake_accounting.admissions) == 1
+    assert "openrouter/reasoning-only-model" not in (
+        byok_handler._REASONING_MANDATORY
+    ), "quoted wrapper prose must never memoize the pair as mandatory"
