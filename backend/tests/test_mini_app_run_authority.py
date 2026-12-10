@@ -1382,6 +1382,85 @@ print("MINI_APP_PROCESS " + json.dumps(result), flush=True)
         assert result["success"] is True, result
         assert len(world.runtime.calls) == 1
 
+    @pytest.mark.asyncio
+    async def test_acquired_runtime_failure_reports_generic_run_failure(
+        self, world, monkeypatch,
+    ):
+        """A post-acquisition RuntimeError is a run failure, not host setup.
+
+        The runtime is successfully acquired and the guest is dispatched, then
+        execution raises. The response must use the sanitized generic failure
+        (never the pre-dispatch setup refusal), expose no exception text, and
+        leave all durable state untouched.
+        """
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a",
+                              workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        before = world.state(canvas_id)
+        dispatched = False
+
+        async def fail_after_acquisition(*args, **kwargs):
+            nonlocal dispatched
+            dispatched = True
+            raise RuntimeError("SECRET host path /tmp/private-runtime-detail")
+
+        monkeypatch.setattr(world.runtime, "execute_python", fail_after_acquisition)
+        result = await _tool().mini_app_run(
+            {"canvas_id": canvas_id, "inputs": {}}, {"user_id": "alice"})
+
+        assert dispatched is True, "runtime acquisition did not reach the guest"
+        assert result["success"] is False
+        assert result["error"] == "Mini-app run failed"
+        assert "reason" not in result
+        assert "runtime unavailable" not in result["error"].lower()
+        assert "setup" not in result["error"].lower()
+        assert "SECRET" not in result["error"]
+        after = world.state(canvas_id)
+        assert (after.version, after.state) == (before.version, before.state)
+        counts = world.counts(canvas_id)
+        assert counts["assets"] == counts["records"] == 0
+        assert counts["audits"] == 1
+        world.broadcast_state.assert_not_awaited()
+        world.broadcast_db.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_runtime_acquisition_refusal_keeps_setup_guidance(
+        self, world, monkeypatch,
+    ):
+        """The distinct pre-dispatch refusal keeps its exact copy + typed reason."""
+        from core import mini_app_service
+        from core.mini_app_service import RUNTIME_UNAVAILABLE_REASON
+
+        world.actor("alice", tenant_id="tenant-a", workspace_id="ws-a")
+        app_id, _ = world.app(author="alice", tenant_id="tenant-a",
+                              workspace_id="ws-a")
+        canvas_id = world.instance(app_id=app_id, installer="alice",
+                                   tenant_id="tenant-a", workspace_id="ws-a")
+        before = world.state(canvas_id)
+
+        def refuse_acquisition():
+            raise RuntimeError("SECRET host path /tmp/private-runtime-detail")
+
+        monkeypatch.setattr(
+            mini_app_service, "get_miniapp_runtime", refuse_acquisition)
+        result = await _tool().mini_app_run(
+            {"canvas_id": canvas_id, "inputs": {}}, {"user_id": "alice"})
+
+        assert result["success"] is False
+        assert result["error"] == (
+            "Mini-app runtime unavailable on this host. Probe "
+            "mini_app_status for the reason; host setup: "
+            "docs/deployment/FIRECRACKER_HOST_SETUP.md"
+        )
+        assert result["reason"] == RUNTIME_UNAVAILABLE_REASON
+        assert world.runtime.calls == []
+        after = world.state(canvas_id)
+        assert (after.version, after.state) == (before.version, before.state)
+        world.broadcast_state.assert_not_awaited()
+        world.broadcast_db.assert_not_awaited()
+
 
 # ---------------------------------------------------------------------------
 # dev-run (dry) + acceptance-test call paths

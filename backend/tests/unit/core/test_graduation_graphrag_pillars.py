@@ -1,42 +1,55 @@
+import importlib.util
+from pathlib import Path
+
 import pytest
 from unittest.mock import MagicMock, AsyncMock, patch
-import json
 
-from core.agent_graduation_service import AgentGraduationService
 from core.agent_graphrag_service import AgentGraphRAGService
-from core.models import AgentRegistry, AgentStatus, GraphNode, GraphEdge
-from core.memory.pomdp_memory_framework import MemoryManager, MemoryEntry, MemoryType
+from core.models import AgentRegistry, PromotionHistory
 
-@pytest.mark.asyncio
-async def test_graduation_triggered_consolidation():
-    db = MagicMock()
-    # Mock SQL agent registry query
-    agent = AgentRegistry(
-        id="agent1",
-        name="Intern Agent",
-        status=AgentStatus.INTERN,
-        configuration={}
+
+def _load_qualification_join_fixtures():
+    module_path = (
+        Path(__file__).resolve().parents[2]
+        / "api"
+        / "test_graduation_qualification_join.py"
     )
-    db.query().filter().first.return_value = agent
-    
-    # Mock MemoryManager & MemoryConsolidation
+    spec = importlib.util.spec_from_file_location(
+        "_graduation_qualification_join_fixture", module_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_qualification_join = _load_qualification_join_fixtures()
+world = _qualification_join.world
+qualify = _qualification_join.qualify
+promote = _qualification_join.promote
+AGENT = _qualification_join.AGENT
+SUPERVISOR = _qualification_join.SUPERVISOR
+
+
+def test_graduation_triggered_consolidation(world):
+    qualify(world)
     mock_manager = MagicMock()
     mock_consolidator = MagicMock()
     mock_consolidator.consolidate_memories = AsyncMock(return_value=5)
-    
-    with patch("core.agent_graduation_service.get_memory_manager", return_value=mock_manager), \
-         patch("core.memory.pomdp_memory_framework.MemoryConsolidation", return_value=mock_consolidator):
-        
-        service = AgentGraduationService(db=db)
-        success = await service.promote_agent(
-            agent_id="agent1",
-            new_maturity="supervised",
-            validated_by="user1"
-        )
-        
-        assert success is True
-        assert agent.status == AgentStatus.SUPERVISED
-        mock_consolidator.consolidate_memories.assert_called_once_with("agent1")
+
+    with patch("core.agent_graduation_service.POMDP_AVAILABLE", True), \
+         patch("core.agent_graduation_service.get_memory_manager",
+               return_value=mock_manager), \
+         patch("core.memory.pomdp_memory_framework.MemoryConsolidation",
+               return_value=mock_consolidator):
+        result = promote(world.client(), world.token(SUPERVISOR))
+        assert result["status"] == 200, result
+        assert result["json"]["data"]["promoted"] is True
+
+    mock_consolidator.consolidate_memories.assert_awaited_once_with(AGENT)
+    with world.Session() as db:
+        agent = db.get(AgentRegistry, AGENT)
+        assert agent.status == "intern"
+        assert db.query(PromotionHistory).filter(
+            PromotionHistory.agent_id == AGENT).count() == 1
 
 
 @pytest.mark.asyncio

@@ -42,6 +42,42 @@ type TurnBoundMessage = ChatMessageData & {
  * so turn N's reply overwrites turn N-1's bubble. */
 const streamBubbleId = (executionId: string) => `stream_${executionId}`;
 
+/** Reserved provider-saturation frame (whitespace-normalized). It is a
+ * retryable TERMINAL error, never a normal assistant answer and never a
+ * provider setup/top-up problem. Keep in sync with the backend's
+ * `_BUSY_STREAM_ERROR_TEXT`. */
+const BUSY_STREAM_ERROR_TEXT =
+    "[Error: All LLM providers are busy serving another request. Please retry in a moment.]";
+
+const isBusyStreamErrorText = (content: unknown): boolean =>
+    typeof content === "string"
+    && content.replace(/\s+/g, " ").trim() === BUSY_STREAM_ERROR_TEXT;
+
+/** A persisted response may carry the backend's own failure classification.
+ * Failed turns reuse the existing error message type (and its badge) rather
+ * than introducing a second visual vocabulary for history. */
+const isFailedHistoryResponse = (response: any): boolean => {
+    if (!response || typeof response !== "object") return false;
+    if (response.success === false) return true;
+    if (typeof response.failure_reason === "string" && response.failure_reason.trim()) return true;
+    if (typeof response.outcome === "string") {
+        const outcome = response.outcome.trim().toLowerCase();
+        return outcome === "error"
+            || outcome === "errored"
+            || outcome === "timeout"
+            || outcome === "aborted"
+            || outcome === "cancelled"
+            || outcome === "canceled"
+            || outcome === "rejected"
+            || outcome.startsWith("fail")
+            || outcome.endsWith("_failed");
+    }
+    return false;
+};
+
+const optionalHistoryString = (value: unknown): string | undefined =>
+    typeof value === "string" && value.trim() ? value : undefined;
+
 /** The legacy `streaming:*` stream, when the frame names one. The main chat's
  * own orchestrator does NOT emit these (it emits chat_token*), but
  * `core/agent_execution_service.py` and `core/atom_agent_endpoints.py` do, and
@@ -154,6 +190,17 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     const chatMessages: ChatMessageData[] = [];
 
                     data.messages.forEach((historyItem: any, idx: number) => {
+                        const responseObject = historyItem.response && typeof historyItem.response === 'object'
+                            ? historyItem.response : {};
+                        const failed = isFailedHistoryResponse(responseObject);
+                        const errorCode = failed
+                            ? (optionalHistoryString(responseObject.failure_reason)
+                                || optionalHistoryString(responseObject.outcome))
+                            : undefined;
+                        const persistedModel = optionalHistoryString(responseObject.model);
+                        const persistedProvider = optionalHistoryString(responseObject.provider);
+                        const executionId = optionalHistoryString(historyItem.execution_id);
+
                         // Prefer the durable backend message id (needed by
                         // fork-from-here); fall back to a positional id for
                         // legacy payloads that don't carry one.
@@ -181,12 +228,16 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                             const historyReasoningStep = reasoningTextToStep(historyItem.reasoning);
                             chatMessages.push({
                                 id: historyItem.id || `msg_assistant_${idx}`,
-                                type: "assistant",
+                                type: failed ? "error" : "assistant",
                                 content: assistantContent,
                                 timestamp: new Date(historyItem.timestamp || Date.now()),
                                 actions: assistantActions,
                                 reasoning: historyItem.reasoning || undefined,
                                 workbookResult: historyItem.workbook_result || undefined,
+                                ...(errorCode ? { errorCode } : {}),
+                                ...(executionId ? { executionId } : {}),
+                                ...(persistedModel ? { model: persistedModel } : {}),
+                                ...(persistedProvider ? { provider: persistedProvider } : {}),
                                 ...(assistantDocumentSources.length ? { documentSources: assistantDocumentSources } : {}),
                                 ...(historyReasoningStep ? { reasoningTrace: [historyReasoningStep] } : {}),
                             });
@@ -194,11 +245,15 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                             const historyReasoningStep = reasoningTextToStep(historyItem.reasoning);
                             chatMessages.push({
                                 id: historyItem.id || `msg_assistant_${idx}`,
-                                type: "assistant",
+                                type: failed ? "error" : "assistant",
                                 content: assistantContent.message,
                                 timestamp: new Date(historyItem.timestamp || Date.now()),
                                 actions: assistantContent.suggested_actions || [],
                                 reasoning: historyItem.reasoning || undefined,
+                                ...(errorCode ? { errorCode } : {}),
+                                ...(executionId ? { executionId } : {}),
+                                ...(persistedModel ? { model: persistedModel } : {}),
+                                ...(persistedProvider ? { provider: persistedProvider } : {}),
                                 ...(assistantDocumentSources.length ? { documentSources: assistantDocumentSources } : {}),
                                 ...(historyReasoningStep ? { reasoningTrace: [historyReasoningStep] } : {}),
                             });
@@ -356,6 +411,44 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
 
             setActiveAttachments([]);
             const data = response.data;
+
+            // Model busy: provider saturation is RETRYABLE. Render it as a
+            // terminal error bubble — never as a provider setup/top-up
+            // prompt, and never trigger an automatic paid retry. The reserved
+            // busy frame may already have streamed into an assistant bubble;
+            // drop that residue so the error is the turn's result.
+            if (data && (data.error_code === "model_busy"
+                || data.failure_reason === "model_busy"
+                || isBusyStreamErrorText(data.message))) {
+                if (processingTimeoutRef.current) {
+                    clearTimeout(processingTimeoutRef.current);
+                    processingTimeoutRef.current = null;
+                }
+                if (data.session_id && data.session_id !== "unknown") {
+                    onSessionCreated?.(data.session_id);
+                }
+                const busyExecutionId = data.execution_id;
+                const busyMessageId =
+                    `model-busy-${busyExecutionId || Date.now()}`;
+                setMessages(prev => [
+                    ...prev.filter(m => !(
+                        (m.type === "assistant"
+                         && !!busyExecutionId
+                         && m.id === streamBubbleId(busyExecutionId))
+                        || (m.type === "error" && m.id === busyMessageId)
+                    )),
+                    {
+                        id: busyMessageId,
+                        type: "error",
+                        content: isBusyStreamErrorText(data.message)
+                            ? BUSY_STREAM_ERROR_TEXT
+                            : (data.message || BUSY_STREAM_ERROR_TEXT),
+                        errorCode: "model_busy",
+                        timestamp: new Date(),
+                    },
+                ]);
+                return false;
+            }
 
             // P1.1: detect the actionable "no LLM provider" structured error and
             // surface it as a recovery banner rather than an opaque error toast.
@@ -860,6 +953,30 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         renderStream: (action) => {
             if (action.kind === "token") {
                 setMessages(prev => turn.applyTokenFrame(prev, action.execution, action.delta, action.agentId));
+                return;
+            }
+            // The reserved busy frame is a retryable terminal error, not an
+            // assistant answer. Surface it as such even before the POST
+            // resolves; the POST carries the authoritative error code.
+            if (isBusyStreamErrorText(action.content)) {
+                const busyExecutionId = action.execution;
+                const busyMessageId =
+                    `model-busy-${busyExecutionId || Date.now()}`;
+                setMessages(prev => [
+                    ...prev.filter(m => !(
+                        (m.type === "assistant"
+                         && !!busyExecutionId
+                         && m.id === streamBubbleId(busyExecutionId))
+                        || (m.type === "error" && m.id === busyMessageId)
+                    )),
+                    {
+                        id: busyMessageId,
+                        type: "error",
+                        content: BUSY_STREAM_ERROR_TEXT,
+                        errorCode: "model_busy",
+                        timestamp: new Date(),
+                    },
+                ]);
                 return;
             }
             setMessages(prev => turn.applyDoneFrame(prev, action.execution, action.content));

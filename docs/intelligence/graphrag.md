@@ -1,10 +1,13 @@
 # GraphRAG and Entity Types System
 
-**Last Updated**: June 18, 2026
-**Status**: ✅ Production Ready
-**Version**: GraphRAG V2.5 (Enhanced with Phase 2 improvements)
+> **Historical GraphRAG V2.5 reference, June 18, 2026.** The examples and
+> performance figures describe that version. See the [current goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md)
+> for verified retrieval workflows, deployment scope, and open acceptance.
 
-> **🚀 Quick Start**: This document provides a comprehensive overview of GraphRAG V2 features and usage
+The [current engine](../../backend/core/graphrag_engine.py) implements
+local entity retrieval and asynchronous global community retrieval. Check
+the application profile and the data available to the installation before
+using a graph result as evidence for a business decision.
 
 ---
 

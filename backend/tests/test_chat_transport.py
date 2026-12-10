@@ -403,6 +403,40 @@ def test_replay_projection_keeps_the_retry_contract():
     assert ct.replay_projection("not a dict") == {}
 
 
+def test_pin_recovers_scalar_failure_fields_after_reopen(db):
+    """Machine-readable failure fields are part of the retry contract.
+
+    A provider-free failed turn delivered ``failure_reason`` and
+    ``outcome`` in its first reply, but the bounded pin dropped both, so
+    a repeat after restart returned the same message without the fields a
+    machine client relies on. The large metadata blob stays omitted.
+    """
+    factory = db
+    session = factory()
+    _, rec = ct.check(session, **_scope(request_id="r-failure-fields"),
+                      digest="h", payload_text="{}")
+    ct.complete(session, rec, execution_id="e1", assistant_message_id="m1",
+                finalized={
+                    "success": False, "message": "could not complete",
+                    "failure_reason": "provider_unavailable",
+                    "outcome": "failed",
+                    "metadata": {"large": "x" * 10000},
+                })
+    session.close()
+
+    # Reopen the session, as a replay would after a restart.
+    session2 = factory()
+    action, rec2 = ct.check(session2, **_scope(request_id="r-failure-fields"),
+                            digest="h", payload_text="{}")
+    assert action == "replay"
+    stored = ct.stored_response(rec2)
+    assert stored["message"] == "could not complete"
+    assert stored["failure_reason"] == "provider_unavailable"
+    assert stored["outcome"] == "failed"
+    assert "metadata" not in stored
+    session2.close()
+
+
 def test_route_error_handler_preserves_deliberate_statuses():
     """A deliberate status must survive the route's error handler.
 

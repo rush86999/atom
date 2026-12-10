@@ -338,6 +338,7 @@ def sample_agent():
     agent.tenant_id = "tenant-456"
     agent.status = AgentStatus.INTERN.value
     agent.confidence_score = 0.75
+    agent.promotion_episode_floor = None
     return agent
 
 
@@ -834,6 +835,21 @@ class TestGraduationReadiness:
 
         # Verify threshold met
         assert readiness.readiness_score > 0.7
+        assert readiness.threshold_met is True
+
+        # A numeric per-agent floor above the evidence count blocks promotion
+        # even though the same high-performing episodes still clear the score.
+        sample_agent.promotion_episode_floor = 31
+        with patch.object(service, 'calculate_skill_diversity_metrics', return_value={"skill_diversity_score": 1.0}):
+            with patch.object(service, 'calculate_proposal_quality_metrics', return_value={"proposal_quality_score": 1.0}):
+                blocked = service.get_graduation_readiness(
+                    agent_id="agent-123",
+                    tenant_id="tenant-456",
+                    episode_count=30
+                )
+
+        assert blocked.readiness_score == readiness.readiness_score
+        assert blocked.threshold_met is False
 
     def test_graduation_readiness_threshold_not_met(self, service, mock_db, sample_agent):
         """Test graduation readiness when threshold not met"""

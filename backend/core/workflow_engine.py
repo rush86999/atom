@@ -35,6 +35,8 @@ from core.exceptions import (
 )
 from core.llm.byok_handler import _CallerDeadlineExceeded
 from core.execution_state_manager import (
+    EVENT_ADMISSION_KEY,
+    EVENT_RESUME_INPUTS_CONTEXT_KEY,
     EXECUTION_SCOPE_KEY,
     MANUAL_BRANCH_CONTEXT_KEY,
     MANUAL_GRAPH_CONTEXT_KEY,
@@ -347,6 +349,51 @@ def strip_execution_scope(input_data: Optional[Dict[str, Any]]) -> Dict[str, Any
     cleaned = dict(input_data) if isinstance(input_data, dict) else {}
     cleaned.pop(EXECUTION_SCOPE_KEY, None)
     return cleaned
+
+
+def _with_event_resume_inputs(
+    state: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """Overlay event resume values on the execution view, never the proof.
+
+    ``input_data`` for an admitted event is durable reservation material and
+    is never rewritten by a resume. The state manager stores resume values in
+    the execution context instead; only the runner merges them, and only after
+    verifying that this exact row carries its own event admission.
+    """
+    if not isinstance(state, dict):
+        return state
+    context = state.get("context")
+    if isinstance(context, str):
+        try:
+            context = json.loads(context)
+        except (TypeError, ValueError):
+            return state
+    if not isinstance(context, dict):
+        return state
+    admission = context.get(EVENT_ADMISSION_KEY)
+    execution_id = str(state.get("execution_id") or "")
+    if (not execution_id.startswith("evt_")
+            or not isinstance(admission, dict)
+            or str(admission.get("execution_id") or "") != execution_id):
+        return state
+    resume = context.get(EVENT_RESUME_INPUTS_CONTEXT_KEY)
+    if not isinstance(resume, dict) or not resume:
+        return state
+    overrides = dict(resume)
+    # Scope and admission remain server-owned; never let stored resume values
+    # replace either, even if a malformed older row contains them.
+    overrides.pop(EXECUTION_SCOPE_KEY, None)
+    overrides.pop(EVENT_ADMISSION_KEY, None)
+    if not overrides:
+        return state
+    inputs = (
+        dict(state.get("input_data"))
+        if isinstance(state.get("input_data"), dict) else {})
+    inputs.update(overrides)
+    execution_state = dict(state)
+    execution_state["input_data"] = inputs
+    return execution_state
 
 
 def frozen_execution_scope(
@@ -1431,7 +1478,8 @@ class WorkflowEngine:
             if status == "COMPLETED":
                 # Evaluate outgoing connections for completed steps
                 async with state_lock:
-                    current_state = await self.state_manager.get_execution_state(execution_id)
+                    current_state = _with_event_resume_inputs(
+                        await self.state_manager.get_execution_state(execution_id))
                 for conn in adjacency[step_id]:
                     if evaluate_connection_condition(conn, current_state):
                         # Use tuple (source, target) as hashable identifier
@@ -1502,7 +1550,8 @@ class WorkflowEngine:
                         async with state_lock:
                             await self.state_manager.update_step_status(execution_id, step_id, "RUNNING")
                             await ws_manager.notify_workflow_status(user_id, execution_id, "STEP_RUNNING", {"step_id": step_id})
-                            current_state = await self.state_manager.get_execution_state(execution_id)
+                            current_state = _with_event_resume_inputs(
+                                await self.state_manager.get_execution_state(execution_id))
 
                         # Resolve parameters (may raise MissingInputError)
                         try:
@@ -1548,7 +1597,8 @@ class WorkflowEngine:
                                 await self.state_manager.update_step_status(execution_id, step_id, "COMPLETED", output=output)
                                 await ws_manager.notify_workflow_status(user_id, execution_id, "STEP_COMPLETED", {"step_id": step_id})
                                 step_status[step_id] = "COMPLETED"
-                                current_state = await self.state_manager.get_execution_state(execution_id)
+                                current_state = _with_event_resume_inputs(
+                                    await self.state_manager.get_execution_state(execution_id))
 
                             # Evaluate outgoing connections
                             new_activated = []
@@ -1620,7 +1670,8 @@ class WorkflowEngine:
                             # never activated their outgoing connections, so
                             # descendants were permanently blocked.
                             async with state_lock:
-                                current_state = await self.state_manager.get_execution_state(execution_id)
+                                current_state = _with_event_resume_inputs(
+                                    await self.state_manager.get_execution_state(execution_id))
                                 new_activated = []
                                 for conn in adjacency.get(step_id, []):
                                     if evaluate_connection_condition(conn, current_state):
@@ -1651,7 +1702,8 @@ class WorkflowEngine:
                 # If any step failed with MissingInputError, we've paused the workflow
                 # Check if workflow is paused
                 async with state_lock:
-                    current_state = await self.state_manager.get_execution_state(execution_id)
+                    current_state = _with_event_resume_inputs(
+                        await self.state_manager.get_execution_state(execution_id))
                     if current_state["status"] == "PAUSED":
                         logger.info(f"Workflow {execution_id} paused due to missing input")
                         return
@@ -2335,6 +2387,9 @@ class WorkflowEngine:
                     "cancellation", execution_id)
                 return
             state = await self.state_manager.get_execution_state(execution_id)
+            # Event resume values are separate from the immutable reservation
+            # input; merge them only into this run's in-memory state.
+            state = _with_event_resume_inputs(state)
             uncertain_step_id = _paused_uncertain_step_id(state)
             if uncertain_step_id is not None:
                 # A worker can stop after recording step uncertainty but
@@ -2718,7 +2773,8 @@ class WorkflowEngine:
                     try:
                         with get_db_session() as db:
                             # Refresh state to capture current results
-                            current_state = await self.state_manager.get_execution_state(execution_id)
+                            current_state = _with_event_resume_inputs(
+                                await self.state_manager.get_execution_state(execution_id))
                             snapshot_data = {
                                 "input_data": current_state.get("input_data", {}),
                                 "outputs": current_state.get("outputs", {}),
@@ -2766,7 +2822,8 @@ class WorkflowEngine:
                         logger.error(f"Failed to update step execution record: {e}")
                     
                     # Update in-memory state for next steps
-                    state = await self.state_manager.get_execution_state(execution_id)
+                    state = _with_event_resume_inputs(
+                        await self.state_manager.get_execution_state(execution_id))
 
                     # Phase 5: publish STEP_COMPLETED for EventBus observability.
                     self._publish_orchestration_event(
@@ -2806,7 +2863,8 @@ class WorkflowEngine:
                             {"step_id": step_id, "error": str(e), "continue_on_error": True}
                         )
                         had_step_failures = True
-                        state = await self.state_manager.get_execution_state(execution_id)
+                        state = _with_event_resume_inputs(
+                            await self.state_manager.get_execution_state(execution_id))
                         continue
 
                     await self.state_manager.update_execution_status(execution_id, "FAILED", error=str(e))
@@ -4283,6 +4341,18 @@ class WorkflowEngine:
             reason = (
                 str(failure.get("reason") or "")
                 if isinstance(failure, dict) else "")
+            if (
+                action == "classify_text"
+                and reason == "no_dispatchable_candidates"
+            ):
+                logger.error(
+                    "AI action '%s' found no configured model for this step",
+                    action)
+                return _ai_failure(
+                    action,
+                    "No configured model meets this workflow step's "
+                    "requirements; check workspace model settings.",
+                    "provider_error")
             if not isinstance(completion, dict) or reason == "empty_generation":
                 logger.error(
                     "AI action '%s' received empty LLM content", action)

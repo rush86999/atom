@@ -15,6 +15,11 @@ from core.models import AgentExecution
 from core.models_registration import Base
 from core.security_dependencies import get_current_user
 from integrations import chat_routes as cr
+from integrations.chat_orchestrator import (
+    _BUSY_STREAM_ERROR_TEXT,
+    _apply_model_busy_envelope,
+    _is_model_busy_stream_error,
+)
 from integrations.chat_routes import (
     ChatMessageResponse,
     _finalize_chat_response,
@@ -428,3 +433,61 @@ def test_chat_message_projects_only_trusted_document_sources(client, orch, succe
     assert body["success"] is success
     assert body["metadata"]["harmless"] == "keep"
     assert body["metadata"].get("document_sources") == (trusted if success else None)
+
+
+# ---------------------------------------------------------------------------
+# Retryable busy-stream projection (reserved terminal frame)
+# ---------------------------------------------------------------------------
+
+def test_model_busy_frame_matches_only_the_exact_normalized_text():
+    assert _is_model_busy_stream_error(_BUSY_STREAM_ERROR_TEXT)
+    assert _is_model_busy_stream_error(
+        "  [Error: All LLM providers are busy serving another request.\n"
+        "Please retry in a moment.]  "
+    )
+    # Generic provider failures keep the existing terminal classification.
+    assert not _is_model_busy_stream_error(
+        "[Error: All LLM providers failed to respond.]")
+    assert not _is_model_busy_stream_error(
+        "[Error: All LLM providers are busy serving another request.]")
+
+
+def test_model_busy_envelope_is_retryable_without_billing_url():
+    response = {
+        "success": True,
+        "error_code": "no_llm_provider",
+        "recovery_url": "/settings/billing",
+    }
+
+    projected = _apply_model_busy_envelope(response)
+
+    assert projected["success"] is False
+    assert projected["error_code"] == "model_busy"
+    assert projected["failure_reason"] == "model_busy"
+    assert "recovery_url" not in projected
+    assert "/settings" not in str(projected)
+
+
+def test_model_busy_early_return_preserves_retryable_envelope_and_session(
+        client, orch):
+    orch.process_chat_message = AsyncMock(
+        return_value={
+            "success": False,
+            "message": _BUSY_STREAM_ERROR_TEXT,
+            "session_id": "session-busy",
+            "execution_id": "execution-busy",
+            "error_code": "model_busy",
+            "failure_reason": "model_busy",
+        }
+    )
+
+    body = client.post(
+        "/api/chat/message", json={"message": "hi", "user_id": "u"}
+    ).json()
+
+    assert body["success"] is False
+    assert body["error_code"] == "model_busy"
+    assert body["failure_reason"] == "model_busy"
+    assert body["session_id"] == "session-busy"
+    assert body.get("recovery_url") is None
+    assert "/settings" not in str(body)

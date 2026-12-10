@@ -20,8 +20,9 @@ rules, and creates a Word document. You can check the calculation and edit the
 agent’s lessons after you see the result.
 
 You’ll need Git, Make, Python **3.11–3.13** (3.11 recommended), Node.js **20.9+**,
-and npm. Setup downloads dependencies. The first CSV upload may download the
-embedding files needed for local indexing.
+and npm. Setup downloads dependencies. After setup, the sample quote can
+complete offline with an empty embedding cache. Document vector search needs
+local embedding files, which Atom may download when network access is available.
 
 ~~~bash
 git clone https://github.com/rush86999/atom.git

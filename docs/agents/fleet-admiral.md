@@ -1,8 +1,14 @@
 # Fleet Admiral - Multi-Agent Orchestration
 
-> **Last Updated**: June 18, 2026
-> **Phase**: 256-07 (Intent Classification & Fleet Admiralty)
-> **Status**: ✅ Production Ready
+> **Historical design reference, June 18, 2026.** These examples preserve
+> Phase 256-07 terminology. See the [Fleet implementation guide](../architecture/FLEET_ORCHESTRATION.md)
+> for routing, and [Goal 13 evidence](../engineering/CURRENT_GOAL_MAP_2026_11_17.md)
+> for verified workflows and open live acceptance.
+
+For code using Fleet Admiral, consult the [current implementation](../../backend/core/fleet_admiral.py).
+The current task-analysis method is `analyze_task_requirements(task, user_id, ...)`.
+The recruitment result identifies the chain, roster and Fleet status. Check the
+execution receipt and final answer before treating the assigned task as complete.
 
 ---
 

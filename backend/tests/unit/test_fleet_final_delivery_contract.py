@@ -34,6 +34,7 @@ def test_completed_fleet_answer_wins_over_direct_fast_reply():
     {"handled": False},
     {"terminal": False},
     {"message": ""},
+    {"message": " \t\n "},
 ])
 def test_noncompleted_or_unadmitted_agent_does_not_override(overrides):
     assert co.ChatOrchestrator._completed_agent_message(
@@ -118,3 +119,101 @@ def test_actual_initial_carrier_keeps_fast_reply_without_completed_agent():
         {})
     assert main == A and carrier["content"] == A
     assert model is None and provider is None and done is None
+
+
+BAD_PROTOCOL = (
+    'thought: {"next": "lookup"}\n'
+    'action: {"tool": "search_read"}'
+)
+
+
+def test_bad_fleet_protocol_fails_the_existing_shared_validation():
+    _normalized, reject = co._normalize_final_text(BAD_PROTOCOL)
+    assert reject is not None
+    assert not co._validate_response_payload(
+        BAD_PROTOCOL, channel="final_text", content_type="text/markdown").valid
+
+
+def test_completed_fleet_with_bad_protocol_is_not_a_final_text_carrier():
+    assert co.ChatOrchestrator._completed_agent_message(
+        {co.FeatureType.AGENT: _agent(message=BAD_PROTOCOL)}) is None
+
+
+def test_completed_fleet_with_bad_protocol_does_not_replace_clean_reply():
+    orch = co.ChatOrchestrator.__new__(co.ChatOrchestrator)
+    direct = {"content": A, "model": "local-llama",
+              "provider": "local", "review_summary": "old"}
+    main, carrier, model, provider, done = orch._initial_turn_carrier(
+        direct, {co.FeatureType.AGENT: _agent(message=BAD_PROTOCOL)})
+    assert main == A
+    assert carrier["content"] == A
+    assert BAD_PROTOCOL not in carrier["content"]
+    assert "review_summary" in carrier
+    assert done is None
+    assert model is None and provider is None
+
+
+def test_bad_fleet_narration_does_not_turn_a_busy_direct_leg_into_failure():
+    orch = co.ChatOrchestrator.__new__(co.ChatOrchestrator)
+    direct = {"content": co._BUSY_STREAM_ERROR_TEXT,
+              "model": "direct-model", "provider": "direct-provider",
+              "model_busy": True}
+    main, carrier, model, provider, done = orch._initial_turn_carrier(
+        direct, {co.FeatureType.AGENT: _agent(message=BAD_PROTOCOL)})
+    assert main != co._BUSY_STREAM_ERROR_TEXT
+    assert "completed" in main.lower()
+    assert carrier == {"content": main, "success": True}
+    assert done is not None
+    assert model == "fleet-core" and provider == "atom"
+
+
+def test_empty_fleet_narration_does_not_turn_a_busy_direct_leg_into_failure():
+    orch = co.ChatOrchestrator.__new__(co.ChatOrchestrator)
+    direct = {"content": co._BUSY_STREAM_ERROR_TEXT,
+              "model": "direct-model", "provider": "direct-provider",
+              "model_busy": True}
+    main, carrier, model, provider, done = orch._initial_turn_carrier(
+        direct, {co.FeatureType.AGENT: _agent(message="")})
+    assert main.strip()
+    assert main != co._BUSY_STREAM_ERROR_TEXT
+    assert "completed" in main.lower()
+    assert carrier == {"content": main, "success": True}
+    assert done is not None
+    assert model == "fleet-core" and provider == "atom"
+
+
+def test_completed_fleet_with_empty_narration_keeps_completion_in_template_seam():
+    orch = co.ChatOrchestrator.__new__(co.ChatOrchestrator)
+    text = orch._generate_main_message(
+        "summarize the job",
+        {"primary_intent": co.ChatIntent.AGENT_REQUEST},
+        {co.FeatureType.AGENT: _agent(message="")})
+    assert text.strip()
+    _normalized, reject = co._normalize_final_text(text)
+    assert reject is None
+    assert "completed" in text.lower()
+    assert "fail" not in text.lower()
+
+
+def test_completed_fleet_with_bad_protocol_keeps_completion_in_template_seam():
+    orch = co.ChatOrchestrator.__new__(co.ChatOrchestrator)
+    text = orch._generate_main_message(
+        "summarize the job",
+        {"primary_intent": co.ChatIntent.AGENT_REQUEST},
+        {co.FeatureType.AGENT: _agent(message=BAD_PROTOCOL)})
+    assert BAD_PROTOCOL not in text
+    _normalized, reject = co._normalize_final_text(text)
+    assert reject is None
+    assert "completed" in text.lower()
+    assert "fail" not in text.lower()
+
+
+def test_valid_fleet_prose_survives_the_template_seam():
+    orch = co.ChatOrchestrator.__new__(co.ChatOrchestrator)
+    text = orch._generate_main_message(
+        "summarize the job",
+        {"primary_intent": co.ChatIntent.AGENT_REQUEST},
+        {co.FeatureType.AGENT: _agent()})
+    assert text == B
+    _normalized, reject = co._normalize_final_text(text)
+    assert reject is None

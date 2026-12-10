@@ -154,6 +154,83 @@ class TestIncompleteRejection:
         assert validation.reason == "reasoning tag residue"
 
 
+#: Synthetic local-model turn: bare thought + bare action JSON, with ordinary
+#: contractions on either side. The apostrophes must NOT pair into a quoted
+#: span that hides the action line from validation.
+_RAW_THOUGHT_AND_ACTION = (
+    "I'm checking the quote before I act.\n"
+    "thought: the model considered the request\n"
+    'action: {"name": "send_email", "arguments": {"to": "a@example.test"}}\n'
+    "I can't send it until you confirm."
+)
+
+
+class TestContractionsDoNotHideProtocol:
+    @pytest.mark.parametrize("raw", [
+        _RAW_THOUGHT_AND_ACTION,
+        # Counterfactual from the finding: removing the FIRST contraction
+        # (ordinary words instead) must not change the rejection.
+        _RAW_THOUGHT_AND_ACTION.replace("I'm", "I am", 1),
+    ])
+    def test_contractions_across_a_bare_action_line_are_rejected(self, raw):
+        for channel in ("final_text", "persisted_text"):
+            validation = validate_response_payload(raw, channel=channel)
+            assert validation.valid is False
+            assert "bare tool-name JSON line" in (validation.reason or "")
+
+        normalized, reject = normalize_final_text(raw)
+        assert reject is not None
+        assert "bare tool-name JSON line" in reject
+        assert 'action: {"name": "send_email"' in normalized
+
+
+class TestQuotedAndFencedExamplesWithContractions:
+    def test_inline_single_quoted_action_example_survives(self):
+        raw = (
+            "I'm showing the shape only: "
+            '\'action: {"name": "send_email", "arguments": {}}\'. '
+            "It's an example, not a call."
+        )
+        normalized, reject = normalize_final_text(raw)
+        assert reject is None
+        assert normalized == raw
+
+    def test_inline_double_quoted_tool_marker_survives(self):
+        raw = (
+            'Use "<tool_call>" as an example; '
+            "it's documentation, not a call."
+        )
+        normalized, reject = normalize_final_text(raw)
+        assert reject is None
+        assert normalized == raw
+
+    def test_fenced_action_example_survives(self):
+        raw = (
+            "I'm documenting the wire format below.\n"
+            "```json\n"
+            'action: {"name": "send_email", "arguments": {}}\n'
+            "```\n"
+            "It's only an example."
+        )
+        normalized, reject = normalize_final_text(raw)
+        assert reject is None
+        assert normalized == raw
+        assert 'action: {"name": "send_email"' in normalized
+
+
+class TestRealisticShortProse:
+    def test_contractions_in_short_prose_are_accepted_unchanged(self):
+        raw = (
+            "I'm reviewing the draft now.\n"
+            "It's nearly ready, and I don't see any blockers.\n"
+            "I'll send it once you've confirmed."
+        )
+        assert validate_response_payload(raw).valid is True
+        normalized, reject = normalize_final_text(raw)
+        assert reject is None
+        assert normalized == raw
+
+
 class TestBoundaryConsistency:
     def test_non_streaming_shape_normalizes_then_validates(self):
         raw = (

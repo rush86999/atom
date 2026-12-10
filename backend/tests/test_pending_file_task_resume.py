@@ -46,6 +46,7 @@ from core.pending_file_task import (
     merge_pending_task,
     resume_operation,
 )
+from core.workbook_read_artifact import TARGET_EXTRACTION_VERSION
 
 
 ORIGINAL_ASK = (
@@ -547,7 +548,7 @@ async def test_retrieved_result_retry_renders_without_rereading():
     session = {"id": "s-retry", "history": []}
     persisted = {
         "status": "retrieved",
-        "target_extraction_version": 3,
+        "target_extraction_version": TARGET_EXTRACTION_VERSION,
         "rendered": (
             "Workbook read: Consolidated Price List 2019.xlsx\n"
             "| U-22 | FOUND | Sheet1!A2 R2 [basis=List; currency=unspecified] |"
@@ -639,7 +640,7 @@ async def test_repeated_review_reuses_validated_assessment_when_inputs_unchanged
         },
         "_pending_file_result": {
             "status": "retrieved",
-            "target_extraction_version": 3,
+            "target_extraction_version": TARGET_EXTRACTION_VERSION,
             "rendered": "Workbook read: orders.xlsx | O-1001 Process |",
             "identity": {
                 "file_id": "r1",
@@ -711,7 +712,7 @@ async def test_review_narration_failure_never_marks_task_delivered():
         },
         "_pending_file_result": {
             "status": "retrieved",
-            "target_extraction_version": 3,
+            "target_extraction_version": TARGET_EXTRACTION_VERSION,
             "rendered": "Workbook read: orders.xlsx | O-1001 On Hold |",
             "identity": {
                 "file_id": "r1",
@@ -764,7 +765,7 @@ async def test_repeated_identical_review_reuses_stored_read_without_reread():
         "history": [],
         "_pending_file_result": {
             "status": "delivered",
-            "target_extraction_version": 3,
+            "target_extraction_version": TARGET_EXTRACTION_VERSION,
             "rendered": (
                 "Workbook read: orders.xlsx\n"
                 "| O-1001 | FOUND | Orders!R10 [Status=On Hold] |"),
@@ -902,7 +903,7 @@ async def test_stored_read_is_never_served_deterministically_for_review():
         },
         "_pending_file_result": {
             "status": "retrieved",
-            "target_extraction_version": 3,
+            "target_extraction_version": TARGET_EXTRACTION_VERSION,
             "rendered": (
                 "Workbook read: orders.xlsx\n"
                 "| O-1001 | FOUND | Orders!R10 [Status=On Hold] |"
@@ -961,7 +962,7 @@ async def test_delivered_result_retry_is_idempotent_without_rereading():
         "history": [],
         "_pending_file_result": {
             "status": "delivered",
-            "target_extraction_version": 3,
+            "target_extraction_version": TARGET_EXTRACTION_VERSION,
             "rendered": "| U-22 | FOUND | Sheet1!A2 R2 |",
             "identity": {"file_id": "r1"},
         },
@@ -3564,7 +3565,7 @@ async def test_legacy_approval_re_delivers_without_rereading():
             status="retrieved"),
         "_pending_file_result": {
             "status": "retrieved",
-            "target_extraction_version": 3,
+            "target_extraction_version": TARGET_EXTRACTION_VERSION,
             "rendered": "Workbook read: Consolidated Price List 2019.xlsx\n"
                         "| SLE24-16 | FOUND | Tennsmith!A106 R106 |",
             "identity": {"file_id": "wd-77"},
@@ -3800,7 +3801,7 @@ class TestReDeliveryVsRefresh:
             FILE_TASK_SESSION_KEY: dict(base_task),
             "_pending_file_result": {
                 "status": "delivered", "rendered": cached_render,
-                "target_extraction_version": 3,
+                "target_extraction_version": TARGET_EXTRACTION_VERSION,
                 "identity": {"file_id": "wd-77"},
             },
         }
@@ -3831,7 +3832,7 @@ class TestReDeliveryVsRefresh:
             FILE_TASK_SESSION_KEY: dict(base_task),
             "_pending_file_result": {
                 "status": "delivered", "rendered": cached_render,
-                "target_extraction_version": 3,
+                "target_extraction_version": TARGET_EXTRACTION_VERSION,
                 "identity": {"file_id": "wd-77"},
             },
         }
@@ -3880,8 +3881,13 @@ class TestReDeliveryVsRefresh:
         # persisted result built by an OLDER extractor (no version stamp,
         # or a lower one) must NEVER replay — even a bare approval
         # re-derives. Live instance: this conversation's contaminated
-        # 24-target row (no stamp) re-rendered until superseded.
-        for stale_version in (None, 2):
+        # 24-target row (no stamp) re-rendered until superseded. Once the
+        # extractor advances past v3, a v3 receipt is historical evidence
+        # too and must be re-derived alongside v2 and the unstamped rows.
+        stale_versions = [None, 2]
+        if TARGET_EXTRACTION_VERSION > 3:
+            stale_versions.append(3)
+        for stale_version in stale_versions:
             session_stale = {
                 "id": "s-stale", "history": list(LEGACY_HISTORY),
                 FILE_TASK_SESSION_KEY: dict(base_task),
@@ -4052,7 +4058,7 @@ async def test_refresh_with_unavailable_source_never_claims_current():
             status="delivered"),
         "_pending_file_result": {
             "status": "delivered",
-            "target_extraction_version": 3,
+            "target_extraction_version": TARGET_EXTRACTION_VERSION,
             "rendered": "| OLD COPY VALUES |",
             "identity": {"file_id": "wd-77"},
         },
@@ -4708,7 +4714,7 @@ async def test_non_refreshed_verdict_preserves_last_good_result():
             status="delivered"),
         "_pending_file_result": {
             "status": "delivered",
-            "target_extraction_version": 3,
+            "target_extraction_version": TARGET_EXTRACTION_VERSION,
             "rendered": "| GOOD ANSWER 14,500 |",
             "identity": {"file_id": "wd-77"},
         },

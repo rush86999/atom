@@ -476,154 +476,99 @@ class EpisodeService:
         return self.lancedb
 
     async def _extract_canvas_metadata(self, execution_id: str, task_description: str = None) -> Dict[str, Any]:
-        """
-        Extract lightweight canvas metadata from execution context.
+        """Extract canvas metadata for one execution from verified receipts only.
 
-        This method adds canvas-related metadata to episodes for enhanced
-        retrieval during future agent decision-making. The metadata is
-        intentionally lightweight (IDs and counts only) to minimize storage
-        overhead while enabling canvas-aware episodic recall.
-
-        NEW: Now also includes canvas_action_ids to link canvas system actions
-        to episodes. Full canvas actions are retrieved during decision-making.
+        Execution canvases are attributed by the exact receipt IDs returned by
+        verified presentation tools. Every receipt is re-read against the
+        authoritative ``CanvasAudit``/``Canvas`` rows and must agree on the
+        agent plus the server-owned tenant/workspace scope and operation
+        identity. A session/time window (or a canvas id inherited from another
+        producer) is not execution provenance and is never used here. Chat-only
+        sessions keep their own session-scoped Canvas context in the
+        segmentation service.
 
         Args:
             execution_id: ID of the execution to extract canvas metadata from
 
         Returns:
-            Dictionary with canvas metadata (canvas_id, artifact_count, comment_count,
-            canvas_type, canvas_action_ids) or empty dict if no canvas context exists
+            Dictionary with exact canvas_action_ids and counts, or {} when no
+            verified presentation receipt can be proven for this execution.
         """
         try:
             execution = self.db.query(AgentExecution).filter(
                 AgentExecution.id == execution_id
             ).first()
-
-            if not execution or not execution.metadata_json:
-                # Still try to capture canvas actions by session/time range.
-                from core.models import CanvasAudit
-                from sqlalchemy import desc
-                session_id = execution.session_id if execution else None
-                if session_id:
-                    canvas_audits = self.db.query(CanvasAudit).filter(
-                        CanvasAudit.session_id == session_id,
-                        CanvasAudit.created_at >= execution.created_at,
-                    ).order_by(desc(CanvasAudit.created_at)).limit(10).all()
-                    if canvas_audits:
-                        return {
-                            "canvas_action_ids": [a.id for a in canvas_audits],
-                            "canvas_action_count": len(canvas_audits),
-                            "canvas_snapshots": [
-                                {"canvas_id": a.canvas_id, "type": a.canvas_type,
-                                 "action": a.action_type,
-                                 "details": (a.details_json or {}) if i < 5 else None}
-                                for i, a in enumerate(canvas_audits)
-                            ],
-                            "presentation_summary": f"Canvas interactions: {len(canvas_audits)} actions across {len(set(a.canvas_id for a in canvas_audits))} canvases",
-                        }
+            if execution is None:
                 return {}
+            metadata = (
+                execution.metadata_json
+                if isinstance(execution.metadata_json, dict) else {})
+            receipts = metadata.get("canvas_presentation_receipts")
+            from tools.canvas_tool import resolve_retained_presentation_receipts
 
-            canvas_id = execution.metadata_json.get("canvas_id")
-            if not canvas_id:
-                # Fall back to session-based canvas capture (same as segmentation path).
-                from core.models import CanvasAudit
-                from sqlalchemy import desc
-                session_id = execution.session_id if execution else None
-                if session_id:
-                    canvas_audits = self.db.query(CanvasAudit).filter(
-                        CanvasAudit.session_id == session_id,
-                        CanvasAudit.created_at >= execution.created_at,
-                    ).order_by(desc(CanvasAudit.created_at)).limit(10).all()
-                    if canvas_audits:
-                        return {
-                            "canvas_action_ids": [a.id for a in canvas_audits],
-                            "canvas_action_count": len(canvas_audits),
-                            "canvas_snapshots": [
-                                {"canvas_id": a.canvas_id, "type": a.canvas_type,
-                                 "action": a.action_type,
-                                 "details": (a.details_json or {}) if i < 5 else None}
-                                for i, a in enumerate(canvas_audits)
-                            ],
-                            "presentation_summary": f"Canvas interactions: {len(canvas_audits)} actions across {len(set(a.canvas_id for a in canvas_audits))} canvases",
-                        }
-                return {}
-
-            # Fetch canvas context for counts (cached in CanvasContextProvider)
-            provider = _get_canvas_context_provider()
-
-            # This needs to be async-aware, but episode creation is sync
-            # We'll do a simple sync query fallback
-            from core.models import Canvas, Artifact, ArtifactComment, CanvasAudit
-
-            canvas = self.db.query(Canvas).filter(
-                Canvas.id == canvas_id,
-                Canvas.tenant_id == execution.tenant_id
-            ).first()
-
-            if not canvas:
-                logger.warning(f"Canvas {canvas_id} not found for episode metadata")
-                return {"canvas_id": canvas_id}  # Fallback: just store the ID
-
-            # Count artifacts and comments (lightweight queries)
-            artifact_count = self.db.query(Artifact).filter(
-                Artifact.canvas_id == canvas_id,
-                Artifact.tenant_id == execution.tenant_id
-            ).count()
-
-            # Count comments using a subquery for efficiency
-            comment_count = self.db.query(ArtifactComment).join(
-                Artifact, ArtifactComment.artifact_id == Artifact.id
-            ).filter(
-                Artifact.canvas_id == canvas_id,
-                Artifact.tenant_id == execution.tenant_id
-            ).count()
-
-            # Get canvas action IDs from CanvasAudit (linked, not stored)
-            canvas_actions = self.db.query(CanvasAudit).filter(
-                CanvasAudit.canvas_id == canvas_id,
-                CanvasAudit.tenant_id == execution.tenant_id,
-                CanvasAudit.created_at.between(
-                    execution.started_at,
-                    execution.completed_at or datetime.now(timezone.utc)
-                )
-            ).all()
-
-            canvas_action_ids = [action.id for action in canvas_actions]
-
-            # NEW: Generate semantic summary if canvas is involved (Phase D)
-            semantic_summary = None
-            if canvas_id:
-                try:
-                    summary_service = _get_canvas_summary_service(workspace_id=str(execution.tenant_id))
-                    # Fetch full canvas state from provider
-                    canvas_ctx = provider.get_canvas(canvas_id)
-                    canvas_state = canvas_ctx.data if canvas_ctx else None
-                    if canvas_state:
-                        semantic_summary = await summary_service.generate_summary(
-                            canvas_type=canvas.canvas_type if canvas else "generic",
-                            canvas_state=canvas_state,
-                            agent_task=task_description
-                        )
-                except Exception as e:
-                    logger.warning(f"Failed to generate semantic canvas summary: {e}")
-
-            metadata = {
-                "canvas_id": canvas_id,
-                "canvas_artifact_count": artifact_count,
-                "canvas_comment_count": comment_count,
-                "canvas_type": canvas.canvas_type if canvas else "unknown",
-                "canvas_action_ids": canvas_action_ids,  # Links to canvas system
-                "presentation_summary": semantic_summary  # NEW: LLM-powered enrichment
-            }
-
-            logger.debug(
-                f"Extracted canvas metadata: canvas_id={canvas_id}, "
-                f"actions={len(canvas_action_ids)}, artifacts={artifact_count}, "
-                f"semantic_summary={'yes' if semantic_summary else 'no'}"
+            canvas_actions = resolve_retained_presentation_receipts(
+                self.db,
+                receipts,
+                execution_id=execution.id,
+                agent_id=execution.agent_id,
+                tenant_id=execution.tenant_id,
+                workspace_id=execution.workspace_id,
             )
 
-            return metadata
+            if not canvas_actions:
+                # Older executions may carry only an explicit canvas id. Keep
+                # it as advisory context (no action ids, no verified
+                # attribution) rather than treating it as a presentation.
+                legacy_canvas_id = str(metadata.get("canvas_id") or "").strip()
+                if not legacy_canvas_id:
+                    return {}
+                return {
+                    "canvas_id": legacy_canvas_id,
+                    "canvas_ids": [legacy_canvas_id],
+                    "presentation_summary": (
+                        "Legacy explicit canvas reference (advisory only; "
+                        "no verified presentation action)"),
+                    "canvas_attribution_basis": (
+                        "legacy_explicit_metadata_advisory"),
+                }
 
+            canvas_ids = []
+            for action in canvas_actions:
+                canvas_id = str(action.canvas_id or "")
+                if canvas_id and canvas_id not in canvas_ids:
+                    canvas_ids.append(canvas_id)
+            primary = canvas_actions[-1]
+            primary_details = (
+                primary.details_json
+                if isinstance(primary.details_json, dict) else {})
+            canvas_type = (
+                primary.canvas_type
+                or primary_details.get("canvas_type")
+                or "unknown")
+            presentation_summary = (
+                f"Verified canvas presentations: {len(canvas_actions)} "
+                f"across {len(canvas_ids)} canvas"
+                f"{'es' if len(canvas_ids) != 1 else ''}")
+
+            return {
+                "canvas_id": canvas_ids[-1] if canvas_ids else None,
+                "canvas_ids": canvas_ids,
+                "canvas_type": canvas_type,
+                "canvas_action_ids": [a.id for a in canvas_actions],
+                "canvas_action_count": len(canvas_actions),
+                "canvas_snapshots": [
+                    {
+                        "canvas_id": a.canvas_id,
+                        "type": a.canvas_type,
+                        "action": a.action_type,
+                        "details": (a.details_json or {}) if i < 5 else None,
+                    }
+                    for i, a in enumerate(canvas_actions)
+                ],
+                "presentation_summary": presentation_summary,
+                "canvas_attribution_basis": (
+                    "verified_presentation_receipt"),
+            }
         except Exception as e:
             logger.warning(f"Failed to extract canvas metadata: {e}")
             return {}

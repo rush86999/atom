@@ -43,6 +43,13 @@ TARGET_UNAVAILABLE = "unavailable"
 _TARGET_RE = re.compile(
     r"(?<![A-Za-z0-9])(?:[A-Za-z]{1,10}-[0-9](?![A-Za-z0-9])|"
     r"[A-Za-z]{1,10}(?:-[A-Za-z0-9]+)*[0-9][A-Za-z0-9-]*|"
+    # COMMA-GROUPED NUMBERS ARE ONE TOKEN (2026-12-10): list this
+    # alternative BEFORE the bare-numeric run so '56,100' is consumed
+    # whole instead of yielding '56'/'100' subgroups. The same
+    # value-position guard used for every other match rejects grouped
+    # amounts and cents tails, and the single left-to-right scan
+    # preserves input order.
+    r"\b[0-9]{1,3}(?:,[0-9]{3})+\b|"
     r"[0-9]{2,6})(?![A-Za-z0-9])"
 )
 _YEAR_RE = re.compile(r"^(?:19|20)\d{2}$")
@@ -574,9 +581,11 @@ _TARGET_EVIDENCE_CAP = 128
 #: Extraction contract version. Bumped when target-construction rules
 #: change semantics (2026-09-24: v2 — monetary amounts, cents tails, and
 #: delivery durations excluded positionally; name targets merged
-#: identity-like; filename words never entities). Persisted target lists
+#: identity-like; filename words never entities; 2026-12-10: v4 —
+#: comma-grouped numbers are one token in the single ordered target scan,
+#: never price fragments or subgroup duplicates). Persisted target lists
 #: stamped with an older version are RE-DERIVED, not replayed.
-TARGET_EXTRACTION_VERSION = 3
+TARGET_EXTRACTION_VERSION = 4
 _CURRENCY_RE = re.compile(
     r"\b(?:CAD|USD|EUR|GBP|AUD|NZD|JPY|CHF|INR|MXN|BRL|ZAR)\b|"
     r"\[[$€£¥₹₩₽₺-][^\]]*\]",
@@ -694,18 +703,14 @@ def extract_targets(
 
     for text in [query or "", *(context_texts or [])]:
         raw = _FILE_DESIGNATOR_SPAN_RE.sub(" ", str(text or ""))
+        # SINGLE ORDERED SCAN (2026-12-10): comma-grouped numbers are an
+        # alternative in _TARGET_RE, so each is consumed once in input
+        # order and checked by the same value-position guard. Enumeration
+        # separators ("381, U-22") still have no digit after the comma.
         for match in _TARGET_RE.finditer(raw):
             if _is_value_position(
                     raw, match.start(), match.end(), match.group(0)):
                 continue
-            add(match.group(0))
-        # COMMA-FORMATTED PART NUMBERS (2026-10-02 live): sheets write
-        # '56,100'; token mining split it into '56'/'100' and the read
-        # matched the wrong rows. A thousands-grouped number is ONE
-        # token — the comma inside it is never an enumeration separator
-        # ('8 machines: 381, U-22' has no digit after its comma, so
-        # lists are unaffected).
-        for match in re.finditer(r"\b\d{1,3}(?:,\d{3})+\b", raw):
             add(match.group(0))
     # ALWAYS run name extraction. Name-lane output is IDENTITY-SHAPED or
     # it does not ride — unconditionally, not only when numeric targets

@@ -2055,16 +2055,25 @@ def validate_rendered_against_record(
                 _norm(w) for w in _visible_items(text)}:
             continue
         allowed: set = set()
+        basis_labels: List[str] = []
+        evidence_values: List[Dict[str, Any]] = []
         for cand in ((t.get("identity") or {}).get("candidates") or []):
-            for v in (cand.get("values") or []):
-                if not isinstance(v, dict):
-                    continue
-                val = v.get("value")
-                if isinstance(val, (int, float)):
-                    allowed.add(round(float(val), 2))
-                dv = _display_number(v.get("display"))
-                if dv is not None:
-                    allowed.add(dv)
+            for value in (cand.get("values") or []):
+                if isinstance(value, dict):
+                    evidence_values.append(value)
+        for value in ((t.get("field") or {}).get("values") or []):
+            if isinstance(value, dict):
+                evidence_values.append(value)
+        for value in evidence_values:
+            basis = str(value.get("basis") or "").strip()
+            if basis and basis not in basis_labels:
+                basis_labels.append(basis)
+            val = value.get("value")
+            if isinstance(val, (int, float)):
+                allowed.add(round(float(val), 2))
+            dv = _display_number(value.get("display"))
+            if dv is not None:
+                allowed.add(dv)
         if not allowed:
             continue
         line = _item_line(text, item)
@@ -2073,11 +2082,28 @@ def validate_rendered_against_record(
         # Numbers that are part of the ITEM NAME are not values. "U-22" and
         # "No. 381" contain digits; scanning the raw line flagged every item
         # label as an unbound value, which would fail every correct rendering
-        # and make the check worthless. Strip the label, then strip citation
-        # coordinates (R<row> and Sheet!Cell), which citations_grounded owns.
+        # and make the check worthless. Strip the item label first, then the
+        # basis labels (while their cell/value neighbours are still visible),
+        # then citation coordinates (R<row> and Sheet!Cell), which
+        # citations_grounded owns.
         scan = line
         for label in _visible_items(line) or [item]:
             scan = re.sub(re.escape(label), " ", scan, flags=re.IGNORECASE)
+        # EXACT TYPED BASIS LABELS IN THEIR RENDERED SLOTS ARE NOT VALUES
+        # (2026-12-09). A basis label can itself end in a digit
+        # ("List Price_2"); left in place, that trailing "2" was scanned as a
+        # value and failed an otherwise correct rendering (the exact-evidence
+        # replay reported it as U-22's value). The renderer emits a basis as a
+        # single-quoted slot -- `1,777 'List Price_2'`, `C26 'List Price'`,
+        # or `('List Price_2', LINMAC sheet, row 26)` -- so ONLY that quoted
+        # occurrence in a LABEL SLOT is exempt. Quoting alone is punctuation,
+        # not a semantic slot: a quoted standalone answer (the typed basis is
+        # "2", the answer is "- **U-22** - '2'") has no adjacent separate
+        # value or cell reference and must still be scanned. A substituted
+        # figure -- quoted or unquoted -- is likewise untouched. The slot
+        # test runs before citations and cell coordinates are stripped,
+        # because those coordinates are part of what identifies a slot.
+        scan = _strip_quoted_basis_labels(scan, basis_labels)
         scan = _CITE_RE.sub(" ", scan)
         scan = re.sub(r"\bR\d{1,7}\b", " ", scan)
         # Bare A1-style coordinates (A26, C26, E88) are CELL REFERENCES, not
@@ -2145,6 +2171,84 @@ def _display_number(display: Any) -> Optional[float]:
         return round(float(str(display).replace(",", "").strip()), 2)
     except ValueError:
         return None
+
+
+#: Tokens that can sit immediately beside a rendered basis label: a workbook
+#: cell coordinate ("C26") or a separate numeric figure ("1,777"). A quoted
+#: basis is exempt from value scanning ONLY in such a label slot.
+_CELL_TOKEN_RE = re.compile(r"^[A-Za-z]{1,3}\d{1,7}$")
+_NUMERIC_TOKEN_RE = re.compile(r"^-?\$?\d[\d,]*(?:\.\d+)?$")
+
+
+def _quoted_basis_is_label_slot(text: str, start: int, end: int) -> bool:
+    """Whether the quoted span at ``text[start:end]`` is a renderer label slot.
+
+    The renderer emits a basis as ``<cell> '<basis>' <value>`` (value
+    clause), ``<value> '<basis>' (<ref>)`` (full/alternate), or
+    ``<value> ('<basis>', <ref>)`` (compact). In every genuine slot the
+    quote is adjacent to a separate numeric value or a real cell coordinate.
+    A quoted STANDALONE number -- ``- **U-22** - '2'`` -- has no such
+    neighbour, so its quoting is punctuation, not proof of a label, and it
+    must remain scannable as a value.
+    """
+    before = text[:start].rstrip()
+    after = text[end:].lstrip()
+
+    def _left_token(chunk: str) -> str:
+        match = re.search(r"([^\s(;,]+)\s*$", chunk)
+        return match.group(1) if match else ""
+
+    left = _left_token(before)
+    if left and (_CELL_TOKEN_RE.match(left) or _NUMERIC_TOKEN_RE.match(left)):
+        return True
+    # Compact slot: the label sits just inside "(", preceded by the value.
+    if before.endswith("("):
+        left = _left_token(before[:-1].rstrip())
+        if left and (_CELL_TOKEN_RE.match(left)
+                     or _NUMERIC_TOKEN_RE.match(left)):
+            return True
+    # Value-clause slot: the label is followed by the display figure.
+    if re.match(r"-?\$?\d[\d,]*(?:\.\d+)?", after):
+        return True
+    # Alternate slot: "(M26)" is a cell coordinate, not a sentence.
+    if re.match(r"\(\s*[A-Za-z]{1,3}\d{1,7}\s*\)", after):
+        return True
+    # Full slot for a non-numeric display: "(..., cell C26)".
+    if re.match(r"\([^)]*\bcell\s+[A-Za-z]{1,3}\d{1,7}\b", after):
+        return True
+    # Compact slot whose display is text: "('2', Sheet, row 26)".
+    if before.endswith("("):
+        close = after.find(")")
+        group = after[:close] if close != -1 else after
+        if (re.search(r"\b[A-Za-z]{1,3}\d{1,7}\b", group)
+                or re.search(r"\brow\s+\d+", group, re.IGNORECASE)):
+            return True
+    return False
+
+
+def _strip_quoted_basis_labels(text: str,
+                               basis_labels: Sequence[str]) -> str:
+    """Remove each typed basis ONLY from its genuine quoted label slot.
+
+    Matching is exact (the whole quoted span equals the typed basis), so a
+    quoted REAL figure that merely shares digits is not erased. Replacement
+    positions are collected against the ORIGINAL string, then applied
+    right-to-left so earlier positions stay valid.
+    """
+    labels = {str(label).strip().lower() for label in (basis_labels or [])
+              if str(label).strip()}
+    if not labels:
+        return text
+    spans: List[tuple] = []
+    for match in re.finditer(r"'([^']*)'", text):
+        if match.group(1).strip().lower() not in labels:
+            continue
+        if _quoted_basis_is_label_slot(text, match.start(), match.end()):
+            spans.append((match.start(), match.end()))
+    out = text
+    for start, end in reversed(spans):
+        out = out[:start] + " " + out[end:]
+    return out
 
 
 _ITEM_LINE_RE = re.compile(

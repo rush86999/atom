@@ -2378,23 +2378,23 @@ async def run_stateful(
         # Keep runtime failures generic in the response — the raised message
         # can carry env var names/values and FS paths (e.g. Firecracker
         # provisioning details) that must not reach the agent/API surface.
-        # The pointer stays actionable without secrets: mini_app_status
-        # surfaces the sanitized reason + the operator setup doc.
         logger.error("MiniApp run_stateful runtime error for %s: %s", canvas_id, e)
-        response = {
-            "success": False,
-            "error": (
-                "Mini-app runtime unavailable on this host. Probe "
-                "mini_app_status for the reason; host setup: "
-                "docs/deployment/FIRECRACKER_HOST_SETUP.md"
-            ),
-        }
-        # Attach the typed reason ONLY when get_miniapp_runtime() itself failed
-        # before guest dispatch. A RuntimeError from execute_python (or any
-        # later host work) is unrelated and keeps the legacy shape.
+        # Setup guidance + the typed reason are ONLY for a failure to obtain
+        # the runtime before any guest dispatch. A RuntimeError from
+        # execute_python (or any later host work) means the run itself failed;
+        # reporting host setup there would misdirect the operator and expose a
+        # sanitized-but-wrong cause.
         if runtime_unavailable:
-            response["reason"] = RUNTIME_UNAVAILABLE_REASON
-        return response
+            return {
+                "success": False,
+                "error": (
+                    "Mini-app runtime unavailable on this host. Probe "
+                    "mini_app_status for the reason; host setup: "
+                    "docs/deployment/FIRECRACKER_HOST_SETUP.md"
+                ),
+                "reason": RUNTIME_UNAVAILABLE_REASON,
+            }
+        return {"success": False, "error": "Mini-app run failed"}
     except Exception as e:  # noqa: BLE001
         logger.error("MiniApp run_stateful failed for %s: %s", canvas_id, e)
         return {"success": False, "error": "Mini-app run failed"}

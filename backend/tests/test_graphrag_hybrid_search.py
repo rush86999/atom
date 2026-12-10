@@ -194,67 +194,76 @@ class TestGraphRAGHybridSearch:
 
     def test_local_search_hybrid_both_legs_run(self, db_setup):
         """
-        True hybrid: keyword leg ALWAYS runs even when embeddings succeed.
-        Nodes matched by name but not by vector (e.g. IDs, acronyms) must appear.
+        True hybrid: keyword leg ALWAYS runs even when the semantic leg
+        returns a vector hit. Keyword-only nodes must survive the union.
         """
+        import json
+
         Session, tenant_id, workspace_id = db_setup
 
-        # Node that ONLY matches by keyword (no embedding similarity)
-        # Node that ONLY matches by vector (name doesn't contain query text)
+        query = "ACME-001"
+        keyword_only_id = str(uuid.uuid4())
+        semantic_only_id = str(uuid.uuid4())
+        semantic_only_name = "Project Helios"
+
+        # Real SQLite rows: one matched only by the keyword leg, one whose
+        # name/description cannot match the query and is reachable only via
+        # the stubbed LanceDB semantic leg.
         s = Session()
-        keyword_only_node = GraphNode(
+        s.add(GraphNode(
+            id=keyword_only_id,
             tenant_id=tenant_id,
             workspace_id=workspace_id,
-            name="ACME-001",          # exact code — keyword will find it
+            name=query,
             type="contract",
             description="Contract entity found by name only",
-        )
-        semantic_only_node = GraphNode(
+        ))
+        s.add(GraphNode(
+            id=semantic_only_id,
             tenant_id=tenant_id,
             workspace_id=workspace_id,
-            name="contract management",   # name also contains query so both find it — OK
+            name=semantic_only_name,
             type="concept",
-            description="Concept entity",
-        )
-        s.add(keyword_only_node)
-        s.add(semantic_only_node)
+            description="Unrelated concept",
+        ))
         s.commit()
         s.close()
 
         engine = GraphRAGEngine(workspace_id=workspace_id, tenant_id=tenant_id)
 
-        # Mock engine.llm_service.generate_embedding to return a valid embedding.
-        # Previously this patched core.graphrag_engine.BYOKHandler, but that
-        # import was removed; local_search now calls self.llm_service.generate_embedding.
-        mock_llm = MagicMock()
-        mock_llm.generate_embedding = AsyncMock(return_value=[0.1] * 1536)
-        engine.llm_service = mock_llm
+        # Synthetic async embedding dependency: no model or network calls.
+        embedding_service = MagicMock()
+        embedding_service.generate_embedding = AsyncMock(return_value=[0.1] * 1536)
+        engine.embedding_service = embedding_service
+
+        # Stub the LanceDB graph_nodes mirror to return only the semantic row.
+        lancedb_handler = MagicMock()
+        lancedb_handler.search.return_value = [
+            {"metadata": json.dumps({"node_id": semantic_only_id})}
+        ]
 
         def _fake_ctx():
             return sqlite_session_ctx(Session)
 
-        with patch("core.graphrag_engine.get_db_session", _fake_ctx):
-            # Query that keyword-matches "ACME-001" by substring
+        with patch("core.graphrag_engine.get_db_session", _fake_ctx), \
+                patch("core.lancedb_handler.get_lancedb_handler",
+                      return_value=lancedb_handler) as mock_get_handler:
             results = engine.local_search(
                 workspace_id=workspace_id,
                 tenant_id=tenant_id,
-                query="ACME-001",
+                query=query,
             )
 
         assert results is not None
         assert results.get("mode") == "local"
-        # ACME-001 must be in results (keyword leg)
-        names = {e["name"] for e in results["entities"]}
-        assert "ACME-001" in names, f"Keyword-only match missing. Got: {names}"
 
-        # GAP-8: Verify workspace_id / tenant_id are forwarded to
-        # generate_embedding — required for BYOK key resolution on
-        # non-default tenants. If a future refactor drops these kwargs,
-        # multi-tenant BYOK silently breaks.
-        assert mock_llm.generate_embedding.called
-        _, emb_kwargs = mock_llm.generate_embedding.call_args
-        assert emb_kwargs.get("workspace_id") == workspace_id
-        assert emb_kwargs.get("tenant_id") == tenant_id
+        names = {e["name"] for e in results["entities"]}
+        assert query in names, f"Keyword-only match missing. Got: {names}"
+        assert semantic_only_name in names, f"Semantic-only match missing. Got: {names}"
+
+        mock_get_handler.assert_called_once_with(workspace_id)
+        lancedb_handler.search.assert_called_once_with("graph_nodes", query, limit=5)
+        embedding_service.generate_embedding.assert_awaited_once_with(query)
 
     def test_local_search_fallback_on_sqlite(self, db_setup):
         """local_search keyword leg works on SQLite even when pgvector is unavailable."""

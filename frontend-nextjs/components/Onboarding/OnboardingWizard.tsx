@@ -251,11 +251,20 @@ const parseProviderCheckResponse = (
         return { kind: "configured_unavailable", models, ...metadata };
     }
 
+    // A confirmed configured model is a vetted selector option even when the
+    // short catalogue sample omits it. Unknown availability never adds it.
+    const vettedModels =
+        configuredModelAvailable === true &&
+        configuredModel &&
+        !models.includes(configuredModel)
+            ? [...models, configuredModel]
+            : models;
+
     if (catalogue === undefined || catalogue === null) {
         // Older APIs may omit sample_models; a positive model_count still
         // confirms catalogue availability without proving the configured model.
-        if (modelCount !== null && modelCount > 0) {
-            return { kind: "success", models: [], ...metadata };
+        if (vettedModels.length > 0 || (modelCount !== null && modelCount > 0)) {
+            return { kind: "success", models: vettedModels, ...metadata };
         }
         return { kind: "empty", models: [], ...metadata };
     }
@@ -266,8 +275,137 @@ const parseProviderCheckResponse = (
         return { kind: "malformed", models: [], ...metadata };
     }
 
-    if (models.length === 0) return { kind: "empty", models: [], ...metadata };
-    return { kind: "success", models, ...metadata };
+    if (vettedModels.length === 0) return { kind: "empty", models: [], ...metadata };
+    return { kind: "success", models: vettedModels, ...metadata };
+};
+
+type StarterCheckKind =
+    | "passed"
+    | "wrong_answer"
+    | "route_mismatch"
+    | "unavailable"
+    | "refused"
+    | "timeout"
+    | "malformed";
+
+interface StarterCheckResult {
+    kind: StarterCheckKind;
+    provider: string | null;
+    model: string | null;
+}
+
+const STARTER_CHECK_COPY: Record<
+    StarterCheckKind,
+    { title: string; description: string; className: string }
+> = {
+    passed: {
+        title: "Sample passed",
+        description:
+            "The selected provider and model returned a usable sample. Other work remains unchecked — this does not verify every task or setting.",
+        className:
+            "border-green-200 bg-green-50 text-green-900 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200",
+    },
+    wrong_answer: {
+        title: "Sample did not pass",
+        description:
+            "The model replied but the answer did not match the sample. Choose another model, or review the provider in Settings → AI and try again.",
+        className:
+            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
+    },
+    route_mismatch: {
+        title: "Sample routed elsewhere",
+        description:
+            "The response did not come from the selected provider and model. Try again, or re-save the provider in Settings → AI.",
+        className:
+            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
+    },
+    unavailable: {
+        title: "Sample check unavailable",
+        description:
+            "The provider could not be reached. Confirm it is running, check your network, and try again.",
+        className:
+            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
+    },
+    refused: {
+        title: "Sample check refused",
+        description:
+            "The provider declined the sample request. Check provider access or quota in Settings → AI, then try again.",
+        className:
+            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
+    },
+    timeout: {
+        title: "Sample check timed out",
+        description:
+            "Model did not answer in time. If it is warming up, try again when ready.",
+        className:
+            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
+    },
+    malformed: {
+        title: "Unexpected sample response",
+        description:
+            "The provider answered, but this model did not return the requested structured sample. Choose a different model, or review the provider in Settings → AI.",
+        className:
+            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
+    },
+};
+
+const STARTER_FAILURE_STATUS: Record<string, StarterCheckKind> = {
+    wrong_answer: "wrong_answer",
+    route_mismatch: "route_mismatch",
+    unavailable: "unavailable",
+    refused: "refused",
+    timeout: "timeout",
+    // A successful wire response whose structured sample was unusable.
+    malformed_response: "malformed",
+    malformed: "malformed",
+};
+
+// POST /api/ai/providers/{id}/starter-check returns
+// {success, data: {status, passed, provider, model}, message}.
+// A pass is shown only when the complete envelope is positive and the
+// returned provider/model exactly match what was requested. Backend message
+// text is never surfaced; failures map to fixed, actionable recovery copy.
+const parseStarterCheckResponse = (
+    httpOk: boolean,
+    providerId: string,
+    modelId: string,
+    body: any
+): StarterCheckResult => {
+    const envelope = body && typeof body === "object" ? body : null;
+    const data =
+        envelope?.data && typeof envelope.data === "object" && !Array.isArray(envelope.data)
+            ? envelope.data
+            : null;
+    const status = typeof data?.status === "string" ? data.status.trim().toLowerCase() : "";
+    const provider = typeof data?.provider === "string" ? data.provider.trim() : null;
+    const model = typeof data?.model === "string" ? data.model.trim() : null;
+    const passed = data?.passed === true;
+
+    if (
+        httpOk &&
+        envelope?.success === true &&
+        passed &&
+        status === "passed" &&
+        provider === providerId &&
+        model === modelId
+    ) {
+        return { kind: "passed", provider, model };
+    }
+
+    if (
+        data &&
+        envelope?.success === true &&
+        passed &&
+        (provider !== providerId || model !== modelId)
+    ) {
+        return { kind: "route_mismatch", provider, model };
+    }
+
+    const statusKind = STARTER_FAILURE_STATUS[status];
+    if (statusKind) return { kind: statusKind, provider, model };
+    if (!httpOk) return { kind: "unavailable", provider, model };
+    // Anything else that is not a complete, exact pass gets generic recovery.
+    return { kind: "malformed", provider, model };
 };
 
 export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
@@ -305,6 +443,24 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     const providerCheckRequestRef = useRef(0);
     const providerCheckBusyRef = useRef(false);
 
+    // Optional starter sample check. Nothing runs until the user picks a
+    // vetted model and explicitly asks for one sample.
+    const [starterModel, setStarterModel] = useState<string>("");
+    const [starterChecking, setStarterChecking] = useState(false);
+    const [starterResult, setStarterResult] = useState<StarterCheckResult | null>(null);
+    const starterCheckRequestRef = useRef(0);
+    const starterCheckBusyRef = useRef(false);
+
+    const resetStarterCheck = () => {
+        // Invalidate any in-flight sample too, so its result cannot land after
+        // the model/provider changed, the user went back, or the dialog closed.
+        starterCheckRequestRef.current += 1;
+        starterCheckBusyRef.current = false;
+        setStarterChecking(false);
+        setStarterResult(null);
+        setStarterModel("");
+    };
+
     const resetProviderCheck = () => {
         // Invalidate any in-flight request too, so its result cannot land after
         // the provider changed, the user went back, or the dialog closed.
@@ -312,6 +468,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         providerCheckBusyRef.current = false;
         setProviderChecking(false);
         setProviderCheck(null);
+        resetStarterCheck();
     };
 
     useEffect(() => {
@@ -320,6 +477,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         providerCheckBusyRef.current = false;
         setProviderChecking(false);
         setProviderCheck(null);
+        resetStarterCheck();
     }, [isOpen]);
 
     const handleClose = () => {
@@ -526,6 +684,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         providerCheckRequestRef.current = requestId;
         const providerId = savedProvider.id;
 
+        resetStarterCheck();
         setProviderChecking(true);
         setProviderCheck(null);
 
@@ -544,7 +703,20 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             }
 
             if (providerCheckRequestRef.current !== requestId) return;
-            setProviderCheck(parseProviderCheckResponse(res.ok, res.status, body));
+            const nextCheck = parseProviderCheckResponse(res.ok, res.status, body);
+            setProviderCheck(nextCheck);
+            // Only catalogue models are selectable. The configured model is
+            // offered only if it is already a confirmed member of that list.
+            const confirmedConfigured =
+                nextCheck.configuredModel &&
+                nextCheck.models.includes(nextCheck.configuredModel)
+                    ? nextCheck.configuredModel
+                    : null;
+            setStarterModel(
+                nextCheck.models.length > 0
+                    ? confirmedConfigured ?? nextCheck.models[0]
+                    : ""
+            );
         } catch {
             if (providerCheckRequestRef.current !== requestId) return;
             setProviderCheck({
@@ -557,6 +729,67 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             if (providerCheckRequestRef.current === requestId) {
                 providerCheckBusyRef.current = false;
                 setProviderChecking(false);
+            }
+        }
+    };
+
+    const handleStarterModelChange = (modelId: string) => {
+        // A new selection invalidates any prior or in-flight sample result.
+        resetStarterCheck();
+        setStarterModel(modelId);
+    };
+
+    const handleRunStarterCheck = async () => {
+        if (!savedProvider || providerCheckBusyRef.current || starterCheckBusyRef.current) return;
+
+        const modelId = starterModel;
+        // Only IDs from the explicitly fetched catalogue are allowed.
+        if (!modelId || !providerCheck?.models.includes(modelId)) return;
+
+        const providerId = savedProvider.id;
+        starterCheckBusyRef.current = true;
+        const requestId = starterCheckRequestRef.current + 1;
+        starterCheckRequestRef.current = requestId;
+
+        setStarterChecking(true);
+        setStarterResult(null);
+
+        try {
+            const token = localStorage.getItem("token");
+            const res = await fetch(
+                `${API_BASE}/api/ai/providers/${providerId}/starter-check`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        ...(token ? { "Authorization": `Bearer ${token}` } : {}),
+                    },
+                    body: JSON.stringify({ model_id: modelId, confirm: true }),
+                }
+            );
+
+            let body: any = null;
+            try {
+                body = await res.json();
+            } catch {
+                body = null;
+            }
+
+            if (starterCheckRequestRef.current !== requestId) return;
+            setStarterResult(
+                parseStarterCheckResponse(res.ok, providerId, modelId, body)
+            );
+        } catch {
+            if (starterCheckRequestRef.current !== requestId) return;
+            setStarterResult({
+                kind: "unavailable",
+                provider: null,
+                model: null,
+            });
+        } finally {
+            if (starterCheckRequestRef.current === requestId) {
+                starterCheckBusyRef.current = false;
+                setStarterChecking(false);
             }
         }
     };
@@ -605,6 +838,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             });
         }
     };
+
+    const starterModels = Array.from(new Set(providerCheck?.models ?? []));
+    const showStarterCheck = Boolean(savedProvider && starterModels.length > 0);
+    const starterCopy = starterResult ? STARTER_CHECK_COPY[starterResult.kind] : null;
 
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
@@ -808,6 +1045,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
                             <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-4 text-left">
                                 {savedProvider ? (
+                                    <>
                                     <div className="flex items-start justify-between gap-3">
                                         <div className="min-w-0">
                                             <p
@@ -891,6 +1129,67 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                     : "Check provider"}
                                         </Button>
                                     </div>
+
+                                    {showStarterCheck && (
+                                        <div className="mt-4 space-y-2 border-t border-gray-200 pt-3 dark:border-gray-800">
+                                            <Label htmlFor="starter-model">
+                                                Model for the sample check
+                                            </Label>
+                                            <select
+                                                id="starter-model"
+                                                className="h-9 w-full rounded-md border border-gray-200 dark:border-gray-800 bg-transparent px-2 text-sm"
+                                                value={starterModel}
+                                                onChange={(e) =>
+                                                    handleStarterModelChange(
+                                                        e.target.value
+                                                    )
+                                                }
+                                                disabled={starterChecking}
+                                            >
+                                                {starterModels.map((modelId) => (
+                                                    <option key={modelId} value={modelId}>
+                                                        {modelId}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <p className="text-xs text-muted-foreground">
+                                                This sends one synthetic request to the
+                                                selected provider, {savedProvider.label},
+                                                and may incur provider usage. It needs no
+                                                user data.
+                                            </p>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                onClick={handleRunStarterCheck}
+                                                disabled={
+                                                    starterChecking || !starterModel
+                                                }
+                                            >
+                                                {starterChecking
+                                                    ? "Running sample check…"
+                                                    : "Run one sample check"}
+                                            </Button>
+                                            {starterResult && starterCopy && (
+                                                <div
+                                                    role="status"
+                                                    aria-live="polite"
+                                                    className={cn(
+                                                        "mt-2 rounded-md border p-3 text-left",
+                                                        starterCopy.className
+                                                    )}
+                                                >
+                                                    <p className="text-sm font-medium">
+                                                        {starterCopy.title}
+                                                    </p>
+                                                    <p className="mt-1 text-xs">
+                                                        {starterCopy.description}
+                                                    </p>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                    </>
                                 ) : (
                                     <>
                                         <p className="text-sm">No AI provider is saved.</p>

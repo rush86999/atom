@@ -149,8 +149,8 @@ def replay_projection(finalized: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         return {}
     keep = ("success", "message", "session_id", "intent", "confidence",
             "suggested_actions", "requires_confirmation", "next_steps",
-            "timestamp", "execution_id", "error_code", "model", "provider",
-            "reasoning", "recovery_url")
+            "timestamp", "execution_id", "error_code", "failure_reason",
+            "outcome", "model", "provider", "reasoning", "recovery_url")
     return {k: finalized[k] for k in keep if k in finalized}
 
 

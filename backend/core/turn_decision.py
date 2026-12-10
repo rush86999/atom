@@ -1327,6 +1327,78 @@ _COMPOUND_ACTION_VETO_RE = re.compile(
     re.IGNORECASE,
 )
 
+#: DELEGATION wording: the request asks a person or role to act
+#: ("ask legal to review it", "have the analyst check it"). Generic
+#: action shape, not domain vocabulary — only the semantic interpreter
+#: can establish who should act, so a deterministic source read must
+#: not skip that interpretation. Explicit specialist collaboration is
+#: composed by ``apply_interpretation_actions``; the synchronous floor
+#: cannot see it from the action table alone.
+_DELEGATION_REQUEST_RE = re.compile(
+    r"\b(?:ask|tell|get|delegate|assign|instruct)\s+"
+    r"(?:the\s+|a\s+|an\s+|my\s+|our\s+|your\s+|their\s+)?"
+    r"[A-Za-z][A-Za-z0-9&'’._-]*"
+    r"(?:\s+[A-Za-z][A-Za-z0-9&'’._-]*){0,2}\s+to\s+\w+"
+    r"|\b(?:have|let)\s+"
+    r"(?:the\s+|a\s+|an\s+|my\s+|our\s+|your\s+|their\s+)?"
+    r"[A-Za-z][A-Za-z0-9&'’._-]*"
+    r"(?:\s+[A-Za-z][A-Za-z0-9&'’._-]*){0,2}\s+"
+    r"(?:review|check|handle|investigate|look|verify|prepare|draft|"
+    r"write|send)\b",
+    re.IGNORECASE,
+)
+
+#: "email" is both a requested SOURCE noun and a mutation verb. The shared
+#: compound veto rightly treats "email me the report" as an additional
+#: action; but "search my email for the policy" is a source consultation,
+#: not a send. This grammar check only disambiguates that homonym — it is
+#: not a domain allowlist.
+_SOURCE_CONSULT_BEFORE_RE = re.compile(
+    r"(?:\b(?:the|my|our|your|their|its|this|that|these|those|all|any|"
+    r"each|search|find|check|scan|look|read|show|list|get|pull|locate)"
+    r"\s+)$",
+    re.IGNORECASE,
+)
+_SOURCE_CONSULT_PREPOSITIONS = frozenset({
+    "for", "from", "in", "on", "about", "regarding", "containing", "with",
+})
+
+#: Scheduling verbs the shared compound table does not enumerate. The
+#: verb+object shape keeps noun uses ("the cancellation policy") out.
+_SCHEDULING_REQUEST_RE = re.compile(
+    r"\b(?:remind|reminds|reminded|reminding)\s+"
+    r"(?:me|us|him|her|them|the|a|an|my|our|your|their)\b"
+    r"|\b(?:cancel|cancels|cancelled|canceled|cancelling|canceling|"
+    r"reschedule|reschedules|rescheduled|rescheduling)\s+"
+    r"(?:the|a|an|this|that|my|our|your|their|it)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_source_consultation_match(text: str, match: Any) -> bool:
+    """Is this compound-veto match the SOURCE noun "email", not a send?"""
+    parts = str(match.group(0) or "").strip().split()
+    if len(parts) < 2 or parts[0].lower() not in ("email", "emails"):
+        return False
+    if (parts[1].lower() not in _SOURCE_CONSULT_PREPOSITIONS
+            and not _SOURCE_NOUN_RE.fullmatch(parts[1])):
+        return False
+    return bool(_SOURCE_CONSULT_BEFORE_RE.search(text[:match.start()]))
+
+
+def _compound_action_present(text: str) -> bool:
+    """True when the shared compound veto fires for a real action.
+
+    ``extract_request_assignments`` uses the same table; the one
+    ambiguity handled here is the source noun "email" followed by a
+    preposition ("my email for ..."), which is a consultation, not a send.
+    """
+    for match in _COMPOUND_ACTION_VETO_RE.finditer(text):
+        if _is_source_consultation_match(text, match):
+            continue
+        return True
+    return False
+
 
 def deterministic_continuation_ready(
     message: str,
@@ -1420,6 +1492,139 @@ def deterministic_continuation_ready(
     return {"reference": resolved, "fields": fields}
 
 
+def deterministic_source_read_ready(
+    message: str,
+    session: Optional[Dict[str, Any]],
+    decision: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """The bounded shape whose source read needs no model interpretation.
+
+    A fresh, explicit source read ("Search my documents for the Cedar
+    Warehouse receiving policy…") is already fully described by the
+    deterministic decision: one seek-shaped imperative, one explicit
+    source family, a granted research action, and no second obligation.
+    The normal planner can retrieve against that contract; paying the
+    optional interpretation leg only rediscovered the same facts.
+
+    Ready only when ALL of the following hold:
+
+    * the request is seek-shaped and carries no compound obligation
+      (mutation, teaching, scheduling, delegation) and no comparison;
+    * the synchronous decision requested exactly ONE action — a GRANTED
+      research action with reason ``source_ask`` — and no file target;
+    * ``references.sources`` names exactly ONE source family (generic
+      across source kinds, never a domain word list);
+    * a NAMED source reference resolves POSITIVELY. An ambiguous or
+      unresolved named source keeps the interpretation path (the source
+      identity is the model's obligation); a bare source family
+      ("documents") is a fresh search, not an antecedent.
+
+    The guard is independent of the action table on purpose: the exact
+    teaching wording ("… and learn that receiving policies should always
+    be checked first") produced the same research action and
+    ``requested_sources``/``research_source_ask`` signals as a plain
+    lookup, so action kinds alone cannot distinguish it. The shared
+    compound veto is what keeps that turn on the interpretation path.
+
+    Returns a small admission record (never a decision mutation) or
+    ``None``. No source is invented: the reference is either the
+    positively resolved named antecedent or the explicitly requested
+    source family.
+    """
+    text = str(message or "").strip()
+    if not text or not _looks_seek_shaped(text):
+        return None
+    # A follow-up continuation (rerun / refresh / read) is never a fresh
+    # search admission, even when its wording also names a source.
+    try:
+        continuation = _continuation_decision(text, session)
+        if (continuation
+                and str(continuation.get("retrieval") or "")
+                in ("read", "rerun", "refresh")):
+            return None
+    except Exception:  # noqa: BLE001 — fail closed
+        return None
+    if (_compound_action_present(text)
+            or _DELEGATION_REQUEST_RE.search(text)
+            or _SCHEDULING_REQUEST_RE.search(text)):
+        return None
+    try:
+        obligations = extract_request_assignments(text)
+        if (obligations.get("assignments")
+                or obligations.get("unresolved_additions")):
+            return None
+    except Exception:  # noqa: BLE001 — the fast path is optional
+        return None
+    if not isinstance(decision, dict):
+        try:
+            decision = build_turn_decision(text, session)
+        except Exception:  # noqa: BLE001 — fail closed
+            return None
+    if not isinstance(decision, dict):
+        return None
+    actions = [action for action in decision.get("requested_actions") or []
+               if isinstance(action, dict)]
+    research = [action for action in actions
+                if str(action.get("kind") or "") == _KIND_RESEARCH]
+    if len(research) != 1 or len(actions) != 1:
+        return None
+    action = research[0]
+    if str(action.get("authorization") or "") != AUTH_GRANTED:
+        return None
+    if str(action.get("reason") or "") != "source_ask":
+        # A continuation, approval resume, direct file ask, or any other
+        # retrieval reason is not a fresh explicit source read.
+        return None
+    refs = decision.get("references")
+    refs = refs if isinstance(refs, dict) else {}
+    if refs.get("file"):
+        return None
+    sources = [str(source).strip().lower()
+               for source in (refs.get("sources") or [])
+               if str(source or "").strip()]
+    families = {_source_family_key(source) for source in sources}
+    if len(families) != 1:
+        # Zero sources is not an explicit read; several sources are a
+        # cross-source request (comparison or consultation of both).
+        return None
+    # A NAMED reference ("the approved document") must resolve to exactly
+    # one observed antecedent. A bare source family ("documents") is an
+    # explicit fresh search, not a reference to prior evidence.
+    phrases = _request_source_reference_phrases(text)
+    named_phrases = [
+        phrase for phrase in phrases
+        if not (len(_reference_tokens(phrase)) == 1
+                and phrase.casefold() in _SOURCE_REFERENCE_KIND_TOKENS)]
+    resolved: Optional[Dict[str, Any]] = None
+    if named_phrases:
+        resolved = resolve_request_source_reference(text, session)
+        if (not resolved
+                or str(resolved.get("state") or "") != "resolved"):
+            return None
+    # Cross-source or within-source comparison is more than a read: the
+    # interpretation owns the comparison contract.
+    try:
+        from core.workbook_read_artifact import comparison_request_shaped
+
+        if comparison_request_shaped(text):
+            return None
+    except Exception:  # noqa: BLE001 — fail closed on the fast path
+        return None
+    reference = resolved or {
+        "origin": "deterministic_floor",
+        "state": "admitted_kind_only",
+        "resolved_file": "",
+        "resolved_kinds": sorted(families),
+        "phrases": [],
+    }
+    return {
+        "reason": "explicit_source_read",
+        "reference": reference,
+        "sources": sorted(families),
+        "fields": [],
+    }
+
+
 def apply_degraded_continuation_references(
     decision: Optional[Dict[str, Any]],
     interpretation: Optional[Dict[str, Any]],
@@ -1458,6 +1663,15 @@ def apply_degraded_continuation_references(
         scope_change = str(interpretation.get("scope_change") or "")
         resolved_interpretation = (
             origin != "unresolved" and scope_change != "unresolved")
+        if resolved_interpretation and origin == "deterministic:source_read":
+            # A FRESH admitted source read is not a continuation. A bare
+            # source family ("documents") was explicitly requested; the
+            # degraded fill must not turn it into a back-reference to a
+            # previously observed file. A POSITIVELY RESOLVED named
+            # antecedent, however, carries a real identity and may fill.
+            if (str(interpretation.get("source_reference_state") or "")
+                    != "resolved"):
+                return decision
         if resolved_interpretation and not fill_missing_source:
             return decision
     text = message or str(decision.get("message") or "")
@@ -2335,39 +2549,64 @@ def interpretation_deterministic_continuation(
     request_id: str,
     deterministic: Optional[Dict[str, Any]],
     reference: Optional[Dict[str, Any]],
+    *,
+    scope_change: str = "continue",
+    origin: str = "deterministic:continuation",
+    note: str = "deterministic read-only continuation",
+    model_step_reason: str = "",
 ) -> Dict[str, Any]:
-    """An EXPLICIT non-model interpretation for a bounded continuation.
+    """An EXPLICIT non-model interpretation for a bounded request.
 
-    This is not a degraded record: the request's own named reference and
-    typed field establish the contract, and the deterministic floor has
-    already resolved the source against observed evidence. Recording the
-    origin honestly (instead of a model attribution) keeps the evidence
-    truthful and the turn off the interpretation budget.
+    This is not a degraded record: the request's own named reference (or
+    explicit source family), plus any typed field, establish the contract,
+    and the deterministic floor has already resolved the source against
+    observed evidence. Recording the origin honestly (instead of a model
+    attribution) keeps the evidence truthful and the turn off the
+    interpretation budget.
+
+    The defaults describe the bounded CONTINUATION. A fresh admitted
+    source read passes ``scope_change="replace"`` and a source-read
+    ``origin``: a new explicit search must never be labelled as a
+    continuation of prior work. ``model_step_reason`` records the
+    deliberately skipped interpretation step; the model is never
+    credited for deterministic facts.
     """
     reference = reference if isinstance(reference, dict) else {}
     file_name = str(reference.get("resolved_file") or "")
     kinds = [str(kind) for kind in (reference.get("resolved_kinds") or [])
              if str(kind)] or ["document"]
-    return {
+    record = {
         "schema": INTERPRETATION_SCHEMA,
         "request_id": request_id,
-        "origin": "deterministic:continuation",
+        "origin": origin,
         "unresolved_reason": "",
         "message": (message or "")[:500],
         "actions": [{
             "kind": _KIND_RESEARCH,
             "authorization": AUTH_GRANTED,
-            "note": "deterministic read-only continuation",
+            "note": note,
         }],
         "subjects": [],
         "sources": [file_name] if file_name else kinds,
         "requested_fields": [],
         "output_format": "",
         "constraints": [],
-        "scope_change": "continue",
+        "scope_change": scope_change,
         "confidence": 1.0,
         "deterministic_decision": deterministic,
     }
+    if origin == "deterministic:source_read":
+        # The admission's own resolution state. A source-read record with
+        # a positively resolved NAMED antecedent may carry its identity
+        # into the evidence requirement; a kind-only fresh search must
+        # never be rebound to an arbitrary observed file.
+        record["source_reference_state"] = str(reference.get("state") or "")
+    if model_step_reason:
+        record["model_step"] = {
+            "status": "skipped",
+            "reason": model_step_reason,
+        }
+    return record
 
 
 def pending_task_continuation_ready(

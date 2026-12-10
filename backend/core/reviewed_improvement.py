@@ -14,6 +14,15 @@ Review and application are deliberately separate and content-bound:
   rows to the review revision/digest and reviewed tenant/workspace/employee.
   Execution stays on the existing registry -> Docker sandbox path.
 
+Prompt-lesson replacement is opt-in through reviewed candidate material:
+``failure_pattern["replacement"]`` is the canonical
+``atom-reviewed-skill-replacement-1`` object naming the promoted predecessor
+candidate and its exact applied review revision/digest. Applying the successor
+validates and fences that predecessor, then removes only its workspace
+association in the same transaction that publishes the distinct successor
+package. The old candidate, Skill/SkillExecution artifact and applied receipt
+are retained.
+
 The package, registry execution, Skill row, workspace assignment and candidate
 promotion commit in one caller-owned transaction. Filesystem packages use a
 deterministic candidate+review identity; a failed application removes only the
@@ -21,6 +30,7 @@ package it created.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -43,6 +53,11 @@ from core.reviewed_executable import (
 
 SKILL_APPLY_SCHEMA = "atom-reviewed-skill-apply-1"
 REVIEW_SCHEMA = "atom-reviewed-skill-review-1"
+REPLACEMENT_SCHEMA = "atom-reviewed-skill-replacement-1"
+REPLACEMENT_AUDIT_SCHEMA = "atom-reviewed-skill-replacement-audit-1"
+_REPLACEMENT_KEYS = frozenset({
+    "schema", "candidate_id", "review_revision", "review_digest",
+})
 
 
 class ReviewedSkillCommitUnknown(ValueError):
@@ -88,6 +103,47 @@ def review_digest(candidate: Any) -> str:
         candidate_material(candidate), sort_keys=True, separators=(",", ":"),
         ensure_ascii=True, default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+_APPLICABILITY_ABSENT = object()
+
+
+def candidate_reviewed_applicability(candidate: Any) -> Any:
+    """Return ``failure_pattern.applicability`` or the absent sentinel.
+
+    The existing review digest already binds it. A present malformed value is
+    preserved for retrieval to reject; only an actually absent field is legacy.
+    """
+    failure = candidate.failure_pattern
+    if isinstance(failure, dict):
+        return failure.get("applicability", _APPLICABILITY_ABSENT)
+    return _APPLICABILITY_ABSENT
+
+
+def canonical_reviewed_applicability(scope: Any) -> Optional[Dict[str, Any]]:
+    """Validate and normalize a scope with the retrieval-owned parser.
+
+    ``None`` means the payload is not a usable canonical applicability object.
+    Stored/fingerprinted values are order-independent for dimensions and
+    lower-cased exactly like retrieval matching.
+    """
+    from core.skill_retrieval_service import (
+        REVIEWED_APPLICABILITY_SCHEMA,
+        parse_reviewed_applicability,
+    )
+
+    parsed = parse_reviewed_applicability(scope)
+    if parsed is None:
+        return None
+    subject, dimensions = parsed
+    canonical: Dict[str, Any] = {"schema": REVIEWED_APPLICABILITY_SCHEMA}
+    if subject is not None:
+        canonical["subject"] = subject
+    if dimensions:
+        canonical["dimensions"] = {
+            name: sorted(values) for name, values in dimensions.items()
+        }
+    return canonical
 
 
 def _binding_digest(
@@ -296,12 +352,31 @@ def _same_package(path: Path, markdown: str) -> bool:
         markdown.encode("utf-8")).hexdigest()
 
 
+_REPLACEMENT_RECEIPT_FIELDS = (
+    "replaces",
+    "replacement",
+    "predecessor",
+    "predecessor_candidate_id",
+    "predecessor_skill_id",
+    "predecessor_registry_execution_id",
+    "predecessor_package_path",
+    "predecessor_review_revision",
+    "predecessor_review_digest",
+    "replaced_candidate_id",
+    "replaced_skill_id",
+    "replaced_registry_execution_id",
+    "replaced_package_path",
+    "replaced_review_revision",
+    "replaced_review_digest",
+)
+
+
 def _applied_result(candidate: Any) -> Dict[str, Any]:
     result = candidate.validation_result if isinstance(
         candidate.validation_result, dict) else {}
     applied = result.get("applied") if isinstance(
         result.get("applied"), dict) else {}
-    return {
+    replay = {
         "schema": SKILL_APPLY_SCHEMA,
         "status": "promoted",
         "already_applied": True,
@@ -317,10 +392,198 @@ def _applied_result(candidate: Any) -> Dict[str, Any]:
         "executable_code_sha256": applied.get("executable_code_sha256"),
         "candidate_id": str(candidate.id),
     }
+    # Preserve the replacement receipt byte-for-byte across replays. Only
+    # replacement applications add these fields; ordinary receipts are unchanged.
+    for name in _REPLACEMENT_RECEIPT_FIELDS:
+        if name in applied:
+            replay[name] = applied[name]
+    return replay
 
 
-def _claim_applying_user(db, actor_id, *, tenant_id, workspace_id):
-    """Fence current applying authority through the promotion transaction."""
+def _replacement_linkage(candidate: Any) -> Optional[Dict[str, Any]]:
+    """Read the optional canonical predecessor link from reviewed material.
+
+    Only ``failure_pattern["replacement"]`` is a replacement switch. It must be
+    exactly the versioned ``atom-reviewed-skill-replacement-1`` object; any
+    other keys (including legacy containers or flat spellings) are unrelated
+    metadata and are ignored. A present but malformed link fails closed.
+    """
+    failure = candidate.failure_pattern
+    if not isinstance(failure, dict) or "replacement" not in failure:
+        return None
+
+    raw = failure["replacement"]
+    if not isinstance(raw, dict):
+        raise ValueError(
+            "replacement_linkage_invalid: replacement must be an object")
+    if set(raw) != _REPLACEMENT_KEYS:
+        raise ValueError(
+            "replacement_linkage_invalid: replacement keys are not canonical")
+    if raw["schema"] != REPLACEMENT_SCHEMA:
+        raise ValueError(
+            "replacement_linkage_invalid: unsupported replacement schema")
+
+    candidate_id = raw["candidate_id"]
+    review_revision_value = raw["review_revision"]
+    review_digest = raw["review_digest"]
+    if (not isinstance(candidate_id, str) or not candidate_id.strip()
+            or type(review_revision_value) is not int
+            or review_revision_value < 0
+            or not isinstance(review_digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", review_digest) is None):
+        raise ValueError(
+            "replacement_linkage_invalid: candidate id, revision and digest "
+            "are required")
+    return {
+        "candidate_id": candidate_id.strip(),
+        "review_revision": review_revision_value,
+        "review_digest": review_digest,
+    }
+
+
+def _validate_replacement_predecessor(
+    db: Session, current: Any, link: Dict[str, Any], *,
+    tenant_id: str, workspace_id: str,
+) -> Dict[str, Any]:
+    """Prove the exact promoted prompt predecessor and its live association."""
+    from sqlalchemy import Text, cast
+    from core.models import Skill, SkillExecution, workspace_skills
+
+    if link["candidate_id"] == str(current.id):
+        raise ValueError(
+            "replacement_predecessor_invalid: a lesson cannot replace itself")
+    predecessor = (
+        db.query(SkillCandidate)
+        .filter(
+            SkillCandidate.id == link["candidate_id"],
+            SkillCandidate.tenant_id == tenant_id,
+        )
+        .populate_existing()
+        .first()
+    )
+    if predecessor is None:
+        raise ValueError("replacement_predecessor_missing: predecessor not found")
+    if str(predecessor.agent_id or "") != str(current.agent_id or ""):
+        raise ValueError(
+            "replacement_predecessor_scope: predecessor belongs to another agent")
+    if str(predecessor.validation_status or "") != "promoted":
+        raise ValueError(
+            "replacement_predecessor_not_promoted: predecessor is not applied")
+
+    document = predecessor.validation_result if isinstance(
+        predecessor.validation_result, dict) else {}
+    applied = document.get("applied") if isinstance(
+        document.get("applied"), dict) else {}
+    if not applied:
+        raise ValueError(
+            "replacement_predecessor_missing: predecessor has no applied receipt")
+    if (applied.get("candidate_id") is not None
+            and str(applied.get("candidate_id")) != str(predecessor.id)):
+        raise ValueError(
+            "replacement_predecessor_stale: applied receipt names another candidate")
+    try:
+        applied_revision = int(applied.get("review_revision"))
+    except (TypeError, ValueError):
+        applied_revision = -1
+    if (applied_revision != link["review_revision"]
+            or str(applied.get("review_digest") or "") != link["review_digest"]):
+        raise ValueError(
+            "replacement_predecessor_stale: applied revision/digest changed")
+    if (applied.get("generated_code_applied") is not False
+            or str(applied.get("execution_kind") or "") != "prompt"):
+        raise ValueError(
+            "replacement_predecessor_not_prompt: executable lessons cannot "
+            "be replaced by a prompt lesson")
+
+    skill_id = str(applied.get("skill_id") or "")
+    registry_id = str(applied.get("registry_execution_id") or "")
+    if not skill_id or not registry_id:
+        raise ValueError(
+            "replacement_predecessor_missing: applied artifact identity is incomplete")
+    skill = (
+        db.query(Skill)
+        .filter(Skill.id == skill_id, Skill.tenant_id == tenant_id)
+        .populate_existing()
+        .first()
+    )
+    if skill is None:
+        raise ValueError(
+            "replacement_predecessor_missing: applied Skill artifact is missing")
+    if str(skill.type or "") != "prompt" or skill.code is not None:
+        raise ValueError(
+            "replacement_predecessor_not_prompt: predecessor artifact is not prompt-only")
+    execution = (
+        db.query(SkillExecution)
+        .filter(SkillExecution.id == registry_id)
+        .populate_existing()
+        .first()
+    )
+    if execution is None or str(execution.skill_id or "") != skill_id:
+        raise ValueError(
+            "replacement_predecessor_missing: applied registry execution is missing")
+    if (str(execution.tenant_id or "") != str(tenant_id)
+            or str(execution.workspace_id or "") != str(workspace_id)
+            or str(execution.agent_id or "") != str(current.agent_id or "")):
+        raise ValueError(
+            "replacement_predecessor_scope: applied artifact moved out of scope")
+    if execution.sandbox_enabled is True:
+        raise ValueError(
+            "replacement_predecessor_not_prompt: predecessor execution is sandboxed")
+
+    association_count = db.query(workspace_skills).filter(
+        workspace_skills.c.workspace_id == str(workspace_id),
+        workspace_skills.c.skill_id == skill_id,
+    ).count()
+    if association_count != 1:
+        raise ValueError(
+            "replacement_predecessor_withdrawn: predecessor workspace "
+            "association is not active")
+
+    raw_validation_result = db.query(
+        cast(SkillCandidate.validation_result, Text)
+    ).filter(
+        SkillCandidate.id == predecessor.id,
+        SkillCandidate.tenant_id == tenant_id,
+    ).scalar()
+    return {
+        "candidate_id": str(predecessor.id),
+        "agent_id": str(predecessor.agent_id or ""),
+        "skill_id": skill_id,
+        "registry_execution_id": registry_id,
+        "package_path": str(applied.get("package_path") or ""),
+        "review_revision": applied_revision,
+        "review_digest": str(applied.get("review_digest") or ""),
+        "raw_validation_result": raw_validation_result,
+    }
+
+
+def _claim_replacement_predecessor(
+    db: Session, state: Dict[str, Any], *, tenant_id: str,
+) -> None:
+    """Fence the predecessor row before removing its workspace association."""
+    from sqlalchemy import Text, cast
+
+    raw = state["raw_validation_result"]
+    predicates = [
+        SkillCandidate.id == state["candidate_id"],
+        SkillCandidate.tenant_id == tenant_id,
+        SkillCandidate.agent_id == state["agent_id"],
+        SkillCandidate.validation_status == "promoted",
+        (SkillCandidate.validation_result.is_(None) if raw is None
+         else cast(SkillCandidate.validation_result, Text) == raw),
+    ]
+    claimed = (
+        db.query(SkillCandidate)
+        .filter(*predicates)
+        .update({"id": state["candidate_id"]}, synchronize_session=False)
+    )
+    if claimed != 1:
+        raise ValueError(
+            "replacement_predecessor_changed: predecessor changed before revoke")
+
+
+def _validated_applying_user(db, actor_id, *, tenant_id, workspace_id):
+    """Read-only proof of current applying authority; returns the fresh actor."""
     from core.models import User, UserRole
     from core.security.rbac import role_level
 
@@ -332,6 +595,15 @@ def _claim_applying_user(db, actor_id, *, tenant_id, workspace_id):
             or (role_level(actor.role) < role_level(UserRole.ADMIN)
                 and str(actor.workspace_id or "") != str(workspace_id))):
         raise ValueError("applying_authority_changed: current reviewer is not authorized")
+    return actor
+
+
+def _claim_applying_user(db, actor_id, *, tenant_id, workspace_id):
+    """Fence current applying authority through the promotion transaction."""
+    from core.models import User
+
+    actor = _validated_applying_user(
+        db, actor_id, tenant_id=tenant_id, workspace_id=workspace_id)
     frozen = {name: getattr(actor, name) for name in (
         "id", "role", "status", "is_active", "tenant_id", "workspace_id")}
     claimed = db.query(User).filter(*(
@@ -506,6 +778,12 @@ async def apply_reviewed_skill(
     code in the registry package and binds every row to the review revision,
     candidate digest and reviewed tenant/workspace/employee.  Execution still
     goes through the ordinary registry -> Docker sandbox path.
+
+    A prompt candidate may opt into replacing one exact applied predecessor via
+    the canonical ``failure_pattern["replacement"]`` object. The predecessor's
+    workspace association is revoked by a conditional rowcount in this same
+    transaction; its candidate, Skill/SkillExecution artifact and applied
+    receipt remain intact.
     """
     if candidate is None:
         raise ValueError("candidate_not_found")
@@ -546,6 +824,123 @@ async def apply_reviewed_skill(
     # saved human reviewer against current durable authority, never a bypass.
     actor_id = str(reviewer_id if reviewer_id is not None
                    else review.get("reviewed_by") or "")
+    # Prepare the exact package and registry record read-only before taking
+    # any row/write claim. Registry preparation can invoke an external
+    # accounting write; doing it here keeps that write outside the apply's
+    # database write lock.
+    prepared_import: Optional[Dict[str, Any]] = None
+    prepared_markdown: Optional[str] = None
+    prepared_revision: Optional[int] = None
+    prepared_digest: Optional[str] = None
+    prepared_predecessor: Optional[Dict[str, Any]] = None
+    executable_code: Optional[str] = None
+    executable_binding_payload: Optional[Dict[str, Any]] = None
+
+    if current.validation_status == "validated":
+        from core.skill_registry_service import SkillRegistryService
+
+        builder = builder or _default_builder()
+        registry = registry or SkillRegistryService(db)
+
+        prepared_revision = review_revision(current)
+        prepared_digest = expected_digest
+
+        # The optional replacement link is part of the reviewed
+        # failure_pattern digest. Prove the exact predecessor before any
+        # package/registry/Skill publication; the association delete below
+        # remains the concurrency fence.
+        replacement_link = _replacement_linkage(current)
+        if replacement_link is not None:
+            if executable:
+                raise ValueError(
+                    "replacement_not_prompt: executable lessons keep their "
+                    "existing apply path")
+            prepared_predecessor = _validate_replacement_predecessor(
+                db, current, replacement_link, tenant_id=tenant_id,
+                workspace_id=workspace_id)
+
+        if executable:
+            assessment = assess_benign_code(current.generated_code)
+            if not assessment["eligible"]:
+                raise ValueError(
+                    "executable_policy_rejected: "
+                    + "; ".join(assessment["reasons"][:5]))
+            executable_code = registered_executable_code(current.generated_code)
+            executable_binding_payload = executable_binding(
+                current, review=review, tenant_id=str(tenant_id),
+                workspace_id=str(workspace_id),
+                agent_id=str(current.agent_id or ""),
+                registered_code=executable_code)
+
+        if executable and executable_code is not None:
+            prepared_markdown = executable_skill_markdown(
+                current, review=review, registered_code=executable_code)
+        else:
+            prepared_markdown = _skill_markdown(current)
+
+        # Prove current reviewer authority read-only before preparation can
+        # invoke model/external work. The atomic claim after preparation still
+        # re-reads and fences the actor along with every other write check.
+        _validated_applying_user(
+            db, actor_id, tenant_id=tenant_id, workspace_id=workspace_id)
+        # Do not hold even a read snapshot while preparation may make its
+        # independent accounting write. If the transaction cannot be ended,
+        # refuse rather than begin external preparation inside it.
+        db.rollback()
+        prepared_import = await registry.prepare_import_skill(
+            "raw_content", prepared_markdown,
+            metadata={
+                "author": "Memento-Skills",
+                "tags": (["memento", "reviewed", "executable"]
+                         if executable else ["memento", "reviewed"]),
+            })
+    elif current.validation_status != "promoted":
+        raise ValueError(
+            f"candidate_not_reviewed: status is {current.validation_status!r}")
+
+    # End the preparation read snapshot and reload the authoritative row
+    # before the short claim. A competing apply, new review revision or
+    # changed predecessor since preparation is refused by the checks below.
+    try:
+        db.rollback()
+    except Exception:  # noqa: BLE001 - a fresh reload is still attempted
+        pass
+    current = (
+        db.query(type(candidate))
+        .filter(type(candidate).id == candidate_id,
+                type(candidate).tenant_id == tenant_id)
+        .populate_existing()
+        .first()
+    )
+    if current is None:
+        raise ValueError("candidate_not_found")
+
+    review = _review_snapshot(current)
+    if not review:
+        raise ValueError(
+            "candidate_not_reviewed: fresh review is required before apply")
+    if (str(review.get("tenant_id") or "") != str(tenant_id)
+            or str(review.get("workspace_id") or "") != str(workspace_id)
+            or str(review.get("agent_id") or "") != str(
+                current.agent_id or "")):
+        raise ValueError(
+            "stale_review: reviewed scope or target changed")
+    expected_digest = _binding_digest(
+        current, tenant_id=tenant_id, workspace_id=workspace_id,
+        agent_id=str(current.agent_id or ""))
+    if str(review.get("digest") or "") != expected_digest:
+        raise ValueError(
+            "stale_review: reviewed material changed")
+
+    # A legacy caller did not name a reviewer. The reviewer captured from the
+    # pre-preparation snapshot must still be the one named by the authoritative
+    # review now being claimed.
+    if (prepared_revision is not None and reviewer_id is None
+            and str(review.get("reviewed_by") or "") != actor_id):
+        db.rollback()
+        raise ValueError(
+            "stale_review: reviewed_by changed during preparation")
+
     application_material = skill_review_material_snapshot(current, db)
     application_claim = claim_skill_review_snapshot(
         db, current, actor_id=actor_id, tenant_id=tenant_id,
@@ -559,6 +954,17 @@ async def apply_reviewed_skill(
             db.rollback()
             raise ValueError("candidate_state_conflict: applied state changed before replay")
         applied_result = _applied_result(current)
+        # A promotion that completed while preparation was awaiting may bind a
+        # different review revision. Replay is safe only for the exact snapshot
+        # this call prepared; an ordinary entry-time replay has no preparation.
+        if (prepared_revision is not None
+                and (applied_result.get("review_revision") != prepared_revision
+                     or applied_result.get("review_digest")
+                     != prepared_digest)):
+            db.rollback()
+            raise ValueError(
+                "candidate_state_conflict: the applied review revision or "
+                "digest changed during preparation")
         if (executable
                 and applied_result.get("execution_kind")
                 != "reviewed_executable"):
@@ -569,6 +975,18 @@ async def apply_reviewed_skill(
     if current.validation_status != "validated":
         raise ValueError(
             f"candidate_not_reviewed: status is {current.validation_status!r}")
+
+    # The preparation must still describe this exact reviewed snapshot.
+    if prepared_import is None or prepared_markdown is None:
+        db.rollback()
+        raise ValueError(
+            "candidate_state_conflict: reviewed state changed during preparation")
+    reviewed_revision = review_revision(current)
+    if (reviewed_revision != prepared_revision
+            or expected_digest != prepared_digest):
+        db.rollback()
+        raise ValueError(
+            "stale_review: reviewed revision or digest changed during preparation")
 
     # Recheck the CURRENT employee, not the route's earlier read: a move after
     # authorization must not redirect the application into another workspace.
@@ -586,22 +1004,30 @@ async def apply_reviewed_skill(
             "workspace_mismatch: target employee moved or is no longer in "
             "the reviewed workspace")
 
-    reviewed_revision = review_revision(current)
-
-    executable_code: Optional[str] = None
-    executable_binding_payload: Optional[Dict[str, Any]] = None
-    if executable:
-        assessment = assess_benign_code(current.generated_code)
-        if not assessment["eligible"]:
+    # Re-prove the predecessor against the state now fenced by the claim.
+    replacement_link = _replacement_linkage(current)
+    predecessor_state: Optional[Dict[str, Any]] = None
+    if replacement_link is not None:
+        if executable:
             raise ValueError(
-                "executable_policy_rejected: "
-                + "; ".join(assessment["reasons"][:5]))
-        executable_code = registered_executable_code(current.generated_code)
-        executable_binding_payload = executable_binding(
-            current, review=review, tenant_id=str(tenant_id),
-            workspace_id=str(workspace_id),
-            agent_id=str(current.agent_id or ""),
-            registered_code=executable_code)
+                "replacement_not_prompt: executable lessons keep their "
+                "existing apply path")
+        try:
+            predecessor_state = _validate_replacement_predecessor(
+                db, current, replacement_link, tenant_id=tenant_id,
+                workspace_id=workspace_id)
+        except ValueError:
+            db.rollback()
+            raise
+        if predecessor_state != prepared_predecessor:
+            db.rollback()
+            raise ValueError(
+                "replacement_predecessor_changed: predecessor changed during "
+                "preparation")
+    elif prepared_predecessor is not None:
+        db.rollback()
+        raise ValueError(
+            "stale_review: replacement linkage changed during preparation")
 
     claimed = (
         db.query(type(current))
@@ -638,18 +1064,21 @@ async def apply_reviewed_skill(
             "the claim; reload and review again")
     db.flush()
 
-    from core.skill_registry_service import SkillRegistryService
-
-    builder = builder or _default_builder()
-    registry = registry or SkillRegistryService(db)
     claimed_revision = reviewed_revision
     safe_name = f"{_safe_name(current.skill_name)}_r{claimed_revision}"
-    if executable and executable_code is not None:
-        markdown = executable_skill_markdown(
-            current, review=review, registered_code=executable_code)
-    else:
-        markdown = _skill_markdown(current)
+    if predecessor_state is not None:
+        # The successor must never reuse the predecessor's package path (or
+        # silently overwrite it). Candidate identity makes the package distinct
+        # even when the lesson name and review revision are unchanged.
+        safe_name = (
+            f"{safe_name}_{_safe_name(candidate_id)[:12]}")
+    markdown = prepared_markdown
     final_dir = _package_dir(builder, tenant_id, safe_name)
+    if (predecessor_state is not None
+            and str(final_dir) == predecessor_state["package_path"]):
+        raise ValueError(
+            "replacement_package_conflict: successor package identity must "
+            "differ from the predecessor")
     created = False
     commit_started = False
     package_path = final_dir
@@ -666,14 +1095,8 @@ async def apply_reviewed_skill(
                 raise ValueError(
                     "skill_package_failed: generated package content differs")
 
-        imported = await registry.import_skill(
-            "raw_content", markdown,
-            metadata={
-                "author": "Memento-Skills",
-                "tags": (["memento", "reviewed", "executable"]
-                         if executable else ["memento", "reviewed"]),
-            },
-            commit=False)
+        imported = registry.persist_prepared_import(
+            prepared_import, commit=False)
         registry_status = str(imported.get("status") or "")
         registry_id = str(imported.get("skill_id") or "")
         if registry_status != "Active" and registry_id:
@@ -688,6 +1111,10 @@ async def apply_reviewed_skill(
             (current.failure_pattern or {}).get("failure_summary")
             or current.skill_description or "")[:2000]
         skill_config: Dict[str, Any] = {"instructions": instructions}
+        reviewed_applicability = candidate_reviewed_applicability(current)
+        if (not executable
+                and reviewed_applicability is not _APPLICABILITY_ABSENT):
+            skill_config["reviewed_applicability"] = reviewed_applicability
         if executable and executable_binding_payload is not None:
             skill_config.update({
                 "entrypoint": EXECUTABLE_ENTRYPOINT,
@@ -717,6 +1144,27 @@ async def apply_reviewed_skill(
         ))
         db.execute(workspace_skills.insert().values(
             workspace_id=workspace_id, skill_id=skill_id))
+        if predecessor_state is not None:
+            if skill_id == predecessor_state["skill_id"]:
+                raise ValueError(
+                    "replacement_package_conflict: successor artifact identity "
+                    "must differ from the predecessor")
+            # Fence the predecessor's exact promoted/applied state, then remove
+            # only its workspace association. A competing successor (or an
+            # already-withdrawn predecessor) loses this conditional rowcount
+            # and rolls back the whole publication.
+            _claim_replacement_predecessor(
+                db, predecessor_state, tenant_id=tenant_id)
+            revoked = db.execute(
+                workspace_skills.delete().where(
+                    workspace_skills.c.workspace_id == str(workspace_id),
+                    workspace_skills.c.skill_id == predecessor_state["skill_id"],
+                )
+            )
+            if revoked.rowcount != 1:
+                raise ValueError(
+                    "replacement_predecessor_withdrawn: predecessor workspace "
+                    "association changed before revoke")
         execution = (
             db.query(SkillExecution)
             .filter(SkillExecution.id == registry_id)
@@ -749,6 +1197,40 @@ async def apply_reviewed_skill(
             "review_revision": claimed_revision,
             "review_digest": review.get("digest"),
         }
+        if predecessor_state is not None:
+            # ``replaces`` mirrors the reviewed linkage exactly; the other
+            # fields additionally retain the predecessor artifact identities.
+            replaces = {
+                "candidate_id": predecessor_state["candidate_id"],
+                "review_revision": predecessor_state["review_revision"],
+                "review_digest": predecessor_state["review_digest"],
+            }
+            predecessor = {
+                **replaces,
+                "skill_id": predecessor_state["skill_id"],
+                "registry_execution_id":
+                    predecessor_state["registry_execution_id"],
+                "package_path": predecessor_state["package_path"],
+            }
+            applied.update({
+                "replaces": replaces,
+                "replacement": dict(replaces),
+                "predecessor": predecessor,
+                "predecessor_candidate_id": predecessor["candidate_id"],
+                "predecessor_skill_id": predecessor["skill_id"],
+                "predecessor_registry_execution_id":
+                    predecessor["registry_execution_id"],
+                "predecessor_package_path": predecessor["package_path"],
+                "predecessor_review_revision": predecessor["review_revision"],
+                "predecessor_review_digest": predecessor["review_digest"],
+                "replaced_candidate_id": predecessor["candidate_id"],
+                "replaced_skill_id": predecessor["skill_id"],
+                "replaced_registry_execution_id":
+                    predecessor["registry_execution_id"],
+                "replaced_package_path": predecessor["package_path"],
+                "replaced_review_revision": predecessor["review_revision"],
+                "replaced_review_digest": predecessor["review_digest"],
+            })
         if executable and executable_binding_payload is not None:
             applied.update({
                 "candidate_code_sha256":
@@ -962,15 +1444,33 @@ def _skill_review_rollback_confirmed(db, operation_id, before):
 
 def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
                                    workspace_id, observed_material, decision,
-                                   operation_id=None, expected_review_version=None):
+                                   operation_id=None, expected_review_version=None,
+                                   applicability=None):
     """Existing skill review, with one atomic AuditLog receipt and exact replay."""
     from types import SimpleNamespace
     from sqlalchemy.exc import IntegrityError
     from core.models import AuditLog, User
 
-    if decision not in ("approve", "reject"):
+    if decision not in ("approve", "reject", "revise_applicability"):
         raise ValueError("candidate_state_conflict: unsupported review decision")
     candidate_id = observed_material["id"]
+    if decision == "revise_applicability" and operation_id is None:
+        raise ReviewedSkillDecisionError(422, "INVALID_REVIEW_OPERATION",
+            candidate_id=candidate_id)
+    if decision == "revise_applicability" and expected_review_version is None:
+        raise ReviewedSkillDecisionError(422, "INVALID_REVIEW_VERSION",
+            candidate_id=candidate_id)
+    canonical_applicability = None
+    applicability_digest = None
+    if decision == "revise_applicability":
+        canonical_applicability = canonical_reviewed_applicability(applicability)
+        if canonical_applicability is None:
+            raise ReviewedSkillDecisionError(422, "INVALID_APPLICABILITY",
+                candidate_id=candidate_id)
+        applicability_digest = _skill_review_fingerprint(
+            "applicability", json.dumps(
+                canonical_applicability, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True))
     prefix = "reviewed-skill-decision:"
     operation = str(operation_id) if operation_id is not None else uuid.uuid4().hex
     if not operation.startswith(prefix):
@@ -984,6 +1484,9 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
         raise ReviewedSkillDecisionError(422, "INVALID_REVIEW_VERSION",
             operation_id=operation, candidate_id=candidate_id)
     request_digest = _skill_review_fingerprint(decision, actor_id, tenant_id, candidate_id)
+    if applicability_digest is not None:
+        request_digest = _skill_review_fingerprint(
+            request_digest, applicability_digest)
     if version:
         request_digest = _skill_review_fingerprint(request_digest, version)
     intent = {
@@ -991,6 +1494,8 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
         "tenant_id": str(tenant_id), "candidate_id": str(candidate_id),
         "request_digest": request_digest, "request_version": version,
     }
+    if applicability_digest is not None:
+        intent["applicability_digest"] = applicability_digest
     def failure(status, code, effect="none"):
         return ReviewedSkillDecisionError(status, code, effect=effect,
                                            operation_id=operation, candidate_id=candidate_id)
@@ -1010,6 +1515,22 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
     if version and version != skill_review_view_version(
             observed, tenant_id=tenant_id, workspace_id=workspace_id):
         raise failure(409, "STALE_REVIEW_VIEW")
+    if decision == "revise_applicability":
+        # This route is a dimensions-only editor until an authoritative record
+        # selector exists. Reject a new subject assertion rather than accepting
+        # one this endpoint cannot keep bound. Do it after exact receipt replay
+        # and the version check so those existing outcomes keep precedence.
+        if "subject" in canonical_applicability:
+            raise failure(422, "INVALID_APPLICABILITY")
+        recorded_scope = candidate_reviewed_applicability(observed)
+        if recorded_scope is not _APPLICABILITY_ABSENT:
+            # A present but malformed scope must not be silently replaced, and
+            # a subject-bound record must not lose its opaque restriction.
+            # Legacy absence remains editable.
+            canonical_recorded = canonical_reviewed_applicability(recorded_scope)
+            if (canonical_recorded is None
+                    or "subject" in canonical_recorded):
+                raise failure(409, "APPLICABILITY_SCOPE_NOT_EDITABLE")
     commit_started = False
     try:
         predicates = claim_skill_review_snapshot(
@@ -1029,6 +1550,24 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
                       "validation_result": {**(observed.validation_result or {}),
                                             "review": review,
                                             "review_decision_operation": operation}}
+        elif decision == "revise_applicability":
+            failure_pattern = observed.failure_pattern
+            if isinstance(failure_pattern, str):
+                failure_pattern = {"failure_summary": failure_pattern}
+            elif not isinstance(failure_pattern, dict):
+                failure_pattern = {}
+            # Keep the existing review revision/digest as the counter. The
+            # pending status revokes apply eligibility until a fresh approval
+            # binds the corrected material as the next revision.
+            values = {
+                "validation_status": "pending",
+                "validated_at": None,
+                "failure_pattern": {
+                    **failure_pattern, "applicability": canonical_applicability},
+                "validation_result": {
+                    **(observed.validation_result or {}),
+                    "review_decision_operation": operation},
+            }
         changed = db.query(SkillCandidate).filter(*predicates,
             SkillCandidate.validation_status.in_(("pending", "validated")),
             review_revision_predicate(db, revision)).update(values, synchronize_session=False)
@@ -1042,8 +1581,10 @@ def _review_skill_candidate_decision(db, candidate, *, actor_id, tenant_id,
             **intent, "schema": "atom-reviewed-skill-decision-1",
             "workspace_id": str(workspace_id), "agent_id": str(observed.agent_id),
             "actor_role": str(actor.role), "result_status": saved.validation_status,
-            "material_digest": _binding_digest(observed, tenant_id=tenant_id,
-                workspace_id=workspace_id, agent_id=observed.agent_id),
+            "material_digest": _binding_digest(
+                saved if decision == "revise_applicability" else observed,
+                tenant_id=tenant_id, workspace_id=workspace_id,
+                agent_id=observed.agent_id),
             "review_revision": review_revision(saved),
             "review_digest": str(_review_snapshot(saved).get("digest") or ""),
             "result_digest": _skill_review_state_digest(saved),
@@ -1119,3 +1660,479 @@ def review_skill_candidate_decision(db, candidate, **kwargs):
                 effect="unknown", operation_id=operation, candidate_id=candidate_id) from None
         raise ReviewedSkillDecisionError(503, "REVIEW_TRANSACTION_UNAVAILABLE",
             operation_id=operation, candidate_id=candidate_id) from None
+
+
+# ---------------------------------------------------------------------------
+# Reviewer replacement drafts
+
+def replacement_link(candidate: Any) -> Optional[Dict[str, Any]]:
+    """Return the replacement binding recorded on a successor candidate."""
+    failure = candidate.failure_pattern if isinstance(
+        candidate.failure_pattern, dict) else {}
+    link = failure.get("replacement")
+    return link if isinstance(link, dict) else None
+
+
+def reviewed_instructions(candidate: Any) -> str:
+    """The exact prompt text a reviewer saw, without executable material."""
+    failure = candidate.failure_pattern if isinstance(
+        candidate.failure_pattern, dict) else {}
+    return str(
+        failure.get("failure_summary") or candidate.skill_description or "")[:2000]
+
+
+def replacement_activation_context(db: Session, candidates: Any, *, tenant_id: str
+                                   ) -> Dict[str, Any]:
+    """Batch the installed-prompt checks used by the bounded candidate list.
+
+    One query for the referenced skill rows and one for their workspace
+    assignments, regardless of how many candidates are on the page.
+    """
+    from core.models import Skill, workspace_skills
+
+    skill_ids = set()
+    for candidate in candidates:
+        if str(getattr(candidate, "validation_status", "") or "") != "promoted":
+            continue
+        document = candidate.validation_result if isinstance(
+            candidate.validation_result, dict) else {}
+        applied = document.get("applied") if isinstance(
+            document.get("applied"), dict) else {}
+        skill_id = str(applied.get("skill_id") or "")
+        if skill_id:
+            skill_ids.add(skill_id)
+
+    active_prompt: Dict[str, bool] = {}
+    assigned: Dict[str, set] = {}
+    if skill_ids:
+        rows = db.query(Skill.id, Skill.type, Skill.is_approved).filter(
+            Skill.id.in_(skill_ids),
+            Skill.tenant_id == str(tenant_id),
+        ).all()
+        for row in rows:
+            active_prompt[str(row.id)] = (
+                str(row.type or "") == "prompt" and row.is_approved is True)
+        for row in db.query(
+            workspace_skills.c.workspace_id, workspace_skills.c.skill_id,
+        ).filter(workspace_skills.c.skill_id.in_(skill_ids)).all():
+            assigned.setdefault(str(row.skill_id), set()).add(
+                str(row.workspace_id))
+    return {"active_prompt": active_prompt, "assigned": assigned}
+
+
+def replacement_eligibility(
+    candidate: Any,
+    *,
+    tenant_id: str,
+    workspace_id: str,
+    activation: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Read-only eligibility mirror for the replacement draft route.
+
+    Only an applied prompt whose review binding still matches the current
+    scope/material and whose installed package is still active in the target
+    workspace is eligible. Executable candidates never qualify.
+    """
+    result: Dict[str, Any] = {"replacement_eligible": False}
+    if str(getattr(candidate, "validation_status", "") or "") != "promoted":
+        return result
+    review = _review_snapshot(candidate)
+    if not review:
+        return result
+    agent_id = str(getattr(candidate, "agent_id", "") or "")
+    if (str(review.get("tenant_id") or "") != str(tenant_id or "")
+            or str(review.get("workspace_id") or "") != str(workspace_id or "")
+            or str(review.get("agent_id") or "") != agent_id):
+        return result
+    if str(review.get("digest") or "") != _binding_digest(
+            candidate, tenant_id=str(tenant_id or ""),
+            workspace_id=str(workspace_id or ""), agent_id=agent_id):
+        return result
+    document = candidate.validation_result if isinstance(
+        candidate.validation_result, dict) else {}
+    applied = document.get("applied") if isinstance(
+        document.get("applied"), dict) else {}
+    if not applied or applied.get("generated_code_applied") is True:
+        return result
+    execution_kind = applied.get("execution_kind")
+    if execution_kind is not None and execution_kind != "prompt":
+        return result
+    skill_id = str(applied.get("skill_id") or "")
+    if not skill_id:
+        return result
+    if activation is not None:
+        if not activation.get("active_prompt", {}).get(skill_id):
+            return result
+        if str(workspace_id or "") not in activation.get(
+                "assigned", {}).get(skill_id, set()):
+            return result
+    result["replacement_eligible"] = True
+    return result
+
+
+def _replacement_skill_name(candidate: Any, operation: str) -> str:
+    """Deterministic, safe, and distinct from the predecessor package name.
+
+    Keep the distinguishing suffix inside the same 80-character safe-name
+    budget the apply path uses, so truncation there cannot collapse the
+    successor back onto the predecessor package name.
+    """
+    base = _safe_name(getattr(candidate, "skill_name", ""))
+    token = hashlib.sha256(
+        ("replacement-name|" + str(candidate.id) + "|" + str(operation)
+         ).encode("utf-8")).hexdigest()[:8]
+    suffix = f"_replacement_{token}"
+    return (base[:max(1, 80 - len(suffix))] + suffix)[:255]
+
+
+def _replacement_identity(
+    *, tenant_id: str, predecessor_id: str, operation: str,
+) -> Any:
+    """Deterministic candidate + audit identity derived from the operation."""
+    operation_digest = hashlib.sha256(
+        ("reviewed-skill-replacement|" + str(tenant_id) + "|" + str(operation)
+         ).encode("utf-8")).hexdigest()
+    audit_id = "reviewed-skill-replacement:" + operation_digest
+    candidate_id = str(uuid.uuid5(
+        uuid.NAMESPACE_URL,
+        "atom-reviewed-skill-replacement|" + str(tenant_id) + "|"
+        + str(predecessor_id) + "|" + str(operation)))
+    return candidate_id, audit_id, operation_digest
+
+
+def _build_replacement_draft(
+    candidate: Any,
+    *,
+    candidate_id: str,
+    instructions: str,
+    operation: str,
+    tenant_id: str,
+) -> Any:
+    """A pending, prompt-only successor with an exact predecessor binding."""
+    review = _review_snapshot(candidate)
+    link = {
+        "schema": REPLACEMENT_SCHEMA,
+        "candidate_id": str(candidate.id),
+        "review_revision": review_revision(candidate),
+        "review_digest": str(review.get("digest") or ""),
+    }
+    failure_pattern: Dict[str, Any] = {
+        "failure_summary": instructions,
+        "replacement": link,
+    }
+    applicability = candidate_reviewed_applicability(candidate)
+    if applicability is not _APPLICABILITY_ABSENT:
+        # Preserve the approved applicability byte-for-byte for the successor.
+        failure_pattern["applicability"] = copy.deepcopy(applicability)
+    return SkillCandidate(
+        id=candidate_id,
+        tenant_id=str(tenant_id),
+        agent_id=str(candidate.agent_id) if candidate.agent_id else None,
+        source_episode_id=(
+            str(candidate.source_episode_id)
+            if candidate.source_episode_id else None),
+        skill_name=_replacement_skill_name(candidate, operation),
+        skill_description=instructions,
+        generated_code="",
+        failure_pattern=failure_pattern,
+        validation_status="pending",
+        validation_result=None,
+    )
+
+
+def _replacement_audit_metadata(audit, operation_id, intent=None):
+    """Strict verifier for the independent replacement audit receipt."""
+    import hmac
+
+    if audit is None:
+        return "unavailable", None
+    try:
+        metadata = json.loads(audit.metadata_json or "null")
+        if not isinstance(metadata, dict):
+            return "refuted", None
+        strings = (
+            "schema", "operation_id", "decision", "actor_id", "actor_role",
+            "tenant_id", "workspace_id", "agent_id", "candidate_id",
+            "predecessor_candidate_id", "request_digest", "request_version",
+            "instructions_digest", "review_digest", "material_digest",
+            "result_digest", "result_status", "link_digest", "seal",
+        )
+        if any(type(metadata.get(key)) is not str for key in strings):
+            return "refuted", None
+        if type(metadata.get("review_revision")) is not int:
+            return "refuted", None
+        if metadata["schema"] != REPLACEMENT_AUDIT_SCHEMA:
+            return "refuted", None
+        if not hmac.compare_digest(
+                metadata["seal"], _skill_review_receipt_seal(metadata)):
+            return "refuted", None
+        if any(metadata.get(key) != value for key, value in (intent or {}).items()):
+            return "conflict", None
+        if (metadata["operation_id"] != operation_id
+                or audit.id != operation_id
+                or audit.user_id != metadata["actor_id"]
+                or audit.tenant_id != metadata["tenant_id"]
+                or audit.workspace_id != metadata["workspace_id"]
+                or audit.resource != "skill_candidate:" + metadata["candidate_id"]
+                or audit.action != "skill_candidate_replacement"
+                or audit.event_type != "update"
+                or audit.security_level != "high"
+                or audit.success is not True
+                or audit.threat_level != "none"
+                or audit.error_message is not None):
+            return "refuted", None
+        return "verified", metadata
+    except Exception:
+        return "unavailable", None
+
+
+def _inspect_replacement_receipt(db, operation_id, intent):
+    """Independent readback of the committed audit and successor row."""
+    from sqlalchemy.orm import sessionmaker
+    from core.models import AuditLog
+
+    try:
+        with sessionmaker(
+                bind=db.get_bind(), expire_on_commit=False)() as fresh:
+            audit = fresh.get(AuditLog, operation_id)
+            if audit is None:
+                return "unavailable", None
+            state, metadata = _replacement_audit_metadata(
+                audit, operation_id, intent)
+            if state != "verified":
+                return state, None
+            candidate = fresh.get(SkillCandidate, metadata["candidate_id"])
+            if (candidate is None
+                    or str(candidate.tenant_id) != metadata["tenant_id"]
+                    or str(candidate.agent_id or "") != metadata["agent_id"]
+                    or _skill_review_state_digest(candidate)
+                    != metadata["result_digest"]):
+                return "refuted", None
+            link = replacement_link(candidate)
+            if (link is None
+                    or str(link.get("schema") or "") != REPLACEMENT_SCHEMA
+                    or str(link.get("candidate_id") or "")
+                    != metadata["predecessor_candidate_id"]
+                    or int(link.get("review_revision") or 0)
+                    != metadata["review_revision"]
+                    or str(link.get("review_digest") or "")
+                    != metadata["review_digest"]):
+                return "refuted", None
+            return "verified", {
+                "candidate_id": metadata["candidate_id"],
+                "status": metadata["result_status"],
+                "operation_id": operation_id,
+                "audit_id": audit.id,
+                "verification": "verified",
+                "review_version": skill_review_view_version(
+                    candidate, tenant_id=metadata["tenant_id"],
+                    workspace_id=metadata["workspace_id"]),
+            }
+    except Exception:
+        return "unavailable", None
+
+
+def create_reviewed_skill_replacement(
+    db: Session,
+    candidate: Any,
+    *,
+    actor_id: str,
+    tenant_id: str,
+    workspace_id: str,
+    observed_material: Dict[str, Any],
+    instructions: str,
+    expected_review_version: str,
+    operation_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Create one pending replacement draft from an applied prompt skill.
+
+    The predecessor is never modified. Its exact review revision/digest is
+    copied into ``failure_pattern.replacement``; the successor is prompt-only
+    (empty generated code), pending, and must still go through the ordinary
+    approve/apply routes. The only durable receipt is a separate append-only
+    audit row containing identities and digests.
+    """
+    from types import SimpleNamespace
+    from sqlalchemy.exc import IntegrityError
+    from core.models import AuditLog, User
+
+    predecessor_id = (observed_material or {}).get("id")
+    if not isinstance(instructions, str) or not instructions.strip():
+        raise ReviewedSkillDecisionError(
+            422, "INVALID_REPLACEMENT_INSTRUCTIONS",
+            candidate_id=predecessor_id)
+    if (not isinstance(expected_review_version, str)
+            or not re.fullmatch(r"[a-f0-9]{64}", expected_review_version)):
+        raise ReviewedSkillDecisionError(
+            422, "INVALID_REVIEW_VERSION", candidate_id=predecessor_id)
+
+    prefix = "reviewed-skill-replacement:"
+    operation = (str(operation_id) if operation_id is not None
+                 else uuid.uuid4().hex)
+    if not operation.startswith(prefix):
+        operation = prefix + operation
+    if not re.fullmatch(r"[A-Za-z0-9:_-]{1,180}", operation):
+        raise ReviewedSkillDecisionError(422, "INVALID_REPLACEMENT_OPERATION")
+
+    observed = SimpleNamespace(**observed_material)
+    replacement_id, audit_id, _ = _replacement_identity(
+        tenant_id=str(tenant_id), predecessor_id=str(observed.id),
+        operation=operation)
+    instructions_digest = hashlib.sha256(
+        instructions.encode("utf-8")).hexdigest()
+    request_digest = _skill_review_fingerprint(
+        "replacement", str(actor_id), str(tenant_id), str(observed.id),
+        instructions_digest, expected_review_version)
+    intent = {
+        "operation_id": audit_id,
+        "decision": "replacement",
+        "actor_id": str(actor_id),
+        "tenant_id": str(tenant_id),
+        "candidate_id": replacement_id,
+        "predecessor_candidate_id": str(observed.id),
+        "request_digest": request_digest,
+        "request_version": expected_review_version,
+    }
+
+    def failure(status, code, effect="none"):
+        return ReviewedSkillDecisionError(
+            status, code, effect=effect, operation_id=audit_id,
+            candidate_id=replacement_id)
+
+    _claim_applying_user(
+        db, str(actor_id), tenant_id=tenant_id, workspace_id=workspace_id)
+    existing = db.get(AuditLog, audit_id)
+    if existing is not None:
+        state, data = _inspect_replacement_receipt(db, audit_id, intent)
+        if state == "conflict":
+            raise failure(409, "REPLACEMENT_OPERATION_CONFLICT")
+        if state != "verified":
+            raise failure(
+                503, "REPLACEMENT_COMMITTED_UNVERIFIED", "committed")
+        return {**data, "already_applied": True}
+    prior = db.query(SkillCandidate).filter(
+        SkillCandidate.id == replacement_id,
+        SkillCandidate.tenant_id == str(tenant_id),
+    ).first()
+    if prior is not None:
+        raise failure(503, "REPLACEMENT_COMMITTED_UNVERIFIED", "committed")
+
+    if str(observed.validation_status or "") != "promoted":
+        raise failure(409, "REPLACEMENT_PREDECESSOR_NOT_PROMOTED")
+    review = _review_snapshot(observed)
+    if not review:
+        raise failure(409, "REPLACEMENT_PREDECESSOR_NOT_REVIEWED")
+    if expected_review_version != skill_review_view_version(
+            observed, tenant_id=str(tenant_id),
+            workspace_id=str(workspace_id)):
+        raise failure(409, "STALE_REVIEW_VIEW")
+
+    draft = _build_replacement_draft(
+        observed, candidate_id=replacement_id, instructions=instructions,
+        operation=operation, tenant_id=str(tenant_id))
+    link = draft.failure_pattern["replacement"]
+
+    # The paired apply branch owns this validator; call it with the prospective
+    # successor so the predecessor's promoted receipt and installed assignment
+    # are proven before the draft is written.
+    validator = globals().get("_validate_replacement_predecessor")
+    if not callable(validator):
+        raise failure(503, "REPLACEMENT_PREDECESSOR_VALIDATOR_UNAVAILABLE")
+    try:
+        validator(
+            db, draft, link, tenant_id=str(tenant_id),
+            workspace_id=str(workspace_id))
+    except ValueError:
+        db.rollback()
+        raise failure(409, "REPLACEMENT_PREDECESSOR_INVALID") from None
+
+    link_digest = _skill_review_fingerprint(
+        "replacement-link",
+        json.dumps(link, sort_keys=True, separators=(",", ":"),
+                   ensure_ascii=True, default=str))
+    commit_started = False
+    try:
+        predicates = claim_skill_review_snapshot(
+            db, candidate, actor_id=str(actor_id), tenant_id=str(tenant_id),
+            workspace_id=str(workspace_id),
+            expected_material=observed_material)
+        still_current = db.query(SkillCandidate).filter(
+            *predicates,
+            SkillCandidate.validation_status == "promoted",
+        ).update({"id": str(observed.id)}, synchronize_session=False)
+        if still_current != 1:
+            db.rollback()
+            raise failure(409, "STALE_REVIEW_MATERIAL")
+
+        db.add(draft)
+        db.flush()
+        saved = db.query(SkillCandidate).filter(
+            SkillCandidate.id == replacement_id,
+        ).populate_existing().one()
+        actor = db.get(User, str(actor_id))
+        metadata = {
+            **intent,
+            "schema": REPLACEMENT_AUDIT_SCHEMA,
+            "workspace_id": str(workspace_id),
+            "agent_id": str(saved.agent_id or ""),
+            "actor_role": str(actor.role),
+            "instructions_digest": instructions_digest,
+            "review_revision": review_revision(observed),
+            "review_digest": str(review.get("digest") or ""),
+            "material_digest": _binding_digest(
+                saved, tenant_id=str(tenant_id),
+                workspace_id=str(workspace_id),
+                agent_id=str(saved.agent_id or "")),
+            "result_status": saved.validation_status,
+            "result_digest": _skill_review_state_digest(saved),
+            "link_digest": link_digest,
+        }
+        metadata["seal"] = _skill_review_receipt_seal(metadata)
+        db.add(AuditLog(
+            id=audit_id, event_type="update", security_level="high",
+            threat_level="none", user_id=str(actor_id),
+            tenant_id=str(tenant_id), workspace_id=str(workspace_id),
+            resource="skill_candidate:" + replacement_id,
+            action="skill_candidate_replacement",
+            description="Reviewed skill replacement draft created",
+            metadata_json=json.dumps(metadata, sort_keys=True), success=True))
+        db.flush()
+        commit_started = True
+        db.commit()
+    except ReviewedSkillDecisionError:
+        db.rollback()
+        raise
+    except ValueError as exc:
+        db.rollback()
+        if commit_started:
+            raise failure(
+                503, "REPLACEMENT_COMMIT_OUTCOME_UNKNOWN", "unknown") from None
+        if str(exc).startswith(
+                ("applying_authority_changed", "workspace_mismatch",
+                 "stale_review")):
+            raise
+        raise failure(
+            409, "REPLACEMENT_PREDECESSOR_INVALID") from None
+    except IntegrityError:
+        db.rollback()
+        state, data = _inspect_replacement_receipt(db, audit_id, intent)
+        if state == "verified":
+            return {**data, "already_applied": True}
+        raise failure(
+            503, "REPLACEMENT_COMMIT_OUTCOME_UNKNOWN", "unknown") from None
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            raise failure(
+                503, "REPLACEMENT_COMMIT_OUTCOME_UNKNOWN", "unknown") from None
+        if commit_started:
+            raise failure(
+                503, "REPLACEMENT_COMMIT_OUTCOME_UNKNOWN", "unknown") from None
+        raise failure(
+            503, "REPLACEMENT_TRANSACTION_UNAVAILABLE") from None
+
+    state, data = _inspect_replacement_receipt(db, audit_id, intent)
+    if state != "verified":
+        raise failure(503, "REPLACEMENT_COMMITTED_UNVERIFIED", "committed")
+    return {**data, "already_applied": False}
