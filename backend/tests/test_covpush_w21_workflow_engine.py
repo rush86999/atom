@@ -682,6 +682,34 @@ class TestAiTextExecutor:
         assert generate.call_args.kwargs["workspace_id"] == "ws-1"
         assert generate.call_args.kwargs["tenant_id"] == "tenant-1"
 
+    async def test_classify_text_no_dispatchable_candidates_is_actionable(self):
+        engine = make_engine()
+        source_text = "private billing dispute source sentence"
+        llm_service, _ = self._llm({
+            "success": False,
+            "content": "provider-specific echo",
+            "failure": {
+                "reason": "no_dispatchable_candidates",
+                "detail": "private provider detail",
+            },
+        })
+        with patch("core.database.get_db_session") as mock_session, \
+             patch("core.llm_service.get_llm_service", return_value=llm_service):
+            mock_session.return_value.__enter__.return_value = MagicMock()
+            result = await engine._execute_ai_action(
+                "classify_text",
+                {"text": source_text, "categories": ["Billing", "Support"]},
+                None, step=self._step(action="classify_text"))
+
+        assert result["status"] == "error"
+        assert result["failure_reason"] == "provider_error"
+        assert result["error"] == (
+            "No configured model meets this workflow step's requirements; "
+            "check workspace model settings.")
+        assert source_text not in result["error"]
+        assert "private provider detail" not in result["error"]
+        assert "no_dispatchable_candidates" not in result["error"]
+
     async def test_classify_text_dispatch_log_omits_source_text(self, caplog):
         engine = make_engine()
         source_text = "private billing dispute source sentence"
