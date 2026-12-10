@@ -28,6 +28,10 @@ jest.mock('@expo/vector-icons', () => ({
   Ionicons: 'Ionicons',
 }));
 
+jest.mock('../../../contexts/AuthContext', () => ({
+  useAuth: jest.fn(),
+}));
+
 // Mock workflowService
 jest.mock('../../../services/workflowService', () => ({
   getExecutionById: jest.fn(),
@@ -36,6 +40,7 @@ jest.mock('../../../services/workflowService', () => ({
 }));
 
 const { getExecutionById, getExecutionSteps, cancelExecution } = require('../../../services/workflowService');
+const { useAuth } = require('../../../contexts/AuthContext');
 
 const runningExecution = {
   id: 'exec-1',
@@ -94,6 +99,10 @@ const steps = [
 describe('ExecutionProgressScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    useAuth.mockReturnValue({
+      isAuthenticated: true,
+      user: { id: 'user-1' },
+    });
   });
 
   describe('Loading State', () => {
@@ -106,6 +115,7 @@ describe('ExecutionProgressScreen', () => {
       expect(getByText('Loading execution details...')).toBeTruthy();
       await waitFor(() => {
         expect(getByText('Test Workflow')).toBeTruthy();
+        expect(getExecutionSteps).toHaveBeenCalledWith('wf-1', 'exec-1');
       });
     });
   });
@@ -122,8 +132,9 @@ describe('ExecutionProgressScreen', () => {
         expect(getByText('Execution ID: exec-1')).toBeTruthy();
         expect(getByText('RUNNING')).toBeTruthy();
         expect(getByText('Execution Progress')).toBeTruthy();
-        expect(getByText('50%')).toBeTruthy();
-        expect(getByText('Step 2 of 4')).toBeTruthy();
+        // Steps are authoritative: 1 of 3 steps completed.
+        expect(getByText('33%')).toBeTruthy();
+        expect(getByText('Step 1 of 3')).toBeTruthy();
         expect(getByText('Cancel Execution')).toBeTruthy();
       });
 
@@ -134,7 +145,51 @@ describe('ExecutionProgressScreen', () => {
       expect(getByText('Duration: 1.50s')).toBeTruthy();
     });
 
-    it('calls cancelExecution and refreshes data on cancel', async () => {
+    it('uses step progress when execution detail has placeholder zeros', async () => {
+      const placeholderExecution = {
+        ...runningExecution,
+        current_step: null,
+        total_steps: null,
+        progress_percentage: 0,
+      };
+      const onlyStep = [
+        {
+          id: 'step-1',
+          name: 'Only step',
+          type: 'action',
+          status: 'completed',
+          started_at: '2024-01-01T10:00:00Z',
+          completed_at: '2024-01-01T10:00:05Z',
+          duration_ms: 5000,
+        },
+      ];
+      getExecutionById.mockResolvedValue(placeholderExecution);
+      getExecutionSteps.mockResolvedValue(onlyStep);
+
+      render(<ExecutionProgressScreen />);
+
+      await waitFor(() => {
+        expect(getByText('100%')).toBeTruthy();
+        expect(getByText('Step 1 of 1')).toBeTruthy();
+      });
+
+      expect(queryByText('Step 0 of 0')).toBeNull();
+    });
+
+    it('keeps execution summary progress when no steps are recorded', async () => {
+      getExecutionById.mockResolvedValue(runningExecution);
+      getExecutionSteps.mockResolvedValue([]);
+
+      render(<ExecutionProgressScreen />);
+
+      await waitFor(() => {
+        expect(getByText('50%')).toBeTruthy();
+        expect(getByText('Step 2 of 4')).toBeTruthy();
+        expect(getByText('No steps recorded yet')).toBeTruthy();
+      });
+    });
+
+    it('calls cancelExecution with the signed-in user and refreshes data on cancel', async () => {
       getExecutionById.mockResolvedValue(runningExecution);
       getExecutionSteps.mockResolvedValue(steps);
       cancelExecution.mockResolvedValue({ success: true });
@@ -149,8 +204,29 @@ describe('ExecutionProgressScreen', () => {
       fireEvent.press(getByText('Cancel Execution'));
 
       await waitFor(() => {
-        expect(cancelExecution).toHaveBeenCalledWith('exec-1');
+        expect(cancelExecution).toHaveBeenCalledWith('exec-1', 'user-1');
         expect(getExecutionById.mock.calls.length).toBeGreaterThan(callsBefore);
+      });
+    });
+
+    it('does not submit a cancellation when there is no authenticated user', async () => {
+      useAuth.mockReturnValue({
+        isAuthenticated: false,
+        user: null,
+      });
+      getExecutionById.mockResolvedValue(runningExecution);
+      getExecutionSteps.mockResolvedValue(steps);
+
+      render(<ExecutionProgressScreen />);
+
+      await waitFor(() => {
+        expect(getByText('Cancel Execution')).toBeTruthy();
+      });
+
+      fireEvent.press(getByText('Cancel Execution'));
+
+      await waitFor(() => {
+        expect(cancelExecution).not.toHaveBeenCalled();
       });
     });
 

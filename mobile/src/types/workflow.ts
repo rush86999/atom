@@ -13,7 +13,9 @@ export interface Workflow {
   updated_at: string;
   last_execution?: string;
   execution_count: number;
-  success_rate: number;
+  // The mobile detail route omits this field; only the list route reliably
+  // calculates it. Treat it as optional so missing data is never shown as 0%.
+  success_rate?: number | null;
   tags: string[];
 }
 
@@ -28,9 +30,11 @@ export interface WorkflowExecution {
   triggered_by: string;
   error_message?: string;
   output?: Record<string, any>;
-  current_step?: string;
-  total_steps?: number;
-  progress_percentage: number;
+  // The mobile execution-detail route currently emits null placeholders here
+  // (they are populated by the step-progress route instead).
+  current_step?: number | string | null;
+  total_steps?: number | null;
+  progress_percentage?: number;
 }
 
 export interface WorkflowStep {
@@ -69,7 +73,7 @@ export interface WorkflowFilters {
 
 export interface ExecutionLog {
   id: string;
-  execution_id: string;
+  execution_id?: string;
   level: 'info' | 'warning' | 'error' | 'debug';
   message: string;
   timestamp: string;

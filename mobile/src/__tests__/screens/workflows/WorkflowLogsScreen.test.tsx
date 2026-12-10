@@ -85,6 +85,7 @@ describe('WorkflowLogsScreen', () => {
       expect(getByText('Loading logs...')).toBeTruthy();
       await waitFor(() => {
         expect(getByText('Workflow started')).toBeTruthy();
+        expect(getExecutionLogs).toHaveBeenCalledWith('wf-1', 'exec-1');
       });
     });
   });
