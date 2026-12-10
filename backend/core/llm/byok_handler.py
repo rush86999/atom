@@ -131,6 +131,33 @@ _REASONING_DISABLE_REJECTION_RE = re.compile(
     re.IGNORECASE,
 )
 
+# The complementary UNSUPPORTED-FIELD semantic: the endpoint explicitly names
+# the legacy outbound ``reasoning`` field as an unrecognized/unknown request
+# argument. This rejects the FIELD (drop it once), unlike the mandatory wording
+# above, which says reasoning itself must stay enabled. The sentence is matched
+# whole, after unwrapping the SDK/OpenRouter ``Error code: 400 - {...}`` prefix
+# (whose STATUS is verified structurally by the caller, never from this text).
+# Wrapper prose or a schema/model dump that merely embeds the phrase therefore
+# does not qualify, and the caller still requires an actually-sent disable
+# setting before this can run.
+_REASONING_FIELD_UNSUPPORTED_MESSAGE_RE = re.compile(
+    r"\A\s*(?:unrecognized|unknown|unsupported|unexpected|invalid)\s+"
+    r"(?:request\s+)?(?:argument|parameter|field)\s*"
+    r"(?:supplied|provided)?\s*:\s*"
+    r"['\"]?reasoning['\"]?\s*\.?\s*\Z",
+    re.IGNORECASE,
+)
+_LEGACY_ERROR_ENVELOPE_PREFIX_RE = re.compile(
+    r"\A\s*error\s+code:\s*(?:400|422)\s*-\s*",
+    re.IGNORECASE,
+)
+_LEGACY_ERROR_MESSAGE_FIELD_RE = re.compile(
+    r"\A\{\s*(?:['\"]error['\"]\s*:\s*\{\s*)?"
+    r"['\"]message['\"]\s*:\s*(?P<quote>['\"])(?P<message>.*?)(?P=quote)"
+    r"\s*[,}]",
+    re.IGNORECASE | re.DOTALL,
+)
+
 # Legacy OpenRouter-style compatibility only. Some gateways deliver the
 # documented mandatory-reasoning rejection as exception TEXT rather than a
 # typed SDK exception. That format is an exact envelope that STARTS the
@@ -4319,6 +4346,61 @@ class BYOKHandler:
         """
         match = _LEGACY_REASONING_MANDATORY_RE.match(err_text or "")
         return int(match.group("status")) if match else None
+
+    @staticmethod
+    def _reasoning_field_unsupported_message(err_text: str) -> bool:
+        """Whether the provider sentence rejects the legacy ``reasoning`` field.
+
+        Accept the raw message or an SDK/OpenRouter envelope whose body carries
+        that message; the envelope's status is not read here. The extracted
+        message must be the whole sentence, so local wrapper prose that merely
+        embeds the provider wording is not evidence.
+        """
+        text = (err_text or "").strip()
+        prefix = _LEGACY_ERROR_ENVELOPE_PREFIX_RE.match(text)
+        if prefix:
+            text = text[prefix.end():].strip()
+        if text.startswith("{"):
+            match = _LEGACY_ERROR_MESSAGE_FIELD_RE.match(text)
+            if not match:
+                return False
+            text = match.group("message").strip()
+        return bool(_REASONING_FIELD_UNSUPPORTED_MESSAGE_RE.match(text))
+
+    @staticmethod
+    def _reasoning_disable_rejection_evidence(
+        exc: Optional[BaseException], err_text: str, *,
+        allow_unsupported_field: bool,
+    ) -> bool:
+        """Whether error TEXT names the sent reasoning disable setting.
+
+        Read the terminal explicit ``__cause__`` — the actual provider
+        exception Instructor wraps — so a wrapper that merely embeds the
+        provider sentence is not evidence. Mandatory wording keeps its narrow
+        existing semantics. The unsupported-field wording names the legacy
+        ``reasoning`` object specifically, so it is only eligible on the
+        legacy path; a declared switch has its own key-scoped recovery above.
+        """
+        current = exc
+        seen: set = set()
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            cause = getattr(current, "__cause__", None)
+            if cause is None:
+                break
+            current = cause
+        provider_text = (
+            str(current) if current is not None else (err_text or ""))
+        return bool(
+            _REASONING_DISABLE_REJECTION_RE.search(provider_text)
+            or (
+                allow_unsupported_field
+                and BYOKHandler._reasoning_field_unsupported_message(
+                    provider_text)
+            )
+            or BYOKHandler._legacy_reasoning_mandatory_status(
+                err_text) is not None
+        )
 
     @staticmethod
     def _quota_evidence_status(err_text: str) -> Optional[int]:
@@ -12406,8 +12488,11 @@ class BYOKHandler:
                             #     400/422 (or the narrowly anchored legacy
                             #     OpenRouter error envelope below);
                             #   * the error text must explicitly say reasoning
-                            #     cannot be disabled — never a bare
-                            #     "reasoning" substring.
+                            #     cannot be disabled, OR (for the legacy
+                            #     object) be the provider's whole
+                            #     unsupported-field sentence naming
+                            #     ``reasoning`` — never a bare "reasoning"
+                            #     substring.
                             # Instructor embeds schema text and the model's
                             # failed output in its wrapper error, so a local
                             # validation failure (including Ollama/Llama
@@ -12450,8 +12535,10 @@ class BYOKHandler:
                             if (
                                 _sent_reasoning_disable
                                 and _reasoning_rejection_status in (400, 422)
-                                and _REASONING_DISABLE_REJECTION_RE.search(
-                                    _err_txt)
+                                and self._reasoning_disable_rejection_evidence(
+                                    _attempt_err, str(_attempt_err),
+                                    allow_unsupported_field=(
+                                        _structured_thinking_extra is None))
                                 and "reasoning" not in _recovered
                             ):
                                 _recovered.add("reasoning")
