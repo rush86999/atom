@@ -25,7 +25,7 @@ bootstrap doesn't set them). So ``current_user.tenant_id`` cannot be trusted
 alone — the resolver's fallback to ``PERSONAL_TENANT_ID`` is what makes the
 admin user's notifications and dashboard data resolve correctly.
 """
-from typing import Any
+from typing import Any, Dict
 
 # Single source of truth. If Personal Edition ever moves off "default"
 # (e.g. a "personal" tenant id), change it here and every caller updates.
@@ -88,6 +88,31 @@ def is_bootstrap_identity(user: Any) -> bool:
     from core.security.rbac import user_meets_role
 
     return user_meets_role(user, UserRole.WORKSPACE_ADMIN)
+
+
+def resolve_execution_scope(user: Any) -> Dict[str, Any]:
+    """Scope to stamp on a manual or scheduled workflow launch.
+
+    Ordinary accounts keep their bindings exactly as persisted, including
+    partial (tenant-only/workspace-only) and absent (``None``) values. The
+    server-owned bootstrap identity is the sole exception: ``admin_bootstrap``
+    intentionally leaves its tenant/workspace columns NULL, but launches must
+    land in the deployed Personal tenant/workspace so the owner can read their
+    own runs. This mirrors ``resolve_document_workspace_id``'s guarded fallback
+    and never grants the default scope to any other unbound account.
+    """
+    if user is None:
+        return {"tenant_id": None, "workspace_id": None, "user_id": None}
+    tenant_id = getattr(user, "tenant_id", None)
+    workspace_id = getattr(user, "workspace_id", None)
+    if is_bootstrap_identity(user):
+        tenant_id = PERSONAL_TENANT_ID
+        workspace_id = PERSONAL_WORKSPACE_ID
+    return {
+        "tenant_id": tenant_id,
+        "workspace_id": workspace_id,
+        "user_id": getattr(user, "id", None),
+    }
 
 
 def resolve_document_workspace_id(user: Any) -> Any:
