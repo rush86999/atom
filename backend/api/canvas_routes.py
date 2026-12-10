@@ -2002,6 +2002,24 @@ def _audit_summary(row, detail: Optional[dict] = None) -> str:
     return f"Canvas {action}"
 
 
+def _history_restorable(action_type: Optional[str], details: Any) -> bool:
+    """Whether POST /{canvas_id}/restore can accept this audit row.
+
+    Mirrors the restore endpoint's own preconditions: deletion markers,
+    contentless event rows (the same ``_EVENT_ONLY_ACTIONS`` used by the
+    reader), and rows with no body are not restorable versions. A present
+    falsy body (``""``/``0``/``[]``/``{}``) remains restorable.
+    """
+    from tools.canvas_crud_tool import _EVENT_ONLY_ACTIONS
+
+    action = str(action_type or "")
+    if action in ("delete",) + _EVENT_ONLY_ACTIONS:
+        return False
+    if not isinstance(details, dict):
+        return False
+    return details.get("content", details.get("data")) is not None
+
+
 @router.get("/{canvas_id}/history")
 async def get_canvas_history(
     canvas_id: str,
@@ -2036,10 +2054,27 @@ async def get_canvas_history(
                     "user_id": a.user_id,
                     "details": a.details_json,
                     "created_at": a.created_at.isoformat() if a.created_at else None,
+                    # Additive: the same readable transition the journey shows,
+                    # and an explicit answer to "can this row be restored?" —
+                    # contentless events (e.g. mini_app_run) used to look
+                    # restorable in the UI while the restore endpoint refused.
+                    "summary": _audit_summary(
+                        a, a.details_json if isinstance(a.details_json, dict) else {}),
+                    "restorable": _history_restorable(a.action_type, a.details_json),
                 }
                 for a in audits
             ]
-        return {"success": True, "canvas_id": canvas_id, "history": history, "count": len(history)}
+        return {
+            "success": True,
+            "canvas_id": canvas_id,
+            "history": history,
+            "count": len(history),
+            # Additive: ``count`` still counts every trail row (unchanged
+            # contract); this is the number of rows the version badge should
+            # show — event-only runs are not content versions.
+            "content_version_count": sum(
+                1 for entry in history if entry["restorable"]),
+        }
     except HTTPException:
         raise
     except Exception as e:
