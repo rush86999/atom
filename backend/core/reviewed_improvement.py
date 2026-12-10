@@ -884,11 +884,9 @@ async def apply_reviewed_skill(
         _validated_applying_user(
             db, actor_id, tenant_id=tenant_id, workspace_id=workspace_id)
         # Do not hold even a read snapshot while preparation may make its
-        # independent accounting write.
-        try:
-            db.rollback()
-        except Exception:  # noqa: BLE001 - preparation is read-only state
-            pass
+        # independent accounting write. If the transaction cannot be ended,
+        # refuse rather than begin external preparation inside it.
+        db.rollback()
         prepared_import = await registry.prepare_import_skill(
             "raw_content", prepared_markdown,
             metadata={
@@ -934,6 +932,15 @@ async def apply_reviewed_skill(
         raise ValueError(
             "stale_review: reviewed material changed")
 
+    # A legacy caller did not name a reviewer. The reviewer captured from the
+    # pre-preparation snapshot must still be the one named by the authoritative
+    # review now being claimed.
+    if (prepared_revision is not None and reviewer_id is None
+            and str(review.get("reviewed_by") or "") != actor_id):
+        db.rollback()
+        raise ValueError(
+            "stale_review: reviewed_by changed during preparation")
+
     application_material = skill_review_material_snapshot(current, db)
     application_claim = claim_skill_review_snapshot(
         db, current, actor_id=actor_id, tenant_id=tenant_id,
@@ -947,6 +954,17 @@ async def apply_reviewed_skill(
             db.rollback()
             raise ValueError("candidate_state_conflict: applied state changed before replay")
         applied_result = _applied_result(current)
+        # A promotion that completed while preparation was awaiting may bind a
+        # different review revision. Replay is safe only for the exact snapshot
+        # this call prepared; an ordinary entry-time replay has no preparation.
+        if (prepared_revision is not None
+                and (applied_result.get("review_revision") != prepared_revision
+                     or applied_result.get("review_digest")
+                     != prepared_digest)):
+            db.rollback()
+            raise ValueError(
+                "candidate_state_conflict: the applied review revision or "
+                "digest changed during preparation")
         if (executable
                 and applied_result.get("execution_kind")
                 != "reviewed_executable"):

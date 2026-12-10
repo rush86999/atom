@@ -710,6 +710,60 @@ def test_preparation_refuses_state_changed_before_claim(
             == expected_artifacts)
 
 
+def test_preparation_refuses_competing_revision_promotion(
+        file_env, monkeypatch):
+    from core.models import Skill
+    from core.skill_security_scanner import SkillSecurityScanner
+
+    candidate = _candidate(
+        file_env, name="preparation_competing_revision")
+    original_scan = SkillSecurityScanner.scan_skill
+
+    async def scan_and_promote_competing_revision(self, name, body):
+        # A second connection promotes the same candidate under a new review
+        # revision while this application is awaiting preparation.
+        with file_env["factory"]() as second:
+            row = second.get(SkillCandidate, candidate.id)
+            document = copy.deepcopy(row.validation_result)
+            review = document["review"]
+            review["review_revision"] = int(review["review_revision"]) + 1
+            document["applied"] = {
+                "schema": "atom-reviewed-skill-apply-1",
+                "candidate_id": candidate.id,
+                "skill_id": "competing-skill",
+                "registry_execution_id": "competing-execution",
+                "package_path": "/competing/package",
+                "applied_at": "2026-01-01T00:00:00+00:00",
+                "generated_code_applied": False,
+                "execution_kind": "prompt",
+                "review_revision": review["review_revision"],
+                "review_digest": review["digest"],
+            }
+            row.validation_result = document
+            row.validation_status = "promoted"
+            second.commit()
+        return await original_scan(self, name, body)
+
+    monkeypatch.setattr(
+        SkillSecurityScanner, "scan_skill",
+        scan_and_promote_competing_revision)
+
+    with pytest.raises(ValueError, match="candidate_state_conflict"):
+        _apply(file_env, candidate)
+
+    file_env["db"].rollback()
+    fresh = file_env["factory"]()
+    try:
+        row = fresh.get(SkillCandidate, candidate.id)
+        assert row.validation_status == "promoted"
+        assert (row.validation_result["applied"]["review_revision"]
+                == row.validation_result["review"]["review_revision"])
+        assert fresh.query(Skill).count() == 0
+    finally:
+        fresh.close()
+    assert not list(file_env["tmp_path"].rglob("SKILL.md"))
+
+
 def test_downgraded_reviewer_never_invokes_registry_preparation(
         env, monkeypatch):
     candidate = _candidate(env, name="downgraded_reviewer")
