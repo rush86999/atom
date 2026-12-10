@@ -430,6 +430,112 @@ describe('useChatInterface', () => {
     expect(assistant?.actions).toEqual(['act']);
   });
 
+  // Test 16b: canonical signed history rows carry the nested assistant turn,
+  // its model/provider, durable execution identity, actions, sources, and
+  // reasoning without flattening any of them away.
+  test('loads canonical signed history rows with response metadata', async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes('/api/chat/history/')) {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            messages: [
+              {
+                id: 'turn-1',
+                role: 'user',
+                timestamp: '2026-09-01T00:00:00Z',
+                message: 'Canonical question',
+                execution_id: 'exec-1',
+                reasoning: 'Checked the calendar before answering',
+                response: {
+                  message: 'Canonical answer',
+                  success: true,
+                  outcome: 'completed',
+                  model: 'deepseek-v4',
+                  provider: 'opencode-go',
+                  suggested_actions: [{ type: 'view_template', label: 'View Template' }],
+                  metadata: {
+                    document_sources: [
+                      { resource_id: 'doc-1', file_name: 'notes.md' },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        });
+      }
+      return Promise.resolve({ status: 200, data: {} });
+    });
+
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: 'signed-session', initialAgentId: null })
+    );
+
+    await waitFor(() => {
+      expect(result.current.messages.some(m => m.content === 'Canonical answer')).toBe(true);
+    });
+
+    const user = result.current.messages.find(m => m.type === 'user' && m.content === 'Canonical question');
+    const assistant = result.current.messages.find(m => m.type === 'assistant' && m.content === 'Canonical answer');
+
+    expect(user?.id).toBe('turn-1');
+    expect(assistant).toMatchObject({
+      id: 'turn-1',
+      model: 'deepseek-v4',
+      provider: 'opencode-go',
+      executionId: 'exec-1',
+      reasoning: 'Checked the calendar before answering',
+      actions: [{ type: 'view_template', label: 'View Template' }],
+      documentSources: [{ resourceId: 'doc-1', fileName: 'notes.md' }],
+    });
+    expect(assistant?.reasoningTrace?.[0].thought).toBe('Checked the calendar before answering');
+  });
+
+  // Test 16c: a canonical signed failure reuses the existing error message
+  // type and preserves the backend's failure classification.
+  test('loads a failed canonical history response as an error message', async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes('/api/chat/history/')) {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            messages: [
+              {
+                id: 'turn-failed',
+                role: 'user',
+                timestamp: '2026-09-01T00:00:00Z',
+                message: 'Why did it stop?',
+                response: {
+                  message: 'This turn ran past its time budget.',
+                  success: false,
+                  outcome: 'failed',
+                  failure_reason: 'turn_budget_exceeded',
+                },
+              },
+            ],
+          },
+        });
+      }
+      return Promise.resolve({ status: 200, data: {} });
+    });
+
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: 'signed-failure', initialAgentId: null })
+    );
+
+    await waitFor(() => {
+      expect(result.current.messages.some(
+        m => m.type === 'error' && m.content === 'This turn ran past its time budget.'
+      )).toBe(true);
+    });
+
+    const failed = result.current.messages.find(m => m.type === 'error');
+    expect(failed?.errorCode).toBe('turn_budget_exceeded');
+    expect(failed?.model).toBeUndefined();
+    expect(failed?.provider).toBeUndefined();
+  });
+
   // Test 17: a 403 history error drops the stale session pointer and starts fresh
   test('clears the stale session pointer on 403 history errors', async () => {
     const onSessionCreated = jest.fn();
