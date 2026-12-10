@@ -1,6 +1,6 @@
 /**
  * Agent Chat Screen
- * Streaming chat interface for interacting with agents
+ * Signed-in chat interface for interacting with agents over the REST chat API
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -18,8 +18,15 @@ import {
 } from 'react-native';
 import { useRoute, useNavigation, RouteProp } from '@react-navigation/native';
 import { Icon, MD3Colors } from 'react-native-paper';
-import { agentService } from '../../services/agentService';
-import { useWebSocket } from '../../contexts/WebSocketContext';
+import {
+  agentService,
+  ChatHistoryResponse,
+  ChatHistoryResponseMessage,
+  ChatMessageResponse,
+  createChatRequestId,
+} from '../../services/agentService';
+import { normalizeSessionId } from '../../utils/sessionId';
+import { useAuth } from '../../contexts/AuthContext';
 import { Agent, ChatMessage, AgentMaturity, EpisodeContext } from '../../types/agent';
 
 type RouteParams = {
@@ -29,25 +36,133 @@ type RouteParams = {
   };
 };
 
+/**
+ * Mobile chat bubble with the turn status returned by /api/chat/message.
+ * These fields are display-only: the client never turns them into an
+ * approval action or an execution claim of its own.
+ */
+type AgentChatMessage = ChatMessage & {
+  success?: boolean;
+  is_error?: boolean;
+  error_code?: string;
+  failure_reason?: string;
+  outcome?: string;
+  requires_confirmation?: boolean;
+  recovery_url?: string;
+  reasoning?: string;
+  execution_id?: string;
+  suggested_actions?: unknown[];
+  next_steps?: unknown[];
+  model?: string;
+  provider?: string;
+  memory_context?: string;
+};
+
+function responseIsFailure(data: ChatMessageResponse): boolean {
+  return data.success === false || data.outcome === 'failed';
+}
+
+function makeFailureMessage(
+  content: string,
+  requestId: string,
+  errorCode?: string
+): AgentChatMessage {
+  return {
+    id: `failure_${errorCode || 'request'}_${requestId}`,
+    role: 'assistant',
+    content,
+    timestamp: new Date().toISOString(),
+    success: false,
+    is_error: true,
+    error_code: errorCode,
+  };
+}
+
+function mapHistoryToMessages(history: ChatHistoryResponse): AgentChatMessage[] {
+  const mapped: AgentChatMessage[] = [];
+
+  (history.messages || []).forEach(
+    (entry: ChatHistoryResponseMessage, index: number) => {
+      const timestamp = entry.timestamp || new Date().toISOString();
+
+      if (entry.role === 'user') {
+        const content = typeof entry.message === 'string' ? entry.message : '';
+        if (!content) return;
+        mapped.push({
+          id: entry.id || `history_user_${index}`,
+          role: 'user',
+          content,
+          timestamp,
+        });
+        return;
+      }
+
+      if (entry.role !== 'assistant') return;
+
+      const response = entry.response;
+      const responseObject =
+        response && typeof response === 'object' ? response : null;
+      const content =
+        typeof response === 'string' ? response : responseObject?.message;
+      if (typeof content !== 'string' || !content) return;
+
+      const metadata =
+        responseObject?.metadata && typeof responseObject.metadata === 'object'
+          ? responseObject.metadata
+          : undefined;
+      const isFailure =
+        responseObject?.success === false ||
+        responseObject?.outcome === 'failed' ||
+        Boolean(responseObject?.error_code);
+
+      mapped.push({
+        id: entry.id || `history_assistant_${index}`,
+        role: 'assistant',
+        content,
+        timestamp,
+        success: responseObject?.success ?? undefined,
+        is_error: isFailure,
+        error_code: responseObject?.error_code ?? undefined,
+        failure_reason: responseObject?.failure_reason ?? undefined,
+        outcome: responseObject?.outcome ?? undefined,
+        reasoning: entry.reasoning ?? undefined,
+        execution_id: entry.execution_id ?? undefined,
+        metadata: metadata
+          ? (metadata as unknown as ChatMessage['metadata'])
+          : undefined,
+      });
+    }
+  );
+
+  return mapped;
+}
+
 export function AgentChatScreen() {
   const route = useRoute<RouteProp<RouteParams, 'AgentChat'>>();
   const navigation = useNavigation();
 
   const { agentId: initialAgentId, sessionId: initialSessionId } = route.params || {};
+  const { user } = useAuth();
+  const signedInUserId = user?.id?.trim() ?? '';
+  const initialRouteSessionId = normalizeSessionId(initialSessionId);
 
   const [agent, setAgent] = useState<Agent | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<AgentChatMessage[]>([]);
   const [inputMessage, setInputMessage] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
-  const [isStreaming, setIsStreaming] = useState(false);
   const [currentAgentId, setCurrentAgentId] = useState<string | null>(initialAgentId || null);
-  const [currentSessionId, setCurrentSessionId] = useState<string | undefined>(initialSessionId);
+  const [currentSessionId, setCurrentSessionId] = useState<string | undefined>(
+    initialRouteSessionId
+  );
   const [episodeContext, setEpisodeContext] = useState<EpisodeContext[]>([]);
   const [showEpisodes, setShowEpisodes] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
 
   const flatListRef = useRef<FlatList>(null);
-  const { isConnected, sendStreamingMessage, subscribeToStream } = useWebSocket();
+  // Ref-based guard: state updates are async, so a fast double tap can enter
+  // sendMessage twice before `isSending` re-renders. The ref closes that gap.
+  const sendingRef = useRef(false);
 
   /**
    * Load agent data
@@ -68,13 +183,13 @@ export function AgentChatScreen() {
    * — reloading it from the server would overwrite the visible conversation
    * (and race server-side persistence), wiping messages the user just sent.
    */
-  const routeSessionIdRef = useRef(initialSessionId ?? null);
+  const routeSessionIdRef = useRef(initialRouteSessionId ?? null);
 
   useEffect(() => {
     if (currentSessionId && currentSessionId === routeSessionIdRef.current) {
       loadSession(currentSessionId);
     }
-  }, [currentSessionId]);
+  }, [currentSessionId, signedInUserId]);
 
   /**
    * Load agent details
@@ -113,16 +228,42 @@ export function AgentChatScreen() {
   };
 
   /**
-   * Load chat session
+   * Load a reopened chat from GET /api/chat/history/{session_id}.
+   *
+   * The endpoint's durable owner check is the authority: a foreign session is
+   * a 403, not a conversation to display. Its exact row shape is
+   * `{id, role, message, response, timestamp, ...}` where user text lives in
+   * `message` and assistant text lives in `response.message`.
    */
   const loadSession = async (sessionId: string) => {
+    if (!signedInUserId) {
+      setHistoryError('Sign in again to load this conversation.');
+      return;
+    }
+
     try {
-      const response = await agentService.getChatSession(sessionId);
-      if (response.success && response.data) {
-        setMessages(response.data.messages || []);
+      const response = await agentService.getChatHistory(
+        sessionId,
+        signedInUserId
+      );
+      if (!response.success || !response.data) {
+        const errorMessage =
+          response.error || 'Failed to load conversation history.';
+        setHistoryError(errorMessage);
+        // Do not keep an unverified/foreign session id around for the next
+        // send when the server explicitly denied read access.
+        if (/access denied|forbidden|another account/i.test(errorMessage)) {
+          setCurrentSessionId(undefined);
+          routeSessionIdRef.current = null;
+        }
+        return;
       }
-    } catch (error) {
-      console.error('Failed to load session:', error);
+      setHistoryError(null);
+      setMessages(mapHistoryToMessages(response.data));
+    } catch (error: any) {
+      setHistoryError(
+        error?.message || 'Failed to load conversation history.'
+      );
     }
   };
 
@@ -146,128 +287,179 @@ export function AgentChatScreen() {
   };
 
   /**
-   * Send message
+   * Send one chat turn through /api/chat/message.
+   *
+   * The same REST endpoint is used whether or not a streaming socket exists:
+   * the mobile Socket.IO contract does not exist on this backend, and the old
+   * mobile-only chat route is not present in chat_routes.py.
    */
   const sendMessage = async () => {
-    if (!inputMessage.trim() || isSending || !currentAgentId) return;
+    const messageText = inputMessage.trim();
+    if (!messageText || sendingRef.current || !currentAgentId) return;
 
-    const userMessage: ChatMessage = {
-      id: `msg_${Date.now()}`,
+    if (!signedInUserId) {
+      setMessages((prev) => [
+        ...prev,
+        makeFailureMessage(
+          'Sign in again before sending a message. The chat request requires your signed-in user ID.',
+          createChatRequestId(),
+          'auth_required'
+        ),
+      ]);
+      return;
+    }
+
+    sendingRef.current = true;
+    setIsSending(true);
+
+    // One stable idempotency key for this submitted turn. A new turn (even
+    // with the same text) mints a new id; only a transport retry of THIS turn
+    // may reuse it.
+    const requestId = createChatRequestId();
+    const userMessage: AgentChatMessage = {
+      id: `user_${requestId}`,
       role: 'user',
-      content: inputMessage,
+      content: messageText,
       timestamp: new Date().toISOString(),
     };
 
     setMessages((prev) => [...prev, userMessage]);
     setInputMessage('');
-    setIsSending(true);
+    setHistoryError(null);
 
     try {
-      // Fetch episode context for the message
-      await fetchEpisodeContext(inputMessage);
+      // Preserve the episode-context panel; its failure never blocks chat.
+      await fetchEpisodeContext(messageText);
 
-      if (isConnected) {
-        // Use streaming
-        setIsStreaming(true);
-        sendStreamingMessage(currentAgentId, inputMessage, currentSessionId || 'new');
+      const response = await agentService.sendMessage({
+        agentId: currentAgentId,
+        message: messageText,
+        userId: signedInUserId,
+        sessionId: currentSessionId,
+        requestId,
+        context: {
+          current_page: '/agent-chat',
+          platform: 'mobile',
+          conversation_history: [...messages, userMessage]
+            .slice(-5)
+            .map((entry) => ({
+              role: entry.role === 'user' ? 'user' : 'assistant',
+              content: entry.content,
+            })),
+        },
+      });
 
-        // Subscribe to stream
-        const unsubscribe = subscribeToStream(
-          currentSessionId || 'new',
-          (chunk) => {
-            setMessages((prev) => {
-              const lastMessage = prev[prev.length - 1];
-              if (lastMessage && lastMessage.role === 'assistant' && lastMessage.is_streaming) {
-                // Update streaming message
-                const updated = [...prev];
-                updated[updated.length - 1] = {
-                  ...lastMessage,
-                  content: lastMessage.content + chunk.token,
-                };
-                return updated;
-              } else {
-                // Create new streaming message
-                return [
-                  ...prev,
-                  {
-                    id: `msg_${Date.now()}`,
-                    role: 'assistant',
-                    content: chunk.token,
-                    timestamp: new Date().toISOString(),
-                    is_streaming: true,
-                    governance_badge: chunk.metadata?.governance_badge
-                      ? {
-                          maturity: chunk.metadata.governance_badge.maturity as AgentMaturity,
-                          confidence: chunk.metadata.governance_badge.confidence,
-                          requires_supervision: chunk.metadata.governance_badge.maturity !== 'AUTONOMOUS',
-                        }
-                      : undefined,
-                  },
-                ];
-              }
-            });
-          },
-          () => {
-            // Stream complete
-            setIsStreaming(false);
-            setIsSending(false);
-            setMessages((prev) => {
-              const updated = [...prev];
-              const lastMessage = updated[updated.length - 1];
-              if (lastMessage && lastMessage.is_streaming) {
-                updated[updated.length - 1] = { ...lastMessage, is_streaming: false };
-              }
-              return updated;
-            });
-          },
-          (error) => {
-            setIsStreaming(false);
-            setIsSending(false);
-            Alert.alert('Streaming Error', error);
-          }
-        );
-
-        // Cleanup subscription after 30 seconds
-        setTimeout(unsubscribe, 30000);
-      } else {
-        // Fallback to non-streaming
-        const response = await agentService.sendMessage(
-          currentAgentId,
-          inputMessage,
-          currentSessionId
-        );
-
-        if (response.success && response.data) {
-          setMessages((prev) => [
-            ...prev,
-            {
-              ...response.data!.message,
-              governance_badge: agent
-                ? {
-                    maturity: agent.maturity_level,
-                    confidence: agent.confidence_score || 0.5,
-                    requires_supervision: agent.maturity_level !== AgentMaturity.AUTONOMOUS,
-                  }
-                : undefined,
-            },
-          ]);
-          setCurrentSessionId(response.data.session_id);
-        } else {
-          Alert.alert('Error', response.error || 'Failed to send message');
-        }
-        setIsSending(false);
+      if (!response.success || !response.data) {
+        setMessages((prev) => [
+          ...prev,
+          makeFailureMessage(
+            response.error || 'Failed to send message.',
+            requestId,
+            'transport_error'
+          ),
+        ]);
+        return;
       }
-    } catch (error) {
+
+      const data = response.data;
+
+      // Adopt the server's real conversation identity even when the turn
+      // itself failed, so a reload keeps the persisted exchange.
+      const nextSessionId = normalizeSessionId(data.session_id);
+      if (nextSessionId) {
+        setCurrentSessionId(nextSessionId);
+      }
+
+      if (responseIsFailure(data)) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `failure_${data.error_code || 'request'}_${
+              data.execution_id || requestId
+            }`,
+            role: 'assistant',
+            content:
+              typeof data.message === 'string' && data.message.trim()
+                ? data.message
+                : 'The request failed, but the server did not provide a failure message.',
+            timestamp: data.timestamp || new Date().toISOString(),
+            success: false,
+            is_error: true,
+            error_code: data.error_code || undefined,
+            failure_reason: data.failure_reason || undefined,
+            outcome: data.outcome || undefined,
+            recovery_url: data.recovery_url || undefined,
+            execution_id: data.execution_id || undefined,
+            requires_confirmation: data.requires_confirmation === true,
+            reasoning: data.reasoning || undefined,
+          },
+        ]);
+        return;
+      }
+
+      if (!data.message || !data.message.trim()) {
+        setMessages((prev) => [
+          ...prev,
+          makeFailureMessage(
+            'The server returned no reply text for this turn. No completed answer was received.',
+            requestId,
+            'empty_reply'
+          ),
+        ]);
+        return;
+      }
+
+      const requiresConfirmation = data.requires_confirmation === true;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `assistant_${data.execution_id || requestId}`,
+          role: 'assistant',
+          content: data.message,
+          timestamp: data.timestamp || new Date().toISOString(),
+          success: true,
+          is_error: false,
+          error_code: data.error_code || undefined,
+          failure_reason: data.failure_reason || undefined,
+          outcome: data.outcome || undefined,
+          requires_confirmation: requiresConfirmation,
+          recovery_url: data.recovery_url || undefined,
+          execution_id: data.execution_id || undefined,
+          reasoning: data.reasoning || undefined,
+          suggested_actions: data.suggested_actions,
+          next_steps: data.next_steps,
+          model: data.model || undefined,
+          provider: data.provider || undefined,
+          memory_context: data.memory_context || undefined,
+          agent_id: currentAgentId,
+          agent_name: agent?.name,
+          metadata: data.metadata
+            ? (data.metadata as unknown as ChatMessage['metadata'])
+            : undefined,
+        },
+      ]);
+    } catch (error: any) {
+      setMessages((prev) => [
+        ...prev,
+        makeFailureMessage(
+          error?.message || 'Failed to send message.',
+          requestId,
+          'transport_error'
+        ),
+      ]);
+    } finally {
+      sendingRef.current = false;
       setIsSending(false);
-      Alert.alert('Error', 'Failed to send message');
     }
   };
 
   /**
    * Render message
    */
-  const renderMessage = useCallback(({ item }: { item: ChatMessage }) => {
+  const renderMessage = useCallback(({ item }: { item: AgentChatMessage }) => {
     const isUser = item.role === 'user';
+    const isFailure = Boolean(item.is_error);
+    const approvalRequired = Boolean(item.requires_confirmation);
 
     return (
       <View
@@ -284,19 +476,55 @@ export function AgentChatScreen() {
           style={[
             styles.messageBubble,
             isUser ? styles.userMessageBubble : styles.assistantMessageBubble,
+            !isUser && isFailure && styles.failureMessageBubble,
           ]}
         >
           <Text style={[styles.messageText, isUser ? styles.userMessageText : styles.assistantMessageText]}>
             {item.content}
           </Text>
-
-          {item.is_streaming && (
-            <ActivityIndicator size="small" color={MD3Colors.primary50} style={{ marginLeft: 8 }} />
-          )}
         </View>
 
+        {/* Typed failure from the server / transport. Never dressed up as success. */}
+        {!isUser && isFailure && (
+          <View style={styles.failureNotice} testID="message-failure">
+            <Icon source="alert-circle" size={16} color={MD3Colors.error50} />
+            <View style={styles.noticeBody}>
+              <Text style={styles.failureNoticeTitle}>
+                {item.error_code ? `Request failed: ${item.error_code}` : 'Request failed'}
+              </Text>
+              {item.failure_reason ? (
+                <Text style={styles.noticeText}>{item.failure_reason}</Text>
+              ) : null}
+              {item.outcome ? (
+                <Text style={styles.noticeText}>Outcome: {item.outcome}</Text>
+              ) : null}
+              {item.recovery_url ? (
+                <Text style={styles.noticeText}>Recovery: {item.recovery_url}</Text>
+              ) : null}
+            </View>
+          </View>
+        )}
+
+        {/* Approval is surfaced, never auto-confirmed by this client. */}
+        {!isUser && approvalRequired && (
+          <View style={styles.approvalNotice} testID="approval-required">
+            <Icon source="shield-alert" size={16} color={MD3Colors.error50} />
+            <Text style={styles.approvalNoticeText}>
+              Approval required. This action has not run and will not proceed
+              until you confirm it.
+            </Text>
+          </View>
+        )}
+
+        {!isUser &&
+          !isFailure &&
+          item.outcome &&
+          item.outcome !== 'completed' && (
+            <Text style={styles.outcomeText}>Outcome: {item.outcome}</Text>
+          )}
+
         {/* Governance Badge */}
-        {!isUser && item.governance_badge && (
+        {!isUser && !isFailure && item.governance_badge && (
           <View style={styles.governanceBadge}>
             <Icon
               source={
@@ -407,6 +635,14 @@ export function AgentChatScreen() {
         </View>
       )}
 
+      {/* History ownership / shape failure */}
+      {historyError && (
+        <View style={styles.historyErrorBanner} testID="history-error">
+          <Icon source="alert-circle" size={14} color={MD3Colors.error50} />
+          <Text style={styles.historyErrorText}>{historyError}</Text>
+        </View>
+      )}
+
       {/* Messages */}
       <FlatList
         ref={flatListRef}
@@ -426,14 +662,6 @@ export function AgentChatScreen() {
           </View>
         }
       />
-
-      {/* Connection Status */}
-      {!isConnected && (
-        <View style={styles.connectionStatus}>
-          <Icon source="wifi-off" size={14} color={MD3Colors.error50} />
-          <Text style={styles.connectionStatusText}>Reconnecting...</Text>
-        </View>
-      )}
 
       {/* Input */}
       <View style={styles.inputContainer}>
@@ -605,6 +833,19 @@ const styles = StyleSheet.create({
     color: '#666',
     marginLeft: 6,
   },
+  historyErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: '#FFEBEE',
+    gap: 6,
+  },
+  historyErrorText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#B71C1C',
+  },
   messagesList: {
     padding: 16,
     flexGrow: 1,
@@ -630,6 +871,52 @@ const styles = StyleSheet.create({
   assistantMessageBubble: {
     backgroundColor: '#F5F5F5',
     borderBottomLeftRadius: 4,
+  },
+  failureMessageBubble: {
+    backgroundColor: '#FFEBEE',
+    borderWidth: 1,
+    borderColor: '#FFCDD2',
+  },
+  failureNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginTop: 6,
+    maxWidth: '80%',
+    gap: 6,
+  },
+  approvalNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginTop: 6,
+    maxWidth: '80%',
+    padding: 8,
+    borderRadius: 8,
+    backgroundColor: '#FFF3E0',
+    gap: 6,
+  },
+  approvalNoticeText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#E65100',
+    fontWeight: '600',
+  },
+  noticeBody: {
+    flex: 1,
+  },
+  failureNoticeTitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#B71C1C',
+  },
+  noticeText: {
+    fontSize: 11,
+    color: '#8E0000',
+    marginTop: 2,
+  },
+  outcomeText: {
+    fontSize: 11,
+    color: '#666',
+    marginTop: 4,
   },
   agentName: {
     fontSize: 12,

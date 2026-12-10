@@ -12,7 +12,7 @@
  * Note: Uses global mocks from jest.setup.js
  */
 
-import { agentService } from '../../services/agentService';
+import { agentService, CHAT_MESSAGE_TIMEOUT_MS } from '../../services/agentService';
 import { AgentMaturity, AgentStatus } from '../../types/agent';
 import { apiService } from '../../services/api';
 
@@ -34,103 +34,190 @@ describe('AgentService', () => {
   // ========================================================================
 
   describe('getAgents', () => {
-    test('should fetch agent list successfully', async () => {
-      const mockAgents = [
-        { id: 'agent_1', name: 'Test Agent 1', maturity_level: AgentMaturity.AUTONOMOUS },
-        { id: 'agent_2', name: 'Test Agent 2', maturity_level: 'SUPERVISED' },
+    const envelope = <T>(data: T) => ({
+      success: true,
+      data,
+      message: 'Retrieved agents',
+    });
+
+    test('unwraps the BaseAPIRouter envelope and preserves the real list', async () => {
+      const rawAgents = [
+        {
+          id: 'agent_1',
+          name: 'Test Agent 1',
+          description: 'A test automation agent',
+          status: 'AUTONOMOUS',
+          category: 'automation',
+          last_run: '2026-01-01T12:00:00Z',
+        },
+        {
+          id: 'agent_2',
+          name: 'Test Agent 2',
+          description: 'A runtime-status agent',
+          status: 'online',
+        },
       ];
 
       (apiService.get as jest.Mock).mockResolvedValue({
         success: true,
-        data: mockAgents,
+        data: envelope(rawAgents),
       });
 
       const result = await agentService.getAgents();
 
       expect(result.success).toBe(true);
-      expect(result.data).toEqual(mockAgents);
-      expect(apiService.get).toHaveBeenCalledWith('/api/agents', {
+      expect(result.data).toHaveLength(2);
+      expect(result.data?.[0]).toMatchObject({
+        id: 'agent_1',
+        name: 'Test Agent 1',
+        description: 'A test automation agent',
+        category: 'automation',
+        maturity_level: AgentMaturity.AUTONOMOUS,
+        // A canonical tier is maturity, not availability.
+        status: AgentStatus.UNKNOWN,
+        last_execution_at: '2026-01-01T12:00:00Z',
+      });
+      // Runtime label is availability, not maturity.
+      expect(result.data?.[1].maturity_level).toBe(AgentMaturity.UNKNOWN);
+      expect(result.data?.[1].status).toBe(AgentStatus.ONLINE);
+      expect(apiService.get).toHaveBeenCalledWith('/api/agents/', {
         params: {},
       });
     });
 
-    test('should fetch agents with maturity filter', async () => {
-      const mockAgents = [
-        { id: 'agent_1', name: 'Test Agent', maturity_level: AgentMaturity.AUTONOMOUS },
-      ];
-
+    test('accepts direct array payloads without double-wrapping', async () => {
       (apiService.get as jest.Mock).mockResolvedValue({
         success: true,
-        data: mockAgents,
+        data: [{ id: 'agent_1', name: 'Test Agent', status: 'SUPERVISED' }],
       });
 
-      const result = await agentService.getAgents({ maturity: AgentMaturity.AUTONOMOUS });
+      const result = await agentService.getAgents();
 
       expect(result.success).toBe(true);
-      expect(apiService.get).toHaveBeenCalledWith('/api/agents', {
-        params: { maturity_level: AgentMaturity.AUTONOMOUS },
+      expect(result.data?.[0]).toMatchObject({
+        id: 'agent_1',
+        maturity_level: AgentMaturity.SUPERVISED,
+        status: AgentStatus.UNKNOWN,
       });
     });
 
-    test('should fetch agents with status filter', async () => {
+    test('sends category, the only server-supported filter', async () => {
       (apiService.get as jest.Mock).mockResolvedValue({
         success: true,
-        data: [],
+        data: envelope([]),
       });
 
-      await agentService.getAgents({ status: AgentStatus.ONLINE });
+      await agentService.getAgents({ category: 'research' });
 
-      expect(apiService.get).toHaveBeenCalledWith('/api/agents', {
-        params: { status: AgentStatus.ONLINE },
+      expect(apiService.get).toHaveBeenCalledWith('/api/agents/', {
+        params: { category: 'research' },
       });
     });
 
-    test('should fetch agents with capability filter', async () => {
+    test('applies maturity filtering locally without inventing query params', async () => {
       (apiService.get as jest.Mock).mockResolvedValue({
         success: true,
-        data: [],
+        data: envelope([
+          { id: 'agent_1', name: 'Autonomous', status: 'AUTONOMOUS' },
+          { id: 'agent_2', name: 'Supervised', status: 'SUPERVISED' },
+        ]),
       });
 
-      await agentService.getAgents({ capability: 'browser_automation' });
+      const result = await agentService.getAgents({
+        maturity: AgentMaturity.AUTONOMOUS,
+      });
 
-      expect(apiService.get).toHaveBeenCalledWith('/api/agents', {
-        params: { capability: 'browser_automation' },
+      expect(result.success).toBe(true);
+      expect(result.data?.map((agent) => agent.id)).toEqual(['agent_1']);
+      expect(apiService.get).toHaveBeenCalledWith('/api/agents/', {
+        params: {},
       });
     });
 
-    test('should fetch agents with search query', async () => {
+    test('availability filtering only matches real availability values', async () => {
       (apiService.get as jest.Mock).mockResolvedValue({
         success: true,
-        data: [],
+        data: envelope([
+          { id: 'agent_1', name: 'Online', status: 'online' },
+          { id: 'agent_2', name: 'Student', status: 'STUDENT' },
+        ]),
       });
 
-      await agentService.getAgents({ search_query: 'test agent' });
+      const result = await agentService.getAgents({ status: AgentStatus.ONLINE });
 
-      expect(apiService.get).toHaveBeenCalledWith('/api/agents', {
-        params: { search: 'test agent' },
+      expect(result.success).toBe(true);
+      expect(result.data?.map((agent) => agent.id)).toEqual(['agent_1']);
+      // The tier row must not be treated as offline/unknown availability.
+      expect(result.data?.[0].maturity_level).toBe(AgentMaturity.UNKNOWN);
+    });
+
+    test('applies capability filtering only when capabilities were reported', async () => {
+      (apiService.get as jest.Mock).mockResolvedValue({
+        success: true,
+        data: envelope([
+          {
+            id: 'agent_1',
+            name: 'Agent One',
+            status: 'AUTONOMOUS',
+            capabilities: [
+              { name: 'browser_automation', description: '', enabled: true },
+            ],
+          },
+          { id: 'agent_2', name: 'Agent Two', status: 'AUTONOMOUS' },
+        ]),
+      });
+
+      const result = await agentService.getAgents({
+        capability: 'browser_automation',
+      });
+
+      expect(result.data?.map((agent) => agent.id)).toEqual(['agent_1']);
+      expect(apiService.get).toHaveBeenCalledWith('/api/agents/', {
+        params: {},
       });
     });
 
-    test('should fetch agents with sorting', async () => {
+    test('applies search locally', async () => {
       (apiService.get as jest.Mock).mockResolvedValue({
         success: true,
-        data: [],
+        data: envelope([
+          { id: 'agent_1', name: 'Test Agent', description: 'automation' },
+          { id: 'agent_2', name: 'Other Agent', description: 'research' },
+        ]),
       });
 
-      await agentService.getAgents({
+      const result = await agentService.getAgents({ search_query: 'test agent' });
+
+      expect(result.data?.map((agent) => agent.id)).toEqual(['agent_1']);
+      expect(apiService.get).toHaveBeenCalledWith('/api/agents/', {
+        params: {},
+      });
+    });
+
+    test('applies sorting locally', async () => {
+      (apiService.get as jest.Mock).mockResolvedValue({
+        success: true,
+        data: envelope([
+          { id: 'zebra', name: 'Zebra', status: 'INTERN' },
+          { id: 'alpha', name: 'Alpha', status: 'INTERN' },
+        ]),
+      });
+
+      const result = await agentService.getAgents({
         sort_by: 'name',
         sort_order: 'asc',
       });
 
-      expect(apiService.get).toHaveBeenCalledWith('/api/agents', {
-        params: { sort_by: 'name', sort_order: 'asc' },
+      expect(result.data?.map((agent) => agent.name)).toEqual(['Alpha', 'Zebra']);
+      expect(apiService.get).toHaveBeenCalledWith('/api/agents/', {
+        params: {},
       });
     });
 
-    test('should fetch agents with all filters', async () => {
+    test('does not send unsupported filters to the catalogue endpoint', async () => {
       (apiService.get as jest.Mock).mockResolvedValue({
         success: true,
-        data: [],
+        data: envelope([]),
       });
 
       await agentService.getAgents({
@@ -142,16 +229,24 @@ describe('AgentService', () => {
         sort_order: 'asc',
       });
 
-      expect(apiService.get).toHaveBeenCalledWith('/api/agents', {
-        params: {
-          maturity_level: AgentMaturity.AUTONOMOUS,
-          status: AgentStatus.ONLINE,
-          capability: 'browser_automation',
-          search: 'test',
-          sort_by: 'name',
-          sort_order: 'asc',
+      expect(apiService.get).toHaveBeenCalledWith('/api/agents/', {
+        params: {},
+      });
+    });
+
+    test('surfaces an enveloped failure', async () => {
+      (apiService.get as jest.Mock).mockResolvedValue({
+        success: true,
+        data: {
+          success: false,
+          error: { message: 'Agent catalogue unavailable' },
         },
       });
+
+      const result = await agentService.getAgents();
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Agent catalogue unavailable');
     });
 
     test('should handle API error', async () => {
@@ -180,24 +275,61 @@ describe('AgentService', () => {
   // ========================================================================
 
   describe('getAgent', () => {
-    test('should fetch agent by ID successfully', async () => {
+    test('unwraps and normalizes the mounted detail endpoint', async () => {
       const mockAgent = {
         id: 'agent_1',
         name: 'Test Agent',
-        maturity_level: AgentMaturity.AUTONOMOUS,
-        capabilities: ['browser_automation'],
+        description: 'Detail agent',
+        status: 'AUTONOMOUS',
+        category: 'automation',
+        confidence_score: 0.9,
+        version: 3,
+        last_run: '2026-01-01T00:00:00Z',
+        module_path: 'agents.test',
+        class_name: 'TestAgent',
       };
 
       (apiService.get as jest.Mock).mockResolvedValue({
         success: true,
-        data: mockAgent,
+        data: {
+          success: true,
+          data: mockAgent,
+          message: 'Agent retrieved successfully',
+        },
       });
 
       const result = await agentService.getAgent('agent_1');
 
       expect(result.success).toBe(true);
-      expect(result.data).toEqual(mockAgent);
+      expect(result.data).toMatchObject({
+        id: 'agent_1',
+        name: 'Test Agent',
+        description: 'Detail agent',
+        category: 'automation',
+        maturity_level: AgentMaturity.AUTONOMOUS,
+        status: AgentStatus.UNKNOWN,
+        confidence_score: 0.9,
+        version: 3,
+        last_execution_at: '2026-01-01T00:00:00Z',
+        module_path: 'agents.test',
+        class_name: 'TestAgent',
+      });
+      // The detail projection does not provide capabilities; do not invent them.
+      expect(result.data?.capabilities).toBeUndefined();
       expect(apiService.get).toHaveBeenCalledWith('/api/agents/agent_1');
+    });
+
+    test('keeps the raw status for transparency', async () => {
+      (apiService.get as jest.Mock).mockResolvedValue({
+        success: true,
+        data: { success: true, data: { id: 'agent_1', name: 'A', status: 'running' } },
+      });
+
+      const result = await agentService.getAgent('agent_1');
+
+      expect(result.data?.raw_status).toBe('running');
+      expect(result.data?.status).toBe('running');
+      expect(result.data?.maturity_level).toBe(AgentMaturity.UNKNOWN);
     });
 
     test('should handle agent not found', async () => {
@@ -325,62 +457,93 @@ describe('AgentService', () => {
   // ========================================================================
 
   describe('sendMessage', () => {
-    test('should send message to agent successfully', async () => {
-      const mockResponse = {
-        message: {
-          id: 'msg_1',
-          role: 'assistant',
-          content: 'Hello! How can I help you?',
-          timestamp: '2026-01-01T00:00:00Z',
-        },
-        session_id: 'session_1',
-      };
+    const buildChatResponse = (overrides: Record<string, any> = {}) => ({
+      success: true,
+      message: 'Hello! How can I help you?',
+      session_id: 'session_1',
+      intent: 'general',
+      confidence: 0.92,
+      suggested_actions: [],
+      requires_confirmation: false,
+      next_steps: [],
+      timestamp: '2026-01-01T00:00:00Z',
+      ...overrides,
+    });
+
+    test('should send a signed message through POST /api/chat/message', async () => {
+      const mockResponse = buildChatResponse();
 
       (apiService.post as jest.Mock).mockResolvedValue({
         success: true,
         data: mockResponse,
       });
 
-      const result = await agentService.sendMessage(
-        'agent_1',
-        'Hello, agent!',
-        'session_1'
-      );
+      const result = await agentService.sendMessage({
+        agentId: 'agent_1',
+        message: 'Hello, agent!',
+        userId: 'user_1',
+        sessionId: 'session_1',
+        requestId: 'request_1',
+        context: { platform: 'mobile' },
+      });
 
       expect(result.success).toBe(true);
       expect(result.data).toEqual(mockResponse);
-      expect(apiService.post).toHaveBeenCalledWith('/api/agents/mobile/chat', {
-        agent_id: 'agent_1',
-        message: 'Hello, agent!',
-        session_id: 'session_1',
-        platform: 'mobile',
-      });
+      expect(apiService.post).toHaveBeenCalledWith(
+        '/api/chat/message',
+        {
+          message: 'Hello, agent!',
+          user_id: 'user_1',
+          agent_id: 'agent_1',
+          request_id: 'request_1',
+          session_id: 'session_1',
+          context: { platform: 'mobile' },
+        },
+        { timeout: CHAT_MESSAGE_TIMEOUT_MS }
+      );
     });
 
-    test('should send message without session ID', async () => {
-      const mockResponse = {
-        message: {
-          id: 'msg_1',
-          role: 'assistant',
-          content: 'Response',
-        },
-        session_id: 'new_session_1',
-      };
+    test('should omit empty/new session ids and mint a request id', async () => {
+      const mockResponse = buildChatResponse({ session_id: 'new_session_1' });
 
       (apiService.post as jest.Mock).mockResolvedValue({
         success: true,
         data: mockResponse,
       });
 
-      const result = await agentService.sendMessage('agent_1', 'Test message');
+      const result = await agentService.sendMessage({
+        agentId: 'agent_1',
+        message: 'Test message',
+        userId: 'user_1',
+        sessionId: 'new',
+      });
 
       expect(result.success).toBe(true);
-      expect(apiService.post).toHaveBeenCalledWith('/api/agents/mobile/chat', {
-        agent_id: 'agent_1',
+
+      const [url, payload, config] = (apiService.post as jest.Mock).mock.calls[0];
+      expect(url).toBe('/api/chat/message');
+      expect(payload).toMatchObject({
         message: 'Test message',
-        session_id: undefined,
-        platform: 'mobile',
+        user_id: 'user_1',
+        agent_id: 'agent_1',
       });
+      expect(payload.request_id).toEqual(expect.any(String));
+      expect(payload).not.toHaveProperty('session_id');
+      expect(config).toEqual({ timeout: CHAT_MESSAGE_TIMEOUT_MS });
+    });
+
+    test('should require a signed-in user id before calling the API', async () => {
+      const result = await agentService.sendMessage({
+        agentId: 'agent_1',
+        message: 'Test',
+        userId: '',
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe(
+        'A signed-in user is required to send a chat message.'
+      );
+      expect(apiService.post).not.toHaveBeenCalled();
     });
 
     test('should handle send message error', async () => {
@@ -388,10 +551,35 @@ describe('AgentService', () => {
         new Error('Failed to send message')
       );
 
-      const result = await agentService.sendMessage('agent_1', 'Test');
+      const result = await agentService.sendMessage({
+        agentId: 'agent_1',
+        message: 'Test',
+        userId: 'user_1',
+      });
 
       expect(result.success).toBe(false);
       expect(result.error).toBe('Failed to send message');
+    });
+
+    test('should normalize a structured detail error from a failed request', async () => {
+      (apiService.post as jest.Mock).mockResolvedValue({
+        success: false,
+        error: {
+          detail: 'Request id was already used for a different message.',
+        },
+      });
+
+      const result = await agentService.sendMessage({
+        agentId: 'agent_1',
+        message: 'Test',
+        userId: 'user_1',
+        requestId: 'request_1',
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe(
+        'Request id was already used for a different message.'
+      );
     });
   });
 
@@ -503,22 +691,51 @@ describe('AgentService', () => {
   // ========================================================================
 
   describe('getAvailableAgents', () => {
-    test('should fetch available agents for mobile', async () => {
-      const mockAgents = [
-        { id: 'agent_1', name: 'Mobile Agent 1' },
-        { id: 'agent_2', name: 'Mobile Agent 2' },
+    test('uses the mounted catalogue endpoint and returns a selectable array', async () => {
+      const rawAgents = [
+        { id: 'agent_1', name: 'Mobile Agent 1', status: 'STUDENT' },
+        { id: 'agent_2', name: 'Mobile Agent 2', status: 'online' },
       ];
 
       (apiService.get as jest.Mock).mockResolvedValue({
         success: true,
-        data: mockAgents,
+        data: {
+          success: true,
+          data: rawAgents,
+          message: 'Retrieved 2 agents',
+        },
       });
 
       const result = await agentService.getAvailableAgents();
 
       expect(result.success).toBe(true);
-      expect(result.data).toEqual(mockAgents);
-      expect(apiService.get).toHaveBeenCalledWith('/api/agents/mobile/list');
+      expect(Array.isArray(result.data)).toBe(true);
+      expect(result.data).toHaveLength(2);
+      expect(result.data?.[0]).toMatchObject({
+        id: 'agent_1',
+        name: 'Mobile Agent 1',
+        maturity_level: AgentMaturity.STUDENT,
+        status: AgentStatus.UNKNOWN,
+      });
+      // This is the exact shape AgentChatScreen selects via response.data[0].
+      expect(result.data?.[0].id).toBe('agent_1');
+      expect(apiService.get).toHaveBeenCalledWith('/api/agents/');
+    });
+
+    test('does not treat the envelope itself as the agent list', async () => {
+      (apiService.get as jest.Mock).mockResolvedValue({
+        success: true,
+        data: {
+          success: true,
+          data: [],
+          message: 'Retrieved 0 agents',
+        },
+      });
+
+      const result = await agentService.getAvailableAgents();
+
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual([]);
     });
 
     test('should handle available agents error', async () => {
@@ -623,7 +840,9 @@ describe('AgentService', () => {
 
       await agentService.getAgents({ maturity: 'ALL', status: 'ALL' });
 
-      expect(apiService.get).toHaveBeenCalledWith('/api/agents', { params: {} });
+      expect(apiService.get).toHaveBeenCalledWith('/api/agents/', {
+        params: {},
+      });
     });
 
     test('getChatSessions uses default limit of 20 when no argument passed', async () => {
@@ -666,7 +885,11 @@ describe('AgentService', () => {
     test('sendMessage returns default error message on unknown error', async () => {
       (apiService.post as jest.Mock).mockRejectedValue(new Error());
 
-      const result = await agentService.sendMessage('agent_1', 'Test');
+      const result = await agentService.sendMessage({
+        agentId: 'agent_1',
+        message: 'Test',
+        userId: 'user_1',
+      });
 
       expect(result.success).toBe(false);
       expect(result.error).toBe('Failed to send message');
