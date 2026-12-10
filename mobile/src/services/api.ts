@@ -9,11 +9,10 @@ import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 // use @react-native-async-storage/async-storage internally.
 import { secureSet, secureGet, secureDelete } from '../storage/secureTokenStorage';
 import { ApiResponse } from '../types/common';
+import { getApiOrigin } from '../config/backendOrigin';
 
-// API base URL - configure for your environment
-const API_BASE_URL = __DEV__
-  ? 'http://localhost:8000'
-  : 'https://api.atom-platform.com';
+// API base URL - resolved once, shared by every REST/socket client.
+const API_BASE_URL = getApiOrigin();
 
 class ApiService {
   private client: AxiosInstance;

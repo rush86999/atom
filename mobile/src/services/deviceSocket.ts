@@ -21,6 +21,7 @@ import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import * as FileSystem from 'expo-file-system/legacy';
 import { getActiveCameraCapture } from './cameraCaptureRegistry';
+import { getSocketOrigin } from '../config/backendOrigin';
 
 // Types
 export interface DeviceInfo {
@@ -110,10 +111,8 @@ class DeviceSocketService {
       // Build device info
       this.deviceInfo = await this.buildDeviceInfo(deviceId);
 
-      // WebSocket server URL
-      const wsUrl = __DEV__
-        ? 'http://localhost:8000'
-        : 'https://api.atom-platform.com';
+      // WebSocket server URL - shared with the REST clients.
+      const wsUrl = getSocketOrigin();
 
       // Connect with Socket.IO
       this.socket = io(wsUrl, {

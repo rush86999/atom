@@ -6,6 +6,13 @@
 
 const packageName = require('./package.json').name;
 
+const DEFAULT_API_BASE_URL = 'https://api.atom-platform.com';
+const DEFAULT_WEBSOCKET_URL = 'wss://api.atom-platform.com';
+
+const apiBaseURL = process.env.API_BASE_URL || DEFAULT_API_BASE_URL;
+const websocketURL = process.env.WEBSOCKET_URL || DEFAULT_WEBSOCKET_URL;
+const environment = process.env.ENVIRONMENT || 'production';
+
 export default {
   name: packageName,
   displayName: 'Atom AI',
@@ -103,11 +110,32 @@ export default {
     },
   },
 
+  // Expo runtime configuration. These values are exposed to the app as
+  // Constants.expoConfig.extra, which is what the shared backend origin
+  // resolver reads. Keep the existing camelCase keys for compatibility and
+  // mirror the env names so API_BASE_URL/WEBSOCKET_URL overrides land here.
+  extra: {
+    eas: {
+      projectId: 'your-project-id-here',
+    },
+    apiBaseURL,
+    apiUrl: apiBaseURL,
+    websocketURL,
+    socketUrl: websocketURL,
+    environment,
+    API_BASE_URL: apiBaseURL,
+    WEBSOCKET_URL: websocketURL,
+    // Let the resolver distinguish a real override from the production
+    // placeholder when the app is running in development.
+    apiBaseURLExplicit: Boolean(process.env.API_BASE_URL),
+    websocketURLExplicit: Boolean(process.env.WEBSOCKET_URL),
+  },
+
   // Environment variables
   env: {
-    API_BASE_URL: process.env.API_BASE_URL || 'https://api.atom-platform.com',
-    WEBSOCKET_URL: process.env.WEBSOCKET_URL || 'wss://api.atom-platform.com',
-    ENVIRONMENT: process.env.ENVIRONMENT || 'production',
+    API_BASE_URL: apiBaseURL,
+    WEBSOCKET_URL: websocketURL,
+    ENVIRONMENT: environment,
     SENTRY_DSN: process.env.SENTRY_DSN,
     ANALYTICS_KEY: process.env.ANALYTICS_KEY,
   },

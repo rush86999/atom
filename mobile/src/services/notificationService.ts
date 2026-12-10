@@ -18,6 +18,7 @@ import type { Notification } from 'expo-notifications';
 import { Platform } from 'react-native';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
+import { getApiOrigin } from '../config/backendOrigin';
 
 // Types
 export type NotificationPermissionStatus = 'undetermined' | 'granted' | 'denied';
@@ -236,8 +237,8 @@ class NotificationService {
    */
   private async registerTokenWithBackend(token: PushToken): Promise<void> {
     try {
-      // Use Constants.expoConfig pattern for Jest compatibility (avoids expo/virtual/env babel transform)
-      const API_BASE_URL = Constants.expoConfig?.extra?.apiUrl || 'http://localhost:8000';
+      // Use the shared origin resolver (avoids expo/virtual/env babel transform)
+      const API_BASE_URL = getApiOrigin();
       const authToken = await this.getAuthToken();
 
       const response = await fetch(`${API_BASE_URL}/api/mobile/notifications/register`, {
