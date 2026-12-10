@@ -26,13 +26,14 @@ class TestCanvasSummaryLLMIntegration:
     def mock_byok_handler(self):
         """Mock BYOK handler for LLM generation.
 
-        CanvasSummaryService.generate_summary() invokes
-        ``self.llm_service.generate(...)`` (the LLMService interface),
-        not ``generate_response``. The mock is therefore wired to the
-        ``generate`` attribute so it matches the production code path.
+        EpisodeSegmentationService wraps an injected ``byok_handler`` in
+        ``_ByokLLMAdapter``. CanvasSummaryService calls the adapter's
+        ``generate(...)``, which delegates to
+        ``byok_handler.generate_response(...)``. The mock is therefore
+        wired to ``generate_response`` so it matches the production path.
         """
         handler = Mock()
-        handler.generate = AsyncMock(return_value=(
+        handler.generate_response = AsyncMock(return_value=(
             "Agent presented Q4 revenue chart showing $1.2M in sales, "
             "15% growth from Q3, highlighting December spike and "
             "requesting approval for Q1 budget."
@@ -82,6 +83,7 @@ class TestCanvasSummaryLLMIntegration:
         assert result["summary_source"] == "llm"
         assert "visual_elements" in result
         assert "critical_data_points" in result
+        mock_byok_handler.generate_response.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_llm_fallback_to_metadata_on_timeout(self, db_session):
@@ -90,10 +92,10 @@ class TestCanvasSummaryLLMIntegration:
         from core.models import CanvasAudit
         import asyncio
 
-        # Mock BYOK handler that times out. CanvasSummaryService calls
-        # ``self.llm_service.generate(...)``, so mock that interface.
+        # Mock BYOK handler that times out. The injected handler is wrapped
+        # in _ByokLLMAdapter, so the adapter delegates to generate_response.
         mock_byok_handler = Mock()
-        mock_byok_handler.generate = AsyncMock(
+        mock_byok_handler.generate_response = AsyncMock(
             side_effect=asyncio.TimeoutError("LLM timeout")
         )
 
@@ -114,6 +116,7 @@ class TestCanvasSummaryLLMIntegration:
 
         assert result["summary_source"] == "metadata"
         assert "terminal" in result["canvas_type"]
+        mock_byok_handler.generate_response.assert_awaited_once()
 
     def test_all_7_canvas_types_have_prompts(self, db_session, mock_byok_handler):
         """Test that all 7 canvas types have specialized prompts"""
@@ -159,15 +162,15 @@ class TestCanvasSummaryLLMIntegration:
         from core.episode_segmentation_service import EpisodeSegmentationService
         from core.models import CanvasAudit
 
-        # Track how many times generate is called. CanvasSummaryService
-        # invokes ``self.llm_service.generate(...)``, so we mock that
-        # interface to assert caching behavior.
+        # Track how many times generate_response is called. The injected
+        # handler is wrapped in _ByokLLMAdapter, which delegates to this
+        # method, so we mock it to assert caching behavior.
         call_count = [0]
         async def counting_response(*args, **kwargs):
             call_count[0] += 1
             return "Cached summary"
 
-        mock_byok_handler.generate = AsyncMock(side_effect=counting_response)
+        mock_byok_handler.generate_response = AsyncMock(side_effect=counting_response)
 
         service = EpisodeSegmentationService(db_session, byok_handler=mock_byok_handler)
 
@@ -186,6 +189,7 @@ class TestCanvasSummaryLLMIntegration:
 
         # Should cache and only call LLM once
         assert call_count[0] == 1, f"Expected 1 LLM call, got {call_count[0]}"
+        mock_byok_handler.generate_response.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_metadata_fallback_on_exception(self, db_session):
@@ -193,10 +197,11 @@ class TestCanvasSummaryLLMIntegration:
         from core.episode_segmentation_service import EpisodeSegmentationService
         from core.models import CanvasAudit
 
-        # Mock BYOK handler that raises exception. CanvasSummaryService
-        # calls ``self.llm_service.generate(...)``, so mock that interface.
+        # Mock BYOK handler that raises exception. The injected handler is
+        # wrapped in _ByokLLMAdapter, so the adapter delegates to
+        # generate_response.
         mock_byok_handler = Mock()
-        mock_byok_handler.generate = AsyncMock(
+        mock_byok_handler.generate_response = AsyncMock(
             side_effect=Exception("LLM API error")
         )
 
@@ -217,6 +222,7 @@ class TestCanvasSummaryLLMIntegration:
         # Should fallback to metadata
         assert result["summary_source"] == "metadata"
         assert result["canvas_type"] == "docs"
+        mock_byok_handler.generate_response.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_user_interaction_extraction(self, db_session, mock_byok_handler):
