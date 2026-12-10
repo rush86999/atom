@@ -621,6 +621,16 @@ class ChatMessageResponse(BaseModel):
     memory_context: Optional[str] = Field(None, description="Auto-retrieved memory context injected before this answer (memory transparency)")
     model: Optional[str] = Field(None, description="Which model produced the response")
     provider: Optional[str] = Field(None, description="Which provider served the response")
+    agent_id: Optional[str] = Field(
+        None,
+        description="Effective registered employee persona that authored a "
+        "DIRECT reply — not the request's selected agent and not a fleet run",
+    )
+    agent_execution_id: Optional[str] = Field(
+        None,
+        description="Separate AgentExecution id when a fleet result supplied "
+        "the delivered answer (distinct from the chat turn's execution_id)",
+    )
     reasoning: Optional[str] = Field(None, description="The model's chain-of-thought for this reply — rendered by the Reasoning Process drawer and captured with feedback for training")
     execution_id: Optional[str] = Field(None, description="The chat-trace run id for this turn — lets the client finalize THIS turn's streamed bubble when turns overlap (e.g. two tabs on one session)")
     error_code: Optional[str] = Field(None, description="Structured error code (e.g. no_llm_provider, budget_exceeded)")
@@ -871,6 +881,19 @@ async def get_chat_history(
                                    "failure_reason"):
                             if _meta.get(_k) is not None:
                                 _entry["response"][_k] = _meta[_k]
+                        # ANSWER PROVENANCE ON RELOAD: the exact authored
+                        # persona, model/provider and any separate fleet
+                        # execution that produced the delivered answer ride
+                        # the response projection. Absent legacy metadata
+                        # adds nothing, preserving the ordinary shape.
+                        for _k in ("agent_id", "agent_execution_id",
+                                   "model", "provider"):
+                            if _meta.get(_k) is not None:
+                                _entry["response"][_k] = _meta[_k]
+                        for _k in ("agent_id", "agent_execution_id",
+                                   "model", "provider"):
+                            if _meta.get(_k) is not None:
+                                _entry[_k] = _meta[_k]
                     if row.role == "assistant" and _meta.get("document_sources"):
                         _entry["response"]["metadata"] = {
                             "document_sources": _meta["document_sources"],
@@ -1750,6 +1773,17 @@ def _persist_finalized_outcome(
         # persisted success/outcome disagreement.
         if response.get("outcome") is not None:
             meta["outcome"] = str(response.get("outcome"))
+        # The DELIVERED identity is the one the envelope reports: preserve the
+        # direct persona, actual model/provider, and any separate fleet
+        # execution on the same assistant row history reads.
+        for _identity_key, _limit in (
+                ("agent_id", 120),
+                ("agent_execution_id", 120),
+                ("model", 120),
+                ("provider", 120)):
+            if response.get(_identity_key) is not None:
+                meta[_identity_key] = str(
+                    response.get(_identity_key))[:_limit]
         _record_lifecycle_delivery(
             response, str(target.id), str(execution_id), target)
         final_text = str(response.get("message") or "")
@@ -2690,6 +2724,8 @@ async def send_chat_message(
             memory_context=response.get("memory_context"),
             model=response.get("model"),
             provider=response.get("provider"),
+            agent_id=response.get("agent_id"),
+            agent_execution_id=response.get("agent_execution_id"),
             reasoning=response.get("reasoning"),
             execution_id=response.get("execution_id"),
             error_code=response.get("error_code"),
