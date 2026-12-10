@@ -1675,17 +1675,27 @@ class GenericAgent:
         try:
             from core.database import get_db_session
             from core.hallucination_config import is_skill_injection_enabled
-            from core.skill_retrieval_service import get_skill_retrieval_service
+            from core.skill_retrieval_service import (
+                ReviewedApplicabilityContext,
+                get_skill_retrieval_service,
+            )
+            from core.task_classification import current_task_profile
 
             if not is_skill_injection_enabled():
                 return ""
+            _retrieval_kwargs = {"limit": 3}
+            _profile = current_task_profile()
+            if _profile is not None:
+                _retrieval_kwargs["applicability_context"] = (
+                    ReviewedApplicabilityContext(
+                        subject=None, task_profile=_profile))
             with get_db_session() as skills_db:
                 return get_skill_retrieval_service().retrieve_top_skills(
                     skills_db,
                     getattr(self, "tenant_id", None),
                     self.workspace_id,
                     task_input,
-                    limit=3,
+                    **_retrieval_kwargs,
                 )
         except Exception as e:
             logger.debug(f"skill injection skipped: {type(e).__name__}")
