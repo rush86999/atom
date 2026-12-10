@@ -180,6 +180,23 @@ describe('workflowService', () => {
       expect(result).toEqual(execution);
     });
 
+    test('should normalize uppercase execution statuses from detail and history reads', async () => {
+      mockApiService.get.mockResolvedValueOnce(
+        okResponse({ ...execution, status: 'CANCELLED' })
+      );
+      const detail = await getExecutionById('exec-1');
+      expect(detail.status).toBe('cancelled');
+
+      mockApiService.get.mockResolvedValueOnce(
+        okResponse([
+          { ...execution, id: 'exec-2', status: 'RUNNING' },
+          { ...execution, id: 'exec-3', status: 'FAILED' },
+        ])
+      );
+      const history = await getWorkflowExecutions('wf-1');
+      expect(history.map((item) => item.status)).toEqual(['running', 'failed']);
+    });
+
     test('should throw when execution details are unavailable', async () => {
       mockApiService.get.mockResolvedValue(errorResponse('Execution not found'));
 
@@ -285,6 +302,30 @@ describe('workflowService', () => {
           error: null,
         },
       ]);
+    });
+
+    test('should normalize uppercase step statuses without fabricating missing ones', async () => {
+      mockApiService.get.mockResolvedValue(
+        okResponse({
+          steps: [
+            {
+              step_id: 's1',
+              step_name: 'Fetch data',
+              step_type: 'action',
+              status: 'COMPLETED',
+            },
+            {
+              step_id: 's2',
+              step_name: 'Notify user',
+              step_type: 'action',
+            },
+          ],
+        })
+      );
+
+      const result = await getExecutionSteps('wf-1', 'exec-1');
+
+      expect(result.map((step) => step.status)).toEqual(['completed', undefined]);
     });
 
     test('should throw when execution steps are unavailable', async () => {

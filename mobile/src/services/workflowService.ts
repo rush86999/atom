@@ -15,6 +15,17 @@ import {
 } from '../types/workflow';
 
 /**
+ * Normalize backend execution/step status casing for the mobile unions.
+ * Legacy engine paths persist uppercase values (e.g. CANCELLED), while the
+ * mobile endpoint starts executions lowercase. Missing/unknown values are
+ * preserved rather than replaced with a fabricated status.
+ */
+const normalizeStatus = <T extends string | null | undefined>(status: T): T => {
+  if (typeof status !== 'string') return status;
+  return status.toLowerCase() as T;
+};
+
+/**
  * Fetch all workflows with optional filtering
  */
 export const getWorkflows = async (
@@ -88,7 +99,10 @@ export const getExecutionById = async (
   );
 
   if (response.success && response.data) {
-    return response.data;
+    return {
+      ...response.data,
+      status: normalizeStatus(response.data.status),
+    };
   }
 
   throw new Error(response.error || 'Failed to fetch execution');
@@ -162,7 +176,7 @@ export const getExecutionSteps = async (
       id: step.step_id,
       name: step.step_name,
       type: step.step_type,
-      status: step.status,
+      status: normalizeStatus(step.status),
       started_at: step.started_at,
       completed_at: step.completed_at,
       duration_ms: step.duration_ms,
@@ -205,7 +219,10 @@ export const getWorkflowExecutions = async (
   );
 
   if (response.success && response.data) {
-    return response.data;
+    return response.data.map((execution) => ({
+      ...execution,
+      status: normalizeStatus(execution.status),
+    }));
   }
 
   throw new Error(response.error || 'Failed to fetch workflow executions');
