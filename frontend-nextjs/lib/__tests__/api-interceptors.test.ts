@@ -189,6 +189,34 @@ describe('API client response interceptor (retry + error mapping)', () => {
     await expect(retryRejected(error)).rejects.toMatchObject({ isRetryable: true });
     expect(retry).not.toHaveBeenCalled();
   });
+
+  it('does not log expected Axios cancellations (ERR_CANCELED) at error level', async () => {
+    (console.error as jest.Mock).mockClear();
+    const error: any = new Error('canceled');
+    error.name = 'CanceledError';
+    error.code = 'ERR_CANCELED';
+    error.__CANCEL__ = true;
+    // No response: navigation/abort canceled the request before it settled.
+    error.config = { headers: {}, url: '/api/agents', retry: false };
+
+    await expect(retryRejected(error)).rejects.toBeTruthy();
+
+    expect(console.error).not.toHaveBeenCalled();
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it('still logs non-cancellation failures at error level', async () => {
+    (console.error as jest.Mock).mockClear();
+    const error = makeHttpError(500);
+    error.config.retry = false;
+
+    await expect(retryRejected(error)).rejects.toBeTruthy();
+
+    expect(console.error).toHaveBeenCalledWith(
+      '[API Error]',
+      expect.objectContaining({ status: 500, url: '/api/x' }),
+    );
+  });
 });
 
 describe('API client 401 interceptor', () => {
