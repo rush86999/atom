@@ -19,9 +19,10 @@ production action registry → ``tools/mini_app_tool`` → ``core/mini_app_servi
    SAME public consumer. The factory gate runs BEFORE any Docker daemon
    contact (``get_miniapp_runtime`` checks production first), so this control
    is deterministic on any host — no daemon, no images, no containers.
-5. docker-dev in dev is fail-closed when no Docker daemon is reachable
-   (skipped when a daemon IS up — the execution half is covered by
-   ``test_miniapp_dev_docker_journey.py``).
+5. docker-dev in dev is fail-closed when no Docker daemon is reachable. The
+   unavailable condition is pinned at the runtime's ``is_available`` probe so
+   the case is deterministic; the Docker-execution half is covered by
+   ``test_miniapp_dev_docker_journey.py``.
 
 Acceptance contract (CLAIM_INVENTORY MINI-03): "Runtime executes OR fails
 closed with an explicit unavailable message". On this macOS host the second
@@ -33,7 +34,6 @@ Scratch world: real-auth in-memory SQLite via journeys conftest; set
 nothing outside the test sandbox is touched. No live model/provider/credential
 calls — the runtime factory fails closed before any external contact.
 """
-import subprocess
 import uuid
 
 import pytest
@@ -249,20 +249,23 @@ class TestMiniAppRuntimeBoundaryJourney:
 
     def test_docker_dev_fails_closed_without_daemon(self, real_auth_client, registered_user, monkeypatch):
         """Dev-mode docker-dev with an unreachable daemon fail-closes at the
-        public consumer with the actionable dev hint. Skipped when a daemon
-        IS reachable (the execution half belongs to
-        test_miniapp_dev_docker_journey.py)."""
-        try:
-            daemon_up = subprocess.run(
-                ["docker", "info", "--format", "ok"], capture_output=True, timeout=10
-            ).returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            daemon_up = False
-        if daemon_up:
-            pytest.skip("Docker daemon reachable — dev-mode execution covered elsewhere")
+        public consumer with the actionable dev hint.
 
+        The unavailable condition is pinned at the runtime's own
+        ``is_available`` probe so the real factory/service cannot observe a
+        transiently reachable daemon. The Docker-execution half belongs to
+        test_miniapp_dev_docker_journey.py.
+        """
         monkeypatch.setenv("ENVIRONMENT", "development")
         monkeypatch.setenv("ATOM_MINIAAP_RUNTIME", "docker-dev")
+
+        def daemon_unavailable() -> bool:
+            return False
+
+        monkeypatch.setattr(
+            "core.sandbox_runtime.miniapp_dev_runner.is_available",
+            daemon_unavailable,
+        )
 
         client, _, _, token = registered_user
         app_id = _scaffold_app(client, token)
