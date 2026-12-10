@@ -53,6 +53,10 @@ from core.reviewed_improvement import (
     review_skill_candidate_decision,
     apply_reviewed_skill,
     claim_skill_review_snapshot,
+    create_reviewed_skill_replacement,
+    replacement_activation_context,
+    replacement_eligibility,
+    reviewed_instructions,
     skill_review_material_snapshot,
     skill_review_view_version,
     review_binding,
@@ -232,6 +236,11 @@ async def list_candidates(
     through ``/skills/{id}/approve``; approving also refreshes a stale binding.
     The signal is advisory only — ``/apply`` re-checks and stays authoritative.
 
+    ``reviewed_instructions`` returns the prompt text a reviewer saw, and
+    ``replacement_eligible`` is true only for a promoted prompt whose review
+    binding still matches and whose installed package is active in the target
+    workspace. Both are presentation signals; ``/replacement`` re-checks.
+
     Optional ``applicability_summary`` is derived from ``failure_pattern`` when
     the worker recorded a scope. The raw scope is not returned: the summary
     carries only a display state, whether a subject is required, and the
@@ -274,10 +283,13 @@ async def list_candidates(
             )
         }
 
+    replacement_context = replacement_activation_context(
+        db, skill_rows, tenant_id=tenant_id)
+
     for c in skill_rows:
+        workspace_id = agent_workspaces.get(str(c.agent_id or ""), "")
         eligibility = review_eligibility(
-            c, tenant_id=tenant_id,
-            workspace_id=agent_workspaces.get(str(c.agent_id or ""), ""))
+            c, tenant_id=tenant_id, workspace_id=workspace_id)
         executable = assess_benign_code(c.generated_code)
         failure_pattern = (
             c.failure_pattern if isinstance(c.failure_pattern, dict) else {})
@@ -291,7 +303,8 @@ async def list_candidates(
             "code": c.generated_code or "",
             "code_complete": True,
             "review_version": skill_review_view_version(c, tenant_id=tenant_id,
-                workspace_id=agent_workspaces.get(str(c.agent_id or ""), "")),
+                workspace_id=workspace_id),
+            "reviewed_instructions": reviewed_instructions(c),
             "status": c.validation_status,
             "created_at": _iso(c.created_at),
             "executable_eligibility": {
@@ -300,6 +313,9 @@ async def list_candidates(
                 "entrypoint": executable["entrypoint"],
             },
             **eligibility,
+            **replacement_eligibility(
+                c, tenant_id=tenant_id, workspace_id=workspace_id,
+                activation=replacement_context),
         }
         # Optional reviewed scope comes from the worker contract. Keep a
         # present-but-unusable payload visible as an unavailable summary (the
@@ -487,6 +503,62 @@ async def apply_executable_skill_candidate(
             if not result.get("already_applied")
             else "Reviewed executable skill was already applied"),
     )
+
+
+@router.post("/skills/{candidate_id}/replacement")
+async def create_skill_replacement_draft(
+    candidate_id: str,
+    payload: Dict[str, Any] = Body(...),
+    tenant: Tenant = Depends(get_current_tenant),
+    current_user: User = Depends(require_role(UserRole.TEAM_LEAD)),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Draft a pending, prompt-only replacement for an applied prompt skill.
+
+    The request carries the reviewer's corrected instructions plus the exact
+    ``review_version`` observed on the promoted candidate. This route creates
+    only a new pending candidate; review and application remain the existing
+    explicit ``/approve`` and ``/apply`` steps.
+    """
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=422,
+            detail={"error": {"code": "INVALID_REPLACEMENT_REQUEST",
+                              "message": "A replacement request body is required."}})
+    instructions = payload.get("instructions")
+    expected_review_version = payload.get("expected_review_version")
+    operation_id = payload.get("operation_id")
+    if (not isinstance(instructions, str) or not instructions.strip()
+            or not isinstance(expected_review_version, str)
+            or not isinstance(operation_id, str) or not operation_id):
+        raise HTTPException(
+            status_code=422,
+            detail={"error": {
+                "code": "INVALID_REPLACEMENT_REQUEST",
+                "message": ("instructions, expected_review_version and "
+                            "operation_id are required strings."),
+            }})
+
+    actor_id, candidate, observed, agent = _skill_review_entry(
+        db, tenant, current_user, candidate_id)
+    try:
+        data = create_reviewed_skill_replacement(
+            db, candidate, actor_id=actor_id, tenant_id=str(tenant.id),
+            workspace_id=str(agent.workspace_id), observed_material=observed,
+            instructions=instructions,
+            expected_review_version=expected_review_version,
+            operation_id=operation_id)
+    except ReviewedSkillDecisionError as exc:
+        _rollback_skill_review_safely(db)
+        raise HTTPException(status_code=exc.http_status, detail=exc.detail) from None
+    except ValueError as exc:
+        _rollback_skill_review_safely(db)
+        raise HTTPException(
+            status_code=_apply_error_status(exc), detail=str(exc)) from None
+    return router.success_response(
+        data=data,
+        message=("Replacement draft created; approval and application remain "
+                 "separate explicit steps"))
 
 
 @router.post("/skills/{candidate_id}/reject")

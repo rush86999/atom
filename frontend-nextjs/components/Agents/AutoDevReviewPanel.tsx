@@ -146,7 +146,7 @@ interface Candidate {
   applicability_summary?: ApplicabilitySummary;
   // Present on applied/promoted prompt lessons. The current instructions stay
   // active while a reviewer drafts a replacement.
-  instructions?: string | null;
+  reviewed_instructions?: string | null;
   // Only an explicit true unlocks replacement drafting on a promoted skill.
   replacement_eligible?: boolean;
 }
@@ -356,13 +356,11 @@ function ReplacementEditor({
   busy,
   enabled,
   onSubmit,
-  onCancel,
 }: {
   candidate: Candidate;
   busy: boolean;
   enabled: boolean;
   onSubmit: (instructions: string) => void;
-  onCancel: () => void;
 }) {
   const [instructions, setInstructions] = useState("");
   const valid = instructions.trim().length > 0;
@@ -409,15 +407,6 @@ function ReplacementEditor({
         >
           Draft replacement
         </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={onCancel}
-          data-testid="autodev-replacement-cancel"
-        >
-          Cancel
-        </Button>
       </div>
     </div>
   );
@@ -448,14 +437,11 @@ export function AutoDevReviewPanel({
   const [pendingScopeUpdate, setPendingScopeUpdate] =
     useState<ScopeUpdateIntent | null>(null);
   const [editingScopeId, setEditingScopeId] = useState<string | null>(null);
-  const [editingReplacementId, setEditingReplacementId] = useState<string | null>(null);
   const [replacingId, setReplacingId] = useState<string | null>(null);
   // Replacement operation identity is content-addressed per candidate: an
   // explicit retry of the same draft reuses the original operation, while a
   // changed draft gets a new one.
-  const replacementOpsRef = useRef<
-    Record<string, { instructions: string; operationId: string }>
-  >({});
+  const replacementOpsRef = useRef<Record<string, Record<string, string>>>({});
   // Frames are read from the socket's `onMessage` listener rather than the
   // `lastMessage` state slot. That slot is ONE slot: a burst of frames inside a
   // single render commit produces one commit, so an effect keyed on it sees only
@@ -481,6 +467,7 @@ export function AutoDevReviewPanel({
   const load = useCallback(async (): Promise<boolean> => {
     setLoading(true);
     setError(null);
+    setPromotedUnavailable(false);
     try {
       const [pendingRes, approvedRes] = await Promise.all([
         apiClient.get<{
@@ -505,7 +492,9 @@ export function AutoDevReviewPanel({
         setPendingScopeUpdate(null);
         setEditingScopeId(null);
         replacementOpsRef.current = {};
-        setEditingReplacementId(null);
+        // Never carry applied lessons across reviewer contexts.
+        setPromotedSkills([]);
+        setPromotedUnavailable(false);
       }
       reviewCtxRef.current = ctx;
       setReviewCtx(ctx);
@@ -532,13 +521,14 @@ export function AutoDevReviewPanel({
         }>(candidateUrl("promoted"));
         const promotedCtx = reviewContext(promotedRes.data?.data?.review_context);
         if (ctx && promotedCtx && !sameReviewContext(promotedCtx, ctx)) {
+          // Do not mix promoted rows from another reviewer context.
+          setPromotedSkills([]);
           promotedRows = null;
         } else {
+          // The read is already scoped to promoted rows. Only a skill with the
+          // explicit replacement_eligible flag gets a draft editor here.
           promotedRows = (promotedRes.data?.data?.candidates ?? []).filter(
-            (c) =>
-              c.kind === "skill" &&
-              c.status === "promoted" &&
-              c.replacement_eligible === true
+            (c) => c.kind === "skill" && c.replacement_eligible === true
           );
         }
       } catch {
@@ -764,9 +754,8 @@ export function AutoDevReviewPanel({
     ) {
       return;
     }
-    const ctx = reviewCtxRef.current;
     const trimmed = instructions.trim();
-    if (!ctx || !candidate.review_version) {
+    if (!candidate.review_version) {
       setError(
         "Refresh to load the current applied lesson before drafting a replacement."
       );
@@ -779,18 +768,15 @@ export function AutoDevReviewPanel({
     setError(null);
     setNotice(null);
     setReplacingId(candidate.id);
-    const previous = replacementOpsRef.current[candidate.id];
-    const operationId =
-      previous && previous.instructions === trimmed
-        ? previous.operationId
-        : `reviewed-skill-replacement:${newCreationOperationId()}`;
+    const byContent = replacementOpsRef.current[candidate.id] ?? {};
+    const operationId = Object.prototype.hasOwnProperty.call(byContent, trimmed)
+      ? byContent[trimmed]
+      : `reviewed-skill-replacement:${newCreationOperationId()}`;
     // Retrying the same content must reuse the original operation even after
     // an unverified response; changing the content intentionally gets a new
     // identity.
-    replacementOpsRef.current[candidate.id] = {
-      instructions: trimmed,
-      operationId,
-    };
+    byContent[trimmed] = operationId;
+    replacementOpsRef.current[candidate.id] = byContent;
     try {
       const response = await apiClient.post(
         `/api/autodev/skills/${encodeURIComponent(candidate.id)}/replacement`,
@@ -801,11 +787,26 @@ export function AutoDevReviewPanel({
         },
         { retry: false }
       );
-      const data = response?.data?.data ?? response?.data;
+      const data = response?.data?.data ?? response?.data ?? response;
+      const successorId = data?.candidate_id;
+      const receiptId = data?.operation_id;
+      const verification = data?.verification;
+      const verified =
+        verification === "verified" ||
+        (verification?.status === "verified" &&
+          (verification?.effect === undefined ||
+            verification?.effect === "committed"));
       if (
         response?.data?.success === false ||
-        data?.candidate_id !== candidate.id ||
-        data?.verification !== "verified"
+        typeof successorId !== "string" ||
+        !successorId.trim() ||
+        successorId === candidate.id ||
+        data?.status !== "pending" ||
+        typeof receiptId !== "string" ||
+        !receiptId.trim() ||
+        receiptId === operationId ||
+        data?.audit_id !== receiptId ||
+        !verified
       ) {
         // Keep the editor, the applied lesson panel and the operation identity
         // so the reviewer can retry the same draft idempotently.
@@ -814,8 +815,10 @@ export function AutoDevReviewPanel({
         );
         return;
       }
-      delete replacementOpsRef.current[candidate.id];
-      setEditingReplacementId(null);
+      delete byContent[trimmed];
+      if (Object.keys(byContent).length === 0) {
+        delete replacementOpsRef.current[candidate.id];
+      }
       const refreshed = await load();
       if (refreshed) {
         setNotice(
@@ -1197,7 +1200,7 @@ export function AutoDevReviewPanel({
               reviewBusy ||
               !!pendingReview ||
               !!pendingScopeUpdate;
-            const enabled = !!reviewCtx && !!c.review_version;
+            const enabled = !!c.review_version;
             return (
               <div
                 key={c.id}
@@ -1218,37 +1221,20 @@ export function AutoDevReviewPanel({
                     Current instructions (still active):
                   </p>
                   <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">
-                    {c.instructions?.trim()
-                      ? c.instructions
+                    {c.reviewed_instructions?.trim()
+                      ? c.reviewed_instructions
                       : "No current instructions recorded."}
                   </pre>
                 </div>
-                {editingReplacementId === c.id ? (
-                  <ReplacementEditor
-                    key={`${c.id}:${c.review_version ?? ""}`}
-                    candidate={c}
-                    busy={busy}
-                    enabled={enabled}
-                    onSubmit={(instructions) =>
-                      void draftReplacement(c, instructions)
-                    }
-                    onCancel={() => setEditingReplacementId(null)}
-                  />
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    data-testid={`autodev-replacement-start-${c.id}`}
-                    disabled={busy || !enabled}
-                    onClick={() => {
-                      setError(null);
-                      setNotice(null);
-                      setEditingReplacementId(c.id);
-                    }}
-                  >
-                    Draft correction
-                  </Button>
-                )}
+                <ReplacementEditor
+                  key={`${c.id}:${c.review_version ?? ""}`}
+                  candidate={c}
+                  busy={busy}
+                  enabled={enabled}
+                  onSubmit={(instructions) =>
+                    void draftReplacement(c, instructions)
+                  }
+                />
               </div>
             );
           })}

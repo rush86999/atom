@@ -2,8 +2,10 @@
  * AutoDevReviewPanel tests — the supervisor journey for the evolution
  * harness: pending fix proposals (Memento skills / AlphaEvolver tool
  * mutations) render with approve/reject, approved-but-not-applied skills get
- * a separate explicit typed Apply step, tool-error patterns surface for the
- * selected agent, and empty states explain the contract.
+ * a separate explicit typed Apply step, applied/promoted lessons keep their
+ * current instructions while a reviewer drafts a correction, tool-error
+ * patterns surface for the selected agent, and empty states explain the
+ * contract.
  */
 
 import React from 'react';
@@ -95,7 +97,7 @@ const PROMOTED_SKILL = {
   id: 'skill-promoted',
   status: 'promoted',
   replacement_eligible: true,
-  instructions: 'Always search by the verified customer email before quoting.',
+  reviewed_instructions: 'Always search by the verified customer email before quoting.',
 };
 
 const INELIGIBLE_PROMOTED_SKILL = {
@@ -109,7 +111,7 @@ const PROMOTED_MUTATION = {
   id: 'mut-promoted',
   status: 'promoted',
   replacement_eligible: true,
-  instructions: 'Never send mail without confirmation.',
+  reviewed_instructions: 'Never send mail without confirmation.',
 };
 
 const TOOL_ERRORS_RESPONSE = {
@@ -882,7 +884,12 @@ describe('AutoDevReviewPanel', () => {
     mockPost.mockResolvedValue({
       data: {
         data: {
-          candidate_id: 'skill-promoted',
+          // The replacement creates a new successor, not another version of
+          // the applied source candidate.
+          candidate_id: 'skill-promoted-replacement',
+          status: 'pending',
+          operation_id: 'replacement-receipt-1',
+          audit_id: 'replacement-receipt-1',
           verification: 'verified',
         },
       },
@@ -902,10 +909,11 @@ describe('AutoDevReviewPanel', () => {
     expect(
       screen.queryByTestId('autodev-promoted-skill-mut-promoted')
     ).not.toBeInTheDocument();
-    expect(screen.getByText(PROMOTED_SKILL.instructions)).toBeInTheDocument();
+    expect(
+      screen.getByText(PROMOTED_SKILL.reviewed_instructions)
+    ).toBeInTheDocument();
     expect(candidateGetCalls('pending')).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Draft correction' }));
     expect(
       screen.getAllByText(/separate approve and apply is required/i).length
     ).toBeGreaterThan(0);
@@ -945,7 +953,10 @@ describe('AutoDevReviewPanel', () => {
     mockPost.mockResolvedValue({
       data: {
         data: {
-          candidate_id: 'skill-promoted',
+          candidate_id: 'skill-promoted-replacement-unverified',
+          status: 'pending',
+          operation_id: 'replacement-receipt-unverified',
+          audit_id: 'replacement-receipt-unverified',
           verification: 'unverified',
         },
       },
@@ -958,7 +969,6 @@ describe('AutoDevReviewPanel', () => {
         screen.getByTestId('autodev-promoted-skill-skill-promoted')
       ).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Draft correction' }));
     fireEvent.change(screen.getByLabelText('Corrected instructions'), {
       target: { value: 'Search by verified email only.' },
     });
