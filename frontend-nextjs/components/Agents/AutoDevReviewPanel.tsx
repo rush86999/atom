@@ -27,6 +27,100 @@ import { SkillReviewContext, SkillReviewIntent, reviewContext, sameReviewContext
  * proposed code.
  */
 
+type ApplicabilityDimension = { name: string; values: string[] };
+
+interface ApplicabilitySummary {
+  state: "usable" | "unavailable";
+  subject_required: boolean;
+  // The backend sends canonical dimension names. Accept the object-map form
+  // and the named-entry form so this display layer never re-validates values.
+  dimensions: Record<string, string[]> | ApplicabilityDimension[];
+}
+
+function summaryDimensions(
+  summary: ApplicabilitySummary
+): ApplicabilityDimension[] {
+  const dimensions = summary.dimensions;
+  return Array.isArray(dimensions)
+    ? dimensions
+    : Object.entries(dimensions).map(([name, values]) => ({ name, values }));
+}
+
+// The scope edit endpoint accepts lesson dimensions only. Never send a hidden
+// subject or any other dimension through this editor.
+const SCOPE_DIMENSION_NAMES = ["difficulty", "category", "domain"] as const;
+type ScopeDimensionName = (typeof SCOPE_DIMENSION_NAMES)[number];
+type ScopeDimensions = Partial<Record<ScopeDimensionName, string[]>>;
+type ScopeDraft = Record<ScopeDimensionName, string>;
+
+function isScopeDimensionName(name: string): name is ScopeDimensionName {
+  return (SCOPE_DIMENSION_NAMES as readonly string[]).includes(name);
+}
+
+function scopeDimensionsFromSummary(
+  summary?: ApplicabilitySummary
+): ScopeDimensions {
+  const result: ScopeDimensions = {};
+  if (!summary || summary.state !== "usable" || summary.subject_required) {
+    return result;
+  }
+  for (const { name, values } of summaryDimensions(summary)) {
+    if (!isScopeDimensionName(name)) continue;
+    const cleaned = values.map((value) => value.trim()).filter(Boolean);
+    if (cleaned.length > 0) result[name] = Array.from(new Set(cleaned));
+  }
+  return result;
+}
+
+function scopeDraftFrom(dimensions: ScopeDimensions): ScopeDraft {
+  return {
+    difficulty: (dimensions.difficulty ?? []).join(", "),
+    category: (dimensions.category ?? []).join(", "),
+    domain: (dimensions.domain ?? []).join(", "),
+  };
+}
+
+function scopeDimensionsFromDraft(draft: ScopeDraft): ScopeDimensions {
+  const result: ScopeDimensions = {};
+  for (const name of SCOPE_DIMENSION_NAMES) {
+    const values = Array.from(
+      new Set(
+        draft[name]
+          .split(/[,\n]/)
+          .map((value) => value.trim())
+          .filter(Boolean)
+      )
+    );
+    if (values.length > 0) result[name] = values;
+  }
+  return result;
+}
+
+function hasScopeDimensions(dimensions: ScopeDimensions): boolean {
+  return SCOPE_DIMENSION_NAMES.some(
+    (name) => (dimensions[name]?.length ?? 0) > 0
+  );
+}
+
+/**
+ * A hidden subject cannot be preserved by a dimension-only edit, so an
+ * unusable or subject-bound summary has no edit control. A legacy candidate
+ * with no recorded summary has no hidden subject and may receive a scope.
+ */
+function scopeIsEditable(candidate: Candidate): boolean {
+  if (candidate.kind !== "skill") return false;
+  const summary = candidate.applicability_summary;
+  if (!summary) return true;
+  return summary.state === "usable" && !summary.subject_required;
+}
+
+interface ScopeUpdateIntent {
+  candidateId: string;
+  version: string;
+  operationId: string;
+  dimensions: ScopeDimensions;
+}
+
 interface Candidate {
   kind: "skill" | "mutation";
   id: string;
@@ -43,6 +137,10 @@ interface Candidate {
   code_complete?: boolean;
   apply_eligible?: boolean;
   reviewed?: boolean;
+  // Server-normalized scope from failure_pattern.applicability. Omitted when
+  // no scope was recorded; a present summary is already validated by the
+  // backend parser and must not be parsed again here.
+  applicability_summary?: ApplicabilitySummary;
 }
 
 interface Guidance {
@@ -77,9 +175,9 @@ function applyFailureMessage(error: any): string {
 interface AutoDevReviewPanelProps {
   agentId?: string | null;
   /**
-   * Optional display names keyed by the agent IDs already carried on each
-   * candidate. The workspace-wide review list spans agents, so reviewers need
-   * a name before approving or applying a skill. Missing names fall back to a
+   * Optional display names keyed by the candidate's own agent ID. These names
+   * describe agent identities only; reviewed business subjects are a separate
+   * namespace and are never looked up here. Missing names fall back to a
    * neutral label; the raw agent ID is never rendered.
    */
   agentNames?: Record<string, string | null | undefined>;
@@ -105,6 +203,136 @@ function AgentName({
   );
 }
 
+/** Compact reviewed scope. The server never sends the opaque subject ID. */
+function ReviewedScopeLine({ candidate }: { candidate: Candidate }) {
+  const summary = candidate.applicability_summary;
+  if (!summary) {
+    return (
+      <div data-testid="autodev-scope" data-scope-state="absent">
+        <p
+          className="text-xs text-muted-foreground"
+          data-testid="autodev-scope-absent"
+        >
+          Reviewed scope not recorded.
+        </p>
+      </div>
+    );
+  }
+  if (summary.state !== "usable") {
+    return (
+      <div data-testid="autodev-scope" data-scope-state="unavailable">
+        <p
+          className="text-xs text-muted-foreground"
+          data-testid="autodev-scope-unavailable"
+        >
+          Reviewed scope unavailable — specific record required.
+        </p>
+      </div>
+    );
+  }
+
+  const dimensions = summaryDimensions(summary);
+
+  return (
+    <div
+      className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground"
+      data-testid="autodev-scope"
+      data-scope-state={summary.subject_required ? "subject-unavailable" : "usable"}
+    >
+      {summary.subject_required ? (
+        <span data-testid="autodev-scope-subject-unavailable">
+          Specific record required — identity label unavailable.
+        </span>
+      ) : (
+        <span>Allowed task scope:</span>
+      )}
+      {dimensions.map(({ name, values }) => (
+        <Badge key={name} variant="secondary">
+          {name}: {values.join(", ")}
+        </Badge>
+      ))}
+    </div>
+  );
+}
+
+/** Small explicit editor for the lesson dimensions a reviewer may change. */
+function ScopeEditor({
+  candidate,
+  busy,
+  onSave,
+  onCancel,
+}: {
+  candidate: Candidate;
+  busy: boolean;
+  onSave: (dimensions: ScopeDimensions) => void;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState<ScopeDraft>(() =>
+    scopeDraftFrom(scopeDimensionsFromSummary(candidate.applicability_summary))
+  );
+  const dimensions = scopeDimensionsFromDraft(draft);
+  const valid = hasScopeDimensions(dimensions);
+
+  return (
+    <div
+      className="rounded border p-2 space-y-2"
+      data-testid="autodev-scope-editor"
+    >
+      <div data-testid={`autodev-scope-editor-${candidate.id}`}>
+        <p className="text-xs text-muted-foreground">
+          Changing the task scope requires reviewing this proposal again.
+        </p>
+        <div className="mt-2 space-y-2">
+          {SCOPE_DIMENSION_NAMES.map((name) => (
+            <label key={name} className="flex flex-col gap-1 text-xs">
+              <span className="capitalize">{name}</span>
+              <input
+                className="rounded border bg-transparent px-2 py-1 text-sm"
+                aria-label={name}
+                data-testid={`autodev-scope-${name}`}
+                name={name}
+                value={draft[name]}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    [name]: event.target.value,
+                  }))
+                }
+                placeholder="Comma-separated values"
+                disabled={busy}
+              />
+            </label>
+          ))}
+        </div>
+        {!valid && (
+          <p className="mt-2 text-xs text-red-600">
+            Enter at least one scope value.
+          </p>
+        )}
+        <div className="mt-2 flex gap-2">
+          <Button
+            size="sm"
+            disabled={busy || !valid}
+            onClick={() => onSave(dimensions)}
+            data-testid="autodev-scope-save"
+          >
+            Save scope
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={onCancel}
+            data-testid="autodev-scope-cancel"
+          >
+            Cancel
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AutoDevReviewPanel({
   agentId,
   agentNames,
@@ -124,6 +352,10 @@ export function AutoDevReviewPanel({
   const [reviewBusy, setReviewBusy] = useState(false);
   const pendingReviewRef = useRef<SkillReviewIntent | null>(null);
   const [pendingReview, setPendingReview] = useState<SkillReviewIntent | null>(null);
+  const pendingScopeUpdateRef = useRef<ScopeUpdateIntent | null>(null);
+  const [pendingScopeUpdate, setPendingScopeUpdate] =
+    useState<ScopeUpdateIntent | null>(null);
+  const [editingScopeId, setEditingScopeId] = useState<string | null>(null);
   // Frames are read from the socket's `onMessage` listener rather than the
   // `lastMessage` state slot. That slot is ONE slot: a burst of frames inside a
   // single render commit produces one commit, so an effect keyed on it sees only
@@ -165,6 +397,13 @@ export function AutoDevReviewPanel({
       const ctx = sameReviewContext(pendingCtx, approvedCtx) ? pendingCtx : null;
       const remembered = ctx ? loadSkillReview(ctx) ??
         (sameReviewContext(reviewCtxRef.current, ctx) ? pendingReviewRef.current : null) : null;
+      if (!sameReviewContext(reviewCtxRef.current, ctx)) {
+        // A scope-update replay is only meaningful inside the reviewer context
+        // in which it was sent.
+        pendingScopeUpdateRef.current = null;
+        setPendingScopeUpdate(null);
+        setEditingScopeId(null);
+      }
       reviewCtxRef.current = ctx;
       setReviewCtx(ctx);
       pendingReviewRef.current = remembered;
@@ -267,6 +506,117 @@ export function AutoDevReviewPanel({
     }
   };
 
+  const sendScopeUpdate = async (
+    intent: ScopeUpdateIntent,
+    ctx: SkillReviewContext,
+    reconcile = false
+  ) => {
+    if (reviewLock.current) return;
+    reviewLock.current = true;
+    setReviewBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const params = new URLSearchParams({
+        operation_id: intent.operationId,
+        expected_review_version: intent.version,
+      });
+      const response = await apiClient.put(
+        `/api/autodev/skills/${encodeURIComponent(intent.candidateId)}/applicability?${params}`,
+        {
+          schema: "atom-reviewed-applicability-1",
+          dimensions: intent.dimensions,
+        },
+        { retry: false }
+      );
+      const data = response?.data?.data ?? response?.data;
+      if (
+        response?.data?.success === false ||
+        data?.id !== intent.candidateId ||
+        data?.operation_id !== intent.operationId ||
+        !String(data?.operation_id).startsWith("reviewed-skill-decision:") ||
+        typeof data?.audit_id !== "string" ||
+        !data.audit_id ||
+        data?.reviewed_version !== intent.version ||
+        data?.verification?.status !== "verified" ||
+        data?.verification?.effect !== "committed" ||
+        data?.status !== "pending"
+      ) {
+        throw new Error("Scope update receipt did not verify");
+      }
+      if (!sameReviewContext(reviewCtxRef.current, ctx)) return;
+      pendingScopeUpdateRef.current = null;
+      setPendingScopeUpdate(null);
+      const refreshed = await load();
+      if (refreshed) {
+        setNotice(
+          reconcile
+            ? "Original scope update confirmed. Review this proposal again."
+            : "Scope saved. Review this proposal again before approving or applying."
+        );
+      } else {
+        setError(
+          "The scope update was verified, but the current list could not be refreshed. Reload to check it."
+        );
+      }
+    } catch (error: any) {
+      if (!sameReviewContext(reviewCtxRef.current, ctx)) return;
+      const detail = error?.response?.data?.detail;
+      if (detail?.verification?.effect === "none") {
+        pendingScopeUpdateRef.current = null;
+        setPendingScopeUpdate(null);
+        await load();
+        setError(
+          "The scope update was refused; nothing changed. Review the current proposal before editing again."
+        );
+      } else {
+        // Keep the exact pending operation (context, key and payload) for an
+        // explicit replay. Never retry an unconfirmed update silently.
+        await load();
+        setError(
+          "Scope update confirmation unavailable. Check the original scope update before another action."
+        );
+      }
+    } finally {
+      reviewLock.current = false;
+      setReviewBusy(false);
+    }
+  };
+
+  const saveScope = async (
+    candidate: Candidate,
+    dimensions: ScopeDimensions
+  ) => {
+    if (
+      reviewLock.current ||
+      pendingReviewRef.current ||
+      pendingScopeUpdateRef.current
+    ) {
+      return;
+    }
+    const ctx = reviewCtxRef.current;
+    if (!ctx || !candidate.review_version || !scopeIsEditable(candidate)) {
+      setError(
+        "Refresh to load the current proposal scope before editing it."
+      );
+      return;
+    }
+    if (!hasScopeDimensions(dimensions)) {
+      setError("Enter at least one scope value.");
+      return;
+    }
+    const intent: ScopeUpdateIntent = {
+      candidateId: candidate.id,
+      version: candidate.review_version,
+      operationId: `reviewed-skill-decision:${newCreationOperationId()}`,
+      dimensions,
+    };
+    pendingScopeUpdateRef.current = intent;
+    setPendingScopeUpdate(intent);
+    setEditingScopeId(null);
+    await sendScopeUpdate(intent, ctx);
+  };
+
   const act = async (candidate: Candidate, action: "approve" | "reject") => {
     if (candidate.kind === "mutation") {
       setNotice(null);
@@ -277,7 +627,7 @@ export function AutoDevReviewPanel({
       } catch { setError("Action failed — try again"); }
       return;
     }
-    if (reviewLock.current || pendingReviewRef.current) return;
+    if (reviewLock.current || pendingReviewRef.current || pendingScopeUpdateRef.current) return;
     const ctx = reviewCtxRef.current;
     if (!ctx || !candidate.review_version || candidate.code_complete !== true) {
       setError("Refresh to load the complete current proposal before deciding.");
@@ -300,7 +650,7 @@ export function AutoDevReviewPanel({
   const reviewInfoMissing = (candidate: Candidate) => candidate.kind === "skill" &&
     (!reviewCtx || !candidate.review_version || candidate.code_complete !== true);
   const reviewDisabled = (candidate: Candidate) => candidate.kind === "skill" &&
-    (reviewBusy || !!pendingReview || reviewInfoMissing(candidate));
+    (reviewBusy || !!pendingReview || !!pendingScopeUpdate || reviewInfoMissing(candidate));
   const reviewInfoHint = (candidate: Candidate) => reviewInfoMissing(candidate) ? (
     <p className="text-sm text-muted-foreground">Refresh to load the complete current proposal before deciding.</p>
   ) : null;
@@ -309,6 +659,9 @@ export function AutoDevReviewPanel({
   // prompt instructions only; generated code stays review-only and is never
   // executed or used to widen this agent's authority.
   const applyReviewedSkill = async (id: string) => {
+    if (reviewLock.current || pendingReviewRef.current || pendingScopeUpdateRef.current) {
+      return;
+    }
     setNotice(null);
     setError(null);
     setApplyingId(id);
@@ -341,6 +694,38 @@ export function AutoDevReviewPanel({
     }
   };
 
+  const scopeControls = (candidate: Candidate) => {
+    if (!scopeIsEditable(candidate)) return null;
+    if (editingScopeId === candidate.id) {
+      return (
+        <ScopeEditor
+          key={`${candidate.id}:${candidate.review_version ?? ""}`}
+          candidate={candidate}
+          busy={reviewBusy || !!pendingReview || !!pendingScopeUpdate}
+          onSave={(dimensions) => void saveScope(candidate, dimensions)}
+          onCancel={() => setEditingScopeId(null)}
+        />
+      );
+    }
+    return (
+      <div>
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid={`autodev-scope-edit-${candidate.id}`}
+          disabled={reviewBusy || !!pendingReview || !!pendingScopeUpdate}
+          onClick={() => {
+            setError(null);
+            setNotice(null);
+            setEditingScopeId(candidate.id);
+          }}
+        >
+          Edit scope
+        </Button>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-4" data-testid="autodev-review-panel">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -365,6 +750,26 @@ export function AutoDevReviewPanel({
           <Button variant="outline" size="sm" disabled={reviewBusy || !reviewCtx}
             onClick={() => { if (reviewCtx) void sendSkillReview(pendingReview, reviewCtx, true); }}>
             {reviewBusy ? "Checking…" : "Check original decision"}
+          </Button>
+        </div>
+      )}
+      {pendingScopeUpdate && (
+        <div
+          className="rounded border p-3 text-sm"
+          data-testid="autodev-scope-update-pending"
+        >
+          <p>Check the original scope update before making another change.</p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={reviewBusy || !reviewCtx}
+            onClick={() => {
+              if (reviewCtx) {
+                void sendScopeUpdate(pendingScopeUpdate, reviewCtx, true);
+              }
+            }}
+          >
+            {reviewBusy ? "Checking…" : "Check original scope update"}
           </Button>
         </div>
       )}
@@ -400,6 +805,12 @@ export function AutoDevReviewPanel({
         )}
         {candidates.map((c) => (
           <div key={c.id} className="rounded-md border p-3 space-y-2">
+            {c.kind === "skill" && (
+              <>
+                <ReviewedScopeLine candidate={c} />
+                {scopeControls(c)}
+              </>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <Badge variant={c.kind === "mutation" ? "default" : "secondary"}>
@@ -465,6 +876,8 @@ export function AutoDevReviewPanel({
                 className="rounded-md border border-green-300 bg-green-50 p-3 space-y-2 dark:border-green-800 dark:bg-green-950"
                 data-testid={`autodev-approved-skill-${c.id}`}
               >
+                <ReviewedScopeLine candidate={c} />
+                {scopeControls(c)}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <Badge variant="secondary">
@@ -480,7 +893,12 @@ export function AutoDevReviewPanel({
                       <Button
                         size="sm"
                         onClick={() => applyReviewedSkill(c.id)}
-                        disabled={applyingId !== null || !!pendingReview || reviewBusy}
+                        disabled={
+                          applyingId !== null ||
+                          !!pendingReview ||
+                          !!pendingScopeUpdate ||
+                          reviewBusy
+                        }
                       >
                         {applyingId === c.id ? "Applying…" : "Apply"}
                       </Button>
