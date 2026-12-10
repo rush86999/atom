@@ -23,6 +23,15 @@ jest.mock('../../storage/secureTokenStorage', () => ({
   secureDelete: jest.fn(),
 }));
 
+// The API service must consume the shared resolver at construction time. Return
+// a synthetic deployment origin here so the test fails if api.ts hardcodes a
+// default or bypasses the resolver. Production/default resolution itself is
+// covered by backendOrigin.test.ts.
+jest.mock('../../config/backendOrigin', () => ({
+  __esModule: true,
+  getApiOrigin: jest.fn(() => 'https://sdk55-api.example.test'),
+}));
+
 jest.mock('axios', () => {
   const axiosInstance: any = {
     get: jest.fn(),
@@ -51,6 +60,8 @@ const mockSecureDelete = secureDelete as jest.Mock;
 
 const mockedAxios = jest.requireMock('axios');
 const mockClient = mockedAxios.create.mock.results[0].value;
+const clientCreateConfig = mockedAxios.create.mock.calls[0][0];
+const sharedApiOrigin = 'https://sdk55-api.example.test';
 
 // The ApiService constructor registers these handlers at import time.
 // Capture the function references NOW — jest.clearAllMocks() wipes the
@@ -381,18 +392,11 @@ describe('apiService', () => {
       }
     });
 
-    test('should use the production base URL outside dev builds', () => {
-      jest.isolateModules(() => {
-        (global as any).__DEV__ = false;
-        try {
-          const { apiService: prodApi } = require('../../services/api');
-          expect((prodApi as any).client.defaults.baseURL).toBe(
-            'https://api.atom-platform.com'
-          );
-        } finally {
-          (global as any).__DEV__ = true;
-        }
-      });
+    test('should configure Axios with the shared resolved API origin', () => {
+      expect(clientCreateConfig).toEqual(
+        expect.objectContaining({ baseURL: sharedApiOrigin })
+      );
+      expect(mockClient.defaults.baseURL).toBe(sharedApiOrigin);
     });
   });
 });

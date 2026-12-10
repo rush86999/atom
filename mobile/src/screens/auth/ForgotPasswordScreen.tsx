@@ -29,12 +29,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { AuthScreenNavigationProp } from '../../navigation/types';
 import * as SecureStore from 'expo-secure-store';
-import Constants from 'expo-constants';
+import { getApiOrigin } from '../../config/backendOrigin';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 // API Base URL
-const API_BASE_URL = Constants.expoConfig?.extra?.apiUrl || 'http://localhost:8000';
+const API_BASE_URL = getApiOrigin();
 
 // Constants
 const RESET_COOLDOWN_KEY = 'atom_reset_cooldown';

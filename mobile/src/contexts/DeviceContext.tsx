@@ -11,10 +11,10 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { Platform, Alert } from 'react-native';
 import * as Device from 'expo-device';
-import Constants from 'expo-constants';
 import { useAuth } from './AuthContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { secureGet, secureSet, secureDelete } from '../storage/secureTokenStorage';
+import { getApiOrigin } from '../config/backendOrigin';
 
 // Expo modules for permissions
 import { Camera as ExpoCamera } from 'expo-camera';
@@ -62,8 +62,8 @@ const DEVICE_REGISTERED_KEY = 'atom_device_registered';
 const CAPABILITIES_KEY = 'atom_device_capabilities';
 const LAST_SYNC_KEY = 'atom_last_sync';
 
-// API Base URL - use Constants.expoConfig pattern for Jest compatibility
-const API_BASE_URL = Constants.expoConfig?.extra?.apiUrl || 'http://localhost:8000';
+// API Base URL - use the shared origin resolver for Jest compatibility
+const API_BASE_URL = getApiOrigin();
 
 /**
  * DeviceProvider Component
