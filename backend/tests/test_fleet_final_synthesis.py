@@ -2432,3 +2432,218 @@ def test_no_proposals_means_a_missing_recommendation_stays_missing(world):
     assert "List the highest-impact corrective actions: MISSING" in (
         result["final_output"])
     assert result["final_synthesis"]["recommendations_relabelled"] is False
+
+
+# Exact field failure: a plain "and" list inside the declared component group
+# was read as one label ("freight surcharges 7000 USD and overtime"), discarding
+# the first amount and computing a false 5,000 subtotal / 13,000 residual.
+WAREHOUSE_OVERHEAD_TASK = (
+    "Explain the monthly warehouse operating cost overrun. Supplied figures: "
+    "total overrun 18000 USD; components: freight surcharges 7000 USD and "
+    "overtime 5000 USD."
+)
+
+
+def test_declared_components_separated_by_plain_and_are_both_counted():
+    reconciliation = FleetAdmiral._quantitative_reconciliation(
+        WAREHOUSE_OVERHEAD_TASK)
+
+    assert reconciliation["withheld_reason"] == ""
+    check = reconciliation["checks"][0]
+    assert check["kind"] == "total_vs_components"
+    assert check["total"] == 18000
+    assert check["component_labels"] == ["freight surcharges", "overtime"]
+    assert check["component_sum"] == 12000
+    assert check["residual"] == 6000
+    assert "The 2 declared component(s) sum to 12,000 USD." in (
+        check["statement"])
+    assert "Total minus components = 6,000 USD" in check["statement"]
+    assert "5,000" not in check["statement"]
+    assert "13,000" not in check["statement"]
+
+
+# The nearby natural-label case: comma-and list syntax must not split the
+# conjunction that belongs to one component's label.
+NATURAL_CONJUNCTION_TASK = (
+    "Explain the monthly warehouse operating cost overrun. Supplied figures: "
+    "total overrun 18000 USD; components: research and development 7000 USD, "
+    "and overtime 5000 USD."
+)
+
+
+def test_comma_and_list_preserves_a_conjunction_inside_a_component_label():
+    reconciliation = FleetAdmiral._quantitative_reconciliation(
+        NATURAL_CONJUNCTION_TASK)
+
+    check = reconciliation["checks"][0]
+    assert check["component_labels"] == [
+        "research and development", "overtime"]
+    assert check["component_sum"] == 12000
+    assert check["residual"] == 6000
+
+
+# Splitting the conjunction must still leave the mixed-currency guard in
+# charge: two components in different currencies are never added.
+MIXED_AND_COMPONENT_TASK = (
+    "Explain the monthly warehouse operating cost overrun. Supplied figures: "
+    "total overrun 18000 USD; components: freight surcharges 7000 USD and "
+    "overtime 5000 EUR."
+)
+
+
+def test_and_separated_components_with_mixed_currencies_are_still_refused():
+    reconciliation = FleetAdmiral._quantitative_reconciliation(
+        MIXED_AND_COMPONENT_TASK)
+
+    assert reconciliation["checks"] == []
+    assert reconciliation["withheld_reason"] == "mixed_units"
+    assert [figure["label"] for figure in reconciliation["figures"]] == [
+        "total overrun", "freight surcharges", "overtime"]
+
+
+# A role-typed baseline/actual pair and a contributor group can both use plain
+# "and"; neither pair may collapse into one figure labelled "target ... and
+# closed" / "churn ... and slipped deals".
+ROLE_AND_TASK = (
+    "Diagnose the quarterly shortfall. Supplied figures: target 240000 USD and "
+    "closed 198000 USD; contributors: churn 21000 USD and slipped deals 15000 "
+    "USD."
+)
+
+
+def test_and_separated_role_pair_and_contributors_are_not_merged():
+    reconciliation = FleetAdmiral._quantitative_reconciliation(ROLE_AND_TASK)
+
+    check = reconciliation["checks"][0]
+    assert check["kind"] == "baseline_minus_actual"
+    assert check["baseline_label"] == "target"
+    assert check["actual_label"] == "closed"
+    assert check["total"] == 42000
+    assert check["component_labels"] == ["churn", "slipped deals"]
+    assert check["component_sum"] == 36000
+    assert check["residual"] == 6000
+    assert check["attribution"] == "request"
+
+
+# Exact failing presentation from the warehouse replay: the check computes a
+# 12,000 USD subtotal and a 6,000 USD residual, but the model still prints
+# "18,000 USD = 7,000 USD + 5,000 USD". The residual is present, so the old
+# acceptance path kept the false equation. It must be rejected and replaced by
+# the existing deterministic reconciliation body.
+WAREHOUSE_FALSE_EQUATION_MESSAGE = (
+    "**DIRECT ANSWER:**\n"
+    "The monthly warehouse operating cost overrun is 18,000 USD.\n\n"
+    "**QUANTITATIVE RECONCILIATION:**\n"
+    "18,000 USD = 7,000 USD + 5,000 USD.\n"
+    "The computed remainder is $6,000 USD, which is unexplained.\n"
+)
+
+
+@pytest.mark.parametrize("equation", [
+    "18,000 USD = 7,000 USD + 5,000 USD",
+    "$18,000 = $7,000 + $5,000",
+])
+def test_false_standalone_addition_equation_is_replaced(equation):
+    message = WAREHOUSE_FALSE_EQUATION_MESSAGE.replace(
+        "18,000 USD = 7,000 USD + 5,000 USD", equation)
+    reply, metadata = FleetAdmiral._reconcile_synthesis_text(
+        WAREHOUSE_OVERHEAD_TASK, message)
+
+    assert metadata == {
+        "checked": True, "corrected": True, "residual": 6000,
+        "conditional": False}
+    assert equation not in reply
+    assert "The monthly warehouse operating cost overrun is 18,000 USD." in reply
+    assert "subtotal: 12,000 USD." in reply
+    assert "Residual: 6,000 USD." in reply
+    assert reply.count("QUANTITATIVE RECONCILIATION") == 1
+
+
+def test_false_standalone_addition_equation_is_replaced_in_final_rendering(world):
+    _seed_chain(world)
+    llm = FakeLLM(content=WAREHOUSE_FALSE_EQUATION_MESSAGE)
+    result = _run(world, llm, task=WAREHOUSE_OVERHEAD_TASK)
+
+    assert result["success"] is True, result
+    output = result["final_output"]
+    assert "18,000 USD = 7,000 USD + 5,000 USD" not in output
+    assert "12,000 USD" in output and "6,000 USD" in output
+    assert result["final_synthesis"]["reconciliation"] == {
+        "checked": True, "corrected": True, "residual": 6000,
+        "conditional": False}
+    assert _durable_result(world)["final_output"] == output
+
+
+@pytest.mark.parametrize("equation", [
+    "12,000 USD = 7,000 USD + 5,000 USD",
+    "18,000 USD = 12,000 USD + 6,000 USD",
+    "$18,000 = $12,000 + $6,000",
+])
+def test_correct_standalone_addition_equation_is_preserved(equation):
+    original = (
+        "**QUANTITATIVE RECONCILIATION:**\n"
+        f"{equation}.\n"
+        "The computed remainder is $6,000 USD, which is unexplained; the "
+        "breakdown is not complete.\n"
+    )
+
+    reply, metadata = FleetAdmiral._reconcile_synthesis_text(
+        WAREHOUSE_OVERHEAD_TASK, original)
+
+    assert reply == original
+    assert metadata == {
+        "checked": True, "corrected": False, "residual": 6000,
+        "conditional": False}
+
+
+def test_equation_outside_the_checked_section_is_not_rewritten():
+    """Section boundaries stay intact: only the checked body is inspected."""
+    original = (
+        "**DIRECT ANSWER:**\n"
+        "The total is 18,000 USD = 7,000 USD + 5,000 USD.\n\n"
+        "**QUANTITATIVE RECONCILIATION:**\n"
+        "The 2 declared components sum to 12,000 USD. The computed remainder "
+        "is $6,000 USD, which is unexplained.\n"
+    )
+
+    reply, metadata = FleetAdmiral._reconcile_synthesis_text(
+        WAREHOUSE_OVERHEAD_TASK, original)
+
+    assert reply == original
+    assert metadata == {
+        "checked": True, "corrected": False, "residual": 6000,
+        "conditional": False}
+
+
+def test_equation_with_an_ungrounded_amount_is_not_rewritten():
+    """Only arithmetic on already-grounded figures is judged."""
+    original = (
+        "**QUANTITATIVE RECONCILIATION:**\n"
+        "18,000 USD = 9,000 USD + 8,000 USD.\n"
+        "The computed remainder is $6,000 USD, which is unexplained.\n"
+    )
+
+    reply, metadata = FleetAdmiral._reconcile_synthesis_text(
+        WAREHOUSE_OVERHEAD_TASK, original)
+
+    assert reply == original
+    assert metadata == {
+        "checked": True, "corrected": False, "residual": 6000,
+        "conditional": False}
+
+
+def test_mixed_currency_equation_is_not_treated_as_grounded_arithmetic():
+    """A different unit/currency is not verified, so the prose stays put."""
+    original = (
+        "**QUANTITATIVE RECONCILIATION:**\n"
+        "18,000 EUR = 7,000 EUR + 5,000 EUR.\n"
+        "The computed remainder is $6,000 USD, which is unexplained.\n"
+    )
+
+    reply, metadata = FleetAdmiral._reconcile_synthesis_text(
+        WAREHOUSE_OVERHEAD_TASK, original)
+
+    assert reply == original
+    assert metadata == {
+        "checked": True, "corrected": False, "residual": 6000,
+        "conditional": False}

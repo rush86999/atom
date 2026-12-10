@@ -422,4 +422,80 @@ describe('useChatInterface — turn binding', () => {
       expect(answers(result).some((m: any) => m.content === 'legacy answer')).toBe(true);
     });
   });
+
+  describe('document sources from metadata', () => {
+    it('maps only valid document_sources from the immediate HTTP response', async () => {
+      const { result } = mountChat();
+      await act(async () => { result.current.setInput('q'); });
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              message: 'answer with sources',
+              session_id: SESSION,
+              metadata: {
+                document_sources: [
+                  { resource_id: 'doc/1', file_name: 'Brief.pdf' },
+                  { resource_id: 'doc 2', file_name: 'Notes.txt' },
+                  { resource_id: '', file_name: 'empty.pdf' },
+                  { resource_id: 'missing-name' },
+                  { resource_id: 7, file_name: 'numeric.pdf' },
+                  null,
+                ],
+              },
+            },
+          });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+
+      await act(async () => { await result.current.handleSend(); });
+
+      const answer = answers(result).find((m: any) => m.content === 'answer with sources');
+      expect(answer?.documentSources).toEqual([
+        { resourceId: 'doc/1', fileName: 'Brief.pdf' },
+        { resourceId: 'doc 2', fileName: 'Notes.txt' },
+      ]);
+    });
+
+    it('maps only valid document_sources from saved history', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [{
+                id: 'h1',
+                message: 'question',
+                response: {
+                  message: 'history answer',
+                  metadata: {
+                    document_sources: [
+                      { resource_id: 'hist-1', file_name: 'History.pdf' },
+                      { resource_id: '', file_name: 'bad.pdf' },
+                      { resource_id: 'hist-2' },
+                    ],
+                  },
+                },
+              }],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountChat();
+      await waitFor(() => {
+        expect(answers(result).some((m: any) => m.content === 'history answer')).toBe(true);
+      });
+      const answer = answers(result).find((m: any) => m.content === 'history answer');
+      expect(answer?.documentSources).toEqual([
+        { resourceId: 'hist-1', fileName: 'History.pdf' },
+      ]);
+    });
+  });
 });

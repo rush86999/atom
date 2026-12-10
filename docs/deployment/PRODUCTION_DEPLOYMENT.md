@@ -2,9 +2,17 @@
 
 ## Current qualification
 
-The [app goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md) tracks production readiness. A controlled PostgreSQL exercise verified cutover and failback with two API processes. [The retained result](../acceptance/evidence/postgres_standby_promotion_20261206/application-controlled-failback.json) records the checks and cleanup. Production ingress, live provider delivery, and recovery in the intended deployment topology remain open.
+The [app goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md) tracks production readiness. A controlled PostgreSQL exercise verified cutover and failback with two API processes. [The retained result](../acceptance/evidence/postgres_standby_promotion_20261206/application-controlled-failback.json) records the checks and cleanup. A separate current named-point PostgreSQL receipt is merged in [#1344](https://github.com/rush86999/atom/pull/1344).
 
-The repository includes a [DigitalOcean single-app example](../../deploy/digitalocean/app.yaml) and a [Docker Compose example](../../infra/docker-compose.prod.yml). Use the environment's approved deployment configuration and recovery objectives for a production exercise.
+The [hosted production Compose run](https://github.com/rush86999/atom/actions/runs/48199280948/job/147947113469) verified browser sign-in as the original account after container recreation, migration, app data persistence and matching frontend/backend profiles.
+
+A December 9 local replay used two API processes with a shared synthetic SQLite
+database and a manually switched loopback relay. The same Chromium session opened
+the completed assignment after the switch. Each process served seven successful
+signed reads. The tested checkout was `5210c1678`, with `550df64bf` as the main
+reference.
+
+The repository includes a [DigitalOcean single-app example](../../deploy/digitalocean/app.yaml) and a [Docker Compose example](../../infra/docker-compose.prod.yml). Use the environment's approved deployment configuration and recovery objectives for a production exercise. A production claim requires the intended production ingress, sustained multiworker workload, measured recovery and live provider delivery.
 
 ## Historical Fly.io deployment notes
 

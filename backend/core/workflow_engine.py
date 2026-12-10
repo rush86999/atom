@@ -12,6 +12,7 @@ import asyncio
 import copy
 from core.asyncio_compat import get_event_loop, iscoroutinefunction
 from enum import Enum
+import hashlib
 import json
 from datetime import datetime, timezone
 import logging
@@ -35,6 +36,8 @@ from core.exceptions import (
 from core.llm.byok_handler import _CallerDeadlineExceeded
 from core.execution_state_manager import (
     EXECUTION_SCOPE_KEY,
+    MANUAL_BRANCH_CONTEXT_KEY,
+    MANUAL_GRAPH_CONTEXT_KEY,
     ExecutionStateManager,
     frozen_execution_identity,
     get_state_manager,
@@ -550,6 +553,168 @@ def _deadline_step_error(
         service, step_id, timeout, message=message)
 
 
+# Manual branch receipts are bounded: an ordinary editor graph is small, and
+# an oversized/malformed graph must simply omit the plan rather than persist an
+# unbounded server receipt.
+_MANUAL_GRAPH_MAX_NODES = 500
+_MANUAL_GRAPH_MAX_EDGES = 2000
+_MANUAL_GRAPH_MAX_MATERIAL_BYTES = 2 * 1024 * 1024
+_MANUAL_GRAPH_MAX_CONTEXT_BYTES = 512 * 1024
+
+
+def _manual_graph_plan(
+    workflow: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Build the compact server receipt for a manual conditional graph.
+
+    The digest is computed over stable graph material (node id/type/config and
+    every edge's id/source/target/condition) so a later execution or resume can
+    prove it is still running the definition the row was created from. The
+    persisted plan deliberately keeps only node ids and
+    ``ordinal/id/source/target/conditional`` edge facts: conditions, inputs and
+    parameters never enter the receipt.
+
+    Malformed or oversized graphs return ``None`` so the caller omits the plan
+    entirely and the run keeps the legacy manual behavior.
+    """
+    if not isinstance(workflow, dict):
+        return None
+    raw_nodes = workflow.get("nodes")
+    raw_connections = workflow.get("connections")
+    if not isinstance(raw_nodes, list) or not isinstance(raw_connections, list):
+        return None
+    if not raw_nodes:
+        return None
+    if (len(raw_nodes) > _MANUAL_GRAPH_MAX_NODES
+            or len(raw_connections) > _MANUAL_GRAPH_MAX_EDGES):
+        return None
+
+    node_ids: List[str] = []
+    seen_nodes = set()
+    material_nodes: List[Dict[str, Any]] = []
+    for node in raw_nodes:
+        if not isinstance(node, dict):
+            return None
+        node_id = node.get("id")
+        if (not isinstance(node_id, str) or not node_id
+                or node_id in seen_nodes):
+            return None
+        config = node.get("config", {})
+        if config is None:
+            config = {}
+        if not isinstance(config, dict):
+            return None
+        seen_nodes.add(node_id)
+        node_ids.append(node_id)
+        material_nodes.append({
+            "id": node_id,
+            "type": node.get("type"),
+            "config": config,
+        })
+
+    material_edges: List[Dict[str, Any]] = []
+    compact_edges: List[Dict[str, Any]] = []
+    for ordinal, connection in enumerate(raw_connections):
+        if not isinstance(connection, dict):
+            return None
+        source = connection.get("source")
+        target = connection.get("target")
+        if not isinstance(source, str) or source not in seen_nodes:
+            return None
+        if not isinstance(target, str) or target not in seen_nodes:
+            return None
+        condition = connection.get("condition")
+        if condition is not None and not isinstance(condition, str):
+            return None
+        connection_id = connection.get("id")
+        if connection_id is not None and not isinstance(connection_id, str):
+            return None
+        material_edges.append({
+            "id": connection_id,
+            "source": source,
+            "target": target,
+            "condition": condition,
+        })
+        compact_edges.append({
+            "ordinal": ordinal,
+            "id": connection_id,
+            "source": source,
+            "target": target,
+            "conditional": bool(condition),
+        })
+
+    try:
+        material_bytes = json.dumps(
+            {"nodes": material_nodes, "connections": material_edges},
+            sort_keys=True, default=str, separators=(",", ":"),
+        ).encode("utf-8")
+    except (TypeError, ValueError):
+        return None
+    if len(material_bytes) > _MANUAL_GRAPH_MAX_MATERIAL_BYTES:
+        return None
+
+    plan = {
+        "definition_digest": hashlib.sha256(material_bytes).hexdigest(),
+        "nodes": node_ids,
+        "edges": compact_edges,
+    }
+    try:
+        plan_bytes = json.dumps(
+            plan, sort_keys=True, default=str, separators=(",", ":"),
+        ).encode("utf-8")
+    except (TypeError, ValueError):
+        return None
+    if len(plan_bytes) > _MANUAL_GRAPH_MAX_CONTEXT_BYTES:
+        return None
+    return plan
+
+
+def _manual_graph_plan_for_state(
+    workflow: Dict[str, Any],
+    state: Any,
+) -> Optional[Dict[str, Any]]:
+    """Return the stored manual plan only when it still matches this graph.
+
+    Execution and resume both call this from the live durable state. Any
+    identity, digest or compact-plan mismatch (including a malformed or now
+    oversized graph) omits the plan, so no branch proof is attempted.
+    """
+    if not isinstance(state, dict):
+        return None
+    context = state.get("context")
+    if isinstance(context, str):
+        try:
+            context = json.loads(context)
+        except (TypeError, ValueError):
+            return None
+    if not isinstance(context, dict):
+        return None
+    stored = context.get(MANUAL_GRAPH_CONTEXT_KEY)
+    if not isinstance(stored, dict):
+        return None
+
+    execution_id = str(state.get("execution_id") or "")
+    workflow_id = str(
+        state.get("workflow_id") or workflow.get("id") or "")
+    if (not execution_id
+            or str(stored.get("execution_id") or "") != execution_id
+            or not workflow_id
+            or str(stored.get("workflow_id") or "") != workflow_id):
+        return None
+
+    plan = _manual_graph_plan(workflow)
+    if plan is None:
+        return None
+    if plan["definition_digest"] != str(
+            stored.get("definition_digest") or ""):
+        return None
+    if plan["nodes"] != stored.get("nodes"):
+        return None
+    if plan["edges"] != stored.get("edges"):
+        return None
+    return plan
+
+
 class WorkflowEngine:
     #: Canonical service registry names. The bound executor methods are
     #: resolved lazily in ``_service_registry`` so tests can still replace a
@@ -885,6 +1050,7 @@ class WorkflowEngine:
         background_tasks: Any = None,
         *,
         scope: Optional[Dict[str, Any]] = None,
+        manual_branch_proof: bool = False,
     ) -> str:
         """Start a new workflow execution.
 
@@ -895,6 +1061,11 @@ class WorkflowEngine:
         durable owner/user/tenant stamp and every later resume resolve the
         same scope. Any marker already in ``input_data`` is stripped by the
         writer and never treated as identity.
+
+        ``manual_branch_proof`` is the explicit opt-in used only by the normal
+        manual graph execute route after its authorizations. Event, compiled,
+        scheduled and legacy resume paths never pass it. When the graph is
+        valid and bounded, the compact receipt is written with the new row.
         """
         # Convert graph to steps if needed
         if not workflow.get("steps") and "nodes" in workflow:
@@ -913,18 +1084,20 @@ class WorkflowEngine:
             "user_id": scope_values.get("user_id"),
         })
         input_data = strip_execution_scope(input_data)
+        manual_graph = (
+            _manual_graph_plan(workflow) if manual_branch_proof else None)
 
-        # Only pass the identity keyword when a trusted scope was proven. An
-        # unscoped run (no authenticated caller scope) keeps the historical
-        # two-argument call, so positional-only/fake writers still work.
+        # Only pass optional keywords when they were actually proven/built. An
+        # unscoped legacy run keeps the historical two-argument call, so
+        # positional-only/fake writers still work.
+        create_kwargs: Dict[str, Any] = {}
         if trusted_scope:
-            execution_id = await self.state_manager.create_execution(
-                workflow["id"], input_data, identity=trusted_scope,
-            )
-        else:
-            execution_id = await self.state_manager.create_execution(
-                workflow["id"], input_data,
-            )
+            create_kwargs["identity"] = trusted_scope
+        if manual_graph is not None:
+            create_kwargs["manual_graph"] = manual_graph
+        execution_id = await self.state_manager.create_execution(
+            workflow["id"], input_data, **create_kwargs,
+        )
 
         # Phase 5: publish a WORKFLOW_STARTED event for the EventBus.
         self._publish_orchestration_event(
@@ -1056,6 +1229,75 @@ class WorkflowEngine:
                 return True
         return False
 
+    @staticmethod
+    def _prove_branch_completion(
+        step_status: Dict[str, str],
+        reverse_adjacency: Dict[str, List[Dict[str, Any]]],
+        branch_decisions: Dict[int, str],
+        conditional_ordinals: Dict[int, int],
+        conditional_edges: Dict[int, Dict[str, Any]],
+    ) -> bool:
+        """Prove that a branch run has no unselected work left to execute.
+
+        Only a pending non-root node may be pruned, and only when every
+        incoming edge is either a recorded ``NOT_MATCHED`` decision from a
+        completed source or comes from an already-proved pruned node. The
+        fixed point safely walks descendants without recursing through cycles.
+        A completed run additionally requires a recorded ``MATCHED`` edge whose
+        source and target are both completed. No step status is rewritten.
+        """
+        if not branch_decisions:
+            return False
+
+        roots = {
+            step_id for step_id in step_status
+            if not reverse_adjacency.get(step_id)
+        }
+        pruned = set()
+
+        def edge_is_unselected(conn):
+            source = conn.get("source")
+            if source in pruned:
+                return True
+            ordinal = conditional_ordinals.get(id(conn))
+            return (
+                ordinal is not None
+                and step_status.get(source) == "COMPLETED"
+                and branch_decisions.get(ordinal)
+                == ConditionOutcome.NOT_MATCHED.value
+            )
+
+        changed = True
+        while changed:
+            changed = False
+            for step_id, status in step_status.items():
+                if (status != "PENDING" or step_id in pruned
+                        or step_id in roots):
+                    continue
+                incoming = reverse_adjacency.get(step_id) or []
+                if incoming and all(
+                        edge_is_unselected(conn) for conn in incoming):
+                    pruned.add(step_id)
+                    changed = True
+
+        if any(
+            status != "COMPLETED" and step_id not in pruned
+            for step_id, status in step_status.items()
+        ):
+            return False
+
+        for ordinal, outcome in branch_decisions.items():
+            if outcome != ConditionOutcome.MATCHED.value:
+                continue
+            connection = conditional_edges.get(ordinal)
+            if not isinstance(connection, dict):
+                continue
+            if (step_status.get(connection.get("source")) == "COMPLETED"
+                    and step_status.get(connection.get("target"))
+                    == "COMPLETED"):
+                return True
+        return False
+
     async def _execute_workflow_graph(self, execution_id: str, workflow: Dict[str, Any], state: Dict[str, Any], ws_manager, user_id: str, start_time: datetime) -> None:
         """
         Execute workflow using graph traversal with conditional branching and parallel execution.
@@ -1077,9 +1319,10 @@ class WorkflowEngine:
         adjacency = graph["adjacency"]
         reverse_adjacency = graph["reverse_adjacency"]
 
-        # Event runs carry a frozen admission graph. Only that graph is audited;
-        # manual graph workflows keep the existing boolean caller and receive
-        # no context evidence.
+        # Event runs carry a frozen admission graph. A separate compact manual
+        # plan may be present only for ordinary manual graph POSTs. Only a
+        # plan that still matches this live workflow is used; event and legacy
+        # manual behavior is otherwise unchanged.
         frozen_connections = None
         context = state.get("context") if isinstance(state, dict) else None
         if isinstance(context, str):
@@ -1109,12 +1352,18 @@ class WorkflowEngine:
                 if not snapshot_id or snapshot_id == workflow_id:
                     frozen_connections = snapshot["connections"]
 
+        manual_plan = None
+        if (frozen_connections is None
+                and not str(execution_id).startswith("evt_")):
+            manual_plan = _manual_graph_plan_for_state(workflow, state)
+
         # Track evaluated conditional connections in local memory only. Each
-        # decision is keyed by the edge's ordinal in the frozen snapshot
-        # connection list; it never feeds activation, joins, completion or
-        # resume.
+        # decision is keyed by the edge's ordinal in the frozen snapshot (event)
+        # or compact plan (manual) connection list. At terminal readback, these
+        # decisions can prove why an unselected path has no completed steps.
         branch_decisions: Dict[int, str] = {}
         conditional_ordinals: Dict[int, int] = {}
+        conditional_edges: Dict[int, Dict[str, Any]] = {}
         if isinstance(frozen_connections, list):
             used_ordinals = set()
             for conn in graph["connections"]:
@@ -1123,7 +1372,34 @@ class WorkflowEngine:
                         used_ordinals.add(index)
                         if isinstance(conn, dict) and conn.get("condition"):
                             conditional_ordinals[id(conn)] = index
+                            conditional_edges[index] = conn
                         break
+        elif manual_plan is not None:
+            stored_edges = manual_plan.get("edges")
+            connections = graph.get("connections") or []
+            if (not isinstance(stored_edges, list)
+                    or len(stored_edges) != len(connections)):
+                manual_plan = None
+            else:
+                for ordinal, (conn, edge) in enumerate(
+                        zip(connections, stored_edges)):
+                    if (not isinstance(conn, dict)
+                            or not isinstance(edge, dict)
+                            or edge.get("ordinal") != ordinal
+                            or edge.get("source") != conn.get("source")
+                            or edge.get("target") != conn.get("target")):
+                        # A compact-plan edge that does not address this exact
+                        # graph is not evidence: omit the whole plan.
+                        manual_plan = None
+                        break
+                    if edge.get("conditional") and conn.get("condition"):
+                        conditional_ordinals[id(conn)] = ordinal
+                        conditional_edges[ordinal] = {
+                            "source": edge.get("source"),
+                            "target": edge.get("target"),
+                        }
+        branch_tracking = (
+            frozen_connections is not None or manual_plan is not None)
 
         def record_branch_decision(conn, outcome):
             ordinal = conditional_ordinals.get(id(conn))
@@ -1144,7 +1420,7 @@ class WorkflowEngine:
             condition = conn.get("condition")
             if condition is None or condition == "":
                 return True  # No condition means always activate
-            if frozen_connections is None:
+            if not branch_tracking:
                 return self._evaluate_condition(condition, current_state)
             outcome = self._evaluate_condition_result(condition, current_state)
             record_branch_decision(conn, outcome)
@@ -1406,9 +1682,13 @@ class WorkflowEngine:
                 return
 
             branch_evidence = None
-            if frozen_connections is not None and branch_decisions:
+            if branch_tracking and branch_decisions:
+                branch_key = (
+                    "_atom_branch_decisions"
+                    if frozen_connections is not None
+                    else MANUAL_BRANCH_CONTEXT_KEY)
                 branch_evidence = {
-                    "_atom_branch_decisions": [
+                    branch_key: [
                         {"ordinal": ordinal,
                          "outcome": branch_decisions[ordinal]}
                         for ordinal in sorted(branch_decisions)
@@ -1416,6 +1696,15 @@ class WorkflowEngine:
                 }
 
             completed = all(status == "COMPLETED" for status in step_status.values())
+            if not completed and branch_tracking:
+                # Admitted event graphs and opted-in manual graphs can
+                # deliberately leave one side of a branch unselected. Only use
+                # the decisions already recorded against exact frozen/planned
+                # ordinals; missing, unavailable or no matched evidence keeps
+                # the run PARTIAL. Step statuses are never rewritten.
+                completed = self._prove_branch_completion(
+                    step_status, reverse_adjacency, branch_decisions,
+                    conditional_ordinals, conditional_edges)
             if completed:
                 async with state_lock:
                     if branch_evidence is None:

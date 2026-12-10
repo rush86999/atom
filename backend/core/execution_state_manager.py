@@ -38,6 +38,18 @@ EXECUTION_SCOPE_KEY = "_atom_execution_scope"
 # never duplicated into the event input.
 EVENT_ADMISSION_KEY = "_atom_event_admission"
 
+# Reserved execution-context receipt for ordinary manual graph runs that opted
+# into branch proof through the normal execute POST. ``create_execution`` stamps
+# it in the same INSERT as the execution row:
+#   execution_id, workflow_id, definition_digest, nodes (node-id list), and
+#   edges ({ordinal, id, source, target, conditional} only).
+# Conditions, step inputs and parameters are intentionally not persisted.
+# Terminal proof evidence is a separate compact
+# ``_atom_manual_branch_decisions`` list of {ordinal, outcome} entries; neither
+# key exists for legacy, event, compiled or scheduled runs.
+MANUAL_GRAPH_CONTEXT_KEY = "_atom_manual_graph"
+MANUAL_BRANCH_CONTEXT_KEY = "_atom_manual_branch_decisions"
+
 _SCOPE_KEYS = ("tenant_id", "workspace_id", "user_id")
 
 _TERMINAL_EXECUTION_STATUSES = (
@@ -639,6 +651,7 @@ class ExecutionStateManager:
         input_data: Dict[str, Any],
         *,
         identity: Optional[Dict[str, Any]] = None,
+        manual_graph: Optional[Dict[str, Any]] = None,
     ) -> str:
         """Initialize a new execution state.
 
@@ -648,6 +661,11 @@ class ExecutionStateManager:
         ``input_data`` is untrusted and stripped, so a direct caller cannot
         stamp a receipt by crafting job input. The normalized trusted scope is
         kept in the persisted inputs for the engine (and every later resume).
+
+        ``manual_graph`` is the already-validated compact plan built by the
+        engine for the normal manual graph POST only. When present it is
+        stamped with this row's execution/workflow identity and written in the
+        same INSERT; no caller-supplied context is accepted here.
 
         The row's ``user_id``/``owner_id``/``tenant_id`` are stamped only when
         the trusted scope proves an actor together with both tenant and
@@ -678,6 +696,30 @@ class ExecutionStateManager:
         else:
             receipt = {"user_id": None, "owner_id": None, "tenant_id": None}
 
+        durable_context: Dict[str, Any] = {}
+        if (isinstance(manual_graph, dict)
+                and manual_graph.get("definition_digest")):
+            # Copy only the compact receipt fields. Nothing else from a plan
+            # (conditions, inputs, parameters) can leak into the context.
+            durable_context[MANUAL_GRAPH_CONTEXT_KEY] = {
+                "execution_id": execution_id,
+                "workflow_id": workflow_id,
+                "definition_digest": str(
+                    manual_graph.get("definition_digest") or ""),
+                "nodes": list(manual_graph.get("nodes") or []),
+                "edges": [
+                    {
+                        "ordinal": edge.get("ordinal"),
+                        "id": edge.get("id"),
+                        "source": edge.get("source"),
+                        "target": edge.get("target"),
+                        "conditional": bool(edge.get("conditional")),
+                    }
+                    for edge in (manual_graph.get("edges") or [])
+                    if isinstance(edge, dict)
+                ],
+            }
+
         async with get_async_db_session() as db:
             execution = WorkflowExecution(
                 execution_id=execution_id,
@@ -686,7 +728,7 @@ class ExecutionStateManager:
                 input_data=json.dumps(durable_inputs),
                 steps=json.dumps({}),  # steps
                 outputs=json.dumps({}),  # outputs
-                context=json.dumps({}),  # context
+                context=json.dumps(durable_context),  # context
                 version=1,  # initial version
                 created_at=now,
                 updated_at=now,

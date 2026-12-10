@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import { ChatMessageData, ReasoningStep, reasoningTextToStep } from "@/components/GlobalChat/ChatMessage";
+import { ChatMessageData, ReasoningStep, reasoningTextToStep, normalizeDocumentSources } from "@/components/GlobalChat/ChatMessage";
 import { useToast } from "@/components/ui/use-toast";
 import { useFileUpload } from "@/hooks/useFileUpload";
 import { getCurrentUserId } from "@/lib/identity";
@@ -169,6 +169,13 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
 
                         const assistantContent = historyItem.response?.message || historyItem.response;
                         const assistantActions = historyItem.response?.suggested_actions || historyItem.response?.metadata?.actions || [];
+                        // Guarded: only the saved turn's response.metadata may
+                        // supply document links; malformed/missing data is
+                        // dropped and legacy payloads stay field-for-field
+                        // identical (no empty documentSources key).
+                        const assistantDocumentSources = normalizeDocumentSources(
+                            historyItem.response?.metadata?.document_sources,
+                        );
 
                         if (assistantContent && typeof assistantContent === 'string') {
                             const historyReasoningStep = reasoningTextToStep(historyItem.reasoning);
@@ -180,6 +187,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                                 actions: assistantActions,
                                 reasoning: historyItem.reasoning || undefined,
                                 workbookResult: historyItem.workbook_result || undefined,
+                                ...(assistantDocumentSources.length ? { documentSources: assistantDocumentSources } : {}),
                                 ...(historyReasoningStep ? { reasoningTrace: [historyReasoningStep] } : {}),
                             });
                         } else if (assistantContent && typeof assistantContent === 'object' && assistantContent.message) {
@@ -191,6 +199,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                                 timestamp: new Date(historyItem.timestamp || Date.now()),
                                 actions: assistantContent.suggested_actions || [],
                                 reasoning: historyItem.reasoning || undefined,
+                                ...(assistantDocumentSources.length ? { documentSources: assistantDocumentSources } : {}),
                                 ...(historyReasoningStep ? { reasoningTrace: [historyReasoningStep] } : {}),
                             });
                         }
@@ -483,6 +492,13 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                         s => (s.thought || "").trim() === (data.reasoning || "").trim()
                     ) ? [restReasoningStep] : []),
                 ];
+                // Immediate HTTP responses carry the same optional source list
+                // under metadata.document_sources; validate before it can reach
+                // the link disclosure. Zero valid items => no field (legacy
+                // rendering unchanged).
+                const documentSources = normalizeDocumentSources(
+                    data.metadata?.document_sources,
+                );
                 const agentMsg: ChatMessageData = {
                     id: (Date.now() + 1).toString(),
                     type: "assistant",
@@ -496,6 +512,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                         || (data as any)?.metadata?.workbook_result
                         || undefined,
                     reasoning: data.reasoning || undefined,
+                    ...(documentSources.length ? { documentSources } : {}),
                     // Train-from-chat: the backend attaches `teaching` to the
                     // turn (a /teach confirmation, or a detected directive
                     // awaiting one-click confirmation). Rendered inline by
@@ -519,6 +536,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     memoryContext: agentMsg.memoryContext,
                     reasoning: agentMsg.reasoning,
                     ...(agentMsg.teaching ? { teaching: agentMsg.teaching } : {}),
+                    ...(agentMsg.documentSources ? { documentSources: agentMsg.documentSources } : {}),
                     ...(reasoningTrace.length ? { reasoningTrace } : {}),
                 });
                 if (converged) {

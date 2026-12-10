@@ -594,6 +594,8 @@ async def _verify_build(
     app_id, context, cases, tests_sha256, source_sha256,
     save_cases, run_cases, repair,
 ):
+    from core.mini_app_service import RUNTIME_UNAVAILABLE_REASON
+
     if not cases:
         return {"status": "not_run"}
     saved = await save_cases({"app_id": app_id, "tests": cases}, context)
@@ -617,6 +619,25 @@ async def _verify_build(
             return {"status": "passed", "report": report,
                     "source_sha256": args["expected_source_sha256"]}
         failures = [row for row in report.get("results", []) if row.get("passed") is False]
+        # No case executed when the host has no usable mini-app runtime. This
+        # is not an acceptance failure (and must never be sent to repair):
+        # report the draft as unverified while preserving the full report.
+        runtime_blocked = bool(
+            failures
+            and len(failures) == len(cases)
+            and all(
+                isinstance(row, dict)
+                and row.get("reason") == RUNTIME_UNAVAILABLE_REASON
+                for row in failures
+            )
+        )
+        if runtime_blocked:
+            return {
+                "status": "unverified",
+                "reason": RUNTIME_UNAVAILABLE_REASON,
+                "report": report,
+                "source_sha256": args["expected_source_sha256"],
+            }
         # A mismatched (error-free) assertion is repairable, as before. An
         # error-bearing row is repairable ONLY when it carries a validated,
         # typed deterministic controller failure; timeout/stale/unavailable/
@@ -643,7 +664,7 @@ async def _handle_build(ask: Dict[str, Any], user_id: str, llm_service: Any,
                         canvas_id: Optional[str] = None,
                         request_query: str = "",
                         acceptance_cases: Any = None) -> Dict[str, Any]:
-    from core.mini_app_service import validate_tests
+    from core.mini_app_service import RUNTIME_UNAVAILABLE_REASON, validate_tests
     from tools.mini_app_tool import mini_app_dev_run, mini_app_scaffold
 
     if acceptance_cases is not None:
@@ -722,10 +743,22 @@ async def _handle_build(ask: Dict[str, Any], user_id: str, llm_service: Any,
             mini_app_set_tests, mini_app_run_tests, repair,
         )
         report = outcome.get("report") or {}
+        if (outcome.get("status") == "unverified"
+                and outcome.get("reason") == RUNTIME_UNAVAILABLE_REASON):
+            verification_note = (
+                "Draft is unverified: the mini-app runtime is unavailable on this "
+                "host, so no acceptance case executed (fail-closed by design — see "
+                f"{_RUNTIME_DOC})."
+            )
+        elif report:
+            verification_note = (
+                f"{report['passed']}/{report['total']} supplied acceptance cases passed."
+            )
+        else:
+            verification_note = "The supplied acceptance cases could not be verified."
         result = _say(
             f"Saved draft '{name}' — app {app_id}, blueprint canvas {scaffold.get('canvas_id')}. "
-            + (f"{report['passed']}/{report['total']} supplied acceptance cases passed."
-               if report else "The supplied acceptance cases could not be verified.")
+            + verification_note
         )
         result["data"]["acceptance"] = outcome
         return result

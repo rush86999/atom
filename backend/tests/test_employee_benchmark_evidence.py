@@ -546,6 +546,20 @@ def test_conflicting_or_missing_provider_echo_is_ineligible(world):
     assert EVIDENCE_KEY not in (_stored(world) or {})
 
 
+def test_default_model_response_echo_is_not_concrete_build_evidence(world):
+    """A provider placeholder echo can never become a scored build identity."""
+    _execution(world)
+    for echo_model in ("default_model", " DEFAULT_MODEL ", "Default_Model"):
+        transport = ScriptedTransport()
+        transport.call(response_identity={
+            "provider": "mlx", "model": echo_model})
+        result = _produce(world, transport)
+        assert result["status"] == "rejected", (echo_model, result)
+        assert REASON_IDENTITY_MISSING in result["reasons"], (
+            echo_model, result)
+        assert EVIDENCE_KEY not in (_stored(world) or {})
+
+
 def test_versioned_provider_echo_binds_the_callable_route_not_the_build(world):
     """A versioned echo is the build of the accepted route, not a conflict.
 

@@ -60,7 +60,11 @@ from core.llm.model_evidence_comparison import (
     compare_model_evidence,
     task_scope_digest,
 )
-from core.llm.model_provenance import normalize_model_family
+from core.llm.model_provenance import (
+    normalize_model_build_identity,
+    normalize_model_family,
+    normalize_model_identity,
+)
 from core.llm.route_economics import (
     economics_for_route,
     rank_with_profile,
@@ -85,18 +89,6 @@ IDENTITY_VERIFIED = "verified"
 IDENTITY_MISSING = "missing"
 IDENTITY_CONFLICT = "conflict"
 
-_UNKNOWN_BUILD_TOKENS = frozenset(
-    {
-        "",
-        "auto",
-        "default",
-        "unknown",
-        "none",
-        "null",
-        "n/a",
-    }
-)
-
 #: Alias tags that name the same callable route rather than a concrete build.
 #: Mirrors the benchmark producer's build/route distinction; kept local so the
 #: runtime consumer does not depend on a private producer helper.
@@ -104,13 +96,13 @@ _ALIAS_BUILD_TAGS = frozenset({"free", "preview", "latest"})
 
 
 def _identity_text(value: Any) -> Optional[str]:
-    """A concrete identity string, or ``None`` for an alias/unknown value."""
-    if value is None:
-        return None
-    text = str(value).strip()
-    if not text or text.casefold() in _UNKNOWN_BUILD_TOKENS:
-        return None
-    return text
+    """A concrete route/provider identity string, or ``None`` for an alias."""
+    return normalize_model_identity(value)
+
+
+def _build_identity_text(value: Any) -> Optional[str]:
+    """A concrete model build identity, or ``None`` for an alias/placeholder."""
+    return normalize_model_build_identity(value)
 
 
 def _model_key(value: Any) -> str:
@@ -556,7 +548,7 @@ def _build_for_route(
             build = (
                 (evidence or {}).get("model_build")
                 if isinstance(evidence, Mapping) else None)
-            return _identity_text(build)
+            return _build_identity_text(build)
     return None
 
 
@@ -776,7 +768,7 @@ def resolve_repeat_task_route(
             "model": item.get("model"),
             "score": item.get("score"),
             "observed_at": item.get("observed_at"),
-            "build": (
+            "build": _build_identity_text(
                 (item.get("evidence") or {}).get("model_build")
                 if isinstance(item.get("evidence"), Mapping) else None),
         }
@@ -839,7 +831,7 @@ def resolve_repeat_task_route(
             "model": str(selected.get("model") or ""),
             "score": selected.get("score"),
             "observed_at": selected.get("observed_at"),
-            "build": _identity_text(
+            "build": _build_identity_text(
                 (selected.get("evidence") or {}).get("model_build")
                 if isinstance(selected.get("evidence"), Mapping) else None),
             "cost_state": "unknown",
@@ -870,7 +862,7 @@ def resolve_repeat_task_route(
                 "model": item.get("model"),
                 "score": item.get("score"),
                 "observed_at": item.get("observed_at"),
-                "build": _identity_text(
+                "build": _build_identity_text(
                     (item.get("evidence") or {}).get("model_build")
                     if isinstance(item.get("evidence"), Mapping) else None),
                 "cost_state": item.get("cost_state"),
@@ -1023,11 +1015,12 @@ def _accepted_response_identity(
     """The accepted transport call's provider echo as ``(provider, model)``.
 
     Only an accepted transport response is identity. When the transport's
-    accepted call carries an echo, that echo is authoritative; the separate
-    ``resolved_model`` capture is the equivalent legacy location when the
-    transport block is absent. A rejected call never contributes an identity,
-    and a missing echo is reported as missing rather than substituted from
-    the served/requested route.
+    accepted call carries a usable echo, that echo is authoritative. A
+    modern accepted transport that reports a missing or placeholder echo is
+    missing: it is never backfilled from ``resolved_model`` or from the
+    served/requested route. The separate ``resolved_model`` capture remains
+    the legacy location when there is no transport block at all. A rejected
+    call never contributes an identity.
     """
     if not isinstance(attribution, Mapping):
         return None, None
@@ -1040,15 +1033,18 @@ def _accepted_response_identity(
         identity = transport.get("response_identity")
         if isinstance(identity, Mapping):
             provider = _identity_text(identity.get("provider"))
-            model = _identity_text(identity.get("model"))
+            model = _build_identity_text(identity.get("model"))
             # An accepted call with no usable echo is missing, never the
             # served/requested route relabelled as a build.
             return provider, model
-        if identity is not None:
+        if (transport.get("recorded_by") == "atom-llm-transport"
+                or "response_identity" in transport):
+            # Modern accepted transport with no usable echo: missing. Never
+            # backfill model identity from resolved_model.
             return None, None
-    model = _identity_text(attribution.get("resolved_model"))
+    model = _build_identity_text(attribution.get("resolved_model"))
     if model is None and transport is not None:
-        model = _identity_text(transport.get("resolved_model"))
+        model = _build_identity_text(transport.get("resolved_model"))
     return None, model
 
 
@@ -1124,7 +1120,7 @@ def validate_served_identity(
     if echo_provider and (
             echo_provider.casefold() != expected_provider.casefold()):
         return IDENTITY_CONFLICT
-    bound_build = _identity_text(expected_build)
+    bound_build = _build_identity_text(expected_build)
     if bound_build is not None:
         if (normalize_model_family(bound_build)
                 != normalize_model_family(expected_model)):
@@ -1193,7 +1189,7 @@ def _build_matches_bound(
     versioned echo of that alias is the build that answered it, not a
     different route.
     """
-    actual = _identity_text(actual_build)
+    actual = _build_identity_text(actual_build)
     if not actual:
         return False
     if _is_concrete_build(bound_build):
@@ -1277,8 +1273,8 @@ def revalidate_repeat_task_effect(
         }
 
     prior_provider, prior_model = _route_identity(prior.get("selected_route"))
-    prior_build = _identity_text(prior.get("selected_build"))
-    prior_identity_build = _identity_text(prior.get("identity_build"))
+    prior_build = _build_identity_text(prior.get("selected_build"))
+    prior_identity_build = _build_identity_text(prior.get("identity_build"))
     if prior_build:
         if not prior_identity_build:
             return _effect_build_denial(
@@ -1316,7 +1312,7 @@ def revalidate_repeat_task_effect(
                 detail=(
                     "the current evidence selects a different callable "
                     "route"))
-        fresh_build = _identity_text(fresh.get("selected_build"))
+        fresh_build = _build_identity_text(fresh.get("selected_build"))
         if prior_build:
             if not fresh_build:
                 return _effect_build_denial(

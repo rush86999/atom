@@ -871,3 +871,31 @@ def test_available_model_build_identity_is_checked_and_surfaced():
 
     assert result["outcome"] == "compared"
     assert result["candidates"][0]["evidence"]["model_build"] == "gpt-test-2"
+
+
+def test_default_model_route_metadata_is_not_comparable_evidence():
+    """A retained placeholder route stays metadata but never scores."""
+    result = _compare([_evidence(
+        provider="mlx", model="default_model",
+        resolved_model="default_model")])
+
+    assert result["outcome"] == INSUFFICIENT_EVIDENCE
+    assert result["selected"] is None
+    assert result["candidates"] == []
+    assert "missing_evidence" in _reasons(result)
+    reasons = {
+        reason
+        for item in result["not_task_evidence"]
+        for reason in item["reasons"]
+    }
+    assert "identity_partial" in reasons
+
+
+def test_default_model_build_on_a_concrete_route_is_ignored():
+    """Only the build field is normalized; the concrete route still compares."""
+    result = _compare([_evidence(
+        provider="mlx", model="mlx-community/llama-3b",
+        resolved_model=" DEFAULT_MODEL ")])
+
+    assert result["outcome"] == "compared"
+    assert result["candidates"][0]["evidence"]["model_build"] is None

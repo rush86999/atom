@@ -153,6 +153,11 @@ const isPartialStatus = (status: string | undefined): boolean =>
 const isEventExecutionId = (executionId: string | undefined): boolean =>
   typeof executionId === 'string' && executionId.startsWith('evt_');
 
+// Backend-supplied hint for ordinary manual branch runs that are receipts even
+// though their execution id does not use the event (`evt_`) prefix.
+const isManualGraphReceipt = (receiptKind: string | undefined): boolean =>
+  receiptKind === 'manual_graph';
+
 // Durable engine outputs persist each step as
 // {status, service, action, result, timestamp, execution_method}. Only a real
 // service_registry connector envelope may carry outcome flags, and the Outlook
@@ -508,6 +513,88 @@ const builderEdgeToSavedConnection = (edge: any): WorkflowNodeConnection => {
   return connection;
 };
 
+// Reusable "Topic routing" starter: a manual, trigger-less graph rooted at the
+// native classifier. It is expressed in the same persisted node/connection
+// shape as a saved workflow, then opened through the standard builder mappers
+// below. Nothing is subscribed, executed, or sent until the user saves/runs it.
+const TOPIC_ROUTING_STARTER_TEXT = 'A customer requests a copy of their invoice.';
+const TOPIC_ROUTING_STARTER_CATEGORIES = ['billing', 'support'];
+
+const buildTopicRoutingStarterDraft = (): { nodes: any[]; edges: any[] } => {
+  const nodes: WorkflowNodeDefinition[] = [
+    {
+      id: 'classify',
+      type: 'action',
+      title: 'Classify topic',
+      description: 'Sample text and categories are editable before saving.',
+      position: { x: 250, y: 0 },
+      config: {
+        service: 'ai',
+        action: 'classify_text',
+        parameters: {
+          text: TOPIC_ROUTING_STARTER_TEXT,
+          categories: [...TOPIC_ROUTING_STARTER_CATEGORIES],
+        },
+      },
+      connections: [],
+    },
+    {
+      id: 'notify-matched',
+      type: 'action',
+      title: 'Notify topic matched',
+      description: 'Self-notify when the topic matches a category.',
+      position: { x: 40, y: 220 },
+      config: {
+        service: 'workflow_notification',
+        action: 'notify_caller',
+        parameters: {
+          title: 'Topic matched',
+          message:
+            'Topic matched: a classified message is ready for follow-up.',
+        },
+      },
+      connections: [],
+    },
+    {
+      id: 'notify-unmatched',
+      type: 'action',
+      title: 'Notify no topic match',
+      description: 'Self-notify when no topic matches.',
+      position: { x: 460, y: 220 },
+      config: {
+        service: 'workflow_notification',
+        action: 'notify_caller',
+        parameters: {
+          title: 'Review unmatched topic',
+          message:
+            'No topic matched: a classified message needs manual review.',
+        },
+      },
+      connections: [],
+    },
+  ];
+
+  const connections: WorkflowNodeConnection[] = [
+    {
+      id: 'edge-classify-matched',
+      source: 'classify',
+      target: 'notify-matched',
+      condition: '${classify.result.result.matched}',
+    },
+    {
+      id: 'edge-classify-unmatched',
+      source: 'classify',
+      target: 'notify-unmatched',
+      condition: 'not ${classify.result.result.matched}',
+    },
+  ];
+
+  return {
+    nodes: nodes.map(savedNodeToBuilderNode),
+    edges: connections.map(savedConnectionToBuilderEdge),
+  };
+};
+
 interface WorkflowExecution {
   execution_id: string;
   workflow_id: string;
@@ -520,6 +607,8 @@ interface WorkflowExecution {
   results?: Record<string, any>;
   errors?: string[];
   has_errors?: boolean;
+  // Optional backend hint for non-event receipts, e.g. "manual_graph".
+  receipt_kind?: string;
 }
 
 interface ServiceInfo {
@@ -582,6 +671,21 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   // [Lesson 3] UX: Raw string state for editable text area
   const [forkVariablesJson, setForkVariablesJson] = useState<string>("{}");
   const { toast } = useToast();
+
+  // Shared reset for any fresh, unsaved builder draft. It intentionally keeps
+  // the existing Create Workflow semantics (new create, no selected workflow)
+  // and performs no network activity.
+  const startFreshBuilderDraft = (initialData: any = null) => {
+    editSessionRef.current += 1;
+    setEditingWorkflowId(null);
+    setEditingRevision(null);
+    setChangeHistory([]);
+    setBuilderSaveError(null);
+    setBuilderSaveConflict(false);
+    setBuilderInitialData(initialData);
+    setSelectedWorkflow(null);
+    setViewMode('builder');
+  };
 
   const handleGenerativeCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1507,19 +1611,32 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   const activeExecutionIsEvent = isEventExecutionId(
     activeExecution?.execution_id
   );
+  const activeExecutionIsManualGraphReceipt = isManualGraphReceipt(
+    activeExecution?.receipt_kind
+  );
+  // Reuse the receipt download for ordinary manual branch runs only when the
+  // backend explicitly marks them. Compiled results without that hint keep the
+  // existing completed-only "Download results" behavior.
+  const activeExecutionIsReceipt =
+    activeExecutionIsEvent || activeExecutionIsManualGraphReceipt;
   const activeExecutionCanDownload =
     activeExecutionCompleted ||
-    (activeExecutionIsEvent && isPartialStatus(activeExecution?.status));
-  const activeDownloadLabel = activeExecutionIsEvent
+    (activeExecutionIsReceipt && isPartialStatus(activeExecution?.status));
+  const activeDownloadLabel = activeExecutionIsReceipt
     ? 'Download run receipt'
     : 'Download results';
+  const activeReceiptScope = activeExecutionIsEvent
+    ? 'event'
+    : 'manual branch';
   const activeDownloadTitle = activeExecutionCanDownload
-    ? activeExecutionIsEvent
+    ? activeExecutionIsReceipt
       ? activeExecutionCompleted
-        ? 'Download the completed event run receipt as JSON'
-        : 'Download the partial event run receipt as JSON'
+        ? `Download the completed ${activeReceiptScope} run receipt as JSON`
+        : `Download the partial ${activeReceiptScope} run receipt as JSON`
       : 'Download the completed execution results as JSON'
-    : 'Only a completed execution has downloadable results';
+    : activeExecutionIsReceipt
+      ? 'Only a completed run receipt has a downloadable result'
+      : 'Only a completed execution has downloadable results';
 
   // Event run details may offer a shortcut to the current workflow definition.
   // It requires an exact id match in the visible list and an explicit true
@@ -1601,23 +1718,26 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
           <Button
             onClick={() => {
               // "Create Workflow" starts a NEW workflow in the Visual Builder
-              // (fresh canvas). Previously it opened the Execute-Workflow modal
-              // with selectedWorkflow=null, rendering "Execute Workflow:
-              // undefined" with a dead Execute button.
-              editSessionRef.current += 1;
-              setEditingWorkflowId(null);
-              setEditingRevision(null);
-              setChangeHistory([]);
-              setBuilderSaveError(null);
-              setBuilderSaveConflict(false);
-              setBuilderInitialData(null);
-              setSelectedWorkflow(null);
-              setViewMode('builder');
+              // (fresh canvas), sharing the same local-only reset as the
+              // starter drafts below.
+              startFreshBuilderDraft(null);
             }}
           >
             <Plus className="w-4 h-4 mr-2" />
             Create Workflow
           </Button>
+          {viewMode === "classic" && (
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="topic-routing-starter"
+              onClick={() => startFreshBuilderDraft(buildTopicRoutingStarterDraft())}
+              title="Open an editable Topic routing starter draft"
+            >
+              <GitBranch className="w-4 h-4 mr-2" />
+              Topic Routing Starter
+            </Button>
+          )}
         </div>
       </div>
 

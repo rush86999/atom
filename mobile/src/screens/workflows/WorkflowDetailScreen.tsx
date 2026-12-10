@@ -28,6 +28,20 @@ type NavigationType = {
 
 type RouteType = RouteProp<NavigationType, 'WorkflowDetail'>;
 
+/**
+ * Format a backend timestamp without ever surfacing "Invalid Date".
+ * The mobile detail route can return empty strings for dates that live under
+ * a different key in the workflow store, so callers get null instead.
+ */
+const formatDate = (value?: string | null, includeTime = false): string | null => {
+  if (!value) return null;
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+
+  return includeTime ? date.toLocaleString() : date.toLocaleDateString();
+};
+
 export const WorkflowDetailScreen: React.FC = () => {
   const navigation = useNavigation<NavigationProp<NavigationType>>();
   const route = useRoute<RouteType>();
@@ -150,6 +164,15 @@ export const WorkflowDetailScreen: React.FC = () => {
     );
   }
 
+  const hasSuccessRate =
+    typeof workflow.success_rate === 'number' && Number.isFinite(workflow.success_rate);
+  const successRateLabel = hasSuccessRate
+    ? `${workflow.success_rate!.toFixed(1)}% success`
+    : 'Success rate unavailable';
+  const createdLabel = formatDate(workflow.created_at) || 'Unavailable';
+  const updatedLabel = formatDate(workflow.updated_at) || 'Unavailable';
+  const lastExecutionLabel = formatDate(workflow.last_execution, true);
+
   return (
     <View style={styles.container}>
       {/* Header */}
@@ -164,8 +187,12 @@ export const WorkflowDetailScreen: React.FC = () => {
               <Text style={styles.statText}>{workflow.execution_count} executions</Text>
             </View>
             <View style={styles.statBadge}>
-              <Ionicons name="checkmark-circle" size={16} color="#4CAF50" />
-              <Text style={styles.statText}>{workflow.success_rate.toFixed(1)}% success</Text>
+              <Ionicons
+                name={hasSuccessRate ? 'checkmark-circle' : 'help-circle'}
+                size={16}
+                color={hasSuccessRate ? '#4CAF50' : '#757575'}
+              />
+              <Text style={styles.statText}>{successRateLabel}</Text>
             </View>
           </View>
 
@@ -222,22 +249,16 @@ export const WorkflowDetailScreen: React.FC = () => {
           <Text style={styles.sectionTitle}>Information</Text>
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Created</Text>
-            <Text style={styles.infoValue}>
-              {new Date(workflow.created_at).toLocaleDateString()}
-            </Text>
+            <Text style={styles.infoValue}>{createdLabel}</Text>
           </View>
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Last Modified</Text>
-            <Text style={styles.infoValue}>
-              {new Date(workflow.updated_at).toLocaleDateString()}
-            </Text>
+            <Text style={styles.infoValue}>{updatedLabel}</Text>
           </View>
-          {workflow.last_execution && (
+          {lastExecutionLabel && (
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Last Execution</Text>
-              <Text style={styles.infoValue}>
-                {new Date(workflow.last_execution).toLocaleString()}
-              </Text>
+              <Text style={styles.infoValue}>{lastExecutionLabel}</Text>
             </View>
           )}
         </View>
@@ -262,47 +283,51 @@ export const WorkflowDetailScreen: React.FC = () => {
           {recentExecutions.length === 0 ? (
             <Text style={styles.emptyText}>No executions yet</Text>
           ) : (
-            recentExecutions.map((execution) => (
-              <TouchableOpacity
-                key={execution.id}
-                style={styles.executionCard}
-                onPress={() => handleViewLogs(execution.id)}
-              >
-                <View style={styles.executionHeader}>
-                  <View style={styles.executionStatus}>
-                    <Ionicons
-                      name={
-                        execution.status === 'completed'
-                          ? 'checkmark-circle'
-                          : execution.status === 'running'
-                          ? 'time'
-                          : 'close-circle'
-                      }
-                      size={18}
-                      color={getStatusColor(execution.status)}
-                    />
-                    <Text style={[styles.executionStatusText, { color: getStatusColor(execution.status) }]}>
-                      {execution.status}
-                    </Text>
+            recentExecutions.map((execution) => {
+              const startedAtLabel = formatDate(execution.started_at, true);
+
+              return (
+                <TouchableOpacity
+                  key={execution.id}
+                  style={styles.executionCard}
+                  onPress={() => handleViewLogs(execution.id)}
+                >
+                  <View style={styles.executionHeader}>
+                    <View style={styles.executionStatus}>
+                      <Ionicons
+                        name={
+                          execution.status === 'completed'
+                            ? 'checkmark-circle'
+                            : execution.status === 'running'
+                            ? 'time'
+                            : 'close-circle'
+                        }
+                        size={18}
+                        color={getStatusColor(execution.status)}
+                      />
+                      <Text style={[styles.executionStatusText, { color: getStatusColor(execution.status) }]}>
+                        {execution.status}
+                      </Text>
+                    </View>
+                    {startedAtLabel && (
+                      <Text style={styles.executionDate}>{startedAtLabel}</Text>
+                    )}
                   </View>
-                  <Text style={styles.executionDate}>
-                    {new Date(execution.started_at).toLocaleString()}
-                  </Text>
-                </View>
 
-                {execution.duration_seconds && (
-                  <Text style={styles.executionDuration}>
-                    Duration: {execution.duration_seconds}s
-                  </Text>
-                )}
+                  {execution.duration_seconds && (
+                    <Text style={styles.executionDuration}>
+                      Duration: {execution.duration_seconds}s
+                    </Text>
+                  )}
 
-                {execution.error_message && (
-                  <Text style={styles.executionError} numberOfLines={2}>
-                    {execution.error_message}
-                  </Text>
-                )}
-              </TouchableOpacity>
-            ))
+                  {execution.error_message && (
+                    <Text style={styles.executionError} numberOfLines={2}>
+                      {execution.error_message}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              );
+            })
           )}
         </View>
       </ScrollView>

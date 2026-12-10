@@ -37,7 +37,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from core.llm.model_provenance import provenance_from_metadata
+from core.llm.model_provenance import (
+    normalize_model_build_identity,
+    provenance_from_metadata,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +70,7 @@ DEFAULT_EVIDENCE_WINDOW_DAYS = 30
 _SCOPE_FIELDS = ("task_policy", "decision_options", "subject_field")
 
 _UNKNOWN_IDENTITIES = frozenset({
-    "", "auto", "default", "unknown", "none", "null", "n/a",
+    "", "auto", "default", "default_model", "unknown", "none", "null", "n/a",
 })
 
 _GLOBAL_EVIDENCE_TOKENS = (
@@ -447,13 +450,16 @@ def _model_build(record: Mapping[str, Any], nested: Any) -> Optional[str]:
 
     ``resolved_model`` is the provider-echoed checkpoint id from
     ``core.llm.model_provenance``; build/version fields are equivalents.
-    A missing build is not a defect; a conflicting one is ambiguous.
+    A missing build is not a defect; a conflicting one is ambiguous. A mutable
+    placeholder such as ``default_model`` names no build and is ignored.
     """
-    build = _identity(_first_present(
-        record, "resolved_model", "model_build", "build_id", "model_version"))
-    if build is None and isinstance(nested, Mapping):
-        build = _identity(nested.get("resolved_model"))
-    return build
+    raw = _first_present(
+        record, "resolved_model", "model_build", "build_id", "model_version")
+    if raw is None and isinstance(nested, Mapping):
+        raw = nested.get("resolved_model")
+    if raw is not None and not normalize_model_build_identity(raw):
+        return None
+    return _identity(raw)
 
 
 def _normalize_record(raw: Mapping[str, Any], index: int) -> _Record:

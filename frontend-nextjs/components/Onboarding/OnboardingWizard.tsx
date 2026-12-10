@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { FaRobot, FaCheckCircle, FaRocket, FaPlug, FaKey } from "react-icons/fa";
 import {
@@ -45,6 +45,231 @@ const API_KEY_PROVIDERS = [
     { id: "glm", label: "GLM (z.ai)", placeholder: "..." },
 ];
 
+// The bundled local sample works without a model. This points at the
+// project README's first-use section; keep the anchor in sync with the README.
+const FIRST_USE_GUIDE_URL =
+    "https://github.com/rush86999/atom#try-atom-locally";
+
+type ProviderCheckKind =
+    | "success"
+    | "empty"
+    | "unavailable"
+    | "auth"
+    | "quota"
+    | "malformed"
+    | "configured_unavailable";
+
+interface SavedProvider {
+    id: string;
+    label: string;
+}
+
+interface ProviderCheckState {
+    kind: ProviderCheckKind;
+    models: string[];
+    modelCount: number | null;
+    configuredModel: string | null;
+}
+
+const PROVIDER_CHECK_COPY: Record<
+    ProviderCheckKind,
+    { title: string; description: string; className: string }
+> = {
+    success: {
+        title: "Model catalogue available",
+        description:
+            "The catalogue lists models the provider offers. This does not measure task quality or confirm the configured model will run; no task or inference was run.",
+        className:
+            "border-green-200 bg-green-50 text-green-900 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200",
+    },
+    empty: {
+        title: "No models in catalogue",
+        description:
+            "Pull a model for Ollama or confirm model access, then check again. You can continue without a model and configure it later in Settings → AI.",
+        className:
+            "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
+    },
+    unavailable: {
+        title: "Provider unavailable",
+        description:
+            "Confirm it is running, check your network, and try again. You can continue without a model and configure it later in Settings → AI.",
+        className:
+            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
+    },
+    auth: {
+        title: "Provider authentication failed",
+        description:
+            "Re-enter a valid API key in Settings → AI, then check again. You can continue without a model.",
+        className:
+            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
+    },
+    quota: {
+        title: "Provider quota or rate limit reached",
+        description:
+            "Review the provider plan or wait and try again. You can continue without a model.",
+        className:
+            "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
+    },
+    malformed: {
+        title: "Unexpected provider response",
+        description:
+            "The provider check returned an unexpected response. Try again; if it persists, re-save the provider in Settings → AI.",
+        className:
+            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
+    },
+    configured_unavailable: {
+        title: "Configured model not available",
+        description:
+            "The returned catalogue does not include the configured model. Update the model or provider in Settings → AI.",
+        className:
+            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
+    },
+};
+
+// Backend statuses are the source of truth. Fall back to transport/HTTP
+// classification only when the payload does not carry one of these.
+const PROVIDER_STATUS_KIND: Record<string, ProviderCheckKind> = {
+    authentication_failed: "auth",
+    usage_limit: "quota",
+    unavailable: "unavailable",
+    // Older backends used these aliases.
+    auth_error: "auth",
+    quota_exceeded: "quota",
+};
+
+const classifyProviderCheckFailure = (
+    httpStatus: number,
+    status: string,
+    message: string
+): ProviderCheckKind => {
+    const text = `${status} ${message}`.toLowerCase();
+    if (
+        httpStatus === 401 ||
+        httpStatus === 403 ||
+        /auth|unauthor|(invalid|incorrect|expired|rejected)[_\s-]*(api[_\s-]*)?key|api[_\s-]*key[_\s-]*(invalid|incorrect|expired|rejected)|forbidden|permission|credential/.test(text)
+    ) {
+        return "auth";
+    }
+    if (
+        httpStatus === 402 ||
+        httpStatus === 429 ||
+        /quota|rate[_\s-]*limit|billing|credit|too many/.test(text)
+    ) {
+        return "quota";
+    }
+    if (
+        status === "empty" ||
+        /no[_\s-]*models?|empty([_\s-]+model)?[_\s-]*catalogue|empty catalogue|model[_\s-]*not[_\s-]*found/.test(text)
+    ) {
+        return "empty";
+    }
+    if (
+        httpStatus >= 500 ||
+        /unavailable|unreachable|refused|timeout|timed out|time out|network|offline|connect/.test(text)
+    ) {
+        return "unavailable";
+    }
+    return "unavailable";
+};
+
+// POST /api/ai/providers/{id}/test returns
+// {success, data: {ok, status, message, model?, model_count?, configured_model_available?, sample_models?}}.
+// model_count and configured_model_available are optional on older APIs.
+// Only a nonempty sample_models catalogue confirms that models are available;
+// it never proves that the configured model itself can run.
+const readModelMetadata = (data: any) => {
+    const rawCount = data?.model_count;
+    const modelCount =
+        typeof rawCount === "number" && Number.isFinite(rawCount) && rawCount >= 0
+            ? Math.floor(rawCount)
+            : null;
+    const configuredModel =
+        typeof data?.model === "string" && data.model.trim().length > 0
+            ? data.model.trim()
+            : null;
+    const configuredModelAvailable =
+        typeof data?.configured_model_available === "boolean"
+            ? data.configured_model_available
+            : null;
+    return { modelCount, configuredModel, configuredModelAvailable };
+};
+
+const parseProviderCheckResponse = (
+    httpOk: boolean,
+    httpStatus: number,
+    body: any
+): ProviderCheckState => {
+    const envelope = body && typeof body === "object" ? body : null;
+    const data =
+        envelope?.data && typeof envelope.data === "object" && !Array.isArray(envelope.data)
+            ? envelope.data
+            : null;
+    const { modelCount, configuredModel, configuredModelAvailable } = readModelMetadata(data);
+    const status = typeof data?.status === "string" ? data.status.toLowerCase() : "";
+    // Structured backend failure categories are authoritative even if the
+    // envelope did not also set ok/success to false.
+    const failed =
+        !httpOk ||
+        envelope?.success === false ||
+        data?.ok === false ||
+        Boolean(PROVIDER_STATUS_KIND[status]);
+
+    if (failed) {
+        const message =
+            typeof data?.message === "string"
+                ? data.message
+                : typeof envelope?.message === "string"
+                    ? envelope.message
+                    : typeof body?.detail === "string"
+                        ? body.detail
+                        : "";
+        return {
+            kind:
+                PROVIDER_STATUS_KIND[status] ??
+                classifyProviderCheckFailure(httpStatus, status, message),
+            models: [],
+            modelCount,
+            configuredModel,
+        };
+    }
+
+    if (!data) {
+        return { kind: "malformed", models: [], modelCount: null, configuredModel: null };
+    }
+
+    const catalogue = data.sample_models;
+    const models = Array.isArray(catalogue)
+        ? (catalogue as unknown[])
+              .filter((model): model is string => typeof model === "string")
+              .map((model) => model.trim())
+              .filter((model) => model.length > 0)
+        : [];
+    const metadata = { modelCount, configuredModel };
+
+    // The backend explicitly says the configured model is not in the catalogue.
+    if (configuredModelAvailable === false) {
+        return { kind: "configured_unavailable", models, ...metadata };
+    }
+
+    if (catalogue === undefined || catalogue === null) {
+        // Older APIs may omit sample_models; a positive model_count still
+        // confirms catalogue availability without proving the configured model.
+        if (modelCount !== null && modelCount > 0) {
+            return { kind: "success", models: [], ...metadata };
+        }
+        return { kind: "empty", models: [], ...metadata };
+    }
+    if (!Array.isArray(catalogue)) {
+        return { kind: "malformed", models: [], ...metadata };
+    }
+    if (!catalogue.every((model: unknown) => typeof model === "string")) {
+        return { kind: "malformed", models: [], ...metadata };
+    }
+
+    if (models.length === 0) return { kind: "empty", models: [], ...metadata };
+    return { kind: "success", models, ...metadata };
+};
+
 export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     isOpen,
     onClose,
@@ -70,6 +295,42 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     const [apiKeyValue, setApiKeyValue] = useState<string>("");
     const [apiKeySaving, setApiKeySaving] = useState(false);
     const [providerOptions, setProviderOptions] = useState(API_KEY_PROVIDERS);
+
+    // Ready-step provider verification. Saving only stores a provider; the
+    // explicit "Check provider" action asks the catalogue endpoint whether the
+    // provider can actually serve at least one model.
+    const [savedProvider, setSavedProvider] = useState<SavedProvider | null>(null);
+    const [providerChecking, setProviderChecking] = useState(false);
+    const [providerCheck, setProviderCheck] = useState<ProviderCheckState | null>(null);
+    const providerCheckRequestRef = useRef(0);
+    const providerCheckBusyRef = useRef(false);
+
+    const resetProviderCheck = () => {
+        // Invalidate any in-flight request too, so its result cannot land after
+        // the provider changed, the user went back, or the dialog closed.
+        providerCheckRequestRef.current += 1;
+        providerCheckBusyRef.current = false;
+        setProviderChecking(false);
+        setProviderCheck(null);
+    };
+
+    useEffect(() => {
+        if (isOpen) return;
+        providerCheckRequestRef.current += 1;
+        providerCheckBusyRef.current = false;
+        setProviderChecking(false);
+        setProviderCheck(null);
+    }, [isOpen]);
+
+    const handleClose = () => {
+        resetProviderCheck();
+        onClose();
+    };
+
+    const handleBack = () => {
+        resetProviderCheck();
+        setActiveStep(Math.max(0, activeStep - 1));
+    };
 
     const handleNext = async () => {
         if (activeStep === steps.length - 1) {
@@ -180,10 +441,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             }
             toast({
                 title: "Ollama connected",
-                description: "Local Ollama is now your default AI provider.",
+                description:
+                    "Ollama is saved. Model availability is not verified yet — use Check provider on the next step if you want to confirm it.",
                 variant: "success",
             });
             onUpdate({ onboarding_completed: false, provider_configured: "ollama" });
+            resetProviderCheck();
+            setSavedProvider({ id: "ollama", label: "Ollama (local)" });
             // Advance to Ready step after a successful connect.
             setActiveStep(3);
         } catch (err: any) {
@@ -230,12 +494,17 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 const detail = await res.json().catch(() => ({}));
                 throw new Error(detail?.detail || `HTTP ${res.status}`);
             }
+            const savedLabel =
+                providerOptions.find((provider) => provider.id === apiKeyProvider)?.label ||
+                apiKeyProvider;
             toast({
                 title: "API key saved",
-                description: `${apiKeyProvider} is now configured. You can start chatting.`,
+                description: `${savedLabel} is saved. Model availability is not verified yet — use Check provider on the next step if you want to confirm it.`,
                 variant: "success",
             });
             onUpdate({ onboarding_completed: false, provider_configured: apiKeyProvider });
+            resetProviderCheck();
+            setSavedProvider({ id: apiKeyProvider, label: savedLabel });
             setApiKeyValue("");
             setActiveStep(3);
         } catch (err: any) {
@@ -246,6 +515,49 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             });
         } finally {
             setApiKeySaving(false);
+        }
+    };
+
+    const handleCheckProvider = async () => {
+        if (!savedProvider || providerCheckBusyRef.current) return;
+
+        providerCheckBusyRef.current = true;
+        const requestId = providerCheckRequestRef.current + 1;
+        providerCheckRequestRef.current = requestId;
+        const providerId = savedProvider.id;
+
+        setProviderChecking(true);
+        setProviderCheck(null);
+
+        try {
+            const token = localStorage.getItem("token");
+            const res = await fetch(`${API_BASE}/api/ai/providers/${providerId}/test`, {
+                method: "POST",
+                headers: token ? { "Authorization": `Bearer ${token}` } : {},
+            });
+
+            let body: any = null;
+            try {
+                body = await res.json();
+            } catch {
+                body = null;
+            }
+
+            if (providerCheckRequestRef.current !== requestId) return;
+            setProviderCheck(parseProviderCheckResponse(res.ok, res.status, body));
+        } catch {
+            if (providerCheckRequestRef.current !== requestId) return;
+            setProviderCheck({
+                kind: "unavailable",
+                models: [],
+                modelCount: null,
+                configuredModel: null,
+            });
+        } finally {
+            if (providerCheckRequestRef.current === requestId) {
+                providerCheckBusyRef.current = false;
+                setProviderChecking(false);
+            }
         }
     };
 
@@ -272,6 +584,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     variant: "success",
                 });
                 onUpdate({ onboarding_completed: true });
+                resetProviderCheck();
                 onClose();
             } else {
                 // Surface the failure — previously a non-OK response was
@@ -294,7 +607,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     };
 
     return (
-        <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+        <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
             <DialogContent className="sm:max-w-[600px]">
                 <DialogHeader>
                     <DialogTitle>Welcome to Atom</DialogTitle>
@@ -384,7 +697,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                             <div className="space-y-1 text-center">
                                 <h3 className="text-xl font-bold">Connect Your Intelligence</h3>
                                 <p className="text-sm text-gray-500 dark:text-gray-400">
-                                    Pick one to start chatting in under a minute. You can change this later in Settings → AI.
+                                    Pick one to save a provider. Saving stores it; you can verify model availability on the next step. You can change this later in Settings → AI.
                                 </p>
                             </div>
 
@@ -454,7 +767,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                     <select
                                         className="h-9 rounded-md border border-gray-200 dark:border-gray-800 bg-transparent px-2 text-sm"
                                         value={apiKeyProvider}
-                                        onChange={(e) => setApiKeyProvider(e.target.value)}
+                                        onChange={(e) => {
+                                            resetProviderCheck();
+                                            setApiKeyProvider(e.target.value);
+                                        }}
                                     >
                                         {providerOptions.map((p) => (
                                             <option key={p.id} value={p.id}>{p.label}</option>
@@ -486,11 +802,117 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     )}
 
                     {activeStep === 3 && (
-                        <div className="flex flex-col items-center text-center space-y-4">
-                            <FaRocket className="w-16 h-16 text-green-500" />
-                            <h2 className="text-2xl font-bold">You&apos;re Ready!</h2>
-                            <p className="text-gray-600 dark:text-gray-400 max-w-sm">
-                                Your workspace is ready. You can start by exploring templates or chatting with Atom to build a workflow.
+                        <div className="space-y-4 px-4 text-center">
+                            <FaRocket className="w-16 h-16 text-green-500 mx-auto" />
+                            <h2 className="text-2xl font-bold">Workspace ready</h2>
+
+                            <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-4 text-left">
+                                {savedProvider ? (
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <p
+                                                className="text-sm"
+                                                role="status"
+                                                aria-live="polite"
+                                            >
+                                                <span className="font-medium">
+                                                    {savedProvider.label}
+                                                </span>{" "}
+                                                <span>
+                                                    {providerCheck
+                                                        ? PROVIDER_CHECK_COPY[providerCheck.kind].title
+                                                        : "Saved — not verified"}
+                                                </span>
+                                                {providerCheck?.kind ===
+                                                    "configured_unavailable" &&
+                                                    providerCheck.configuredModel && (
+                                                        <span className="ml-1 font-mono text-[11px] text-muted-foreground">
+                                                            ({providerCheck.configuredModel})
+                                                        </span>
+                                                    )}
+                                            </p>
+                                            <p className="mt-1 text-xs text-muted-foreground break-words">
+                                                {providerCheck
+                                                    ? PROVIDER_CHECK_COPY[providerCheck.kind]
+                                                          .description
+                                                    : "Saving stores the provider; it does not confirm that any models are available."}
+                                                {providerCheck?.kind === "success" && (
+                                                    <>
+                                                        {providerCheck.modelCount !== null &&
+                                                            providerCheck.modelCount > 0 && (
+                                                            <>
+                                                                {" "}
+                                                                {providerCheck.modelCount} models
+                                                                in the catalogue.
+                                                            </>
+                                                        )}
+                                                        {providerCheck.models.length > 0 && (
+                                                            <>
+                                                                {" "}
+                                                                Catalogue sample:{" "}
+                                                                {providerCheck.models
+                                                                    .slice(0, 5)
+                                                                    .join(", ")}
+                                                                {providerCheck.models.length >
+                                                                5
+                                                                    ? ` +${providerCheck.models.length - 5} more`
+                                                                    : ""}
+                                                                .
+                                                            </>
+                                                        )}
+                                                    </>
+                                                )}
+                                                {providerCheck?.kind ===
+                                                    "configured_unavailable" && (
+                                                    <>
+                                                        {" "}
+                                                        <a
+                                                            href="/settings/ai"
+                                                            className="text-purple-600 hover:underline"
+                                                        >
+                                                            Open Settings → AI
+                                                        </a>
+                                                        .
+                                                    </>
+                                                )}
+                                            </p>
+                                        </div>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            onClick={handleCheckProvider}
+                                            disabled={providerChecking}
+                                            className="shrink-0"
+                                        >
+                                            {providerChecking
+                                                ? "Checking…"
+                                                : providerCheck
+                                                    ? "Check again"
+                                                    : "Check provider"}
+                                        </Button>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <p className="text-sm">No AI provider is saved.</p>
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                            You can continue without a model and add one later
+                                            in Settings → AI.
+                                        </p>
+                                    </>
+                                )}
+                            </div>
+
+                            <p className="text-xs text-gray-500 dark:text-gray-400">
+                                The local sample needs no model.{" "}
+                                <a
+                                    href={FIRST_USE_GUIDE_URL}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-purple-600 hover:underline"
+                                >
+                                    Read the first-use guide
+                                </a>
+                                .
                             </p>
                         </div>
                     )}
@@ -499,7 +921,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 <DialogFooter className="flex justify-between sm:justify-between w-full">
                     <Button
                         variant="ghost"
-                        onClick={() => setActiveStep(Math.max(0, activeStep - 1))}
+                        onClick={handleBack}
                         disabled={activeStep === 0}
                         className={activeStep === 0 ? "invisible" : ""}
                     >

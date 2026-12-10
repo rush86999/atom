@@ -1,0 +1,124 @@
+import json
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
+from core.execution_state_manager import ExecutionStateManager
+from core.models import Notification, WorkflowExecution
+from core.workflow_engine import WorkflowEngine
+from tests.test_workflow_event_reservation import event_db
+from tests.test_workflow_event_source_enrollment import enrollment_world
+from tests.test_workflow_event_source_http import http_world
+from tests.test_workflow_event_source_registration import source_world
+
+
+@pytest.mark.parametrize(
+    "category,expected,review_condition,expected_status,expected_steps",
+    [
+        ("billing", "Matched", "not ${classify.result.result.matched}", "completed", {"classify", "match"}),
+        (None, "Review", "not ${classify.result.result.matched}", "completed", {"classify", "review"}),
+        (None, None, "${classify.result.result.matched}", "partial", {"classify"}),
+        ("billing", "Matched", "${classify.result.result.undeclared_field}", "partial", {"classify", "match"}),
+    ],
+)
+def test_manual_topic_routing(
+    http_world, monkeypatch, category, expected, review_condition, expected_status, expected_steps
+):
+    client, factory, provider, _, _ = http_world
+    calls_before = list(provider["calls"])
+    completion = AsyncMock(return_value={
+        "success": True, "content": json.dumps({"category": category}),
+        "provider": "synthetic", "model": "classification-fixture",
+    })
+    service = type("StubClassifier", (), {"generate_completion": completion})()
+    monkeypatch.setattr("core.llm_service.get_llm_service", lambda **kwargs: service)
+    engine = WorkflowEngine()
+    engine.state_manager = ExecutionStateManager()
+    monkeypatch.setattr("core.workflow_engine.get_workflow_engine", lambda: engine)
+
+    def action(identifier, service, action, parameters):
+        return {
+            "id": identifier, "type": "action", "title": identifier, "description": "Synthetic manual preset",
+            "position": {"x": 0, "y": 0}, "connections": [],
+            "config": {"service": service, "action": action, "parameters": parameters},
+        }
+
+    payload = {
+        "id": "manual-topic-preset", "name": "Topic routing", "description": "Synthetic test",
+        "version": "1", "enabled": True, "triggers": [],
+        "nodes": [
+            action("classify", "ai", "classify_text", {
+                "text": "A customer requests a copy of their invoice.",
+                "categories": ["billing", "technical support"],
+            }),
+            action("match", "workflow_notification", "notify_caller", {
+                "title": "Matched", "message": "Synthetic classification",
+            }),
+            action("review", "workflow_notification", "notify_caller", {
+                "title": "Review", "message": "Synthetic classification",
+            }),
+        ],
+        "connections": [
+            {"id": "matched", "source": "classify", "target": "match",
+             "condition": "${classify.result.result.matched}"},
+            {"id": "unmatched", "source": "classify", "target": "review",
+             "condition": review_condition},
+        ],
+    }
+    saved = client.post("/api/v1/workflows/workflows", json=payload)
+    assert saved.is_success, saved.text
+    assert provider["calls"] == calls_before
+    completion.assert_not_called()
+    run = client.post("/api/v1/workflows/workflows/manual-topic-preset/execute", json={})
+    assert run.is_success, run.text
+    assert run.json()["execution_id"]
+    with factory() as db:
+        titles = [row.title for row in db.query(Notification).all()]
+        assert titles == ([expected] if expected else [])
+        execution = db.query(WorkflowExecution).one()
+        assert execution.execution_id == run.json()["execution_id"]
+        assert execution.workflow_id == "manual-topic-preset"
+        assert execution.status.lower() == expected_status
+        steps = json.loads(execution.steps)
+        assert set(steps) == expected_steps
+    assert provider["calls"] == calls_before
+    completion.assert_awaited_once()
+    execution_id = run.json()["execution_id"]
+    receipt_url = f"/api/v1/workflows/workflows/executions/{execution_id}/export"
+    export = client.get(receipt_url)
+    assert export.status_code == 200, export.text
+    receipt = export.json()
+    assert receipt["schema"] == "atom.workflow.graph-run-receipt.v1"
+    assert receipt["execution"]["execution_id"] == execution_id
+    assert receipt["execution"]["status"] == expected_status
+    assert {step["step_id"] for step in receipt["steps"]
+            if step["status"] == "completed"} == expected_steps
+    outcomes = {decision["connection_id"]: decision["outcome"]
+                for decision in receipt["branch_decisions"]}
+    assert len(outcomes) == 2
+    assert outcomes["matched"] == ("matched" if category else "not_matched")
+    assert outcomes["unmatched"] == (
+        "unavailable" if "undeclared_field" in review_condition else
+        "matched" if expected == "Review" else "not_matched")
+    assert "A customer requests" not in export.text
+    assert "undeclared_field" not in export.text
+    from core import workflow_endpoints
+    catalog = Path(workflow_endpoints.WORKFLOWS_FILE)
+    prior = catalog.read_bytes()
+    changed = json.loads(prior)
+    workflow = next(item for item in changed if item["id"] == "manual-topic-preset")
+    workflow["name"] = "Changed current workflow"
+    workflow["connections"][0]["id"] = "changed-current-condition"
+    catalog.write_text(json.dumps(changed))
+    try:
+        repeated = client.get(receipt_url)
+        assert repeated.status_code == 200
+        assert repeated.content == export.content
+        assert repeated.headers["ETag"] == export.headers["ETag"]
+    finally:
+        catalog.write_bytes(prior)
+    completion.assert_awaited_once()
+    with factory() as db:
+        assert db.query(Notification).count() == int(expected is not None)
+

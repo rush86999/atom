@@ -11,6 +11,7 @@
 3. [Governance Requirements](#governance-requirements)
 4. [API Endpoints](#api-endpoints)
    - [Python Package Management](#python-package-management)
+   - [Scanned PDF OCR](#scanned-pdf-ocr)
 5. [OpenAPI Documentation](#openapi-documentation)
 6. [Integration Examples](#integration-examples)
 
@@ -1287,6 +1288,28 @@ GET /api/packages/audit
   "count": 1
 }
 ```
+
+---
+
+### Scanned PDF OCR
+
+Use the optional OCR service to extract text from an image-only PDF. In a
+controlled check with one synthetic scan, Atom used local Tesseract and
+Poppler with `pytesseract` 0.3.13 and `pdf2image` 1.17.0.
+
+1. Send an authenticated multipart request to `POST /pdf/process` with the
+   PDF in `file`. The verified local extraction used `use_ocr=true`,
+   `extract_images=false`, `use_advanced_comprehension=false`, and
+   `optimize_with_byok=false`.
+2. Check the HTTP status and the response's `success` field, then review
+   `extracted_content.text` against the scan.
+3. To make the text searchable, submit it as a named TXT file to authenticated
+   `POST /api/documents/upload` and verify it with
+   `GET /api/documents/search`.
+
+The OCR endpoint returns the extracted text for review. On the tested default
+installation, uploading the image-only PDF directly to the document index
+returned `DOCUMENT_EXTRACTION_EMPTY`.
 
 ---
 

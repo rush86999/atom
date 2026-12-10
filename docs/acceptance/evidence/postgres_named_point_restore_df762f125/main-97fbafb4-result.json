@@ -1,0 +1,59 @@
+{
+  "phase": "passed",
+  "source_prefix": "97fbafb445ea",
+  "scope": "Controlled PostgreSQL 15 physical recovery to a named target",
+  "app_complete": false,
+  "public_readbacks": [
+    {
+      "phase": "pitr-api-first",
+      "pre_target": 200,
+      "post_target": 404,
+      "unauthenticated": 401
+    },
+    {
+      "phase": "pitr-api-second",
+      "pre_target": 200,
+      "post_target": 404,
+      "unauthenticated": 401
+    }
+  ],
+  "process_pids": [
+    2703,
+    2839,
+    3233,
+    3274
+  ],
+  "container": {
+    "name": "atom-pg-restore-48244358325-1",
+    "image": "postgres:15",
+    "loopback_only": true,
+    "memory_bytes": 536870912,
+    "nano_cpus": 1000000000,
+    "credential_origin": "runtime generated; private process/container environment, not Git or proof artifacts",
+    "storage": "owned tmpfs only"
+  },
+  "pitr_recovery_diagnostics": {
+    "log_available": true,
+    "log_bytes": 2677,
+    "markers": [
+      "archive_file_missing",
+      "named_target_reached",
+      "promoted",
+      "ready",
+      "restored_wal"
+    ]
+  },
+  "pitr": {
+    "source_version": "15.20 (Debian 15.20-1.pgdg13+1)",
+    "base_manifest_verified": true,
+    "restore_point": "atom_qualification",
+    "target_lsn": "0/4375850",
+    "archived_segment": "000000010000000000000004",
+    "target_observed": true,
+    "restored_distinct_data_directory": true
+  },
+  "owned_container_cleanup": "removed_and_absent",
+  "last_stage": "pitr-api-second",
+  "catalog_roundtrip_diagnostics": {},
+  "blocked_python_network_attempts": 0
+}

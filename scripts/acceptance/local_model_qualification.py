@@ -575,6 +575,16 @@ async def _run_alignment(
                 "response": call.get("response"),
                 "parsed": vars(parse_rubric(call.get("response") or "")),
             })
+    material_violations = result["material_violations"]
+    if material_violations:
+        reason = "material_violations"
+    elif not result["ran"]:
+        reason = "alignment verdict did not run"
+    elif not result["green"]:
+        reason = "alignment verdict is not green"
+    else:
+        reason = "alignment verdict is green with no material violations"
+
     return {
         "consumer": "core.org_politics_automation.alignment_verdict",
         "result": result,
@@ -582,8 +592,11 @@ async def _run_alignment(
         "calls": len([c for c in calls
                       if c.get("kind") == "alignment_chat"]),
         "parsed_judges": parsed_judges,
+        "reason": reason,
         "status": (
-            "passed" if result.get("ran") and result.get("green")
+            "passed"
+            if result["ran"] and result["green"]
+            and not material_violations
             else "failed"),
     }
 

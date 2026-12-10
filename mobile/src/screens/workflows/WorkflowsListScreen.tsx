@@ -110,63 +110,84 @@ export const WorkflowsListScreen: React.FC = () => {
   };
 
   // Render workflow item
-  const renderWorkflowItem = ({ item }: { item: Workflow }) => (
-    <TouchableOpacity
-      style={styles.workflowCard}
-      onPress={() => handleViewDetails(item.id)}
-    >
-      <View style={styles.cardHeader}>
-        <View style={styles.cardHeaderLeft}>
-          <Text style={styles.workflowName}>{item.name}</Text>
-          <Text style={styles.workflowDescription} numberOfLines={2}>
-            {item.description}
-          </Text>
-        </View>
-        <Ionicons
-          name="chevron-forward"
-          size={20}
-          color="#999"
-        />
-      </View>
+  const renderWorkflowItem = ({ item }: { item: Workflow }) => {
+    const hasSuccessRate =
+      typeof item.success_rate === 'number' && Number.isFinite(item.success_rate);
 
-      <View style={styles.cardBody}>
-        <View style={styles.statsRow}>
-          <View style={styles.statItem}>
-            <Ionicons name="play-circle" size={16} color="#4CAF50" />
-            <Text style={styles.statText}>{item.execution_count} runs</Text>
-          </View>
-          <View style={styles.statItem}>
-            <Ionicons
-              name={item.success_rate >= 90 ? 'checkmark-circle' : 'warning'}
-              size={16}
-              color={item.success_rate >= 90 ? '#4CAF50' : '#FF9800'}
-            />
-            <Text style={styles.statText}>{item.success_rate.toFixed(1)}% success</Text>
-          </View>
-        </View>
-
-        <View style={styles.tagsRow}>
-          <View style={[styles.badge, { backgroundColor: getCategoryColor(item.category) }]}>
-            <Text style={styles.badgeText}>{item.category}</Text>
-          </View>
-          <View style={[styles.badge, styles.statusBadge]}>
-            <Text style={styles.badgeText}>{item.status}</Text>
-          </View>
-        </View>
-      </View>
-
+    return (
       <TouchableOpacity
-        style={styles.triggerButton}
-        onPress={(e) => {
-          e.stopPropagation();
-          handleQuickTrigger(item.id, item.name);
-        }}
+        style={styles.workflowCard}
+        onPress={() => handleViewDetails(item.id)}
       >
-        <Ionicons name="flash" size={18} color="#fff" />
-        <Text style={styles.triggerButtonText}>Run</Text>
+        <View style={styles.cardHeader}>
+          <View style={styles.cardHeaderLeft}>
+            <Text style={styles.workflowName}>{item.name}</Text>
+            <Text style={styles.workflowDescription} numberOfLines={2}>
+              {item.description}
+            </Text>
+          </View>
+          <Ionicons
+            name="chevron-forward"
+            size={20}
+            color="#999"
+          />
+        </View>
+
+        <View style={styles.cardBody}>
+          <View style={styles.statsRow}>
+            <View style={styles.statItem}>
+              <Ionicons name="play-circle" size={16} color="#4CAF50" />
+              <Text style={styles.statText}>{item.execution_count} runs</Text>
+            </View>
+            <View style={styles.statItem}>
+              <Ionicons
+                name={
+                  hasSuccessRate
+                    ? item.success_rate! >= 90
+                      ? 'checkmark-circle'
+                      : 'warning'
+                    : 'help-circle'
+                }
+                size={16}
+                color={
+                  hasSuccessRate
+                    ? item.success_rate! >= 90
+                      ? '#4CAF50'
+                      : '#FF9800'
+                    : '#757575'
+                }
+              />
+              <Text style={styles.statText}>
+                {hasSuccessRate
+                  ? `${item.success_rate!.toFixed(1)}% success`
+                  : 'Success rate unavailable'}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.tagsRow}>
+            <View style={[styles.badge, { backgroundColor: getCategoryColor(item.category) }]}>
+              <Text style={styles.badgeText}>{item.category}</Text>
+            </View>
+            <View style={[styles.badge, styles.statusBadge]}>
+              <Text style={styles.badgeText}>{item.status}</Text>
+            </View>
+          </View>
+        </View>
+
+        <TouchableOpacity
+          style={styles.triggerButton}
+          onPress={(e) => {
+            e.stopPropagation();
+            handleQuickTrigger(item.id, item.name);
+          }}
+        >
+          <Ionicons name="flash" size={18} color="#fff" />
+          <Text style={styles.triggerButtonText}>Run</Text>
+        </TouchableOpacity>
       </TouchableOpacity>
-    </TouchableOpacity>
-  );
+    );
+  };
 
   // Render category filter
   const renderCategoryFilter = () => (

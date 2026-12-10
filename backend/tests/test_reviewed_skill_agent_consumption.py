@@ -99,8 +99,21 @@ def test_react_step_final_model_request_contains_the_reviewed_skill(
     import os
 
     from core.react_models import ReActStep
+    from core.reviewed_improvement import mark_reviewed
 
-    candidate = _candidate(env)
+    candidate = _candidate(env, status="pending")
+    candidate.skill_description = (
+        f"{candidate.skill_description} "
+        "Lesson: reproduce the mailbox search with the exact customer query, "
+        "inspect the returned message metadata, and verify the recovered "
+        "body before changing the tool path. "
+        "REVIEWED_PROMPT_TAIL_MARKER_9F3C"
+    )
+    env["db"].flush()
+    mark_reviewed(
+        candidate, reviewer_id=env["user"].id,
+        tenant_id=env["tenant"].id, workspace_id=env["workspace"].id)
+    env["db"].commit()
     _apply(env, candidate)
     monkeypatch.setattr("core.database.get_db_session", env["factory"])
     agent = _agent(env, env["db"])
@@ -118,6 +131,8 @@ def test_react_step_final_model_request_contains_the_reviewed_skill(
     prompt = str(captured.get("prompt") or "")
     assert "repair_outlook_search" in system
     assert "repair outlook customer email search failures" in system
+    assert "REVIEWED_PROMPT_TAIL_MARKER_9F3C" in system
+    assert "apply directly without tools" in system
     assert "def repair_outlook_search" not in system
     assert REQUEST in prompt
     target = os.getenv("ATOM_MODEL_REQUEST_CAPTURE")

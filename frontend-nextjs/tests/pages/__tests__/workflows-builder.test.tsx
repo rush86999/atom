@@ -256,6 +256,38 @@ describe("WorkflowBuilder", () => {
     });
   });
 
+  it("keeps the synthetic Start edge visual-only when re-saving a dependency-free root step", async () => {
+    render(<WorkflowBuilder />);
+    await waitFor(() => expect(screen.getByRole("option", { name: "Sales Intel" })).toBeInTheDocument());
+
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "tpl-2" } });
+
+    await waitFor(() => {
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Loaded", description: 'Template "Sales Intel" loaded.' })
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() => {
+      const saveCall = mockFetch.mock.calls.find(
+        ([url, opts]) => url === "/api/workflow-templates" && opts?.method === "POST"
+      );
+      expect(saveCall).toBeTruthy();
+      const body = JSON.parse(saveCall[1].body);
+
+      // The Start node is not a persisted step, so it must not become a fake
+      // dependency even though its edge remains on the canvas.
+      const root = body.steps.find((s: any) => s.step_id === "step-a");
+      expect(root.depends_on).toEqual([]);
+
+      // Real step-to-step dependencies are still preserved.
+      const dependent = body.steps.find((s: any) => s.step_id === "step-b");
+      expect(dependent.depends_on).toEqual(["step-a"]);
+    });
+  });
+
   it("shows an error toast when loading a template fails", async () => {
     mockFetch.mockImplementation((url: string) => {
       if (url === "/api/workflow-templates/tpl-2") return Promise.resolve(errResponse(404, {}));

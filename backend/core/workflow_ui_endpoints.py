@@ -63,6 +63,9 @@ class WorkflowExecution(BaseModel):
     results: Optional[Dict[str, Any]] = None
     errors: Optional[List[str]] = None
     has_errors: bool = False
+    # Explicit backend-supplied receipt type for non-event runs (currently
+    # "manual_graph"). Never inferred by the client.
+    receipt_kind: Optional[str] = None
 
 class ServiceInfo(BaseModel):
     name: str
@@ -899,6 +902,7 @@ def _merge_persisted_executions(
     the authenticated actor and tenant *before* the result limit is applied.
     """
     from core.models import WorkflowExecution as DBWorkflowExecution
+    from core.workflow_endpoints import _manual_graph_receipt_context
 
     existing_ids = {getattr(e, "execution_id", None) for e in executions}
     db = next(get_db())
@@ -945,6 +949,10 @@ def _merge_persisted_executions(
             trigger_data=input_data,
             results=outputs,
             errors=[row.error] if row.error else [],
+            receipt_kind=(
+                "manual_graph"
+                if _manual_graph_receipt_context(row) else None
+            ),
         ))
         existing_ids.add(row.execution_id)
     return executions
@@ -1056,7 +1064,13 @@ async def get_executions(current_user: User = Depends(get_current_user)):
 
     # Sort by start time (newest first)
     executions.sort(key=lambda x: x.start_time, reverse=True)
-    return {"success": True, "executions": [e.dict() for e in executions]}
+    documents = []
+    for execution in executions:
+        document = execution.model_dump()
+        if execution.receipt_kind is None:
+            document.pop("receipt_kind")
+        documents.append(document)
+    return {"success": True, "executions": documents}
 
 @router.post("/execute")
 async def execute_workflow(

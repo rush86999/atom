@@ -107,6 +107,7 @@ from core.llm.model_evidence_comparison import (
     task_scope_digest,
 )
 from core.llm.model_provenance import (
+    normalize_model_build_identity,
     normalize_model_family,
     provenance_from_metadata,
 )
@@ -201,6 +202,28 @@ def _identity(value: Any) -> Optional[str]:
     return None if not text or text.casefold() in _UNKNOWN_IDENTITIES else text
 
 
+#: Alias tags that name the same route rather than a concrete build.
+_ALIAS_TAGS = frozenset({"free", "preview", "latest"})
+
+#: Mutable provider labels that never name a concrete model build. The central
+#: helper also normalizes build identity; this explicit guard keeps the one
+#: observed placeholder non-concrete regardless of provider spelling.
+_PLACEHOLDER_BUILD_IDENTITIES = frozenset({"default_model"})
+
+
+def _build_identity(value: Any) -> Optional[str]:
+    """A model build field as a concrete build, or ``None`` for placeholders.
+
+    Mutable provider labels such as ``default_model`` can resolve to different
+    snapshots on different calls, so they are never concrete build evidence.
+    Route metadata is left untouched: only build fields pass through here.
+    """
+    text = _identity(value)
+    if not text or text.casefold() in _PLACEHOLDER_BUILD_IDENTITIES:
+        return None
+    return text if normalize_model_build_identity(text) else None
+
+
 def _pair(value: Any) -> Tuple[Optional[str], Optional[str]]:
     if not isinstance(value, Mapping):
         return None, None
@@ -212,10 +235,6 @@ def _model_family(value: Any) -> str:
     return normalize_model_family(_identity(value))
 
 
-#: Alias tags that name the same route rather than a concrete build.
-_ALIAS_TAGS = frozenset({"free", "preview", "latest"})
-
-
 def _is_concrete_build(value: Any) -> bool:
     """True when ``value`` names a dated/snapshot build, not a route alias.
 
@@ -223,7 +242,7 @@ def _is_concrete_build(value: Any) -> bool:
     callable route labels for that family. Variant tiers stay distinct because
     the normalized family keeps them (``deepseek-v4-flash`` != ``v4-pro``).
     """
-    text = _identity(value)
+    text = _build_identity(value)
     if not text:
         return False
     name = text.casefold().split("/", 1)[-1]
@@ -239,7 +258,7 @@ def _build_claim(value: Any, route: Any) -> Optional[str]:
     A label that is only the selected route, or an alias tag of it, is not a
     build claim: it says nothing about which build served the call.
     """
-    text = _identity(value)
+    text = _build_identity(value)
     route_text = _identity(route)
     if not text or not route_text:
         return None
@@ -940,8 +959,9 @@ def _served_identity_from_journal(
 
     A versioned echo of the accepted route (same provider, same normalized
     family) is that route's build, not a different route. A missing echo, a
-    different provider/family, several distinct accepted routes or several
-    distinct echo builds make the whole run ineligible.
+    placeholder echo (for example ``default_model``), a different
+    provider/family, several distinct accepted routes or several distinct echo
+    builds make the whole run ineligible.
     """
     reasons: List[str] = []
     if (not isinstance(journal, Sequence) or isinstance(journal, (str, bytes))
@@ -976,6 +996,12 @@ def _served_identity_from_journal(
         if not (response_provider and response_model):
             # The provider echo is the evidence; an accepted call without one
             # cannot establish the served identity.
+            reasons.append(REASON_IDENTITY_MISSING)
+            continue
+        if _build_identity(response_model) is None:
+            # The provider echoed a mutable route placeholder (for example
+            # ``default_model``). It may point at a different snapshot on the
+            # next call, so it is not a concrete build identity.
             reasons.append(REASON_IDENTITY_MISSING)
             continue
         if served_provider or served_model:
@@ -1073,7 +1099,7 @@ def _execution_identity_reasons(
     nested = nested if isinstance(nested, Mapping) else {}
     route_provider = identity["provider"]
     route_model = identity["model"]
-    build = _identity(identity.get("resolved_model"))
+    build = _build_identity(identity.get("resolved_model"))
     reasons: List[str] = []
     provider = _identity(provenance.get("provider"))
     model = _identity(provenance.get("model"))
@@ -1086,9 +1112,9 @@ def _execution_identity_reasons(
             claim = _build_claim(model, route_model)
             if claim and build and claim.casefold() != build.casefold():
                 reasons.append(REASON_IDENTITY_CONFLICT)
-    durable_build = _identity(provenance.get("resolved_model"))
+    durable_build = _build_identity(provenance.get("resolved_model"))
     if not durable_build:
-        durable_build = _identity(nested.get("resolved_model"))
+        durable_build = _build_identity(nested.get("resolved_model"))
     if durable_build and build and (
             durable_build.casefold() != build.casefold()):
         reasons.append(REASON_IDENTITY_CONFLICT)
@@ -1198,11 +1224,11 @@ def validate_benchmark_record(
         reasons.append(REASON_METADATA_AUTHORITY)
     provider = _identity(record.get("provider"))
     model = _identity(record.get("model"))
-    build = _identity(record.get("resolved_model"))
+    build = _build_identity(record.get("resolved_model"))
     served = record.get("served_identity")
     served_provider, served_model = _pair(served)
     served_build = (
-        _identity(served.get("resolved_model"))
+        _build_identity(served.get("resolved_model"))
         if isinstance(served, Mapping) else None)
     if (not provider or not model or served_provider != provider
             or served_model != model):
@@ -1319,7 +1345,7 @@ def evidence_comparison_record(record: Mapping[str, Any]) -> Dict[str, Any]:
     proof of an unchanged build.
     """
     scope = record.get("task_scope") or {}
-    build = _identity(record.get("resolved_model"))
+    build = _build_identity(record.get("resolved_model"))
     row = {
         "source": "employee_benchmark",
         "evidence_id": str(record.get("evidence_id") or ""),
@@ -1664,8 +1690,8 @@ def produce_employee_benchmark_evidence(
             for prior in kept:
                 if prior.get("evidence_id") != record["evidence_id"]:
                     continue
-                prior_build = _identity(prior.get("resolved_model"))
-                new_build = _identity(record.get("resolved_model"))
+                prior_build = _build_identity(prior.get("resolved_model"))
+                new_build = _build_identity(record.get("resolved_model"))
                 if prior_build and new_build and (
                         prior_build.casefold() != new_build.casefold()):
                     # The same run cannot be served by two provider builds;

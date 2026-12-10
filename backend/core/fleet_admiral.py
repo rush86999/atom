@@ -306,6 +306,12 @@ _FIGURE_SEGMENT = re.compile(
 _DIGITS = "0123456789"
 _THOUSANDS_GROUP_RE = re.compile(r"\d{3}(?!\d)")
 _FIGURE_SEGMENT_SPLIT_RE = re.compile(r"[,;\n]")
+# A conjunction may separate two figure items ("freight 7000 USD and overtime
+# 5000 USD") or sit inside a single label ("research and development 7000
+# USD"). It is only a segment boundary when every resulting piece still parses
+# as one complete labelled figure, so labels keep their internal conjunctions.
+_AND_SEPARATOR_RE = re.compile(r"(?i)\s+and\s+")
+_LIST_CONJUNCTION_PREFIX_RE = re.compile(r"(?i)^\s*and\s+")
 
 
 def _is_thousands_separator(text: str, index: int) -> bool:
@@ -317,26 +323,78 @@ def _is_thousands_separator(text: str, index: int) -> bool:
     return _THOUSANDS_GROUP_RE.match(text, index + 1) is not None
 
 
+def _split_and_figure_spans(
+    clause: str, start: int, end: int,
+) -> List[tuple[int, int]]:
+    """Split a punctuation-delimited span at ``and`` list boundaries.
+
+    A bounded, iterative scan: an ``and`` becomes a boundary only when the
+    text from the current segment start up to it is itself a complete labelled
+    figure. Conjunctions before such a prefix (for example "research and
+    development 7000 USD") stay inside the label. The final piece must also be
+    a complete labelled figure before the new partition is used; otherwise the
+    original span is kept so an unparseable segment stays unparseable rather
+    than being half-read. Both plain ("a 7000 USD and b 5000 USD") and
+    comma-and ("a 7000 USD, and b 5000 USD") list syntax therefore split
+    without breaking an internal label conjunction.
+    """
+    text = clause[start:end]
+    cuts = [
+        (match.start(), match.end())
+        for match in _AND_SEPARATOR_RE.finditer(text)]
+    if not cuts:
+        return [(start, end)] if start < end else []
+
+    pieces: List[tuple[int, int]] = []
+    segment_start = 0
+    for cut_start, cut_end in cuts:
+        prefix = text[segment_start:cut_start].strip()
+        if not prefix or not _FIGURE_SEGMENT.match(prefix):
+            # The conjunction sits inside a label; keep scanning.
+            continue
+        pieces.append((segment_start, cut_start))
+        segment_start = cut_end
+    final_piece = text[segment_start:].strip()
+    if not final_piece or not _FIGURE_SEGMENT.match(final_piece):
+        return [(start, end)] if start < end else []
+    pieces.append((segment_start, len(text)))
+    return [
+        (start + piece_start, start + piece_end)
+        for piece_start, piece_end in pieces]
+
+
 def _figure_segment_spans(clause: str) -> List[tuple[int, int]]:
     """Clause-relative spans of supplied-figure segments.
 
-    Segments are separated by ``;``, newlines and list commas. A comma between
-    digits that introduces a three-digit group is a thousands separator and
-    belongs to the number, so "42,000 USD" stays one segment instead of
-    splitting into "42" and "000 USD".
+    Segments are separated by ``;``, newlines, list commas and list
+    conjunctions. A comma between digits that introduces a three-digit group is
+    a thousands separator and belongs to the number, so "42,000 USD" stays one
+    segment instead of splitting into "42" and "000 USD". A conjunction is only
+    a boundary when it separates complete figures, so "research and development
+    7000 USD" remains one label.
     """
     spans: List[tuple[int, int]] = []
     start = 0
+    punctuation_spans: List[tuple[int, int]] = []
     for index, character in enumerate(clause):
         if not _FIGURE_SEGMENT_SPLIT_RE.match(character):
             continue
         if character == "," and _is_thousands_separator(clause, index):
             continue
         if index > start:
-            spans.append((start, index))
+            punctuation_spans.append((start, index))
         start = index + 1
     if start < len(clause):
-        spans.append((start, len(clause)))
+        punctuation_spans.append((start, len(clause)))
+    for position, (span_start, span_end) in enumerate(punctuation_spans):
+        if position:
+            # "a 7000 USD, and b 5000 USD": the separator already ended the
+            # first item, so the conjunction is list syntax, not a label.
+            prefix = _LIST_CONJUNCTION_PREFIX_RE.match(
+                clause[span_start:span_end])
+            if prefix:
+                span_start += prefix.end()
+        spans.extend(_split_and_figure_spans(clause, span_start, span_end))
     return spans
 # A shortfall/gap can be grounded by one labelled baseline and one labelled
 # actual, but only when the request asks for that comparison. The labels are
@@ -574,6 +632,28 @@ _AMOUNT_TOKEN_RE = re.compile(
     r"(?<![\d.])(?P<code_amount>\d[\d,]*(?:\.\d+)?)\s*"
     r"(?P<code>USD|CAD|EUR|GBP|AUD|NZD|JPY|CHF|INR|MXN|BRL|ZAR|CNY|"
     r"HKD|SGD|SEK|NOK|DKK|PLN)\b")
+# A checked reconciliation section may contain a standalone addition
+# equation. Only the narrow "amount = amount + amount..." shape is inspected;
+# subtraction, percentages, chained equalities, and prose arithmetic are left
+# alone because the check does not establish those shapes.
+_EQUATION_AMOUNT_TOKEN = (
+    r"(?:(?:[$€£¥₹]|" + _CURRENCY_CODE_PREFIX + r")\s*)?"
+    r"-?\d[\d,]*(?:\.\d+)?"
+    r"(?:\s*[A-Za-z%]+)?"
+)
+_ADDITION_EQUATION_RE = re.compile(
+    r"(?<![\w.,])"
+    r"(?P<left>" + _EQUATION_AMOUNT_TOKEN + r")"
+    r"\s*=\s*"
+    r"(?P<right>" + _EQUATION_AMOUNT_TOKEN
+    + r"(?:\s*\+\s*" + _EQUATION_AMOUNT_TOKEN + r")+)"
+    r"(?!\d)"
+)
+_EQUATION_AMOUNT_RE = re.compile(
+    r"^\s*(?:(?P<currency>[$€£¥₹]|" + _CURRENCY_CODE_PREFIX + r")\s*)?"
+    r"(?P<number>-?\d[\d,]*(?:\.\d+)?)"
+    r"(?:\s*(?P<unit>[A-Za-z%]+))?\s*$"
+)
 # A conditional contributor calculation is grounded in scoped specialist
 # evidence, never in the requester's wording. A reply that says the request
 # declared the components (or the passive "attributed by the request") asserts
@@ -2355,6 +2435,7 @@ Return JSON matching the TaskAnalysis schema."""
                     "total_label": "gap",
                     "component_sum": None,
                     "component_labels": [],
+                    "component_values": [],
                     "residual": None,
                     "contributor_candidates": [
                         figure["label"] for figure in candidates],
@@ -2425,6 +2506,9 @@ Return JSON matching the TaskAnalysis schema."""
                 "component_sum": cls._reconciled_number(component_sum),
                 "component_labels": [
                     figure["label"] for figure in contributors],
+                "component_values": [
+                    cls._reconciled_number(cls._decimal(figure["value"]))
+                    for figure in contributors],
                 "residual": cls._reconciled_number(residual),
                 "attribution": attribution,
                 "conditional": conditional,
@@ -2472,6 +2556,9 @@ Return JSON matching the TaskAnalysis schema."""
             "component_sum": cls._reconciled_number(component_sum),
             "component_labels": [
                 figure["label"] for figure in components],
+            "component_values": [
+                cls._reconciled_number(cls._decimal(figure["value"]))
+                for figure in components],
             "residual": cls._reconciled_number(residual),
             "attribution": "request",
             "conditional": False,
@@ -3178,6 +3265,105 @@ Return JSON matching the TaskAnalysis schema."""
         return False
 
     @classmethod
+    def _equation_amount(
+        cls, text: str,
+    ) -> Optional[tuple[Decimal, tuple[str, str]]]:
+        """Parse one amount in a standalone equation, with its unit/style."""
+        match = _EQUATION_AMOUNT_RE.match(str(text or ""))
+        if not match:
+            return None
+        try:
+            value = Decimal(match.group("number").replace(",", ""))
+        except InvalidOperation:
+            return None
+        style = cls._figure_style({
+            "currency": match.group("currency") or "",
+            "unit": match.group("unit") or "",
+        })
+        return value, style
+
+    @staticmethod
+    def _equation_style_is_grounded(
+        style: tuple[str, str], check_style: tuple[str, str],
+    ) -> bool:
+        """Whether an equation amount uses the check's unit (or is unlabelled).
+
+        A bare symbol is accepted as output notation for the supplied ISO code
+        (the existing ``_CURRENCY_CODE_SYMBOLS`` mapping), never as a new
+        currency identity. An explicitly different unit/currency is not
+        verified, so the equation is left alone rather than repaired.
+        """
+        if style == check_style or style == ("", ""):
+            return True
+        currency, unit = style
+        if currency and not unit:
+            check_currency, check_unit = check_style
+            if check_currency and not check_unit:
+                symbol = _CURRENCY_CODE_SYMBOLS.get(check_currency.upper())
+                if symbol and currency == symbol:
+                    return True
+            elif not check_currency:
+                symbol = _CURRENCY_CODE_SYMBOLS.get(check_unit.upper())
+                if symbol and currency == symbol:
+                    return True
+        return False
+
+    @classmethod
+    def _incorrect_addition_equation_present(
+        cls, body: str, check: Dict[str, Any],
+    ) -> bool:
+        """Whether a standalone addition equation from grounded figures is false.
+
+        Only equations whose every amount is an already-grounded same-unit
+        figure are judged. The arithmetic itself is checked with exact
+        ``Decimal`` values; a wrong equation triggers the existing deterministic
+        replacement. An equation using an ungrounded amount, an unsupported
+        shape, or a different unit is not verified and is left untouched.
+        """
+        grounded = set()
+        for key in ("total", "baseline", "actual", "component_sum", "residual"):
+            value = check.get(key)
+            if value is not None:
+                grounded.add(abs(cls._decimal(value)))
+        for value in check.get("component_values") or []:
+            grounded.add(abs(cls._decimal(value)))
+        if not grounded:
+            return False
+        check_style = cls._figure_style({
+            "currency": str(check.get("currency") or ""),
+            "unit": str(check.get("unit") or ""),
+        })
+        text = str(body or "")
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.endswith("."):
+                stripped = stripped[:-1]
+            match = _ADDITION_EQUATION_RE.fullmatch(stripped)
+            if match is None:
+                continue
+            left = cls._equation_amount(match.group("left"))
+            if left is None:
+                continue
+            right = [
+                cls._equation_amount(part)
+                for part in match.group("right").split("+")
+            ]
+            if any(amount is None for amount in right):
+                continue
+            amounts = [left] + right
+            if any(
+                    not cls._equation_style_is_grounded(style, check_style)
+                    for _, style in amounts):
+                continue
+            if any(abs(value) not in grounded for value, _ in amounts):
+                continue
+            right_total = sum(
+                (value for value, _ in right), Decimal(0))
+            if left[0] != right_total:
+                return True
+        return False
+
+    @classmethod
     def _reconciliation_section_is_correct(
         cls, body: str, checks: List[Dict[str, Any]],
     ) -> bool:
@@ -3187,6 +3373,11 @@ Return JSON matching the TaskAnalysis schema."""
             if cls._total_source_misattributed(body, check):
                 # The gap is request-grounded arithmetic; attributing its
                 # calculation to specialist evidence misstates the source.
+                return False
+            if cls._incorrect_addition_equation_present(body, check):
+                # A standalone same-unit addition equation contradicts the
+                # checked arithmetic; the deterministic replacement states the
+                # grounded total, subtotal, and residual instead.
                 return False
             if (
                 check.get("conditional")

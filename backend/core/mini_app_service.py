@@ -65,6 +65,11 @@ CONTROLLER_ERROR_TYPES = frozenset({
 })
 _CONTROLLER_ERROR_TYPES = CONTROLLER_ERROR_TYPES
 
+# Stable, non-human-readable marker for the sanitized fail-closed runtime
+# refusal below. Consumers (dev-run, acceptance grading, chat authoring) branch
+# on this typed reason instead of matching the human-facing error copy.
+RUNTIME_UNAVAILABLE_REASON = "runtime_unavailable"
+
 
 def valid_controller_error(value: Any) -> Optional[str]:
     """Return ``value`` only when it is an exact known controller error name."""
@@ -1730,6 +1735,11 @@ async def run_stateful(
     from core.sandbox_policy import PolicyIssuer
 
     run_id: Optional[str] = None
+    # Only a failure to OBTAIN the runtime (before any guest dispatch) is a
+    # typed "runtime unavailable" refusal. RuntimeErrors raised after
+    # ``execute_python`` starts are unrelated failures and must keep the
+    # legacy sanitized response shape.
+    runtime_unavailable = False
 
     try:
         from core.database import get_db_session
@@ -1925,7 +1935,14 @@ async def run_stateful(
 
             wrapped = _wrap_source(logic_source)
 
-            runtime = get_miniapp_runtime()  # raises RuntimeError when FC unavailable (or docker-dev refused/unreachable)
+            runtime_unavailable = False
+            try:
+                runtime = get_miniapp_runtime()  # raises RuntimeError when FC unavailable (or docker-dev refused/unreachable)
+            except RuntimeError:
+                # Mark this as a pre-dispatch runtime acquisition failure; the
+                # outer handler only attaches the typed reason in this case.
+                runtime_unavailable = True
+                raise
             # Release the read snapshot before the guest: in-guest callback
             # rechecks must observe current authority, and the host must not
             # keep a read transaction open for the whole VM run.
@@ -2364,7 +2381,7 @@ async def run_stateful(
         # The pointer stays actionable without secrets: mini_app_status
         # surfaces the sanitized reason + the operator setup doc.
         logger.error("MiniApp run_stateful runtime error for %s: %s", canvas_id, e)
-        return {
+        response = {
             "success": False,
             "error": (
                 "Mini-app runtime unavailable on this host. Probe "
@@ -2372,6 +2389,12 @@ async def run_stateful(
                 "docs/deployment/FIRECRACKER_HOST_SETUP.md"
             ),
         }
+        # Attach the typed reason ONLY when get_miniapp_runtime() itself failed
+        # before guest dispatch. A RuntimeError from execute_python (or any
+        # later host work) is unrelated and keeps the legacy shape.
+        if runtime_unavailable:
+            response["reason"] = RUNTIME_UNAVAILABLE_REASON
+        return response
     except Exception as e:  # noqa: BLE001
         logger.error("MiniApp run_stateful failed for %s: %s", canvas_id, e)
         return {"success": False, "error": "Mini-app run failed"}
@@ -3159,6 +3182,10 @@ async def run_tests(
                 "passed": False,
                 "error": res.get("error", "run failed"),
             }
+            # Preserve only the stable typed runtime-block reason; the human
+            # error copy is never parsed. A blocked case did not execute.
+            if res.get("reason") == RUNTIME_UNAVAILABLE_REASON:
+                failed["reason"] = RUNTIME_UNAVAILABLE_REASON
             # Project only the validated typed field from the failed run; raw
             # runtime text/streams and unrelated result metadata stay out.
             controller_error = valid_controller_error(res.get("controller_error"))

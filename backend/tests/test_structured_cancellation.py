@@ -81,7 +81,25 @@ class _BlockingWrapper:
 
 
 @pytest.fixture
-def isolated_env(monkeypatch):
+def isolated_env(test_database, monkeypatch):
+    _engine, session_factory = test_database
+    from core.models import Tenant, Workspace
+
+    with session_factory() as session:
+        session.add(Tenant(
+            id="tenant-cancel",
+            name="Synthetic cancellation test",
+            subdomain="cancel-synthetic",
+        ))
+        session.flush()
+        session.add(Workspace(
+            id="ws-cancel",
+            name="Synthetic cancellation test",
+            tenant_id="tenant-cancel",
+        ))
+        session.commit()
+
+    monkeypatch.setattr("core.database.SessionLocal", session_factory)
     test_fetch = _TestFetch()
     monkeypatch.setattr(
         bh, "get_pricing_fetcher_initialized_sync",
