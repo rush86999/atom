@@ -6,7 +6,7 @@ and quality metrics for LLM-generated canvas summaries.
 """
 
 import pytest
-from unittest.mock import Mock, AsyncMock, patch
+from unittest.mock import Mock, AsyncMock
 import asyncio
 import json
 
@@ -15,7 +15,7 @@ class TestCanvasSummaryServiceInitialization:
     """Test CanvasSummaryService initialization"""
 
     def test_initialization_with_llm_service(self):
-        """Test service initializes with BYOK handler"""
+        """Test service initializes with the injected LLM service"""
         from core.llm.canvas_summary_service import CanvasSummaryService
         from core.llm_service import LLMService
 
@@ -26,17 +26,12 @@ class TestCanvasSummaryServiceInitialization:
         assert service._summary_cache == {}
         assert service._cost_tracker == {}
 
-    def test_initialization_default_byok(self):
-        """Test service creates BYOK handler if not provided"""
+    def test_initialization_requires_injected_llm_service(self):
+        """Test service relies on an injected LLM service instead of creating BYOK"""
         from core.llm.canvas_summary_service import CanvasSummaryService
 
-        # Patch LLMService creation
-        with patch('core.llm.canvas_summary_service.LLMService') as mock_llm_class:
-            mock_instance = Mock()
-            mock_llm_class.return_value = mock_instance
-            service = CanvasSummaryService(llm_service=mock_instance)
-
-            assert service.llm_service == mock_instance
+        with pytest.raises(TypeError):
+            CanvasSummaryService()
 
 
 class TestPromptBuilding:
@@ -128,7 +123,9 @@ class TestSummaryGeneration:
     @pytest.fixture
     def service_with_mock_llm(self):
         from core.llm.canvas_summary_service import CanvasSummaryService
-        mock_llm = Mock()
+        from core.llm_service import LLMService
+
+        mock_llm = Mock(spec=LLMService)
         mock_llm.generate = AsyncMock(
             return_value="Agent presented Q4 revenue showing $1.2M with 15% growth."
         )
@@ -163,51 +160,52 @@ class TestSummaryGeneration:
             canvas_state=canvas_state
         )
 
-        # BYOK should only be called once
+        # The LLM service should only be called once
         assert service_with_mock_llm.llm_service.generate.call_count == 1
         assert result1 == result2
 
     @pytest.mark.asyncio
-    async def test_generate_summary_timeout_falls_back_to_metadata(self):
-        """Test timeout triggers metadata fallback"""
+    async def test_generate_summary_timeout_propagates(self):
+        """Test timeout is re-raised for the caller to handle fallback"""
         from core.llm.canvas_summary_service import CanvasSummaryService
+        from core.llm_service import LLMService
 
-        mock_llm = Mock()
+        mock_llm = Mock(spec=LLMService)
         mock_llm.generate = AsyncMock(
             side_effect=asyncio.TimeoutError("LLM timeout")
         )
 
         service = CanvasSummaryService(llm_service=mock_llm)
 
-        result = await service.generate_summary(
-            canvas_type="terminal",
-            canvas_state={"command": "ls"},
-            timeout_seconds=0.1  # Very short timeout
-        )
+        with pytest.raises(asyncio.TimeoutError, match="LLM timeout"):
+            await service.generate_summary(
+                canvas_type="terminal",
+                canvas_state={"command": "ls"},
+                timeout_seconds=0.1  # Very short timeout
+            )
 
-        # Should return metadata fallback
-        assert "terminal" in result.lower()
-        assert "summary_source" not in result  # Fallback doesn't include source
+        mock_llm.generate.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_generate_summary_error_falls_back_to_metadata(self):
-        """Test LLM error triggers metadata fallback"""
+    async def test_generate_summary_error_propagates(self):
+        """Test LLM provider errors are re-raised for the caller to handle fallback"""
         from core.llm.canvas_summary_service import CanvasSummaryService
+        from core.llm_service import LLMService
 
-        mock_llm = Mock()
+        mock_llm = Mock(spec=LLMService)
         mock_llm.generate = AsyncMock(
             side_effect=Exception("LLM API error")
         )
 
         service = CanvasSummaryService(llm_service=mock_llm)
 
-        result = await service.generate_summary(
-            canvas_type="sheets",
-            canvas_state={"revenue": "1000000"}
-        )
+        with pytest.raises(Exception, match="LLM API error"):
+            await service.generate_summary(
+                canvas_type="sheets",
+                canvas_state={"revenue": "1000000"}
+            )
 
-        # Should return metadata fallback
-        assert "sheets" in result.lower()
+        mock_llm.generate.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_generate_summary_invalid_canvas_type_raises_error(self):
