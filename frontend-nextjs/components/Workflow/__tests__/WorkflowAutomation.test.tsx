@@ -1178,6 +1178,168 @@ describe('WorkflowAutomation', () => {
     ]);
   });
 
+  // A reusable Topic routing starter must open an editable, unsaved draft in
+  // the canonical visual builder. It is a manual (trigger-less) classifier
+  // graph with two self-notification branches; nothing is subscribed or
+  // executed until the user explicitly saves.
+  test('loads the Topic Routing starter as an editable draft and saves it on demand', async () => {
+    let savedPayload: any = null;
+    let executeCalls = 0;
+    server.use(
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        savedPayload = req.body;
+        return res(
+          ctx.status(200),
+          ctx.json({
+            id: 'topic-routing-wf',
+            name: savedPayload.name,
+            description: savedPayload.description,
+            version: '1.0',
+            nodes: savedPayload.nodes,
+            connections: savedPayload.connections,
+            triggers: savedPayload.triggers,
+            enabled: savedPayload.enabled,
+          })
+        );
+      }),
+      rest.post('/api/v1/workflows/workflows/:workflow_id/execute', (req, res, ctx) => {
+        executeCalls += 1;
+        return res(ctx.status(200), ctx.json({ execution_id: 'unexpected' }));
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    expect(executeCalls).toBe(0);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /topic routing starter/i })
+    );
+    await screen.findByTestId('workflow-builder');
+
+    // Opening the starter is local-only: it is an unsaved draft and must not
+    // create/execute anything before the user presses Save.
+    expect(savedPayload).toBeNull();
+    expect(executeCalls).toBe(0);
+
+    const initialData = JSON.parse(
+      screen.getByTestId('builder-initial-data').textContent || 'null'
+    );
+    expect(initialData.nodes.map((n: any) => n.type)).toEqual([
+      'action',
+      'action',
+      'action',
+    ]);
+    expect(initialData.nodes.some((n: any) => n.type === 'trigger')).toBe(false);
+
+    const classifyDraft = initialData.nodes.find((n: any) => n.id === 'classify');
+    expect(classifyDraft.data).toEqual(
+      expect.objectContaining({
+        service: 'ai',
+        serviceId: 'ai',
+        action: 'classify_text',
+        text: 'A customer requests a copy of their invoice.',
+        categories: ['billing', 'support'],
+      })
+    );
+    const notifyDrafts = initialData.nodes.filter(
+      (n: any) => n.data.action === 'notify_caller'
+    );
+    expect(notifyDrafts).toHaveLength(2);
+    expect(
+      notifyDrafts.every(
+        (n: any) => n.data.service === 'workflow_notification'
+      )
+    ).toBe(true);
+
+    expect(initialData.edges).toEqual([
+      {
+        id: 'edge-classify-matched',
+        source: 'classify',
+        target: 'notify-matched',
+        type: 'addStepEdge',
+        data: { condition: '${classify.result.result.matched}' },
+      },
+      {
+        id: 'edge-classify-unmatched',
+        source: 'classify',
+        target: 'notify-unmatched',
+        type: 'addStepEdge',
+        data: { condition: 'not ${classify.result.result.matched}' },
+      },
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(savedPayload).not.toBeNull());
+
+    expect(savedPayload.triggers).toEqual([]);
+    expect(
+      savedPayload.nodes.map(
+        (n: any) => `${n.config.service}.${n.config.action}`
+      )
+    ).toEqual([
+      'ai.classify_text',
+      'workflow_notification.notify_caller',
+      'workflow_notification.notify_caller',
+    ]);
+    expect(savedPayload.nodes.some((n: any) => n.type === 'trigger')).toBe(
+      false
+    );
+
+    const classifyNode = savedPayload.nodes.find(
+      (n: any) => n.id === 'classify'
+    );
+    expect(classifyNode.type).toBe('action');
+    expect(classifyNode.config).toEqual({
+      service: 'ai',
+      action: 'classify_text',
+      parameters: {
+        text: 'A customer requests a copy of their invoice.',
+        categories: ['billing', 'support'],
+      },
+    });
+
+    const notifyNodes = savedPayload.nodes.filter(
+      (n: any) => n.config.action === 'notify_caller'
+    );
+    expect(notifyNodes).toHaveLength(2);
+    expect(
+      savedPayload.nodes.every(
+        (n: any) => n.config.event_subscription === undefined
+      )
+    ).toBe(true);
+    expect(savedPayload.event_subscriptions).toBeUndefined();
+    expect(notifyNodes.map((node: any) => node.config.parameters.title)).toEqual([
+      'Topic matched',
+      'Review unmatched topic',
+    ]);
+    notifyNodes.forEach((node: any) => {
+      expect(node.config.service).toBe('workflow_notification');
+      expect(node.config.event_subscription).toBeUndefined();
+      expect(node.config.parameters.event_subscription).toBeUndefined();
+      expect(typeof node.config.parameters.message).toBe('string');
+    });
+
+    // Exact matched / not-matched wire conditions survive the standard save.
+    expect(savedPayload.connections).toEqual([
+      {
+        id: 'edge-classify-matched',
+        source: 'classify',
+        target: 'notify-matched',
+        condition: '${classify.result.result.matched}',
+      },
+      {
+        id: 'edge-classify-unmatched',
+        source: 'classify',
+        target: 'notify-unmatched',
+        condition: 'not ${classify.result.result.matched}',
+      },
+    ]);
+
+    // Saving a definition must never execute it.
+    expect(executeCalls).toBe(0);
+  });
+
   // Test 18c: saving a reused graph POSTs a create (there is no update
   // contract), but preserves the saved triggers/enabled verbatim, plus node
   // descriptions/config and connection conditions.
@@ -3279,6 +3441,119 @@ describe('WorkflowAutomation', () => {
       name: 'Download results',
     });
     expect(ordinaryButton).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: 'Download run receipt' })
+    ).not.toBeInTheDocument();
+
+    clickSpy.mockRestore();
+  });
+
+  test('allows a partial manual graph run receipt but keeps a legacy partial download disabled', async () => {
+    const exportRequests: string[] = [];
+    server.use(
+      rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            executions: [
+              {
+                execution_id: 'manual_partial_123',
+                workflow_id: 'w1',
+                status: 'partial',
+                receipt_kind: 'manual_graph',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 1,
+                total_steps: 3,
+              },
+              {
+                execution_id: 'legacy_partial_123',
+                workflow_id: 'w1',
+                status: 'partial',
+                start_time: '2024-01-01T00:00:00Z',
+                end_time: '2024-01-01T00:05:00Z',
+                current_step: 1,
+                total_steps: 3,
+              },
+            ],
+          })
+        )
+      ),
+      rest.get(
+        '/api/v1/workflows/workflows/executions/manual_partial_123/export',
+        (req, res, ctx) => {
+          exportRequests.push(req.url.toString());
+          return res(
+            ctx.status(200),
+            ctx.set('Content-Type', 'application/json'),
+            ctx.set(
+              'Content-Disposition',
+              'attachment; filename="workflow-w1-run-manual_partial_123.json"'
+            ),
+            ctx.body('{"schema":"atom.workflow.execution-result.v1"}')
+          );
+        }
+      )
+    );
+
+    const createObjectURL = jest.fn(() => 'blob:manual-partial-receipt');
+    Object.defineProperty(window.URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    });
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+    const partialStatuses = await screen.findAllByText('partial');
+    expect(partialStatuses).toHaveLength(2);
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'View execution details' })[0]
+    );
+
+    const manualButton = await screen.findByRole('button', {
+      name: 'Download run receipt',
+    });
+    expect(manualButton).not.toBeDisabled();
+    expect(manualButton).toHaveAttribute(
+      'title',
+      'Download the partial manual branch run receipt as JSON'
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Download results' })
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(manualButton);
+
+    await waitFor(() => {
+      expect(exportRequests).toHaveLength(1);
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+    });
+    expect(exportRequests[0]).toContain(
+      '/api/v1/workflows/workflows/executions/manual_partial_123/export'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'View execution details' })[1]
+    );
+    const legacyButton = await screen.findByRole('button', {
+      name: 'Download results',
+    });
+    expect(legacyButton).toBeDisabled();
+    expect(legacyButton).toHaveAttribute(
+      'title',
+      'Only a completed execution has downloadable results'
+    );
     expect(
       screen.queryByRole('button', { name: 'Download run receipt' })
     ).not.toBeInTheDocument();
