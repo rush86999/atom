@@ -186,6 +186,15 @@ def _ai_failure(
 _CLASSIFY_MAX_CATEGORIES = 50
 _CLASSIFY_MAX_LABEL_CHARS = 100
 
+# Provider-facade failure reasons that mean the workspace has no usable model
+# for this step. The detail is provider-specific, but the classifier returns
+# one stable, actionable workspace model settings message for all of them.
+_CLASSIFY_NO_MODEL_FAILURE_REASONS = frozenset({
+    "no_dispatchable_candidates",
+    "no_eligible_providers",
+    "no_providers_configured",
+})
+
 
 def _classify_text_request(
     params: Dict[str, Any],
@@ -4285,10 +4294,7 @@ class WorkflowEngine:
                 if isinstance(failure, dict) else "")
             if (
                 action == "classify_text"
-                and reason in (
-                    "no_dispatchable_candidates",
-                    "no_eligible_providers",
-                )
+                and reason in _CLASSIFY_NO_MODEL_FAILURE_REASONS
             ):
                 logger.error(
                     "AI action '%s' found no configured model for this step",

@@ -682,17 +682,20 @@ class TestAiTextExecutor:
         assert generate.call_args.kwargs["workspace_id"] == "ws-1"
         assert generate.call_args.kwargs["tenant_id"] == "tenant-1"
 
-    @pytest.mark.parametrize(
-        "reason", ["no_dispatchable_candidates", "no_eligible_providers"])
-    async def test_classify_text_no_dispatchable_candidates_is_actionable(
-            self, reason):
+    @pytest.mark.parametrize("failure_reason", [
+        "no_dispatchable_candidates",
+        "no_eligible_providers",
+        "no_providers_configured",
+    ])
+    async def test_classify_text_no_usable_model_is_actionable(
+            self, failure_reason):
         engine = make_engine()
         source_text = "private billing dispute source sentence"
         llm_service, _ = self._llm({
             "success": False,
             "content": "provider-specific echo",
             "failure": {
-                "reason": reason,
+                "reason": failure_reason,
                 "detail": "private provider detail",
             },
         })
@@ -711,7 +714,7 @@ class TestAiTextExecutor:
             "check workspace model settings.")
         assert source_text not in result["error"]
         assert "private provider detail" not in result["error"]
-        assert reason not in result["error"]
+        assert failure_reason not in result["error"]
 
     async def test_classify_text_dispatch_log_omits_source_text(self, caplog):
         engine = make_engine()
