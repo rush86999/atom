@@ -22,18 +22,26 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import ipaddress
 import json
 import logging
 import os
 import sys
 import tempfile
 import time
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
+
+# Declared Atom-side capacity for the qualification route. The local model
+# preflight compares Ollama's already-loaded context against this same value.
+OLLAMA_CONTEXT_WINDOW = 16384
+_PREFLIGHT_TIMEOUT_SECONDS = 2.0
 
 
 def _scratch_environment(ollama_url: str, model: str) -> Path:
@@ -67,7 +75,7 @@ def _scratch_environment(ollama_url: str, model: str) -> Path:
         "ATOM_CHEAP_NLU_LLM": "false",
         "ATOM_GOAL_RUN_AGENT_WORK": "false",
         "OLLAMA_BASE_URL": ollama_url,
-        "OLLAMA_CONTEXT_WINDOW": "16384",
+        "OLLAMA_CONTEXT_WINDOW": str(OLLAMA_CONTEXT_WINDOW),
         "OLLAMA_MODEL": model,
         "ATOM_GOAL_RUN_ROUTER_PROVIDER_MODEL": f"ollama:{model}",
         # The alignment sweep is double-gated (never a PR gate). This probe
@@ -76,6 +84,96 @@ def _scratch_environment(ollama_url: str, model: str) -> Path:
     })
     (tmp / "data").mkdir(parents=True, exist_ok=True)
     return tmp
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects so a loopback probe cannot leave the literal host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _loopback_ps_endpoint(ollama_url: str) -> Optional[str]:
+    """Return the root /api/ps URL only for a literal loopback Ollama URL."""
+    try:
+        split = urllib.parse.urlsplit(ollama_url)
+        host = split.hostname
+        if split.scheme not in ("http", "https") or not host:
+            return None
+        if split.username or split.password:
+            return None
+        if not ipaddress.ip_address(host).is_loopback:
+            return None
+        split.port  # Validate a malformed explicit port before building it.
+    except (TypeError, ValueError):
+        return None
+    return urllib.parse.urlunsplit(
+        (split.scheme, split.netloc, "/api/ps", "", ""))
+
+
+def _loaded_context_preflight(
+    ollama_url: str, model: str, required: int,
+) -> Optional[Dict[str, Any]]:
+    """Block qualification when the exact loaded model has too little context.
+
+    This is a read-only GET /api/ps probe against a literal loopback Ollama
+    endpoint. It deliberately disables proxies and redirects, uses a short
+    timeout, and only blocks on a numeric positive loaded context below the
+    harness's own declared value. Every inability to establish that fact
+    (unloaded model, unsupported endpoint, unknown context, non-loopback URL)
+    leaves the existing qualification behavior unchanged.
+    """
+    endpoint = _loopback_ps_endpoint(ollama_url)
+    if endpoint is None:
+        return None
+
+    try:
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), _NoRedirect())
+        request = urllib.request.Request(
+            endpoint, method="GET", headers={"Accept": "application/json"})
+        with opener.open(
+                request, timeout=_PREFLIGHT_TIMEOUT_SECONDS) as response:
+            if response.status != 200:
+                return None
+            payload = json.loads(response.read(1_000_000).decode("utf-8"))
+    except Exception:  # noqa: BLE001 - optional read-only preflight
+        return None
+
+    models = payload.get("models") if isinstance(payload, dict) else None
+    if not isinstance(models, list):
+        return None
+    loaded = next(
+        (item for item in models if isinstance(item, dict)
+         and (item.get("name") == model or item.get("model") == model)),
+        None)
+    if loaded is None:
+        return None
+
+    observed = loaded.get("context_length")
+    if (isinstance(observed, bool)
+            or not isinstance(observed, (int, float))
+            or not float("-inf") < observed < float("inf")
+            or not observed > 0):
+        return None
+    if observed >= required:
+        return None
+
+    return {
+        "status": "setup_blocked",
+        "reason": "loaded_context_below_declared",
+        "endpoint": endpoint,
+        "model": model,
+        "observed_context_length": observed,
+        "required_context_length": required,
+        "dispatch": 0,
+        "explanation": (
+            f"{model} is already loaded with context_length={observed}, below "
+            f"this qualification's declared OLLAMA_CONTEXT_WINDOW={required}. "
+            "Ollama runtime capacity must be configured separately (in the "
+            "Ollama runtime/model configuration) before qualification can "
+            "run. No model calls were dispatched."),
+    }
 
 
 def _initialize_scratch_database(scratch_root: Path) -> Path:
@@ -694,16 +792,6 @@ async def main() -> int:
         (args.planner, args.goal, args.alignment, args.failure_controls))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    scratch_root = _scratch_environment(args.ollama_url, args.model)
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(levelname)s %(name)s %(message)s")
-    _initialize_scratch_database(scratch_root)
-
-    from core.llm_service import LLMService
-
-    service = LLMService(workspace_id="default", tenant_id="default")
-    calls: List[Dict[str, Any]] = []
     report: Dict[str, Any] = {
         "schema": "atom-local-model-qualification-1",
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -711,7 +799,7 @@ async def main() -> int:
             "base_url": args.ollama_url,
             "declared_model": args.model,
             "provider_pin": f"ollama:{args.model}",
-            "scratch_root": str(out),
+            "scratch_root": None,
         },
         "boundaries": [
             "local Ollama only; no cloud/provider key was used",
@@ -721,6 +809,36 @@ async def main() -> int:
             "failed discretionary-judgment verdict remains",
         ],
     }
+
+    blocked = _loaded_context_preflight(
+        args.ollama_url, args.model, OLLAMA_CONTEXT_WINDOW)
+    if blocked:
+        report["preflight"] = blocked
+        report["capability_status"] = {}
+        report["dispatch"] = 0
+        report["status"] = "setup_blocked"
+        (out / "report.json").write_text(
+            json.dumps(report, indent=2, default=str) + "\n")
+        _write_calls(out, [])
+        print(json.dumps({
+            "status": report["status"],
+            "capability_status": {},
+            "report": str(out / "report.json"),
+            "calls": 0,
+        }, indent=2, default=str))
+        return 2
+
+    scratch_root = _scratch_environment(args.ollama_url, args.model)
+    report["local_model"]["scratch_root"] = str(scratch_root)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(levelname)s %(name)s %(message)s")
+    _initialize_scratch_database(scratch_root)
+
+    from core.llm_service import LLMService
+
+    service = LLMService(workspace_id="default", tenant_id="default")
+    calls: List[Dict[str, Any]] = []
 
     if run_all or args.planner:
         report["planner"] = await _run_planner(
