@@ -819,8 +819,13 @@ The [logical restore](../engineering/POSTGRES_CURRENT_SCHEMA_RESTORE_2026_12_02.
 and [named-point restore](../acceptance/evidence/postgres_named_point_restore_df762f125/README.md)
 cover the measured database boundaries. The
 [vector restore](../acceptance/evidence/postgres_vector_restore_db3d73f81/README.md)
-has its own controlled evidence. Production persistent-volume restart,
-multi-worker failover and soak testing remain open.
+has its own controlled evidence. The hosted Compose run at `33e9e816d` verified
+browser sign-in to the original account and application data persistence after
+container recreation for Standard, Personal, and production. The production
+profile also verified migration. [Hosted Compose results](https://github.com/rush86999/atom/actions/runs/48362187289)
+
+Verification of the intended production ingress, automatic failover, and
+sustained multiworker operation remains open.
 
 The [local release-kit SQLite/artifact and memory-inclusive search restore](../engineering/LOCAL_RELEASE_KIT_RESTORE_2026_12_08.md)
 records two controlled local drills.
