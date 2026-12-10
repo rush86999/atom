@@ -1603,19 +1603,22 @@ def _client_for_actor_object(db, actor, router):
 
 
 def test_legacy_pending_queue_is_exact_scope_for_default_admin(scratch):
-    """Actual production legacy route: default ADMIN + named pending row.
+    """Actual production legacy route: default authority + named pending row.
 
-    This is the adjudicated counter shape for the queue: a real ADMIN with
-    ``tenant_id=None``/``workspace_id=None`` passes the route's AGENT_MANAGE
-    gate, so the scope fence must live in the read itself. The TEAM_LEAD arm
+    This is the adjudicated counter shape for the queue: a real default-scope
+    ADMIN/TEAM_LEAD with ``tenant_id=None``/``workspace_id=None`` passes the
+    route's TEAM_LEAD+ gate, so the scope fence must live in the read itself
+    and only the default-scope row may be returned. A regular default MEMBER
     stays the preserved negative control: it is refused by permission BEFORE
-    any scope decision (403), not by the new scope predicate.
+    any scope decision (403), not by the scope predicate.
     """
     scratch.db.add_all([
         _scoped_user(
             "personal-admin", UserRole.ADMIN, workspace=None, tenant=None),
         _scoped_user(
             "personal-lead", UserRole.TEAM_LEAD, workspace=None, tenant=None),
+        _scoped_user(
+            "personal-member", UserRole.MEMBER, workspace=None, tenant=None),
     ])
     scratch.db.commit()
     named = _pending_action(
@@ -1631,17 +1634,18 @@ def test_legacy_pending_queue_is_exact_scope_for_default_admin(scratch):
         params={"to": "own@example.com"},
     )
 
-    response = _agent_client(scratch.db, "personal-admin").get(
-        "/api/agents/approvals/pending")
-    assert response.status_code == 200, response.text
-    assert [item["id"] for item in response.json()] == [own]
-    assert named not in [item["id"] for item in response.json()]
-    assert "named-secret" not in response.text
-    assert response.json()[0]["params"] == {"to": "own@example.com"}
+    for uid in ("personal-admin", "personal-lead"):
+        response = _agent_client(scratch.db, uid).get(
+            "/api/agents/approvals/pending")
+        assert response.status_code == 200, (uid, response.text)
+        assert [item["id"] for item in response.json()] == [own]
+        assert named not in [item["id"] for item in response.json()]
+        assert "named-secret" not in response.text
+        assert response.json()[0]["params"] == {"to": "own@example.com"}
 
-    lead = _agent_client(scratch.db, "personal-lead").get(
+    member = _agent_client(scratch.db, "personal-member").get(
         "/api/agents/approvals/pending")
-    assert lead.status_code == 403, lead.text
+    assert member.status_code == 403, member.text
 
 
 def test_alias_pending_queue_is_exact_scope_for_default_actor(scratch):
