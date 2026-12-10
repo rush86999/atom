@@ -29,7 +29,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Body, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from core.agent_access import agent_reader_scope, execution_reader_condition, scoped_agent_for_scope
@@ -63,6 +63,7 @@ from core.reviewed_improvement import (
 from core.reviewed_executable import assess_benign_code
 from core.rbac_service import Permission, RBACService
 from core.security.rbac import require_role, role_level
+from core.skill_retrieval_service import parse_reviewed_applicability
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,30 @@ router = BaseAPIRouter(prefix="/api/autodev", tags=["Auto-Dev Review"])
 
 def _iso(dt: Any) -> Optional[str]:
     return dt.isoformat() if dt else None
+
+
+def _applicability_summary(scope: Any) -> Dict[str, Any]:
+    """Normalize a recorded scope for display without exposing its subject.
+
+    Absence is handled by the caller (the summary key is omitted). A present
+    payload that the canonical parser rejects is reported as ``unavailable`` so
+    the UI cannot mistake malformed data for global applicability.
+    """
+    parsed = parse_reviewed_applicability(scope)
+    if parsed is None:
+        return {
+            "state": "unavailable",
+            "subject_required": False,
+            "dimensions": {},
+        }
+    subject, dimensions = parsed
+    return {
+        "state": "usable",
+        "subject_required": subject is not None,
+        "dimensions": {
+            name: sorted(values) for name, values in dimensions.items()
+        },
+    }
 
 
 
@@ -206,6 +231,13 @@ async def list_candidates(
     candidates keep ``reviewed=False`` and stay in the list so they can be sent
     through ``/skills/{id}/approve``; approving also refreshes a stale binding.
     The signal is advisory only — ``/apply`` re-checks and stays authoritative.
+
+    Optional ``applicability_summary`` is derived from ``failure_pattern`` when
+    the worker recorded a scope. The raw scope is not returned: the summary
+    carries only a display state, whether a subject is required, and the
+    canonical validated dimension values. The field is omitted for legacy
+    records so the UI can distinguish "never recorded" from a malformed or
+    otherwise unavailable scope.
     """
     tenant_id = str(tenant.id)
 
@@ -247,13 +279,15 @@ async def list_candidates(
             c, tenant_id=tenant_id,
             workspace_id=agent_workspaces.get(str(c.agent_id or ""), ""))
         executable = assess_benign_code(c.generated_code)
-        items.append({
+        failure_pattern = (
+            c.failure_pattern if isinstance(c.failure_pattern, dict) else {})
+        item = {
             "kind": "skill",
             "id": str(c.id),
             "agent_id": str(c.agent_id) if c.agent_id else None,
             "name": c.skill_name,
             "description": c.skill_description or "",
-            "failure": (c.failure_pattern or {}).get("failure_summary") or "",
+            "failure": failure_pattern.get("failure_summary") or "",
             "code": c.generated_code or "",
             "code_complete": True,
             "review_version": skill_review_view_version(c, tenant_id=tenant_id,
@@ -266,7 +300,15 @@ async def list_candidates(
                 "entrypoint": executable["entrypoint"],
             },
             **eligibility,
-        })
+        }
+        # Optional reviewed scope comes from the worker contract. Keep a
+        # present-but-unusable payload visible as an unavailable summary (the
+        # UI must not treat it as globally applicable), while legacy records
+        # simply omit the field. Never expose the raw scope or its subject.
+        if "applicability" in failure_pattern:
+            item["applicability_summary"] = _applicability_summary(
+                failure_pattern.get("applicability"))
+        items.append(item)
 
     # Tool mutations are tenant-scoped (no agent_id column) and never go
     # through the typed skill apply step, so they are not apply-eligible.
@@ -471,6 +513,44 @@ async def reject_skill_candidate(
         _rollback_skill_review_safely(db)
         raise HTTPException(status_code=_apply_error_status(exc), detail=str(exc)) from None
     return router.success_response(data=data, message="Skill candidate rejected")
+
+
+@router.put("/skills/{candidate_id}/applicability")
+async def revise_skill_applicability(
+    candidate_id: str,
+    applicability: Dict[str, Any] = Body(...),
+    operation_id: str = Query(...),
+    expected_review_version: str = Query(...),
+    tenant: Tenant = Depends(get_current_tenant),
+    current_user: User = Depends(require_role(UserRole.TEAM_LEAD)),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Correct a pending/validated lesson's reviewed scope only.
+
+    The canonical payload is validated by retrieval's parser and committed as
+    one decision receipt. The candidate returns to ``pending`` while retaining
+    its revision counter, so apply stays unavailable until a fresh explicit
+    approval binds the corrected material as the next revision.
+    """
+    actor_id, candidate, observed_material, agent = _skill_review_entry(
+        db, tenant, current_user, candidate_id)
+    try:
+        data = review_skill_candidate_decision(
+            db, candidate, actor_id=actor_id, tenant_id=str(tenant.id),
+            workspace_id=str(agent.workspace_id), observed_material=observed_material,
+            decision="revise_applicability", operation_id=operation_id,
+            expected_review_version=expected_review_version,
+            applicability=applicability)
+    except ReviewedSkillDecisionError as exc:
+        _rollback_skill_review_safely(db)
+        raise HTTPException(status_code=exc.http_status, detail=exc.detail) from None
+    except ValueError as exc:
+        _rollback_skill_review_safely(db)
+        raise HTTPException(status_code=_apply_error_status(exc), detail=str(exc)) from None
+    return router.success_response(
+        data=data,
+        message=("Reviewed applicability corrected; approval is a separate "
+                 "explicit step"))
 
 
 @router.post("/mutations/{mutation_id}/approve")

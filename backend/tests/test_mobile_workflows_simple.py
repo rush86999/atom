@@ -4,12 +4,14 @@ Simple Mobile Workflow API Tests
 Tests for mobile-optimized workflow endpoints without loading the full app.
 """
 
+import asyncio
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
-from unittest.mock import MagicMock, Mock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, Mock
 import pytest
 
 from api.mobile_workflows import _load_workflow_definition, router
@@ -75,3 +77,37 @@ class TestMobileWorkflowsSimple:
         )
         assert response.execution_id == "exec_123"
         assert response.status == "started"
+
+    def test_cancel_execution_treats_uppercase_running_as_running(self, monkeypatch):
+        """Cancellation must accept engine-persisted RUNNING without weakening ownership."""
+        import api.mobile_workflows as mw
+
+        execution = SimpleNamespace(
+            execution_id="exec_123",
+            status="RUNNING",
+            user_id="user-1",
+            updated_at=None,
+        )
+        db = Mock()
+        db.query.return_value.filter.return_value.first.return_value = execution
+        current_user = SimpleNamespace(id="user-1")
+
+        engine = MagicMock()
+        engine.cancel_execution = AsyncMock()
+        monkeypatch.setattr(
+            "core.workflow_engine.get_workflow_engine",
+            lambda: engine,
+        )
+
+        result = asyncio.run(
+            mw.cancel_execution_mobile(
+                execution_id="exec_123",
+                user_id="spoofed-user",
+                current_user=current_user,
+                db=db,
+            )
+        )
+
+        assert execution.status == "cancelled"
+        assert result["message"] == "Execution cancelled successfully"
+        engine.cancel_execution.assert_awaited_once_with("exec_123")

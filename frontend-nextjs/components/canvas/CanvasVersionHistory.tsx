@@ -19,6 +19,45 @@ interface HistoryEntry {
     action_type: string;
     canvas_type?: string;
     created_at?: string | null;
+    /** Additive server summary (journey's readable line). */
+    summary?: string | null;
+    /** Additive server answer to "does restore accept this row?". */
+    restorable?: boolean;
+    /** Present on all payloads; used only as an older-API summary fallback. */
+    details?: any;
+}
+
+const EVENT_ONLY_HISTORY_ACTIONS = new Set(["submit", "mini_app_run"]);
+
+/** Readable line for a row; derive a run transition when older APIs omit it. */
+function historySummary(entry: HistoryEntry): string | null {
+    if (entry.summary) return entry.summary;
+    if (entry.action_type === "mini_app_run") {
+        const details = entry.details && typeof entry.details === "object" ? entry.details : {};
+        const prior = details.prior_version;
+        const next = details.new_version;
+        if (prior != null && next != null) return `Mini-app run (v${prior} → v${next})`;
+        return "Mini-app run";
+    }
+    return null;
+}
+
+/** Prefer the explicit flag; fall back to the original non-delete rule. */
+function historyRestorable(entry: HistoryEntry): boolean {
+    if (!entry.audit_id) return false;
+    if (typeof entry.restorable === "boolean") return entry.restorable;
+    // Older API payloads carry no flag. Keep normal content restore behavior,
+    // but never offer restore for a known event-only row or a row whose
+    // details prove it has no body (the server refuses both).
+    if (entry.action_type === "delete"
+        || EVENT_ONLY_HISTORY_ACTIONS.has(entry.action_type)) {
+        return false;
+    }
+    if (entry.details && typeof entry.details === "object") {
+        const body = entry.details.content ?? entry.details.data;
+        if (body == null) return false;
+    }
+    return true;
 }
 
 interface CanvasVersionHistoryProps {
@@ -71,29 +110,36 @@ export function CanvasVersionHistory({ canvasId, onRestored }: CanvasVersionHist
             {history.length === 0 ? (
                 <p className="text-sm text-muted-foreground p-4">{loaded ? "No history available." : "Loading…"}</p>
             ) : (
-                history.map((h: HistoryEntry, i: number) => (
-                    <div key={i} className="p-3 text-xs">
-                        <div className="flex justify-between mb-1">
-                            <span className="font-medium uppercase">{h.action_type}</span>
-                            <span className="text-muted-foreground">
-                                {h.created_at ? new Date(h.created_at).toLocaleString() : ""}
-                            </span>
-                        </div>
-                        <div className="flex justify-between items-center gap-2">
-                            <span className="text-muted-foreground">{h.canvas_type}</span>
-                            {h.action_type !== "delete" && h.audit_id && (
-                                <button
-                                    onClick={() => handleRestore(h.audit_id as string)}
-                                    title="Restore this version — appends it as the newest version (current stays in history)"
-                                    data-testid={`canvas-restore-${h.audit_id}`}
-                                    className="text-[10px] px-2 py-0.5 rounded border border-zinc-200 dark:border-white/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition-colors"
-                                >
-                                    Restore
-                                </button>
+                history.map((h: HistoryEntry, i: number) => {
+                    const summary = historySummary(h);
+                    const canRestore = historyRestorable(h);
+                    return (
+                        <div key={i} className="p-3 text-xs">
+                            <div className="flex justify-between mb-1">
+                                <span className="font-medium uppercase">{h.action_type}</span>
+                                <span className="text-muted-foreground">
+                                    {h.created_at ? new Date(h.created_at).toLocaleString() : ""}
+                                </span>
+                            </div>
+                            {summary && (
+                                <div className="text-muted-foreground mb-1">{summary}</div>
                             )}
+                            <div className="flex justify-between items-center gap-2">
+                                <span className="text-muted-foreground">{h.canvas_type}</span>
+                                {canRestore && (
+                                    <button
+                                        onClick={() => handleRestore(h.audit_id as string)}
+                                        title="Restore this version — appends it as the newest version (current stays in history)"
+                                        data-testid={`canvas-restore-${h.audit_id}`}
+                                        className="text-[10px] px-2 py-0.5 rounded border border-zinc-200 dark:border-white/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition-colors"
+                                    >
+                                        Restore
+                                    </button>
+                                )}
+                            </div>
                         </div>
-                    </div>
-                ))
+                    );
+                })
             )}
         </div>
     );

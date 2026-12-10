@@ -115,6 +115,19 @@ def ask(base: str, token: str, session: str, message: str,
 
 def structured_for(db: str, session: str,
                    execution_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """The structured evidence for ONE exact execution.
+
+    Identity, not recency. Without an execution id there is nothing that ties
+    a row to the turn under test, so refusing is the only honest answer --
+    otherwise the newest assistant row silently becomes "this turn's" evidence.
+    Two assistant records carrying the same execution id are equally unusable:
+    choosing one would hide a duplicate-write/exactly-once defect, so that is
+    reported as ambiguous rather than resolved by ordering.
+    """
+    if execution_id is None or not str(execution_id).strip():
+        raise ValueError(
+            "structured_for requires an explicit execution_id; refusing to "
+            "select a neighbouring turn's evidence by recency")
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
         rows = con.execute(
@@ -123,7 +136,7 @@ def structured_for(db: str, session: str,
             (session,)).fetchall()
     finally:
         con.close()
-    best = None
+    matches: List[Dict[str, Any]] = []
     for (meta,) in rows:
         try:
             doc = json.loads(meta or "{}")
@@ -132,11 +145,40 @@ def structured_for(db: str, session: str,
         rec = ((doc.get("pending_file_result") or {}).get("structured_result"))
         if not isinstance(rec, dict):
             continue
-        if execution_id and str(doc.get("execution_id") or "") != str(execution_id):
+        if str(doc.get("execution_id") or "") != str(execution_id):
             continue
-        best = rec
-        break
-    return best
+        matches.append(rec)
+    if len(matches) > 1:
+        raise AssertionError(
+            f"ambiguous structured evidence: {len(matches)} assistant records "
+            f"for execution {execution_id!r}")
+    return matches[0] if matches else None
+
+
+def _binds_known_predecessor(response: Dict[str, Any],
+                             record: Optional[Dict[str, Any]]) -> bool:
+    """Does this turn EXPLICITLY bind the known predecessor's evidence?
+
+    A formatting turn may legitimately re-render the read it is formatting
+    instead of performing a fresh one. That is accepted only when the turn
+    carries a TYPED predecessor identity: one of the declared binding keys
+    equals the predecessor's exact attempt id.
+
+    The current public response's ``evidence_binding`` carries only
+    narration_rejected / delivered / violations — no declared predecessor
+    identity — so this returns False here rather than inferring reuse from
+    action words or from an attempt id quoted somewhere in an untyped blob.
+    Until a typed receipt exists, the case records a failed check instead of
+    crediting proximity as evidence.
+    """
+    binding = (response or {}).get("evidence_binding")
+    attempt = str((record or {}).get("attempt_id") or "")
+    if not isinstance(binding, dict) or not attempt:
+        return False
+    return any(
+        str(binding.get(key) or "") == attempt
+        for key in ("attempt_id", "references_attempt_id",
+                    "reused_attempt_id"))
 
 
 def task_entities(db: str, conversation_id: str) -> Optional[List[str]]:
@@ -386,11 +428,43 @@ def main(argv: Optional[List[str]] = None) -> int:
     c2.check("durable_task_still_the_revised_set",
              task_fmt == REPLACED_ORDER, task_fmt)
     from core.answer_presentation import validate_rendered_against_record
-    recd = structured_for(args.db, s2, d.get("execution_id")) or \
-        structured_for(args.db, s2)
-    vd = validate_rendered_against_record(d.get("message") or "", recd)
-    c2.check("formatted_citations_grounded", vd["ok"],
-             {"gating": vd["gating"], "violations": vd["violations"][:3]})
+    recd: Optional[Dict[str, Any]] = None
+    exact_conflict = False
+    try:
+        recd = structured_for(args.db, s2, d.get("execution_id"))
+    except AssertionError as exc:
+        exact_conflict = True
+        c2.notes.append(f"formatting evidence is ambiguous: {exc}")
+    except ValueError as exc:
+        c2.notes.append(f"formatting execution identity absent: {exc}")
+    if recd is None and not exact_conflict:
+        # A presentation-only turn can reuse the record it is formatting, but
+        # only the KNOWN predecessor may stand in -- never whichever assistant
+        # row happens to be newest, and only through a TYPED predecessor
+        # identity in evidence_binding. The current public binding carries no
+        # such identity, so this stays a failed check rather than inferring
+        # reuse from an action word or a substring.
+        try:
+            prev_rec = structured_for(args.db, s2, b.get("execution_id"))
+        except (ValueError, AssertionError) as exc:
+            prev_rec = None
+            c2.notes.append(f"predecessor evidence unavailable: {exc}")
+        if prev_rec is not None and _binds_known_predecessor(d, prev_rec):
+            recd = prev_rec
+            c2.notes.append(
+                "formatting reused predecessor attempt "
+                f"{prev_rec.get('attempt_id')}")
+    if recd is None:
+        c2.check("formatted_citations_grounded", False,
+                 {"gating": {}, "violations": [{
+                     "check": "evidence_identity",
+                     "detail": "no structured evidence for this execution and "
+                               "no typed predecessor receipt in "
+                               "evidence_binding"}]})
+    else:
+        vd = validate_rendered_against_record(d.get("message") or "", recd)
+        c2.check("formatted_citations_grounded", vd["ok"],
+                 {"gating": vd["gating"], "violations": vd["violations"][:3]})
     results.append(c2.as_dict())
     print(f"\n[{c2.as_dict()['status']}] {c2.cid}")
     for k, v in c2.checks.items():

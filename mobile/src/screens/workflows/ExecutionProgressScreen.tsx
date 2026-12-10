@@ -16,18 +16,32 @@ import {
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { getExecutionById, getExecutionSteps, cancelExecution } from '../../services/workflowService';
+import { useAuth } from '../../contexts/AuthContext';
 import { WorkflowExecution, WorkflowStep } from '../../types/workflow';
 
 type RouteType = RouteProp<
-  { ExecutionProgress: { executionId: string } },
+  { ExecutionProgress: { executionId: string; workflowId?: string } },
   'ExecutionProgress'
 >;
+
+/**
+ * Format a backend timestamp without ever surfacing "Invalid Date".
+ */
+const formatDateTime = (value?: string | null): string | null => {
+  if (!value) return null;
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+
+  return date.toLocaleString();
+};
 
 export const ExecutionProgressScreen: React.FC = () => {
   const navigation = useNavigation();
   const route = useRoute<RouteType>();
+  const { user } = useAuth();
 
-  const { executionId } = route.params;
+  const { executionId, workflowId: routeWorkflowId } = route.params;
 
   const [execution, setExecution] = useState<WorkflowExecution | null>(null);
   const [steps, setSteps] = useState<WorkflowStep[]>([]);
@@ -47,12 +61,17 @@ export const ExecutionProgressScreen: React.FC = () => {
         setIsRefreshing(true);
       }
 
-      const [executionData, stepsData] = await Promise.all([
-        getExecutionById(executionId),
-        getExecutionSteps(executionId),
-      ]);
-
+      const executionData = await getExecutionById(executionId);
       setExecution(executionData);
+
+      // The mounted steps route is scoped by workflow. Prefer workflow ID from
+      // route context; otherwise use the selected execution's detail.
+      const workflowId = routeWorkflowId || executionData.workflow_id;
+      if (!workflowId) {
+        throw new Error('Workflow ID is required to fetch execution steps');
+      }
+
+      const stepsData = await getExecutionSteps(workflowId, executionId);
       setSteps(stepsData);
 
       setIsLoading(false);
@@ -72,7 +91,7 @@ export const ExecutionProgressScreen: React.FC = () => {
       setIsRefreshing(false);
       console.error('Error fetching execution data:', error);
     }
-  }, [executionId]);
+  }, [executionId, routeWorkflowId]);
 
   // Start polling for running executions
   useEffect(() => {
@@ -96,9 +115,12 @@ export const ExecutionProgressScreen: React.FC = () => {
   const handleCancel = async () => {
     if (isCancelling) return;
 
+    const userId = user?.id ?? user?.user_id;
+    if (!userId) return;
+
     setIsCancelling(true);
     try {
-      await cancelExecution(executionId);
+      await cancelExecution(executionId, userId);
       // Refresh data
       await fetchExecutionData(true);
     } catch (error: any) {
@@ -157,7 +179,35 @@ export const ExecutionProgressScreen: React.FC = () => {
   }
 
   const isRunning = execution.status === 'running';
-  const progressPercentage = execution.progress_percentage || 0;
+
+  // The execution-detail route can emit placeholder zeros (progress 0,
+  // total_steps null) while the steps route holds the authoritative counts.
+  // When steps are present, derive exact progress from that same payload.
+  const completedSteps = steps.filter((step) => step.status === 'completed').length;
+  const stepCount = steps.length;
+  const hasStepProgress = stepCount > 0;
+  const summaryProgress =
+    typeof execution.progress_percentage === 'number' &&
+    Number.isFinite(execution.progress_percentage)
+      ? execution.progress_percentage
+      : 0;
+  const progressPercentage = Math.min(
+    100,
+    Math.max(
+      0,
+      hasStepProgress
+        ? Math.floor((completedSteps / stepCount) * 100)
+        : summaryProgress
+    )
+  );
+  const currentStep = hasStepProgress
+    ? completedSteps
+    : (execution.current_step ?? 0);
+  const totalSteps = hasStepProgress
+    ? stepCount
+    : (execution.total_steps ?? 0);
+  const startedAtLabel = formatDateTime(execution.started_at) || 'Unavailable';
+  const completedAtLabel = formatDateTime(execution.completed_at);
 
   return (
     <View style={styles.container}>
@@ -189,7 +239,7 @@ export const ExecutionProgressScreen: React.FC = () => {
             <View style={[styles.progressBar, { width: `${progressPercentage}%` }]} />
           </View>
           <Text style={styles.progressDetail}>
-            Step {execution.current_step || 0} of {execution.total_steps || 0}
+            Step {currentStep} of {totalSteps}
           </Text>
         </View>
       )}
@@ -231,17 +281,13 @@ export const ExecutionProgressScreen: React.FC = () => {
 
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Started At</Text>
-            <Text style={styles.infoValue}>
-              {new Date(execution.started_at).toLocaleString()}
-            </Text>
+            <Text style={styles.infoValue}>{startedAtLabel}</Text>
           </View>
 
-          {execution.completed_at && (
+          {completedAtLabel && (
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Completed At</Text>
-              <Text style={styles.infoValue}>
-                {new Date(execution.completed_at).toLocaleString()}
-              </Text>
+              <Text style={styles.infoValue}>{completedAtLabel}</Text>
             </View>
           )}
 
@@ -276,48 +322,53 @@ export const ExecutionProgressScreen: React.FC = () => {
           {steps.length === 0 ? (
             <Text style={styles.emptyText}>No steps recorded yet</Text>
           ) : (
-            steps.map((step, index) => (
-              <View key={step.id} style={styles.stepCard}>
-                <View style={styles.stepHeader}>
-                  <View style={styles.stepNumber}>
-                    <Text style={styles.stepNumberText}>{index + 1}</Text>
+            steps.map((step, index) => {
+              const stepStartedAt = formatDateTime(step.started_at);
+              const stepCompletedAt = formatDateTime(step.completed_at);
+
+              return (
+                <View key={step.id} style={styles.stepCard}>
+                  <View style={styles.stepHeader}>
+                    <View style={styles.stepNumber}>
+                      <Text style={styles.stepNumberText}>{index + 1}</Text>
+                    </View>
+                    <View style={styles.stepInfo}>
+                      <Text style={styles.stepName}>{step.name}</Text>
+                      <Text style={styles.stepType}>{step.type}</Text>
+                    </View>
+                    <Ionicons
+                      name={getStepIcon(step.status)}
+                      size={24}
+                      color={getStatusColor(step.status || 'pending')}
+                    />
                   </View>
-                  <View style={styles.stepInfo}>
-                    <Text style={styles.stepName}>{step.name}</Text>
-                    <Text style={styles.stepType}>{step.type}</Text>
-                  </View>
-                  <Ionicons
-                    name={getStepIcon(step.status)}
-                    size={24}
-                    color={getStatusColor(step.status || 'pending')}
-                  />
+
+                  {stepStartedAt && (
+                    <Text style={styles.stepTime}>
+                      Started: {stepStartedAt}
+                    </Text>
+                  )}
+
+                  {stepCompletedAt && (
+                    <Text style={styles.stepTime}>
+                      Completed: {stepCompletedAt}
+                    </Text>
+                  )}
+
+                  {step.duration_ms && (
+                    <Text style={styles.stepDuration}>
+                      Duration: {(step.duration_ms / 1000).toFixed(2)}s
+                    </Text>
+                  )}
+
+                  {step.error && (
+                    <View style={styles.stepErrorBox}>
+                      <Text style={styles.stepErrorText}>{step.error}</Text>
+                    </View>
+                  )}
                 </View>
-
-                {step.started_at && (
-                  <Text style={styles.stepTime}>
-                    Started: {new Date(step.started_at).toLocaleString()}
-                  </Text>
-                )}
-
-                {step.completed_at && (
-                  <Text style={styles.stepTime}>
-                    Completed: {new Date(step.completed_at).toLocaleString()}
-                  </Text>
-                )}
-
-                {step.duration_ms && (
-                  <Text style={styles.stepDuration}>
-                    Duration: {(step.duration_ms / 1000).toFixed(2)}s
-                  </Text>
-                )}
-
-                {step.error && (
-                  <View style={styles.stepErrorBox}>
-                    <Text style={styles.stepErrorText}>{step.error}</Text>
-                  </View>
-                )}
-              </View>
-            ))
+              );
+            })
           )}
         </View>
       </ScrollView>

@@ -418,7 +418,8 @@ def set_served_route(provider_id: Optional[str], model: Optional[str]) -> None:
         # Bind identity to THIS accepted response. The model must come from the
         # provider's own echo; the served route alone is never an identity.
         # The pending echo is consumed so a retry cannot inherit it.
-        echoed_model = _identity(_echoed_response_model_cv.get())
+        echoed_model = normalize_model_build_identity(
+            _echoed_response_model_cv.get())
         _echoed_response_model_cv.set(None)
         provider_identity = _identity(provider)
         identity = (
@@ -511,6 +512,9 @@ def get_route_attribution() -> Dict[str, _Any]:
 # absent so historical rows remain honestly "unknown".
 # ---------------------------------------------------------------------------
 
+#: Mutable transport placeholders that name a CLI-selected default rather than
+#: a concrete provider model. They are never build evidence.
+_PLACEHOLDER_MODEL_IDENTITIES = frozenset({"default_model"})
 _UNKNOWN_IDENTITIES = frozenset({
     "", "auto", "default", "unknown", "none", "null", "n/a",
 })
@@ -548,6 +552,33 @@ def _identity(value: Any) -> Optional[str]:
         return None
     text = str(value).strip()
     if not text or text.casefold() in _UNKNOWN_IDENTITIES:
+        return None
+    return text
+
+
+def normalize_model_identity(value: Any) -> Optional[str]:
+    """A concrete model identity, or ``None`` for an alias.
+
+    This is the generic route/provider identity used for served and requested
+    pairs. It preserves every concrete label verbatim — including the native
+    transport's mutable ``default_model`` placeholder — because rewriting a
+    served/requested route (or an audit value) is never build screening.
+    """
+    return _identity(value)
+
+
+def normalize_model_build_identity(value: Any) -> Optional[str]:
+    """A concrete model build identity, or ``None`` for an alias/placeholder.
+
+    The native transport can echo a mutable CLI-selected placeholder such as
+    ``default_model``; that is not build evidence and must never become a
+    model build. The check is case- and surrounding-whitespace-insensitive,
+    while concrete labels (including ``llama3.1:8b``) are preserved verbatim.
+    """
+    text = _identity(value)
+    if text is None:
+        return None
+    if text.casefold() in _PLACEHOLDER_MODEL_IDENTITIES:
         return None
     return text
 
@@ -642,6 +673,11 @@ def provenance_from_metadata(metadata: Any) -> Dict[str, Any]:
                 if value is not None:
                     out[key] = value
                 continue
+            if key == "resolved_model":
+                value = normalize_model_build_identity(nested.get(key))
+                if value is not None:
+                    out[key] = value
+                continue
             value = _identity(nested.get(key))
             if value is not None:
                 out[key] = value
@@ -674,6 +710,20 @@ def _first_identity(*values: Any) -> Optional[str]:
 
 def _result_identity(payload: Mapping, nested: Mapping, key: str) -> Optional[str]:
     return _first_identity(payload.get(key), nested.get(key))
+
+
+def _first_build_identity(*values: Any) -> Optional[str]:
+    for value in values:
+        found = normalize_model_build_identity(value)
+        if found:
+            return found
+    return None
+
+
+def _result_build_identity(
+    payload: Mapping, nested: Mapping, key: str,
+) -> Optional[str]:
+    return _first_build_identity(payload.get(key), nested.get(key))
 
 
 def _fallback_flag(
@@ -815,7 +865,8 @@ def capture_model_provenance(
     requested_provider = _result_identity(
         payload, nested, "requested_provider")
     requested_model = _result_identity(payload, nested, "requested_model")
-    resolved_model = _result_identity(payload, nested, "resolved_model")
+    resolved_model = _result_build_identity(
+        payload, nested, "resolved_model")
 
     attribution: Dict[str, Any] = {}
     if include_route_attribution:
@@ -887,9 +938,9 @@ def capture_model_provenance(
             attribution.get("requested_route"))
     requested_provider = _first_identity(requested_provider, route_provider)
     requested_model = _first_identity(requested_model, route_model)
-    resolved_model = _first_identity(
-        resolved_model, attribution.get("resolved_model")
-    ) if include_route_attribution else resolved_model
+    if include_route_attribution:
+        resolved_model = _first_build_identity(
+            resolved_model, attribution.get("resolved_model"))
 
     provenance: Dict[str, Any] = {}
     for key, value in (

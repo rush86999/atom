@@ -27,8 +27,10 @@ logger = logging.getLogger(__name__)
 # appends the caller's user_id with no ownership check), so such a row proves
 # interaction, not ownership. It must therefore never be accepted as an
 # ownership claim — nor as grounds for listing the canvas in the submitter's
-# gallery (see list_canvases).
-_EVENT_ONLY_ACTIONS = ("submit",)
+# gallery (see list_canvases). ``mini_app_run`` is a metadata-only state
+# advance event: the instance state stays authoritative in ``CanvasState``, so
+# the run row is neither visible canvas content nor authorship.
+_EVENT_ONLY_ACTIONS = ("submit", "mini_app_run")
 
 #: ``write_outcome`` — did the call CHANGE the canvas? See
 #: `update_canvas_content`'s docstring for why a `success: False` is not

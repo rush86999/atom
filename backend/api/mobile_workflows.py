@@ -660,7 +660,9 @@ async def cancel_execution_mobile(
         if not execution:
             raise router.not_found_error("WorkflowExecution", execution_id)
 
-        if execution.status != 'running':
+        # Status casing is not consistent across engine paths (e.g. RUNNING
+        # from the enum/engine vs. running from mobile-created executions).
+        if (execution.status or '').lower() != 'running':
             raise router.validation_error(
                 field="execution_status",
                 message=f"Cannot cancel execution with status: {execution.status}",

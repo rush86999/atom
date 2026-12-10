@@ -18,7 +18,7 @@ import { getExecutionLogs, getExecutionById } from '../../services/workflowServi
 import { ExecutionLog, WorkflowExecution } from '../../types/workflow';
 
 type RouteType = RouteProp<
-  { WorkflowLogs: { executionId: string } },
+  { WorkflowLogs: { executionId: string; workflowId?: string } },
   'WorkflowLogs'
 >;
 
@@ -28,7 +28,7 @@ export const WorkflowLogsScreen: React.FC = () => {
   const navigation = useNavigation();
   const route = useRoute<RouteType>();
 
-  const { executionId } = route.params;
+  const { executionId, workflowId: routeWorkflowId } = route.params;
 
   const [logs, setLogs] = useState<ExecutionLog[]>([]);
   const [execution, setExecution] = useState<WorkflowExecution | null>(null);
@@ -40,12 +40,7 @@ export const WorkflowLogsScreen: React.FC = () => {
     try {
       setIsLoading(true);
 
-      const [logsData, executionData] = await Promise.all([
-        getExecutionLogs(executionId),
-        getExecutionById(executionId),
-      ]);
-
-      setLogs(logsData);
+      const executionData = await getExecutionById(executionId);
       setExecution(executionData);
 
       // Set header title
@@ -53,12 +48,22 @@ export const WorkflowLogsScreen: React.FC = () => {
         title: `Logs - ${executionData.workflow_name}`,
       });
 
+      // The mounted logs route is scoped by workflow. Prefer workflow ID from
+      // route context; otherwise use the selected execution's detail.
+      const workflowId = routeWorkflowId || executionData.workflow_id;
+      if (!workflowId) {
+        throw new Error('Workflow ID is required to fetch execution logs');
+      }
+
+      const logsData = await getExecutionLogs(workflowId, executionId);
+      setLogs(logsData);
+
       setIsLoading(false);
     } catch (error: any) {
       setIsLoading(false);
       console.error('Error fetching logs:', error);
     }
-  }, [executionId, navigation]);
+  }, [executionId, routeWorkflowId, navigation]);
 
   useEffect(() => {
     fetchLogs();

@@ -131,6 +131,45 @@ async def get_onboarding_status(
     )
 
 
+def _has_completed_first_result(db: Session, current_user: User) -> bool:
+    """Whether the actor owns a GoalRun with a verified completed assignment.
+
+    This reads the durable ``GoalRun.parameters`` payload written by
+    ``TaskLifecycle.put_assignment`` instead of re-deriving completion from
+    provider output, files, or execution state. JSON path comparisons use
+    SQLAlchemy's dialect-aware operators so the same query works on SQLite and
+    PostgreSQL, and only the primary key is selected (no run hydration).
+
+    Personal profiles can have NULL tenant/workspace fields on the User while
+    the assignment service records their runs under ``default``. Normalize the
+    authenticated values the same way, but keep the actor exact and both scope
+    dimensions equal — never OR them or substitute another tenant's scope.
+    The evidence contract is the outer ``assignment.completion_criteria``;
+    ``outcome.completion_criteria`` is not a put_assignment field.
+    """
+    from core.models import GoalRun
+
+    assignment = GoalRun.parameters["task_lifecycle"]["assignment"]
+    outcome = assignment["outcome"]
+
+    tenant_id = current_user.tenant_id or "default"
+    workspace_id = current_user.workspace_id or "default"
+
+    return (
+        db.query(GoalRun.id)
+        .filter(
+            GoalRun.created_by == current_user.id,
+            GoalRun.tenant_id == tenant_id,
+            GoalRun.workspace_id == workspace_id,
+            assignment["status"].as_string() == "completed",
+            outcome["objective_met"].as_boolean().is_(True),
+            assignment["completion_criteria"][0].as_string().is_not(None),
+        )
+        .first()
+        is not None
+    )
+
+
 @router.get("/progress")
 async def get_onboarding_progress(
     db: Session = Depends(get_db),
@@ -138,9 +177,9 @@ async def get_onboarding_progress(
 ):
     """Aggregate first-job onboarding state for the dashboard checklist.
 
-    Returns wizard status plus the three "getting started" signals the UI
-    renders as a checklist: provider configured, agent exists, first agent
-    job executed.
+    Returns wizard status plus the "getting started" signals the UI renders
+    as a checklist: provider configured, agent exists, first agent job
+    executed (legacy compatibility), and a verified completed result.
     """
     from core.models import AgentExecution, AgentRegistry
 
@@ -187,6 +226,8 @@ async def get_onboarding_progress(
             is not None
         )
 
+    first_completed_result = _has_completed_first_result(db, current_user)
+
     return router.success_response(
         data={
             "onboarding_completed": bool(current_user.onboarding_completed),
@@ -194,6 +235,7 @@ async def get_onboarding_progress(
             "provider_configured": provider_configured,
             "has_agent": has_agent,
             "first_job_done": first_job_done,
+            "first_completed_result": first_completed_result,
         }
     )
 
