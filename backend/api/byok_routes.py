@@ -1471,6 +1471,154 @@ def _classify_probe_error(exc: BaseException) -> tuple[str, str]:
     return "unavailable", "The provider probe did not complete successfully."
 
 
+# Automatic selectors and rolling aliases are accepted by providers but are
+# not concrete catalogue IDs. Their absence from a models list proves nothing.
+_MODEL_AUTOMATIC_SELECTORS = {
+    "auto", "automatic", "default", "any", "*", "latest", "current",
+    "router", "smart", "none", "null",
+}
+_MODEL_ALIAS_SUFFIXES = (
+    "-latest", ":latest", "/latest", "-current", ":current", "/current",
+)
+
+
+def _coerce_catalogue_model_id(value: Any) -> Optional[str]:
+    """Return a usable model ID, or ``None`` for blank/malformed values."""
+    if not isinstance(value, str):
+        return None
+    model_id = value.strip()
+    return model_id or None
+
+
+def _is_non_concrete_model_id(model_id: str) -> bool:
+    """True for automatic selectors and rolling aliases."""
+    lowered = model_id.strip().lower()
+    if not lowered:
+        return True
+    if lowered in _MODEL_AUTOMATIC_SELECTORS:
+        return True
+    if lowered.startswith(("alias", "alias/", "alias:", "alias-")):
+        return True
+    return lowered.endswith(_MODEL_ALIAS_SUFFIXES)
+
+
+def _catalogue_field(container: Any, *names: str) -> Any:
+    """Read the first present field from a dict or SDK response object."""
+    if container is None:
+        return None
+    for name in names:
+        if isinstance(container, dict):
+            if name in container:
+                return container[name]
+            continue
+        try:
+            if hasattr(container, name):
+                return getattr(container, name)
+        except Exception:  # noqa: BLE001 — a broken SDK property is just absent
+            continue
+    return None
+
+
+def _catalogue_is_complete(container: Any, data: Any) -> bool:
+    """Whether ONE models-list payload can prove that a model is absent.
+
+    Never fetches another page. SDK pages expose ``has_next_page`` as a
+    method, so call it locally and trust its boolean. A callable cursor
+    attribute (``next_page_info`` on terminal pages too) is not evidence of
+    another page. Plain dicts only need ``has_more``/``next_cursor``.
+    """
+    if not isinstance(data, (list, tuple)):
+        return False
+    if container is None:
+        return True
+
+    if isinstance(container, dict):
+        if container.get("has_more") is True:
+            return False
+        cursor = container.get("next_cursor")
+        return not (bool(cursor) and not callable(cursor))
+
+    marker = _catalogue_field(container, "has_next_page")
+    if callable(marker):
+        try:
+            return not bool(marker())
+        except Exception:  # noqa: BLE001 — unknown completeness, never absent
+            return False
+    if marker is not None:
+        return not bool(marker)
+    if _catalogue_field(container, "has_more") is True:
+        return False
+    cursor = _catalogue_field(container, "next_cursor")
+    if callable(cursor):
+        return True
+    return not bool(cursor)
+
+
+def _inspect_model_catalogue(payload: Any) -> Dict[str, Any]:
+    """Extract IDs, a five-entry sample, and completeness from one payload.
+
+    Malformed or blank entries are ignored for counting and matching. They
+    also make absence unprovable: a malformed entry could have been the
+    configured model, so ``configured_model_available`` must not become false.
+    """
+    if isinstance(payload, (list, tuple)):
+        container = None
+        data = payload
+    elif isinstance(payload, dict):
+        container = payload
+        data = payload.get("data")
+    else:
+        container = payload
+        data = _catalogue_field(payload, "data")
+
+    if not isinstance(data, (list, tuple)):
+        return {
+            "ids": [],
+            "sample_models": [],
+            "model_count": 0,
+            "complete": False,
+        }
+
+    ids: List[str] = []
+    seen = set()
+    malformed = False
+    for entry in data:
+        raw_id = entry if isinstance(entry, str) else _catalogue_field(entry, "id")
+        model_id = _coerce_catalogue_model_id(raw_id)
+        if model_id is None:
+            malformed = True
+            continue
+        if model_id not in seen:
+            seen.add(model_id)
+            ids.append(model_id)
+
+    return {
+        "ids": ids,
+        "sample_models": ids[:5],
+        "model_count": len(ids),
+        "complete": _catalogue_is_complete(container, data) and not malformed,
+    }
+
+
+def _configured_model_availability(
+    configured_model: Any, catalogue: Dict[str, Any]
+) -> Optional[bool]:
+    """Tri-state check of the configured ID against the returned catalogue.
+
+    True: the exact concrete ID is present. False: it is absent from a
+    complete, fully parsed list. None: the configured value is blank/automatic/
+    an alias, or the single fetched catalogue cannot prove absence.
+    """
+    model_id = _coerce_catalogue_model_id(configured_model)
+    if model_id is None or _is_non_concrete_model_id(model_id):
+        return None
+    if model_id in catalogue["ids"]:
+        return True
+    if catalogue["complete"]:
+        return False
+    return None
+
+
 @router.post("/api/ai/providers/{provider_id}/test")
 async def test_provider_key(
     provider_id: str,
@@ -1514,10 +1662,13 @@ async def test_provider_key(
             if client is None:
                 raise RuntimeError("provider_not_configured")
             models = client.models.list()
+            catalogue = _inspect_model_catalogue(models)
             return {
                 "ok": True,
-                "sample_models": [
-                    m.id for m in getattr(models, "data", [])][:5],
+                "sample_models": catalogue["sample_models"],
+                "model_count": catalogue["model_count"],
+                "configured_model_available": _configured_model_availability(
+                    getattr(provider, "model", None), catalogue),
             }
 
         # Bound the check at the HTTP boundary. The thread may finish later
@@ -1532,7 +1683,13 @@ async def test_provider_key(
     except Exception as exc:  # noqa: BLE001 — probe boundary
         logger.warning("Provider key test failed for %s: %s", provider_id, exc)
         status, message = _classify_probe_error(exc)
-        result = {"ok": False, "status": status, "message": message}
+        result = {
+            "ok": False,
+            "status": status,
+            "message": message,
+            "model_count": None,
+            "configured_model_available": None,
+        }
         ok = False
 
     checked_at = datetime.now(timezone.utc)

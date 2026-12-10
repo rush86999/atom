@@ -63,6 +63,7 @@ from core.llm.graduation_route import (
     load_repeat_task_evidence,
     revalidate_repeat_task_effect,
     resolve_repeat_task_route,
+    response_build_identity,
     validate_served_identity,
 )
 from core.llm.model_provenance import (
@@ -573,10 +574,13 @@ class ScriptedLLM:
             raise RuntimeError("scripted provider failure")
         if self.behavior == "none":
             return None
-        if self.served_route:
-            set_served_route(self.served_route[0], self.served_route[1])
+        # Mirror the real transport order: the provider echo arrives with the
+        # response and is consumed by the accepted route, rather than being
+        # backfilled from resolved_model after acceptance.
         if self.resolved_model:
             set_resolved_model(self.resolved_model)
+        if self.served_route:
+            set_served_route(self.served_route[0], self.served_route[1])
         return self.result
 
 
@@ -2497,6 +2501,104 @@ def test_versioned_provider_echo_keeps_callable_route_through_durable_read(
         "served_route": {"provider": ALIAS[0], "model": "gpt-5.5"},
         "resolved_model": "gpt-5.5-2026-03",
     }) == IDENTITY_CONFLICT
+
+
+def test_mutable_default_model_echo_is_not_a_build_identity():
+    """The native MLX ``default_model`` placeholder is never build evidence.
+
+    A native server echoes its mutable CLI-selected ``default_model`` instead
+    of the pinned model. The stored accepted response must classify as missing
+    even when a concrete ``resolved_model`` is also present, while the
+    dispatch/served/requested route snapshots stay exactly as accepted.
+    """
+    route = ("mlx", "llama3.1:8b")
+    stored_accepted = {
+        "served_route": {"provider": route[0], "model": route[1]},
+        "requested_route": {"provider": route[0], "model": route[1]},
+        "resolved_model": route[1],
+        "transport": {
+            "accepted": True,
+            "response_identity": {
+                "provider": route[0], "model": "  DeFaUlT_MoDeL  "},
+            "served_route": {"provider": route[0], "model": route[1]},
+            "requested_route": {"provider": route[0], "model": route[1]},
+            "resolved_model": route[1],
+        },
+    }
+    assert validate_served_identity(route, stored_accepted) == IDENTITY_MISSING
+    assert response_build_identity(stored_accepted) is None
+    assert stored_accepted["transport"]["served_route"] == {
+        "provider": route[0], "model": route[1]}
+    assert stored_accepted["transport"]["requested_route"] == {
+        "provider": route[0], "model": route[1]}
+
+    # A legacy no-transport receipt carrying only the placeholder is missing.
+    assert validate_served_identity(route, {
+        "served_route": {"provider": route[0], "model": route[1]},
+        "resolved_model": " default_model ",
+    }) == IDENTITY_MISSING
+    # A legacy no-transport receipt with a usable resolved_model still verifies.
+    assert validate_served_identity(route, {
+        "served_route": {"provider": route[0], "model": route[1]},
+        "resolved_model": route[1],
+    }) == IDENTITY_VERIFIED
+
+
+def test_transport_capture_rejects_mutable_placeholder_but_keeps_route():
+    from core.llm.model_provenance import (
+        accepted_transport_call,
+        set_echoed_response_model,
+        set_requested_route,
+    )
+
+    route = ("mlx", "llama3.1:8b")
+    clear_route_attribution()
+    set_requested_route(*route)
+    set_echoed_response_model("  DEFAULT_MODEL  ")
+    set_served_route(*route)
+    transport = accepted_transport_call()
+    assert transport["response_identity"] is None
+    assert transport["served_route"] == {
+        "provider": route[0], "model": route[1]}
+    assert transport["requested_route"] == {
+        "provider": route[0], "model": route[1]}
+    clear_route_attribution()
+
+
+def test_raw_placeholder_route_is_preserved_while_build_is_screened():
+    """A literal ``default_model`` route stays raw; only the build is screened."""
+    from core.llm.model_provenance import (
+        accepted_transport_call,
+        set_echoed_response_model,
+        set_requested_route,
+    )
+
+    route = ("mlx", "default_model")
+    clear_route_attribution()
+    set_requested_route(*route)
+    set_echoed_response_model("default_model")
+    set_served_route(*route)
+    transport = accepted_transport_call()
+    assert transport["response_identity"] is None
+    assert transport["served_route"] == {
+        "provider": route[0], "model": route[1]}
+    assert transport["requested_route"] == {
+        "provider": route[0], "model": route[1]}
+    clear_route_attribution()
+
+
+def test_genuine_concrete_echo_is_verified_without_versioning():
+    route = ("mlx", "llama3.1:8b")
+    accepted = {
+        "served_route": {"provider": route[0], "model": route[1]},
+        "transport": {
+            "accepted": True,
+            "response_identity": {
+                "provider": route[0], "model": route[1]},
+        },
+    }
+    assert validate_served_identity(route, accepted) == IDENTITY_VERIFIED
+    assert response_build_identity(accepted) == route[1]
 
 
 def test_genuine_conflicting_echo_and_mismatched_provider_are_rejected(

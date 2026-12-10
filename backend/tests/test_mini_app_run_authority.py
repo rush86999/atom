@@ -496,6 +496,21 @@ class TestLegitimateRuns:
         assert row.created_by == "alice"
         counts = world.counts(instance)
         assert counts["assets"] == 1 and counts["records"] == 1
+        assert counts["audits"] == 2
+        with world.Session() as db:
+            run_audit = db.query(CanvasAudit).filter_by(
+                canvas_id=instance, action_type="mini_app_run").one()
+            details = run_audit.details_json
+            assert run_audit.user_id == "alice"
+            assert details["prior_version"] == 1
+            assert details["new_version"] == 2
+            assert details["actor_id"] == "alice"
+            from core.mini_app_service import logic_source_sha256
+
+            assert details["controller_sha256"] == logic_source_sha256("state = state")
+            for forbidden in ("state", "inputs", "outputs", "op_results",
+                              "record_results", "content"):
+                assert forbidden not in details
         world.broadcast_state.assert_awaited_once()
         world.broadcast_db.assert_awaited_once()
 
@@ -524,12 +539,19 @@ class TestLegitimateRuns:
         context = {"user_id": "alice", "operation_id": "run-a"}
         first = await _tool().mini_app_run(request, context)
         assert first["success"] is True, first
+        first_audits = world.counts(canvas_id)["audits"]
+        assert first_audits == 2
+        with world.Session() as db:
+            run_audit = db.query(CanvasAudit).filter_by(
+                canvas_id=canvas_id, action_type="mini_app_run").one()
+            assert run_audit.details_json["operation_id"] == "run-a"
 
         duplicate = await _tool().mini_app_run(request, context)
         assert duplicate["success"] is True and duplicate["replayed"] is True
         changed = await _tool().mini_app_run({**request, "inputs": {"changed": True}}, context)
         assert changed["error_code"] == "MINI_APP_OPERATION_RECONCILIATION_REQUIRED"
         assert changed["action_result"] == "uncertain"
+        assert world.counts(canvas_id)["audits"] == first_audits
 
         prefetch.assert_awaited_once()
         assert len(world.runtime.calls) == 1

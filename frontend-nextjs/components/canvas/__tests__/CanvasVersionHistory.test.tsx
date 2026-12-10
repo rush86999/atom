@@ -70,6 +70,36 @@ describe("CanvasVersionHistory", () => {
         expect(screen.queryByTestId("canvas-restore-a-d")).not.toBeInTheDocument();
     });
 
+    it("renders a metadata-only run transition without a restore control", async () => {
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                count: 2,
+                content_version_count: 1,
+                history: [
+                    {
+                        audit_id: "a-run",
+                        action_type: "mini_app_run",
+                        canvas_type: "mini_app",
+                        summary: "Mini-app run (v2 → v3)",
+                        restorable: false,
+                    },
+                    {
+                        audit_id: "a-2",
+                        action_type: "update",
+                        canvas_type: "mini_app",
+                        summary: "Canvas content updated",
+                        restorable: true,
+                    },
+                ],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+        await waitFor(() => expect(screen.getByText("Mini-app run (v2 → v3)")).toBeInTheDocument());
+        expect(screen.queryByTestId("canvas-restore-a-run")).not.toBeInTheDocument();
+        expect(screen.getByTestId("canvas-restore-a-2")).toBeInTheDocument();
+    });
+
     it("shows the empty message when the canvas has no history", async () => {
         mockGet.mockResolvedValue({ data: { success: true, history: [] } });
         render(<CanvasVersionHistory canvasId="c-1" />);

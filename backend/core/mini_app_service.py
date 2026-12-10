@@ -1729,7 +1729,9 @@ async def run_stateful(
     )
     from core.canvas_logic_service import CanvasLogicService
     from core.mini_app_storage import get_max_object_bytes, get_mini_app_storage
-    from core.models import Canvas, CanvasState, MiniApp, MiniAppAsset
+    from core.models import (
+        Canvas, CanvasAudit, CanvasState, MiniApp, MiniAppAsset,
+    )
     from core.sandbox_policy import PolicyIssuer
 
     run_id: Optional[str] = None
@@ -2300,6 +2302,36 @@ async def run_stateful(
                         db.rollback()
                         return unknown_effect("state")
                     receipt_written = True
+                # Metadata-only timeline event for the committed state advance.
+                # CanvasState remains the authority; this row is appended in the
+                # SAME transaction as the state CAS/insert so it exists iff the
+                # advance commits. ``mini_app_run`` is event-only, so it never
+                # replaces the visible canvas body or grants authorship.
+                run_audit_details: Dict[str, Any] = {
+                    "app_id": app.id,
+                    "canvas_id": canvas_id,
+                    "tenant_id": canvas.tenant_id,
+                    "workspace_id": getattr(canvas, "workspace_id", None),
+                    "actor_id": user_id,
+                    "prior_version": version,
+                    "new_version": new_version,
+                    "controller_sha256": logic_source_sha256(logic_source),
+                }
+                if operation_id:
+                    run_audit_details["operation_id"] = operation_id
+                if request_sha256:
+                    run_audit_details["request_sha256"] = request_sha256
+                if claim_hash:
+                    run_audit_details["operation_sha256"] = claim_hash
+                db.add(CanvasAudit(
+                    id=str(uuid.uuid4()),
+                    canvas_id=canvas_id,
+                    tenant_id=canvas.tenant_id,
+                    action_type="mini_app_run",
+                    user_id=user_id,
+                    canvas_type=getattr(canvas, "canvas_type", None),
+                    details_json=run_audit_details,
+                ))
                 try:
                     db.commit()
                 except Exception as exc:  # the database may have committed
