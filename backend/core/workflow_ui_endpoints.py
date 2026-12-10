@@ -11,6 +11,11 @@ from sqlalchemy.orm import Session
 from core.auth import get_current_user
 from core.database import get_db
 from core.models import IntegrationToken, User, WorkflowTemplate
+from core.personal_scope import (
+    PERSONAL_TENANT_ID,
+    is_bootstrap_identity,
+    resolve_execution_scope,
+)
 from core.rbac_service import Permission
 from core.security_dependencies import require_permission
 from core.workflow_security import require_workflow_executor_orchestrator
@@ -756,9 +761,40 @@ def _caller_scope(current_user: Any):
 
 
 def _caller_execution_context(current_user: Any) -> Dict[str, Any]:
-    """Execution identity passed to the orchestrator separately from payload."""
-    user_id, tenant_id = _caller_scope(current_user)
-    return {"user_id": user_id, "tenant_id": tenant_id}
+    """Execution identity passed to the orchestrator separately from payload.
+
+    Explicit/partial/absent bindings are preserved for ordinary users. The
+    intentionally unbound bootstrap account is stamped with the deployed
+    Personal tenant/workspace so its first manual run lands in its own scope.
+    """
+    scope = resolve_execution_scope(current_user)
+    return {
+        "user_id": (
+            str(scope["user_id"]) if scope["user_id"] is not None else None
+        ),
+        "tenant_id": (
+            str(scope["tenant_id"]) if scope["tenant_id"] is not None else None
+        ),
+        "workspace_id": (
+            str(scope["workspace_id"])
+            if scope["workspace_id"] is not None else None
+        ),
+    }
+
+
+def _tenant_visible_to_user(row_tenant: Any, current_user: Any) -> bool:
+    """Match a persisted/in-memory tenant to the caller.
+
+    Ordinary callers keep the existing exact raw comparison. The bootstrap
+    identity may see both newly stamped Personal rows and its older rows that
+    were persisted before the stamp (NULL tenant); it never matches another
+    tenant. The owner predicate is applied separately and is not weakened.
+    """
+    normalized_tenant = str(row_tenant) if row_tenant is not None else None
+    _actor_id, actor_tenant = _caller_scope(current_user)
+    if is_bootstrap_identity(current_user):
+        return normalized_tenant in (None, PERSONAL_TENANT_ID)
+    return normalized_tenant == actor_tenant
 
 
 def _durable_execution_scope(current_user: Any):
@@ -774,7 +810,14 @@ def _durable_execution_scope(current_user: Any):
         DBWorkflowExecution.owner_id == user_id,
         DBWorkflowExecution.user_id == user_id,
     )
-    if tenant_id is None:
+    if is_bootstrap_identity(current_user):
+        # New launches are stamped with the Personal tenant; older own rows
+        # predate that stamp and keep a raw NULL tenant. Both stay readable.
+        tenant_match = or_(
+            DBWorkflowExecution.tenant_id.is_(None),
+            DBWorkflowExecution.tenant_id == PERSONAL_TENANT_ID,
+        )
+    elif tenant_id is None:
         tenant_match = DBWorkflowExecution.tenant_id.is_(None)
     else:
         tenant_match = DBWorkflowExecution.tenant_id == tenant_id
@@ -783,16 +826,15 @@ def _durable_execution_scope(current_user: Any):
 
 def _durable_row_visible_to_user(row: Any, current_user: Any) -> bool:
     """Defense-in-depth re-check for a durable row after the scoped query."""
-    actor_id, actor_tenant = _caller_scope(current_user)
+    actor_id, _actor_tenant = _caller_scope(current_user)
     if actor_id is None:
         return False
     owner_id = getattr(row, "owner_id", None)
     user_id = getattr(row, "user_id", None)
     if str(owner_id) != actor_id and str(user_id) != actor_id:
         return False
-    row_tenant = getattr(row, "tenant_id", None)
-    normalized_tenant = str(row_tenant) if row_tenant is not None else None
-    return normalized_tenant == actor_tenant
+    return _tenant_visible_to_user(
+        getattr(row, "tenant_id", None), current_user)
 
 
 def _context_value(context: Any, key: str) -> Any:
@@ -809,17 +851,14 @@ def _context_visible_to_user(context: Any, current_user: Any) -> bool:
     runtime fields. Variables, parameters and nested execution contexts are
     caller-controlled data and are never used for authorization.
     """
-    actor_id, actor_tenant = _caller_scope(current_user)
+    actor_id, _actor_tenant = _caller_scope(current_user)
     if actor_id is None:
         return False
     context_id = _context_value(context, "user_id")
     if context_id is None or str(context_id) != actor_id:
         return False
-    context_tenant = _context_value(context, "tenant_id")
-    normalized_tenant = (
-        str(context_tenant) if context_tenant is not None else None
-    )
-    return normalized_tenant == actor_tenant
+    return _tenant_visible_to_user(
+        _context_value(context, "tenant_id"), current_user)
 
 
 def _is_terminal_status(status: Any) -> bool:
@@ -1175,6 +1214,7 @@ async def execute_workflow(
         input_data=input_data,
     )
     context.execution_id = execution_id # Ensure this field exists if defined by chance
+    context.workspace_id = execution_context.get("workspace_id")
     context.started_at = datetime.now()
     context.status = WorkflowStatus.PENDING
     
