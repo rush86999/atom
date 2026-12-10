@@ -639,13 +639,27 @@ class TestEpisodeCreation:
     @pytest.mark.asyncio
     async def test_create_episode_from_session(self, segmentation_service, db_session, sample_session, sample_messages, sample_executions, sample_agent):
         """Test full episode creation from session"""
-        # Mock database queries
-        mock_query = Mock()
-        mock_query.filter = Mock(return_value=mock_query)
-        mock_query.order_by = Mock(return_value=mock_query)
-        mock_query.first = Mock(side_effect=[sample_session, sample_agent])
-        mock_query.all = Mock(side_effect=[sample_messages, sample_executions, []])  # messages, executions, canvases
-        db_session.query = Mock(return_value=mock_query)
+        # Dispatch by queried model instead of positional side effects: the
+        # service queries AgentRegistry twice (maturity + ledger confidence)
+        # and only queries feedback when executions exist.
+        def query_for(model):
+            query = Mock()
+            query.filter = Mock(return_value=query)
+            query.order_by = Mock(return_value=query)
+            if model is ChatSession:
+                query.first = Mock(return_value=sample_session)
+            elif model is AgentRegistry:
+                query.first = Mock(return_value=sample_agent)
+            elif model is ChatMessage:
+                query.all = Mock(return_value=sample_messages)
+            elif model is AgentExecution:
+                query.all = Mock(return_value=sample_executions)
+            else:  # CanvasAudit, AgentFeedback, ...
+                query.first = Mock(return_value=None)
+                query.all = Mock(return_value=[])
+            return query
+
+        db_session.query = Mock(side_effect=query_for)
 
         # Mock LanceDB
         segmentation_service.lancedb.db = None  # Skip LanceDB archival
@@ -698,16 +712,27 @@ class TestEpisodeCreation:
     @pytest.mark.asyncio
     async def test_create_episode_force_create(self, segmentation_service, db_session, sample_session, sample_agent):
         """Test force creation flag bypasses minimum size check"""
-        mock_query = Mock()
-        mock_query.filter = Mock(return_value=mock_query)
-        mock_query.order_by = Mock(return_value=mock_query)
-        mock_query.first = Mock(side_effect=[sample_session, sample_agent])
-        # First .all() call returns one message; subsequent calls (executions,
-        # canvas audits, feedback) return empty lists.
         message = ChatMessage(id="m1", conversation_id="s1", role="user", content="Hi", created_at=datetime.now())
-        all_results = [[message], []]
-        mock_query.all = Mock(side_effect=lambda: all_results.pop(0) if len(all_results) > 1 else all_results[0])
-        db_session.query = Mock(return_value=mock_query)
+
+        # Dispatch by queried model instead of positional side effects: the
+        # service queries AgentRegistry twice (maturity + ledger confidence)
+        # and only queries feedback when executions exist.
+        def query_for(model):
+            query = Mock()
+            query.filter = Mock(return_value=query)
+            query.order_by = Mock(return_value=query)
+            if model is ChatSession:
+                query.first = Mock(return_value=sample_session)
+            elif model is AgentRegistry:
+                query.first = Mock(return_value=sample_agent)
+            elif model is ChatMessage:
+                query.all = Mock(return_value=[message])
+            else:  # AgentExecution, CanvasAudit, AgentFeedback, ...
+                query.first = Mock(return_value=None)
+                query.all = Mock(return_value=[])
+            return query
+
+        db_session.query = Mock(side_effect=query_for)
         segmentation_service.lancedb.db = None
 
         episode = await segmentation_service.create_episode_from_session(

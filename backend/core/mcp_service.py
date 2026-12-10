@@ -1,6 +1,7 @@
 import logging
 import json
 import asyncio
+import inspect
 import os
 import hashlib
 import time
@@ -12,6 +13,20 @@ from pydantic import BaseModel, Field
 from core.mcp_client import MCPClient, MCPClientError
 
 logger = logging.getLogger(__name__)
+
+# The presentation tools whose durable return can carry a server receipt.
+# Dispatch forwards the trusted operation/scope identity to these producers so
+# the saved CanvasAudit row is attributable to this exact dispatch.
+_CANVAS_PRESENTATION_TOOLS = frozenset({
+    "present_chart",
+    "present_markdown",
+    "present_form",
+    "update_canvas",
+})
+_SERVER_SCOPE_KEYS = (
+    "user_id", "tenant_id", "workspace_id",
+    "session_id", "operation_id", "agent_id",
+)
 
 # ---------------------------------------------------------------------------
 # R72 Workstream H — read-only tool-result memoization.
@@ -683,8 +698,47 @@ class MCPService:
                 tool_meta = self.tool_registry.get(tool_name)
                 if tool_meta:
                     logger.info(f"MCP: Executing Registry Tool {tool_name}")
-                    call_args = {**arguments, "user_id": context.get("user_id"), "tenant_id": tenant_id, "agent_id": context.get("agent_id")}
-                    result = await tool_meta.function(**{k: v for k, v in call_args.items() if v is not None})
+                    call_args = dict(arguments or {})
+                    # Preserve the historical trusted-identity contract: these
+                    # three keys always come from context (None is filtered
+                    # below), never from model arguments.
+                    call_args["user_id"] = context.get("user_id")
+                    call_args["tenant_id"] = tenant_id
+                    call_args["agent_id"] = context.get("agent_id")
+                    try:
+                        _params = inspect.signature(
+                            tool_meta.function).parameters
+                        _accepts_var_kw = any(
+                            p.kind == inspect.Parameter.VAR_KEYWORD
+                            for p in _params.values())
+                    except (TypeError, ValueError):
+                        _params = {}
+                        _accepts_var_kw = False
+                    if tool_name in _CANVAS_PRESENTATION_TOOLS:
+                        # Server-owned operation + scope must reach the
+                        # producer so its CanvasAudit row binds to this exact
+                        # dispatch. Never forward the generic run UUID as an
+                        # operation id before the tool call; only an explicit
+                        # server operation identity already in context.
+                        for _key in _SERVER_SCOPE_KEYS:
+                            if _key not in context:
+                                continue
+                            _value = context.get(_key)
+                            if _value is None or str(_value).strip() == "":
+                                continue
+                            if _accepts_var_kw or _key in _params:
+                                call_args[_key] = _value
+                    else:
+                        # Other registry tools keep the legacy contract:
+                        # forward only context keys the callable declares
+                        # (or its **kwargs), without overriding explicit args.
+                        for _key, _value in context.items():
+                            if _key in call_args or _value is None:
+                                continue
+                            if _accepts_var_kw or _key in _params:
+                                call_args[_key] = _value
+                    result = await tool_meta.function(**{
+                        k: v for k, v in call_args.items() if v is not None})
                 else:
                     from integrations.mcp_service import mcp_service as legacy_mcp
                     result = await legacy_mcp.execute_tool(server_id or "local-tools", tool_name, arguments, context)

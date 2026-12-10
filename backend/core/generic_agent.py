@@ -71,6 +71,18 @@ _DISPATCHED_KINDS = frozenset({
     "verified", "unverified", "failed_verification",
 })
 
+# Legacy local Canvas presentation tools are advertised under their bare
+# ToolRegistry names (tools/registry.py), not their registered
+# ``canvas.present_*`` action names. The generic dispatch therefore cannot
+# recognise them as registered writes and never mints an operation id for
+# them. Their producers already accept the server-owned operation id (the form
+# producer uses it for its durable idempotency/receipt contract), so this is
+# the exact allow-list that opts those built-ins into the existing runtime
+# identity. Unknown/custom tools are deliberately not included.
+_LEGACY_CANVAS_PRESENTATION_TOOLS = frozenset({
+    "present_form", "present_markdown", "present_chart",
+})
+
 
 def _new_dispatch_evidence(tool_name: str) -> Dict[str, Any]:
     """Start a producer-owned dispatch envelope for one attempted call."""
@@ -447,6 +459,14 @@ class GenericAgent:
         self._last_model_provenance = {}
         self._serving_models = []
         self._unattributed_llm_calls = 0
+
+        # Receipts are part of this execution's durable attribution, not
+        # inherited caller state. Start every run with a fresh server-owned
+        # ledger: a caller-supplied list (including a resumed run's prior
+        # pass) is never trusted as this pass's dispatch evidence. Durable
+        # receipts already persisted on the execution row are merged back
+        # only by the execution record writer.
+        context["_canvas_presentation_receipts"] = []
 
         # R81c (G9): stamp run identity + tier into the dispatch context so
         # the shared P2 capability gate and P9 sandbox gate engage on this
@@ -1054,6 +1074,13 @@ class GenericAgent:
                                 "_verified_evidence": pr.get(
                                     "verified_evidence"),
                             }
+                            _p_canvas_receipt = (
+                                self._retain_canvas_presentation_receipt(
+                                    p_tool, pr["output"], context,
+                                    _p_dispatch_evidence))
+                            if _p_canvas_receipt:
+                                p_record["canvas_presentation_receipt"] = (
+                                    dict(_p_canvas_receipt))
                             if step_callback:
                                 await step_callback(p_record)
                             # R83 #3: datamark untrusted tool output (no-op
@@ -1165,6 +1192,17 @@ class GenericAgent:
                                     logger.warning(f"Failed to capture screenshot for vision: {type(se).__name__}")
                         
                         step_record["output"] = observation
+                        # Retain only a receipt the producer actually returned
+                        # and the durable CanvasAudit row independently
+                        # confirms. The generic run UUID is attached only now,
+                        # after dispatch (see the helper).
+                        _canvas_receipt = (
+                            self._retain_canvas_presentation_receipt(
+                                tool_name, observation, context,
+                                _dispatch_evidence))
+                        if _canvas_receipt:
+                            step_record["canvas_presentation_receipt"] = dict(
+                                _canvas_receipt)
                         # Typed dispatch/verification metadata retained on the
                         # step. The observation remains untouched (it may be
                         # external content); only this producer stamp may be
@@ -1471,6 +1509,13 @@ class GenericAgent:
             "authority_denials": _terminal_authority_denials,
             "timestamp": start_time.isoformat()
         }
+        _canvas_receipts = [
+            dict(receipt)
+            for receipt in (context.get("_canvas_presentation_receipts") or [])
+            if isinstance(receipt, dict)
+        ]
+        if _canvas_receipts:
+            execution_result["canvas_presentation_receipts"] = _canvas_receipts
         if self._information_wait_receipt is not None:
             execution_result["wait_receipt"] = self._information_wait_receipt
             execution_result["waiting_for"] = (
@@ -1558,13 +1603,39 @@ class GenericAgent:
         _session_id = (context or {}).get("session_id")
         if _session_id:
             try:
-                trigger_episode_creation(
-                    session_id=_session_id,
-                    agent_id=self.id,
-                    title=task_input[:50],
-                    user_id=(context or {}).get("user_id"),
-                    workspace_id=getattr(self, "workspace_id", None),
-                )
+                _episode_kwargs = {
+                    "session_id": _session_id,
+                    "agent_id": self.id,
+                    "title": task_input[:50],
+                    "user_id": (context or {}).get("user_id"),
+                    "workspace_id": getattr(self, "workspace_id", None),
+                }
+                # Canvas presentation receipts are retained by the Chat surface
+                # for the exact execution that produced them. Only a receipt-
+                # bearing run may give the episode writer this run's canonical
+                # id to read that precise linkage. Every other run keeps the
+                # legacy session-only call.
+                _presentation_receipts = execution_result.get(
+                    "canvas_presentation_receipts")
+                if _presentation_receipts:
+                    from core.governance_tier import admitted_action_tier
+
+                    # An admitted run already had _record_execution persist its
+                    # per-execution episode. Asking the session writer to create
+                    # another episode for the same receipts would duplicate
+                    # that canonical episode.
+                    _episode_owned_by_execution, _ = admitted_action_tier(
+                        None,
+                        agent_id=self.id,
+                        workspace_id=self.workspace_id,
+                        tenant_id=self.tenant_id,
+                    )
+                    if _episode_owned_by_execution:
+                        _episode_kwargs = None
+                    else:
+                        _episode_kwargs["execution_id"] = _run_uuid
+                if _episode_kwargs is not None:
+                    trigger_episode_creation(**_episode_kwargs)
             except Exception as ep_err:
                 logger.debug(f"episode trigger skipped: {type(ep_err).__name__}")
 
@@ -3518,6 +3589,97 @@ What is your next step?"""
         except Exception:  # never break the tool result path
             return False
 
+    def _retain_canvas_presentation_receipt(
+        self, tool_name: str, result: Any, context: Dict = None,
+        dispatch_evidence: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Retain one exact, server-returned Canvas presentation receipt.
+
+        Only the IDs the producer returned are copied. The generic run UUID is
+        never placed in the tool request or the audit row before dispatch; it
+        is attached here, after the call, only when an authoritative
+        ``CanvasAudit`` row independently agrees with the server-owned agent,
+        scope and operation identity. An unproven receipt is discarded rather
+        than turned into inferred attribution.
+        """
+        try:
+            from tools.canvas_tool import (
+                presentation_receipt,
+                validate_presentation_receipt,
+            )
+        except Exception:  # noqa: BLE001 - no producer helper, no attribution
+            return None
+
+        receipt = presentation_receipt(tool_name, result)
+        if not receipt:
+            return None
+
+        # A receipt is only valid for a dispatch that actually reached the
+        # leaf, and only under the exact server-owned operation frozen for
+        # that dispatch. Neither the retained tool name nor a caller's
+        # context can stand in for either fact.
+        if (not isinstance(dispatch_evidence, dict)
+                or dispatch_evidence.get("dispatched") is not True):
+            return None
+        operation_id = str(dispatch_evidence.get("operation_id") or "")
+        if not operation_id:
+            return None
+
+        ctx = context or {}
+        # Use the same server-owned scope the execution row will persist, so a
+        # receipt cannot be retained under one scope and then fail episode
+        # recall under another.
+        tenant_id = (
+            ctx.get("tenant_id") if "tenant_id" in ctx
+            else getattr(self, "tenant_id", None))
+        workspace_id = getattr(self, "workspace_id", None) or "default"
+        try:
+            from core.database import get_db_session
+
+            with get_db_session() as db:
+                audit = validate_presentation_receipt(
+                    db,
+                    receipt,
+                    agent_id=str(self.id),
+                    tenant_id=tenant_id,
+                    workspace_id=workspace_id,
+                    operation_id=operation_id or None,
+                )
+        except Exception:  # noqa: BLE001 - unreadable is not verified
+            return None
+        if audit is None:
+            return None
+
+        retained = dict(receipt)
+        # Post-dispatch only: the run identity now owns this verified receipt.
+        # It is never written into the pre-dispatch args or the audit row.
+        execution_id = str(
+            ctx.get("execution_id") or ctx.get("run_id") or "")
+        if execution_id:
+            retained["execution_id"] = execution_id
+        retained["validated"] = True
+
+        receipts = ctx.setdefault("_canvas_presentation_receipts", [])
+        if not isinstance(receipts, list):
+            receipts = []
+            ctx["_canvas_presentation_receipts"] = receipts
+        key = (
+            retained.get("audit_id"),
+            retained.get("canvas_id"),
+            retained.get("operation_id"),
+        )
+        for existing in receipts:
+            if not isinstance(existing, dict):
+                continue
+            if (
+                existing.get("audit_id"),
+                existing.get("canvas_id"),
+                existing.get("operation_id"),
+            ) == key:
+                return existing
+        receipts.append(retained)
+        return retained
+
     async def _step_act(self, tool_name: str, args: Dict, context: Dict = None, step_callback: Optional[callable] = None, pre_approved: bool = False, dispatch_evidence: Optional[Dict[str, Any]] = None, approval_action_id: Optional[str] = None, approval_reviewed_check: Optional[Dict[str, Any]] = None) -> Any:
         """Auditing wrapper around every tool invocation (R84c).
 
@@ -3913,6 +4075,20 @@ What is your next step?"""
             if mutating and not claim_operation_id:
                 claim_operation_id = self._server_operation_id(
                     tool_name, authorized, context)
+            # The bare legacy Canvas presenters are not action_registry writes,
+            # so the mutation branch above never mints their identity. Derive
+            # the same per-execution stable server-owned id here, from the
+            # accepted material + durable execution scope, without classifying
+            # them as mutations or changing claims/approval/verifier behavior.
+            # An explicit runtime operation id still wins; model arguments
+            # cannot mint this identity.
+            legacy_presentation_operation_id = ""
+            if (not mutating and not operation_id
+                    and tool_name in _LEGACY_CANVAS_PRESENTATION_TOOLS):
+                legacy_presentation_operation_id = self._server_operation_id(
+                    tool_name, authorized, context)
+                if legacy_presentation_operation_id:
+                    operation_id = legacy_presentation_operation_id
             if not operation_id and claim_operation_id:
                 operation_id = claim_operation_id
             # Freeze the proof material from the ACCEPTED business request
@@ -4005,14 +4181,16 @@ What is your next step?"""
                 "agent_id": str(getattr(self, "id", "") or ""),
                 "user_id": str((context or {}).get("user_id") or ""),
             }
-            # Prefer the durable claim id; otherwise carry only the trusted
-            # runtime-context operation identity (never a model-authored
-            # argument). An oracle-covered action needs it because the handler
-            # binds the committed effect (for ``trigger_workflow`` the
-            # execution row) to that identity, so a lost response can be
-            # reconciled without the result that never arrived.
-            durable_dispatch_id = claim_operation_id or str(
-                (context or {}).get("operation_id") or "").strip()
+            # Prefer the durable claim id, then the server-derived legacy
+            # presenter id; otherwise carry only the trusted runtime-context
+            # operation identity (never a model-authored argument). An
+            # oracle-covered action needs it because the handler binds the
+            # committed effect (for ``trigger_workflow`` the execution row) to
+            # that identity, so a lost response can be reconciled without the
+            # result that never arrived.
+            durable_dispatch_id = (
+                claim_operation_id or legacy_presentation_operation_id
+                or str((context or {}).get("operation_id") or "").strip())
             if durable_dispatch_id:
                 handler_context["operation_id"] = durable_dispatch_id
             handler_context.setdefault("agent_id", getattr(self, "id", None))
@@ -4240,12 +4418,19 @@ What is your next step?"""
             return f"Tool Execution Failed: {error_msg}. You can try to correct parameters or move to next step."
 
     async def _persist_execution_record(self, input_text: str, result: Dict,
-                                        context: Dict = None, *, force=False, starting=False):
+                                        context: Dict = None, *, force=False, starting=False,
+                                        session_receipt=False, create_episode=True):
         """Use the canonical execution writer without memory or graduation.
 
         Pre-work review waits need a durable execution even though no model,
         experience or graduation outcome has happened. Resumed work updates
         this same row through the existing writer.
+
+        ``session_receipt`` opts a Chat-linked run into the canonical writer
+        without also minting its own per-execution episode: the existing
+        ``trigger_episode_creation`` session episode remains the single owner.
+        The persisted row carries the exact chat session identity so recall
+        can bind it without timestamp guesswork.
         """
         success = result["status"] in _SUCCESS_STATUSES
         persisted_status = ("completed" if result["status"] == "objective_satisfied"
@@ -4254,9 +4439,14 @@ What is your next step?"""
         # Scheduler / direct-execute runs previously left no AgentExecution
         # row and no episode — only chat-linked runs were remembered. Exactly
         # once: proposal-owned runs record their own execution+episode, and
-        # session-linked runs use trigger_episode_creation above.
+        # session-linked runs use trigger_episode_creation above. A session
+        # run may explicitly request only the receipt (``session_receipt``),
+        # which persists the run but leaves episode ownership to the session
+        # trigger so one chat turn cannot create two episodes.
         _proposal_owned = bool((context or {}).get("proposal_id"))
-        if force or (not _proposal_owned and not (context or {}).get("session_id")):
+        _session_bound = bool((context or {}).get("session_id"))
+        if force or (not _proposal_owned and (
+                not _session_bound or session_receipt)):
             try:
                 with get_db_session() as db:
                     _execution_id = str(
@@ -4340,6 +4530,12 @@ What is your next step?"""
                     _metadata = dict(
                         (_existing.metadata_json if _existing is not None
                          else None) or {})
+                    # Exact chat affinity: the conversation id is part of the
+                    # durable receipt, not inferred later from agent+time. The
+                    # chat execution service already writes ``session_id`` in
+                    # metadata_json; GenericAgent must use the same convention.
+                    if _session_bound:
+                        _metadata["session_id"] = str(context["session_id"])
                     _was_started = bool(_existing is not None and _existing.status == 'running'
                         and _metadata.get('canonical_execution_start') == {
                             'job_id': (context or {}).get('job_id'), 'execution_id': _execution_id})
@@ -4352,6 +4548,31 @@ What is your next step?"""
                             'job_id': context['job_id'], 'execution_id': _execution_id}
                     elif persisted_status != 'waiting':
                         _metadata.pop('canonical_execution_start', None)
+                    # Durable exact presentation attribution: validated receipts
+                    # are merged into the execution ledger. Never replace a
+                    # prior pass's receipts on a resume, and never turn an
+                    # unvalidated result into attribution evidence.
+                    _new_receipts = result.get("canvas_presentation_receipts")
+                    if isinstance(_new_receipts, list) and _new_receipts:
+                        _merged_receipts = []
+                        _seen_receipts = set()
+                        for _receipt in (
+                                list(_metadata.get(
+                                    "canvas_presentation_receipts") or [])
+                                + list(_new_receipts)):
+                            if not isinstance(_receipt, dict):
+                                continue
+                            _receipt_key = (
+                                _receipt.get("audit_id"),
+                                _receipt.get("canvas_id"),
+                                _receipt.get("operation_id"),
+                            )
+                            if _receipt_key in _seen_receipts:
+                                continue
+                            _seen_receipts.add(_receipt_key)
+                            _merged_receipts.append(dict(_receipt))
+                        _metadata["canvas_presentation_receipts"] = (
+                            _merged_receipts[-20:])
                     # A wait keeps the SAME execution identity and the useful
                     # prior work.  A later pass updates that same row instead
                     # of inserting a duplicate/forged execution.
@@ -4461,7 +4682,8 @@ What is your next step?"""
                                 workspace_id=self.workspace_id, tenant_id=self.tenant_id)
                             if fresh_tier is None:
                                 return False
-                    if (not starting and not _metadata.get('coordination_phase')
+                    if (create_episode and not starting
+                            and not _metadata.get('coordination_phase')
                             and persisted_status != "waiting" and (
                             _existing is None or _was_waiting or _was_started)):
                         from core.episode_service import EpisodeService
@@ -4551,7 +4773,19 @@ What is your next step?"""
         await self.world_model.record_experience(experience)
 
         if not _bound_training:
-            await self._persist_execution_record(input_text, result, context)
+            # Chat-linked runs previously skipped this writer entirely, so a
+            # Canvas recall could only guess which same-agent executions
+            # belonged to the conversation. Persist the receipt with its exact
+            # session identity, but let the existing session episode trigger
+            # remain the sole episode owner for this turn.
+            _session_receipt = bool(
+                (context or {}).get("session_id")
+                and not (context or {}).get("proposal_id"))
+            await self._persist_execution_record(
+                input_text, result, context,
+                session_receipt=_session_receipt,
+                create_episode=not _session_receipt,
+            )
 
         # A durable pause has no evaluated business outcome yet. Keep its
         # experience/execution above, but award neither maturity success nor

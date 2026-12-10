@@ -32,6 +32,199 @@ from core.websockets import manager as ws_manager
 
 logger = get_logger(__name__)
 
+#: Tools whose durable return can carry a Canvas presentation receipt.
+#: A receipt is only retained when the producer itself reports a verified,
+#: committed presentation; a caller/model cannot mint one.
+CANVAS_PRESENTATION_TOOLS = frozenset({
+    "present_chart",
+    "present_markdown",
+    "present_form",
+    "update_canvas",
+})
+
+
+def _nonempty_text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _scope_equivalent(left: Any, right: Any) -> bool:
+    """Personal-Edition ``None``/``""``/``"default"`` are the same scope.
+
+    A real tenant/workspace never becomes a wildcard: only the established
+    default aliases compare equal to each other.
+    """
+    left = None if left in (None, "") else str(left)
+    right = None if right in (None, "") else str(right)
+    if left == right:
+        return True
+    return left in (None, "default") and right in (None, "default")
+
+
+def _details_dict(audit: CanvasAudit) -> Dict[str, Any]:
+    details = audit.details_json or {}
+    if isinstance(details, str):
+        try:
+            details = json.loads(details)
+        except (TypeError, ValueError):
+            details = {}
+    return details if isinstance(details, dict) else {}
+
+
+def presentation_receipt(
+    tool_name: str, result: Any,
+) -> Optional[Dict[str, str]]:
+    """Extract the exact server-returned receipt identity for a presentation.
+
+    Only IDs returned by the producer are copied. The generic agent run id is
+    deliberately absent: it is not part of the tool's durable receipt and may
+    only be attached to the receipt *after* dispatch, by the run that owns the
+    verified effect. A non-verified result is never eligible.
+    """
+    if str(tool_name or "") not in CANVAS_PRESENTATION_TOOLS:
+        return None
+    if not isinstance(result, dict) or result.get("success") is not True:
+        return None
+    verification = result.get("verification")
+    if not isinstance(verification, dict):
+        return None
+    if str(verification.get("status") or "").strip().lower() != "verified":
+        return None
+    if str(verification.get("effect") or "").strip().lower() == "none":
+        return None
+    audit_id = result.get("audit_id")
+    canvas_id = result.get("canvas_id")
+    if not _nonempty_text(audit_id) or not _nonempty_text(canvas_id):
+        return None
+    receipt: Dict[str, str] = {
+        "audit_id": str(audit_id),
+        "canvas_id": str(canvas_id),
+    }
+    for key in ("operation_id", "agent_execution_id"):
+        value = result.get(key)
+        if _nonempty_text(value):
+            receipt[key] = str(value)
+    return receipt
+
+
+def validate_presentation_receipt(
+    db: Session,
+    receipt: Dict[str, Any],
+    *,
+    agent_id: Optional[str],
+    tenant_id: Optional[str],
+    workspace_id: Optional[str],
+    operation_id: Optional[str] = None,
+) -> Optional[CanvasAudit]:
+    """Return the exact CanvasAudit row only when every binding agrees.
+
+    The row is located by the returned ``audit_id`` and must carry the same
+    canvas, agent, tenant/workspace scope and operation identity. Nothing is
+    inferred from the session or a time window. A missing binding is not a
+    wildcard: an unproven row is never attribution evidence.
+    """
+    if not isinstance(receipt, dict):
+        return None
+    audit_id = receipt.get("audit_id")
+    canvas_id = receipt.get("canvas_id")
+    if not _nonempty_text(audit_id) or not _nonempty_text(canvas_id):
+        return None
+    audit = db.get(CanvasAudit, str(audit_id))
+    if audit is None:
+        return None
+    if str(audit.canvas_id or "") != str(canvas_id):
+        return None
+    if str(audit.action_type or "").strip().lower() not in ("present", "update"):
+        return None
+    if str(audit.agent_id or "") != str(agent_id or ""):
+        return None
+    if not _scope_equivalent(audit.tenant_id, tenant_id):
+        return None
+
+    details = _details_dict(audit)
+    if not _scope_equivalent(details.get("tenant_id"), tenant_id):
+        return None
+    if not _scope_equivalent(details.get("workspace_id"), workspace_id):
+        return None
+
+    expected_operation = str(operation_id or "")
+    receipt_operation = str(receipt.get("operation_id") or "")
+    if expected_operation:
+        # The server-owned operation frozen for this dispatch wins. A result
+        # may echo it, but a contradictory result identity can never relabel
+        # the row it points at.
+        if receipt_operation and receipt_operation != expected_operation:
+            return None
+        if str(details.get("operation_id") or "") != expected_operation:
+            return None
+    elif receipt_operation:
+        if str(details.get("operation_id") or "") != receipt_operation:
+            return None
+    receipt_execution = str(receipt.get("agent_execution_id") or "")
+    if receipt_execution:
+        if str(details.get("agent_execution_id") or "") != receipt_execution:
+            return None
+
+    # The canvas surface itself is part of the same server-owned scope.
+    from core.models import Canvas
+
+    canvas = db.get(Canvas, str(canvas_id))
+    if canvas is None:
+        return None
+    if not _scope_equivalent(canvas.tenant_id, tenant_id):
+        return None
+    if not _scope_equivalent(canvas.workspace_id, workspace_id):
+        return None
+    return audit
+
+
+def resolve_retained_presentation_receipts(
+    db: Session,
+    receipts: Any,
+    *,
+    execution_id: Any,
+    agent_id: Optional[str],
+    tenant_id: Optional[str],
+    workspace_id: Optional[str],
+) -> List[CanvasAudit]:
+    """Resolve the exact audit rows retained by one AgentExecution.
+
+    A retained receipt is execution attribution only when it names the exact
+    durable execution row and carries the non-empty server-owned operation
+    identity from dispatch. Every receipt then has to resolve to the same
+    CanvasAudit/Canvas agent and tenant/workspace scope. Receipts from another
+    run in the same chat session are never promoted to this execution's action
+    ids; they remain chat context at the segment level.
+    """
+    if not isinstance(receipts, list) or not receipts:
+        return []
+    expected_execution = str(execution_id or "")
+    if not expected_execution:
+        return []
+
+    validated: List[CanvasAudit] = []
+    seen = set()
+    for receipt in receipts:
+        if not isinstance(receipt, dict):
+            continue
+        if str(receipt.get("execution_id") or "") != expected_execution:
+            continue
+        operation_id = str(receipt.get("operation_id") or "")
+        if not operation_id:
+            continue
+        audit = validate_presentation_receipt(
+            db,
+            receipt,
+            agent_id=agent_id,
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+            operation_id=operation_id,
+        )
+        if audit is None or audit.id in seen:
+            continue
+        seen.add(audit.id)
+        validated.append(audit)
+    return validated
+
 
 def _user_broadcast_channels(user_id: Any, session_id: Any) -> List[str]:
     """Channels a canvas event must reach (2026-09-09 consolidation).
@@ -412,7 +605,17 @@ async def present_chart(
             "chart_type": chart_type,
             "canvas_id": canvas_id,
             "audit_id": audit_id,
-            "agent_id": agent.id if agent else None
+            "operation_id": operation_id,
+            "agent_execution_id": agent_execution.id if agent_execution else None,
+            "agent_id": agent.id if agent else None,
+            # Server-owned durable audit confirmation. The exact row is
+            # revalidated by the dispatch consumer before it becomes episode
+            # attribution evidence.
+            "verification": {
+                "status": "verified",
+                "effect": "committed",
+                "basis": "canvas_audit_committed",
+            },
         }
 
     except CanvasPresentationReceiptError as error:
@@ -681,7 +884,15 @@ async def present_markdown(
             "success": True,
             "canvas_id": canvas_id,
             "audit_id": audit_id,
-            "agent_id": agent.id if agent else None
+            "operation_id": operation_id,
+            "agent_execution_id": agent_execution.id if agent_execution else None,
+            "agent_id": agent.id if agent else None,
+            # Server-owned durable audit confirmation (see present_chart).
+            "verification": {
+                "status": "verified",
+                "effect": "committed",
+                "basis": "canvas_audit_committed",
+            },
         }
 
     except CanvasPresentationReceiptError as error:
@@ -1223,7 +1434,14 @@ async def update_canvas(
                     if result.get("success"):
                         execution.completed_at = datetime.now()
                     db.commit()
-        return {**result, "updated_fields": list(updates), "agent_id": resolved_agent_id, "session_id": session_id}
+        return {
+            **result,
+            "canvas_id": result.get("canvas_id") or canvas_id,
+            "operation_id": result.get("operation_id") or operation_id,
+            "updated_fields": list(updates),
+            "agent_id": resolved_agent_id,
+            "session_id": session_id,
+        }
     except Exception as error:
         logger.error("Canvas adapter failed", error_class=type(error).__name__)
         if result is not None:
