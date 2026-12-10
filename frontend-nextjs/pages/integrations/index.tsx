@@ -680,12 +680,12 @@ const IntegrationsPage: React.FC = () => {
         authFetch("/api/integrations/connection-status", { headers: authHeaders() })
           .then((r) => (r.ok ? r.json() : null))
           .then((d) => d?.data?.providers ?? d?.providers ?? null)
-          .catch(() => null),
+          .catch((): null => null),
         // Memory-ingestion progress (records ingested per integration).
         authFetch("/api/integrations/ingestion-status", { headers: authHeaders() })
           .then((r) => (r.ok ? r.json() : null))
           .then((d) => d?.data?.apps ?? d?.apps ?? null)
-          .catch(() => null),
+          .catch((): null => null),
       ]);
 
       // If metadata is unavailable, keep the last known connection state and
