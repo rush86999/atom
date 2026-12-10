@@ -21,8 +21,13 @@ from core.models import Canvas, CanvasAudit, Tenant
 @pytest.fixture
 def db(worker_database, monkeypatch):
     """Patch core.database.SessionLocal to the in-memory factory so the tool's
-    get_db_session() sees the seeded data."""
+    get_db_session() sees the seeded data.
+
+    Production's SessionLocal uses expire_on_commit=False; mirror that here so
+    rows committed by a test remain readable instead of detaching on access.
+    """
     import core.database as db_mod
+    monkeypatch.setitem(worker_database.kw, "expire_on_commit", False)
     monkeypatch.setattr(db_mod, "SessionLocal", worker_database)
     SessionLocal = worker_database
     session = SessionLocal()
@@ -75,6 +80,28 @@ def _seed_canvas(db, canvas_id: str, owner_id: str = "user-A", canvas_type: str 
         created_at=datetime.utcnow() - timedelta(hours=1),
     ))
     db.commit()
+
+
+def _append_audit(db, canvas_id: str, content, *,
+                  canvas_type: str = "document",
+                  details_extra: dict | None = None,
+                  created_at: datetime | None = None):
+    """Append one extra audit row (a later action on the same canvas)."""
+    details = {"content": content, "title": "Test"}
+    if details_extra:
+        details.update(details_extra)
+    row = CanvasAudit(
+        canvas_id=canvas_id,
+        tenant_id="t1",
+        action_type="update",
+        user_id="user-A",
+        canvas_type=canvas_type,
+        details_json=details,
+        created_at=created_at or (datetime.utcnow() - timedelta(minutes=30)),
+    )
+    db.add(row)
+    db.commit()
+    return row
 
 
 class TestManualRetype:
@@ -222,3 +249,164 @@ class TestPinnedUpdateMergesContent:
 
         read = await read_canvas("user-A", "canvas-pinned-merge-2")
         assert read["content"]["body"] == "new body"
+
+
+class TestActionExecutionBindingNotInherited:
+    """agent_execution_id binds the exact action that wrote a row (an
+    OpenTelemetry execute-tool style link), not the canvas itself. An
+    ordinary edit or a version restore is a NEW action with no execution
+    binding; it must not copy an earlier action's value forward."""
+
+    @pytest.mark.asyncio
+    async def test_ordinary_update_does_not_inherit_agent_execution_id(self, db):
+        from tools.canvas_crud_tool import update_canvas_content
+
+        _seed_canvas(
+            db, "canvas-exec-update", canvas_type="document",
+            content="original body",
+            details_extra={
+                "agent_execution_id": "exec-previous-action",
+                "type_pinned": True,
+                "learning_state": {"score": 0.9},
+            },
+        )
+        source = (
+            db.query(CanvasAudit)
+            .filter(CanvasAudit.canvas_id == "canvas-exec-update")
+            .one()
+        )
+        source_before = dict(source.details_json)
+
+        result = await update_canvas_content(
+            "user-A", "canvas-exec-update", "edited body", "generic",
+        )
+        assert result["success"] is True
+
+        db.expire_all()
+        persisted = (
+            db.query(CanvasAudit)
+            .filter(CanvasAudit.id == result["audit_id"])
+            .one()
+        )
+        details = persisted.details_json
+        assert details["content"] == "edited body"
+        assert "agent_execution_id" not in details, (
+            "ordinary update inherited an earlier action's execution binding"
+        )
+        assert details.get("type_pinned") is True
+        assert details.get("learning_state") == {"score": 0.9}
+        assert persisted.canvas_type == "document"
+
+        # Historical bytes stay untouched, including the source binding.
+        source_after = (
+            db.query(CanvasAudit).filter(CanvasAudit.id == source.id).one()
+        )
+        assert source_after.details_json == source_before
+        assert (
+            source_after.details_json["agent_execution_id"]
+            == "exec-previous-action"
+        )
+
+    @pytest.mark.asyncio
+    async def test_restore_does_not_inherit_agent_execution_id(self, db):
+        from tools.canvas_crud_tool import restore_canvas_version
+
+        _seed_canvas(
+            db, "canvas-exec-restore", canvas_type="document",
+            content="target body",
+        )
+        target = (
+            db.query(CanvasAudit)
+            .filter(CanvasAudit.canvas_id == "canvas-exec-restore")
+            .one()
+        )
+        target_before = dict(target.details_json)
+
+        _append_audit(
+            db, "canvas-exec-restore", "current body",
+            details_extra={
+                "agent_execution_id": "exec-current-action",
+                "type_pinned": True,
+                "send_state": {"last_send": "2026-12-10"},
+            },
+        )
+
+        result = await restore_canvas_version(
+            "user-A", "canvas-exec-restore", str(target.id),
+        )
+        assert result["success"] is True
+
+        db.expire_all()
+        persisted = (
+            db.query(CanvasAudit)
+            .filter(CanvasAudit.id == result["audit_id"])
+            .one()
+        )
+        details = persisted.details_json
+        assert details["content"] == "target body"
+        assert "agent_execution_id" not in details, (
+            "restore inherited an earlier action's execution binding"
+        )
+        assert details.get("type_pinned") is True
+        assert details.get("send_state") == {"last_send": "2026-12-10"}
+        assert details["restored_from"]["audit_id"] == str(target.id)
+
+        # The restored-from version remains byte-identical history.
+        target_after = (
+            db.query(CanvasAudit).filter(CanvasAudit.id == target.id).one()
+        )
+        assert target_after.details_json == target_before
+
+    @pytest.mark.asyncio
+    async def test_restore_deleted_does_not_inherit_agent_execution_id(self, db):
+        from tools.canvas_crud_tool import delete_canvas, restore_deleted_canvas
+
+        canvas_id = "canvas-exec-undelete"
+        _seed_canvas(
+            db, canvas_id, canvas_type="document",
+            content="pre-delete body",
+            details_extra={
+                "agent_execution_id": "exec-pre-delete-action",
+                "type_pinned": True,
+                "learning_state": {"score": 0.7},
+            },
+        )
+        source = (
+            db.query(CanvasAudit)
+            .filter(CanvasAudit.canvas_id == canvas_id)
+            .one()
+        )
+        source_before = dict(source.details_json)
+
+        deleted = await delete_canvas("user-A", canvas_id)
+        assert deleted["success"] is True, deleted
+
+        result = await restore_deleted_canvas("user-A", canvas_id)
+        assert result["success"] is True, result
+
+        db.expire_all()
+        persisted = (
+            db.query(CanvasAudit)
+            .filter(CanvasAudit.id == result["audit_id"])
+            .one()
+        )
+        details = persisted.details_json
+        assert persisted.action_type == "restore"
+        assert details["content"] == "pre-delete body"
+        assert "agent_execution_id" not in details, (
+            "undelete inherited the pre-delete action's execution binding"
+        )
+        assert details.get("type_pinned") is True
+        assert details.get("learning_state") == {"score": 0.7}
+        assert details["source_audit_id"] == str(source.id)
+        assert details.get("restored_from_delete") is True
+
+        # The pre-delete content source remains byte-identical history.
+        source_after = (
+            db.query(CanvasAudit).filter(CanvasAudit.id == source.id).one()
+        )
+        assert source_after.details_json == source_before
+        assert (
+            source_after.details_json["agent_execution_id"]
+            == "exec-pre-delete-action"
+        )
