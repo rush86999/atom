@@ -2911,6 +2911,10 @@ async def execute_workflow(
                 "tenant_id": getattr(user, "tenant_id", None),
                 "user_id": getattr(user, "id", None),
             },
+            # Only this authorized normal graph POST opts into the compact
+            # manual branch receipt. Generated/compiled, event, scheduled and
+            # legacy resume paths call the engine without this keyword.
+            manual_branch_proof=bool(workflow.get("nodes")),
         )
         
         return ExecutionResult(
@@ -3002,6 +3006,31 @@ def _safe_json(text) -> Any:
         return {}
 
 
+def _manual_graph_receipt_context(row) -> Optional[Dict[str, Any]]:
+    if str(row.execution_id or "").startswith("evt_"):
+        return None
+    if str(row.status or "").lower() not in {"completed", "partial"}:
+        return None
+    context = _safe_json(row.context)
+    if not isinstance(context, dict):
+        return None
+    graph = context.get("_atom_manual_graph")
+    variables = context.get("variables")
+    if isinstance(variables, dict) and (
+        variables.get("_workflow_definition_id")
+        or variables.get("_workflow_definition_digest")
+    ):
+        return None
+    if (
+        isinstance(graph, dict)
+        and graph.get("execution_id") == row.execution_id
+        and graph.get("workflow_id") == row.workflow_id
+        and row.completed_at is not None
+    ):
+        return context
+    return None
+
+
 def _db_execution_row_to_dict(row) -> Dict[str, Any]:
     """Map a DB WorkflowExecution row to the legacy AutomationEngine shape."""
     return {
@@ -3015,6 +3044,7 @@ def _db_execution_row_to_dict(row) -> Dict[str, Any]:
         "errors": [row.error] if row.error else [],
         "results": _safe_json(row.outputs),
         "duration_ms": 0.0,
+        **({"receipt_kind": "manual_graph"} if _manual_graph_receipt_context(row) else {}),
     }
 
 
@@ -3449,6 +3479,16 @@ _EVENT_CONNECTOR_METHOD = "service_registry"
 _EVENT_PROVIDER_BOOLEAN_KEYS = ("provider_accepted", "effect_uncertain")
 _EVENT_BRANCH_CONTEXT_KEY = "_atom_branch_decisions"
 _EVENT_BRANCH_OUTCOMES = frozenset({"matched", "not_matched", "unavailable"})
+
+# Manual graph context contract for the exporter (no manual export handling is
+# added here yet): ``context._atom_manual_graph`` exists only on ordinary
+# manual graph runs that opted in after authorization and holds
+# {execution_id, workflow_id, definition_digest, nodes: [node_id],
+# edges: [{ordinal, id, source, target, conditional}]} only — never conditions,
+# inputs or parameters. A proved branch adds a separate
+# ``context._atom_manual_branch_decisions`` list of {ordinal, outcome} entries.
+# Missing keys mean the run is legacy/event/compiled or branch proof was
+# unavailable, so an exporter must not infer a manual branch receipt.
 
 
 def _event_refusal(error: str, message: str, **detail: Any) -> None:
@@ -3935,6 +3975,18 @@ async def export_execution_result(
             document["branch_decisions"] = event_contract["branch_decisions"]
         return _export_attachment(
             document, row.workflow_id, row.execution_id)
+
+    manual_context = _manual_graph_receipt_context(row)
+    if manual_context is not None:
+        from core.workflow_manual_graph_receipt import project_manual_graph_receipt
+
+        document = project_manual_graph_receipt(row, manual_context, _safe_json(row.steps))
+        if document is None:
+            raise HTTPException(status_code=409, detail={
+                "error": "manual_graph_receipt_unavailable",
+                "message": "The stored branch evidence could not substantiate this receipt",
+            })
+        return _export_attachment(document, row.workflow_id, row.execution_id)
 
     contract = _export_completion_contract(db, row)
     outputs = contract["outputs"]
