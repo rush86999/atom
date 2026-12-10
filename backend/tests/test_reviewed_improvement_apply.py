@@ -63,6 +63,46 @@ def env(tmp_path, monkeypatch):
         engine.dispose()
 
 
+@pytest.fixture()
+def file_env(tmp_path, monkeypatch):
+    """Same seed on a file database so an independent connection can write."""
+    monkeypatch.setenv("TESTING", "1")
+    engine = create_engine(
+        f"sqlite:///{(tmp_path / 'reviewed-apply.sqlite').as_posix()}",
+        connect_args={"check_same_thread": False, "timeout": 0.25})
+    Base.metadata.create_all(engine)
+    with engine.connect() as connection:
+        connection.exec_driver_sql("PRAGMA journal_mode=WAL")
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    db = factory()
+    tenant = Tenant(
+        id="tenant-review", name="Review Tenant", subdomain="review")
+    workspace = Workspace(
+        id="ws-review", name="Review Workspace", tenant_id=tenant.id)
+    agent = AgentRegistry(
+        id="agent-review", name="Review Employee", category="operations",
+        module_path="core.generic_agent", class_name="GenericAgent",
+        status="intern", confidence_score=0.5,
+        configuration={"system_prompt": "original"},
+        capabilities=[], workspace_id=workspace.id, tenant_id=tenant.id)
+    user = User(
+        id="reviewer", email="reviewer@example.invalid",
+        hashed_password="x", first_name="R", last_name="V",
+        role="workspace_admin", status="active",
+        workspace_id=workspace.id, tenant_id=tenant.id, is_active=True)
+    db.add_all([tenant, workspace, agent, user])
+    db.commit()
+    try:
+        yield {
+            "db": db, "factory": factory, "engine": engine,
+            "tenant": tenant, "workspace": workspace, "agent": agent,
+            "user": user, "tmp_path": tmp_path,
+        }
+    finally:
+        db.close()
+        engine.dispose()
+
+
 def _candidate(env, status="validated", name="repair_outlook_search",
                failure_pattern=None):
     db = env["db"]
@@ -567,3 +607,130 @@ def test_replacement_refuses_stale_withdrawn_or_competing(env, mode):
         SkillExecution, old_applied["registry_execution_id"]) is not None
     assert (_association_count(env, old_applied["skill_id"])
             == (0 if mode in ("competing", "withdrawn") else 1))
+
+
+def test_preparation_can_write_on_second_connection_before_claim(
+        file_env, monkeypatch):
+    from core.models import AuditLog
+    from core.skill_security_scanner import SkillSecurityScanner
+
+    probe_id = "preparation-second-connection-write"
+    original_scan = SkillSecurityScanner.scan_skill
+    scanned = []
+
+    async def scan_with_independent_write(self, name, body):
+        # This commits on a connection that is not the applying session. It
+        # must not be blocked by an apply row/write claim.
+        with file_env["factory"]() as second:
+            second.add(AuditLog(
+                id=probe_id, event_type="update", security_level="high",
+                threat_level="none", user_id="reviewer",
+                tenant_id=file_env["tenant"].id,
+                workspace_id=file_env["workspace"].id,
+                resource="reviewed-skill-preparation",
+                action="preparation_write",
+                description="synthetic preparation accounting write",
+                metadata_json="{}", success=True))
+            second.commit()
+        scanned.append(name)
+        return await original_scan(self, name, body)
+
+    monkeypatch.setattr(
+        SkillSecurityScanner, "scan_skill", scan_with_independent_write)
+    candidate = _candidate(file_env, name="preparation_second_connection")
+
+    result = _apply(file_env, candidate)
+
+    assert result["status"] == "promoted"
+    assert scanned == ["preparation_second_connection"]
+    fresh = file_env["factory"]()
+    try:
+        assert fresh.get(AuditLog, probe_id) is not None
+        assert fresh.query(SkillExecution).count() == 1
+    finally:
+        fresh.close()
+
+
+@pytest.mark.parametrize("mode", ["stale_review", "withdrawn_predecessor"])
+def test_preparation_refuses_state_changed_before_claim(
+        file_env, monkeypatch, mode):
+    from core.models import Skill, workspace_skills
+    from core.skill_security_scanner import SkillSecurityScanner
+
+    if mode == "stale_review":
+        candidate = _candidate(
+            file_env, name=f"preparation_stale_{mode}")
+        expected_error = "stale_review"
+        expected_artifacts = 0
+
+        def mutate(second):
+            row = second.get(SkillCandidate, candidate.id)
+            document = copy.deepcopy(row.validation_result)
+            document["review"]["digest"] = "f" * 64
+            row.validation_result = document
+            second.commit()
+    else:
+        old = _candidate(file_env, name=f"preparation_old_{mode}")
+        old_applied = _apply(file_env, old)
+        candidate = _replacement_candidate(
+            file_env, old, f"preparation_withdrawn_{mode}")
+        expected_error = "replacement_predecessor"
+        expected_artifacts = 1
+
+        def mutate(second):
+            second.execute(workspace_skills.delete().where(
+                workspace_skills.c.workspace_id == file_env["workspace"].id,
+                workspace_skills.c.skill_id == old_applied["skill_id"],
+            ))
+            second.commit()
+
+    original_scan = SkillSecurityScanner.scan_skill
+
+    async def scan_and_mutate(self, name, body):
+        with file_env["factory"]() as second:
+            mutate(second)
+        return await original_scan(self, name, body)
+
+    monkeypatch.setattr(
+        SkillSecurityScanner, "scan_skill", scan_and_mutate)
+
+    with pytest.raises(ValueError, match=expected_error):
+        _apply(file_env, candidate)
+
+    file_env["db"].rollback()
+    fresh = file_env["factory"]()
+    try:
+        assert fresh.query(Skill).count() == expected_artifacts
+        assert fresh.query(SkillExecution).count() == expected_artifacts
+        assert fresh.get(
+            SkillCandidate, candidate.id).validation_status == "validated"
+    finally:
+        fresh.close()
+    assert (len(list(file_env["tmp_path"].rglob("SKILL.md")))
+            == expected_artifacts)
+
+
+def test_downgraded_reviewer_never_invokes_registry_preparation(
+        env, monkeypatch):
+    candidate = _candidate(env, name="downgraded_reviewer")
+    reviewer = env["db"].get(User, "reviewer")
+    reviewer.role = "viewer"
+    env["db"].commit()
+
+    prepared = []
+
+    async def record_preparation(self, *args, **kwargs):
+        prepared.append(True)
+        raise AssertionError("registry preparation must not run")
+
+    monkeypatch.setattr(
+        SkillRegistryService, "prepare_import_skill", record_preparation)
+
+    with pytest.raises(ValueError, match="applying_authority_changed"):
+        _apply(env, candidate)
+
+    assert prepared == []
+    env["db"].refresh(candidate)
+    assert candidate.validation_status == "validated"
+    assert env["db"].query(SkillExecution).count() == 0
+    assert not list(env["tmp_path"].rglob("SKILL.md"))

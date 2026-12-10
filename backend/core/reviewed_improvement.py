@@ -582,8 +582,8 @@ def _claim_replacement_predecessor(
             "replacement_predecessor_changed: predecessor changed before revoke")
 
 
-def _claim_applying_user(db, actor_id, *, tenant_id, workspace_id):
-    """Fence current applying authority through the promotion transaction."""
+def _validated_applying_user(db, actor_id, *, tenant_id, workspace_id):
+    """Read-only proof of current applying authority; returns the fresh actor."""
     from core.models import User, UserRole
     from core.security.rbac import role_level
 
@@ -595,6 +595,15 @@ def _claim_applying_user(db, actor_id, *, tenant_id, workspace_id):
             or (role_level(actor.role) < role_level(UserRole.ADMIN)
                 and str(actor.workspace_id or "") != str(workspace_id))):
         raise ValueError("applying_authority_changed: current reviewer is not authorized")
+    return actor
+
+
+def _claim_applying_user(db, actor_id, *, tenant_id, workspace_id):
+    """Fence current applying authority through the promotion transaction."""
+    from core.models import User
+
+    actor = _validated_applying_user(
+        db, actor_id, tenant_id=tenant_id, workspace_id=workspace_id)
     frozen = {name: getattr(actor, name) for name in (
         "id", "role", "status", "is_active", "tenant_id", "workspace_id")}
     claimed = db.query(User).filter(*(
@@ -815,6 +824,116 @@ async def apply_reviewed_skill(
     # saved human reviewer against current durable authority, never a bypass.
     actor_id = str(reviewer_id if reviewer_id is not None
                    else review.get("reviewed_by") or "")
+    # Prepare the exact package and registry record read-only before taking
+    # any row/write claim. Registry preparation can invoke an external
+    # accounting write; doing it here keeps that write outside the apply's
+    # database write lock.
+    prepared_import: Optional[Dict[str, Any]] = None
+    prepared_markdown: Optional[str] = None
+    prepared_revision: Optional[int] = None
+    prepared_digest: Optional[str] = None
+    prepared_predecessor: Optional[Dict[str, Any]] = None
+    executable_code: Optional[str] = None
+    executable_binding_payload: Optional[Dict[str, Any]] = None
+
+    if current.validation_status == "validated":
+        from core.skill_registry_service import SkillRegistryService
+
+        builder = builder or _default_builder()
+        registry = registry or SkillRegistryService(db)
+
+        prepared_revision = review_revision(current)
+        prepared_digest = expected_digest
+
+        # The optional replacement link is part of the reviewed
+        # failure_pattern digest. Prove the exact predecessor before any
+        # package/registry/Skill publication; the association delete below
+        # remains the concurrency fence.
+        replacement_link = _replacement_linkage(current)
+        if replacement_link is not None:
+            if executable:
+                raise ValueError(
+                    "replacement_not_prompt: executable lessons keep their "
+                    "existing apply path")
+            prepared_predecessor = _validate_replacement_predecessor(
+                db, current, replacement_link, tenant_id=tenant_id,
+                workspace_id=workspace_id)
+
+        if executable:
+            assessment = assess_benign_code(current.generated_code)
+            if not assessment["eligible"]:
+                raise ValueError(
+                    "executable_policy_rejected: "
+                    + "; ".join(assessment["reasons"][:5]))
+            executable_code = registered_executable_code(current.generated_code)
+            executable_binding_payload = executable_binding(
+                current, review=review, tenant_id=str(tenant_id),
+                workspace_id=str(workspace_id),
+                agent_id=str(current.agent_id or ""),
+                registered_code=executable_code)
+
+        if executable and executable_code is not None:
+            prepared_markdown = executable_skill_markdown(
+                current, review=review, registered_code=executable_code)
+        else:
+            prepared_markdown = _skill_markdown(current)
+
+        # Prove current reviewer authority read-only before preparation can
+        # invoke model/external work. The atomic claim after preparation still
+        # re-reads and fences the actor along with every other write check.
+        _validated_applying_user(
+            db, actor_id, tenant_id=tenant_id, workspace_id=workspace_id)
+        # Do not hold even a read snapshot while preparation may make its
+        # independent accounting write.
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001 - preparation is read-only state
+            pass
+        prepared_import = await registry.prepare_import_skill(
+            "raw_content", prepared_markdown,
+            metadata={
+                "author": "Memento-Skills",
+                "tags": (["memento", "reviewed", "executable"]
+                         if executable else ["memento", "reviewed"]),
+            })
+    elif current.validation_status != "promoted":
+        raise ValueError(
+            f"candidate_not_reviewed: status is {current.validation_status!r}")
+
+    # End the preparation read snapshot and reload the authoritative row
+    # before the short claim. A competing apply, new review revision or
+    # changed predecessor since preparation is refused by the checks below.
+    try:
+        db.rollback()
+    except Exception:  # noqa: BLE001 - a fresh reload is still attempted
+        pass
+    current = (
+        db.query(type(candidate))
+        .filter(type(candidate).id == candidate_id,
+                type(candidate).tenant_id == tenant_id)
+        .populate_existing()
+        .first()
+    )
+    if current is None:
+        raise ValueError("candidate_not_found")
+
+    review = _review_snapshot(current)
+    if not review:
+        raise ValueError(
+            "candidate_not_reviewed: fresh review is required before apply")
+    if (str(review.get("tenant_id") or "") != str(tenant_id)
+            or str(review.get("workspace_id") or "") != str(workspace_id)
+            or str(review.get("agent_id") or "") != str(
+                current.agent_id or "")):
+        raise ValueError(
+            "stale_review: reviewed scope or target changed")
+    expected_digest = _binding_digest(
+        current, tenant_id=tenant_id, workspace_id=workspace_id,
+        agent_id=str(current.agent_id or ""))
+    if str(review.get("digest") or "") != expected_digest:
+        raise ValueError(
+            "stale_review: reviewed material changed")
+
     application_material = skill_review_material_snapshot(current, db)
     application_claim = claim_skill_review_snapshot(
         db, current, actor_id=actor_id, tenant_id=tenant_id,
@@ -839,6 +958,18 @@ async def apply_reviewed_skill(
         raise ValueError(
             f"candidate_not_reviewed: status is {current.validation_status!r}")
 
+    # The preparation must still describe this exact reviewed snapshot.
+    if prepared_import is None or prepared_markdown is None:
+        db.rollback()
+        raise ValueError(
+            "candidate_state_conflict: reviewed state changed during preparation")
+    reviewed_revision = review_revision(current)
+    if (reviewed_revision != prepared_revision
+            or expected_digest != prepared_digest):
+        db.rollback()
+        raise ValueError(
+            "stale_review: reviewed revision or digest changed during preparation")
+
     # Recheck the CURRENT employee, not the route's earlier read: a move after
     # authorization must not redirect the application into another workspace.
     from sqlalchemy import and_, exists
@@ -855,11 +986,7 @@ async def apply_reviewed_skill(
             "workspace_mismatch: target employee moved or is no longer in "
             "the reviewed workspace")
 
-    reviewed_revision = review_revision(current)
-
-    # The optional replacement link is part of the reviewed failure_pattern
-    # digest. Prove the exact predecessor before any package/registry/Skill
-    # publication; the association delete below remains the concurrency fence.
+    # Re-prove the predecessor against the state now fenced by the claim.
     replacement_link = _replacement_linkage(current)
     predecessor_state: Optional[Dict[str, Any]] = None
     if replacement_link is not None:
@@ -867,24 +994,22 @@ async def apply_reviewed_skill(
             raise ValueError(
                 "replacement_not_prompt: executable lessons keep their "
                 "existing apply path")
-        predecessor_state = _validate_replacement_predecessor(
-            db, current, replacement_link, tenant_id=tenant_id,
-            workspace_id=workspace_id)
-
-    executable_code: Optional[str] = None
-    executable_binding_payload: Optional[Dict[str, Any]] = None
-    if executable:
-        assessment = assess_benign_code(current.generated_code)
-        if not assessment["eligible"]:
+        try:
+            predecessor_state = _validate_replacement_predecessor(
+                db, current, replacement_link, tenant_id=tenant_id,
+                workspace_id=workspace_id)
+        except ValueError:
+            db.rollback()
+            raise
+        if predecessor_state != prepared_predecessor:
+            db.rollback()
             raise ValueError(
-                "executable_policy_rejected: "
-                + "; ".join(assessment["reasons"][:5]))
-        executable_code = registered_executable_code(current.generated_code)
-        executable_binding_payload = executable_binding(
-            current, review=review, tenant_id=str(tenant_id),
-            workspace_id=str(workspace_id),
-            agent_id=str(current.agent_id or ""),
-            registered_code=executable_code)
+                "replacement_predecessor_changed: predecessor changed during "
+                "preparation")
+    elif prepared_predecessor is not None:
+        db.rollback()
+        raise ValueError(
+            "stale_review: replacement linkage changed during preparation")
 
     claimed = (
         db.query(type(current))
@@ -921,10 +1046,6 @@ async def apply_reviewed_skill(
             "the claim; reload and review again")
     db.flush()
 
-    from core.skill_registry_service import SkillRegistryService
-
-    builder = builder or _default_builder()
-    registry = registry or SkillRegistryService(db)
     claimed_revision = reviewed_revision
     safe_name = f"{_safe_name(current.skill_name)}_r{claimed_revision}"
     if predecessor_state is not None:
@@ -933,11 +1054,7 @@ async def apply_reviewed_skill(
         # even when the lesson name and review revision are unchanged.
         safe_name = (
             f"{safe_name}_{_safe_name(candidate_id)[:12]}")
-    if executable and executable_code is not None:
-        markdown = executable_skill_markdown(
-            current, review=review, registered_code=executable_code)
-    else:
-        markdown = _skill_markdown(current)
+    markdown = prepared_markdown
     final_dir = _package_dir(builder, tenant_id, safe_name)
     if (predecessor_state is not None
             and str(final_dir) == predecessor_state["package_path"]):
@@ -960,14 +1077,8 @@ async def apply_reviewed_skill(
                 raise ValueError(
                     "skill_package_failed: generated package content differs")
 
-        imported = await registry.import_skill(
-            "raw_content", markdown,
-            metadata={
-                "author": "Memento-Skills",
-                "tags": (["memento", "reviewed", "executable"]
-                         if executable else ["memento", "reviewed"]),
-            },
-            commit=False)
+        imported = registry.persist_prepared_import(
+            prepared_import, commit=False)
         registry_status = str(imported.get("status") or "")
         registry_id = str(imported.get("skill_id") or "")
         if registry_status != "Active" and registry_id:
