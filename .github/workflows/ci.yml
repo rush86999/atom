@@ -134,7 +134,7 @@ jobs:
           echo "Backend failed to boot from quickstart env:"; tail -40 /tmp/quickstart-backend.log; exit 1
 
   quickstart:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     needs: [quickstart-install]
     if: ${{ always() }}
     steps:
@@ -2012,7 +2012,7 @@ jobs:
   backend-tests:
     needs: [backend-core, backend-core-isolated, backend-core-extra, backend-core-extra-isolated, backend-oracle, backend-docker]
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - name: Require every backend lane to succeed
         env:
