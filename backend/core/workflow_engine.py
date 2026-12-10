@@ -4285,10 +4285,14 @@ class WorkflowEngine:
                 if isinstance(failure, dict) else "")
             if (
                 action == "classify_text"
-                and reason == "no_dispatchable_candidates"
+                and reason in (
+                    "no_dispatchable_candidates",
+                    "no_eligible_providers",
+                )
             ):
                 logger.error(
-                    "AI action '%s' found no configured model for this step",
+                    "AI action '%s' found no eligible model or provider for "
+                    "this step",
                     action)
                 return _ai_failure(
                     action,
