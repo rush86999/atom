@@ -38,6 +38,11 @@ EXECUTION_SCOPE_KEY = "_atom_execution_scope"
 # never duplicated into the event input.
 EVENT_ADMISSION_KEY = "_atom_event_admission"
 
+# Reserved execution-context key carrying resume values for an admitted event
+# run. The original event ``input_data`` is immutable reservation proof, so
+# resume inputs are persisted here and overlaid only for execution.
+EVENT_RESUME_INPUTS_CONTEXT_KEY = "_atom_event_resume_inputs"
+
 # Reserved execution-context receipt for ordinary manual graph runs that opted
 # into branch proof through the normal execute POST. ``create_execution`` stamps
 # it in the same INSERT as the execution row:
@@ -1425,7 +1430,14 @@ class ExecutionStateManager:
         return runs
 
     async def update_execution_inputs(self, execution_id: str, new_inputs: Dict[str, Any]):
-        """Update execution inputs (e.g. for resume)"""
+        """Update execution inputs (e.g. for resume).
+
+        An admitted event row keeps its original ``input_data`` byte-for-byte:
+        that value is part of the durable reservation proof. Resume values are
+        persisted separately in the execution context and are overlaid only by
+        the execution runner, so the proof, duplicate replay and audit checks
+        still see the exact event payload that was reserved.
+        """
         state = await self.get_execution_state(execution_id)
         if not state:
             raise ValueError(f"Execution {execution_id} not found")
@@ -1439,6 +1451,56 @@ class ExecutionStateManager:
             "execution_id": execution_id,
         }:
             incoming.pop(INVOICE_NUMBER_KEY, None)
+
+        if (is_event_execution_id(execution_id)
+                and event_admission_matches(
+                    state.get("context"), execution_id)):
+            # Never merge into the reserved event input. A CAS on the observed
+            # version keeps concurrent claim/cancellation context writes from
+            # being overwritten while the separate resume values are recorded.
+            incoming.pop(EVENT_ADMISSION_KEY, None)
+            async with get_async_db_session() as db:
+                for _ in range(3):
+                    observed = await db.execute(select(
+                        WorkflowExecution.context,
+                        WorkflowExecution.version,
+                    ).where(
+                        WorkflowExecution.execution_id == execution_id
+                    ))
+                    row = observed.first()
+                    if row is None:
+                        raise ValueError(
+                            f"Execution {execution_id} not found")
+                    stored_context, observed_version = row
+                    if not event_admission_matches(
+                            stored_context, execution_id):
+                        raise RuntimeError(
+                            f"Execution {execution_id} lost its event "
+                            "admission while persisting resume inputs")
+                    context = decode_json_object(stored_context)
+                    resume = context.get(EVENT_RESUME_INPUTS_CONTEXT_KEY)
+                    resume = dict(resume) if isinstance(resume, dict) else {}
+                    resume.update(incoming)
+                    context[EVENT_RESUME_INPUTS_CONTEXT_KEY] = resume
+                    result = await db.execute(
+                        update(WorkflowExecution)
+                        .where(
+                            WorkflowExecution.execution_id == execution_id,
+                            WorkflowExecution.version == observed_version,
+                        )
+                        .values(
+                            context=json.dumps(context),
+                            version=WorkflowExecution.version + 1,
+                            updated_at=datetime.now(timezone.utc),
+                        )
+                    )
+                    await db.commit()
+                    if getattr(result, "rowcount", 0):
+                        return
+                raise RuntimeError(
+                    f"Execution {execution_id} changed while persisting "
+                    "resume inputs")
+
         current_inputs.update(incoming)
 
         async with get_async_db_session() as db:
