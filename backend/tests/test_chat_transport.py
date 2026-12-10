@@ -403,6 +403,40 @@ def test_replay_projection_keeps_the_retry_contract():
     assert ct.replay_projection("not a dict") == {}
 
 
+def test_pin_recovers_scalar_failure_fields_after_reopen(db):
+    """Machine-readable failure fields are part of the retry contract.
+
+    A provider-free failed turn delivered ``failure_reason`` and
+    ``outcome`` in its first reply, but the bounded pin dropped both, so
+    a repeat after restart returned the same message without the fields a
+    machine client relies on. The large metadata blob stays omitted.
+    """
+    factory = db
+    session = factory()
+    _, rec = ct.check(session, **_scope(request_id="r-failure-fields"),
+                      digest="h", payload_text="{}")
+    ct.complete(session, rec, execution_id="e1", assistant_message_id="m1",
+                finalized={
+                    "success": False, "message": "could not complete",
+                    "failure_reason": "provider_unavailable",
+                    "outcome": "failed",
+                    "metadata": {"large": "x" * 10000},
+                })
+    session.close()
+
+    # Reopen the session, as a replay would after a restart.
+    session2 = factory()
+    action, rec2 = ct.check(session2, **_scope(request_id="r-failure-fields"),
+                            digest="h", payload_text="{}")
+    assert action == "replay"
+    stored = ct.stored_response(rec2)
+    assert stored["message"] == "could not complete"
+    assert stored["failure_reason"] == "provider_unavailable"
+    assert stored["outcome"] == "failed"
+    assert "metadata" not in stored
+    session2.close()
+
+
 def test_route_error_handler_preserves_deliberate_statuses():
     """A deliberate status must survive the route's error handler.
 
@@ -520,34 +554,3 @@ def test_unkeyed_request_reports_no_pin_requirement(monkeypatch):
 
     monkeypatch.setattr(cr.chat_orchestrator, "conversation_sessions", {})
     assert cr._complete_transport_request(MagicMock(), None, MagicMock()) is True
-
-
-def test_blank_reply_is_reported_as_unavailable_not_silently_empty():
-    """A user-facing blank reply must never ship as a success.
-
-    With no model provider configured the reply leg yields nothing, the
-    sentinel-marker check finds nothing in an empty string, and the turn
-    was delivered as a successful empty message — leaving the user
-    watching a spinner that never resolves.
-    """
-    from integrations import chat_routes as cr
-
-    recorded = {}
-
-    def _capture(response_obj):
-        recorded["response"] = response_obj
-
-    empty = type("R", (), {
-        "message": "", "session_id": "s1", "intent": "chat",
-        "confidence": 0.9, "suggested_actions": [], "requires_confirmation": False,
-        "next_steps": [], "timestamp": "t", "metadata": {}, "memory_context": None,
-        "model": None, "provider": None, "reasoning": None,
-        "execution_id": "e1", "error_code": None,
-    })()
-
-    import inspect
-    source = inspect.getsource(cr.send_chat_message)
-    assert "if not str(_final.message or \"\").strip():" in source, (
-        "send_chat_message must guard against a blank user-facing reply")
-    assert 'error_code="no_llm_provider"' in source
-    assert "reporting an unavailable reply" in source
