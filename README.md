@@ -21,8 +21,9 @@ agent’s lessons after you see the result.
 
 You’ll need Git, Make, Python **3.11–3.13** (3.11 recommended), Node.js **20.9+**,
 and npm. Setup downloads dependencies. After setup, the sample quote can
-complete offline with an empty embedding cache. Document vector search needs
-local embedding files, which Atom may download when network access is available.
+complete offline with an empty embedding cache. For that setup, start Atom with
+`HF_HUB_OFFLINE=1 make dev`. Document vector search needs local embedding files,
+which Atom may download when network access is available.
 
 ~~~bash
 git clone https://github.com/rush86999/atom.git

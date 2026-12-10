@@ -248,6 +248,27 @@ def test_valid_upload_is_durably_mirrored_and_available(exported, monkeypatch,
     assert payload["source_version_status"] == "matched"
 
 
+def test_offline_csv_upload_reads_back_stored_embedding_status(
+        exported, monkeypatch, tmp_path):
+    """Offline CSV joins TXT when the stored row reports an unembedded status."""
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setattr(
+        exported.handler, "embed_text", lambda *args, **kwargs: None)
+
+    csv_text = "name,amount\nalpha,1\nbeta,2\n"
+    response = _post_upload(exported, csv_text, "offline-control.csv")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["metadata"]["embedding_status"] == "unavailable"
+
+    doc_id = body["id"]
+    vector_row = _vector_state(exported.handler).get(str(doc_id))
+    assert vector_row is not None, (
+        "the upload did not persist an indexed row for its returned id")
+    assert vector_row["vector"] is None
+
+
 def test_sql_mirror_commit_failure_is_not_acknowledged_as_success(
         exported, monkeypatch, tmp_path):
     """Failure-first twin: Lance write succeeds, SQL commit is injected failed.

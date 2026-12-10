@@ -1142,7 +1142,8 @@ async def upload_document(
         from core.doc_freshness_service import extraction_content_hash
         from core.embedding_service import local_embedding_files_only
 
-        allow_unembedded = file_ext == "txt" and local_embedding_files_only()
+        allow_unembedded = (
+            file_ext in ("txt", "csv") and local_embedding_files_only())
         metadata = {
             "source": "upload",
             "size": len(content_bytes),
@@ -1255,7 +1256,10 @@ async def upload_document(
                 status_code=503,
             ) from None
         
-        if file_ext == "txt":
+        # Offline CSV joins TXT: both may be admitted unembedded, so both must
+        # report the stored status truthfully. TXT keeps this readback in every
+        # mode; other formats are unchanged.
+        if allow_unembedded or file_ext == "txt":
             stored = await asyncio.to_thread(
                 lancedb_handler.get_document_by_id, "documents", doc_id)
             stored_metadata = (stored or {}).get("metadata") or {}
