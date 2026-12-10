@@ -32,6 +32,7 @@ os.environ.setdefault("TESTING", "1")
 
 from core import workdrive_background_delivery as background
 from core.pending_file_task import build_pending_task
+from core.workbook_read_artifact import TARGET_EXTRACTION_VERSION
 
 RID = "u-confirmation-620"
 OTHER_RID = "u-confirmation-other-620"
@@ -299,13 +300,23 @@ def test_confirmation_does_not_resurrect_a_terminal_job(
     assert len(_job_rows()) == 1
 
 
-def _write_synthetic_delivery(job_id: str, digest: str) -> dict:
-    """Write job #1's persisted result row (no provider call, no workbook)."""
+def _write_synthetic_delivery(
+    job_id: str,
+    digest: str,
+    *,
+    target_extraction_version: int = TARGET_EXTRACTION_VERSION,
+) -> dict:
+    """Write job #1's persisted result row (no provider call, no workbook).
+
+    The default is the current canonical extraction contract, matching the
+    real fresh background writer.  Pass an explicit older version only when
+    modelling a historical persisted row.
+    """
     sha = "a" * 64
     job = _job_metadata(job_id)
     row = {
         "status": "delivered",
-        "target_extraction_version": 3,
+        "target_extraction_version": target_extraction_version,
         "rendered": "synthetic background answer",
         "identity": {
             "service": background.PROVIDER,
@@ -361,7 +372,11 @@ def test_attached_confirmation_keeps_the_original_digest_for_retry(
     reused = _reuse(attach_job_id=job_id)
     assert reused["original_digest"] == d1
 
-    row = _write_synthetic_delivery(job_id, d1)
+    # This persisted row is deliberately historical: an older v3 row must
+    # still be readable by its exact original digest, unchanged.
+    row = _write_synthetic_delivery(
+        job_id, d1, target_extraction_version=3)
+    assert row["target_extraction_version"] == 3
 
     # THE RETRY JOIN: D1 (the job's digest, which the confirmation kept)
     # serves the persisted row without another read...
@@ -369,6 +384,7 @@ def test_attached_confirmation_keeps_the_original_digest_for_retry(
         SESSION, user_id="u1", expected_original_digest=d1,
         workspace_id=WORKSPACE)
     assert served is not None
+    assert served["target_extraction_version"] == 3
     assert served["rendered"] == row["rendered"]
 
     # ...while a NEW digest minted from the confirmation's own words never
