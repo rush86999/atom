@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from core.goals.goal_plan_validation import (
     confidence_is_valid,
     normalize_wait_spec,
+    strip_model_wait_scheduling,
     validate_goal_plan,
     validate_replan_decision,
 )
@@ -258,8 +259,13 @@ class GoalRunRouter:
             "DECISION RULES:\n"
             "- DONE only when the evidence shows the goal is met.\n"
             "- WAIT suspends until an event (wait_spec: {event, match?, "
-            "deadline?}) — e.g. email_reply from the lead, or a follow-up "
+            "match_exact?}) — e.g. email_reply from the lead, or a follow-up "
             "timer.\n"
+            "- For an external event, carry the event and its correlation "
+            "in match/match_exact. Do NOT add a deadline or watchdog: "
+            "external waits have no model-chosen timeout.\n"
+            "- For a follow-up timer, use wait_spec {event: 'timer', "
+            "timer_seconds} (or a deadline with event 'timer').\n"
             "- REPLAN rewrites the remaining plan (new_plan: full step list "
             "with stable ids).\n"
             "- BRANCH_NEW_CANVAS opens an additional canvas (target_step: "
@@ -383,6 +389,14 @@ class GoalRunRouter:
                 # scalar is not consumable and used to raise inside _coerce.
                 if not isinstance(value, dict):
                     return None
+                # Model-supplied timeouts on an EXTERNAL event are not a
+                # trusted scheduler instruction: strip them before
+                # validation so the event/correlation is still retained
+                # even if the model invented a malformed deadline. Timer
+                # waits keep their deadline (the timer sweep consumes it);
+                # trusted executor watchdogs are written by the executor,
+                # never through this model-output path.
+                value = strip_model_wait_scheduling(value)
             elif not isinstance(value, (dict, list)):
                 return None
         confidence = data.get("confidence", 0.5)
@@ -404,6 +418,9 @@ class GoalRunRouter:
             "model": data.get("model"),
         }
         if kind == "WAIT":
+            # ``value`` is the external-wait spec with any model-supplied
+            # deadline/watchdog already stripped above.
+            decision["wait_spec"] = value
             normalized, wait_errors = normalize_wait_spec(
                 decision["wait_spec"])
             if wait_errors:

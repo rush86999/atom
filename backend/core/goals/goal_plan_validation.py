@@ -52,6 +52,26 @@ def is_executable_step_kind(kind: Any) -> bool:
     return normalize_step_kind(kind) in SUPPORTED_STEP_KINDS
 
 
+def strip_model_wait_scheduling(spec: Any) -> Any:
+    """Remove model-chosen scheduling from an EXTERNAL-event wait.
+
+    A WAIT decision is model output. For an external event (email reply,
+    webhook, human input, …) the model may name the event and its correlation
+    but must not attach a deadline/watchdog: those are scheduler authority
+    held by timers and trusted executors. Timer waits keep their deadline;
+    a non-mapping is returned unchanged so the caller's shape validation can
+    report it.
+    """
+    if not isinstance(spec, Mapping):
+        return spec
+    cleaned = dict(spec)
+    event = str(cleaned.get("event") or "").strip().lower()
+    if event and event != "timer":
+        cleaned.pop("deadline", None)
+        cleaned.pop("watchdog", None)
+    return cleaned
+
+
 def normalize_wait_spec(
         spec: Any, *, now: Optional[datetime] = None,
         require_consumable_deadline: bool = True,

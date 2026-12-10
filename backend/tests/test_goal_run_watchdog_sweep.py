@@ -31,6 +31,7 @@ import core.database as db_mod
 from core.goals.goal_run_executors import (
     DEFAULT_OPERATOR_WATCHDOG_MINUTES, GoalRunExecutors,
 )
+from core.goals.goal_run_router import GoalRunRouter
 from core.goals.goal_run_service import GoalRunService
 from core.models import GoalObjective, GoalRun
 
@@ -172,6 +173,70 @@ class TestOperatorWaitWatchdog:
         })
         from core.goals.goal_run_events import due_watchdog_runs
         assert due_watchdog_runs("ws-watch", "default") == []
+
+
+# ---------------------------------------- external waits are not watchdogs
+
+class TestExternalEventWaitBoundary:
+
+    def test_model_external_wait_drops_invented_deadline_and_watchdog(self):
+        """A correct external-event WAIT keeps event + correlation; the
+        model cannot attach a timeout that the watchdog sweep would treat as
+        a trusted executor watchdog (even a malformed one)."""
+        router = GoalRunRouter()
+        decision = router._coerce({
+            "decision": "WAIT",
+            "rationale": "wait for the lead's reply",
+            "confidence": 0.9,
+            "wait_spec": {
+                "event": "email_reply",
+                "match": {"correlation_id": "thread-42"},
+                "deadline": "not-a-real-timestamp",
+                "watchdog": True,
+            },
+        })
+        assert decision is not None
+        assert decision["decision"] == "WAIT"
+        assert decision["wait_spec"] == {
+            "event": "email_reply",
+            "match": {"correlation_id": "thread-42"},
+        }
+
+    def test_model_timer_wait_keeps_its_deadline(self):
+        """Timer waits remain real scheduler instructions."""
+        deadline = (datetime.now(timezone.utc)
+                    + timedelta(days=2)).isoformat()
+        decision = GoalRunRouter()._coerce({
+            "decision": "WAIT",
+            "rationale": "follow up in two days",
+            "confidence": 0.9,
+            "wait_spec": {"event": "timer", "deadline": deadline},
+        })
+        assert decision is not None
+        assert decision["wait_spec"]["event"] == "timer"
+        assert decision["wait_spec"]["deadline"] == deadline
+
+    def test_persisted_ordinary_external_wait_is_never_watchdog_woken(self, env):
+        """Compatibility guard for rows already persisted before this fix:
+        an external wait with a stray deadline but no explicit trusted
+        watchdog marker must stay asleep."""
+        run_id = _active_run(env, "run-external")
+        svc = _svc(env)
+        svc.set_wait(run_id, {
+            "event": "email_reply",
+            "match": {"correlation_id": "thread-42"},
+            "deadline": (datetime.now(timezone.utc)
+                         - timedelta(days=1)).isoformat(),
+        })
+        from core.goals.goal_run_events import (
+            check_due_watchdog_wakes, due_watchdog_runs)
+        assert due_watchdog_runs("ws-watch", "default") == []
+        out = asyncio.run(check_due_watchdog_wakes(
+            "ws-watch", "default", now=datetime.now(timezone.utc)))
+        assert run_id not in out["woke"]
+        run = svc.get_run(run_id)
+        assert run["status"] == "waiting"
+        assert run["waiting_on"]["match"] == {"correlation_id": "thread-42"}
 
 
 # ------------------------------------------------------- the stale sweep

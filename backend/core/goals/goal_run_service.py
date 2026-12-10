@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional
 from core.goals.goal_plan_validation import (
     normalize_step_kind,
     normalize_wait_spec,
+    strip_model_wait_scheduling,
     validate_assignment_projection,
     validate_goal_plan,
     validate_replan_decision,
@@ -957,6 +958,16 @@ class GoalRunService:
         router = router or self._default_router()
         context = self._router_context(run, goal_state, step_digest, event)
         decision = await router.decide(context)
+        if decision.get("decision") == "WAIT":
+            # The router is model output: an external-event wait keeps its
+            # event/correlation but cannot carry a model-chosen deadline or
+            # watchdog. Timer waits and executor-written watchdog waits are
+            # untouched.
+            decision = {
+                **decision,
+                "wait_spec": strip_model_wait_scheduling(
+                    decision.get("wait_spec")),
+            }
 
         # 3. Guardrails (§3.5) may override the decision BEFORE it lands.
         decision = self._apply_guardrails(run, decision)
@@ -1021,6 +1032,14 @@ class GoalRunService:
                 "run": run,
             }
         kind = decision.get("decision")
+        if kind == "WAIT":
+            # Same boundary for a replayed/held decision and for a router
+            # supplied directly to execute_decision.
+            decision = {
+                **decision,
+                "wait_spec": strip_model_wait_scheduling(
+                    decision.get("wait_spec")),
+            }
 
         if kind == "ASK_HUMAN":
             original = decision.get("original_decision")
