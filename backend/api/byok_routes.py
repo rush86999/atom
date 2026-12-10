@@ -29,6 +29,7 @@ from core.byok_endpoints import sanitize_key_label
 from sqlalchemy.orm import Session
 from cryptography.fernet import Fernet
 from core.schemas import ApiResponse
+from pydantic import BaseModel
 
 # BYOK Configuration Storage
 # Anchored to <backend>/data regardless of the launch CWD: the previous
@@ -1711,6 +1712,274 @@ async def test_provider_key(
             "latency_ms": usage.last_check_latency_ms,
         },
         message=message,
+    )
+
+
+# =============================================================================
+# Explicit starter-model check (onboarding)
+# =============================================================================
+#
+# One server-owned synthetic sample against the selected (provider, model).
+# The exact route is pinned and identity is confirmed by the production
+# validator; this check never reads caller prompts or provider raw output.
+
+_STARTER_SAMPLE_PROMPT = (
+    "Fixed onboarding sample: an order contains 7 crates at 8 credits per "
+    "crate. Extract quantity=7 and unit_price=8 from the sample, then set "
+    "total to quantity multiplied by unit_price. Return only those three "
+    "integer fields."
+)
+_STARTER_SAMPLE_SYSTEM = (
+    "Complete one fixed onboarding check. Return only the requested "
+    "structured fields; do not explain or add fields."
+)
+
+
+class _StarterSampleResult(BaseModel):
+    quantity: int
+    unit_price: int
+    total: int
+
+
+# Independently fixed expected output. It is never read back from the model.
+_STARTER_SAMPLE_EXPECTED = {"quantity": 7, "unit_price": 8, "total": 56}
+
+_STARTER_STATUS_PASSED = "passed"
+_STARTER_STATUS_WRONG_ANSWER = "wrong_answer"
+_STARTER_STATUS_UNAVAILABLE = "unavailable"
+_STARTER_STATUS_REFUSED = "refused"
+_STARTER_STATUS_ROUTE_MISMATCH = "route_mismatch"
+_STARTER_STATUS_TIMEOUT = "timeout"
+# The provider answered on a successful wire call, but the returned sample
+# could not be parsed/validated as the requested structured fields. This is
+# deliberately distinct from "unavailable" (no usable transport): a different
+# model on the same provider may succeed, so the UI must not claim the
+# provider is unreachable.
+_STARTER_STATUS_MALFORMED_RESPONSE = "malformed_response"
+
+# The explicit starter check must answer promptly even if the provider is
+# still warming up. This bounds only this request; it does not promise that
+# the provider stops working on the call after the deadline.
+_STARTER_CHECK_TIMEOUT_SECONDS = 20.0
+
+
+def _starter_answer_matches(result: Any) -> bool:
+    """Require the exact typed synthetic result, never a lookalike mapping."""
+    if not isinstance(result, _StarterSampleResult):
+        return False
+    return all(
+        getattr(result, key) == expected
+        for key, expected in _STARTER_SAMPLE_EXPECTED.items()
+    )
+
+
+def _starter_accepted(capture: Any) -> bool:
+    """The transport must explicitly record that it accepted the call."""
+    if not isinstance(capture, dict):
+        return False
+    transport = capture.get("transport")
+    return isinstance(transport, dict) and transport.get("accepted") is True
+
+
+def _starter_malformed_response(
+    failure_capture: Any, provenance: Any
+) -> bool:
+    """Whether THIS call proved malformed structured output on a good wire.
+
+    The handler publishes the typed diagnosis into the caller-owned failure
+    capture (and the existing call-local routing attribution). Only that
+    explicit signal counts; an empty result alone remains a transport/
+    unavailability outcome. No provider content is read or returned.
+    """
+    if isinstance(failure_capture, dict) and failure_capture.get(
+            "kind") == "malformed_structured_output":
+        return True
+    if isinstance(provenance, dict):
+        error = provenance.get("error")
+        if isinstance(error, dict) and error.get(
+                "code") == "malformed_structured_output":
+            return True
+    return False
+
+
+def _starter_check_response(
+    *, status: str, provider_id: str, model: str, passed: bool, message: str
+):
+    """Terse result: status and selected target only; no raw content."""
+    data = {
+        "status": status,
+        "passed": bool(passed),
+        "provider": provider_id,
+        "model": model,
+        "qualifies_other_work": False,
+        "persisted_as_competence": False,
+    }
+    return ApiResponse(success=bool(passed), data=data, message=message)
+
+
+@router.post("/api/ai/providers/{provider_id}/starter-check")
+async def starter_model_check(
+    provider_id: str,
+    body: Dict[str, Any],
+    current_user: User = Depends(get_current_user),
+    tenant: Tenant = Depends(get_current_tenant),
+    byok_manager: BYOKManager = Depends(get_byok_manager),
+    db: Session = Depends(get_db),
+):
+    """Run ONE fixed synthetic sample against the selected provider/model.
+
+    Consent and a concrete target are required before the call. A pass needs
+    the accepted transport flag, a verified served identity from the production
+    validator, and the exact typed synthetic result. One call, no fallbacks.
+    """
+    import asyncio
+
+    from core.llm.graduation_route import validate_served_identity
+    from core.llm.model_provenance import normalize_model_build_identity
+    from core.llm.pinned_planning import pinned_structured_call
+    from core.llm_service import get_llm_service
+
+    if provider_id not in byok_manager.providers:
+        raise HTTPException(status_code=404, detail="Provider not found")
+
+    raw_model = body.get("model_id")
+    if raw_model is None:
+        raw_model = body.get("model")
+    if not isinstance(raw_model, str) or not raw_model.strip():
+        raise HTTPException(status_code=400, detail="model is required")
+    model = raw_model.strip()
+
+    if body.get("confirm") is not True:
+        raise HTTPException(status_code=400, detail="confirm=true is required")
+
+    if not normalize_model_build_identity(model):
+        return _starter_check_response(
+            status=_STARTER_STATUS_REFUSED,
+            provider_id=provider_id,
+            model=model,
+            passed=False,
+            message="No starter sample was run: the model id is not concrete.",
+        )
+
+    workspace_id = str(getattr(current_user, "workspace_id", None) or "default")
+    tenant_id = str(
+        getattr(tenant, "id", None)
+        or getattr(current_user, "tenant_id", None)
+        or "default"
+    )
+
+    capture: Dict[str, Any] = {}
+    failure_capture: Dict[str, Any] = {}
+    result = None
+    try:
+        service = get_llm_service(
+            workspace_id=workspace_id, db=db, tenant_id=tenant_id
+        )
+        result = await asyncio.wait_for(
+            pinned_structured_call(
+                service,
+                prompt=_STARTER_SAMPLE_PROMPT,
+                response_model=_StarterSampleResult,
+                system_instruction=_STARTER_SAMPLE_SYSTEM,
+                temperature=0.0,
+                call_kwargs={"provider_model": (provider_id, model)},
+                extra_kwargs={
+                    "single_attempt": True,
+                    "allow_moa": False,
+                    "cascade": False,
+                    "max_tokens": 160,
+                    "output_mode": "json",
+                },
+                log_label="onboarding_starter_check",
+                task_type="extraction",
+                workspace_id=workspace_id,
+                tenant_id=tenant_id,
+                strict_pin=True,
+                provenance=capture,
+                failure_capture=failure_capture,
+            ),
+            timeout=_STARTER_CHECK_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        logger.warning(
+            "Starter model check timed out for %s/%s", provider_id, model)
+        return _starter_check_response(
+            status=_STARTER_STATUS_TIMEOUT,
+            provider_id=provider_id,
+            model=model,
+            passed=False,
+            message=(
+                "The model did not answer in time. If it is warming up, try "
+                "again when ready."
+            ),
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — outcome is reported, never leaked
+        logger.warning(
+            "Starter model check failed for %s/%s: %s",
+            provider_id, model, type(exc).__name__)
+        result = None
+
+    if result is None:
+        if _starter_malformed_response(failure_capture, capture):
+            return _starter_check_response(
+                status=_STARTER_STATUS_MALFORMED_RESPONSE,
+                provider_id=provider_id,
+                model=model,
+                passed=False,
+                message=(
+                    "The provider answered, but the selected model returned "
+                    "malformed structured output for the fixed sample. "
+                    "Choose a different model and try again."
+                ),
+            )
+        return _starter_check_response(
+            status=_STARTER_STATUS_UNAVAILABLE,
+            provider_id=provider_id,
+            model=model,
+            passed=False,
+            message=(
+                "The selected model was unavailable or refused the starter "
+                "sample."
+            ),
+        )
+
+    accepted = _starter_accepted(capture)
+    verdict = validate_served_identity((provider_id, model), capture)
+    if not accepted or verdict != "verified":
+        return _starter_check_response(
+            status=_STARTER_STATUS_ROUTE_MISMATCH,
+            provider_id=provider_id,
+            model=model,
+            passed=False,
+            message=(
+                "Served identity was not verified for the selected "
+                "provider/model."
+            ),
+        )
+
+    if not _starter_answer_matches(result):
+        return _starter_check_response(
+            status=_STARTER_STATUS_WRONG_ANSWER,
+            provider_id=provider_id,
+            model=model,
+            passed=False,
+            message=(
+                "The selected model returned a wrong answer to the fixed "
+                "sample."
+            ),
+        )
+
+    return _starter_check_response(
+        status=_STARTER_STATUS_PASSED,
+        provider_id=provider_id,
+        model=model,
+        passed=True,
+        message=(
+            "Starter sample passed for this selected model and verified served "
+            "identity; no other work is qualified or persisted."
+        ),
     )
 
 
