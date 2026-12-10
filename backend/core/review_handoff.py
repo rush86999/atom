@@ -20,10 +20,9 @@ import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from core.review_result import build_evidence_index
+from core.workbook_read_artifact import TARGET_EXTRACTION_VERSION
 
 logger = logging.getLogger(__name__)
-
-TARGET_EXTRACTION_VERSION = 3
 
 _IDENTITY_KEYS = (
     "file_name",

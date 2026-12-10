@@ -42,6 +42,55 @@ def test_extract_targets_keeps_model_codes_whole():
     assert values == ["U-22", "GSL48-16", "SLE24-16", "381", "622"]
 
 
+def test_extract_targets_keeps_comma_grouped_number_whole():
+    """A thousands-grouped part number is one target, with its comma
+    marker intact — never the '56'/'100' subgroups."""
+    assert extract_targets("Part 56,100") == ["56,100"]
+
+
+def test_extract_targets_grouped_scan_skips_prices_and_durations():
+    """The shared value-position guard applies to the grouped alternative
+    too: a comma-grouped price and a delivery window are values, not
+    identities, while the real codes survive in input order."""
+    text = "No. 381 $2,902.00 10–11 weeks; U-22 $1,777.00 609"
+    assert extract_targets(text) == ["381", "U-22"]
+    # The cents tail guard also rejects a grouped price with no symbol.
+    assert extract_targets("list price 2,902.00") == []
+    assert extract_targets("list price $2,902") == []
+
+
+def test_extract_targets_grouped_scan_preserves_order_and_enumeration():
+    """The single left-to-right scan keeps grouped tokens in place and
+    leaves space-separated enumeration untouched."""
+    assert extract_targets(
+        "Part 56,100 then 381, U-22 and 622"
+    ) == ["56,100", "381", "U-22", "622"]
+
+
+def test_extract_targets_explicit_grouped_targets_stay_literal():
+    assert extract_targets(
+        "find the price", explicit=["U-22", "56,100"]
+    ) == ["U-22", "56,100"]
+
+
+def test_extract_targets_grouped_scan_keeps_grounded_names():
+    """The grouped numeric alternative must not suppress the name lane."""
+    assert extract_targets(
+        "price for Manual Flanger and Part 56,100"
+    ) == ["56,100", "Manual Flanger"]
+
+
+def test_extract_targets_two_thousand_grouped_codes_are_one_token_each():
+    """Scaling guard: 2,000 grouped codes are scanned linearly as whole
+    tokens. The extractor's bounded 64-target return keeps the leading
+    codes in order, with no subgroup ('100'/'000') leakage."""
+    codes = [
+        f"{100 + index // 1000},{index % 1000:03d}"
+        for index in range(2000)
+    ]
+    assert extract_targets(" ".join(codes)) == codes[:64]
+
+
 def test_extract_targets_drops_prose_adjectives_from_source_statements():
     """Live 2026-10-01 (replay-retry2-20260923): 'Consolidated Price List
     2019 excel file is the official price list updated by the team…' has
