@@ -71,19 +71,25 @@ sequenceDiagram
     REST API->>REST API: Authenticate and check path, owner, active state, and binding
     REST API->>OfficeSyncService: sync_canvas_to_file()
     OfficeSyncService->>Filesystem: Write the bound file
-    OfficeSyncService->>OfficeSyncService: Build a structured snapshot and HTML
-    OfficeSyncService->>OfficeSyncService: Refresh the saved Canvas snapshot
+    OfficeSyncService->>OfficeSyncService: Read the structured snapshot
+    OfficeSyncService->>OfficeSyncService: Attempt a Canvas row refresh
+    Note over OfficeSyncService,WebSocket: Best-effort fan-out after the file write
+    OfficeSyncService->>OfficeSyncService: Render HTML and persist the snapshot plus any available preview as an audit row
+    OfficeSyncService->>OfficeSyncService: Refresh the HTML preview on the Canvas row
     OfficeSyncService-->>WebSocket: Schedule canvas and user channel updates and the Canvas page update
-    OfficeSyncService-->>REST API: Return the edit result and snapshot
-    REST API-->>Canvas UI: Apply the returned snapshot
+    OfficeSyncService-->>REST API: Return the structured content
+    REST API-->>Canvas UI: Apply the structured content and retain prior HTML
 ```
 
-The sequence describes the supported edit path, not an atomic transaction across
-the filesystem, SQL Canvas snapshot and WebSocket delivery. The file is written
-before the saved snapshot and notifications are updated; a later failure can
-leave a file change despite an unsuccessful response. Inspect the original file
-and saved Canvas before repeating an uncertain edit. The diagram does not
-certify concurrent-writer or multi-worker behavior.
+The sync writes the file first, then reads the structured snapshot and
+attempts a Canvas row refresh. It then calls `broadcast_file_update`, which
+attempts to render HTML, record the snapshot and any preview in the audit
+trail, refresh the Canvas preview, and schedule channel and page updates.
+A later failure can leave the file changed despite an unsuccessful response.
+Inspect the original file and saved Canvas before repeating an uncertain
+edit. The direct API returns the structured content. The client applies it
+and keeps the prior HTML until a newer preview arrives. Concurrent-writer
+and multi-worker behavior require separate verification.
 
 Implementation: [Office routes](../../backend/api/office_routes.py),
 [sync service](../../backend/core/office_sync_service.py) and
