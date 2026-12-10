@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 import core.auth
 from core import workflow_ui_endpoints
+from core.personal_scope import resolve_execution_scope
 
 
 @pytest.fixture
@@ -98,6 +99,108 @@ def test_get_executions_includes_persisted_engine_executions(
 def test_merge_persisted_executions_requires_current_user():
     with pytest.raises(TypeError):
         workflow_ui_endpoints._merge_persisted_executions([])
+
+
+def _bootstrap_user(**overrides):
+    values = {
+        "id": "bootstrap-1",
+        "email": "admin@example.com",
+        "role": "workspace_admin",
+        "tenant_id": None,
+        "workspace_id": None,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def _ordinary_user(**overrides):
+    values = {
+        "id": "ordinary-1",
+        "email": "ordinary@example.invalid",
+        "role": "member",
+        "tenant_id": None,
+        "workspace_id": None,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def test_bootstrap_manual_launch_scope_is_stamped_only_for_bootstrap():
+    """The unbound bootstrap admin launches into Personal scope; others keep
+    their explicit, partial or absent bindings unchanged."""
+    bootstrap = _bootstrap_user()
+    assert resolve_execution_scope(bootstrap) == {
+        "tenant_id": "default",
+        "workspace_id": "default",
+        "user_id": "bootstrap-1",
+    }
+    assert workflow_ui_endpoints._caller_execution_context(bootstrap) == {
+        "user_id": "bootstrap-1",
+        "tenant_id": "default",
+        "workspace_id": "default",
+    }
+
+    absent = _ordinary_user()
+    assert resolve_execution_scope(absent) == {
+        "tenant_id": None,
+        "workspace_id": None,
+        "user_id": "ordinary-1",
+    }
+
+    partial = _ordinary_user(tenant_id="tenant-explicit")
+    assert resolve_execution_scope(partial) == {
+        "tenant_id": "tenant-explicit",
+        "workspace_id": None,
+        "user_id": "ordinary-1",
+    }
+
+    explicitly_bound_lookalike = _bootstrap_user(
+        tenant_id="tenant-explicit", workspace_id="workspace-explicit")
+    assert resolve_execution_scope(explicitly_bound_lookalike) == {
+        "tenant_id": "tenant-explicit",
+        "workspace_id": "workspace-explicit",
+        "user_id": "bootstrap-1",
+    }
+
+
+def test_bootstrap_own_persisted_rows_include_stamped_and_legacy_null():
+    """Newly stamped own runs and older NULL-tenant own runs stay visible;
+    foreign owners/tenants do not."""
+    bootstrap = _bootstrap_user()
+    for tenant_id in ("default", None):
+        row = SimpleNamespace(
+            owner_id="bootstrap-1", user_id="bootstrap-1",
+            tenant_id=tenant_id,
+        )
+        assert workflow_ui_endpoints._durable_row_visible_to_user(
+            row, bootstrap)
+        context = SimpleNamespace(
+            user_id="bootstrap-1", tenant_id=tenant_id)
+        assert workflow_ui_endpoints._context_visible_to_user(
+            context, bootstrap)
+
+    foreign_owner = SimpleNamespace(
+        owner_id="other-1", user_id="other-1", tenant_id="default")
+    assert not workflow_ui_endpoints._durable_row_visible_to_user(
+        foreign_owner, bootstrap)
+
+    foreign_tenant = SimpleNamespace(
+        owner_id="bootstrap-1", user_id="bootstrap-1",
+        tenant_id="tenant-other")
+    assert not workflow_ui_endpoints._durable_row_visible_to_user(
+        foreign_tenant, bootstrap)
+
+    # Ordinary users keep the existing exact tenant comparison.
+    ordinary = _ordinary_user()
+    assert workflow_ui_endpoints._durable_row_visible_to_user(
+        SimpleNamespace(
+            owner_id="ordinary-1", user_id="ordinary-1", tenant_id=None),
+        ordinary)
+    assert not workflow_ui_endpoints._durable_row_visible_to_user(
+        SimpleNamespace(
+            owner_id="ordinary-1", user_id="ordinary-1",
+            tenant_id="default"),
+        ordinary)
 
 
 def test_get_executions_dedupes_orchestrator_and_persisted(app):

@@ -91,16 +91,14 @@ class SkillRegistryService:
             self._sandbox = HazardSandbox()
         return self._sandbox
 
-    async def import_skill(
+    async def prepare_import_skill(
         self,
         source: str,
         content: str,
         metadata: Dict[str, Any] = None,
-        *,
-        commit: bool = True,
     ) -> Dict[str, Any]:
         """
-        Import a community skill from various sources.
+        Prepare a community skill import without writing a database row.
 
         Extended to extract Python packages from SKILL.md (Phase 35):
         - Parses packages from frontmatter using SkillParser
@@ -113,13 +111,14 @@ class SkillRegistryService:
 
         Returns:
             Dict with:
-                - skill_id: str - Unique identifier for imported skill
+                - skill_id: str - Unique identifier for the prepared skill
                 - scan_result: Dict - Security scan results
                 - status: str - "Untrusted" or "Active"
                 - metadata: Dict - Skill metadata (includes packages)
+                - record: SkillExecution - unattached row for persistence
 
         Example:
-            result = service.import_skill(
+            prepared = await service.prepare_import_skill(
                 source="raw_content",
                 content="---\\nname: Calculator\\npackages:\\n  - numpy==1.21.0\\n---\\n...",
                 metadata={"author": "community"}
@@ -178,7 +177,7 @@ class SkillRegistryService:
                 status = "Untrusted"
                 logger.warning(f"Skill '{skill_name}' marked as Untrusted (risk: {scan_result['risk_level']})")
 
-            # Step 4: Store in database
+            # Step 4: Prepare the database record without touching the session.
             skill_id = str(uuid.uuid4())
 
             skill_record = SkillExecution(
@@ -202,24 +201,72 @@ class SkillRegistryService:
                 sandbox_enabled=(skill_type == "python_code")
             )
 
-            self.db.add(skill_record)
-            if commit:
-                self.db.commit()
-            else:
-                self.db.flush()
-
-            logger.info(f"Imported skill '{skill_name}' (id: {skill_id}, status: {status})")
-
             return {
                 "skill_id": skill_id,
                 "skill_name": skill_name,
                 "scan_result": scan_result,
                 "status": status,
-                "metadata": skill_metadata
+                "metadata": skill_metadata,
+                "record": skill_record,
             }
 
         except Exception as e:
             logger.error(f"Failed to import skill: {e}")
+            raise
+
+    def persist_prepared_import(
+        self,
+        prepared: Dict[str, Any],
+        *,
+        commit: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Persist a record returned by :meth:`prepare_import_skill`.
+
+        This is the only registry-import step that writes the registry row, so
+        callers can keep it inside their existing short atomic claim.
+        """
+        try:
+            self.db.add(prepared["record"])
+            if commit:
+                self.db.commit()
+            else:
+                self.db.flush()
+
+            skill_name = prepared["skill_name"]
+            skill_id = prepared["skill_id"]
+            status = prepared["status"]
+            logger.info(f"Imported skill '{skill_name}' (id: {skill_id}, status: {status})")
+
+            return {
+                "skill_id": skill_id,
+                "skill_name": skill_name,
+                "scan_result": prepared["scan_result"],
+                "status": status,
+                "metadata": prepared["metadata"],
+            }
+
+        except Exception as e:
+            logger.error(f"Failed to import skill: {e}")
+            raise
+
+    async def import_skill(
+        self,
+        source: str,
+        content: str,
+        metadata: Dict[str, Any] = None,
+        *,
+        commit: bool = True,
+    ) -> Dict[str, Any]:
+        """Import a community skill from various sources.
+
+        Existing public behavior is preserved: preparation is read-only and
+        persistence retains the original commit/flush handling.
+        """
+        try:
+            prepared = await self.prepare_import_skill(source, content, metadata)
+            return self.persist_prepared_import(prepared, commit=commit)
+        except Exception:
             if commit:
                 self.db.rollback()
             raise

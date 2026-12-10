@@ -66,7 +66,6 @@ _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 _PARTIAL_MARKER_RE = re.compile(r"<\/?[A-Za-z0-9_.:-]*\s*$")
 _QUOTED_LINE_RE = re.compile(r"^\s*[\"'].*[\"']\s*$")
 _DOUBLE_QUOTED_RE = re.compile(r"\"(?:\\.|[^\"\\])*\"")
-_SINGLE_QUOTED_RE = re.compile(r"'(?:\\.|[^'\\])*'")
 _EXAMPLE_LINE_RE = re.compile(
     r"^\s*(?:example|e\.g\.|for example|sample|quoted)\b",
     re.IGNORECASE,
@@ -85,14 +84,56 @@ def _normalized_content_type(content_type: str) -> str:
     return str(content_type or "text/plain").split(";", 1)[0].strip().lower()
 
 
-# A short QUOTED SPAN: 'Use "<minimax:tool_call>" carefully.' — the marker
-# inside quotes is an EXAMPLE being shown, not protocol being executed
-# (2026-09-24 review: quoted examples must survive validation).
-_QUOTED_SPAN_RE = re.compile(
-    '"[^"]{0,200}"' 
-    "|'[^']{0,200}'"
-)
+# A short DOUBLE-QUOTED SPAN: 'Use "<minimax:tool_call>" carefully.' — the
+# marker inside quotes is an EXAMPLE being shown, not protocol being executed
+# (2026-09-24 review: quoted examples must survive validation). Single-quoted
+# examples are scanned by :func:`_single_quoted_spans`, because a naked
+# apostrophe is ordinary prose ("I'm", "don't") rather than a delimiter.
+_QUOTED_SPAN_RE = re.compile(r'"[^"]{0,200}"')
 
+
+def _is_word_apostrophe(raw: str, position: int) -> bool:
+    """True for a natural apostrophe/contraction, not a quote delimiter.
+
+    ``I'm``, ``don't`` and ``it's`` contain apostrophes between word
+    characters. Treating the apostrophe on one line as an opening quote made
+    the apostrophe in a contraction on another line close it, producing a
+    bogus span that hid the bare action JSON between them.
+    """
+    return (
+        raw[position:position + 1] == "'"
+        and 0 < position < len(raw) - 1
+        and raw[position - 1].isalnum()
+        and raw[position + 1].isalnum()
+    )
+
+
+def _is_single_quote_opening(raw: str, position: int) -> bool:
+    """A quote opener is not glued to the end of a preceding word."""
+    return not (position > 0 and raw[position - 1].isalnum())
+
+
+def _single_quoted_spans(raw: str) -> List[tuple[int, int]]:
+    """Find proper single-quoted spans without pairing word apostrophes.
+
+    This replaces a plain ``'...'`` regex for the same reason the validator
+    distinguishes natural apostrophes: two contractions on different lines
+    must not become one quoted span around unrelated content.
+    """
+    spans: List[tuple[int, int]] = []
+    opening: Optional[int] = None
+    for match in re.finditer(r"(?<!\\)'", raw):
+        position = match.start()
+        if _is_word_apostrophe(raw, position):
+            continue
+        if opening is None:
+            if not _is_single_quote_opening(raw, position):
+                continue
+            opening = position
+        else:
+            spans.append((opening, position + 1))
+            opening = None
+    return spans
 
 
 def _looks_like_quoted_protocol(value: str) -> bool:
@@ -113,17 +154,20 @@ def _add_quoted_protocol_spans(
 ) -> None:
     raw = str(text or "")
     complete_quotes = [
-        * _DOUBLE_QUOTED_RE.finditer(raw),
-        * _SINGLE_QUOTED_RE.finditer(raw),
+        *((match.start(), match.end())
+          for match in _DOUBLE_QUOTED_RE.finditer(raw)),
+        *_single_quoted_spans(raw),
     ]
-    for match in complete_quotes:
-        if _looks_like_quoted_protocol(match.group(0)):
-            spans.append((match.start(), match.end()))
+    for start, end in complete_quotes:
+        if _looks_like_quoted_protocol(raw[start:end]):
+            spans.append((start, end))
     for match in re.finditer(r"(?<!\\)([\"'])", raw):
         start = match.start()
         if any(begin <= start < end for begin, end in spans):
             continue
         quote = match.group(1)
+        if quote == "'" and not _is_single_quote_opening(raw, start):
+            continue
         closing = re.search(
             rf"(?<!\\){re.escape(quote)}", raw[start + 1:]
         )
@@ -182,6 +226,7 @@ def _exempt_spans(text: str) -> List[tuple[int, int]]:
             spans.append((ticks[-1], len(raw)))
     for _q in _QUOTED_SPAN_RE.finditer(text):
         spans.append((_q.start(), _q.end()))
+    spans.extend(_single_quoted_spans(raw))
     return spans
 
 

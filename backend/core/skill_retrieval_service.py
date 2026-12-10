@@ -13,13 +13,68 @@ Design constraints:
 """
 
 import logging
-from typing import Any, List
+from dataclasses import dataclass
+from typing import Any, List, Mapping, Optional
 
 from sqlalchemy.orm import Session
 
 from core.hallucination_config import is_skill_injection_enabled
 
 logger = logging.getLogger(__name__)
+
+REVIEWED_APPLICABILITY_SCHEMA = "atom-reviewed-applicability-1"
+REVIEWED_APPLICABILITY_DIMENSIONS = ("difficulty", "category", "domain")
+
+
+def parse_reviewed_applicability(scope: Any):
+    """Return ``(subject, dimensions)`` for the canonical payload.
+
+    Unknown keys, a missing/wrong schema, empty or non-string values and a
+    payload with no constraint are malformed. ``None`` means nonmatch.
+    """
+    if not isinstance(scope, Mapping):
+        return None
+    if (set(scope) - {"schema", "subject", "dimensions"}
+            or scope.get("schema") != REVIEWED_APPLICABILITY_SCHEMA):
+        return None
+
+    subject = scope.get("subject")
+    if "subject" in scope and (
+            not isinstance(subject, str) or not subject.strip()):
+        return None
+
+    dimensions = scope.get("dimensions", {})
+    if not isinstance(dimensions, Mapping):
+        return None
+    if set(dimensions) - set(REVIEWED_APPLICABILITY_DIMENSIONS):
+        return None
+
+    parsed = {}
+    for dimension in REVIEWED_APPLICABILITY_DIMENSIONS:
+        if dimension not in dimensions:
+            continue
+        values = dimensions[dimension]
+        if (not isinstance(values, list) or not values
+                or any(not isinstance(value, str) or not value.strip()
+                       for value in values)):
+            return None
+        parsed[dimension] = {value.strip().lower() for value in values}
+
+    if "subject" not in scope and not parsed:
+        return None
+    return subject, parsed
+
+
+@dataclass(frozen=True)
+class ReviewedApplicabilityContext:
+    """Server-owned scope for reviewed applicability.
+
+    ``subject`` is an exact opaque identity. ``task_profile`` must be the
+    existing trusted :class:`core.task_classification.TaskProfile`.
+    """
+
+    subject: Optional[str] = None
+    task_profile: Any = None
 
 # Stopwords stripped before keyword scoring (low information content).
 _STOPWORDS = {
@@ -39,15 +94,18 @@ class SkillRetrievalService:
         workspace_id: str | None,
         request: str,
         limit: int = 3,
+        *,
+        applicability_context: Optional[ReviewedApplicabilityContext] = None,
     ) -> str:
         """Return a formatted instruction block for the top ``limit`` skills.
 
-        Empty string when the flag is off, no Active skills exist, or no
-        keyword overlap is found.
+        ``applicability_context`` is an explicit, typed server-owned scope.
+        Scoped skills that do not match are dropped before scoring/rendering;
+        malformed or missing scope input withholds them. Legacy skills without
+        stored applicability are unaffected. If a scoped workspace lookup
+        fails, applicability is unknown and this call returns no guidance.
         """
-        if not is_skill_injection_enabled():
-            return ""
-        if not request:
+        if not is_skill_injection_enabled() or not request:
             return ""
 
         from core.skill_registry_service import SkillRegistryService
@@ -63,9 +121,12 @@ class SkillRetrievalService:
         # workspace_id is supplied against a real DB session, restrict to skills
         # explicitly assigned to that workspace (via the workspace_skills
         # association table). ``None`` or a non-session db (e.g. unit-test
-        # MagicMock) keeps the historical "all skills" behavior. Never raises —
-        # a failed workspace lookup degrades to the unfiltered list.
+        # MagicMock) keeps the historical "all skills" behavior. A failed
+        # scoped workspace lookup fails closed: applicability cannot be proven,
+        # so this call returns no skill guidance instead of rendering
+        # candidates as if they were unscoped.
         reviewed_prompt_descriptions: dict[str, str] = {}
+        reviewed_applicability: dict[str, Any] = {}
         if workspace_id and skills and isinstance(db, Session):
             try:
                 from core.models import Skill, SkillExecution, workspace_skills
@@ -93,6 +154,7 @@ class SkillRetrievalService:
                             SkillExecution.id,
                             Skill.description,
                             Skill.tags,
+                            Skill.config,
                         )
                         .join(Skill, Skill.id == SkillExecution.skill_id)
                         .filter(
@@ -113,7 +175,7 @@ class SkillRetrievalService:
                         )
                         .all()
                     )
-                    for exec_id, description, tags in rows:
+                    for exec_id, description, tags, config in rows:
                         if (
                             description
                             and isinstance(tags, list)
@@ -123,10 +185,15 @@ class SkillRetrievalService:
                             reviewed_prompt_descriptions[exec_id] = (
                                 description[:2000]
                             )
+                            if (isinstance(config, Mapping)
+                                    and "reviewed_applicability" in config):
+                                reviewed_applicability[exec_id] = (
+                                    config["reviewed_applicability"])
                 if not skills:
                     return ""
-            except Exception as e:  # pragma: no cover - defensive
+            except Exception as e:
                 logger.debug("workspace skill filtering unavailable: %s", e)
+                return ""
 
         # Build (score, display) candidates from name + description + tags.
         query_terms = self._tokenize(request)
@@ -136,9 +203,15 @@ class SkillRetrievalService:
         scored: List[tuple] = []
         for skill in skills:
             detail = self._fetch_detail(registry, skill)
-            reviewed_description = reviewed_prompt_descriptions.get(
-                skill.get("skill_id")
-            )
+            exec_id = skill.get("skill_id")
+            scope_present = exec_id in reviewed_applicability
+            scope = reviewed_applicability.get(exec_id)
+            # Filter before scoring/ranking. A present scope that cannot be
+            # proven to match fails closed; no scope keeps legacy behavior.
+            if scope_present and not self._applicability_matches(
+                    scope, applicability_context):
+                continue
+            reviewed_description = reviewed_prompt_descriptions.get(exec_id)
             if reviewed_description:
                 detail["description"] = reviewed_description
             text = " ".join(
@@ -158,6 +231,7 @@ class SkillRetrievalService:
             return ""
 
         lines = ["The following skills may be relevant to the current task:"]
+        reviewed_guidance_present = False
         for _score, skill in top:
             name = skill.get("skill_name") or "unnamed"
             description = skill.get("description") or "No description"
@@ -176,9 +250,11 @@ class SkillRetrievalService:
                 )
                 continue
             if skill.get("skill_id") in reviewed_prompt_descriptions:
+                reviewed_guidance_present = True
                 lines.append(
-                    f"- `{name}` (reviewed prompt guidance — apply directly "
-                    "without tools):\n"
+                    f"- `{name}` (reviewed prompt guidance — not a tool; "
+                    "apply only when the current task matches its subject "
+                    "and conditions):\n"
                     f"  {description}"
                 )
                 continue
@@ -192,11 +268,57 @@ class SkillRetrievalService:
                 f"- `{name}`: {description or 'No description'}"
                 + (f" ({usage}...)" if usage else "")
             )
+        if reviewed_guidance_present:
+            lines.append(
+                "Reviewed guidance is never a reason to override the "
+                "requested form of answer. If it does not apply, continue "
+                "exactly as if it were absent: state missing facts in the "
+                "requested answer, or use the caller's existing "
+                "missing-information control when appropriate."
+            )
         lines.append(
             "Only use a skill if it directly matches the task; otherwise "
             "ignore this block."
         )
         return "\n".join(lines)
+
+    @staticmethod
+    def parse_reviewed_applicability(scope: Any):
+        """Public class access to the canonical reviewed-scope parser."""
+        return parse_reviewed_applicability(scope)
+
+    @classmethod
+    def _applicability_matches(
+        cls, scope: Any, context: Optional[ReviewedApplicabilityContext],
+    ) -> bool:
+        """Fail closed unless the canonical scope and typed context match."""
+        parsed = parse_reviewed_applicability(scope)
+        if (parsed is None
+                or not isinstance(context, ReviewedApplicabilityContext)):
+            return False
+        if context.subject is not None and (
+                not isinstance(context.subject, str)
+                or not context.subject.strip()):
+            return False
+        try:
+            from core.task_classification import is_trusted_task_profile
+        except Exception:  # pragma: no cover - classification unavailable
+            return False
+        if (context.task_profile is not None
+                and not is_trusted_task_profile(context.task_profile)):
+            return False
+
+        subject, dimensions = parsed
+        if subject is not None and context.subject != subject:
+            return False
+        if dimensions and not is_trusted_task_profile(context.task_profile):
+            return False
+        for dimension, allowed in dimensions.items():
+            value = getattr(context.task_profile, dimension, None)
+            if (not isinstance(value, str)
+                    or value.strip().lower() not in allowed):
+                return False
+        return True
 
     @staticmethod
     def _fetch_detail(registry: Any, skill: dict) -> dict:

@@ -6,7 +6,7 @@
  * delete-marker guard.
  */
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { CanvasVersionHistory } from "../CanvasVersionHistory";
 
 const mockGet = jest.fn();
@@ -68,6 +68,134 @@ describe("CanvasVersionHistory", () => {
         render(<CanvasVersionHistory canvasId="c-1" />);
         await waitFor(() => expect(screen.getByText("delete")).toBeInTheDocument());
         expect(screen.queryByTestId("canvas-restore-a-d")).not.toBeInTheDocument();
+    });
+
+    it("renders a metadata-only run transition without a restore control", async () => {
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                count: 2,
+                content_version_count: 1,
+                history: [
+                    {
+                        audit_id: "a-run",
+                        action_type: "mini_app_run",
+                        canvas_type: "mini_app",
+                        summary: "Mini-app run (v2 → v3)",
+                        restorable: false,
+                    },
+                    {
+                        audit_id: "a-2",
+                        action_type: "update",
+                        canvas_type: "mini_app",
+                        summary: "Canvas content updated",
+                        restorable: true,
+                    },
+                ],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+        await waitFor(() => expect(screen.getByText("Mini-app run (v2 → v3)")).toBeInTheDocument());
+        expect(screen.queryByTestId("canvas-restore-a-run")).not.toBeInTheDocument();
+        expect(screen.getByTestId("canvas-restore-a-2")).toBeInTheDocument();
+    });
+
+    it("Versions asks for a bounded restorable list independently of the recent-event window", async () => {
+        const runEvents = Array.from({ length: 50 }, (_, i) => ({
+            audit_id: `run-${i}`,
+            action_type: "mini_app_run",
+            canvas_type: "mini_app",
+            summary: `Mini-app run ${i}`,
+            restorable: false,
+        }));
+        const versions = [
+            {
+                audit_id: "v-2",
+                action_type: "update",
+                canvas_type: "mini_app",
+                summary: "Canvas content updated",
+                restorable: true,
+            },
+            {
+                audit_id: "v-1",
+                action_type: "create",
+                canvas_type: "mini_app",
+                summary: "Canvas created/presented",
+                restorable: true,
+            },
+        ];
+        mockGet.mockImplementation((url: string) => Promise.resolve({
+            data: String(url).includes("versions_only")
+                ? { success: true, history: versions, count: 2, content_version_count: 2 }
+                : { success: true, history: runEvents, count: 50, content_version_count: 0 },
+        }));
+
+        render(<CanvasVersionHistory canvasId="c-1" />);
+        // Activity still shows the recent run events, none of which restore.
+        await waitFor(() => expect(screen.getByText("Mini-app run 0")).toBeInTheDocument());
+        expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Versions" }));
+
+        await waitFor(() => expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(2));
+        expect(mockGet).toHaveBeenCalledWith(
+            "/api/canvas/c-1/history?versions_only=true&limit=50",
+        );
+        expect(screen.getByTestId("canvas-restore-v-2")).toBeInTheDocument();
+        expect(screen.getByTestId("canvas-restore-v-1")).toBeInTheDocument();
+    });
+
+    it("ignores an older in-flight view response after the selected view changes", async () => {
+        let resolveActivity!: (value: any) => void;
+        let resolveVersions!: (value: any) => void;
+        const activityPromise = new Promise<any>((resolve) => { resolveActivity = resolve; });
+        const versionsPromise = new Promise<any>((resolve) => { resolveVersions = resolve; });
+        mockGet.mockImplementation((url: string) => (
+            String(url).includes("versions_only") ? versionsPromise : activityPromise
+        ));
+
+        render(<CanvasVersionHistory canvasId="c-1" />);
+        await waitFor(() => expect(mockGet).toHaveBeenCalledWith("/api/canvas/c-1/history"));
+
+        fireEvent.click(screen.getByRole("button", { name: "Versions" }));
+        await waitFor(() => expect(mockGet).toHaveBeenCalledWith(
+            "/api/canvas/c-1/history?versions_only=true&limit=50",
+        ));
+
+        await act(async () => {
+            resolveVersions({
+                data: {
+                    success: true,
+                    history: [{
+                        audit_id: "v-late",
+                        action_type: "update",
+                        canvas_type: "mini_app",
+                        summary: "Canvas content updated",
+                        restorable: true,
+                    }],
+                },
+            });
+        });
+        await waitFor(() => expect(screen.getByTestId("canvas-restore-v-late")).toBeInTheDocument());
+
+        // The superseded Activity response resolves after the switch; it must
+        // not replace the Versions content under the selected view.
+        await act(async () => {
+            resolveActivity({
+                data: {
+                    success: true,
+                    history: [{
+                        audit_id: "run-stale",
+                        action_type: "mini_app_run",
+                        canvas_type: "mini_app",
+                        summary: "Stale run event",
+                        restorable: false,
+                    }],
+                },
+            });
+        });
+        await waitFor(() => expect(screen.queryByText("Stale run event")).not.toBeInTheDocument());
+        expect(screen.getByTestId("canvas-restore-v-late")).toBeInTheDocument();
     });
 
     it("shows the empty message when the canvas has no history", async () => {

@@ -2,8 +2,10 @@
  * AutoDevReviewPanel tests — the supervisor journey for the evolution
  * harness: pending fix proposals (Memento skills / AlphaEvolver tool
  * mutations) render with approve/reject, approved-but-not-applied skills get
- * a separate explicit typed Apply step, tool-error patterns surface for the
- * selected agent, and empty states explain the contract.
+ * a separate explicit typed Apply step, applied/promoted lessons keep their
+ * current instructions while a reviewer drafts a correction, tool-error
+ * patterns surface for the selected agent, and empty states explain the
+ * contract.
  */
 
 import React from 'react';
@@ -12,6 +14,7 @@ import '@testing-library/jest-dom';
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
+const mockPut = jest.fn();
 
 // The panel reads frames through the socket's `onMessage` listener, so the mock
 // delivers to listeners as well as to the state slot.
@@ -27,6 +30,7 @@ jest.mock('@/lib/api', () => ({
   apiClient: {
     get: (...args: unknown[]) => mockGet(...args),
     post: (...args: unknown[]) => mockPost(...args),
+    put: (...args: unknown[]) => mockPut(...args),
   },
 }));
 
@@ -88,6 +92,28 @@ const VALIDATED_MUTATION = {
   status: 'validated',
 };
 
+const PROMOTED_SKILL = {
+  ...PENDING_SKILL,
+  id: 'skill-promoted',
+  status: 'promoted',
+  replacement_eligible: true,
+  reviewed_instructions: 'Always search by the verified customer email before quoting.',
+};
+
+const INELIGIBLE_PROMOTED_SKILL = {
+  ...PROMOTED_SKILL,
+  id: 'skill-promoted-ineligible',
+  replacement_eligible: false,
+};
+
+const PROMOTED_MUTATION = {
+  ...PENDING_MUTATION,
+  id: 'mut-promoted',
+  status: 'promoted',
+  replacement_eligible: true,
+  reviewed_instructions: 'Never send mail without confirmation.',
+};
+
 const TOOL_ERRORS_RESPONSE = {
   data: {
     tool_errors: [
@@ -138,15 +164,31 @@ const confirmedReview = (path: string) => {
     verification: { effect: 'committed', status: 'verified' },
   } } };
 };
+const confirmedScopeUpdate = (path: string) => {
+  const url = new URL(path, 'http://localhost');
+  const parts = url.pathname.split('/');
+  const id = parts[parts.length - 2];
+  return { data: { success: true, data: {
+    id, status: 'pending',
+    operation_id: url.searchParams.get('operation_id'), audit_id: `audit-${id}`,
+    reviewed_version: url.searchParams.get('expected_review_version'),
+    verification: { effect: 'committed', status: 'verified' },
+  } } };
+};
 
 function mockLists({
   pending = [] as any[],
   validated = [] as any[],
-}: { pending?: any[]; validated?: any[] } = {}) {
+  promoted = [] as any[],
+}: { pending?: any[]; validated?: any[]; promoted?: any[] } = {}) {
   mockGet.mockImplementation((url: string) => {
     const target = String(url);
     if (target.includes('/api/autodev/candidates')) {
-      const rows = target.includes('status=validated') ? validated : pending;
+      const rows = target.includes('status=validated')
+        ? validated
+        : target.includes('status=promoted')
+          ? promoted
+          : pending;
       return Promise.resolve(candidateResponse(rows));
     }
     if (target.includes('/guidance')) {
@@ -166,6 +208,7 @@ describe('AutoDevReviewPanel', () => {
   beforeEach(() => {
     mockGet.mockReset();
     mockPost.mockReset();
+    mockPut.mockReset();
     window.localStorage.clear();
     mockPost.mockImplementation((url: string) => Promise.resolve(confirmedReview(url)));
     wsMock().reset();
@@ -518,5 +561,471 @@ describe('AutoDevReviewPanel', () => {
     // A missing name never blocks the review action.
     expect(screen.getByRole('button', { name: 'Apply' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Approve' }).length).toBeGreaterThan(0);
+  });
+
+  it('marks legacy candidates without recorded applicability as unscoped', async () => {
+    mockLists({ pending: [PENDING_SKILL], validated: [VALIDATED_SKILL] });
+
+    render(<AutoDevReviewPanel agentId="agent-1" />);
+
+    await waitFor(() => {
+      // Pending and validated cards both make the legacy absence explicit.
+      expect(screen.getAllByTestId('autodev-scope-absent')).toHaveLength(2);
+    });
+    // Absence is not presented as permission to apply everywhere.
+    expect(screen.queryByText(/global|all tasks/i)).not.toBeInTheDocument();
+  });
+
+  it('does not use a colliding agentNames entry as the reviewed subject label', async () => {
+    const applicability_summary = {
+      state: 'usable',
+      subject_required: true,
+      dimensions: {
+        difficulty: ['easy', 'medium'],
+        category: ['support'],
+        domain: ['email'],
+      },
+    };
+    mockLists({
+      pending: [{ ...PENDING_SKILL, applicability_summary }],
+      validated: [{ ...VALIDATED_SKILL, applicability_summary }],
+    });
+
+    render(
+      <AutoDevReviewPanel
+        agentNames={{
+          'subject-record-1': 'Ada Lovelace',
+          'agent-1': 'Grace Hopper',
+        }}
+      />
+    );
+
+    await waitFor(() => {
+      // The candidate's own agent name still renders normally.
+      expect(screen.getAllByText('Agent: Grace Hopper')).toHaveLength(2);
+      // The subject has no reviewer-facing identity here. A coincidentally
+      // matching agentNames key must never be used as its label.
+      expect(
+        screen.getAllByTestId('autodev-scope-subject-unavailable')
+      ).toHaveLength(2);
+    });
+    expect(screen.queryByText(/Ada Lovelace/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Specific record required/)).toHaveLength(2);
+    expect(screen.getAllByText(/identity label unavailable/)).toHaveLength(2);
+    // Available dimensions remain visible despite the missing subject label.
+    expect(screen.getAllByText(/difficulty: easy, medium/)).toHaveLength(2);
+    expect(screen.getAllByText(/category: support/)).toHaveLength(2);
+    expect(screen.getAllByText(/domain: email/)).toHaveLength(2);
+    // The opaque subject identifier itself is never rendered.
+    expect(screen.queryByText(/subject-record-1/)).not.toBeInTheDocument();
+  });
+
+  it('shows dimensions for an explicitly subject-free scope', async () => {
+    const applicability_summary = {
+      state: 'usable',
+      subject_required: false,
+      dimensions: { domain: ['billing'] },
+    };
+    mockLists({
+      pending: [{ ...PENDING_SKILL, applicability_summary }],
+      validated: [{ ...VALIDATED_SKILL, applicability_summary }],
+    });
+
+    render(<AutoDevReviewPanel agentId="agent-1" />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Allowed task scope:')).toHaveLength(2);
+    });
+    expect(screen.getAllByText(/domain: billing/)).toHaveLength(2);
+    expect(
+      screen.queryByTestId('autodev-scope-subject-unavailable')
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps an unavailable summary distinct from legacy absence', async () => {
+    mockLists({
+      pending: [{
+        ...PENDING_SKILL,
+        applicability_summary: {
+          state: 'unavailable',
+          subject_required: false,
+          dimensions: {},
+        },
+      }],
+    });
+
+    render(<AutoDevReviewPanel agentId="agent-1" />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('autodev-scope-unavailable')).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('autodev-scope-absent')).not.toBeInTheDocument();
+    expect(screen.queryByText(/subject-record-1/)).not.toBeInTheDocument();
+  });
+
+  it('saves an edited lesson scope without approving or applying anything', async () => {
+    const originalSummary = {
+      state: 'usable',
+      subject_required: false,
+      dimensions: {
+        difficulty: ['easy'],
+        category: ['support'],
+        domain: ['email'],
+      },
+    };
+    const updatedSummary = {
+      state: 'usable',
+      subject_required: false,
+      dimensions: {
+        difficulty: ['hard'],
+        domain: ['billing', 'payments'],
+      },
+    };
+    let saved = false;
+    mockGet.mockImplementation((url: string) => {
+      const target = String(url);
+      if (target.includes('/api/autodev/candidates')) {
+        const rows = target.includes('status=validated')
+          ? []
+          : [{
+              ...PENDING_SKILL,
+              applicability_summary: saved ? updatedSummary : originalSummary,
+            }];
+        return Promise.resolve(candidateResponse(rows));
+      }
+      if (target.includes('/guidance')) {
+        return Promise.resolve({ data: { data: { guidance: [], count: 0 } } });
+      }
+      return Promise.resolve({ data: { data: { tool_errors: [], count: 0 } } });
+    });
+    mockPut.mockImplementation((url: string) => {
+      saved = true;
+      return Promise.resolve(confirmedScopeUpdate(url));
+    });
+
+    render(<AutoDevReviewPanel agentId="agent-1" />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /edit scope/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /edit scope/i }));
+    expect(screen.getByTestId('autodev-scope-editor')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('difficulty'), {
+      target: { value: 'hard' },
+    });
+    fireEvent.change(screen.getByLabelText('category'), {
+      target: { value: '' },
+    });
+    fireEvent.change(screen.getByLabelText('domain'), {
+      target: { value: 'billing, payments' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save scope/i }));
+
+    await waitFor(() => {
+      expect(mockPut).toHaveBeenCalledTimes(1);
+    });
+    const [url, body, options] = mockPut.mock.calls[0];
+    const parsed = new URL(String(url), 'http://localhost');
+    expect(parsed.pathname).toBe(
+      '/api/autodev/skills/skill-1/applicability'
+    );
+    expect(parsed.searchParams.get('operation_id')).toMatch(
+      /^reviewed-skill-decision:/
+    );
+    expect(parsed.searchParams.get('expected_review_version')).toBe(
+      'fixture-view-skill-1-pending-false'
+    );
+    expect(body).toEqual({
+      schema: 'atom-reviewed-applicability-1',
+      dimensions: {
+        difficulty: ['hard'],
+        domain: ['billing', 'payments'],
+      },
+    });
+    expect(options).toEqual({ retry: false });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Review this proposal again/)
+      ).toBeInTheDocument();
+      expect(screen.getAllByText(/difficulty: hard/).length).toBeGreaterThan(0);
+    });
+    expect(candidateGetCalls('pending')).toHaveLength(2);
+    // Updating scope changes no review or apply decision on its own.
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('requires at least one dimension and cancels without sending', async () => {
+    mockLists({
+      pending: [{
+        ...PENDING_SKILL,
+        applicability_summary: {
+          state: 'usable',
+          subject_required: false,
+          dimensions: { domain: ['email'] },
+        },
+      }],
+    });
+
+    render(<AutoDevReviewPanel agentId="agent-1" />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /edit scope/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /edit scope/i }));
+    fireEvent.change(screen.getByLabelText('domain'), {
+      target: { value: '   ' },
+    });
+
+    expect(
+      screen.getByRole('button', { name: /save scope/i })
+    ).toBeDisabled();
+    expect(screen.getByText(/Enter at least one scope value/)).toBeInTheDocument();
+    expect(mockPut).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('autodev-scope-editor')).not.toBeInTheDocument();
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it('offers no scope edit control for subject-bound or unavailable records', async () => {
+    const subjectBound = {
+      ...PENDING_SKILL,
+      id: 'skill-subject',
+      applicability_summary: {
+        state: 'usable',
+        subject_required: true,
+        dimensions: { domain: ['email'] },
+      },
+    };
+    const unavailable = {
+      ...VALIDATED_SKILL,
+      id: 'skill-unavailable',
+      applicability_summary: {
+        state: 'unavailable',
+        subject_required: false,
+        dimensions: {},
+      },
+    };
+    mockLists({ pending: [subjectBound], validated: [unavailable] });
+
+    render(<AutoDevReviewPanel agentId="agent-1" />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('autodev-approved-skill-skill-unavailable'))
+        .toBeInTheDocument();
+      expect(screen.getAllByText('repair_outlook_search').length)
+        .toBeGreaterThan(0);
+    });
+    expect(screen.queryByRole('button', { name: /edit scope/i }))
+      .not.toBeInTheDocument();
+    expect(screen.queryByText('Edit scope')).not.toBeInTheDocument();
+  });
+
+  it('replays an unconfirmed scope update with the same operation and payload', async () => {
+    mockLists({
+      pending: [{
+        ...PENDING_SKILL,
+        applicability_summary: {
+          state: 'usable',
+          subject_required: false,
+          dimensions: { difficulty: ['easy'], domain: ['email'] },
+        },
+      }],
+    });
+    mockPut
+      .mockRejectedValueOnce({ response: { data: {} } })
+      .mockImplementationOnce((url: string) =>
+        Promise.resolve(confirmedScopeUpdate(url))
+      );
+
+    render(<AutoDevReviewPanel agentId="agent-1" />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /edit scope/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /edit scope/i }));
+    fireEvent.change(screen.getByLabelText('difficulty'), {
+      target: { value: 'hard' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save scope/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('autodev-scope-update-pending'))
+        .toBeInTheDocument();
+    });
+    expect(mockPut).toHaveBeenCalledTimes(1);
+    // The server still shows the old scope; the UI did not move optimistically.
+    expect(screen.getAllByText(/difficulty: easy/).length).toBeGreaterThan(0);
+    const firstCall = mockPut.mock.calls[0];
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /check original scope update/i })
+    );
+
+    await waitFor(() => {
+      expect(mockPut).toHaveBeenCalledTimes(2);
+    });
+    const secondCall = mockPut.mock.calls[1];
+    expect(secondCall[0]).toBe(firstCall[0]);
+    expect(secondCall[1]).toEqual(firstCall[1]);
+    expect(secondCall[2]).toEqual(firstCall[2]);
+    await waitFor(() => {
+      expect(screen.queryByTestId('autodev-scope-update-pending'))
+        .not.toBeInTheDocument();
+    });
+  });
+
+  it('drafts an applied lesson replacement with the item review version and refreshes pending candidates', async () => {
+    mockLists({
+      promoted: [PROMOTED_SKILL, INELIGIBLE_PROMOTED_SKILL, PROMOTED_MUTATION],
+    });
+    mockPost.mockResolvedValue({
+      data: {
+        data: {
+          // The replacement creates a new successor, not another version of
+          // the applied source candidate.
+          candidate_id: 'skill-promoted-replacement',
+          status: 'pending',
+          operation_id: 'replacement-receipt-1',
+          audit_id: 'replacement-receipt-1',
+          verification: 'verified',
+        },
+      },
+    });
+
+    render(<AutoDevReviewPanel agentId="agent-1" />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('autodev-promoted-skill-skill-promoted')
+      ).toBeInTheDocument();
+    });
+    // Only explicit replacement_eligible skill rows are shown.
+    expect(
+      screen.queryByTestId('autodev-promoted-skill-skill-promoted-ineligible')
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId('autodev-promoted-skill-mut-promoted')
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(PROMOTED_SKILL.reviewed_instructions)
+    ).toBeInTheDocument();
+    expect(candidateGetCalls('pending')).toHaveLength(1);
+
+    expect(
+      screen.getAllByText(/separate approve and apply is required/i).length
+    ).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('Corrected instructions'), {
+      target: { value: 'Search by verified email, then ask before quoting.' },
+    });
+    fireEvent.click(screen.getByTestId('autodev-replacement-submit'));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledTimes(1);
+    });
+    const [url, body, options] = mockPost.mock.calls[0];
+    expect(url).toBe('/api/autodev/skills/skill-promoted/replacement');
+    expect(body).toEqual({
+      instructions: 'Search by verified email, then ask before quoting.',
+      // The source item's review_version is the expected review version.
+      expected_review_version: 'fixture-view-skill-promoted-promoted-false',
+      operation_id: expect.stringMatching(/^reviewed-skill-replacement:/),
+    });
+    expect(options).toEqual({ retry: false });
+    // Drafting never invokes the separate approval or application paths.
+    expect(
+      mockPost.mock.calls.some(([path]) => String(path).endsWith('/approve'))
+    ).toBe(false);
+    expect(
+      mockPost.mock.calls.some(([path]) => String(path).endsWith('/apply'))
+    ).toBe(false);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Replacement drafted/)).toBeInTheDocument();
+    });
+    expect(candidateGetCalls('pending')).toHaveLength(2);
+  });
+
+  it('keeps the applied lesson and editor on an unverified replacement and retries with the same operation', async () => {
+    mockLists({ promoted: [PROMOTED_SKILL] });
+    mockPost.mockResolvedValue({
+      data: {
+        data: {
+          candidate_id: 'skill-promoted-replacement-unverified',
+          status: 'pending',
+          operation_id: 'replacement-receipt-unverified',
+          audit_id: 'replacement-receipt-unverified',
+          verification: 'unverified',
+        },
+      },
+    });
+
+    render(<AutoDevReviewPanel agentId="agent-1" />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('autodev-promoted-skill-skill-promoted')
+      ).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByLabelText('Corrected instructions'), {
+      target: { value: 'Search by verified email only.' },
+    });
+    fireEvent.click(screen.getByTestId('autodev-replacement-submit'));
+
+    await waitFor(() => {
+      expect(screen.getByText(/not verified/i)).toBeInTheDocument();
+    });
+    // The existing panel, editor and typed content stay visible.
+    expect(
+      screen.getByTestId('autodev-promoted-skill-skill-promoted')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('autodev-replacement-editor')).toBeInTheDocument();
+    expect(screen.getByLabelText('Corrected instructions')).toHaveValue(
+      'Search by verified email only.'
+    );
+    expect(candidateGetCalls('pending')).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId('autodev-replacement-submit'));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledTimes(2);
+    });
+    const firstBody = mockPost.mock.calls[0][1];
+    const secondBody = mockPost.mock.calls[1][1];
+    expect(secondBody.operation_id).toBe(firstBody.operation_id);
+    expect(secondBody.instructions).toBe(firstBody.instructions);
+    expect(secondBody.expected_review_version).toBe(
+      firstBody.expected_review_version
+    );
+  });
+
+  it('keeps pending fixes visible when the promoted read is unavailable', async () => {
+    mockGet.mockImplementation((url: string) => {
+      const target = String(url);
+      if (target.includes('status=promoted')) {
+        return Promise.reject(new Error('promoted read unavailable'));
+      }
+      if (target.includes('/api/autodev/candidates')) {
+        return Promise.resolve(candidateResponse([PENDING_SKILL]));
+      }
+      if (target.includes('/guidance')) {
+        return Promise.resolve({ data: { data: { guidance: [], count: 0 } } });
+      }
+      return Promise.resolve({ data: { data: { tool_errors: [], count: 0 } } });
+    });
+
+    render(<AutoDevReviewPanel agentId="agent-1" />);
+
+    await waitFor(() => {
+      expect(screen.getByText('repair_outlook_search')).toBeInTheDocument();
+      expect(
+        screen.getByTestId('autodev-promoted-unavailable')
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText(/Could not load Auto-Dev review data/)
+    ).not.toBeInTheDocument();
   });
 });

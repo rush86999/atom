@@ -80,6 +80,48 @@ class _BlockingWrapper:
         return NS(chat=NS(completions=NS(create=create)))
 
 
+class _ScriptedTransport:
+    """Test-owned Instructor stand-in with scripted per-model outcomes."""
+
+    def __init__(self, failing_models=()):
+        self.lock = threading.Lock()
+        self.failing_models = set(failing_models)
+        self.models = []
+
+    def as_instructor(self):
+        transport = self
+
+        def create(**kwargs):
+            model = kwargs.get("model")
+            with transport.lock:
+                transport.models.append(model)
+            if model in transport.failing_models:
+                raise RuntimeError(
+                    f"synthetic transport failure for {model}")
+            return CanvasEditPlan(
+                wants_edit=True,
+                updated_content_json='"Valid until: 2026-12-31"')
+
+        return NS(chat=NS(completions=NS(create=create)))
+
+
+class _EmptyCatalog:
+    """Catalogue double: no served models, so only ranked routes appear."""
+
+    def served(self, provider):
+        return []
+
+
+class _ServedCatalog:
+    """Catalogue double advertising the given served models per provider."""
+
+    def __init__(self, served_by_provider=None):
+        self._served = dict(served_by_provider or {})
+
+    def served(self, provider):
+        return list(self._served.get(provider, []))
+
+
 @pytest.fixture
 def isolated_env(test_database, monkeypatch):
     _engine, session_factory = test_database
@@ -294,3 +336,102 @@ async def test_capability_profile_owns_the_transport_retry_budget(
             task_type="planning",
         )
         assert "max_retries" not in wrapper.last_kwargs
+
+
+@pytest.mark.asyncio
+async def test_last_resort_sweep_skips_already_attempted_exact_route(
+        isolated_env, monkeypatch):
+    """A failed initial route must not be re-dispatched by the sweep.
+
+    The sweep re-ranks the same pool when catalog candidates are absent. The
+    request-owned exact-pair ledger is what keeps it to genuinely untried
+    routes; without it the one-route cascade paid for the same provider/model
+    twice (the reproduced retry amplification).
+    """
+    import core.llm.byok_handler as _bh2
+    from core.llm import model_route_registry as mrr
+
+    handler = isolated_env
+    transport = _ScriptedTransport(failing_models={LOCAL_MODEL})
+    rank_calls = []
+
+    monkeypatch.setattr(mrr, "get_provider_model_catalog",
+                        lambda: _EmptyCatalog())
+    monkeypatch.setattr(handler, "_provider_models_cached",
+                        lambda provider: [])
+
+    async def _single_route_rank(*args, **kwargs):
+        rank_calls.append(kwargs.get("cost_priority"))
+        return [(LOCAL_PROVIDER, LOCAL_MODEL)]
+
+    with patch.object(_bh2.BYOKHandler, "get_ranked_providers",
+                      _single_route_rank), \
+         patch.object(bh.instructor, "from_openai",
+                      lambda client, **k: transport.as_instructor()):
+        result = await handler.generate_structured_response(
+            prompt="update the valid until date",
+            system_instruction="You return only the requested JSON object.",
+            response_model=CanvasEditPlan,
+            task_type="planning",
+            route_trace_id="canvas_edit_plan:exec-sweep-ledger",
+            claim_wait_seconds=0.5,
+        )
+
+    assert result is None
+    assert transport.models == [LOCAL_MODEL], (
+        "the value-ranked sweep re-dispatched the exact provider/model pair "
+        "the initial cascade already attempted")
+    assert len(rank_calls) >= 2, "the sweep boundary must still be evaluated"
+
+
+@pytest.mark.asyncio
+async def test_last_resort_sweep_keeps_a_distinct_untried_pair(
+        isolated_env, monkeypatch):
+    """Exact-pair skipping must not collapse a provider to one model.
+
+    The initial route fails; the sweep re-ranks the SAME pair, while the
+    catalogue injection advertises both that attempted pair and a DIFFERENT
+    model on the SAME provider. Only the attempted pair is skipped, so the
+    untried pair remains eligible and can serve the request.
+    """
+    import core.llm.byok_handler as _bh2
+    from core.llm import model_route_registry as mrr
+
+    handler = isolated_env
+    distinct_model = "llama3.2:3b"
+    handler._local_routes[distinct_model] = dict(
+        handler._local_routes[LOCAL_MODEL])
+    transport = _ScriptedTransport(failing_models={LOCAL_MODEL})
+    rank_calls = []
+
+    monkeypatch.setattr(
+        mrr, "get_provider_model_catalog",
+        lambda: _ServedCatalog({
+            LOCAL_PROVIDER: [LOCAL_MODEL, distinct_model],
+        }))
+    monkeypatch.setattr(handler, "_provider_models_cached",
+                        lambda provider: [])
+    monkeypatch.setattr(handler, "_ranked_model_is_known_unserved",
+                        lambda provider, model: False)
+
+    async def _single_route_rank(*args, **kwargs):
+        rank_calls.append(kwargs.get("cost_priority"))
+        return [(LOCAL_PROVIDER, LOCAL_MODEL)]
+
+    with patch.object(_bh2.BYOKHandler, "get_ranked_providers",
+                      _single_route_rank), \
+         patch.object(bh.instructor, "from_openai",
+                      lambda client, **k: transport.as_instructor()):
+        result = await handler.generate_structured_response(
+            prompt="update the valid until date",
+            system_instruction="You return only the requested JSON object.",
+            response_model=CanvasEditPlan,
+            task_type="planning",
+            route_trace_id="canvas_edit_plan:exec-sweep-distinct",
+            claim_wait_seconds=0.5,
+        )
+
+    assert result is not None
+    assert transport.models == [LOCAL_MODEL, distinct_model], (
+        "the sweep should retry only the distinct untried pair, not the "
+        "already-attempted exact route")

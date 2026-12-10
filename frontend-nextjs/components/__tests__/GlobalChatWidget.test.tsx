@@ -22,7 +22,7 @@
  *       POST /api/agents/approvals/:id (apiClient)
  */
 import React from 'react';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { renderWithProviders as render } from '../../tests/test-utils';
 import '@testing-library/jest-dom';
 import { rest } from 'msw';
@@ -72,6 +72,14 @@ jest.mock('@/hooks/useWebSocket', () => ({
 
 jest.mock('@/components/Voice/VoiceInput', () => ({
   VoiceInput: () => <div data-testid="voice-input" />,
+}));
+
+jest.mock('@/lib/user-role', () => ({
+  ...jest.requireActual('@/lib/user-role'),
+  useUserRole: () => ({
+    role: 'team_lead', userId: null, level: 4,
+    isSupervisor: true, isAdmin: false, loading: false,
+  }),
 }));
 
 import { GlobalChatWidget } from '../GlobalChatWidget';
@@ -177,7 +185,7 @@ describe('GlobalChatWidget', () => {
     expect(body.context.current_page).toBe('/dashboard');
     expect(Array.isArray(body.context.conversation_history)).toBe(true);
 
-    expect(screen.getByText('deepseek-v4')).toBeInTheDocument();
+    expect(screen.getByText('via opencode-go/deepseek-v4')).toBeInTheDocument();
     expect(screen.getByText('View Template')).toBeInTheDocument();
   });
 
@@ -278,7 +286,7 @@ describe('GlobalChatWidget', () => {
     await waitFor(() => {
       expect(mockApiPost).toHaveBeenCalledWith('/api/agents/approvals/p-1', {
         decision: 'approved',
-      });
+      }, { retry: false });
     });
     await waitFor(() => {
       expect(screen.queryByText('Approval Required')).not.toBeInTheDocument();
@@ -325,7 +333,7 @@ describe('GlobalChatWidget', () => {
     await waitFor(() => {
       expect(mockApiPost).toHaveBeenCalledWith('/api/agents/approvals/p-2', {
         decision: 'rejected',
-      });
+      }, { retry: false });
     });
   });
 
@@ -337,6 +345,91 @@ describe('GlobalChatWidget', () => {
 
     expect(await screen.findByText('Old question')).toBeInTheDocument();
     expect(screen.getByText('Old answer')).toBeInTheDocument();
+  });
+
+  it('loads canonical signed history rows with nested response metadata', async () => {
+    localStorage.setItem('atom_chat_session_id', 'sess-signed');
+    server.use(
+      rest.get('/api/chat/history/:sid', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            messages: [
+              {
+                id: 'turn-1',
+                role: 'user',
+                timestamp: '2026-09-01T00:00:00.000Z',
+                message: 'Signed question',
+                execution_id: 'exec-signed-1',
+                reasoning: 'Checked the calendar before answering',
+                response: {
+                  message: 'Signed answer',
+                  success: true,
+                  outcome: 'completed',
+                  model: 'deepseek-v4',
+                  provider: 'opencode-go',
+                  suggested_actions: [{ type: 'view_template', label: 'View Template' }],
+                  metadata: {
+                    document_sources: [
+                      { resource_id: 'doc-1', file_name: 'notes.md' },
+                    ],
+                  },
+                },
+              },
+            ],
+          })
+        )
+      )
+    );
+
+    render(<GlobalChatWidget />);
+    openChat();
+
+    expect(await screen.findByText('Signed question')).toBeInTheDocument();
+    expect(screen.getByText('Signed answer')).toBeInTheDocument();
+    expect(screen.getByTitle('Actual answering provider/model')).toHaveTextContent(
+      'via opencode-go/deepseek-v4'
+    );
+    expect(screen.getByRole('button', { name: /view template/i })).toBeInTheDocument();
+    expect(within(screen.getByTestId('sources-supplied')).getByText('notes.md')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /reasoning process \(1 steps\)/i }));
+    expect(await screen.findByText('Checked the calendar before answering')).toBeInTheDocument();
+  });
+
+  it('renders a failed canonical history response as the existing error message', async () => {
+    localStorage.setItem('atom_chat_session_id', 'sess-signed-failure');
+    server.use(
+      rest.get('/api/chat/history/:sid', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            messages: [
+              {
+                id: 'turn-failed',
+                role: 'user',
+                timestamp: '2026-09-01T00:00:00.000Z',
+                message: 'Why did it stop?',
+                response: {
+                  message: 'This turn ran past its time budget.',
+                  success: false,
+                  outcome: 'failed',
+                  failure_reason: 'turn_budget_exceeded',
+                },
+              },
+            ],
+          })
+        )
+      )
+    );
+
+    render(<GlobalChatWidget />);
+    openChat();
+
+    expect(await screen.findByText('Why did it stop?')).toBeInTheDocument();
+    const errorBubble = await screen.findByTestId('chat-error-message');
+    expect(within(errorBubble).getByText('Error')).toBeInTheDocument();
+    expect(within(errorBubble).getByText('This turn ran past its time budget.')).toBeInTheDocument();
   });
 
   it('drops a 403 stale session id and switches to a fresh session', async () => {
@@ -616,7 +709,7 @@ describe('GlobalChatWidget (extended coverage)', () => {
 
     await waitFor(() => {
       expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Error', description: 'Error: nope' })
+        expect.objectContaining({ title: 'Decision confirmation unavailable', description: 'Refresh approvals and inspect the original task before trying again.' })
       );
     });
   });
@@ -639,7 +732,7 @@ describe('GlobalChatWidget (extended coverage)', () => {
 
     await waitFor(() => {
       expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Error', description: 'Error: network down' })
+        expect.objectContaining({ title: 'Decision confirmation unavailable', description: 'Refresh approvals and inspect the original task before trying again.' })
       );
     });
   });

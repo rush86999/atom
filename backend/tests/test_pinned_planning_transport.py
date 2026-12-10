@@ -220,3 +220,163 @@ def test_failed_pin_fallback_does_not_disguise_an_incompatible_route(
     assert "deepseek-v4-pro" in models
     assert any(m and m != "deepseek-v4-pro" for m in models), models
     assert result is None
+
+
+def _structured_wire(posts, payloads):
+    """Wire mock that answers GET /models and returns POST payloads in order.
+
+    ``payloads`` supplies the structured object each successive POST returns.
+    The last payload repeats (so a default-mode retry can observe a valid
+    second answer while a single-attempt probe must never send it).
+    """
+    def _wire(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path.rstrip("/").endswith(
+                "/models"):
+            return httpx.Response(200, json={
+                "object": "list",
+                "data": [{"id": "deepseek-v4-pro", "object": "model"}]})
+        body = json.loads(request.content.decode() or "{}")
+        posts.append(body)
+        payload = payloads[min(len(posts) - 1, len(payloads) - 1)]
+        if body.get("tools"):
+            name = body["tools"][0]["function"]["name"]
+            message = {
+                "role": "assistant", "content": None,
+                "tool_calls": [{
+                    "id": f"call_{len(posts)}", "type": "function",
+                    "function": {"name": name,
+                                 "arguments": json.dumps(payload)},
+                }],
+            }
+            finish = "tool_calls"
+        else:
+            message = {"role": "assistant", "content": json.dumps(payload)}
+            finish = "stop"
+        return httpx.Response(200, json={
+            "id": f"c{len(posts)}", "object": "chat.completion", "created": 0,
+            "model": body.get("model") or "unknown",
+            "choices": [{"index": 0, "message": message,
+                         "finish_reason": finish}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1,
+                      "total_tokens": 2},
+        })
+    return _wire
+
+
+def test_single_attempt_schema_failure_makes_exactly_one_request(monkeypatch):
+    """The seeded failure: invalid first schema + valid second generation.
+
+    In single_attempt mode the Instructor re-ask must be refused at the
+    physical-dispatch boundary, so the wire sees ONE /chat/completions POST
+    and the probe returns no result (it never borrows the second answer).
+    """
+    handler = _build_handler(monkeypatch)
+    posts = []
+    _swap_transport(
+        handler.clients["opencode-go"],
+        httpx.MockTransport(_structured_wire(
+            posts, [{"unexpected": True}, {"ok": True}])))
+
+    result = asyncio.run(handler.generate_structured_response(
+        prompt="Return ok.", system_instruction="Return JSON.",
+        response_model=_Out, task_type="planning",
+        provider_model=PIN, strict_pin=True, allow_moa=False,
+        disable_reasoning=True, max_tokens=160, single_attempt=True))
+
+    assert result is None
+    assert len(posts) == 1, posts
+    assert posts[0].get("model") == "deepseek-v4-pro"
+
+
+def test_single_attempt_valid_result_uses_selected_model_and_cap(monkeypatch):
+    handler = _build_handler(monkeypatch)
+    posts = []
+    _swap_transport(
+        handler.clients["opencode-go"],
+        httpx.MockTransport(_structured_wire(posts, [{"ok": True}])))
+
+    result = asyncio.run(handler.generate_structured_response(
+        prompt="Return ok.", system_instruction="Return JSON.",
+        response_model=_Out, task_type="planning",
+        provider_model=PIN, strict_pin=True, allow_moa=False,
+        disable_reasoning=True, max_tokens=160, single_attempt=True))
+
+    assert result is not None and result.ok is True
+    assert len(posts) == 1, posts
+    body = posts[0]
+    assert body.get("model") == "deepseek-v4-pro"
+    assert body.get("max_tokens") == 160
+
+
+def test_single_attempt_success_skips_learning_feedback_only(monkeypatch):
+    """A valid-looking starter answer is not workload evidence yet.
+
+    The starter endpoint evaluates the probe's typed answer (and served-model
+    identity) AFTER transport, so the probe must not train the learning router
+    first. Independent operational observations (drift/stage) still record,
+    and an ordinary call keeps its normal learning feedback.
+    """
+    handler = _build_handler(monkeypatch)
+    posts = []
+    _swap_transport(
+        handler.clients["opencode-go"],
+        httpx.MockTransport(_structured_wire(posts, [{"ok": True}])))
+
+    learning_calls = []
+    operational_calls = []
+
+    async def _spy_feedback(self, **kwargs):
+        learning_calls.append(dict(kwargs))
+
+    def _spy_operational(self, **kwargs):
+        operational_calls.append(dict(kwargs))
+
+    monkeypatch.setattr(
+        BYOKHandler, "_record_outcome_feedback", _spy_feedback)
+    monkeypatch.setattr(
+        BYOKHandler, "_record_operational_outcome", _spy_operational)
+
+    probe = asyncio.run(handler.generate_structured_response(
+        prompt="Return ok.", system_instruction="Return JSON.",
+        response_model=_Out, task_type="planning",
+        provider_model=PIN, strict_pin=True, allow_moa=False,
+        disable_reasoning=True, max_tokens=160, single_attempt=True))
+
+    assert probe is not None and probe.ok is True
+    assert len(posts) == 1, posts
+    assert learning_calls == []
+    assert len(operational_calls) == 1
+    assert operational_calls[0]["provider_id"] == PIN[0]
+    assert operational_calls[0]["model"] == PIN[1]
+    assert operational_calls[0]["success"] is True
+
+    ordinary = asyncio.run(handler.generate_structured_response(
+        prompt="Return ok.", system_instruction="Return JSON.",
+        response_model=_Out, task_type="planning",
+        provider_model=PIN, strict_pin=True, allow_moa=False,
+        disable_reasoning=True, max_tokens=160))
+
+    assert ordinary is not None and ordinary.ok is True
+    assert len(posts) == 2, posts
+    assert len(learning_calls) == 1
+    assert learning_calls[0]["success"] is True
+
+
+def test_default_behavior_without_single_attempt_flag_is_unchanged(
+        monkeypatch):
+    """No caller flag => the historical Instructor re-ask still happens."""
+    handler = _build_handler(monkeypatch)
+    posts = []
+    _swap_transport(
+        handler.clients["opencode-go"],
+        httpx.MockTransport(_structured_wire(
+            posts, [{"unexpected": True}, {"ok": True}])))
+
+    result = asyncio.run(handler.generate_structured_response(
+        prompt="Return ok.", system_instruction="Return JSON.",
+        response_model=_Out, task_type="planning",
+        provider_model=PIN, strict_pin=True, allow_moa=False,
+        disable_reasoning=True, max_tokens=160))
+
+    assert result is not None and result.ok is True
+    assert len(posts) == 2, posts

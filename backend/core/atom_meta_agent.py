@@ -55,6 +55,10 @@ _pending_extraction_tasks: set = set()  # module-level — prevents GC of in-fli
 # must never re-target the binding on either the write or the read side.
 _META_RUNTIME_AGENT_ID = "atom_main"
 
+# Distinguishes an omitted caller context from an explicitly supplied empty
+# one. Explicit context must never fall back to a ContextVar another run owns.
+_NO_SKILL_CONTEXT = object()
+
 # Approval refusal codes that mean the admitted actor's authority was revoked
 # (or was never valid for this scope). These are external authority truth, not
 # repairable tool errors, so the loop halts instead of letting a final answer
@@ -2807,26 +2811,49 @@ class AtomMetaAgent:
 
 
 
-    def _retrieve_skill_instructions(self, request: str) -> str:
+    def _retrieve_skill_instructions(
+        self, request: str, *, context: Any = _NO_SKILL_CONTEXT
+    ) -> str:
         """Prompt-time skill auto-injection (Workstream C).
 
         Deterministic keyword retrieval over the skill registry. Returns an
         empty string when the flag is off / no skills match / DB unavailable —
         never raises, never blocks the ReAct loop.
+
+        An explicit ``context`` is authoritative: only its canonical profile
+        is used, even when empty, so an ambient ContextVar owned by another
+        run can never supply dimensions. A direct unbound caller keeps the
+        legacy ambient-profile lookup.
         """
         try:
             from core.hallucination_config import is_skill_injection_enabled
-            from core.skill_retrieval_service import get_skill_retrieval_service
+            from core.skill_retrieval_service import (
+                ReviewedApplicabilityContext,
+                get_skill_retrieval_service,
+            )
+            from core.task_classification import (
+                current_task_profile,
+                task_profile_from_context,
+            )
 
             if not is_skill_injection_enabled():
                 return ""
+            _retrieval_kwargs = {"limit": 3}
+            if context is _NO_SKILL_CONTEXT:
+                _profile = current_task_profile()
+            else:
+                _profile = task_profile_from_context(context)
+            if _profile is not None:
+                _retrieval_kwargs["applicability_context"] = (
+                    ReviewedApplicabilityContext(
+                        subject=None, task_profile=_profile))
             with SessionLocal() as skills_db:
                 return get_skill_retrieval_service().retrieve_top_skills(
                     skills_db,
                     self.tenant_id,
                     self.workspace_id,
                     request,
-                    limit=3,
+                    **_retrieval_kwargs,
                 )
         except Exception as e:
             logger.debug(f"skill injection skipped: {e}")
@@ -2946,7 +2973,8 @@ You are the Admiral of the Atom Fleet. For complex, multi-domain tasks, do NOT a
 """.format(
             tool_descriptions=tool_descriptions,
             comm_instruction=self._get_communication_instruction(context),
-            skill_instructions=self._retrieve_skill_instructions(request),
+            skill_instructions=self._retrieve_skill_instructions(
+                request, context=context),
             bpe_block=bpe_block,
             canvas_segment=canvas_segment
         )

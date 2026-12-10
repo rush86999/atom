@@ -11,7 +11,7 @@
  * mounted canvas host converges — this one, and the same canvas open in
  * other tabs (the WS broadcast alone can be silently missed).
  */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { syncCanvasFromStore } from "@/lib/canvasSync";
 
 interface HistoryEntry {
@@ -19,6 +19,57 @@ interface HistoryEntry {
     action_type: string;
     canvas_type?: string;
     created_at?: string | null;
+    /** Additive server summary (journey's readable line). */
+    summary?: string | null;
+    /** Additive server answer to "does restore accept this row?". */
+    restorable?: boolean;
+    /** Present on all payloads; used only as an older-API summary fallback. */
+    details?: any;
+}
+
+type HistoryView = "activity" | "versions";
+
+const EVENT_ONLY_HISTORY_ACTIONS = new Set(["submit", "mini_app_run"]);
+
+const VERSIONS_LIMIT = 50;
+
+/** Bounded server query: Activity keeps the recent-event window; Versions
+ *  asks for restorable content snapshots independently of that window. */
+function historyUrl(canvasId: string, view: HistoryView): string {
+    return view === "versions"
+        ? `/api/canvas/${canvasId}/history?versions_only=true&limit=${VERSIONS_LIMIT}`
+        : `/api/canvas/${canvasId}/history`;
+}
+
+/** Readable line for a row; derive a run transition when older APIs omit it. */
+function historySummary(entry: HistoryEntry): string | null {
+    if (entry.summary) return entry.summary;
+    if (entry.action_type === "mini_app_run") {
+        const details = entry.details && typeof entry.details === "object" ? entry.details : {};
+        const prior = details.prior_version;
+        const next = details.new_version;
+        if (prior != null && next != null) return `Mini-app run (v${prior} → v${next})`;
+        return "Mini-app run";
+    }
+    return null;
+}
+
+/** Prefer the explicit flag; fall back to the original non-delete rule. */
+function historyRestorable(entry: HistoryEntry): boolean {
+    if (!entry.audit_id) return false;
+    if (typeof entry.restorable === "boolean") return entry.restorable;
+    // Older API payloads carry no flag. Keep normal content restore behavior,
+    // but never offer restore for a known event-only row or a row whose
+    // details prove it has no body (the server refuses both).
+    if (entry.action_type === "delete"
+        || EVENT_ONLY_HISTORY_ACTIONS.has(entry.action_type)) {
+        return false;
+    }
+    if (entry.details && typeof entry.details === "object") {
+        const body = entry.details.content ?? entry.details.data;
+        if (body == null) return false;
+    }
+    return true;
 }
 
 interface CanvasVersionHistoryProps {
@@ -28,38 +79,63 @@ interface CanvasVersionHistoryProps {
 }
 
 export function CanvasVersionHistory({ canvasId, onRestored }: CanvasVersionHistoryProps) {
+    const [view, setView] = useState<HistoryView>("activity");
     const [history, setHistory] = useState<any[]>([]);
     const [loaded, setLoaded] = useState(false);
 
+    // A response may only land on the view that requested it. Switching views
+    // (or starting a restore refresh) supersedes earlier in-flight requests.
+    const loadSeqRef = useRef(0);
+    const viewRef = useRef<HistoryView>(view);
+    viewRef.current = view;
+
     useEffect(() => {
         let cancelled = false;
+        const seq = ++loadSeqRef.current;
+        setHistory([]);
+        setLoaded(false);
         (async () => {
             try {
                 const { apiClient } = await import("@/lib/api-client");
-                const resp = await apiClient.get(`/api/canvas/${canvasId}/history`);
+                const resp = await apiClient.get(historyUrl(canvasId, view));
                 const data = (resp as any).data || resp;
-                if (!cancelled) setHistory(data.history || []);
+                if (!cancelled && seq === loadSeqRef.current) {
+                    setHistory(data.history || []);
+                }
             } catch (e) {
-                console.error("Failed to load history:", e);
+                if (!cancelled && seq === loadSeqRef.current) {
+                    console.error("Failed to load history:", e);
+                }
             } finally {
-                if (!cancelled) setLoaded(true);
+                if (!cancelled && seq === loadSeqRef.current) setLoaded(true);
             }
         })();
         return () => { cancelled = true; };
-    }, [canvasId]);
+    }, [canvasId, view]);
 
     const handleRestore = async (auditId: string) => {
         if (!confirm("Restore this version? The current version stays in history.")) return;
+        const restoreView = viewRef.current;
         try {
             const { apiClient } = await import("@/lib/api-client");
             await apiClient.post(`/api/canvas/${canvasId}/restore`, { audit_id: auditId });
             // Fan the restored content out to every mounted canvas host (this
-            // one and other tabs), refresh this list so the new restore row is
-            // visible, and let the host converge its own version badge.
+            // one and other tabs), then refresh the currently selected view so
+            // the new restore row is visible.
             await syncCanvasFromStore(canvasId);
-            const resp = await apiClient.get(`/api/canvas/${canvasId}/history`);
-            const data = (resp as any).data || resp;
-            setHistory(data.history || []);
+            if (viewRef.current === restoreView) {
+                const seq = ++loadSeqRef.current;
+                try {
+                    const resp = await apiClient.get(historyUrl(canvasId, restoreView));
+                    const data = (resp as any).data || resp;
+                    if (seq === loadSeqRef.current && viewRef.current === restoreView) {
+                        setHistory(data.history || []);
+                        setLoaded(true);
+                    }
+                } catch (e) {
+                    console.error("Failed to refresh history:", e);
+                }
+            }
             onRestored?.();
         } catch (e) {
             console.error("Restore failed:", e);
@@ -67,34 +143,69 @@ export function CanvasVersionHistory({ canvasId, onRestored }: CanvasVersionHist
     };
 
     return (
-        <div className="divide-y">
-            {history.length === 0 ? (
-                <p className="text-sm text-muted-foreground p-4">{loaded ? "No history available." : "Loading…"}</p>
-            ) : (
-                history.map((h: HistoryEntry, i: number) => (
-                    <div key={i} className="p-3 text-xs">
-                        <div className="flex justify-between mb-1">
-                            <span className="font-medium uppercase">{h.action_type}</span>
-                            <span className="text-muted-foreground">
-                                {h.created_at ? new Date(h.created_at).toLocaleString() : ""}
-                            </span>
-                        </div>
-                        <div className="flex justify-between items-center gap-2">
-                            <span className="text-muted-foreground">{h.canvas_type}</span>
-                            {h.action_type !== "delete" && h.audit_id && (
-                                <button
-                                    onClick={() => handleRestore(h.audit_id as string)}
-                                    title="Restore this version — appends it as the newest version (current stays in history)"
-                                    data-testid={`canvas-restore-${h.audit_id}`}
-                                    className="text-[10px] px-2 py-0.5 rounded border border-zinc-200 dark:border-white/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition-colors"
-                                >
-                                    Restore
-                                </button>
-                            )}
-                        </div>
-                    </div>
-                ))
-            )}
+        <div>
+            <div className="flex gap-1 p-2 border-b" aria-label="Canvas history view">
+                <button
+                    type="button"
+                    onClick={() => setView("activity")}
+                    aria-pressed={view === "activity"}
+                    className={`text-[10px] px-2 py-0.5 rounded border transition-colors ${
+                        view === "activity"
+                            ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-500/40 dark:bg-indigo-500/10 dark:text-indigo-300"
+                            : "border-zinc-200 dark:border-white/10 text-muted-foreground hover:bg-zinc-50 dark:hover:bg-white/5"
+                    }`}
+                >
+                    Activity
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setView("versions")}
+                    aria-pressed={view === "versions"}
+                    className={`text-[10px] px-2 py-0.5 rounded border transition-colors ${
+                        view === "versions"
+                            ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-500/40 dark:bg-indigo-500/10 dark:text-indigo-300"
+                            : "border-zinc-200 dark:border-white/10 text-muted-foreground hover:bg-zinc-50 dark:hover:bg-white/5"
+                    }`}
+                >
+                    Versions
+                </button>
+            </div>
+            <div className="divide-y">
+                {history.length === 0 ? (
+                    <p className="text-sm text-muted-foreground p-4">{loaded ? "No history available." : "Loading…"}</p>
+                ) : (
+                    history.map((h: HistoryEntry, i: number) => {
+                        const summary = historySummary(h);
+                        const canRestore = historyRestorable(h);
+                        return (
+                            <div key={h.audit_id || i} className="p-3 text-xs">
+                                <div className="flex justify-between mb-1">
+                                    <span className="font-medium uppercase">{h.action_type}</span>
+                                    <span className="text-muted-foreground">
+                                        {h.created_at ? new Date(h.created_at).toLocaleString() : ""}
+                                    </span>
+                                </div>
+                                {summary && (
+                                    <div className="text-muted-foreground mb-1">{summary}</div>
+                                )}
+                                <div className="flex justify-between items-center gap-2">
+                                    <span className="text-muted-foreground">{h.canvas_type}</span>
+                                    {canRestore && (
+                                        <button
+                                            onClick={() => handleRestore(h.audit_id as string)}
+                                            title="Restore this version — appends it as the newest version (current stays in history)"
+                                            data-testid={`canvas-restore-${h.audit_id}`}
+                                            className="text-[10px] px-2 py-0.5 rounded border border-zinc-200 dark:border-white/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition-colors"
+                                        >
+                                            Restore
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })
+                )}
+            </div>
         </div>
     );
 }
