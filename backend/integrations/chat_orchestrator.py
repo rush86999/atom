@@ -1755,6 +1755,68 @@ from core.response_validation import (  # noqa: E402
 )
 
 
+#: Deterministic delivery for a COMPLETED fleet run whose narration is raw
+#: protocol (thought/action/tool markup) rather than deliverable prose. The
+#: job is NOT re-run and is NOT reclassified as failed: only the unusable
+#: narration is withheld, while the completed result/receipts stay recorded.
+_UNRENDERABLE_FLEET_FINAL_TEXT = (
+    "The specialist job completed, but its answer came back in an internal "
+    "tool protocol I can't safely show as a reply. I'm withholding that text; "
+    "the completed result and its job receipts are preserved."
+)
+
+#: Deterministic delivery for a COMPLETED fleet run that returned no narration
+#: at all. A confirmed completion must never surface as an empty reply/failure;
+#: this states completion truthfully without inventing an answer or implying
+#: that malformed protocol narration was withheld.
+_ABSENT_FLEET_FINAL_TEXT = (
+    "The specialist job completed successfully. No narrative summary was "
+    "returned."
+)
+
+
+def _validated_final_text(text: Any) -> Optional[str]:
+    """Return deliverable final text, or ``None`` when the shared boundary rejects it.
+
+    Fleet results are text carriers like any model reply, so they must pass the
+    SAME normalization + payload validation before they can be promoted into
+    the turn answer. A complete reasoning wrapper is converted; unpaired
+    protocol, bare tool-name JSON, and reasoning-only output stay rejected.
+    """
+    normalized, reject = _normalize_final_text(
+        text, content_type="text/markdown")
+    if reject:
+        return None
+    # The shared normalizer accepts an empty payload (validation alone treats
+    # blank text as valid). A final answer carrier, unlike a blank internal
+    # payload, must be explicitly non-empty after normalization.
+    if not str(normalized or "").strip():
+        return None
+    validation = _validate_response_payload(
+        normalized, channel="final_text", content_type="text/markdown")
+    if not validation.valid:
+        return None
+    return normalized
+
+
+def _completed_fleet_text(response: Any) -> str:
+    """The safe final text for a completed fleet response.
+
+    Valid narration is delivered as normalized prose. Raw protocol is
+    withheld behind a deterministic outcome that preserves completion; it is
+    never rendered as a failure and never triggers a rerun. Absent narration
+    gets its own short completion notice so a confirmed completion cannot
+    surface as a public empty reply.
+    """
+    text = response.get("message") if isinstance(response, dict) else None
+    if not str(text or "").strip():
+        return _ABSENT_FLEET_FINAL_TEXT
+    validated = _validated_final_text(text)
+    if validated is not None:
+        return validated
+    return _UNRENDERABLE_FLEET_FINAL_TEXT
+
+
 def _reply_claims_inability(text: str) -> bool:
     """True when a reply denies having data/ability — detectable wobble that
     contradicts an injected LIVE TOOL RESULT. Cheap string check, so the
@@ -35869,7 +35931,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
 
         Returns (main_message, ai_response, used_model, used_provider,
         agent_done). A completed fleet result replaces the fast reply and its
-        carrier; unknown fleet identity stays unknown.
+        carrier only when its text passes the shared final-text boundary;
+        unknown fleet identity stays unknown.
         """
         main_message = ai_response["content"]
         agent_done = self._completed_agent_message(feature_responses)
@@ -35880,27 +35943,71 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
             used_model = agent_done.get("model") or None
             used_provider = agent_done.get("provider") or None
             ai_response = {"content": main_message, "success": True}
+        else:
+            # A completed/terminal fleet result may still exist with raw
+            # protocol narration (rejected above). If the direct leg did not
+            # produce deliverable text — error/busy frame, empty output — the
+            # completion must not be reclassified as that failure. Withhold
+            # the narration behind the deterministic completed receipt and
+            # keep the completed result as the turn's owner.
+            completed = self._completed_agent_response(feature_responses)
+            if completed is not None:
+                fast_text = _validated_final_text(main_message)
+                fast_unusable = (
+                    fast_text is None
+                    or not str(fast_text or "").strip()
+                    or _is_llm_error_text(main_message)
+                    or _is_model_busy_stream_error(main_message)
+                    or bool(isinstance(ai_response, dict)
+                            and ai_response.get("model_busy"))
+                )
+                completed_text = _completed_fleet_text(completed)
+                if fast_unusable and completed_text.strip():
+                    main_message = completed_text
+                    used_model = completed.get("model") or None
+                    used_provider = completed.get("provider") or None
+                    ai_response = {
+                        "content": main_message, "success": True}
+                    agent_done = completed
         return (main_message, ai_response, used_model, used_provider,
                 agent_done)
 
     @staticmethod
-    def _completed_agent_message(feature_responses: Dict[FeatureType, Any]):
-        """Return a completed/terminal AGENT response, or None.
-
-        Only an admitted, successful, terminal agent result may replace the
-        direct chat reply. Failed/denied/partial responses keep their own
-        truthful path; no-fleet turns keep the fast reply.
-        """
+    def _completed_agent_response(
+            feature_responses: Dict[FeatureType, Any]):
+        """The admitted, successful, terminal AGENT response (text unchecked)."""
         if not isinstance(feature_responses, dict):
             return None
         response = feature_responses.get(FeatureType.AGENT)
         if (isinstance(response, dict)
                 and response.get("success") is True
                 and response.get("handled") is True
-                and response.get("terminal") is True
-                and str(response.get("message") or "").strip()):
+                and response.get("terminal") is True):
             return response
         return None
+
+    @staticmethod
+    def _completed_agent_message(feature_responses: Dict[FeatureType, Any]):
+        """Return a completed/terminal AGENT response, or None.
+
+        Only an admitted, successful, terminal agent result whose message
+        passes the shared final-text boundary may replace the direct chat
+        reply. Raw terminal protocol is withheld (the direct reply wins);
+        failed/denied/partial responses keep their own truthful path and
+        no-fleet turns keep the fast reply.
+        """
+        response = ChatOrchestrator._completed_agent_response(
+            feature_responses)
+        if response is None:
+            return None
+        message = _validated_final_text(response.get("message"))
+        if message is None:
+            # The completed result still owns its completion outcome, but its
+            # raw thought/action protocol must not replace a clean reply. The
+            # caller keeps the direct answer; the fallback/template path below
+            # renders the deterministic completed receipt instead.
+            return None
+        return {**response, "message": message}
 
     def _generate_main_message(
         self,
@@ -35913,9 +36020,18 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         # Check if Agent handled the request (e.g. fallback or direct request)
         if FeatureType.AGENT in feature_responses:
             agent_resp = feature_responses[FeatureType.AGENT]
-            if agent_resp.get("message"):
-                return agent_resp["message"]
-                
+            if isinstance(agent_resp, dict):
+                agent_text = _validated_final_text(agent_resp.get("message"))
+                if agent_text is not None:
+                    return agent_text
+                if (agent_resp.get("success") is True
+                        and agent_resp.get("handled") is True
+                        and agent_resp.get("terminal") is True):
+                    # Direct fallback/template route: a completed fleet result
+                    # with unusable narration is still a completion, never a
+                    # failure and never the raw protocol text.
+                    return _completed_fleet_text(agent_resp)
+
         intent = intent_analysis["primary_intent"]
 
         if intent == ChatIntent.SEARCH_REQUEST:
@@ -37932,6 +38048,22 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         outcome = "pending" if objective_pending else (
             "completed" if success else "failed")
 
+        # Fleet narration is a final-text carrier on this surface too: never
+        # let raw thought/action/tool protocol reach the response or the
+        # durable pending question. Completion keeps its completed outcome.
+        _agent_final_text = _validated_final_text(
+            (agent_response or {}).get("message"))
+        if _agent_final_text is None:
+            if objective_pending:
+                _agent_final_text = (
+                    "The specialist collaboration is still pending; its "
+                    "status message could not be safely displayed.")
+            elif success:
+                _agent_final_text = _completed_fleet_text(agent_response or {})
+            else:
+                _agent_final_text = (
+                    "The specialist collaboration did not complete.")
+
         # A completed paused dispatch can never be re-run by a second
         # approval: the receipt is the independent durable guard.
         receipt = claim.get("receipt") if isinstance(claim, dict) else None
@@ -37967,8 +38099,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                  or original_request),
                 "roles": list(requirement.get("roles") or []),
                 "generic": bool(requirement.get("generic")),
-                "question": (
-                    (agent_response or {}).get("message") or ""),
+                "question": _agent_final_text,
                 "user_id": str(user_id or ""),
                 "workspace_id": str(workspace_id or ""),
                 "tenant_id": str(getattr(self, "tenant_id", "") or ""),
@@ -38001,8 +38132,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
             pending_cleared = bool(cleared.get("saved"))
         return {
             "success": success if not objective_pending else True,
-            "message": (agent_response or {}).get("message")
-            or "The specialist collaboration did not complete.",
+            "message": _agent_final_text,
             "session_id": session_id,
             "execution_id": (
                 (agent_response or {}).get("execution_id") or execution_id),
