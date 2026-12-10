@@ -136,16 +136,26 @@ meet the workload's requirements. Other routing criteria still apply.
 
 ## 4. Verify an authorized request
 
-Use a small known-input task through the supported UI after the operator has
-authorized inference. Check the actual served-route attribution exposed by that
-flow and compare the output against the expected result. A saved endpoint,
-provider-status read, local process or successful HTTP status alone does not
-prove that Ollama served the answer or that it is correct. If route attribution
-is unavailable, leave that boundary unverified rather than inferring it.
+Start with one model already installed for your hardware and a small known-input
+task through the supported UI after the operator has authorized inference. Check
+the actual served-route attribution exposed by that flow and compare the output
+against the expected result. A saved endpoint, provider-status read, local
+process or successful HTTP status alone does not prove that Ollama served the
+answer or that it is correct. If route attribution is unavailable, leave that
+boundary unverified rather than inferring it.
 
-Retain an interruption as incomplete; do not mistake a visible partial for a
+As a local reference point, commit 933e8b02f was checked on Dec 10 2026 on one
+Mac with synthetic inputs and a confirmed loaded Ollama context of at least
+16,384 tokens. `llama3.1:8b` passed 5 of 5 planner runs without fallback and 2 of
+2 goal-routing cases, and it failed the policy-alignment sweep.
+`qwen2.5-coder:14b` passed 4 of 5 planner runs and 2 of 2 goal-routing cases,
+with one inventory planning timeout at 120 seconds. These results are a narrow
+starting point for your own checks and do not extend to all requests.
+
+Retain an interruption as incomplete. Do not mistake a visible partial for a
 finished task or automatically duplicate it with another generation attempt.
-No model inference was run to qualify this documentation correction.
+For policy-sensitive delivery, keep review enabled for protected tasks. Passing
+these basic cases does not grant autonomy.
 
 ## Privacy and storage boundaries
 
