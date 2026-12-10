@@ -672,42 +672,60 @@ const IntegrationsPage: React.FC = () => {
         monday: "/api/monday/status",
       };
 
+      // Connection metadata and ingestion progress are independent sources;
+      // neither one decides whether the other is available or a probe runs.
+      // Real connection state (DB connections + tenant connectors + env
+      // credentials) is the only thing that decides "connected".
+      const [connectionStatus, ingestionStatus] = await Promise.all([
+        authFetch("/api/integrations/connection-status", { headers: authHeaders() })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => d?.data?.providers ?? d?.providers ?? null)
+          .catch(() => null),
+        // Memory-ingestion progress (records ingested per integration).
+        authFetch("/api/integrations/ingestion-status", { headers: authHeaders() })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => d?.data?.apps ?? d?.apps ?? null)
+          .catch(() => null),
+      ]);
+
+      // If metadata is unavailable, keep the last known connection state and
+      // ingestion progress so cards don't collapse to "Connect" on a blip.
+      if (connectionStatus) {
+        connectionStatusRef.current = connectionStatus as Record<
+          string,
+          { connected: boolean }
+        >;
+      }
+      if (ingestionStatus) {
+        setIngestionProgress(ingestionStatus as Record<string, IngestionProgress>);
+      }
+
+      // Probe health only for integrations whose metadata says connected.
+      // Disconnected connectors (e.g. WhatsApp without credentials) have no
+      // meaningful health probe and must not emit failing requests.
+      const connectedIds = integrationList
+        .filter(
+          (integration) =>
+            connectionStatusRef.current[integration.id]?.connected === true,
+        )
+        .map((integration) => integration.id);
+
       const healthResults: Record<string, boolean> = {};
-      const entries = Object.entries(healthUrls);
-      const responses = await Promise.all([
-        ...entries.map(async ([id, url]) => {
+      await Promise.all(
+        connectedIds.map(async (id) => {
+          const url = healthUrls[id];
+          if (!url) return;
           try {
             // Several health routes (e.g. /api/zoho-workdrive/health) sit
             // behind router-level auth — send the session's Bearer header
             // so a connected integration isn't reported down.
             const resp = await authFetch(url, { headers: authHeaders() });
-            return [id, resp.ok] as const;
+            healthResults[id] = resp.ok;
           } catch {
-            return [id, false] as const;
+            healthResults[id] = false;
           }
         }),
-        // Real connection state (DB connections + tenant connectors + env
-        // credentials). Health probes above only prove a backend route is
-        // up — they must NOT decide "connected".
-        authFetch("/api/integrations/connection-status", { headers: authHeaders() })
-          .then((r) => (r.ok ? r.json() : { providers: {} }))
-          .then((d) => ["__connectionStatus", d?.data?.providers ?? d?.providers ?? {}] as const)
-          .catch(() => ["__connectionStatus", {}] as const),
-        // Memory-ingestion progress (records ingested per integration).
-        authFetch("/api/integrations/ingestion-status", { headers: authHeaders() })
-          .then((r) => (r.ok ? r.json() : { apps: {} }))
-          .then((d) => ["__ingestionStatus", d?.data?.apps ?? d?.apps ?? {}] as const)
-          .catch(() => ["__ingestionStatus", {}] as const),
-      ]);
-      for (const [id, ok] of responses) {
-        if (id === "__connectionStatus") {
-          connectionStatusRef.current = ok as Record<string, { connected: boolean }>;
-        } else if (id === "__ingestionStatus") {
-          setIngestionProgress(ok as Record<string, IngestionProgress>);
-        } else {
-          healthResults[id] = ok as boolean;
-        }
-      }
+      );
 
       const updatedIntegrations = integrationList.map((integration) => {
         const isConnected =
@@ -717,6 +735,8 @@ const IntegrationsPage: React.FC = () => {
           ...integration,
           // "Connected" reflects real credential/connection state only.
           connected: isConnected,
+          // Connected-but-unhealthy stays an error; disconnected cards are
+          // unknown because no probe was run (or none is meaningful).
           health: (isConnected
             ? isHealthy
               ? "healthy"
