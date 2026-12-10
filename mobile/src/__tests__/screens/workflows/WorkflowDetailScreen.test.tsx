@@ -130,6 +130,37 @@ describe('WorkflowDetailScreen', () => {
       });
     });
 
+    it('shows unavailable instead of fabricating zero when success_rate is omitted', async () => {
+      getWorkflowById.mockResolvedValue({ ...workflow, success_rate: undefined });
+      getWorkflowExecutions.mockResolvedValue([]);
+
+      render(<WorkflowDetailScreen />);
+
+      await waitFor(() => {
+        expect(getByText('Test Workflow')).toBeTruthy();
+        expect(getByText('Success rate unavailable')).toBeTruthy();
+        expect(queryByText('0.0% success')).toBeNull();
+      });
+    });
+
+    it('avoids Invalid Date when the detail payload has empty date strings', async () => {
+      getWorkflowById.mockResolvedValue({
+        ...workflow,
+        created_at: '',
+        updated_at: '',
+        last_execution: '',
+      });
+      getWorkflowExecutions.mockResolvedValue([]);
+
+      render(<WorkflowDetailScreen />);
+
+      await waitFor(() => {
+        expect(getByText('Test Workflow')).toBeTruthy();
+        expect(queryByText('Invalid Date')).toBeNull();
+        expect(getAllByText('Unavailable')).toHaveLength(2);
+      });
+    });
+
     it('renders empty state when there are no recent executions', async () => {
       getWorkflowById.mockResolvedValue(workflow);
       getWorkflowExecutions.mockResolvedValue([]);
@@ -253,4 +284,12 @@ describe('WorkflowDetailScreen', () => {
 
 function getByText(text: string | RegExp) {
   return screen.getByText(text);
+}
+
+function getAllByText(text: string | RegExp) {
+  return screen.getAllByText(text);
+}
+
+function queryByText(text: string | RegExp) {
+  return screen.queryByText(text);
 }

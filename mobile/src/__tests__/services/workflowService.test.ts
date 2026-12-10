@@ -117,7 +117,7 @@ describe('workflowService', () => {
 
       const result = await getWorkflowById('wf-1');
 
-      expect(mockApiService.get).toHaveBeenCalledWith('/api/workflows/wf-1');
+      expect(mockApiService.get).toHaveBeenCalledWith('/api/mobile/workflows/wf-1');
       expect(result).toEqual(workflow);
     });
 
@@ -169,12 +169,14 @@ describe('workflowService', () => {
       started_at: '2024-01-01T00:00:00Z',
     };
 
-    test('should fetch execution details', async () => {
+    test('should fetch execution details from the mobile executions route', async () => {
       mockApiService.get.mockResolvedValue(okResponse(execution));
 
       const result = await getExecutionById('exec-1');
 
-      expect(mockApiService.get).toHaveBeenCalledWith('/api/executions/exec-1');
+      expect(mockApiService.get).toHaveBeenCalledWith(
+        '/api/mobile/workflows/executions/exec-1'
+      );
       expect(result).toEqual(execution);
     });
 
@@ -184,52 +186,133 @@ describe('workflowService', () => {
       await expect(getExecutionById('missing')).rejects.toThrow('Execution not found');
     });
 
-    test('should fetch execution logs', async () => {
-      const logs = [{ timestamp: '2024-01-01T00:00:00Z', level: 'info', message: 'started' }];
-      mockApiService.get.mockResolvedValue(okResponse(logs));
+    test('should fetch execution logs and unwrap the logs envelope', async () => {
+      const logs = [
+        {
+          id: 'log-1',
+          level: 'info',
+          message: 'started',
+          timestamp: '2024-01-01T00:00:00Z',
+          step_id: 'step-1',
+        },
+      ];
+      mockApiService.get.mockResolvedValue(okResponse({ logs }));
 
-      const result = await getExecutionLogs('exec-1');
+      const result = await getExecutionLogs('wf-1', 'exec-1');
 
-      expect(mockApiService.get).toHaveBeenCalledWith('/api/executions/exec-1/logs');
+      expect(mockApiService.get).toHaveBeenCalledWith(
+        '/api/mobile/workflows/wf-1/executions/exec-1/logs'
+      );
       expect(result).toEqual(logs);
+    });
+
+    test('should map only UI fields from the logs envelope', async () => {
+      const backendLogs = [
+        {
+          id: 'log-1',
+          execution_id: 'exec-1',
+          level: 'warning',
+          message: 'retrying',
+          timestamp: '2024-01-01T00:00:00Z',
+          step_id: 'step-2',
+          metadata: { attempt: 2 },
+          backend_only: 'drop me',
+        },
+      ];
+      mockApiService.get.mockResolvedValue(okResponse({ logs: backendLogs }));
+
+      const result = await getExecutionLogs('wf-1', 'exec-1');
+
+      expect(result).toEqual([
+        {
+          id: 'log-1',
+          execution_id: 'exec-1',
+          level: 'warning',
+          message: 'retrying',
+          timestamp: '2024-01-01T00:00:00Z',
+          step_id: 'step-2',
+          metadata: { attempt: 2 },
+        },
+      ]);
     });
 
     test('should throw when execution logs are unavailable', async () => {
       mockApiService.get.mockResolvedValue(errorResponse('Logs unavailable'));
 
-      await expect(getExecutionLogs('exec-1')).rejects.toThrow('Logs unavailable');
+      await expect(getExecutionLogs('wf-1', 'exec-1')).rejects.toThrow(
+        'Logs unavailable'
+      );
     });
 
-    test('should fetch execution steps', async () => {
-      const steps = [{ step_id: 's1', status: 'completed' }];
-      mockApiService.get.mockResolvedValue(okResponse(steps));
+    test('should fetch execution steps and map the steps envelope', async () => {
+      const backendSteps = [
+        {
+          step_id: 's1',
+          step_name: 'Fetch data',
+          step_type: 'action',
+          sequence_order: 1,
+          status: 'completed',
+          started_at: '2024-01-01T00:00:00Z',
+          completed_at: '2024-01-01T00:00:05Z',
+          duration_ms: 1500,
+          error_message: null,
+        },
+      ];
+      mockApiService.get.mockResolvedValue(
+        okResponse({
+          execution_id: 'exec-1',
+          current_step: 1,
+          total_steps: 1,
+          progress_percentage: 100,
+          steps: backendSteps,
+        })
+      );
 
-      const result = await getExecutionSteps('exec-1');
+      const result = await getExecutionSteps('wf-1', 'exec-1');
 
-      expect(mockApiService.get).toHaveBeenCalledWith('/api/executions/exec-1/steps');
-      expect(result).toEqual(steps);
+      expect(mockApiService.get).toHaveBeenCalledWith(
+        '/api/mobile/workflows/wf-1/executions/exec-1/steps'
+      );
+      expect(result).toEqual([
+        {
+          id: 's1',
+          name: 'Fetch data',
+          type: 'action',
+          status: 'completed',
+          started_at: '2024-01-01T00:00:00Z',
+          completed_at: '2024-01-01T00:00:05Z',
+          duration_ms: 1500,
+          error: null,
+        },
+      ]);
     });
 
     test('should throw when execution steps are unavailable', async () => {
       mockApiService.get.mockResolvedValue(errorResponse('Steps unavailable'));
 
-      await expect(getExecutionSteps('exec-1')).rejects.toThrow('Steps unavailable');
+      await expect(getExecutionSteps('wf-1', 'exec-1')).rejects.toThrow(
+        'Steps unavailable'
+      );
     });
 
-    test('should cancel a running execution', async () => {
+    test('should cancel a running execution for the signed-in user', async () => {
       const response = { message: 'Execution cancelled' };
       mockApiService.post.mockResolvedValue(okResponse(response));
 
-      const result = await cancelExecution('exec-1');
+      const result = await cancelExecution('exec-1', 'user-1');
 
-      expect(mockApiService.post).toHaveBeenCalledWith('/api/executions/exec-1/cancel');
+      expect(mockApiService.post).toHaveBeenCalledWith(
+        '/api/mobile/workflows/executions/exec-1/cancel',
+        undefined,
+        { params: { user_id: 'user-1' } }
+      );
       expect(result).toEqual(response);
     });
 
     test('should throw when cancelling fails', async () => {
       mockApiService.post.mockResolvedValue(errorResponse('Cannot cancel completed execution'));
 
-      await expect(cancelExecution('exec-1')).rejects.toThrow(
+      await expect(cancelExecution('exec-1', 'user-1')).rejects.toThrow(
         'Cannot cancel completed execution'
       );
     });
@@ -240,7 +323,7 @@ describe('workflowService', () => {
       await getWorkflowExecutions('wf-1');
 
       expect(mockApiService.get).toHaveBeenCalledWith(
-        '/api/workflows/wf-1/executions?limit=10'
+        '/api/mobile/workflows/wf-1/executions?limit=10'
       );
     });
 
@@ -250,7 +333,7 @@ describe('workflowService', () => {
       await getWorkflowExecutions('wf-1', 25);
 
       expect(mockApiService.get).toHaveBeenCalledWith(
-        '/api/workflows/wf-1/executions?limit=25'
+        '/api/mobile/workflows/wf-1/executions?limit=25'
       );
     });
 

@@ -49,7 +49,7 @@ export const getWorkflowById = async (
   workflowId: string
 ): Promise<Workflow> => {
   const response = await apiService.get<Workflow>(
-    `/api/workflows/${workflowId}`
+    `/api/mobile/workflows/${workflowId}`
   );
 
   if (response.success && response.data) {
@@ -84,7 +84,7 @@ export const getExecutionById = async (
   executionId: string
 ): Promise<WorkflowExecution> => {
   const response = await apiService.get<WorkflowExecution>(
-    `/api/executions/${executionId}`
+    `/api/mobile/workflows/executions/${executionId}`
   );
 
   if (response.success && response.data) {
@@ -94,35 +94,80 @@ export const getExecutionById = async (
   throw new Error(response.error || 'Failed to fetch execution');
 };
 
+interface MobileExecutionLogsResponse {
+  logs: Array<{
+    id: string;
+    execution_id?: string;
+    level: ExecutionLog['level'];
+    message: string;
+    timestamp: string;
+    step_id?: string;
+    metadata?: Record<string, any>;
+  }>;
+}
+
 /**
  * Get execution logs
  */
 export const getExecutionLogs = async (
+  workflowId: string,
   executionId: string
 ): Promise<ExecutionLog[]> => {
-  const response = await apiService.get<ExecutionLog[]>(
-    `/api/executions/${executionId}/logs`
+  const response = await apiService.get<MobileExecutionLogsResponse>(
+    `/api/mobile/workflows/${workflowId}/executions/${executionId}/logs`
   );
 
   if (response.success && response.data) {
-    return response.data;
+    return (response.data.logs || []).map((log) => ({
+      id: log.id,
+      execution_id: log.execution_id,
+      level: log.level,
+      message: log.message,
+      timestamp: log.timestamp,
+      step_id: log.step_id,
+      metadata: log.metadata,
+    }));
   }
 
   throw new Error(response.error || 'Failed to fetch execution logs');
 };
 
+interface MobileExecutionStepsResponse {
+  steps: Array<{
+    step_id: string;
+    step_name: string;
+    step_type: WorkflowStep['type'];
+    sequence_order?: number;
+    status?: WorkflowStep['status'];
+    started_at?: string;
+    completed_at?: string;
+    duration_ms?: number;
+    error_message?: string;
+  }>;
+}
+
 /**
  * Get execution steps with status
  */
 export const getExecutionSteps = async (
+  workflowId: string,
   executionId: string
 ): Promise<WorkflowStep[]> => {
-  const response = await apiService.get<WorkflowStep[]>(
-    `/api/executions/${executionId}/steps`
+  const response = await apiService.get<MobileExecutionStepsResponse>(
+    `/api/mobile/workflows/${workflowId}/executions/${executionId}/steps`
   );
 
   if (response.success && response.data) {
-    return response.data;
+    return (response.data.steps || []).map((step) => ({
+      id: step.step_id,
+      name: step.step_name,
+      type: step.step_type,
+      status: step.status,
+      started_at: step.started_at,
+      completed_at: step.completed_at,
+      duration_ms: step.duration_ms,
+      error: step.error_message,
+    }));
   }
 
   throw new Error(response.error || 'Failed to fetch execution steps');
@@ -132,10 +177,13 @@ export const getExecutionSteps = async (
  * Cancel a running execution
  */
 export const cancelExecution = async (
-  executionId: string
+  executionId: string,
+  userId: string
 ): Promise<{ message: string }> => {
   const response = await apiService.post<{ message: string }>(
-    `/api/executions/${executionId}/cancel`
+    `/api/mobile/workflows/executions/${executionId}/cancel`,
+    undefined,
+    { params: { user_id: userId } }
   );
 
   if (response.success && response.data) {
@@ -153,7 +201,7 @@ export const getWorkflowExecutions = async (
   limit: number = 10
 ): Promise<WorkflowExecution[]> => {
   const response = await apiService.get<WorkflowExecution[]>(
-    `/api/workflows/${workflowId}/executions?limit=${limit}`
+    `/api/mobile/workflows/${workflowId}/executions?limit=${limit}`
   );
 
   if (response.success && response.data) {
