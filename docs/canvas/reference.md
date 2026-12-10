@@ -1,7 +1,8 @@
 # Canvas System Quick Reference
 
-**Version**: 2.0.0 (August 2026)
-**Status**: Production Ready — **Full CRUD + Integration Support**
+This reference covers Canvas presentation and the tools for reading, updating,
+deleting, and listing canvases. See the [current goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md)
+for verified workflows and remaining release checks.
 
 ---
 
@@ -10,27 +11,31 @@
 ### Basic Usage
 
 ```python
-from tools.canvas_tool import present_chart, present_markdown, present_form, update_canvas
+from tools.canvas_tool import present_chart
 from tools.canvas_crud_tool import read_canvas, update_canvas_content, delete_canvas, list_canvases
 
 # Present a chart (CREATE)
-await present_chart(
+chart = await present_chart(
     user_id="user-1",
     chart_type="line_chart",
     data=[{"x": "Jan", "y": 100}, {"x": "Feb", "y": 150}],
     title="Sales Trend"
 )
 
+if not chart["success"]:
+    raise RuntimeError(chart.get("error", "Chart presentation failed"))
+canvas_id = chart["canvas_id"]
+
 # Read canvas (READ)
 await read_canvas(
     user_id="user-1",
-    canvas_id="canvas-abc123"
+    canvas_id=canvas_id
 )
 
 # Update chart data (UPDATE)
 await update_canvas_content(
     user_id="user-1",
-    canvas_id="canvas-abc123",
+    canvas_id=canvas_id,
     content={"data": [{"x": "Jan", "y": 100}, {"x": "Feb", "y": 200}]},
     canvas_type="charts"
 )
@@ -38,7 +43,7 @@ await update_canvas_content(
 # Delete canvas (DELETE)
 await delete_canvas(
     user_id="user-1",
-    canvas_id="canvas-abc123"
+    canvas_id=canvas_id
 )
 
 # List canvases (LIST)
@@ -115,20 +120,19 @@ await present_form(
 **Complexity**: 2 (MODERATE)
 **Maturity**: INTERN+
 
-### present_sheet
+### present_sheets_canvas
+
 ```python
-await present_sheet(
-    user_id: str,
-    data: List[Dict],       # Sheet data (rows)
-    columns: List[Dict],    # Column definitions
-    title: str = None,
-    agent_id: str = None,
-    session_id: str = None
+from tools.canvas_sheets_tool import present_sheets_canvas
+
+sheet = await present_sheets_canvas(
+    user_id="user-1",
+    title="Quarterly sales",
+    data={"A1": "Quarter", "B1": "Sales", "A2": "Q1", "B2": 100},
 )
 ```
 
-**Complexity**: 2 (MODERATE)
-**Maturity**: INTERN+
+The spreadsheet tool accepts a mapping from cell addresses to values.
 
 ---
 
@@ -209,7 +213,6 @@ All canvas tools are registered in the unified Action Registry (`core/action_reg
 | `present_chart` | canvas | 1 (LOW) | STUDENT+ | No | Create chart canvas |
 | `present_markdown` | canvas | 1 (LOW) | STUDENT+ | No | Create markdown canvas |
 | `present_form` | canvas | 2 (MODERATE) | INTERN+ | No | Create form canvas |
-| `present_sheet` | canvas | 2 (MODERATE) | INTERN+ | No | Create sheet canvas |
 | `read_canvas` | canvas | 1 (LOW) | STUDENT+ | **Yes** | Read canvas by ID |
 | `update_canvas_content` | canvas | 2 (MODERATE) | INTERN+ | No | Update canvas content |
 | `delete_canvas` | canvas | 1 (LOW) | STUDENT+ | No | Delete canvas by ID |
@@ -282,7 +285,7 @@ GET /api/tools/categories
 
 | Level | Actions | Maturity Required |
 |-------|---------|-------------------|
-| 1 (LOW) | present_chart, present_markdown, present_sheet, read_canvas, delete_canvas, list_canvases | STUDENT+ |
+| 1 (LOW) | present_chart, present_markdown, read_canvas, delete_canvas, list_canvases | STUDENT+ |
 | 2 (MODERATE) | present_form, update_canvas_content, browser_navigate, device_camera_snap | INTERN+ |
 | 3 (HIGH) | submit_form, device_screen_record_start, device_screen_record_stop | SUPERVISED+ |
 | 4 (CRITICAL) | device_execute_command, delete, execute | AUTONOMOUS |
