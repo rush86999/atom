@@ -388,3 +388,219 @@ class TestRealInterpretationOverlapBarrier:
         assert td._interpret_metrics["ok"] == 2, (
             "the real interpretation path must complete for both "
             "requests, not just reach generation")
+
+
+# ---------------------------------------------------------------------------
+# Deterministic source-read admission at the orchestration seam
+# ---------------------------------------------------------------------------
+
+_CEDAR_READ = (
+    "Search my documents for the Cedar Warehouse receiving policy. What is "
+    "the December confirmation phrase? Name the source.")
+_CEDAR_COMPOUND = (
+    "Find the December confirmation phrase in my documents and learn that "
+    "receiving policies should always be checked first.")
+_CEDAR_CROSS = (
+    "Search my documents and my email for the Cedar Warehouse receiving "
+    "policy.")
+_CEDAR_DOC_READ = {
+    "ok": True,
+    "named_document": True,
+    "block": ("Cedar Warehouse receiving policy: The December confirmation "
+              "phrase is 'CEDAR-DEC-READY'. Source: Cedar Warehouse "
+              "receiving policy.docx"),
+    "rendered_answer": (
+        "Cedar Warehouse receiving policy: The December confirmation phrase "
+        "is 'CEDAR-DEC-READY'. Source: Cedar Warehouse receiving "
+        "policy.docx"),
+    "identity": {
+        "file_name": "Cedar Warehouse receiving policy.docx",
+        "identity_verified": True,
+        "coverage_complete": True,
+    },
+    "meta": {"completed": True, "identity_verified": True,
+             "coverage_complete": True,
+             "workbook_read": {"coverage": {"complete": True}}},
+    "retrieval_complete": True,
+}
+
+
+class TestDeterministicSourceReadAdmission:
+    @staticmethod
+    def _session_for(user_id, session_id, context=None):
+        return {"id": str(session_id), "history": []}
+
+    @staticmethod
+    def _base_patches(orch, read=None, interpret=None, intent=None,
+                      session_for=None):
+        """The orchestration floor kept out of this test: no providers,
+        no live storage, no tool planner execution."""
+        session_for = session_for or (
+            TestDeterministicSourceReadAdmission._session_for)
+        return [
+            patch.object(orch, "_get_or_create_session",
+                         side_effect=session_for),
+            patch.object(orch, "_resolve_canvas_ctx",
+                         new=AsyncMock(return_value=None)),
+            patch.object(orch, "_record_chat_step", new=AsyncMock()),
+            patch.object(orch, "_emit_agent_status", new=AsyncMock()),
+            patch.object(orch, "_start_chat_execution",
+                         return_value="e-cedar"),
+            patch.object(orch, "_finish_chat_execution"),
+            patch.object(orch, "_update_session"),
+            patch.object(orch, "_decide_file_recovery",
+                         return_value=("normal_work", None, [])),
+            patch("core.chat_mini_app_authoring.try_handle",
+                  new=AsyncMock(return_value=None)),
+            patch.object(orch, "_try_canvas_action", new=AsyncMock()),
+            patch.object(orch, "_try_zoho_crm_write", new=AsyncMock()),
+            patch.object(orch, "_route_to_features",
+                         new=AsyncMock(return_value={})),
+            patch.object(orch, "_get_qwen_response",
+                         new=AsyncMock(return_value={
+                             "success": True, "content": "controlled reply",
+                             "model": "m", "provider": "p"})),
+            patch("core.chat_tool_planner.plan_tool_use",
+                  new=AsyncMock(return_value=None)),
+            patch("core.chat_tool_planner._provenance_menu",
+                  new=AsyncMock(return_value="")),
+            patch("integrations.chat_orchestrator."
+                  "_interpretation_wait_seconds",
+                  return_value=1.0),
+            patch("core.plan_relevance._is_substantive_request",
+                  return_value=True),
+            patch("core.named_file_resolution.resolve_named_file_intent",
+                  return_value=intent or {"mentions": [],
+                                          "reader": "",
+                                          "state": "none"}),
+            patch.object(orch, "_direct_confirmed_file_read",
+                         new=AsyncMock(return_value=read)),
+            patch("core.turn_decision.interpret_turn_request",
+                  new=interpret),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_fresh_source_read_skips_optional_interpretation(
+            self, monkeypatch):
+        monkeypatch.setenv("ATOM_TURN_DECISION_ROUTING", "1")
+        orch = chat.ChatOrchestrator()
+        read_calls = {"n": 0}
+        interpret_calls = {"n": 0}
+        sessions = {}
+
+        def _session_for(user_id, session_id, context=None):
+            return sessions.setdefault(
+                str(session_id), {"id": str(session_id), "history": []})
+
+        async def _must_not_interpret(*args, **kwargs):
+            interpret_calls["n"] += 1
+            return None
+
+        async def _read(*args, **kwargs):
+            read_calls["n"] += 1
+            return dict(_CEDAR_DOC_READ)
+
+        intent = {
+            "mentions": ["Cedar Warehouse receiving policy.docx"],
+            "reader": "documents",
+            "state": "resolved",
+        }
+        with contextlib.ExitStack() as stack:
+            for cm in self._base_patches(
+                    orch, read=None, interpret=_must_not_interpret,
+                    intent=intent, session_for=_session_for):
+                stack.enter_context(cm)
+            stack.enter_context(patch.object(
+                orch, "_direct_confirmed_file_read", new=_read))
+            result = await orch.process_chat_message(
+                "user-cedar", _CEDAR_READ, "sess-cedar", context={})
+
+        assert read_calls["n"] == 1, (
+            "the deterministic document read must serve the turn")
+        assert interpret_calls["n"] == 0, (
+            "the fresh explicit source read must not spend the optional "
+            "interpretation leg")
+        assert "CEDAR-DEC-READY" in str(result.get("message") or ""), (
+            "the deterministic read's source-named answer must survive")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("message", [_CEDAR_COMPOUND, _CEDAR_CROSS])
+    async def test_compound_and_cross_source_still_interpret(
+            self, message, monkeypatch):
+        monkeypatch.setenv("ATOM_TURN_DECISION_ROUTING", "1")
+        orch = chat.ChatOrchestrator()
+        calls = []
+        sessions = {}
+
+        def _session_for(user_id, session_id, context=None):
+            return sessions.setdefault(
+                str(session_id), {"id": str(session_id), "history": []})
+
+        async def _record_interpret(*args, **kwargs):
+            calls.append(str(kwargs.get("request_id") or ""))
+            return None  # unresolved-shaped: the deterministic floor runs
+
+        async def _read(*args, **kwargs):
+            return dict(_CEDAR_DOC_READ)
+
+        with contextlib.ExitStack() as stack:
+            for cm in self._base_patches(
+                    orch, read=None, interpret=_record_interpret,
+                    intent={"mentions": [], "reader": "", "state": "none"},
+                    session_for=_session_for):
+                stack.enter_context(cm)
+            stack.enter_context(patch.object(
+                orch, "_direct_confirmed_file_read", new=_read))
+            stack.enter_context(patch.object(
+                orch, "_get_qwen_response", new=AsyncMock(return_value={
+                    "success": True, "content": "controlled reply",
+                    "model": "m", "provider": "p"})))
+            await orch.process_chat_message(
+                "user-cedar", message, "sess-cedar", context={})
+
+        assert calls, (
+            f"the interpretation leg must be retained for {message!r}")
+
+    @pytest.mark.asyncio
+    async def test_ambiguous_named_source_still_interprets(self, monkeypatch):
+        """An ambiguous named antecedent must never be collapsed by the
+        deterministic admission; the source-identity decision stays with
+        the interpretation path."""
+        monkeypatch.setenv("ATOM_TURN_DECISION_ROUTING", "1")
+        orch = chat.ChatOrchestrator()
+        calls = []
+        sessions = {
+            "sess-amb": {
+                "id": "sess-amb",
+                "history": [],
+                "_retrieval_source_observations_e1": [
+                    {"source": "ingested",
+                     "file_name": "approved_document_A.txt"},
+                    {"source": "ingested",
+                     "file_name": "approved_document_B.txt"},
+                ],
+            },
+        }
+
+        def _session_for(user_id, session_id, context=None):
+            return sessions.setdefault(
+                str(session_id), {"id": str(session_id), "history": []})
+
+        async def _record_interpret(*args, **kwargs):
+            calls.append(str(kwargs.get("request_id") or ""))
+            return None
+
+        with contextlib.ExitStack() as stack:
+            for cm in self._base_patches(
+                    orch, read=None, interpret=_record_interpret,
+                    intent={"mentions": [], "reader": "", "state": "none"},
+                    session_for=_session_for):
+                stack.enter_context(cm)
+            await orch.process_chat_message(
+                "user-cedar",
+                "Search the approved document for the December confirmation "
+                "phrase.",
+                "sess-amb", context={})
+
+        assert calls, (
+            "an ambiguous named source must retain the interpretation leg")

@@ -33,6 +33,11 @@ ERROR_TOKEN = (
     "configuration and try again.]"
 )
 
+BUSY_TOKEN = (
+    "\n\n[Error: All LLM providers are busy serving another request. "
+    "Please retry in a moment.]"
+)
+
 
 class _ScriptedStream:
     def __init__(self, chunks, fail_after=None):
@@ -508,6 +513,88 @@ def test_unknown_catalogue_still_refuses_dispatch(
     text = "".join(_run(handler, "gpt-4o", "openai"))
     assert calls == []
     assert text == ERROR_TOKEN
+
+
+def test_busy_claim_is_retryable_without_dispatch_or_release(
+        handler, monkeypatch, tmp_path):
+    """A live claim on the only admissible pair is busy, not a key error.
+
+    No transport may be entered, and the request must not release a claim it
+    never owned: the other request still owns the pair when this run ends.
+    """
+    install_route_catalog(
+        monkeypatch, tmp_path, {"opencode-go": ["model-a"]})
+    calls = []
+    client = _ScriptedClient(
+        "opencode-go", [_content("SHOULD NOT RUN")], calls)
+    handler.clients = {"opencode-go": client}
+    handler.async_clients = {"opencode-go": client}
+
+    held = handler._claim_model_attempt(
+        "opencode-go", "model-a", holder="other-request")
+    assert held
+    try:
+        text = "".join(_run(handler, "model-a", "opencode-go"))
+        still_held = handler._claim_model_attempt(
+            "opencode-go", "model-a", holder="probe") is False
+    finally:
+        handler._release_model_attempt(
+            "opencode-go", "model-a", holder="other-request", token=held)
+
+    assert calls == []
+    assert text == BUSY_TOKEN, text
+    assert ERROR_TOKEN not in text
+    assert still_held
+
+
+def test_empty_catalogue_keeps_configuration_error_text(
+        handler, monkeypatch, tmp_path):
+    """An empty catalogue is a configuration failure, never a busy retry."""
+    install_route_catalog(monkeypatch, tmp_path, {})
+    calls = []
+    client = _ScriptedClient(
+        "opencode-go", [_content("SHOULD NOT RUN")], calls)
+    handler.clients = {"opencode-go": client}
+    handler.async_clients = {"opencode-go": client}
+
+    text = "".join(_run(handler, "model-a", "opencode-go"))
+    assert calls == []
+    assert text == ERROR_TOKEN, text
+    assert BUSY_TOKEN not in text
+
+
+def test_busy_claim_does_not_emit_busy_text_when_alternative_succeeds(
+        handler, monkeypatch, tmp_path):
+    """A usable fallback route owns the answer; busy never leaks to the user."""
+    install_route_catalog(monkeypatch, tmp_path, {
+        "opencode-go": ["model-a"],
+        "openai": ["gpt-4o"],
+    })
+    calls = []
+    for provider_id, script in (
+        ("opencode-go", [_content("SHOULD NOT RUN")]),
+        ("openai", [_content("ALTERNATIVE ANSWER")]),
+    ):
+        client = _ScriptedClient(provider_id, script, calls)
+        handler.clients[provider_id] = client
+        handler.async_clients[provider_id] = client
+
+    held = handler._claim_model_attempt(
+        "opencode-go", "model-a", holder="other-request")
+    assert held
+    try:
+        text = "".join(_run(
+            handler, "model-a", "opencode-go",
+            fallback_routes=[("openai", "gpt-4o")],
+        ))
+    finally:
+        handler._release_model_attempt(
+            "opencode-go", "model-a", holder="other-request", token=held)
+
+    assert calls == [("openai", "gpt-4o")], calls
+    assert text == "ALTERNATIVE ANSWER", text
+    assert BUSY_TOKEN not in text
+    assert ERROR_TOKEN not in text
 
 
 def test_local_only_still_refuses_cloud_route(handler, monkeypatch, tmp_path):

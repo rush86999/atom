@@ -42,6 +42,17 @@ type TurnBoundMessage = ChatMessageData & {
  * so turn N's reply overwrites turn N-1's bubble. */
 const streamBubbleId = (executionId: string) => `stream_${executionId}`;
 
+/** Reserved provider-saturation frame (whitespace-normalized). It is a
+ * retryable TERMINAL error, never a normal assistant answer and never a
+ * provider setup/top-up problem. Keep in sync with the backend's
+ * `_BUSY_STREAM_ERROR_TEXT`. */
+const BUSY_STREAM_ERROR_TEXT =
+    "[Error: All LLM providers are busy serving another request. Please retry in a moment.]";
+
+const isBusyStreamErrorText = (content: unknown): boolean =>
+    typeof content === "string"
+    && content.replace(/\s+/g, " ").trim() === BUSY_STREAM_ERROR_TEXT;
+
 /** The legacy `streaming:*` stream, when the frame names one. The main chat's
  * own orchestrator does NOT emit these (it emits chat_token*), but
  * `core/agent_execution_service.py` and `core/atom_agent_endpoints.py` do, and
@@ -356,6 +367,44 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
 
             setActiveAttachments([]);
             const data = response.data;
+
+            // Model busy: provider saturation is RETRYABLE. Render it as a
+            // terminal error bubble — never as a provider setup/top-up
+            // prompt, and never trigger an automatic paid retry. The reserved
+            // busy frame may already have streamed into an assistant bubble;
+            // drop that residue so the error is the turn's result.
+            if (data && (data.error_code === "model_busy"
+                || data.failure_reason === "model_busy"
+                || isBusyStreamErrorText(data.message))) {
+                if (processingTimeoutRef.current) {
+                    clearTimeout(processingTimeoutRef.current);
+                    processingTimeoutRef.current = null;
+                }
+                if (data.session_id && data.session_id !== "unknown") {
+                    onSessionCreated?.(data.session_id);
+                }
+                const busyExecutionId = data.execution_id;
+                const busyMessageId =
+                    `model-busy-${busyExecutionId || Date.now()}`;
+                setMessages(prev => [
+                    ...prev.filter(m => !(
+                        (m.type === "assistant"
+                         && !!busyExecutionId
+                         && m.id === streamBubbleId(busyExecutionId))
+                        || (m.type === "error" && m.id === busyMessageId)
+                    )),
+                    {
+                        id: busyMessageId,
+                        type: "error",
+                        content: isBusyStreamErrorText(data.message)
+                            ? BUSY_STREAM_ERROR_TEXT
+                            : (data.message || BUSY_STREAM_ERROR_TEXT),
+                        errorCode: "model_busy",
+                        timestamp: new Date(),
+                    },
+                ]);
+                return false;
+            }
 
             // P1.1: detect the actionable "no LLM provider" structured error and
             // surface it as a recovery banner rather than an opaque error toast.
@@ -860,6 +909,30 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         renderStream: (action) => {
             if (action.kind === "token") {
                 setMessages(prev => turn.applyTokenFrame(prev, action.execution, action.delta, action.agentId));
+                return;
+            }
+            // The reserved busy frame is a retryable terminal error, not an
+            // assistant answer. Surface it as such even before the POST
+            // resolves; the POST carries the authoritative error code.
+            if (isBusyStreamErrorText(action.content)) {
+                const busyExecutionId = action.execution;
+                const busyMessageId =
+                    `model-busy-${busyExecutionId || Date.now()}`;
+                setMessages(prev => [
+                    ...prev.filter(m => !(
+                        (m.type === "assistant"
+                         && !!busyExecutionId
+                         && m.id === streamBubbleId(busyExecutionId))
+                        || (m.type === "error" && m.id === busyMessageId)
+                    )),
+                    {
+                        id: busyMessageId,
+                        type: "error",
+                        content: BUSY_STREAM_ERROR_TEXT,
+                        errorCode: "model_busy",
+                        timestamp: new Date(),
+                    },
+                ]);
                 return;
             }
             setMessages(prev => turn.applyDoneFrame(prev, action.execution, action.content));

@@ -74,8 +74,26 @@ def test_structured_recovery_retry_gets_own_attempt_and_settlement(
     _seed(host, spend=0.0)
     _reservation_pricing(monkeypatch, bound_at=0.25, actual=0.25)
     handler = _handler(monkeypatch, tmp_path)
+
+    import httpx
+    import openai
+
+    provider_message = (
+        "Reasoning is mandatory for this endpoint and cannot be disabled.")
+    response = httpx.Response(
+        400,
+        request=httpx.Request(
+            "POST", "https://api.openai.com/v1/chat/completions"),
+        json={"error": {
+            "message": provider_message,
+            "type": "invalid_request_error",
+            "param": None,
+            "code": "invalid_value",
+        }},
+    )
     create = MagicMock(side_effect=[
-        RuntimeError("reasoning is mandatory for this model"),
+        openai.BadRequestError(
+            provider_message, response=response, body=response.json()),
         _plan(),
     ])
     result = _structured(handler, create, disable_reasoning=True)

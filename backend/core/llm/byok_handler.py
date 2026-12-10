@@ -112,6 +112,73 @@ _TOOLCHOICE_UNSUPPORTED: set = set()
 # and openrouter/openai/gpt-5-mini; the retry meant to handle it never fired).
 _REASONING_MANDATORY: set = set()
 
+# Explicit "this endpoint refuses to disable reasoning" semantics. Matching
+# only the word "reasoning" is NOT evidence: Instructor copies schema text and
+# the model's failed output into its wrapper error, so a validation failure or
+# schema dump can mention a ``reasoning`` field without any provider response.
+# Keep this anchored to statements about reasoning itself, never a bare token.
+_REASONING_DISABLE_REJECTION_RE = re.compile(
+    r"\breasoning(?:_effort|_budget|_content)?(?:\s+field)?\s+"
+    r"(?:is\s+)?(?:mandatory|required|not\s+optional)\b"
+    r"|\breasoning(?:_effort|_budget|_content)?(?:\s+field)?\b"
+    r"[^.\n]{0,60}\b(?:cannot|can't|must\s+not|may\s+not)\s+"
+    r"(?:be\s+)?(?:disabled|turned\s+off|set\s+to\s+(?:none|false|off))"
+    r"|\b(?:cannot|can't|must\s+not|may\s+not)\s+"
+    r"(?:disable|turn\s+off)\s+reasoning(?:_effort|_budget|_content)?\b"
+    r"|\b(?:disabling|turning\s+off)\s+"
+    r"reasoning(?:_effort|_budget|_content)?\b[^.\n]{0,60}"
+    r"\b(?:not\s+(?:supported|allowed|possible)|unsupported|rejected)",
+    re.IGNORECASE,
+)
+
+# The complementary UNSUPPORTED-FIELD semantic: the endpoint explicitly names
+# the legacy outbound ``reasoning`` field as an unrecognized/unknown request
+# argument. This rejects the FIELD (drop it once), unlike the mandatory wording
+# above, which says reasoning itself must stay enabled. The sentence is matched
+# whole, after unwrapping the SDK/OpenRouter ``Error code: 400 - {...}`` prefix
+# (whose STATUS is verified structurally by the caller, never from this text).
+# Wrapper prose or a schema/model dump that merely embeds the phrase therefore
+# does not qualify, and the caller still requires an actually-sent disable
+# setting before this can run.
+_REASONING_FIELD_UNSUPPORTED_MESSAGE_RE = re.compile(
+    r"\A\s*(?:unrecognized|unknown|unsupported|unexpected|invalid)\s+"
+    r"(?:request\s+)?(?:argument|parameter|field)\s*"
+    r"(?:supplied|provided)?\s*:\s*"
+    r"['\"]?reasoning['\"]?\s*\.?\s*\Z",
+    re.IGNORECASE,
+)
+_LEGACY_ERROR_ENVELOPE_PREFIX_RE = re.compile(
+    r"\A\s*error\s+code:\s*(?:400|422)\s*-\s*",
+    re.IGNORECASE,
+)
+_LEGACY_ERROR_MESSAGE_FIELD_RE = re.compile(
+    r"\A\{\s*(?:['\"]error['\"]\s*:\s*\{\s*)?"
+    r"['\"]message['\"]\s*:\s*(?P<quote>['\"])(?P<message>.*?)(?P=quote)"
+    r"\s*[,}]",
+    re.IGNORECASE | re.DOTALL,
+)
+
+# Legacy OpenRouter-style compatibility only. Some gateways deliver the
+# documented mandatory-reasoning rejection as exception TEXT rather than a
+# typed SDK exception. That format is an exact envelope that STARTS the
+# exception message, carrying the status and the provider sentence together:
+#
+#     Error code: 400 - {'error': {'message': 'Reasoning is mandatory for
+#     this endpoint and cannot be disabled.', 'code': 400}}
+#
+# Anchor at the beginning: a local wrapper that merely QUOTES this envelope
+# after its own prose ("Provider call failed: Error code: 400 - ...") is not
+# evidence that OUR request got a provider 400. The sentence is matched
+# narrowly (the observed mandatory-and-cannot-be-disabled wording), never as
+# a free-floating substring after an arbitrary interior status marker.
+_LEGACY_REASONING_MANDATORY_RE = re.compile(
+    r"\Aerror\s+code:\s*(?P<status>400|422)\s*-\s*"
+    r"\{['\"]error['\"]:\s*\{['\"]message['\"]:\s*"
+    r"['\"]reasoning\s+is\s+mandatory\s+for\s+this\s+endpoint\s+"
+    r"and\s+cannot\s+be\s+disabled\.?['\"]",
+    re.IGNORECASE,
+)
+
 # (provider, model) pairs whose endpoint accepts ONLY temperature=1 (live
 # 2026-09-21 on the OpenCode Go endpoint: kimi-k2.7-code answers 400
 # "invalid temperature: only 1 is allowed for this model" against the
@@ -1130,6 +1197,16 @@ def _failed_text_return(
     return text
 
 
+def _route_pair(provider_id: str, model: str) -> Tuple[str, str]:
+    """Canonical exact route key for request-owned attempt ledgers.
+
+    Mirrors ``_StreamRequestState.mark_attempt``: an attempt is identified by
+    the EXACT provider/model pair, never by the provider alone, so a different
+    model on the same provider remains a distinct, eligible route.
+    """
+    return (str(provider_id or ""), str(model or ""))
+
+
 @dataclass
 class _StreamRequestState:
     """Call-owned retry state shared by every nested streaming path.
@@ -1159,6 +1236,11 @@ class _StreamRequestState:
     * ``accounting_blocked`` — a reservation could not be admitted. Later
       frames must not dispatch or fall back; the request stops with the
       accounting refusal instead of spending unauthorized.
+    * ``claim_busy`` — an otherwise admissible pair lost the model-attempt
+      claim to another live request. When the whole request exhausts with
+      zero transports, the terminal text reports this retryable busy state
+      instead of a configuration failure. A claim this request never owned
+      is never released.
 
     This is state, not a router: every candidate still passes the existing
     policy, catalogue, pin, capability and local-only gates.
@@ -1169,6 +1251,7 @@ class _StreamRequestState:
     self_heal_used: Set[Tuple[str, str]] = field(default_factory=set)
     paid_retry_used: Set[Tuple[str, str]] = field(default_factory=set)
     attempts: Dict[Tuple[str, str], int] = field(default_factory=dict)
+    claim_busy: bool = False
     request_id: str = ""
     attempt_seq: int = 0
     accounting_blocked: bool = False
@@ -1179,7 +1262,7 @@ class _StreamRequestState:
         return self.request_id, f"{self.request_id}:{self.attempt_seq}"
 
     def mark_attempt(self, provider_id: str, model: str) -> None:
-        pair = (str(provider_id or ""), str(model or ""))
+        pair = _route_pair(provider_id, model)
         self.attempted_pairs.add(pair)
         self.attempts[pair] = self.attempts.get(pair, 0) + 1
 
@@ -4247,6 +4330,77 @@ class BYOKHandler:
                 return code
             current = getattr(current, "__cause__", None)
         return None
+
+    @staticmethod
+    def _legacy_reasoning_mandatory_status(
+        err_text: str,
+    ) -> Optional[int]:
+        """The status in the documented legacy mandatory-reasoning response.
+
+        This is a narrow compatibility path for gateways that surface the
+        provider's 400 as exception text (the OpenRouter error envelope), not
+        a general text-status parser. The exception text must START with the
+        documented envelope and the exact provider sentence; an Instructor
+        schema dump, a bare phrase, or local wrapper prose that merely quotes
+        the envelope after its own prefix never qualifies.
+        """
+        match = _LEGACY_REASONING_MANDATORY_RE.match(err_text or "")
+        return int(match.group("status")) if match else None
+
+    @staticmethod
+    def _reasoning_field_unsupported_message(err_text: str) -> bool:
+        """Whether the provider sentence rejects the legacy ``reasoning`` field.
+
+        Accept the raw message or an SDK/OpenRouter envelope whose body carries
+        that message; the envelope's status is not read here. The extracted
+        message must be the whole sentence, so local wrapper prose that merely
+        embeds the provider wording is not evidence.
+        """
+        text = (err_text or "").strip()
+        prefix = _LEGACY_ERROR_ENVELOPE_PREFIX_RE.match(text)
+        if prefix:
+            text = text[prefix.end():].strip()
+        if text.startswith("{"):
+            match = _LEGACY_ERROR_MESSAGE_FIELD_RE.match(text)
+            if not match:
+                return False
+            text = match.group("message").strip()
+        return bool(_REASONING_FIELD_UNSUPPORTED_MESSAGE_RE.match(text))
+
+    @staticmethod
+    def _reasoning_disable_rejection_evidence(
+        exc: Optional[BaseException], err_text: str, *,
+        allow_unsupported_field: bool,
+    ) -> bool:
+        """Whether error TEXT names the sent reasoning disable setting.
+
+        Read the terminal explicit ``__cause__`` — the actual provider
+        exception Instructor wraps — so a wrapper that merely embeds the
+        provider sentence is not evidence. Mandatory wording keeps its narrow
+        existing semantics. The unsupported-field wording names the legacy
+        ``reasoning`` object specifically, so it is only eligible on the
+        legacy path; a declared switch has its own key-scoped recovery above.
+        """
+        current = exc
+        seen: set = set()
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            cause = getattr(current, "__cause__", None)
+            if cause is None:
+                break
+            current = cause
+        provider_text = (
+            str(current) if current is not None else (err_text or ""))
+        return bool(
+            _REASONING_DISABLE_REJECTION_RE.search(provider_text)
+            or (
+                allow_unsupported_field
+                and BYOKHandler._reasoning_field_unsupported_message(
+                    provider_text)
+            )
+            or BYOKHandler._legacy_reasoning_mandatory_status(
+                err_text) is not None
+        )
 
     @staticmethod
     def _quota_evidence_status(err_text: str) -> Optional[int]:
@@ -10702,6 +10856,9 @@ class BYOKHandler:
         # only substitutes the profile's measured quality component.
         qualification_authority: Optional[Any] = None,
         _precompress_attempted: bool = False,
+        # internal: request-wide ledger of exact pairs that already reached
+        # transport; the last-resort sweep must not re-dispatch them.
+        _attempted_pairs: Optional[Set[Tuple[str, str]]] = None,
     ) -> Any:
         """
         Generate a structured response using instructor with tenant-aware routing.
@@ -10793,6 +10950,14 @@ class BYOKHandler:
         if not self.clients:
             logger.warning("No LLM clients available")
             return None
+
+        # REQUEST-OWNED ATTEMPT LEDGER (mirrors _StreamRequestState): one
+        # mutable set spans the initial cascade and every recursive sweep
+        # frame. The sweep re-ranks the same pool when _force_candidates is
+        # None, so without this ledger a failed initial route is paid for
+        # twice. A caller that does not pass a ledger gets a fresh one.
+        if _attempted_pairs is None:
+            _attempted_pairs = set()
 
         try:
             # Check if instructor is available
@@ -10927,6 +11092,17 @@ class BYOKHandler:
                 # business outcomes from the next decision.
                 workspace_id=self.workspace_id or "default",
             )
+            # SWEEP ATTEMPT LEDGER (retry amplification): the recursive
+            # last-resort sweep re-ranks the same pool when _force_candidates
+            # is None. On the SWEEP ONLY, drop every EXACT pair this request
+            # already physically attempted — the initial cascade keeps its
+            # ranked order and every no-transport exclusion below is still
+            # applied by the normal gates.
+            if _sweep_depth and _attempted_pairs:
+                options = [
+                    (p, m) for p, m in options
+                    if _route_pair(p, m) not in _attempted_pairs
+                ]
             # SWEEP CANDIDATE INJECTION (2026-10-04, the planner-pool
             # starvation): the ranked pool for a task class can contain
             # ONLY the benched gateway's routes (live: planner pool =
@@ -10936,6 +11112,16 @@ class BYOKHandler:
             # starved list — it cannot ADD the missing gateway. The sweep
             # injects catalog-driven candidates for untried healthy
             # providers so the healthy gateway actually dispatches.
+            if _force_candidates:
+                # The injected catalogue pool is subject to the same ledger:
+                # a pair that already reached transport must not re-enter the
+                # sweep merely because the catalogue still advertises it.
+                # Filter exact pairs only, preserving a distinct model on the
+                # same provider.
+                _force_candidates = [
+                    (p, m) for p, m in _force_candidates
+                    if _route_pair(p, m) not in _attempted_pairs
+                ]
             if _force_candidates:
                 # CHURN GUARD (round 64, live DRAFT5 trace): the sweep's
                 # candidates can themselves ALL be excluded (single-flight
@@ -11892,6 +12078,11 @@ class BYOKHandler:
                                         "still held after the bounded "
                                         "wait")
                                 await asyncio.sleep(0.25)
+                            # This exact pair now reaches transport. Record it
+                            # in the request-wide ledger BEFORE the blocking
+                            # call so a timeout/cancellation that later
+                            # triggers the sweep cannot re-dispatch it.
+                            _attempted_pairs.add(_route_pair(provider_id, model))
                             _attempted_any = True
                             _attempt_count += 1
                             _structured_attempt_id = (
@@ -12286,27 +12477,87 @@ class BYOKHandler:
                                 continue
 
                             # (2) Reasoning-mandatory endpoints reject the
-                            # disable switch. Drop it, memoize the pair, retry.
-                            # The legacy OpenRouter object keeps its historical
-                            # text-only detection (a 400 may arrive as message
-                            # text, not a typed exception). A DECLARED native
-                            # switch must not turn a transient 5xx or a local
-                            # validation error into a permanent field-support
-                            # fact, so it needs the same provider 400/422
-                            # evidence as (1a).
+                            # disable switch. Evidence must line up end to end:
+                            #   * the OUTBOUND extra_body must carry the exact
+                            #     disable setting we sent (the legacy
+                            #     OpenRouter ``reasoning`` object with
+                            #     enabled=False, or the declared route's
+                            #     switch). Any unrelated extra_body field is
+                            #     not a reasoning setting;
+                            #   * the provider must have returned a structured
+                            #     400/422 (or the narrowly anchored legacy
+                            #     OpenRouter error envelope below);
+                            #   * the error text must explicitly say reasoning
+                            #     cannot be disabled, OR (for the legacy
+                            #     object) be the provider's whole
+                            #     unsupported-field sentence naming
+                            #     ``reasoning`` — never a bare "reasoning"
+                            #     substring.
+                            # Instructor embeds schema text and the model's
+                            # failed output in its wrapper error, so a local
+                            # validation failure (including Ollama/Llama
+                            # invalid structured output) has no provider 400
+                            # and must fail over unchanged: no same-route
+                            # retry, no permanent memo. A 5xx/429/401/403 is
+                            # likewise provider state, not a field-support
+                            # fact.
+                            _sent_reasoning_disable = False
+                            _legacy_reasoning_disable = False
+                            _extra_body_sent = _create_kwargs.get("extra_body")
+                            if isinstance(_extra_body_sent, dict):
+                                _legacy_disable = _extra_body_sent.get(
+                                    "reasoning")
+                                _legacy_reasoning_disable = bool(
+                                    isinstance(_legacy_disable, dict)
+                                    and _legacy_disable.get("enabled") is False)
+                                if (_structured_thinking_extra is not None
+                                        and _structured_thinking_key):
+                                    _sent_reasoning_disable = bool(
+                                        _structured_thinking_key
+                                        in _extra_body_sent
+                                        and _extra_body_sent.get(
+                                            _structured_thinking_key)
+                                        == _structured_thinking_extra.get(
+                                            _structured_thinking_key))
+                                else:
+                                    _sent_reasoning_disable = (
+                                        _legacy_reasoning_disable)
+                            _reasoning_rejection_status = (
+                                _switch_rejection_status)
                             if (
-                                "reasoning" in _err_txt
-                                and _create_kwargs.get("extra_body")
-                                and (
-                                    _structured_thinking_extra is None
-                                    or _switch_rejection_status in (400, 422)
-                                )
+                                _reasoning_rejection_status is None
+                                and _structured_thinking_extra is None
+                                and _legacy_reasoning_disable
+                            ):
+                                _reasoning_rejection_status = (
+                                    self._legacy_reasoning_mandatory_status(
+                                        str(_attempt_err)))
+                            if (
+                                _sent_reasoning_disable
+                                and _reasoning_rejection_status in (400, 422)
+                                and self._reasoning_disable_rejection_evidence(
+                                    _attempt_err, str(_attempt_err),
+                                    allow_unsupported_field=(
+                                        _structured_thinking_extra is None))
                                 and "reasoning" not in _recovered
                             ):
                                 _recovered.add("reasoning")
                                 _REASONING_MANDATORY.add(_logprobs_key)
                                 _save_pair_memos()
-                                _create_kwargs.pop("extra_body", None)
+                                # Drop ONLY the disable setting we sent;
+                                # preserve any unrelated extra_body field.
+                                _remaining_extra = dict(_extra_body_sent or {})
+                                if (_structured_thinking_extra is not None
+                                        and _structured_thinking_key):
+                                    _remaining_extra.pop(
+                                        _structured_thinking_key, None)
+                                else:
+                                    _remaining_extra.pop("reasoning", None)
+                                if _remaining_extra:
+                                    _create_kwargs["extra_body"] = (
+                                        _remaining_extra)
+                                else:
+                                    _create_kwargs.pop("extra_body", None)
                                 logger.warning(
                                     f"{provider_id}/{model} requires reasoning "
                                     f"and rejects the disable switch — retrying "
@@ -12752,17 +13003,24 @@ class BYOKHandler:
                         get_provider_model_catalog,
                     )
 
-                    _attempted_set = {p for p, _ in options}
+                    # Exact-pair dedup, not provider-level: a provider already
+                    # present in the ranked pool (or already attempted for one
+                    # model) must still contribute a DIFFERENT untried model.
+                    _ranked_pairs = {
+                        _route_pair(p, m) for p, m in options}
                     _sweep_candidates: List[Tuple[str, str]] = []
                     for _sp in self.clients.keys():
-                        if (_sp in _attempted_set
-                                or self._provider_cooldown_active(_sp)):
+                        if self._provider_cooldown_active(_sp):
                             continue
                         _cat = get_provider_model_catalog()
                         _served = sorted(_cat.served(_sp) or [])
                         if not _served:
                             _served = self._provider_models_cached(_sp)
                         for _sm in _served[:2]:
+                            _candidate = _route_pair(_sp, _sm)
+                            if (_candidate in _ranked_pairs
+                                    or _candidate in _attempted_pairs):
+                                continue
                             if self._ranked_model_is_known_unserved(_sp, _sm):
                                 continue
                             _sweep_candidates.append((_sp, _sm))
@@ -12797,6 +13055,7 @@ class BYOKHandler:
                         route_trace_id=route_trace_id,
                         _force_candidates=(
                             _sweep_candidates or None),
+                        _attempted_pairs=_attempted_pairs,
                     )
                     if _swept is not None:
                         return _swept
@@ -13968,6 +14227,11 @@ class BYOKHandler:
                         "Skipping %s/%s: model attempt already in flight",
                         attempt_provider_id, model,
                     )
+                    # This pair passed every admission gate above; only the
+                    # live claim owned by another request kept it from
+                    # transport. Remember that shape for the terminal text,
+                    # but never release a claim this frame does not own.
+                    state.claim_busy = True
                     continue
                 # This pair actually reaches transport. The request-wide
                 # ledger is what later ranked-route/sweep hops consult.
@@ -14751,8 +15015,21 @@ class BYOKHandler:
                 except Exception as tracking_error:
                     logger.error(f"Failed to track LLM stream failure: {tracking_error}")
 
-            # Yield final error message
-            yield "\n\n[Error: All LLM providers failed. Please check your API key configuration and try again.]"
+            # Yield final error message. A request whose ONLY admissible
+            # pair(s) were already claimed by another live request never
+            # reached transport: that is a retryable busy state, not an API
+            # key/config failure. Any real transport attempt keeps the
+            # original terminal text below.
+            if state.claim_busy and not state.attempted_pairs:
+                logger.warning(
+                    "stream exhausted with zero provider attempts after a "
+                    "model-attempt claim was held by another request — "
+                    "reporting a retryable busy state")
+                yield (
+                    "\n\n[Error: All LLM providers are busy serving another "
+                    "request. Please retry in a moment.]")
+            else:
+                yield "\n\n[Error: All LLM providers failed. Please check your API key configuration and try again.]"
         except BaseException:
             # Client disconnect / CancelledError: mark execution as failed.
             if agent_execution is not None and getattr(agent_execution, 'status', None) == "running":
