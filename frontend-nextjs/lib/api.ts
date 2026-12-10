@@ -69,10 +69,20 @@ apiClient.interceptors.response.use(
   async (error: any) => {
     const originalRequest = error.config;
 
+    // Axios rejects in-flight requests with CanceledError (code ERR_CANCELED)
+    // when a component unmounts, an AbortController fires, or navigation aborts
+    // background GETs. Those are expected control-flow signals, not API
+    // failures, so keep them out of the error log. The rejection (and any
+    // retry decision below) is left untouched.
+    const isCanceledRequest =
+      error?.code === "ERR_CANCELED" ||
+      error?.name === "CanceledError" ||
+      error?.__CANCEL__ === true;
+
     // Don't log expected 404s at error level: components routinely probe for
     // optional resources (e.g. MiniAppHarness GET /api/canvas/{id}/logic —
     // 404 means "no logic yet") and Chrome already logs the network 404.
-    if (error.response?.status !== 404) {
+    if (!isCanceledRequest && error.response?.status !== 404) {
       // Log technical error for debugging (not user-facing)
       console.error('[API Error]', {
         code: error.code,
