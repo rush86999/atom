@@ -4,7 +4,13 @@
 
 The [app goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md) tracks production readiness. A controlled PostgreSQL exercise verified cutover and failback with two API processes. [The retained result](../acceptance/evidence/postgres_standby_promotion_20261206/application-controlled-failback.json) records the checks and cleanup. A separate current named-point PostgreSQL receipt is merged in [#1344](https://github.com/rush86999/atom/pull/1344).
 
-The [hosted production Compose run](https://github.com/rush86999/atom/actions/runs/48199280948/job/147947113469) verified browser sign-in as the original account after container recreation, migration, app data persistence and matching frontend/backend profiles.
+The hosted Compose run at `33e9e816d` verified browser sign-in to the original
+account and application data persistence after container recreation in Standard,
+Personal, and production. The production profile also verified migration.
+[Hosted Compose results](https://github.com/rush86999/atom/actions/runs/48362187289)
+
+An earlier production-profile run also verified matching frontend and backend
+profiles. [Earlier production Compose result](https://github.com/rush86999/atom/actions/runs/48199280948/job/147947113469)
 
 A December 9 local replay used two API processes with a shared synthetic SQLite
 database and a manually switched loopback relay. The same Chromium session opened

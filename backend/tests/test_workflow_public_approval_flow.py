@@ -24,6 +24,7 @@ import asyncio
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
@@ -666,6 +667,165 @@ async def test_schedule_freezes_caller_scope_and_discards_client_scope(
         "tenant_id": public_world["tenant_id"],
         "user_id": public_world["user"].id,
     }
+
+
+async def test_bootstrap_manual_launch_stamps_personal_scope(public_world):
+    """The intentionally unbound bootstrap admin's first manual run is scoped
+    to the deployed Personal tenant/workspace before the durable writer sees
+    it; ordinary callers keep their raw bindings."""
+    bootstrap = SimpleNamespace(
+        id="bootstrap-manual", email="admin@example.com",
+        role="workspace_admin", tenant_id=None, workspace_id=None,
+        status="active", is_active=True,
+    )
+    captured = {}
+
+    class _CapturingEngine:
+        async def start_workflow(
+            self, workflow, input_data, background_tasks=None, *,
+            scope=None, **kwargs,
+        ):
+            captured["scope"] = scope
+            return "exec-bootstrap-manual"
+
+    app = FastAPI()
+    app.include_router(workflow_endpoints.router)
+    app.dependency_overrides[get_current_user] = lambda: bootstrap
+    original = workflow_endpoints.load_workflows
+    workflow_endpoints.load_workflows = lambda: [public_world["workflow"]]
+    try:
+        with patch(
+            "core.workflow_engine.get_workflow_engine",
+            return_value=_CapturingEngine(),
+        ):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                    transport=transport, base_url="http://test") as client:
+                response = await client.post(
+                    f"/workflows/{public_world['workflow_id']}/execute",
+                    json={})
+    finally:
+        workflow_endpoints.load_workflows = original
+
+    assert response.status_code == 200, response.text
+    assert captured["scope"] == {
+        "tenant_id": "default",
+        "workspace_id": "default",
+        "user_id": "bootstrap-manual",
+    }
+
+
+async def test_bootstrap_schedule_freezes_personal_scope(public_world):
+    """A deferred first-run schedule carries the same Personal scope, because
+    the fire has no request principal to resolve it later."""
+    from ai.workflow_scheduler import workflow_scheduler
+    from core.workflow_engine import EXECUTION_SCOPE_KEY
+
+    bootstrap = SimpleNamespace(
+        id="bootstrap-scheduled", email="admin@example.com",
+        role="workspace_admin", tenant_id=None, workspace_id=None,
+        status="active", is_active=True,
+    )
+    captured = {}
+
+    def _capture(workflow_id, trigger_type, trigger_config,
+                 input_data=None, authorized=False):
+        captured["input_data"] = input_data
+        return "job-bootstrap-scope"
+
+    app = FastAPI()
+    app.include_router(workflow_endpoints.router)
+    app.dependency_overrides[get_current_user] = lambda: bootstrap
+    original = workflow_endpoints.load_workflows
+    workflow_endpoints.load_workflows = lambda: [public_world["workflow"]]
+    try:
+        with patch.object(
+            workflow_scheduler, "schedule_workflow", side_effect=_capture,
+        ):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                    transport=transport, base_url="http://test") as client:
+                response = await client.post(
+                    f"/workflows/{public_world['workflow_id']}/schedule",
+                    json={
+                        "trigger_type": "interval",
+                        "trigger_config": {"minutes": 30},
+                        "input_data": {"x": 1},
+                    })
+    finally:
+        workflow_endpoints.load_workflows = original
+
+    assert response.status_code == 200, response.text
+    assert captured["input_data"][EXECUTION_SCOPE_KEY] == {
+        "tenant_id": "default",
+        "workspace_id": "default",
+        "user_id": "bootstrap-scheduled",
+    }
+
+
+async def test_bootstrap_own_execution_list_keeps_stamped_and_legacy_null(
+        public_world):
+    """The normal Executions list keeps both a newly stamped Personal run and
+    an older own NULL-tenant run, without surfacing another owner's row."""
+    from core import workflow_ui_endpoints
+    from core.models import WorkflowExecution as WorkflowExecutionRow
+
+    bootstrap = SimpleNamespace(
+        id="bootstrap-list", email="admin@example.com",
+        role="workspace_admin", tenant_id=None, workspace_id=None,
+        status="active", is_active=True,
+    )
+    state_manager = ExecutionStateManager()
+    new_id = await state_manager.create_execution(
+        public_world["workflow_id"], {},
+        identity={
+            "user_id": "bootstrap-list",
+            "tenant_id": "default",
+            "workspace_id": "default",
+        },
+    )
+    old_id = await state_manager.create_execution(
+        public_world["workflow_id"], {},
+        identity={
+            "user_id": "bootstrap-list",
+            "tenant_id": "legacy-tenant",
+            "workspace_id": "legacy-workspace",
+        },
+    )
+    foreign_id = await state_manager.create_execution(
+        public_world["workflow_id"], {},
+        identity={
+            "user_id": "other-owner",
+            "tenant_id": "default",
+            "workspace_id": "default",
+        },
+    )
+    with get_db_session() as db:
+        old = db.query(WorkflowExecutionRow).filter(
+            WorkflowExecutionRow.execution_id == old_id).one()
+        old.tenant_id = None
+        old.workspace_id = None
+        db.commit()
+
+    app = FastAPI()
+    app.include_router(workflow_ui_endpoints.router)
+    app.dependency_overrides[get_current_user] = lambda: bootstrap
+    with patch(
+        "advanced_workflow_orchestrator.get_orchestrator",
+        return_value=SimpleNamespace(active_contexts={}),
+    ):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+                transport=transport, base_url="http://test") as client:
+            response = await client.get("/executions")
+
+    assert response.status_code == 200, response.text
+    listed = {
+        execution["execution_id"] for execution in response.json()["executions"]
+    }
+    assert new_id in listed
+    assert old_id in listed
+    assert foreign_id not in listed
 
 
 async def test_public_workflow_rejection_leaves_zero_effect(public_world):

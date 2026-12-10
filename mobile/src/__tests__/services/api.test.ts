@@ -9,6 +9,7 @@
  * - Error fallbacks (detail -> message -> generic)
  */
 
+import type { AxiosRequestConfig } from 'axios';
 import { apiService } from '../../services/api';
 import {
   secureSet,
@@ -126,18 +127,50 @@ describe('apiService', () => {
   // ========================================================================
 
   describe('Request Interceptor', () => {
-    test('should attach the Bearer header when a token is set', async () => {
-      await apiService.setToken('abc');
+    test('should attach the Bearer header from secure storage without getToken', async () => {
+      mockSecureGet.mockResolvedValue('native-login-token');
 
       const config = await requestHandler({ headers: {} });
 
-      expect(config.headers.Authorization).toBe('Bearer abc');
+      expect(mockSecureGet).toHaveBeenCalledWith('atom_access_token');
+      expect(config.headers.Authorization).toBe('Bearer native-login-token');
+    });
+
+    test('should use a refreshed token from secure storage over a stale in-memory token', async () => {
+      await apiService.setToken('old-token');
+      mockSecureGet.mockResolvedValue('refreshed-token');
+
+      const config = await requestHandler({ headers: {} });
+
+      expect(config.headers.Authorization).toBe('Bearer refreshed-token');
+      expect((apiService as any).token).toBe('refreshed-token');
+    });
+
+    test('should not attach a token after logout clears secure storage', async () => {
+      await apiService.setToken('logged-out-token');
+      mockSecureGet.mockResolvedValue(null);
+
+      const config = await requestHandler({ headers: {} });
+
+      expect(config.headers.Authorization).toBeUndefined();
+      expect((apiService as any).token).toBeNull();
     });
 
     test('should leave the request untouched when no token is set', async () => {
       const config = await requestHandler({ headers: {} });
 
       expect(config.headers.Authorization).toBeUndefined();
+    });
+
+    test('should preserve an explicit Authorization header', async () => {
+      mockSecureGet.mockResolvedValue('canonical-token');
+
+      const config = await requestHandler({
+        headers: { Authorization: 'Bearer explicit-token' },
+      });
+
+      expect(config.headers.Authorization).toBe('Bearer explicit-token');
+      expect(config.__authToken).toBeUndefined();
     });
 
     test('should propagate request preparation errors', async () => {
@@ -156,15 +189,44 @@ describe('apiService', () => {
       expect(await responseHandler(response)).toBe(response);
     });
 
-    test('should clear the token on a 401 response', async () => {
+    test('should clear the token when the 401 used the current token', async () => {
       await apiService.setToken('expired');
+      mockSecureGet.mockResolvedValueOnce('expired');
 
-      await expect(
-        responseErrorHandler({ response: { status: 401 } })
-      ).rejects.toBeTruthy();
+      const error = {
+        response: { status: 401 },
+        config: { __authToken: 'expired' },
+      };
+      await expect(responseErrorHandler(error)).rejects.toBe(error);
 
       expect(mockSecureDelete).toHaveBeenCalled();
       expect(await apiService.getToken()).toBeNull();
+    });
+
+    test('should not clear the token when the 401 request had no auth token', async () => {
+      await apiService.setToken('current-token');
+      mockSecureDelete.mockClear();
+
+      const error = { response: { status: 401 }, config: {} };
+      await expect(responseErrorHandler(error)).rejects.toBe(error);
+
+      expect(mockSecureDelete).not.toHaveBeenCalled();
+      expect(await apiService.getToken()).toBe('current-token');
+    });
+
+    test('should not clear a newer session when an old-token request gets a 401', async () => {
+      await apiService.setToken('old-token');
+      mockSecureGet.mockResolvedValue('new-token');
+      mockSecureDelete.mockClear();
+
+      const error = {
+        response: { status: 401 },
+        config: { __authToken: 'old-token' },
+      };
+      await expect(responseErrorHandler(error)).rejects.toBe(error);
+
+      expect(mockSecureDelete).not.toHaveBeenCalled();
+      expect(await apiService.getToken()).toBe('new-token');
     });
 
     test('should reject non-401 errors without clearing the token', async () => {
@@ -191,6 +253,23 @@ describe('apiService', () => {
 
       expect(mockClient.get).toHaveBeenCalledWith('/api/workflows', undefined);
       expect(result).toEqual({ success: true, data: { workflows: [] } });
+    });
+
+    test('should use the canonical stored token for an ordinary protected GET', async () => {
+      mockSecureGet.mockResolvedValue('native-login-token');
+      mockClient.get.mockImplementation(async (url: string, config?: AxiosRequestConfig) => {
+        const prepared = await requestHandler({
+          ...(config || {}),
+          headers: { ...((config && config.headers) || {}) },
+        });
+        expect(prepared.headers.Authorization).toBe('Bearer native-login-token');
+        return { data: [{ id: 'workflow-1' }] };
+      });
+
+      const result = await apiService.get('/api/mobile/workflows');
+
+      expect(mockSecureGet).toHaveBeenCalledWith('atom_access_token');
+      expect(result).toEqual({ success: true, data: [{ id: 'workflow-1' }] });
     });
 
     test('should POST the payload', async () => {

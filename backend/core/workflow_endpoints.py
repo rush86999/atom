@@ -17,6 +17,12 @@ from sqlalchemy.orm import Session
 from core.database import get_db
 from core.execution_state_manager import frozen_execution_identity
 from core.models import User
+from core.personal_scope import (
+    PERSONAL_TENANT_ID,
+    PERSONAL_WORKSPACE_ID,
+    is_bootstrap_identity,
+    resolve_execution_scope,
+)
 from core.rbac_service import Permission, RBACService
 from core.security_dependencies import require_permission
 from core.scheduler_store import SchedulerStoreUnavailable
@@ -803,6 +809,18 @@ def _authorize_execution_row(user: User, row: Any) -> bool:
     if kind == "legacy":
         return True
     tenant_id, workspace_id = _row_server_scope(row)
+    if is_bootstrap_identity(user):
+        # Rows persisted before first-run launches were stamped carry NULL
+        # scope. Normalize a NULL row scope onto Personal only for a row that
+        # is provably this bootstrap user's own; other callers, and rows with
+        # a different/absent owner, keep the exact raw comparison.
+        row_owner = str(
+            getattr(row, "owner_id", None)
+            or getattr(row, "user_id", None)
+            or "")
+        if row_owner and row_owner == str(getattr(user, "id", "") or ""):
+            tenant_id = tenant_id or PERSONAL_TENANT_ID
+            workspace_id = workspace_id or PERSONAL_WORKSPACE_ID
     return _scope_matches_user(user, tenant_id, workspace_id)
 
 
@@ -2906,11 +2924,7 @@ async def execute_workflow(
             workflow,
             input_data or {},
             background_tasks,
-            scope={
-                "workspace_id": getattr(user, "workspace_id", None),
-                "tenant_id": getattr(user, "tenant_id", None),
-                "user_id": getattr(user, "id", None),
-            },
+            scope=resolve_execution_scope(user),
             # Only this authorized normal graph POST opts into the compact
             # manual branch receipt. Generated/compiled, event, scheduled and
             # legacy resume paths call the engine without this keyword.
@@ -4114,11 +4128,12 @@ async def schedule_workflow(
         # approval and the durable execution's owner/user/tenant receipt must
         # still resolve to that user's tenant/workspace.
         from core.workflow_engine import freeze_execution_scope
+        scope = resolve_execution_scope(user)
         input_data = freeze_execution_scope(
             input_data,
-            workspace_id=getattr(user, "workspace_id", None),
-            tenant_id=getattr(user, "tenant_id", None),
-            user_id=getattr(user, "id", None),
+            workspace_id=scope["workspace_id"],
+            tenant_id=scope["tenant_id"],
+            user_id=scope["user_id"],
         )
         
         if not trigger_type or not trigger_config:

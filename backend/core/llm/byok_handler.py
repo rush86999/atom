@@ -1091,6 +1091,17 @@ class _DurableUsageIntentUnavailable(RuntimeError):
     """A paid dispatch was refused because its durable intent could not persist."""
 
 
+class _SingleAttemptLimitExceeded(RuntimeError):
+    """A ``single_attempt`` structured probe tried a second physical request.
+
+    Raised by ``_StructuredPhysicalDispatch`` BEFORE any new admission, so the
+    rejected re-ask (Instructor's schema re-ask, an SDK/outer retry, or any
+    other re-issue) cannot leave an unused reservation behind.
+    """
+
+    reason = "single_attempt_exhausted"
+
+
 class _AccountingBlockedError(RuntimeError):
     """A physical attempt could not be admitted for accounting reasons.
 
@@ -1298,6 +1309,11 @@ class _StructuredPhysicalDispatch:
     authorization can never cover two wire calls. The outer provider cascade
     and its recovery loop are unchanged: route-level retries remain theirs.
 
+    ``single_attempt=True`` changes the wrapper's contract for exactly one
+    opt-in probe: the FIRST wire call consumes the caller's admission and any
+    later call is refused BEFORE a new reservation is taken. That is how a
+    schema re-ask cannot become a second physical provider request.
+
     The client is cloned with ``max_retries=0`` for this dispatch only: a
     hidden SDK retry is another physical request that no admission covers.
     If the clone or the transport binding fails, the dispatch is refused
@@ -1315,6 +1331,7 @@ class _StructuredPhysicalDispatch:
         next_attempt_id,
         agent_id: Optional[str] = None,
         chain_id: Optional[str] = None,
+        single_attempt: bool = False,
     ) -> None:
         self._handler = handler
         self._request_id = request_id
@@ -1323,11 +1340,23 @@ class _StructuredPhysicalDispatch:
         self._next_attempt_id = next_attempt_id
         self._agent_id = agent_id
         self._chain_id = chain_id
+        # Narrow opt-in probe mode: the FIRST physical request is the only
+        # one this dispatch may ever issue. Any re-ask (Instructor's own
+        # retry, an SDK retry, or an outer re-issue) is refused before a new
+        # reservation can be taken.
+        self._single_attempt = bool(single_attempt)
         self._schema_text: Optional[str] = None
         self._claim: Optional[Dict[str, Any]] = None
         self._original_create = None
         # One invocation == one wire request (SDK retries disabled).
         self.physical_calls = 0
+        # A response object came back from the transport (HTTP success). This
+        # is intentionally separate from ``physical_calls``: a request that
+        # fails at connect/DNS/TLS also increments ``physical_calls`` but never
+        # reaches this counter. A single_attempt probe uses it to prove that a
+        # malformed structured sample came from a SUCCESSFUL wire response, not
+        # from a transport failure.
+        self.responses_received = 0
         # (input_tokens, output_tokens, cost) of the most recently settled call.
         self.last_usage: Tuple[int, int, Optional[float]] = (0, 0, None)
         self.refusal: Optional[_AccountingBlockedError] = None
@@ -1396,7 +1425,18 @@ class _StructuredPhysicalDispatch:
         return dispatch_client
 
     def create(self, **kwargs: Any) -> Any:
-        """One wire request: claim/admit, dispatch, settle that exact call."""
+        """One wire request: claim/admit, dispatch, settle that exact call.
+
+        In ``single_attempt`` mode the FIRST call owns the only admission.
+        Every later call is refused HERE, before ``_next_attempt_id`` and
+        before ``_admit_physical_attempt``, so there is never a reservation
+        for a physical request that was not sent.
+        """
+        if self._single_attempt and self.physical_calls >= 1:
+            raise _SingleAttemptLimitExceeded(
+                f"single_attempt probe for {self._provider_id}/"
+                f"{self._model} refused a second physical request"
+            )
         self.physical_calls += 1
         messages = kwargs.get("messages")
         claim = self._claim
@@ -1432,6 +1472,10 @@ class _StructuredPhysicalDispatch:
             unknown = _image_cost_is_unknown(messages, bound)
             known_free = bound == 0.0
         response = self._original_create(**kwargs)
+        # The transport returned a response object (HTTP success). Only now may
+        # a parse/validation error be evidence of malformed structured output;
+        # an exception from the create call above never reaches this line.
+        self.responses_received += 1
         # Settle BEFORE returning to Instructor: a later re-ask must see this
         # call's actual spend in the budget state that admits it.
         cost = self._handler._settle_physical_response(
@@ -1597,6 +1641,52 @@ def _structured_tool_calls_present(result: Any) -> bool:
         return bool(message.get("tool_calls")) or message.get("function_call") is not None
     return bool(getattr(message, "tool_calls", None)) or (
         getattr(message, "function_call", None) is not None)
+
+
+def _structured_validation_failure(exc: BaseException) -> bool:
+    """Whether ``exc`` is a structured-output parse/validation failure.
+
+    Walks the exception cause chain and matches only TYPED failures
+    (``pydantic.ValidationError`` / ``json.JSONDecodeError``). Provider error
+    text is never inspected: Instructor embeds the model's failed output in
+    its wrapper message, so a raw-content match could misclassify a transport
+    failure as malformed output. This is the authoritative parse signal.
+    """
+    try:
+        from pydantic import ValidationError as _PydanticValidationError
+    except Exception:  # noqa: BLE001 — pydantic is a core dependency
+        _PydanticValidationError = ()
+
+    seen: Set[int] = set()
+    current: Optional[BaseException] = exc
+    while current is not None and id(current) not in seen:
+        if isinstance(current, json.JSONDecodeError):
+            return True
+        if _PydanticValidationError and isinstance(
+                current, _PydanticValidationError):
+            return True
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return False
+
+
+def _structured_single_attempt_exhausted(exc: BaseException) -> bool:
+    """Whether Instructor asked for a re-ask that the probe bound refused.
+
+    A ``single_attempt`` probe allows one wire call. Instructor raises the
+    typed ``_SingleAttemptLimitExceeded`` when it tries to re-ask — which it
+    does only after an unusable response. The caller must additionally verify
+    a response was received, so this never turns a transport failure into
+    malformed output.
+    """
+    seen: Set[int] = set()
+    current: Optional[BaseException] = exc
+    while current is not None and id(current) not in seen:
+        if isinstance(current, _SingleAttemptLimitExceeded):
+            return True
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def _response_field(response: Any, name: str, default: Any = None) -> Any:
@@ -1818,6 +1908,56 @@ def _has_inline_image(messages: Any) -> bool:
                         and part.get("type") in {"image_url", "input_image"}):
                     return True
     return False
+
+
+# A single-attempt structured probe is deliberately BOUNDED: exactly one
+# physical provider request, an explicit positive completion cap, and no
+# images (no proven per-image token bound exists). Larger caps are refused
+# before dispatch rather than silently clamped.
+_SINGLE_ATTEMPT_MAX_TOKENS = 4096
+
+
+def _single_attempt_configuration_error(
+    *,
+    provider_model: Any,
+    strict_pin: Any,
+    max_tokens: Any,
+    image_payload: Any,
+    messages: Any,
+) -> Optional[str]:
+    """Return why a ``single_attempt`` probe is invalid, or ``None``.
+
+    The mode is intentionally narrow and opt-in: it is only meaningful for an
+    EXACT strict pin with a bounded, caller-supplied completion cap and no
+    vision payload. Validation happens before any routing, reservation or
+    provider dispatch so an invalid probe can never spend or fall back.
+    """
+    if (
+        not isinstance(provider_model, (tuple, list))
+        or len(provider_model) != 2
+        or not all(
+            isinstance(part, str) and part.strip()
+            for part in provider_model
+        )
+    ):
+        return "an exact (provider, model) provider_model is required"
+    if not strict_pin:
+        return "strict_pin=True is required"
+    if (
+        isinstance(max_tokens, bool)
+        or not isinstance(max_tokens, int)
+        or max_tokens <= 0
+        or max_tokens > _SINGLE_ATTEMPT_MAX_TOKENS
+    ):
+        return (
+            "max_tokens must be a positive integer no greater than "
+            f"{_SINGLE_ATTEMPT_MAX_TOKENS}"
+        )
+    if image_payload is not None:
+        return "image_payload is not allowed"
+    if _has_inline_image(messages):
+        return "inline image content is not allowed"
+    return None
 
 
 def _usage_image_detail_is_authoritative(usage: Any) -> bool:
@@ -10151,11 +10291,10 @@ class BYOKHandler:
                     "last_error_type": type(e).__name__,
                 })
 
-    async def _record_outcome_feedback(
+    def _record_operational_outcome(
         self,
         model: str,
         provider_id: str,
-        task_type: Optional[str],
         content: Optional[str],
         finish_reason: Optional[str],
         success: bool,
@@ -10163,30 +10302,14 @@ class BYOKHandler:
         latency_ms: float,
         exception: Optional[Exception] = None,
         schema_error: bool = False,
-        routing_result_id: Optional[str] = None,
         resolved_model: Optional[str] = None,
-        unsupported_figures: Optional[list] = None,
-        ungrounded_claims: Optional[list] = None,
-        capability_profile: Optional[Any] = None,
     ) -> None:
-        """Best-effort outcome observation for the learning router.
+        """Record attempt facts that do not depend on workload learning.
 
-        Assess response quality from observable signals (finish_reason, content,
-        exception, schema validation) and record it as feedback so per-model
-        predictors learn from real outcomes. No-op when
-        ``ATOM_LEARNING_ROUTER`` is off or when the router can't be
-        instantiated. Never raises — failures are logged and swallowed so the
-        hot generation path is unaffected.
-
-        ``routing_result_id``: when provided (stashed by _rerank_with_learning),
-        the feedback carries the id so record_feedback recovers the real
-        per-decision prompt features — eliminating train/serve skew. When None,
-        a random id is used (feedback falls back to task-level feature defaults).
-
-        ``resolved_model``: R82 provider-echoed model ID. When omitted, falls
-        back to the per-call contextvar set by ``_capture_echoed_model``.
-        Either way, ``(provider_id, model, resolved)`` is fed to the silent-
-        bump drift detector — independent of the learning-router flag.
+        Drift detection and the stage-router outcome join describe the
+        physical attempt, not the learned routing signal. They stay observable
+        even when a caller deliberately suppresses learning feedback (the
+        opt-in ``single_attempt`` onboarding probe). Best-effort: never raises.
         """
         # R82: silent-bump drift observation (independent of ATOM_LEARNING_ROUTER).
         try:
@@ -10222,6 +10345,57 @@ class BYOKHandler:
                 )
         except Exception:
             pass  # stage outcome is best-effort; never blocks generation
+
+    async def _record_outcome_feedback(
+        self,
+        model: str,
+        provider_id: str,
+        task_type: Optional[str],
+        content: Optional[str],
+        finish_reason: Optional[str],
+        success: bool,
+        cost: Optional[float],
+        latency_ms: float,
+        exception: Optional[Exception] = None,
+        schema_error: bool = False,
+        routing_result_id: Optional[str] = None,
+        resolved_model: Optional[str] = None,
+        unsupported_figures: Optional[list] = None,
+        ungrounded_claims: Optional[list] = None,
+        capability_profile: Optional[Any] = None,
+    ) -> None:
+        """Best-effort workload-learning observation for the learning router.
+
+        Delegates the independent operational signals (drift + stage outcome)
+        to ``_record_operational_outcome``, then assesses response quality from
+        observable signals (finish_reason, content, exception, schema
+        validation) and records it as feedback so per-model predictors learn
+        from real outcomes. No-op when ``ATOM_LEARNING_ROUTER`` is off or when
+        the router can't be instantiated. Never raises — failures are logged
+        and swallowed so the hot generation path is unaffected.
+
+        ``routing_result_id``: when provided (stashed by _rerank_with_learning),
+        the feedback carries the id so record_feedback recovers the real
+        per-decision prompt features — eliminating train/serve skew. When None,
+        a random id is used (feedback falls back to task-level feature defaults).
+
+        ``resolved_model``: R82 provider-echoed model ID. When omitted, falls
+        back to the per-call contextvar set by ``_capture_echoed_model``.
+        Either way, ``(provider_id, model, resolved)`` is fed to the silent-
+        bump drift detector — independent of the learning-router flag.
+        """
+        self._record_operational_outcome(
+            model=model,
+            provider_id=provider_id,
+            content=content,
+            finish_reason=finish_reason,
+            success=success,
+            cost=cost,
+            latency_ms=latency_ms,
+            exception=exception,
+            schema_error=schema_error,
+            resolved_model=resolved_model,
+        )
 
         # OBSERVATION IS NOT GATED: rows accrue in every mode (auto's
         # data supply — gating observation would starve the readiness
@@ -10859,6 +11033,12 @@ class BYOKHandler:
         # internal: request-wide ledger of exact pairs that already reached
         # transport; the last-resort sweep must not re-dispatch them.
         _attempted_pairs: Optional[Set[Tuple[str, str]]] = None,
+        # Narrow opt-in probe mode (default off = ordinary callers unchanged).
+        # Requires an exact provider_model + strict_pin + bounded positive
+        # max_tokens, forbids images, and issues AT MOST one physical
+        # structured request (no MoA, fallback, precompression, provider
+        # recovery, wrapper re-ask, or other auxiliary inference).
+        single_attempt: bool = False,
     ) -> Any:
         """
         Generate a structured response using instructor with tenant-aware routing.
@@ -10903,6 +11083,19 @@ class BYOKHandler:
           Defaults are chosen so an unmodified call is byte-identical to
           pre-R72 behavior (MoA only fires for hard tasks when enabled).
 
+        ``single_attempt=True`` is a narrowly opt-in server-side probe mode:
+
+          It REQUIRES an exact ``provider_model=(provider, model)``, an
+          explicit truthy ``strict_pin``, and a caller-supplied positive
+          ``max_tokens`` no greater than ``_SINGLE_ATTEMPT_MAX_TOKENS``; it
+          refuses image payloads (including inline image parts). The probe
+          issues AT MOST ONE physical ``/chat/completions`` request: MoA,
+          fallback/sweep, precompression, provider-recovery re-issues,
+          Instructor re-asks, and SDK/wrapper retries are all disabled or
+          rejected. The first admission is still reserved/settled normally,
+          and provider identity attribution on success is unchanged. The
+          default ``False`` leaves every ordinary caller byte-identical.
+
         Args:
             prompt: The user prompt
             system_instruction: System instruction for the LLM
@@ -10918,10 +11111,39 @@ class BYOKHandler:
                 option list to a single provider/model (R72 F).
             allow_moa: Whether Mixture-of-Agents may fire (R72 F; default
                 True). Set False to force the single-attempt path.
+            single_attempt: Narrow opt-in probe mode (default False). When
+                True, requires an exact ``provider_model``, truthy
+                ``strict_pin``, and a bounded positive ``max_tokens``; refuses
+                images. It issues at most one physical structured request and
+                disables MoA, fallback, precompression, provider recovery,
+                Instructor/SDK re-asks, and other auxiliary inference.
 
         Returns:
             Instance of response_model or None if parsing fails
         """
+        if single_attempt:
+            # Fail fast on a malformed probe BEFORE routing, admission or any
+            # provider interaction. Only opted-in callers can see this error;
+            # the ordinary path below is untouched.
+            _single_attempt_error = _single_attempt_configuration_error(
+                provider_model=provider_model,
+                strict_pin=strict_pin,
+                max_tokens=max_tokens,
+                image_payload=image_payload,
+                messages=messages,
+            )
+            if _single_attempt_error:
+                raise ValueError(
+                    "single_attempt structured probe refused: "
+                    f"{_single_attempt_error}"
+                )
+            # Normalize the exact pin and hard-disable the modes this probe
+            # must never enter. These are LOCAL overrides: the caller's
+            # arguments and every ordinary invocation stay unchanged.
+            provider_model = tuple(provider_model)
+            allow_moa = False
+            cascade = False
+
         self.refresh_credentials_if_changed()
         # Stage router outcome join: stash the decision id on the per-request
         # carrier so _record_outcome_feedback writes the attempt's outcome
@@ -11529,6 +11751,7 @@ class BYOKHandler:
             )
             if (
                 allow_moa
+                and not single_attempt
                 and is_moa_enabled()
                 and provider_model is None
                 and image_payload is None
@@ -11617,6 +11840,13 @@ class BYOKHandler:
             # from this sequence, so a re-issue can never reuse an earlier
             # admission (same request binding, distinct attempt identity).
             _attempt_sequence = itertools.count(1)
+
+            # single_attempt cleanup state: every admitted-but-never-sent
+            # reservation must be closed at $0. These stay None for ordinary
+            # callers, so their behavior is unchanged.
+            _single_attempt_dispatcher: Optional[
+                _StructuredPhysicalDispatch] = None
+            _single_attempt_settle_unused = None
 
             def _next_structured_attempt_id() -> str:
                 return (
@@ -11791,7 +12021,10 @@ class BYOKHandler:
                         agent_id=agent_id,
                         chain_id=chain_id,
                         next_attempt_id=_next_structured_attempt_id,
+                        single_attempt=single_attempt,
                     )
+                    if single_attempt:
+                        _single_attempt_dispatcher = _dispatcher
                     _dispatch_client = _dispatcher.wrap_client(client)
                     instructor_client = (
                         instructor.from_openai(
@@ -11828,7 +12061,9 @@ class BYOKHandler:
                     context_window = self.get_context_window(model)
                     reserve_context_tokens = 1500
                     available_chars = max(0, context_window - reserve_context_tokens) * 4
-                    if not messages and len(prompt) > min(context_window * 3, available_chars):
+                    if (not single_attempt and not messages
+                            and len(prompt) > min(
+                                context_window * 3, available_chars)):
                         extraction_user_id = getattr(self, "user_id", None)
                         extraction_scope = (self.workspace_id, self.tenant_id, extraction_user_id)
                         if not _precompress_attempted and all(
@@ -12144,13 +12379,30 @@ class BYOKHandler:
                                 raise _DurableUsageIntentUnavailable(
                                     "durable usage intent unavailable"
                                 ) from None
+                            if single_attempt:
+                                # If the probe never reaches the transport
+                                # (cancellation, pre-dispatch error), close
+                                # this admission at $0 exactly once. A real
+                                # first request is settled by the dispatcher.
+                                _single_attempt_settle_unused = (
+                                    self._pre_dispatch_abandon_once(
+                                        request_id=(
+                                            _structured_settlement_request_id),
+                                        attempt_id=_structured_attempt_id,
+                                        provider_id=provider_id,
+                                        model=model,
+                                        agent_id=agent_id,
+                                        chain_id=chain_id,
+                                    )
+                                )
                             _structured_cost_unknown = (
                                 _image_cost_is_unknown(
                                     _structured_dispatch_messages,
                                     _structured_reservation_bound))
                             # Bind this call-scoped admission to the first
-                            # wire request. Any Instructor re-issue after it
-                            # gets its own admission in the dispatcher.
+                            # wire request. Ordinary dispatches may admit an
+                            # Instructor re-issue separately; a single_attempt
+                            # probe REJECTS any later physical request.
                             _dispatcher.set_claim(
                                 attempt_id=_structured_attempt_id,
                                 bound=_structured_reservation_bound,
@@ -12196,6 +12448,8 @@ class BYOKHandler:
                                 result = await _to_thread_safe(
                                     instructor_client.chat.completions.create,
                                     on_worker_done=_release_once,
+                                    on_worker_pre_dispatch_expiry=(
+                                        _single_attempt_settle_unused),
                                     **_create_kwargs
                                 )
                             except asyncio.CancelledError:
@@ -12232,6 +12486,19 @@ class BYOKHandler:
                                 raise
                             except BaseException:
                                 _release_once()
+                                if (
+                                    single_attempt
+                                    and result is None
+                                    and _single_attempt_settle_unused is not None
+                                    and _dispatcher.physical_calls == 0
+                                ):
+                                    # The worker finished without entering the
+                                    # transport. Close the admitted-but-unused
+                                    # reservation so the probe cannot leave it
+                                    # pending. (Cancellation is handled by the
+                                    # worker-future callback instead, where the
+                                    # real pre-dispatch state is authoritative.)
+                                    _single_attempt_settle_unused()
                                 raise
                             else:
                                 _release_once()
@@ -12299,6 +12566,11 @@ class BYOKHandler:
                             self._clear_model_cooldown(provider_id, model)
                             break
                         except Exception as _attempt_err:
+                            if single_attempt:
+                                # No provider-recovery re-issue, no wrapper
+                                # re-ask, no kwarg-stripping retry: the probe
+                                # owns exactly one physical attempt.
+                                raise
                             if isinstance(_attempt_err, _ModelAttemptInFlight):
                                 raise
                             if isinstance(
@@ -12681,14 +12953,32 @@ class BYOKHandler:
                     # learn "model X truncates structured output" / "model Y is
                     # slow" — previously these were hardcoded (stop/0.0/None),
                     # making structured-output feedback useless for learning.
-                    await self._record_outcome_feedback(
-                        model=model, provider_id=provider_id, task_type=task_type,
-                        content=str(result), finish_reason=_structured_finish,
-                        success=True, cost=_structured_cost, latency_ms=_structured_latency_ms,
-                        schema_error=False,
-                        routing_result_id=structured_decision_id,
-                        capability_profile=_capability,
-                    )
+                    # The single_attempt onboarding probe is excluded from
+                    # LEARNING only: its typed answer (and any served-model
+                    # echo) is not final until the starter endpoint evaluates
+                    # it, so it must not train workload routing beforehand.
+                    # The independent physical observations above still apply.
+                    if single_attempt:
+                        self._record_operational_outcome(
+                            model=model, provider_id=provider_id,
+                            content=str(result),
+                            finish_reason=_structured_finish,
+                            success=True, cost=_structured_cost,
+                            latency_ms=_structured_latency_ms,
+                            schema_error=False,
+                        )
+                    else:
+                        await self._record_outcome_feedback(
+                            model=model, provider_id=provider_id,
+                            task_type=task_type,
+                            content=str(result),
+                            finish_reason=_structured_finish,
+                            success=True, cost=_structured_cost,
+                            latency_ms=_structured_latency_ms,
+                            schema_error=False,
+                            routing_result_id=structured_decision_id,
+                            capability_profile=_capability,
+                        )
                     _AUTH_FAILED.discard(f"{provider_id}/{model}")
                     _save_pair_memos()
                     # A success is also an auth fact: it clears the persisted
@@ -12705,6 +12995,57 @@ class BYOKHandler:
                         pass
                     return result
                 except Exception as attempt_err:
+                    if single_attempt:
+                        # The probe stops at its FIRST failure. No cascade,
+                        # sweep, auth/quota recovery, provider fallback, or
+                        # re-dispatch is permitted. Close an admission that
+                        # never reached the transport (the dispatcher already
+                        # settled a real first request).
+                        _wire_accepted = bool(
+                            _single_attempt_dispatcher is not None
+                            and _single_attempt_dispatcher.responses_received > 0
+                        )
+                        _malformed_structured = bool(
+                            _wire_accepted
+                            and (
+                                _structured_validation_failure(attempt_err)
+                                or _structured_single_attempt_exhausted(
+                                    attempt_err)
+                            )
+                        )
+                        try:
+                            if (
+                                _single_attempt_dispatcher is not None
+                                and _single_attempt_dispatcher.physical_calls == 0
+                                and _single_attempt_settle_unused is not None
+                            ):
+                                _single_attempt_settle_unused()
+                        except Exception:  # noqa: BLE001 — cleanup best effort
+                            logger.exception(
+                                "single_attempt pre-dispatch settlement failed")
+                        if _malformed_structured:
+                            # A successful wire response did not match the
+                            # requested structured fields. Publish only a safe
+                            # diagnosis: the provider's raw content (embedded
+                            # by Instructor) is never copied into attribution.
+                            try:
+                                set_routing_error(
+                                    "malformed_structured_output",
+                                    "the provider returned a successful "
+                                    "response that was not valid structured "
+                                    "output for the requested fields")
+                            except Exception:  # noqa: BLE001 — best effort
+                                pass
+                            self._trace_structured_route(
+                                route_trace_id, provider_id, model,
+                                "failure", "malformed_structured_output")
+                        logger.warning(
+                            "single_attempt structured probe failed for "
+                            "%s/%s (%s)%s", provider_id, model,
+                            type(attempt_err).__name__,
+                            " — malformed structured output on a successful "
+                            "wire response" if _malformed_structured else "")
+                        return None
                     if isinstance(attempt_err, _ModelAttemptInFlight):
                         self._trace_structured_route(
                             route_trace_id, provider_id, model, "skip",
@@ -12941,6 +13282,7 @@ class BYOKHandler:
                 # tracking, and rate limits stay constant across the retry.
                 if (
                     cascade
+                    and not single_attempt
                     and last_was_schema_error
                     and not cascade_attempted
                     and not is_frontier_model(model)
@@ -12965,7 +13307,7 @@ class BYOKHandler:
             _strict_capability_pin = bool(
                 provider_model is not None
                 and (_strict_pin or _capability is not None))
-            if not _strict_capability_pin and (
+            if not single_attempt and not _strict_capability_pin and (
                     not _sweep_depth or (
                         last_error is None and not _attempted_any
                         and not cascade_options)):

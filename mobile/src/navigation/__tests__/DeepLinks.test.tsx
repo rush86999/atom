@@ -19,6 +19,8 @@ import { render, waitFor } from '@testing-library/react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { Linking } from 'react-native';
 
+import { linking } from '../AuthNavigator';
+
 // Mock React Navigation
 jest.mock('@react-navigation/native', () => ({
   NavigationContainer: ({ children }: any) => children,
@@ -46,6 +48,28 @@ jest.mock('react-native/Libraries/Linking/Linking', () => ({
   canOpenURL: jest.fn(() => Promise.resolve(true)),
   getInitialURL: jest.fn(() => Promise.resolve(null)),
   openSettings: jest.fn(),
+}));
+
+// Only the exported linking config is needed from AuthNavigator. Stub the
+// screen graph so importing the production export does not mount any app code.
+jest.mock('expo-linking', () => ({}));
+jest.mock('@react-navigation/native-stack', () => ({
+  createNativeStackNavigator: () => ({
+    Navigator: () => null,
+    Screen: () => null,
+  }),
+}));
+jest.mock('../../contexts/AuthContext', () => ({
+  useAuth: () => ({ isAuthenticated: false, isLoading: false }),
+}));
+jest.mock('../../screens/auth', () => ({
+  LoginScreen: () => null,
+  RegisterScreen: () => null,
+  ForgotPasswordScreen: () => null,
+  BiometricAuthScreen: () => null,
+}));
+jest.mock('../AppNavigator', () => ({
+  AppNavigator: () => null,
 }));
 
 describe('Deep Links', () => {
@@ -459,5 +483,70 @@ describe('Deep Links', () => {
       expect(['agent', 'workflow', 'canvas', 'tool']).toContain(type);
       expect(id).toBeTruthy();
     }
+  });
+});
+
+/**
+ * Regression: parse the production linking config with the real React
+ * Navigation parser. This catches duplicate paths and screens that are not
+ * registered in the actual navigator hierarchy.
+ */
+describe('Deep Link Linking Config (real parser)', () => {
+  const { getStateFromPath } = jest.requireActual('@react-navigation/native');
+
+  const routeNames = (state: any): string[] => {
+    const names: string[] = [];
+    let route = state?.routes?.[0];
+
+    while (route) {
+      names.push(route.name);
+      route = route.state?.routes?.[0];
+    }
+
+    return names;
+  };
+
+  type LinkCase = [
+    path: string,
+    expectedNames: string[],
+    expectedParams: Record<string, string> | undefined,
+  ];
+
+  // Every row is a fixed three-element tuple. Jest appends a done callback to
+  // rows whose arity is lower than the test callback's arity, so omitting the
+  // optional params value would make it receive the callback and run the
+  // params assertion. Use an explicit undefined instead.
+  const linkCases: LinkCase[] = [
+    ['auth/login', ['Login'], undefined],
+    ['workflows', ['Main', 'WorkflowsTab', 'WorkflowsList'], undefined],
+    ['workflow/workflow-456', ['Main', 'WorkflowsTab', 'WorkflowDetail'], { workflowId: 'workflow-456' }],
+    ['workflow/workflow-456/trigger', ['Main', 'WorkflowsTab', 'WorkflowTrigger'], { workflowId: 'workflow-456' }],
+    ['execution/execution-789', ['Main', 'WorkflowsTab', 'ExecutionProgress'], { executionId: 'execution-789' }],
+    ['execution/execution-789/logs', ['Main', 'WorkflowsTab', 'WorkflowLogs'], { executionId: 'execution-789' }],
+    ['agents', ['Main', 'AgentsTab', 'AgentList'], undefined],
+    ['agent/agent-123', ['Main', 'AgentsTab', 'AgentChat'], { agentId: 'agent-123' }],
+    ['chat', ['Main', 'ChatTab', 'ChatTab'], undefined],
+    ['chat/conversation-1', ['Main', 'ChatTab', 'AgentChat'], { conversationId: 'conversation-1' }],
+    ['analytics', ['Main', 'AnalyticsTab'], undefined],
+    ['settings', ['Main', 'SettingsTab'], undefined],
+  ];
+
+  test('parses every production route using only registered screens', () => {
+    for (const [path, expectedNames, expectedParams] of linkCases) {
+      const state = getStateFromPath(path, linking.config);
+
+      expect(state).toBeDefined();
+      expect({ path, names: routeNames(state) }).toEqual({ path, names: expectedNames });
+
+      if (expectedParams) {
+        const leaf = state.routes[0].state.routes[0].state.routes[0];
+        expect(leaf.params).toMatchObject(expectedParams);
+      }
+    }
+  });
+
+  test('does not claim support for an unregistered Canvas root', () => {
+    expect(() => getStateFromPath('canvas/canvas-789', linking.config)).not.toThrow();
+    expect(getStateFromPath('canvas/canvas-789', linking.config)).toBeUndefined();
   });
 });

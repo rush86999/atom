@@ -20,6 +20,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from core.auth import get_current_user as auth_get_current_user
+from core.auth import get_current_tenant as auth_get_current_tenant
 from core.database import get_db
 
 
@@ -40,7 +41,11 @@ def app():
     def _override_user():
         user = Mock(id="test-user")
         user.tenant_id = "t-1"
+        user.workspace_id = "w-1"
         return user
+
+    def _override_tenant():
+        return SimpleNamespace(id="t-1", ai_mode="auto", name="Test Tenant")
 
     def _override_db():
         from core.models import Tenant
@@ -53,6 +58,7 @@ def app():
         return db
 
     app.dependency_overrides[auth_get_current_user] = _override_user
+    app.dependency_overrides[auth_get_current_tenant] = _override_tenant
     app.dependency_overrides[get_db] = _override_db
     return app
 
@@ -433,3 +439,275 @@ class TestProviderCatalogueProbe:
             client, manager, "model-2", _SdkPage(False)
         ).json()["data"]
         assert terminal["configured_model_available"] is False
+
+
+# =============================================================================
+# Test Class: Explicit starter model check
+# =============================================================================
+
+class TestStarterModelCheck:
+    """Four focused cases; every production LLM module is monkeypatched."""
+
+    @staticmethod
+    def _routes():
+        from api import byok_routes as routes
+
+        return routes
+
+    @classmethod
+    def _install(cls, monkeypatch, *, result, accepted=True,
+                 verdict="verified", normalized=None,
+                 failure_kind=None, error_code=None):
+        import sys
+        from types import ModuleType
+
+        calls = {}
+
+        def fake_get_llm_service(**kwargs):
+            calls["service_kwargs"] = kwargs
+            return object()
+
+        async def fake_pinned(service, **kwargs):
+            calls["pinned_kwargs"] = kwargs
+            capture = kwargs.get("provenance")
+            if isinstance(capture, dict):
+                capture["transport"] = {
+                    "recorded_by": "atom-llm-transport",
+                    "accepted": accepted,
+                    "served_route": {"provider": "openai", "model": "gpt-5.3"},
+                    "response_identity": {
+                        "provider": "openai", "model": "gpt-5.3"},
+                }
+                capture["served_route"] = {
+                    "provider": "openai", "model": "gpt-5.3"}
+                if error_code:
+                    capture["error"] = {
+                        "code": error_code,
+                        "detail": "safe terminal diagnosis",
+                    }
+            failure_capture = kwargs.get("failure_capture")
+            if failure_kind and isinstance(failure_capture, dict):
+                failure_capture.update(
+                    kind=failure_kind,
+                    detail="safe terminal diagnosis",
+                    label="onboarding_starter_check",
+                )
+            return result
+
+        def fake_normalize(value):
+            return normalized if normalized is not None else str(value).strip()
+
+        def fake_validate(expected_route, attribution):
+            calls["expected_route"] = expected_route
+            calls["attribution"] = attribution
+            return verdict
+
+        modules = {
+            "core.llm_service": {"get_llm_service": fake_get_llm_service},
+            "core.llm.pinned_planning": {"pinned_structured_call": fake_pinned},
+            "core.llm.model_provenance": {
+                "normalize_model_build_identity": fake_normalize},
+            "core.llm.graduation_route": {
+                "validate_served_identity": fake_validate},
+        }
+        for name, attrs in modules.items():
+            module = ModuleType(name)
+            for key, value in attrs.items():
+                setattr(module, key, value)
+            monkeypatch.setitem(sys.modules, name, module)
+        return calls
+
+    @staticmethod
+    def _expected(routes):
+        return routes._StarterSampleResult(**routes._STARTER_SAMPLE_EXPECTED)
+
+    def _post(self, client, model="gpt-5.3", **body):
+        payload = {"model": model, "confirm": True}
+        payload.update(body)
+        return client.post(
+            "/api/ai/providers/openai/starter-check", json=payload)
+
+    def test_passes_with_accepted_verified_transport_and_expected_result(
+            self, client, monkeypatch):
+        routes = self._routes()
+        calls = self._install(monkeypatch, result=self._expected(routes))
+
+        response = self._post(client)
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["status"] == "passed"
+        assert data["passed"] is True
+        assert data["provider"] == "openai"
+        assert data["model"] == "gpt-5.3"
+        assert data["qualifies_other_work"] is False
+        assert data["persisted_as_competence"] is False
+
+        service = calls["service_kwargs"]
+        assert service["workspace_id"] == "w-1"
+        assert service["tenant_id"] == "t-1"
+        assert "db" in service
+
+        pinned = calls["pinned_kwargs"]
+        assert pinned["call_kwargs"] == {
+            "provider_model": ("openai", "gpt-5.3")}
+        assert pinned["extra_kwargs"] == {
+            "single_attempt": True,
+            "allow_moa": False,
+            "cascade": False,
+            "max_tokens": 160,
+            "output_mode": "json",
+        }
+        assert pinned["strict_pin"] is True
+        assert pinned["response_model"] is routes._StarterSampleResult
+        assert pinned["prompt"] == routes._STARTER_SAMPLE_PROMPT
+        assert pinned["system_instruction"] == routes._STARTER_SAMPLE_SYSTEM
+        assert calls["expected_route"] == ("openai", "gpt-5.3")
+        assert calls["attribution"] is pinned["provenance"]
+
+        forbidden = {
+            "prompt", "raw", "raw_response", "trace", "trace_id",
+            "transport", "capture", "provenance", "api_key", "credential",
+            "key", "served_provider", "served_model",
+        }
+        assert forbidden.isdisjoint(data)
+
+    def test_wrong_typed_answer_never_passes(self, client, monkeypatch):
+        routes = self._routes()
+        wrong = routes._StarterSampleResult(
+            quantity=7, unit_price=8, total=57)
+        self._install(monkeypatch, result=wrong)
+
+        response = self._post(client)
+
+        body = response.json()
+        assert body["success"] is False
+        assert body["data"]["status"] == "wrong_answer"
+        assert body["data"]["passed"] is False
+
+    def test_unaccepted_or_unverified_transport_never_passes(
+            self, client, monkeypatch):
+        routes = self._routes()
+        for accepted, verdict in (
+            (False, "verified"),
+            (True, "missing"),
+            (True, "conflict"),
+        ):
+            self._install(
+                monkeypatch,
+                result=self._expected(routes),
+                accepted=accepted,
+                verdict=verdict,
+            )
+
+            response = self._post(client)
+
+            body = response.json()
+            assert body["success"] is False
+            assert body["data"]["status"] == "route_mismatch"
+            assert body["data"]["passed"] is False
+
+    def test_requires_consent_and_concrete_target_before_calling(
+            self, client, monkeypatch):
+        routes = self._routes()
+        calls = self._install(
+            monkeypatch, result=self._expected(routes), normalized="")
+
+        missing_consent = client.post(
+            "/api/ai/providers/openai/starter-check",
+            json={"model": "gpt-5.3", "confirm": False},
+        )
+        assert missing_consent.status_code == 400
+        assert calls == {}
+
+        refused = self._post(client)
+        body = refused.json()
+        assert body["success"] is False
+        assert body["data"]["status"] == "refused"
+        assert body["data"]["passed"] is False
+        assert calls == {}
+
+    def test_times_out_with_one_dispatch_and_no_model_approval(
+            self, client, monkeypatch):
+        import asyncio
+        import sys
+
+        routes = self._routes()
+        calls = self._install(monkeypatch, result=self._expected(routes))
+
+        async def hang_forever(service, **kwargs):
+            calls["dispatch_count"] = calls.get("dispatch_count", 0) + 1
+            await asyncio.Event().wait()
+
+        monkeypatch.setitem(
+            sys.modules["core.llm.pinned_planning"].__dict__,
+            "pinned_structured_call",
+            hang_forever,
+        )
+        monkeypatch.setattr(
+            routes, "_STARTER_CHECK_TIMEOUT_SECONDS", 0.01)
+
+        response = self._post(client)
+
+        body = response.json()
+        assert response.status_code == 200
+        assert body["success"] is False
+        assert body["data"]["status"] == "timeout"
+        assert body["data"]["passed"] is False
+        assert calls["dispatch_count"] == 1
+        # No served identity was validated or approved for the model.
+        assert "expected_route" not in calls
+        assert "attribution" not in calls
+
+    def test_malformed_structured_output_on_successful_wire_is_not_unavailable(
+            self, client, monkeypatch):
+        routes = self._routes()
+        calls = self._install(
+            monkeypatch,
+            result=None,
+            accepted=True,
+            failure_kind="malformed_structured_output",
+            error_code="malformed_structured_output",
+        )
+
+        response = self._post(client)
+
+        body = response.json()
+        data = body["data"]
+        assert response.status_code == 200
+        assert body["success"] is False
+        assert data["passed"] is False
+        assert data["status"] == "malformed_response"
+        assert data["status"] != "unavailable"
+        assert data["provider"] == "openai"
+        assert data["model"] == "gpt-5.3"
+        assert "different model" in body["message"].lower()
+        # The exact pin and the caller-owned failure sink are carried through;
+        # no raw provider content or transport internals are exposed.
+        assert calls["pinned_kwargs"]["call_kwargs"] == {
+            "provider_model": ("openai", "gpt-5.3")}
+        assert isinstance(
+            calls["pinned_kwargs"]["failure_capture"], dict)
+        assert "expected_route" not in calls
+        assert "attribution" not in calls
+        forbidden = {
+            "prompt", "raw", "raw_response", "trace", "trace_id",
+            "transport", "capture", "provenance", "api_key", "credential",
+            "key", "served_provider", "served_model", "error",
+        }
+        assert forbidden.isdisjoint(data)
+        assert "safe terminal diagnosis" not in response.text
+
+    def test_empty_result_without_malformed_evidence_stays_unavailable(
+            self, client, monkeypatch):
+        routes = self._routes()
+        self._install(monkeypatch, result=None, accepted=False)
+
+        response = self._post(client)
+
+        body = response.json()
+        assert body["success"] is False
+        assert body["data"]["status"] == "unavailable"
+        assert body["data"]["passed"] is False

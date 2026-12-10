@@ -66,6 +66,12 @@ describe('OnboardingWizard', () => {
     await screen.findByText('Saved — not verified');
   };
 
+  const goToReadyWithCatalogue = async () => {
+    await goToReadyWithApiKey();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+    await screen.findByText('Model catalogue available');
+  };
+
   it('renders the welcome step with the user first name', () => {
     renderWizard();
     expect(screen.getByRole('heading', { name: /Welcome to Atom/i })).toBeInTheDocument();
@@ -329,6 +335,41 @@ describe('OnboardingWizard', () => {
     ).toHaveAttribute('href', '/settings/ai');
   });
 
+  it('offers a confirmed configured model even when the catalogue sample omits it', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: 'gpt-5',
+              model_count: 2,
+              configured_model_available: true,
+              sample_models: ['gpt-4o-mini'],
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithApiKey();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+    expect(await screen.findByText('Model catalogue available')).toBeInTheDocument();
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    expect(
+      Array.from(modelSelect.querySelectorAll('option')).map((o) => o.value)
+    ).toEqual(['gpt-4o-mini', 'gpt-5']);
+    expect(modelSelect.value).toBe('gpt-5');
+  });
+
   it('keeps the user moving when the provider catalogue is empty', async () => {
     mockFetch([
       { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
@@ -355,6 +396,268 @@ describe('OnboardingWizard', () => {
     expect(await screen.findByText('No models in catalogue')).toBeInTheDocument();
     expect(screen.getByText(/pull a model/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Start Automating/i })).toBeEnabled();
+  });
+
+  it('offers a model selector and runs one sample check only after an explicit click', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              message: 'ok',
+              sample_models: ['gpt-4o-mini', 'gpt-4o'],
+            },
+          },
+        }),
+      },
+      {
+        match: '/api/ai/providers/openai/starter-check',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              status: 'passed',
+              passed: true,
+              provider: 'openai',
+              model: 'gpt-4o',
+            },
+            message: 'ok',
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithCatalogue();
+
+    const fetchMock = global.fetch as jest.Mock;
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes('/starter-check'))
+    ).toBe(false);
+    expect(screen.getByText(/one synthetic request/i)).toBeInTheDocument();
+    expect(screen.getByText(/may incur provider usage/i)).toBeInTheDocument();
+    expect(screen.getByText(/needs no user data/i)).toBeInTheDocument();
+
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    expect(
+      Array.from(modelSelect.querySelectorAll('option')).map((o) => o.value)
+    ).toEqual(['gpt-4o-mini', 'gpt-4o']);
+
+    fireEvent.change(modelSelect, { target: { value: 'gpt-4o' } });
+    fireEvent.click(screen.getByRole('button', { name: /Run one sample check/i }));
+
+    expect(await screen.findByText('Sample passed')).toBeInTheDocument();
+    expect(screen.getByText(/other work remains unchecked/i)).toBeInTheDocument();
+
+    const call = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes('/api/ai/providers/openai/starter-check')
+    );
+    expect(call).toBeDefined();
+    expect(call[1].method).toBe('POST');
+    expect(JSON.parse(call[1].body)).toEqual({
+      model_id: 'gpt-4o',
+      confirm: true,
+    });
+    expect(call[1].headers).toEqual({
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer onboarding-test-token',
+    });
+  });
+
+  it('withholds a pass when the returned provider or model does not match', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: { ok: true, status: 'ok', sample_models: ['gpt-4o', 'gpt-4o-mini'] },
+          },
+        }),
+      },
+      {
+        match: '/api/ai/providers/openai/starter-check',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              status: 'passed',
+              passed: true,
+              provider: 'openai',
+              // The first catalogue model (the default selection) is gpt-4o.
+              model: 'gpt-4o-mini',
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithCatalogue();
+    fireEvent.click(screen.getByRole('button', { name: /Run one sample check/i }));
+
+    expect(await screen.findByText('Sample routed elsewhere')).toBeInTheDocument();
+    expect(screen.queryByText('Sample passed')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['wrong_answer', /did not match the sample/i],
+    ['route_mismatch', /did not come from the selected provider and model/i],
+    ['unavailable', /could not be reached/i],
+    ['refused', /declined the sample request/i],
+    ['timeout', /Model did not answer in time\. If it is warming up, try again when ready\./],
+    ['malformed_response', /Choose a different model/i],
+  ])(
+    'shows generic recovery for a %s result without echoing backend text',
+    async (status, copy) => {
+      mockFetch([
+        { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+        {
+          match: '/api/ai/providers/openai/test',
+          res: () => ({
+            ok: true,
+            json: {
+              success: true,
+              data: { ok: true, status: 'ok', sample_models: ['gpt-4o-mini'] },
+            },
+          }),
+        },
+        {
+          match: '/api/ai/providers/openai/starter-check',
+          res: () => ({
+            ok: true,
+            json: {
+              success: false,
+              data: { status, passed: false, provider: null, model: null },
+              message: 'RAW BACKEND DETAIL',
+            },
+          }),
+        },
+      ]);
+
+      await goToReadyWithCatalogue();
+      fireEvent.click(screen.getByRole('button', { name: /Run one sample check/i }));
+
+      expect(await screen.findByText(copy)).toBeInTheDocument();
+      expect(screen.queryByText(/RAW BACKEND DETAIL/)).not.toBeInTheDocument();
+      expect(screen.queryByText('Sample passed')).not.toBeInTheDocument();
+    }
+  );
+
+  it('disables the sample check in flight and prevents duplicate requests', async () => {
+    let resolveStarter: (() => void) | undefined;
+    const pending = new Promise<void>((resolve) => {
+      resolveStarter = resolve;
+    });
+
+    (global.fetch as jest.Mock) = jest.fn((url: string) => {
+      if (String(url).includes('/api/ai/providers/openai/keys')) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      }
+      if (String(url).includes('/api/ai/providers/openai/test')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: { ok: true, status: 'ok', sample_models: ['gpt-4o-mini'] },
+          }),
+        });
+      }
+      if (String(url).includes('/starter-check')) {
+        return pending.then(() => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: {
+              status: 'passed',
+              passed: true,
+              provider: 'openai',
+              model: 'gpt-4o-mini',
+            },
+          }),
+        }));
+      }
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+
+    await goToReadyWithCatalogue();
+    const run = screen.getByRole('button', { name: /Run one sample check/i });
+    fireEvent.click(run);
+    expect(run).toBeDisabled();
+    fireEvent.click(run);
+
+    resolveStarter?.();
+    expect(await screen.findByText('Sample passed')).toBeInTheDocument();
+
+    const calls = (global.fetch as jest.Mock).mock.calls.filter(([url]) =>
+      String(url).includes('/starter-check')
+    );
+    expect(calls).toHaveLength(1);
+  });
+
+  it('ignores a sample result that lands after the user goes back', async () => {
+    let resolveStarter: (() => void) | undefined;
+    const pending = new Promise<void>((resolve) => {
+      resolveStarter = resolve;
+    });
+
+    (global.fetch as jest.Mock) = jest.fn((url: string) => {
+      if (String(url).includes('/api/ai/providers/openai/keys')) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      }
+      if (String(url).includes('/api/ai/providers/openai/test')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: { ok: true, status: 'ok', sample_models: ['gpt-4o-mini'] },
+          }),
+        });
+      }
+      if (String(url).includes('/starter-check')) {
+        return pending.then(() => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: {
+              status: 'passed',
+              passed: true,
+              provider: 'openai',
+              model: 'gpt-4o-mini',
+            },
+          }),
+        }));
+      }
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+
+    await goToReadyWithCatalogue();
+    fireEvent.click(screen.getByRole('button', { name: /Run one sample check/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Back$/i }));
+    resolveStarter?.();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(screen.getByRole('heading', { name: /Workspace ready/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText('Sample passed')).not.toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole('button', { name: /Run one sample check/i })
+    ).not.toBeInTheDocument();
   });
 
   it.each([
@@ -425,8 +728,11 @@ describe('OnboardingWizard', () => {
     expect(screen.getByRole('heading', { name: /Workspace ready/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Check provider/i })).not.toBeInTheDocument();
     expect(screen.getByText(/No AI provider is saved/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Run one sample check/i })).not.toBeInTheDocument();
     expect(
-      (global.fetch as jest.Mock).mock.calls.some(([url]) => String(url).includes('/test'))
+      (global.fetch as jest.Mock).mock.calls.some(([url]) =>
+        String(url).includes('/test') || String(url).includes('/starter-check')
+      )
     ).toBe(false);
   });
 

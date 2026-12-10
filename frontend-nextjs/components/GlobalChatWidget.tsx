@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MessageSquare, X, Minimize2, Maximize2, Trash2, AlertCircle } from "lucide-react";
 import { ChatInput } from "./GlobalChat/ChatInput";
-import { ChatMessage, ChatMessageData, ChatAction, ReasoningStep, reasoningTextToStep } from "./GlobalChat/ChatMessage";
+import { ChatMessage, ChatMessageData, ChatAction, ReasoningStep, reasoningTextToStep, normalizeDocumentSources } from "./GlobalChat/ChatMessage";
 import { useToast } from "@/components/ui/use-toast";
 import { cn } from "@/lib/utils";
 import { useTurnStream } from "@/hooks/chat/useTurnStream";
@@ -41,6 +41,32 @@ function buildWelcomeMessage(): ChatMessageData {
         content: 'Hi! I am your Universal ATOM Assistant. 🚀\n\nI can help you with:\n📅 **Calendar**: "Schedule meeting tomorrow"\n📧 **Email**: "Send email to boss"\n⚙️ **Workflows**: "Run Daily Report"\n\nWhat would you like to do?',
         timestamp: new Date(),
     };
+}
+
+/** A persisted response may carry the backend's own failure classification.
+ * Failed turns reuse the existing error message type (and its badge) rather
+ * than introducing a second visual vocabulary for history. */
+function isFailedHistoryResponse(response: any): boolean {
+    if (!response || typeof response !== "object") return false;
+    if (response.success === false) return true;
+    if (typeof response.failure_reason === "string" && response.failure_reason.trim()) return true;
+    if (typeof response.outcome === "string") {
+        const outcome = response.outcome.trim().toLowerCase();
+        return outcome === "error"
+            || outcome === "errored"
+            || outcome === "timeout"
+            || outcome === "aborted"
+            || outcome === "cancelled"
+            || outcome === "canceled"
+            || outcome === "rejected"
+            || outcome.startsWith("fail")
+            || outcome.endsWith("_failed");
+    }
+    return false;
+}
+
+function optionalHistoryString(value: unknown): string | undefined {
+    return typeof value === "string" && value.trim() ? value : undefined;
 }
 
 export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps) {
@@ -288,21 +314,103 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
             if (res && res.ok) {
                 const data = await res.json().catch((): null => null);
                 if (data && data.messages) {
-                    const validMessages = (data.messages || []).filter((msg: any) => msg.content?.trim());
-                    if (validMessages.length > 0) {
-                        const chatMessages: ChatMessageData[] = validMessages.map((msg: any) => {
+                    const chatMessages: ChatMessageData[] = [];
+                    const historyItems = Array.isArray(data.messages) ? data.messages : [];
+
+                    historyItems.forEach((msg: any, idx: number) => {
+                        if (!msg || typeof msg !== "object") return;
+                        const timestamp = new Date(msg.timestamp || Date.now());
+                        const flattenedContent = optionalHistoryString(msg.content);
+                        const hasStructuredTurn = (msg.response !== undefined && msg.response !== null)
+                            || typeof msg.message === 'string';
+
+                        const pushFlattened = () => {
+                            if (!flattenedContent) return;
                             const historyReasoningStep = msg.role === 'assistant'
                                 ? reasoningTextToStep(msg.reasoning) : null;
-                            return {
-                                id: msg.id || `msg_${Date.now()}_${Math.random()}`,
+                            chatMessages.push({
+                                id: msg.id || `msg_${idx}`,
                                 type: msg.role === 'user' ? 'user' : 'assistant',
-                                content: msg.content || '',
-                                timestamp: new Date(msg.timestamp || Date.now()),
+                                content: flattenedContent,
+                                timestamp,
                                 actions: [] as ChatAction[],
                                 reasoning: msg.reasoning || undefined,
                                 ...(historyReasoningStep ? { reasoningTrace: [historyReasoningStep] } : {}),
-                            };
-                        });
+                            });
+                        };
+
+                        // Flattened widget fixtures (role + content) remain a
+                        // supported historical shape. A row that also carries
+                        // canonical turn fields is parsed as the signed shape
+                        // below so its nested assistant reply is never lost.
+                        if (flattenedContent && !hasStructuredTurn) {
+                            pushFlattened();
+                            return;
+                        }
+
+                        // Canonical signed audit row: `message` is the user's
+                        // text and `response` holds the assistant turn (a string
+                        // in legacy payloads, an object in signed rows).
+                        const response = msg.response;
+                        const responseObject = response && typeof response === 'object' ? response : {};
+                        const userContent = optionalHistoryString(msg.message);
+                        const assistantContent = typeof response === 'string'
+                            ? optionalHistoryString(response)
+                            : optionalHistoryString(responseObject.message);
+
+                        if (!userContent && !assistantContent) {
+                            pushFlattened();
+                            return;
+                        }
+
+                        if (userContent) {
+                            chatMessages.push({
+                                id: msg.id || `msg_user_${idx}`,
+                                type: 'user',
+                                content: userContent,
+                                timestamp,
+                                actions: [] as ChatAction[],
+                            });
+                        }
+
+                        if (assistantContent) {
+                            const failed = isFailedHistoryResponse(responseObject);
+                            const historyReasoningStep = reasoningTextToStep(msg.reasoning);
+                            const assistantActions = Array.isArray(responseObject.suggested_actions)
+                                ? responseObject.suggested_actions
+                                : (Array.isArray(responseObject.metadata?.actions)
+                                    ? responseObject.metadata.actions
+                                    : []);
+                            const assistantDocumentSources = normalizeDocumentSources(
+                                responseObject.metadata?.document_sources,
+                            );
+                            const model = optionalHistoryString(responseObject.model);
+                            const provider = optionalHistoryString(responseObject.provider);
+                            const errorCode = failed
+                                ? (optionalHistoryString(responseObject.failure_reason)
+                                    || optionalHistoryString(responseObject.outcome))
+                                : undefined;
+                            const executionId = optionalHistoryString(msg.execution_id);
+
+                            chatMessages.push({
+                                id: msg.id || `msg_assistant_${idx}`,
+                                type: failed ? 'error' : 'assistant',
+                                content: assistantContent,
+                                timestamp,
+                                actions: assistantActions,
+                                reasoning: msg.reasoning || undefined,
+                                ...(errorCode ? { errorCode } : {}),
+                                ...(executionId ? { executionId } : {}),
+                                ...(model ? { model } : {}),
+                                ...(provider ? { provider } : {}),
+                                ...(assistantDocumentSources.length
+                                    ? { documentSources: assistantDocumentSources } : {}),
+                                ...(historyReasoningStep ? { reasoningTrace: [historyReasoningStep] } : {}),
+                            });
+                        }
+                    });
+
+                    if (chatMessages.length > 0) {
                         setMessages(chatMessages);
                         setHistoryError(false);
                         return;
@@ -725,9 +833,9 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                                     </Button>
                                 </div>
                             )}
-                            {messages.map(msg => (
+                            {messages.map((msg, idx) => (
                                 <ChatMessage
-                                    key={msg.id}
+                                    key={`${msg.id}-${idx}`}
                                     message={msg}
                                     onActionClick={handleActionClick}
                                     onFeedback={handleMessageFeedback}

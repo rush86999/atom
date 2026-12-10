@@ -53,6 +53,31 @@ const isBusyStreamErrorText = (content: unknown): boolean =>
     typeof content === "string"
     && content.replace(/\s+/g, " ").trim() === BUSY_STREAM_ERROR_TEXT;
 
+/** A persisted response may carry the backend's own failure classification.
+ * Failed turns reuse the existing error message type (and its badge) rather
+ * than introducing a second visual vocabulary for history. */
+const isFailedHistoryResponse = (response: any): boolean => {
+    if (!response || typeof response !== "object") return false;
+    if (response.success === false) return true;
+    if (typeof response.failure_reason === "string" && response.failure_reason.trim()) return true;
+    if (typeof response.outcome === "string") {
+        const outcome = response.outcome.trim().toLowerCase();
+        return outcome === "error"
+            || outcome === "errored"
+            || outcome === "timeout"
+            || outcome === "aborted"
+            || outcome === "cancelled"
+            || outcome === "canceled"
+            || outcome === "rejected"
+            || outcome.startsWith("fail")
+            || outcome.endsWith("_failed");
+    }
+    return false;
+};
+
+const optionalHistoryString = (value: unknown): string | undefined =>
+    typeof value === "string" && value.trim() ? value : undefined;
+
 /** The legacy `streaming:*` stream, when the frame names one. The main chat's
  * own orchestrator does NOT emit these (it emits chat_token*), but
  * `core/agent_execution_service.py` and `core/atom_agent_endpoints.py` do, and
@@ -165,6 +190,17 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     const chatMessages: ChatMessageData[] = [];
 
                     data.messages.forEach((historyItem: any, idx: number) => {
+                        const responseObject = historyItem.response && typeof historyItem.response === 'object'
+                            ? historyItem.response : {};
+                        const failed = isFailedHistoryResponse(responseObject);
+                        const errorCode = failed
+                            ? (optionalHistoryString(responseObject.failure_reason)
+                                || optionalHistoryString(responseObject.outcome))
+                            : undefined;
+                        const persistedModel = optionalHistoryString(responseObject.model);
+                        const persistedProvider = optionalHistoryString(responseObject.provider);
+                        const executionId = optionalHistoryString(historyItem.execution_id);
+
                         // Prefer the durable backend message id (needed by
                         // fork-from-here); fall back to a positional id for
                         // legacy payloads that don't carry one.
@@ -192,12 +228,16 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                             const historyReasoningStep = reasoningTextToStep(historyItem.reasoning);
                             chatMessages.push({
                                 id: historyItem.id || `msg_assistant_${idx}`,
-                                type: "assistant",
+                                type: failed ? "error" : "assistant",
                                 content: assistantContent,
                                 timestamp: new Date(historyItem.timestamp || Date.now()),
                                 actions: assistantActions,
                                 reasoning: historyItem.reasoning || undefined,
                                 workbookResult: historyItem.workbook_result || undefined,
+                                ...(errorCode ? { errorCode } : {}),
+                                ...(executionId ? { executionId } : {}),
+                                ...(persistedModel ? { model: persistedModel } : {}),
+                                ...(persistedProvider ? { provider: persistedProvider } : {}),
                                 ...(assistantDocumentSources.length ? { documentSources: assistantDocumentSources } : {}),
                                 ...(historyReasoningStep ? { reasoningTrace: [historyReasoningStep] } : {}),
                             });
@@ -205,11 +245,15 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                             const historyReasoningStep = reasoningTextToStep(historyItem.reasoning);
                             chatMessages.push({
                                 id: historyItem.id || `msg_assistant_${idx}`,
-                                type: "assistant",
+                                type: failed ? "error" : "assistant",
                                 content: assistantContent.message,
                                 timestamp: new Date(historyItem.timestamp || Date.now()),
                                 actions: assistantContent.suggested_actions || [],
                                 reasoning: historyItem.reasoning || undefined,
+                                ...(errorCode ? { errorCode } : {}),
+                                ...(executionId ? { executionId } : {}),
+                                ...(persistedModel ? { model: persistedModel } : {}),
+                                ...(persistedProvider ? { provider: persistedProvider } : {}),
                                 ...(assistantDocumentSources.length ? { documentSources: assistantDocumentSources } : {}),
                                 ...(historyReasoningStep ? { reasoningTrace: [historyReasoningStep] } : {}),
                             });

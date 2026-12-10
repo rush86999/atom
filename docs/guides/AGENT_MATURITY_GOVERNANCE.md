@@ -118,6 +118,22 @@ Graduation is **automatic** but can be **accelerated** by supervisors via `/api/
 
 ---
 
+## Require approval for a type of task
+
+Open a Canvas, choose **Autonomy**, then select **Add task rule**. Set at least one
+dimension among difficulty, category, and domain. Save and enable the rule to
+require a human decision before a matching execution starts.
+
+For example, a rule for **advanced** tasks in **finance** asks for approval
+when both dimensions match. Add **complex** in the difficulty field to cover
+either complexity level in finance. Leaving category blank lets any category
+match. Any enabled matching rule is enough to require approval.
+
+Rules apply across your canvases. Each approval covers the specific execution
+under review. If a rule changes while you edit it, reload the current rule
+before saving again. See the [task rule reference](../engineering/NEVER_AUTONOMOUS_TASK_BASKETS_2026_11_16.md)
+for the fields and reviewer behavior.
+
 ## Configuration for Admins
 
 ```bash

@@ -74,10 +74,6 @@ type MainLinkingParamList = {
 
 type AuthLinkingParamList = Omit<AuthStackParamList, 'Main'> & {
   Main: NavigatorScreenParams<MainLinkingParamList>;
-  Agent: { agentId: string };
-  Workflow: { workflowId: string };
-  Canvas: { canvasId: string };
-  Execution: { executionId: string };
 };
 
 /**
@@ -96,13 +92,17 @@ const LoadingScreen: React.FC = () => (
  * Supported deep link patterns:
  * - Auth: atom://auth/login, atom://auth/register, atom://auth/reset, atom://auth/biometric
  * - Main: atom://workflows, atom://analytics, atom://agents, atom://chat, atom://settings
- * - Resources: atom://agent/{agent_id}, atom://workflow/{workflow_id}, atom://canvas/{canvas_id}
+ * - Workflows: atom://workflow/{workflow_id}, atom://workflow/{workflow_id}/trigger
  * - Executions: atom://execution/{execution_id}, atom://execution/{execution_id}/logs
+ * - Agents: atom://agent/{agent_id}
  * - Conversations: atom://chat/{conversation_id}
+ *
+ * Every path maps to a registered screen in the Main tab hierarchy.
+ * There are no root-level resource aliases (and no Canvas screen is registered).
  *
  * Also supports HTTPS links: https://atom.ai/...
  */
-const linking: LinkingOptions<AuthLinkingParamList> = {
+export const linking: LinkingOptions<AuthLinkingParamList> = {
   prefixes: ['atom://', 'https://atom.ai'],
   config: {
     screens: {
@@ -179,15 +179,20 @@ const linking: LinkingOptions<AuthLinkingParamList> = {
           },
         },
       },
-
-      // Direct resource deep links (convenience shortcuts)
-      Agent: 'agent/:agentId',
-      Workflow: 'workflow/:workflowId',
-      Canvas: 'canvas/:canvasId',
-      Execution: 'execution/:executionId',
     },
   },
 };
+
+/**
+ * Authenticated app screen.
+ *
+ * AppNavigator owns a NavigationContainer by default for standalone callers.
+ * AuthNavigator already owns the root container (and its linking config), so
+ * mount the authenticated tabs without a nested container.
+ */
+const MainAppNavigator: React.FC = () => (
+  <AppNavigator withNavigationContainer={false} />
+);
 
 /**
  * AuthNavigator Component
@@ -269,7 +274,7 @@ export const AuthNavigator: React.FC = () => {
             {/* Main App */}
             <Stack.Screen
               name="Main"
-              component={AppNavigator}
+              component={MainAppNavigator}
               options={{
                 headerShown: false,
               }}

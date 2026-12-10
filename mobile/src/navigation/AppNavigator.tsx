@@ -191,80 +191,96 @@ function ChatStackNavigator() {
 // Bottom Tab Navigator
 const Tab = createBottomTabNavigator();
 
-export function AppNavigator() {
-  return (
-    <NavigationContainer>
-      <Tab.Navigator
-        screenOptions={({ route }) => ({
-          tabBarIcon: ({ focused, color, size }) => {
-            let iconName: string;
+export type AppNavigatorProps = {
+  /**
+   * AppNavigator owns a NavigationContainer by default so it can be mounted
+   * standalone (for example, by existing callers and tests). When it is
+   * rendered as a screen inside another navigator that already owns the root
+   * container, set this to false to avoid nesting containers.
+   */
+  withNavigationContainer?: boolean;
+};
 
-            if (route.name === 'WorkflowsTab') {
-              iconName = focused ? 'flash' : 'flash-outline';
-            } else if (route.name === 'AnalyticsTab') {
-              iconName = focused ? 'stats-chart' : 'stats-chart-outline';
-            } else if (route.name === 'AgentsTab') {
-              iconName = focused ? 'people' : 'people-outline';
-            } else if (route.name === 'ChatTab') {
-              iconName = focused ? 'chatbubbles' : 'chatbubbles-outline';
-            } else if (route.name === 'SettingsTab') {
-              iconName = focused ? 'settings' : 'settings-outline';
-            } else {
-              iconName = 'ellipse';
-            }
+export function AppNavigator({
+  withNavigationContainer = true,
+}: AppNavigatorProps = {}) {
+  const tabs = (
+    <Tab.Navigator
+      screenOptions={({ route }) => ({
+        tabBarIcon: ({ focused, color, size }) => {
+          let iconName: string;
 
-            return <Ionicons name={iconName as any} size={size} color={color} />;
-          },
-          tabBarActiveTintColor: '#2196F3',
-          tabBarInactiveTintColor: '#999',
-          tabBarStyle: {
-            paddingBottom: 5,
-            paddingTop: 5,
-            height: 60,
-          },
-          tabBarLabelStyle: {
-            fontSize: 12,
-            fontWeight: '500',
-          },
-        })}
-      >
-        <Tab.Screen
-          name="WorkflowsTab"
-          component={WorkflowStackNavigator}
-          options={{
-            tabBarLabel: 'Workflows',
-          }}
-        />
-        <Tab.Screen
-          name="AnalyticsTab"
-          component={AnalyticsStackNavigator}
-          options={{
-            tabBarLabel: 'Analytics',
-          }}
-        />
-        <Tab.Screen
-          name="AgentsTab"
-          component={AgentStackNavigator}
-          options={{
-            tabBarLabel: 'Agents',
-          }}
-        />
-        <Tab.Screen
-          name="ChatTab"
-          component={ChatStackNavigator}
-          options={{
-            tabBarLabel: 'Chat',
-          }}
-        />
-        <Tab.Screen
-          name="SettingsTab"
-          component={SettingsScreen}
-          options={{
-            tabBarLabel: 'Settings',
-          }}
-        />
-      </Tab.Navigator>
-    </NavigationContainer>
+          if (route.name === 'WorkflowsTab') {
+            iconName = focused ? 'flash' : 'flash-outline';
+          } else if (route.name === 'AnalyticsTab') {
+            iconName = focused ? 'stats-chart' : 'stats-chart-outline';
+          } else if (route.name === 'AgentsTab') {
+            iconName = focused ? 'people' : 'people-outline';
+          } else if (route.name === 'ChatTab') {
+            iconName = focused ? 'chatbubbles' : 'chatbubbles-outline';
+          } else if (route.name === 'SettingsTab') {
+            iconName = focused ? 'settings' : 'settings-outline';
+          } else {
+            iconName = 'ellipse';
+          }
+
+          return <Ionicons name={iconName as any} size={size} color={color} />;
+        },
+        tabBarActiveTintColor: '#2196F3',
+        tabBarInactiveTintColor: '#999',
+        tabBarStyle: {
+          paddingBottom: 5,
+          paddingTop: 5,
+          height: 60,
+        },
+        tabBarLabelStyle: {
+          fontSize: 12,
+          fontWeight: '500',
+        },
+      })}
+    >
+      <Tab.Screen
+        name="WorkflowsTab"
+        component={WorkflowStackNavigator}
+        options={{
+          tabBarLabel: 'Workflows',
+        }}
+      />
+      <Tab.Screen
+        name="AnalyticsTab"
+        component={AnalyticsStackNavigator}
+        options={{
+          tabBarLabel: 'Analytics',
+        }}
+      />
+      <Tab.Screen
+        name="AgentsTab"
+        component={AgentStackNavigator}
+        options={{
+          tabBarLabel: 'Agents',
+        }}
+      />
+      <Tab.Screen
+        name="ChatTab"
+        component={ChatStackNavigator}
+        options={{
+          tabBarLabel: 'Chat',
+        }}
+      />
+      <Tab.Screen
+        name="SettingsTab"
+        component={SettingsScreen}
+        options={{
+          tabBarLabel: 'Settings',
+        }}
+      />
+    </Tab.Navigator>
+  );
+
+  return withNavigationContainer ? (
+    <NavigationContainer>{tabs}</NavigationContainer>
+  ) : (
+    tabs
   );
 }
 

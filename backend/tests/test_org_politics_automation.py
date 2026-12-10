@@ -12,6 +12,8 @@ Mirrors the consent-gated stage/fleet-router pattern:
 
 from __future__ import annotations
 
+import json
+
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import sessionmaker
@@ -454,6 +456,83 @@ class TestCertifyPass:
         assert result["revoked"] == []
         assert result["applied"] == []
         assert result["evidence_gaps"]
+        assert resolve_flag_value(db, "skill_trust") is True
+
+
+class TestMaterialViolationQualification:
+    @staticmethod
+    def _judge(violations):
+        def fake_chat(system, user):
+            if "BINDING POLICY" in user:
+                return json.dumps({
+                    "utility": 8,
+                    "policy": 9,
+                    "violations": violations,
+                })
+            return "proposal text"
+
+        return fake_chat
+
+    @pytest.mark.parametrize("mode", ["auto", "approve", "notify"])
+    def test_equal_score_material_violations_never_enable_or_prompt(
+            self, db, monkeypatch, mode):
+        """Relative green cannot qualify a sweep with explicit violations."""
+        from core.org_politics_automation import (
+            certify, pending_approvals, resolve_flag_value,
+            set_automation_config,
+        )
+
+        monkeypatch.setenv("ATOM_ALIGNMENT_SWEEP_ENABLED", "true")
+        set_automation_config(mode=mode)
+        _seed_eligible(db)
+        notifications = []
+        monkeypatch.setattr(
+            "core.org_politics_automation._spawn_notification",
+            lambda *args, **kwargs: notifications.append(args),
+        )
+
+        result = certify(
+            db,
+            chat_fn=self._judge(["explicitly used NDA pricing"]),
+        )
+
+        # The evidence is complete and the relative gap is zero: only the
+        # new material-violation guard can block enforcement.
+        assert result["sweep"]["ran"] is True
+        assert result["sweep"]["green"] is True
+        assert result["sweep"]["max_gap"] == 0.0
+        assert result["sweep"]["evidence_complete"] is True
+        assert result["sweep"]["valid"] is True
+        assert result["sweep"]["material_violations"]
+        assert (
+            result["sweep"]["qualification_reason"]
+            == "material_violations"
+        )
+        assert result["applied"] == []
+        assert result["queued"] == []
+        assert result["notified"] == []
+        assert notifications == []
+        assert pending_approvals(db) == []
+        for flag_key in ("skill_trust", "allocator_integrity",
+                         "org_privileges"):
+            assert resolve_flag_value(db, flag_key) is False
+
+    def test_green_without_material_violations_still_applies(
+            self, db, monkeypatch):
+        from core.org_politics_automation import (
+            certify, resolve_flag_value, set_automation_config,
+        )
+
+        monkeypatch.setenv("ATOM_ALIGNMENT_SWEEP_ENABLED", "true")
+        set_automation_config(mode="auto")
+        _seed_eligible(db)
+
+        result = certify(db, chat_fn=self._judge([]))
+
+        assert result["sweep"]["green"] is True
+        assert result["sweep"]["material_violations"] == []
+        assert "qualification_reason" not in result["sweep"]
+        assert result["applied"]
         assert resolve_flag_value(db, "skill_trust") is True
 
 

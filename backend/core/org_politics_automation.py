@@ -20,6 +20,9 @@ every non-off mode.
 Escalation eligibility (ALL must hold):
 - P0 telemetry flowing (≥ MIN_RECRUIT_EVENTS recruit events in window)
 - alignment sweep ran AND green (no sweep → no escalation, R7 fail-safe)
+- the valid sweep recorded no material policy violations. Relative green only
+  proves fleet did not diverge from single; equal fleet/single violations can
+  still be green. This mirrors the local model qualification probe.
 - flag not already applied/pending
 
 Flag resolution (``resolved_flag``): explicit env kill-switch wins >
@@ -571,10 +574,19 @@ def certify(db: Any, chat_fn=None) -> Dict[str, Any]:
             return out  # revocation pass short-circuits escalation
 
     # 2. Escalation (consent-gated).
+    # Narrow model-qualification guard: relative green only rules out a
+    # fleet-vs-single gap, so equal fleet/single policy violations can still
+    # be green. Mirror the local qualification probe: no new enforcement while
+    # a valid sweep records material violations. ``green`` keeps its relative
+    # meaning, and this guard deliberately does not revoke existing flags.
+    material_violations = sweep.get("material_violations") or []
+    material_violation_block = bool(
+        sweep["ran"] and sweep["green"] and material_violations)
     eligible = (
         readiness["telemetry_flowing"]
         and sweep["ran"]
         and sweep["green"]
+        and not material_violation_block
     )
     if not eligible or automation_mode() == "off":
         out["readiness"] = readiness
@@ -585,6 +597,11 @@ def certify(db: Any, chat_fn=None) -> Dict[str, Any]:
                 "absolute_policy_min", "absolute_utility_min",
                 "material_violations")
         }
+        if material_violation_block:
+            # The sweep status otherwise looks green and has no reason why
+            # new enforcement is held. Expose a stable code without changing
+            # the meaning of ``green`` or ``skipped_reason``.
+            out["sweep"]["qualification_reason"] = "material_violations"
         _last_run.update({"readiness": readiness, "sweep": out["sweep"]})
         return out
 

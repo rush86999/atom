@@ -4283,6 +4283,18 @@ class WorkflowEngine:
             reason = (
                 str(failure.get("reason") or "")
                 if isinstance(failure, dict) else "")
+            if (
+                action == "classify_text"
+                and reason == "no_dispatchable_candidates"
+            ):
+                logger.error(
+                    "AI action '%s' found no configured model for this step",
+                    action)
+                return _ai_failure(
+                    action,
+                    "No configured model meets this workflow step's "
+                    "requirements; check workspace model settings.",
+                    "provider_error")
             if not isinstance(completion, dict) or reason == "empty_generation":
                 logger.error(
                     "AI action '%s' received empty LLM content", action)
