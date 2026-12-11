@@ -31,6 +31,7 @@ const OUT = process.env.BRENNAN_BROWSER_OUT
   || path.join(ROOT, "docs/acceptance/evidence/brennan_connected_browser_20261101");
 const PYTHON = process.env.BRENNAN_PYTHON
   || "/Users/rushiparikh/projects/atom/backend/venv314/bin/python";
+const BROWSER_EXECUTABLE = process.env.BRENNAN_BROWSER_EXECUTABLE;
 const SERVER = path.join(
   ROOT, "backend/scripts/assignment_browser_acceptance_server.py");
 const PORT = Number(new URL(API).port || 8090);
@@ -405,7 +406,10 @@ async function main() {
          created.body.assignment.assignment.status === "waiting",
          { run_id: runId, status: created.body.assignment.assignment.status });
 
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({
+    headless: true,
+    ...(BROWSER_EXECUTABLE ? { executablePath: BROWSER_EXECUTABLE } : {}),
+  });
   const context = await browser.newContext();
   await context.addCookies([{
     name: "auth_token", value: "browser-acceptance-token",
@@ -429,17 +433,22 @@ async function main() {
   };
   const answerTextGaps = async (detail) => {
     for (let index = 0; index < 5; index += 1) {
-      const inputs = detail.getByLabel("Gap answer");
-      if (await inputs.count() === 0) break;
-      await inputs.first().fill("unlicensed");
-      await detail.getByLabel(/Resolve gap:/).first().click();
-      await page.waitForTimeout(600);
+      const input = detail.getByLabel("Gap answer").first();
+      if (await input.count() === 0) break;
+      const cardId = await input.locator(
+        "xpath=ancestor::div[starts-with(@id, 'assignment-question-')][1]")
+        .getAttribute("id");
+      const card = detail.locator("[id=" + JSON.stringify(cardId) + "]");
+      await card.getByLabel("Gap answer").fill("unlicensed");
+      await card.getByLabel(/Resolve gap:/).first().click();
+      await card.waitFor({ state: "detached", timeout: 20000 });
     }
   };
 
   let detail = await openAssignment();
-  await detail.getByText(/Which qualification applies/i).waitFor({
-    state: "visible", timeout: 20000 });
+  await detail.getByTestId("assignment-gaps")
+    .getByText(/Which qualification applies/i).waitFor({
+      state: "visible", timeout: 20000 });
   const beforeRestart = await screenshot(page, "01-qualification-before-restart");
 
   // Leave, restart the real backend process, then resume from the browser.
@@ -499,8 +508,9 @@ async function main() {
          restartedState.version === "v1",
          { version: restartedState.version });
   detail = await openAssignment();
-  await detail.getByText(/Which qualification applies/i).waitFor({
-    state: "visible", timeout: 20000 });
+  await detail.getByTestId("assignment-gaps")
+    .getByText(/Which qualification applies/i).waitFor({
+      state: "visible", timeout: 20000 });
   record("obligation survives backend restart", true,
          { run_id: runId });
   await answerTextGaps(detail);
@@ -579,6 +589,7 @@ async function main() {
     .click();
   await detail.getByText(/376.75/).first().waitFor({
     state: "visible", timeout: 20000 });
+  await waitForPreparedApproval(runId, "outlook-draft");
   const estimateState = (await getJson(
     `${API}/_acceptance/connected/state`)).body;
   record("estimate readback uses corrected total",
@@ -804,8 +815,11 @@ async function main() {
 
 main().catch(async (error) => {
   log("ERROR", error && error.stack ? error.stack : String(error));
-  try { await screenshot(await (await chromium.launch()).newPage(),
-                         "99-failure"); } catch { /* noop */ }
+  try {
+    await screenshot(await (await chromium.launch(
+      BROWSER_EXECUTABLE ? { executablePath: BROWSER_EXECUTABLE } : {})).newPage(),
+      "99-failure");
+  } catch { /* noop */ }
   await stopServer();
   process.exit(1);
 }).finally(async () => {
