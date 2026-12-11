@@ -173,9 +173,7 @@ def test_can_perform_action_permits_low_complexity_for_demo_agent(monkeypatch):
     q = MagicMock(); q.filter.return_value.first.return_value = agent
     db.query.return_value = q
 
-    svc = AgentGovernanceService.__new__(AgentGovernanceService)
-    svc.db = db
-    svc.workspace_id = "default"
+    svc = AgentGovernanceService(db=db, workspace_id="default")
     # ACTION_COMPLEXITY comes from the class; ensure it exists.
     assert hasattr(AgentGovernanceService, "ACTION_COMPLEXITY")
     assert hasattr(AgentGovernanceService, "MATURITY_REQUIREMENTS")
@@ -209,9 +207,7 @@ def test_can_perform_action_blocks_high_complexity_for_demo_agent():
     q = MagicMock(); q.filter.return_value.first.return_value = agent
     db.query.return_value = q
 
-    svc = AgentGovernanceService.__new__(AgentGovernanceService)
-    svc.db = db
-    svc.workspace_id = "default"
+    svc = AgentGovernanceService(db=db, workspace_id="default")
 
     # delete_lead lives at complexity 4 (CRITICAL). Demo bypass caps at 2.
     result = svc.can_perform_action(
