@@ -23,6 +23,17 @@ def _text(value: Any) -> str:
     return "" if value is None else str(value).strip()
 
 
+def _label(value: Any, limit: int = 240) -> str:
+    return " ".join(_text(value).split())[:limit]
+
+
+def _compact_id(value: Any) -> str:
+    text = " ".join(_text(value).split())
+    if len(text) <= 52:
+        return text
+    return f"{text[:25]}...{text[-24:]}"
+
+
 def _payload(value: Any, key: str) -> Dict[str, Any]:
     if not isinstance(value, Mapping):
         return {}
@@ -141,8 +152,9 @@ async def _invoice_reconcile(
             },
         })
     total = (invoice_qty * unit_price + freight).quantize(Decimal("0.01"))
-    invoice_id = (
-        _text(_mapped(invoice, fields["invoice"], "invoice_id")) or po_id)
+    actual_invoice_id = _text(
+        _mapped(invoice, fields["invoice"], "invoice_id"))
+    invoice_id = actual_invoice_id or po_id
     vendor_id = _text(_mapped(purchase, fields["purchase"], "vendor_id"))
     account = _text(_mapped(invoice, fields["invoice"], "account"))
     period = _text(_mapped(invoice, fields["invoice"], "period"))
@@ -160,8 +172,17 @@ async def _invoice_reconcile(
         bill["account"] = account
     if period:
         bill["period"] = period
+    po_label = (
+        f" for purchase order {_compact_id(po_id)}" if po_id else "")
+    invoice_label = (
+        f"Invoice {_compact_id(actual_invoice_id)}"
+        if actual_invoice_id else "Invoice")
+    result_label = _label(
+        f"{invoice_label}{po_label}: quantity {invoice_qty}, "
+        f"unit price {unit_price}, freight {freight}, total")
     return {
         "status": "applied",
+        "result_label": result_label,
         "summary": (
             f"reconciled invoice total {total} {currency} against received "
             f"quantity {received_qty}"),
