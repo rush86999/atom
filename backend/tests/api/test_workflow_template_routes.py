@@ -160,6 +160,73 @@ def _make_list_template(template_id: str, name: str):
     return template
 
 
+def _assert_create_decision(decision, *, payload, operation_id, manager):
+    """Assert the create route crossed the verified decision boundary once."""
+    decision.assert_called_once()
+    args, kwargs = decision.call_args
+    assert len(args) == 1
+    assert args[0] is not None
+    actor = kwargs.pop("actor")
+    assert actor.id == "test-user"
+    assert actor.role == UserRole.ADMIN
+    assert kwargs == {
+        "payload": payload,
+        "operation_id": operation_id,
+        "manager": manager,
+    }
+    manager.create_template.assert_not_called()
+    return actor
+
+
+def _assert_update_decision(decision, *, template_id, updates, operation_id, manager):
+    """Assert the update route crossed the verified decision boundary once."""
+    decision.assert_called_once()
+    args, kwargs = decision.call_args
+    assert len(args) == 1
+    assert args[0] is not None
+    actor = kwargs.pop("actor")
+    assert actor.id == "test-user"
+    assert actor.role == UserRole.ADMIN
+    assert kwargs == {
+        "template_id": template_id,
+        "updates": updates,
+        "operation_id": operation_id,
+        "manager": manager,
+    }
+    manager.update_template.assert_not_called()
+    return actor
+
+
+def _native_execution_steps():
+    """Valid native orchestrator shape (see execution.py admission tests)."""
+    return [
+        {"id": "start", "name": "Start", "step_type": "trigger"},
+        {
+            "id": "hold",
+            "name": "Hold",
+            "step_type": "delay",
+            "parameters": {"duration": 0.05, "unit": "seconds"},
+        },
+    ]
+
+
+def _install_native_execution_template(manager, template_id, workflow_id="wf_123"):
+    """Give the mocked manager a native template plus its dispatch definition."""
+    template = MagicMock()
+    template.template_id = template_id
+    template.name = "Native Execution Template"
+    template.steps = _native_execution_steps()
+    manager.get_template.return_value = template
+    manager.create_workflow_from_template.return_value = {
+        "workflow_id": workflow_id,
+        "workflow_definition": {
+            "name": "Native Execution",
+            "steps": _native_execution_steps(),
+        },
+    }
+    return template
+
+
 # =============================================================================
 # Template Creation Tests
 # =============================================================================
@@ -185,14 +252,54 @@ class TestTemplateCreation:
                 }
             ]
         }
+        expected_payload = {
+            "name": "Test Template",
+            "description": "A test workflow template",
+            "category": "automation",
+            "complexity": "intermediate",
+            "tags": ["test", "automation"],
+            "steps": [
+                {
+                    "step_id": "step_1",
+                    "name": "First Step",
+                    "description": "Initialize",
+                    "step_type": "agent_execution",
+                    "parameters": {"agent_id": "agent_123"},
+                    "depends_on": [],
+                }
+            ],
+        }
+        result = {
+            "status": "applied",
+            "data": {
+                "template_id": "tpl_created",
+                "verification": {"status": "verified", "effect": "committed"},
+            },
+            "operation_id": "op-create-basic",
+            "audit_id": "audit-create-basic",
+        }
 
-        response = client.post("/api/workflow-templates/", json=request)
+        with patch(
+            "api.workflow_template_routes._create_workflow_template_decision",
+            return_value=result,
+        ) as decision:
+            response = client.post("/api/workflow-templates/", json=request)
 
         assert response.status_code == 200
-        data = response.json()
-        assert data["status"] == "success"
-        assert "template_id" in data
-        mock_template_manager.create_template.assert_called_once()
+        assert response.json() == {
+            "status": "success",
+            "template_id": "tpl_created",
+            "message": "Template 'Test Template' created successfully",
+            "verification": {"status": "verified", "effect": "committed"},
+            "operation_id": "op-create-basic",
+            "audit_id": "audit-create-basic",
+        }
+        _assert_create_decision(
+            decision,
+            payload=expected_payload,
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
     def test_create_template_minimal(self, client, mock_template_manager):
         """Test creating template with minimal fields."""
@@ -201,10 +308,42 @@ class TestTemplateCreation:
             "description": "Minimal description",
             "steps": []
         }
+        expected_payload = {
+            "name": "Minimal Template",
+            "description": "Minimal description",
+            "category": "automation",
+            "complexity": "intermediate",
+            "tags": [],
+            "steps": [],
+        }
+        result = {
+            "status": "applied",
+            "data": {"template_id": "tpl_minimal"},
+            "operation_id": None,
+            "audit_id": "audit-create-minimal",
+        }
 
-        response = client.post("/api/workflow-templates/", json=request)
+        with patch(
+            "api.workflow_template_routes._create_workflow_template_decision",
+            return_value=result,
+        ) as decision:
+            response = client.post("/api/workflow-templates/", json=request)
 
         assert response.status_code == 200
+        assert response.json() == {
+            "status": "success",
+            "template_id": "tpl_minimal",
+            "message": "Template 'Minimal Template' created successfully",
+            "verification": None,
+            "operation_id": None,
+            "audit_id": "audit-create-minimal",
+        }
+        _assert_create_decision(
+            decision,
+            payload=expected_payload,
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
     def test_create_template_with_category(self, client, mock_template_manager):
         """Test creating template with category."""
@@ -214,10 +353,42 @@ class TestTemplateCreation:
             "category": "data_processing",
             "steps": []
         }
+        expected_payload = {
+            "name": "Data Processing Template",
+            "description": "Processes data",
+            "category": "data_processing",
+            "complexity": "intermediate",
+            "tags": [],
+            "steps": [],
+        }
+        result = {
+            "status": "applied",
+            "data": {"template_id": "tpl_data_processing"},
+            "operation_id": "op-create-category",
+            "audit_id": "audit-create-category",
+        }
 
-        response = client.post("/api/workflow-templates/", json=request)
+        with patch(
+            "api.workflow_template_routes._create_workflow_template_decision",
+            return_value=result,
+        ) as decision:
+            response = client.post("/api/workflow-templates/", json=request)
 
         assert response.status_code == 200
+        assert response.json() == {
+            "status": "success",
+            "template_id": "tpl_data_processing",
+            "message": "Template 'Data Processing Template' created successfully",
+            "verification": None,
+            "operation_id": "op-create-category",
+            "audit_id": "audit-create-category",
+        }
+        _assert_create_decision(
+            decision,
+            payload=expected_payload,
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
     def test_create_template_multiple_steps(self, client, mock_template_manager):
         """Test creating template with multiple steps."""
@@ -230,10 +401,70 @@ class TestTemplateCreation:
                 {"step_id": "step_3", "name": "Step 3", "step_type": "notification"}
             ]
         }
+        expected_payload = {
+            "name": "Multi-Step Template",
+            "description": "Multiple steps",
+            "category": "automation",
+            "complexity": "intermediate",
+            "tags": [],
+            "steps": [
+                {
+                    "step_id": "step_1",
+                    "name": "Step 1",
+                    "description": "",
+                    "step_type": "agent_execution",
+                    "parameters": [],
+                    "depends_on": [],
+                },
+                {
+                    "step_id": "step_2",
+                    "name": "Step 2",
+                    "description": "",
+                    "step_type": "data_processing",
+                    "parameters": [],
+                    "depends_on": [],
+                },
+                {
+                    "step_id": "step_3",
+                    "name": "Step 3",
+                    "description": "",
+                    "step_type": "notification",
+                    "parameters": [],
+                    "depends_on": [],
+                },
+            ],
+        }
+        result = {
+            "status": "applied",
+            "data": {
+                "template_id": "tpl_multi",
+                "verification": {"status": "verified", "effect": "committed"},
+            },
+            "operation_id": "op-create-multi",
+            "audit_id": "audit-create-multi",
+        }
 
-        response = client.post("/api/workflow-templates/", json=request)
+        with patch(
+            "api.workflow_template_routes._create_workflow_template_decision",
+            return_value=result,
+        ) as decision:
+            response = client.post("/api/workflow-templates/", json=request)
 
         assert response.status_code == 200
+        assert response.json() == {
+            "status": "success",
+            "template_id": "tpl_multi",
+            "message": "Template 'Multi-Step Template' created successfully",
+            "verification": {"status": "verified", "effect": "committed"},
+            "operation_id": "op-create-multi",
+            "audit_id": "audit-create-multi",
+        }
+        _assert_create_decision(
+            decision,
+            payload=expected_payload,
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
     def test_create_template_with_dependencies(self, client, mock_template_manager):
         """Test creating template with step dependencies."""
@@ -246,24 +477,97 @@ class TestTemplateCreation:
                 {"step_id": "step_3", "name": "Step 3", "depends_on": ["step_1", "step_2"]}
             ]
         }
+        expected_payload = {
+            "name": "Template with Dependencies",
+            "description": "Template with step dependencies",
+            "category": "automation",
+            "complexity": "intermediate",
+            "tags": [],
+            "steps": [
+                {
+                    "step_id": "step_1",
+                    "name": "Step 1",
+                    "description": "",
+                    "step_type": "agent_execution",
+                    "parameters": [],
+                    "depends_on": [],
+                },
+                {
+                    "step_id": "step_2",
+                    "name": "Step 2",
+                    "description": "",
+                    "step_type": "agent_execution",
+                    "parameters": [],
+                    "depends_on": ["step_1"],
+                },
+                {
+                    "step_id": "step_3",
+                    "name": "Step 3",
+                    "description": "",
+                    "step_type": "agent_execution",
+                    "parameters": [],
+                    "depends_on": ["step_1", "step_2"],
+                },
+            ],
+        }
+        result = {
+            "status": "applied",
+            "data": {"template_id": "tpl_dependencies"},
+            "operation_id": "op-create-dependencies",
+            "audit_id": "audit-create-dependencies",
+        }
 
-        response = client.post("/api/workflow-templates/", json=request)
+        with patch(
+            "api.workflow_template_routes._create_workflow_template_decision",
+            return_value=result,
+        ) as decision:
+            response = client.post("/api/workflow-templates/", json=request)
 
         assert response.status_code == 200
+        assert response.json() == {
+            "status": "success",
+            "template_id": "tpl_dependencies",
+            "message": "Template 'Template with Dependencies' created successfully",
+            "verification": None,
+            "operation_id": "op-create-dependencies",
+            "audit_id": "audit-create-dependencies",
+        }
+        _assert_create_decision(
+            decision,
+            payload=expected_payload,
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
     def test_create_template_error_handling(self, client, mock_template_manager):
         """Test error handling when template creation fails."""
-        mock_template_manager.create_template.side_effect = Exception("Database error")
-
         request = {
             "name": "Error Template",
             "description": "Should fail",
             "steps": []
         }
+        expected_payload = {
+            "name": "Error Template",
+            "description": "Should fail",
+            "category": "automation",
+            "complexity": "intermediate",
+            "tags": [],
+            "steps": [],
+        }
 
-        response = client.post("/api/workflow-templates/", json=request)
+        with patch(
+            "api.workflow_template_routes._create_workflow_template_decision",
+            side_effect=Exception("Database error"),
+        ) as decision:
+            response = client.post("/api/workflow-templates/", json=request)
 
         assert response.status_code == 500
+        _assert_create_decision(
+            decision,
+            payload=expected_payload,
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
 
 # =============================================================================
@@ -455,21 +759,89 @@ class TestTemplateUpdate:
         request = {
             "name": "Updated Name"
         }
+        result = {
+            "status": "applied",
+            "data": {
+                "template": {
+                    "template_id": sample_template_id,
+                    "name": "Updated Name",
+                },
+                "verification": {"status": "verified", "effect": "committed"},
+            },
+            "operation_id": "op-update-name",
+            "audit_id": "audit-update-name",
+        }
 
-        response = client.put(f"/api/workflow-templates/{sample_template_id}", json=request)
+        with patch(
+            "api.workflow_template_routes._update_workflow_template_decision",
+            return_value=result,
+        ) as decision:
+            response = client.put(
+                f"/api/workflow-templates/{sample_template_id}", json=request)
 
         assert response.status_code == 200
-        mock_template_manager.update_template.assert_called_once()
+        assert response.json() == {
+            "status": "success",
+            "message": f"Template {sample_template_id} updated",
+            "template": {
+                "template_id": sample_template_id,
+                "name": "Updated Name",
+            },
+            "verification": {"status": "verified", "effect": "committed"},
+            "operation_id": "op-update-name",
+            "audit_id": "audit-update-name",
+        }
+        _assert_update_decision(
+            decision,
+            template_id=sample_template_id,
+            updates={"name": "Updated Name"},
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
     def test_update_template_description(self, client, mock_template_manager, sample_template_id):
         """Test updating template description."""
         request = {
             "description": "Updated description"
         }
+        result = {
+            "status": "applied",
+            "data": {
+                "template": {
+                    "template_id": sample_template_id,
+                    "description": "Updated description",
+                },
+            },
+            "operation_id": None,
+            "audit_id": "audit-update-description",
+        }
 
-        response = client.put(f"/api/workflow-templates/{sample_template_id}", json=request)
+        with patch(
+            "api.workflow_template_routes._update_workflow_template_decision",
+            return_value=result,
+        ) as decision:
+            response = client.put(
+                f"/api/workflow-templates/{sample_template_id}", json=request)
 
         assert response.status_code == 200
+        assert response.json() == {
+            "status": "success",
+            "message": f"Template {sample_template_id} updated",
+            "template": {
+                "template_id": sample_template_id,
+                "description": "Updated description",
+            },
+            "verification": None,
+            "operation_id": None,
+            "audit_id": "audit-update-description",
+        }
+        _assert_update_decision(
+            decision,
+            template_id=sample_template_id,
+            updates={"description": "Updated description"},
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
     def test_update_template_steps(self, client, mock_template_manager, sample_template_id):
         """Test updating template steps."""
@@ -478,20 +850,95 @@ class TestTemplateUpdate:
                 {"step_id": "new_step", "name": "New Step"}
             ]
         }
+        expected_updates = {
+            "steps": [{
+                "id": "new_step",
+                "name": "New Step",
+                "description": "",
+                "step_type": "action",
+                "parameters": [],
+                "depends_on": [],
+                "condition": None,
+            }]
+        }
+        result = {
+            "status": "applied",
+            "data": {"template": {
+                "template_id": sample_template_id,
+                "steps": expected_updates["steps"],
+            }},
+            "operation_id": "op-update-steps",
+            "audit_id": "audit-update-steps",
+        }
 
-        response = client.put(f"/api/workflow-templates/{sample_template_id}", json=request)
+        with patch(
+            "api.workflow_template_routes._update_workflow_template_decision",
+            return_value=result,
+        ) as decision:
+            response = client.put(
+                f"/api/workflow-templates/{sample_template_id}", json=request)
 
         assert response.status_code == 200
+        assert response.json() == {
+            "status": "success",
+            "message": f"Template {sample_template_id} updated",
+            "template": {
+                "template_id": sample_template_id,
+                "steps": expected_updates["steps"],
+            },
+            "verification": None,
+            "operation_id": "op-update-steps",
+            "audit_id": "audit-update-steps",
+        }
+        _assert_update_decision(
+            decision,
+            template_id=sample_template_id,
+            updates=expected_updates,
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
     def test_update_template_tags(self, client, mock_template_manager, sample_template_id):
         """Test updating template tags."""
         request = {
             "tags": ["updated", "tags"]
         }
+        result = {
+            "status": "applied",
+            "data": {"template": {
+                "template_id": sample_template_id,
+                "tags": ["updated", "tags"],
+            }},
+            "operation_id": "op-update-tags",
+            "audit_id": "audit-update-tags",
+        }
 
-        response = client.put(f"/api/workflow-templates/{sample_template_id}", json=request)
+        with patch(
+            "api.workflow_template_routes._update_workflow_template_decision",
+            return_value=result,
+        ) as decision:
+            response = client.put(
+                f"/api/workflow-templates/{sample_template_id}", json=request)
 
         assert response.status_code == 200
+        assert response.json() == {
+            "status": "success",
+            "message": f"Template {sample_template_id} updated",
+            "template": {
+                "template_id": sample_template_id,
+                "tags": ["updated", "tags"],
+            },
+            "verification": None,
+            "operation_id": "op-update-tags",
+            "audit_id": "audit-update-tags",
+        }
+        _assert_update_decision(
+            decision,
+            template_id=sample_template_id,
+            updates={"tags": ["updated", "tags"]},
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
     def test_update_template_no_updates(self, client, sample_template_id):
         """Test updating template with no updates provided."""
@@ -503,23 +950,43 @@ class TestTemplateUpdate:
 
     def test_update_template_not_found(self, client, mock_template_manager, sample_template_id):
         """Test updating non-existent template."""
-        mock_template_manager.update_template.side_effect = ValueError("Template not found")
-
         request = {"name": "Updated Name"}
 
-        response = client.put(f"/api/workflow-templates/{sample_template_id}", json=request)
+        with patch(
+            "api.workflow_template_routes._update_workflow_template_decision",
+            side_effect=ValueError("Template not found"),
+        ) as decision:
+            response = client.put(
+                f"/api/workflow-templates/{sample_template_id}", json=request)
 
         assert response.status_code == 404
+        _assert_update_decision(
+            decision,
+            template_id=sample_template_id,
+            updates={"name": "Updated Name"},
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
     def test_update_template_error_handling(self, client, mock_template_manager, sample_template_id):
         """Test error handling when update fails."""
-        mock_template_manager.update_template.side_effect = Exception("Server error")
-
         request = {"name": "Updated Name"}
 
-        response = client.put(f"/api/workflow-templates/{sample_template_id}", json=request)
+        with patch(
+            "api.workflow_template_routes._update_workflow_template_decision",
+            side_effect=Exception("Server error"),
+        ) as decision:
+            response = client.put(
+                f"/api/workflow-templates/{sample_template_id}", json=request)
 
         assert response.status_code == 500
+        _assert_update_decision(
+            decision,
+            template_id=sample_template_id,
+            updates={"name": "Updated Name"},
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
 
 # =============================================================================
@@ -648,11 +1115,9 @@ class TestTemplateExecution:
     """Tests for template execution endpoint."""
 
     def test_execute_template_basic(self, client, mock_template_manager, sample_template_id):
-        """Test executing template with basic parameters."""
-        mock_template_manager.create_workflow_from_template.return_value = {
-            "workflow_id": "wf_123",
-            "status": "created"
-        }
+        """Test executing a native template with basic parameters."""
+        _install_native_execution_template(
+            mock_template_manager, sample_template_id)
 
         mock_orchestrator = MagicMock()
         mock_context = MagicMock()
@@ -662,12 +1127,46 @@ class TestTemplateExecution:
 
         mock_orchestrator.execute_workflow = AsyncMock(return_value=mock_context)
 
-        with patch('advanced_workflow_orchestrator.get_orchestrator', return_value=mock_orchestrator):
-            response = client.post(f"/api/workflow-templates/{sample_template_id}/execute?param1=value1")
+        with patch(
+            'advanced_workflow_orchestrator.get_orchestrator',
+            return_value=mock_orchestrator,
+        ), patch(
+            'api.workflow_template_routes.require_workflow_executor_definition',
+            new=AsyncMock(return_value=None),
+        ):
+            response = client.post(
+                f"/api/workflow-templates/{sample_template_id}/execute",
+                json={"param1": "value1"},
+            )
 
-        # The endpoint might fail due to async complexity, but we test the flow
-        # Just ensure it doesn't crash completely
-        assert response.status_code in [200, 500]
+        assert response.status_code == 200
+        assert response.json() == {
+            "status": "success",
+            "execution_id": "wf_123",
+            "workflow_status": "running",
+            "message": "Workflow executed. Status: running",
+        }
+
+        mock_orchestrator.register_workflow.assert_called_once()
+        mock_orchestrator.execute_workflow.assert_awaited_once()
+        args, kwargs = mock_orchestrator.execute_workflow.await_args
+        assert args == ("wf_123",)
+        assert kwargs["input_data"] == {"param1": "value1"}
+        execution_context = kwargs["execution_context"]
+        assert execution_context["source"] == "visual_builder"
+        assert execution_context["agent_id"] is None
+        assert execution_context["user_id"] == "test-user"
+        assert "tenant_id" in execution_context
+
+        mock_template_manager.create_workflow_from_template.assert_called_once()
+        create_kwargs = mock_template_manager.create_workflow_from_template.call_args.kwargs
+        assert create_kwargs["template_id"] == sample_template_id
+        assert create_kwargs["workflow_name"] == (
+            f"Execution of {sample_template_id}")
+        assert create_kwargs["template_parameters"] == {"param1": "value1"}
+        assert create_kwargs["record_usage"] is False
+        assert create_kwargs["selected_template"] is not None
+        mock_template_manager.record_template_usage.assert_called_once()
 
     def test_execute_template_not_found(self, client, mock_template_manager, sample_template_id):
         """Test executing non-existent template."""
@@ -722,20 +1221,35 @@ class TestTemplateCreationErrorPaths:
     """Tests for template creation error paths and edge cases."""
 
     def test_create_template_duplicate_name(self, client, mock_template_manager):
-        """Test creating template with duplicate name handled correctly."""
-        # Simulate duplicate name error from service
-        mock_template_manager.create_template.side_effect = ValueError("Template with this name already exists")
-
+        """Test a duplicate-name decision error is surfaced by the route."""
         request = {
             "name": "Duplicate Template",
             "description": "Should fail",
             "steps": []
         }
+        expected_payload = {
+            "name": "Duplicate Template",
+            "description": "Should fail",
+            "category": "automation",
+            "complexity": "intermediate",
+            "tags": [],
+            "steps": [],
+        }
 
-        response = client.post("/api/workflow-templates/", json=request)
+        with patch(
+            "api.workflow_template_routes._create_workflow_template_decision",
+            side_effect=ValueError("Template with this name already exists"),
+        ) as decision:
+            response = client.post("/api/workflow-templates/", json=request)
 
         # Should return 500 with error details
         assert response.status_code == 500
+        _assert_create_decision(
+            decision,
+            payload=expected_payload,
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
     def test_create_template_invalid_complexity(self, client):
         """Test creating template with invalid complexity value returns 422."""
@@ -767,35 +1281,81 @@ class TestTemplateCreationErrorPaths:
         assert response.status_code == 422
 
     def test_create_template_service_error(self, client, mock_template_manager):
-        """Test template manager exception returns 500."""
-        mock_template_manager.create_template.side_effect = Exception("Service unavailable")
-
+        """Test decision-service exception returns 500."""
         request = {
             "name": "Error Template",
             "description": "Should fail with service error",
             "steps": []
         }
+        expected_payload = {
+            "name": "Error Template",
+            "description": "Should fail with service error",
+            "category": "automation",
+            "complexity": "intermediate",
+            "tags": [],
+            "steps": [],
+        }
 
-        response = client.post("/api/workflow-templates/", json=request)
+        with patch(
+            "api.workflow_template_routes._create_workflow_template_decision",
+            side_effect=Exception("Service unavailable"),
+        ) as decision:
+            response = client.post("/api/workflow-templates/", json=request)
 
         assert response.status_code == 500
+        _assert_create_decision(
+            decision,
+            payload=expected_payload,
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
     def test_create_template_empty_steps(self, client, mock_template_manager):
         """Test creating template with empty steps list succeeds."""
-        mock_template = MagicMock()
-        mock_template.template_id = "tpl_empty"
-        mock_template.name = "Empty Steps Template"
-        mock_template_manager.create_template.return_value = mock_template
-
         request = {
             "name": "Empty Steps Template",
             "description": "Template with no steps",
             "steps": []
         }
+        expected_payload = {
+            "name": "Empty Steps Template",
+            "description": "Template with no steps",
+            "category": "automation",
+            "complexity": "intermediate",
+            "tags": [],
+            "steps": [],
+        }
+        result = {
+            "status": "applied",
+            "data": {
+                "template_id": "tpl_empty",
+                "verification": {"status": "verified", "effect": "committed"},
+            },
+            "operation_id": "op-create-empty",
+            "audit_id": "audit-create-empty",
+        }
 
-        response = client.post("/api/workflow-templates/", json=request)
+        with patch(
+            "api.workflow_template_routes._create_workflow_template_decision",
+            return_value=result,
+        ) as decision:
+            response = client.post("/api/workflow-templates/", json=request)
 
         assert response.status_code == 200
+        assert response.json() == {
+            "status": "success",
+            "template_id": "tpl_empty",
+            "message": "Template 'Empty Steps Template' created successfully",
+            "verification": {"status": "verified", "effect": "committed"},
+            "operation_id": "op-create-empty",
+            "audit_id": "audit-create-empty",
+        }
+        _assert_create_decision(
+            decision,
+            payload=expected_payload,
+            operation_id=None,
+            manager=mock_template_manager,
+        )
 
 
 # =============================================================================
@@ -815,20 +1375,35 @@ class TestTemplateExecutionErrorPaths:
 
     def test_execute_template_invalid_parameters(self, client, mock_template_manager, sample_template_id):
         """Test executing template with invalid parameters."""
-        # Service returns workflow_id but orchestrator fails
-        mock_template_manager.create_workflow_from_template.return_value = {
-            "workflow_id": "wf_invalid",
-            "status": "created"
-        }
+        # A valid native workflow reaches dispatch; the orchestrator then fails.
+        _install_native_execution_template(
+            mock_template_manager, sample_template_id,
+            workflow_id="wf_invalid")
 
         mock_orchestrator = MagicMock()
-        mock_orchestrator.execute_workflow = AsyncMock(side_effect=Exception("Invalid parameters"))
+        mock_orchestrator.execute_workflow = AsyncMock(
+            side_effect=Exception("Invalid parameters"))
 
-        with patch('advanced_workflow_orchestrator.get_orchestrator', return_value=mock_orchestrator):
-            response = client.post(f"/api/workflow-templates/{sample_template_id}/execute", json={"invalid": "params"})
+        with patch(
+            'advanced_workflow_orchestrator.get_orchestrator',
+            return_value=mock_orchestrator,
+        ), patch(
+            'api.workflow_template_routes.require_workflow_executor_definition',
+            new=AsyncMock(return_value=None),
+        ):
+            response = client.post(
+                f"/api/workflow-templates/{sample_template_id}/execute",
+                json={"invalid": "params"},
+            )
 
-        # Should return 500 due to orchestrator error
         assert response.status_code == 500
+        mock_orchestrator.register_workflow.assert_called_once()
+        mock_orchestrator.execute_workflow.assert_awaited_once()
+        args, kwargs = mock_orchestrator.execute_workflow.await_args
+        assert args == ("wf_invalid",)
+        assert kwargs["input_data"] == {"invalid": "params"}
+        create_kwargs = mock_template_manager.create_workflow_from_template.call_args.kwargs
+        assert create_kwargs["template_parameters"] == {"invalid": "params"}
 
     def test_execute_template_instantiation_failure(self, client, mock_template_manager, sample_template_id):
         """Test workflow instantiation failure handled gracefully."""
@@ -840,18 +1415,31 @@ class TestTemplateExecutionErrorPaths:
 
     def test_execute_template_orchestrator_error(self, client, mock_template_manager, sample_template_id):
         """Test orchestrator exception during execute_template."""
-        mock_template_manager.create_workflow_from_template.return_value = {
-            "workflow_id": "wf_123",
-            "status": "created"
-        }
+        _install_native_execution_template(
+            mock_template_manager, sample_template_id)
 
         mock_orchestrator = MagicMock()
-        mock_orchestrator.execute_workflow = AsyncMock(side_effect=Exception("Orchestrator error"))
+        mock_orchestrator.execute_workflow = AsyncMock(
+            side_effect=Exception("Orchestrator error"))
 
-        with patch('advanced_workflow_orchestrator.get_orchestrator', return_value=mock_orchestrator):
-            response = client.post(f"/api/workflow-templates/{sample_template_id}/execute")
+        with patch(
+            'advanced_workflow_orchestrator.get_orchestrator',
+            return_value=mock_orchestrator,
+        ), patch(
+            'api.workflow_template_routes.require_workflow_executor_definition',
+            new=AsyncMock(return_value=None),
+        ):
+            response = client.post(
+                f"/api/workflow-templates/{sample_template_id}/execute")
 
         assert response.status_code == 500
+        mock_orchestrator.register_workflow.assert_called_once()
+        mock_orchestrator.execute_workflow.assert_awaited_once()
+        args, kwargs = mock_orchestrator.execute_workflow.await_args
+        assert args == ("wf_123",)
+        assert kwargs["input_data"] == {}
+        create_kwargs = mock_template_manager.create_workflow_from_template.call_args.kwargs
+        assert create_kwargs["template_parameters"] == {}
 
 
 # =============================================================================
