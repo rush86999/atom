@@ -160,12 +160,17 @@ describe('Agent Chat Feature Parity', () => {
 
   describe('Agent maturity levels', () => {
     it('should support all agent maturity levels', () => {
-      const maturityLevels = Object.values(AgentMaturity);
+      // UNKNOWN is a UI sentinel for an unrecognized/missing maturity value,
+      // not a fifth maturity level that participates in cross-platform parity.
+      const maturityLevels = Object.values(AgentMaturity).filter(
+        (level) => String(level) !== 'UNKNOWN'
+      );
 
       expect(maturityLevels).toContain('STUDENT');
       expect(maturityLevels).toContain('INTERN');
       expect(maturityLevels).toContain('SUPERVISED');
       expect(maturityLevels).toContain('AUTONOMOUS');
+      expect(maturityLevels).not.toContain('UNKNOWN');
       expect(maturityLevels.length).toBe(4);
     });
   });

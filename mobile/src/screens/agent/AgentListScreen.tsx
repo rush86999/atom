@@ -13,14 +13,16 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
-  Dimensions,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Icon, MD3Colors } from 'react-native-paper';
-import { agentService } from '../../services/agentService';
-import { Agent, AgentMaturity, AgentStatus, AgentFilters, AgentCapability } from '../../types/agent';
-
-const { width } = Dimensions.get('window');
+import { agentService, applyAgentFilters } from '../../services/agentService';
+import {
+  Agent,
+  AgentAvailability,
+  AgentMaturity,
+  AgentStatus,
+} from '../../types/agent';
 
 export function AgentListScreen() {
   const navigation = useNavigation();
@@ -33,7 +35,7 @@ export function AgentListScreen() {
 
   // Filters
   const [maturityFilter, setMaturityFilter] = useState<AgentMaturity | 'ALL'>('ALL');
-  const [statusFilter, setStatusFilter] = useState<AgentStatus | 'ALL'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<AgentAvailability | 'ALL'>('ALL');
   const [capabilityFilter, setCapabilityFilter] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<'name' | 'created_at' | 'last_execution'>('name');
   const [showFilters, setShowFilters] = useState(false);
@@ -46,10 +48,19 @@ export function AgentListScreen() {
   }, []);
 
   /**
-   * Apply filters
+   * Apply filters locally using the catalogue service's shared filter logic.
+   * The mounted route only filters by category server-side.
    */
   useEffect(() => {
-    applyFilters();
+    setFilteredAgents(
+      applyAgentFilters(agents, {
+        search_query: searchQuery,
+        maturity: maturityFilter,
+        status: statusFilter,
+        capability: capabilityFilter ?? undefined,
+        sort_by: sortBy,
+      })
+    );
   }, [agents, searchQuery, maturityFilter, statusFilter, capabilityFilter, sortBy]);
 
   /**
@@ -57,15 +68,10 @@ export function AgentListScreen() {
    */
   const loadAgents = async () => {
     try {
-      const filters: AgentFilters = {
-        maturity: maturityFilter !== 'ALL' ? maturityFilter : undefined,
-        status: statusFilter !== 'ALL' ? statusFilter : undefined,
-        capability: capabilityFilter || undefined,
-        sort_by: sortBy,
-        sort_order: 'asc',
-      };
-
-      const response = await agentService.getAgents(filters);
+      // The catalogue endpoint cannot filter by maturity/availability/
+      // capability/search/sort. Fetch the honest projection once and apply
+      // those dimensions locally so resetting a filter can restore the list.
+      const response = await agentService.getAgents();
       if (response.success && response.data) {
         setAgents(response.data);
       } else {
@@ -88,66 +94,12 @@ export function AgentListScreen() {
   };
 
   /**
-   * Apply filters and search
-   */
-  const applyFilters = () => {
-    let filtered = [...agents];
-
-    // Search filter
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      filtered = filtered.filter(
-        (agent) =>
-          agent.name.toLowerCase().includes(query) ||
-          agent.description.toLowerCase().includes(query) ||
-          agent.capabilities.some((cap) => cap.name.toLowerCase().includes(query))
-      );
-    }
-
-    // Maturity filter
-    if (maturityFilter !== 'ALL') {
-      filtered = filtered.filter((agent) => agent.maturity_level === maturityFilter);
-    }
-
-    // Status filter
-    if (statusFilter !== 'ALL') {
-      filtered = filtered.filter((agent) => agent.status === statusFilter);
-    }
-
-    // Capability filter
-    if (capabilityFilter) {
-      filtered = filtered.filter((agent) =>
-        agent.capabilities.some((cap) => cap.name === capabilityFilter && cap.enabled)
-      );
-    }
-
-    // Sort
-    filtered.sort((a, b) => {
-      switch (sortBy) {
-        case 'name':
-          return a.name.localeCompare(b.name);
-        case 'created_at':
-          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-        case 'last_execution':
-          if (!a.last_execution_at && !b.last_execution_at) return 0;
-          if (!a.last_execution_at) return 1;
-          if (!b.last_execution_at) return -1;
-          return new Date(b.last_execution_at).getTime() - new Date(a.last_execution_at).getTime();
-        default:
-          return 0;
-      }
-    });
-
-    setFilteredAgents(filtered);
-  };
-
-  /**
-   * Get unique capabilities from all agents
+   * Get unique capabilities from all agents that actually reported them.
    */
   const getAllCapabilities = (): string[] => {
     const capabilities = new Set<string>();
     agents.forEach((agent) => {
-      agent.capabilities.forEach((cap) => {
+      (agent.capabilities || []).forEach((cap) => {
         if (cap.enabled) {
           capabilities.add(cap.name);
         }
@@ -155,6 +107,33 @@ export function AgentListScreen() {
     });
     return Array.from(capabilities).sort();
   };
+
+  /**
+   * Get availability values the backend actually returned. Values such as
+   * "STUDENT" are maturity tiers, not availability, and are excluded by the
+   * service projection before they reach this screen.
+   */
+  const getKnownStatuses = (): string[] => {
+    const statuses = new Set<string>();
+    agents.forEach((agent) => {
+      const status = String(agent.status || '');
+      if (status && status.toLowerCase() !== AgentStatus.UNKNOWN) {
+        statuses.add(status);
+      }
+    });
+    return Array.from(statuses).sort();
+  };
+
+  const knownStatuses = getKnownStatuses();
+  const allCapabilities = getAllCapabilities();
+  const hasKnownMaturity = agents.some(
+    (agent) =>
+      String(agent.maturity_level || '').toUpperCase() !== AgentMaturity.UNKNOWN
+  );
+  const hasCreatedAt = agents.some((agent) => Boolean(agent.created_at));
+  const hasLastExecution = agents.some((agent) =>
+    Boolean(agent.last_execution_at)
+  );
 
   /**
    * Navigate to agent chat
@@ -169,69 +148,91 @@ export function AgentListScreen() {
    * Render agent item
    */
   const renderAgent = useCallback(
-    ({ item }: { item: Agent }) => (
-      <TouchableOpacity style={styles.agentCard} onPress={() => openAgentChat(item)}>
-        {/* Agent Header */}
-        <View style={styles.agentHeader}>
-          <View style={styles.agentIcon}>
-            <Icon source="robot" size={32} color={getMaturityColor(item.maturity_level)} />
-          </View>
+    ({ item }: { item: Agent }) => {
+      const capabilities = item.capabilities || [];
+      const maturityKnown =
+        String(item.maturity_level || '').toUpperCase() !==
+        AgentMaturity.UNKNOWN;
+      const availabilityKnown =
+        String(item.status || '').toLowerCase() !== AgentStatus.UNKNOWN;
+      const hasConfidence = typeof item.confidence_score === 'number';
 
-          <View style={styles.agentInfo}>
-            <View style={styles.agentNameRow}>
-              <Text style={styles.agentName}>{item.name}</Text>
-              <View
-                style={[
-                  styles.maturityBadge,
-                  { backgroundColor: getMaturityColor(item.maturity_level) },
-                ]}
-              >
-                <Text style={styles.maturityBadgeText}>{item.maturity_level}</Text>
+      return (
+        <TouchableOpacity style={styles.agentCard} onPress={() => openAgentChat(item)}>
+          {/* Agent Header */}
+          <View style={styles.agentHeader}>
+            <View style={styles.agentIcon}>
+              <Icon source="robot" size={32} color={getMaturityColor(item.maturity_level)} />
+            </View>
+
+            <View style={styles.agentInfo}>
+              <View style={styles.agentNameRow}>
+                <Text style={styles.agentName}>{item.name}</Text>
+                {maturityKnown && (
+                  <View
+                    style={[
+                      styles.maturityBadge,
+                      { backgroundColor: getMaturityColor(item.maturity_level) },
+                    ]}
+                  >
+                    <Text style={styles.maturityBadgeText}>{item.maturity_level}</Text>
+                  </View>
+                )}
               </View>
-            </View>
 
-            <Text style={styles.agentDescription} numberOfLines={2}>
-              {item.description}
-            </Text>
+              {item.description ? (
+                <Text style={styles.agentDescription} numberOfLines={2}>
+                  {item.description}
+                </Text>
+              ) : null}
+            </View>
           </View>
-        </View>
 
-        {/* Agent Status */}
-        <View style={styles.agentStatus}>
-          <View style={[styles.statusDot, { backgroundColor: getStatusColor(item.status)}]} />
-          <Text style={styles.statusText}>{item.status}</Text>
+          {/* Availability (only when the backend actually reported it) */}
+          <View style={styles.agentStatus}>
+            {availabilityKnown ? (
+              <>
+                <View style={[styles.statusDot, { backgroundColor: getStatusColor(item.status) }]} />
+                <Text style={styles.statusText}>{item.status}</Text>
+              </>
+            ) : (
+              <Text style={styles.unknownStatusText}>Availability not reported</Text>
+            )}
 
-          {item.confidence_score && (
-            <Text style={styles.confidenceText}>
-              Confidence: {Math.round(item.confidence_score * 100)}%
-            </Text>
-          )}
+            {hasConfidence && (
+              <Text style={styles.confidenceText}>
+                Confidence: {Math.round((item.confidence_score || 0) * 100)}%
+              </Text>
+            )}
 
-          {item.last_execution_at && (
-            <Text style={styles.lastExecutionText}>
-              Last: {formatRelativeTime(item.last_execution_at)}
-            </Text>
-          )}
-        </View>
+            {item.last_execution_at && (
+              <Text style={styles.lastExecutionText}>
+                Last: {formatRelativeTime(item.last_execution_at)}
+              </Text>
+            )}
+          </View>
 
-        {/* Capabilities */}
-        <View style={styles.capabilities}>
-          {item.capabilities.slice(0, 4).map((cap) => (
-            <View key={cap.name} style={styles.capabilityChip}>
-              <Icon
-                source={cap.enabled ? 'check-circle' : 'cancel'}
-                size={12}
-                color={cap.enabled ? MD3Colors.primary50 : MD3Colors.secondary50}
-              />
-              <Text style={styles.capabilityText}>{cap.name}</Text>
+          {/* Capabilities (only when the API actually returned them) */}
+          {capabilities.length > 0 && (
+            <View style={styles.capabilities}>
+              {capabilities.slice(0, 4).map((cap) => (
+                <View key={cap.name} style={styles.capabilityChip}>
+                  <Icon
+                    source={cap.enabled ? 'check-circle' : 'cancel'}
+                    size={12}
+                    color={cap.enabled ? MD3Colors.primary50 : MD3Colors.secondary50}
+                  />
+                  <Text style={styles.capabilityText}>{cap.name}</Text>
+                </View>
+              ))}
+              {capabilities.length > 4 && (
+                <Text style={styles.moreCapabilitiesText}>+{capabilities.length - 4} more</Text>
+              )}
             </View>
-          ))}
-          {item.capabilities.length > 4 && (
-            <Text style={styles.moreCapabilitiesText}>+{item.capabilities.length - 4} more</Text>
           )}
-        </View>
-      </TouchableOpacity>
-    ),
+        </TouchableOpacity>
+      );
+    },
     []
   );
 
@@ -304,70 +305,82 @@ export function AgentListScreen() {
       {/* Filters */}
       {showFilters && (
         <View style={styles.filtersContainer}>
-          {/* Maturity Filter */}
-          <View style={styles.filterSection}>
-            <Text style={styles.filterSectionTitle}>Maturity Level</Text>
-            <View style={styles.filterChips}>
-              {renderFilterChip('All', 'ALL', maturityFilter === 'ALL', () =>
-                setMaturityFilter('ALL')
-              )}
-              {renderFilterChip('Autonomous', AgentMaturity.AUTONOMOUS, maturityFilter === AgentMaturity.AUTONOMOUS, () =>
-                setMaturityFilter(AgentMaturity.AUTONOMOUS)
-              )}
-              {renderFilterChip('Supervised', AgentMaturity.SUPERVISED, maturityFilter === AgentMaturity.SUPERVISED, () =>
-                setMaturityFilter(AgentMaturity.SUPERVISED)
-              )}
-              {renderFilterChip('Intern', AgentMaturity.INTERN, maturityFilter === AgentMaturity.INTERN, () =>
-                setMaturityFilter(AgentMaturity.INTERN)
-              )}
-              {renderFilterChip('Student', AgentMaturity.STUDENT, maturityFilter === AgentMaturity.STUDENT, () =>
-                setMaturityFilter(AgentMaturity.STUDENT)
-              )}
+          {/* Maturity Filter — only when at least one agent exposed a real
+              governance tier. Runtime-only statuses are not maturity. */}
+          {hasKnownMaturity && (
+            <View style={styles.filterSection}>
+              <Text style={styles.filterSectionTitle}>Maturity Level</Text>
+              <View style={styles.filterChips}>
+                {renderFilterChip('All', 'ALL', maturityFilter === 'ALL', () =>
+                  setMaturityFilter('ALL')
+                )}
+                {renderFilterChip('Autonomous', AgentMaturity.AUTONOMOUS, maturityFilter === AgentMaturity.AUTONOMOUS, () =>
+                  setMaturityFilter(AgentMaturity.AUTONOMOUS)
+                )}
+                {renderFilterChip('Supervised', AgentMaturity.SUPERVISED, maturityFilter === AgentMaturity.SUPERVISED, () =>
+                  setMaturityFilter(AgentMaturity.SUPERVISED)
+                )}
+                {renderFilterChip('Intern', AgentMaturity.INTERN, maturityFilter === AgentMaturity.INTERN, () =>
+                  setMaturityFilter(AgentMaturity.INTERN)
+                )}
+                {renderFilterChip('Student', AgentMaturity.STUDENT, maturityFilter === AgentMaturity.STUDENT, () =>
+                  setMaturityFilter(AgentMaturity.STUDENT)
+                )}
+              </View>
             </View>
-          </View>
+          )}
 
-          {/* Status Filter */}
-          <View style={styles.filterSection}>
-            <Text style={styles.filterSectionTitle}>Status</Text>
-            <View style={styles.filterChips}>
-              {renderFilterChip('Online', AgentStatus.ONLINE, statusFilter === AgentStatus.ONLINE, () =>
-                setStatusFilter(AgentStatus.ONLINE)
-              )}
-              {renderFilterChip('Offline', AgentStatus.OFFLINE, statusFilter === AgentStatus.OFFLINE, () =>
-                setStatusFilter(AgentStatus.OFFLINE)
-              )}
-              {renderFilterChip('All', 'ALL', statusFilter === 'ALL', () =>
-                setStatusFilter('ALL')
-              )}
+          {/* Availability Filter — only when the backend returned real
+              runtime/availability values. A maturity tier is not availability. */}
+          {knownStatuses.length > 0 && (
+            <View style={styles.filterSection}>
+              <Text style={styles.filterSectionTitle}>Status</Text>
+              <View style={styles.filterChips}>
+                {renderFilterChip('All', 'ALL', statusFilter === 'ALL', () =>
+                  setStatusFilter('ALL')
+                )}
+                {knownStatuses.map((status) =>
+                  renderFilterChip(
+                    formatStatusLabel(status),
+                    status,
+                    statusFilter === status,
+                    () => setStatusFilter(status as AgentAvailability)
+                  )
+                )}
+              </View>
             </View>
-          </View>
+          )}
 
-          {/* Capability Filter */}
-          <View style={styles.filterSection}>
-            <Text style={styles.filterSectionTitle}>Capability</Text>
-            <View style={styles.filterChips}>
-              {renderFilterChip('All', '__all__', capabilityFilter === null, () =>
-                setCapabilityFilter(null)
-              )}
-              {getAllCapabilities().map((cap) =>
-                renderFilterChip(cap, cap, capabilityFilter === cap, () =>
-                  setCapabilityFilter(cap === capabilityFilter ? null : cap)
-                )
-              )}
+          {/* Capability Filter — hidden when no agent reported capabilities. */}
+          {allCapabilities.length > 0 && (
+            <View style={styles.filterSection}>
+              <Text style={styles.filterSectionTitle}>Capability</Text>
+              <View style={styles.filterChips}>
+                {renderFilterChip('All', '__all__', capabilityFilter === null, () =>
+                  setCapabilityFilter(null)
+                )}
+                {allCapabilities.map((cap) =>
+                  renderFilterChip(cap, cap, capabilityFilter === cap, () =>
+                    setCapabilityFilter(cap === capabilityFilter ? null : cap)
+                  )
+                )}
+              </View>
             </View>
-          </View>
+          )}
 
-          {/* Sort By */}
+          {/* Sort By — only offer dimensions with real values. */}
           <View style={styles.filterSection}>
             <Text style={styles.filterSectionTitle}>Sort By</Text>
             <View style={styles.filterChips}>
               {renderFilterChip('Name', 'name', sortBy === 'name', () => setSortBy('name'))}
-              {renderFilterChip('Recent', 'last_execution', sortBy === 'last_execution', () =>
-                setSortBy('last_execution')
-              )}
-              {renderFilterChip('Created', 'created_at', sortBy === 'created_at', () =>
-                setSortBy('created_at')
-              )}
+              {hasLastExecution &&
+                renderFilterChip('Recent', 'last_execution', sortBy === 'last_execution', () =>
+                  setSortBy('last_execution')
+                )}
+              {hasCreatedAt &&
+                renderFilterChip('Created', 'created_at', sortBy === 'created_at', () =>
+                  setSortBy('created_at')
+                )}
             </View>
           </View>
         </View>
@@ -398,7 +411,10 @@ export function AgentListScreen() {
             <Icon source="robot-off" size={64} color={MD3Colors.secondary20} />
             <Text style={styles.emptyText}>No agents found</Text>
             <Text style={styles.emptySubtext}>
-              {searchQuery || maturityFilter !== 'ALL' || statusFilter !== 'ALL'
+              {searchQuery ||
+              maturityFilter !== 'ALL' ||
+              statusFilter !== 'ALL' ||
+              capabilityFilter !== null
                 ? 'Try adjusting your filters or search query'
                 : 'No agents available'}
             </Text>
@@ -472,6 +488,10 @@ function formatRelativeTime(timestamp: string): string {
   if (diffHours < 24) return `${diffHours}h ago`;
   if (diffDays < 7) return `${diffDays}d ago`;
   return then.toLocaleDateString();
+}
+
+function formatStatusLabel(status: string): string {
+  return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
 const styles = StyleSheet.create({
@@ -663,6 +683,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#666',
     textTransform: 'capitalize',
+  },
+  unknownStatusText: {
+    fontSize: 12,
+    color: '#999',
+    fontStyle: 'italic',
   },
   confidenceText: {
     fontSize: 12,

@@ -76,6 +76,7 @@ const mockGetAgents = jest.fn<
 );
 
 jest.mock('../../../services/agentService', () => ({
+  applyAgentFilters: jest.requireActual('../../../services/agentService').applyAgentFilters,
   agentService: {
     getAgents: (filters: any) => mockGetAgents(filters),
   },
@@ -733,7 +734,7 @@ describe('AgentListScreen', () => {
       expect(Alert.alert).toHaveBeenCalledWith('Error', 'Failed to load agents');
     });
 
-    it('should pass the active filters to the service on load', async () => {
+    it('should not send unsupported filters to the catalogue service', async () => {
       const { FlatList } = require('react-native');
       render(<AgentListScreen />);
 
@@ -741,17 +742,24 @@ describe('AgentListScreen', () => {
         expect(screen.getByText('Test Agent 1')).toBeTruthy();
       });
 
-      // Apply a maturity filter, then refresh
+      // Apply a maturity filter, then refresh. Filtering is local because the
+      // catalogue endpoint cannot filter by maturity.
       fireEvent.press(screen.getByText('Filters'));
       fireEvent.press(screen.getByText('Autonomous'));
       fireEvent(screen.UNSAFE_getByType(FlatList), 'refresh');
 
       await waitFor(() => {
-        const lastCall = mockGetAgents.mock.calls[mockGetAgents.mock.calls.length - 1][0];
-        expect(lastCall.maturity).toBe('AUTONOMOUS');
-        expect(lastCall.sort_by).toBe('name');
-        expect(lastCall.sort_order).toBe('asc');
+        expect(mockGetAgents).toHaveBeenCalled();
+        const lastCallArgs =
+          mockGetAgents.mock.calls[mockGetAgents.mock.calls.length - 1];
+        // The screen must not forward unsupported filters (the mock wrapper
+        // always forwards its argument, which is undefined here).
+        expect(lastCallArgs[0]).toBeUndefined();
       });
+
+      // The applied maturity filter still narrows the visible list locally.
+      expect(screen.getByText('Test Agent 1')).toBeTruthy();
+      expect(screen.queryByText('Test Agent 2')).toBeNull();
     });
   });
 
@@ -1097,6 +1105,80 @@ describe('AgentListScreen', () => {
       await waitFor(() => {
         expect(screen.getByText('Test Agent 1')).toBeTruthy();
       });
+    });
+  });
+
+  describe('Honest catalogue projection', () => {
+    it('hides filters and sort options the API did not provide data for', async () => {
+      mockGetAgents.mockImplementationOnce(() =>
+        Promise.resolve({
+          success: true,
+          data: [
+            {
+              id: 'agent-tier-only',
+              name: 'Tier Only Agent',
+              description: 'Only maturity is known',
+              maturity_level: 'AUTONOMOUS',
+              // The service projects an unavailable status to explicit unknown
+              // rather than inventing online/offline.
+              status: 'unknown',
+              capabilities: undefined,
+              created_at: undefined,
+              last_execution_at: undefined,
+            },
+          ],
+        })
+      );
+
+      render(<AgentListScreen />);
+
+      await waitFor(() => {
+        expect(screen.getByText('Tier Only Agent')).toBeTruthy();
+      });
+
+      // Maturity is real and still rendered.
+      expect(screen.getByText('AUTONOMOUS')).toBeTruthy();
+      // Availability is not reported, so it is stated honestly.
+      expect(screen.getByText('Availability not reported')).toBeTruthy();
+
+      fireEvent.press(screen.getByText('Filters'));
+      await waitFor(() => {
+        expect(screen.getByText('Maturity Level')).toBeTruthy();
+      });
+
+      expect(screen.queryByText('Status')).toBeNull();
+      expect(screen.queryByText('Capability')).toBeNull();
+      expect(screen.queryByText('Recent')).toBeNull();
+      expect(screen.queryByText('Created')).toBeNull();
+    });
+
+    it('keeps the student tier from being treated as availability', async () => {
+      mockGetAgents.mockImplementationOnce(() =>
+        Promise.resolve({
+          success: true,
+          data: [
+            {
+              id: 'agent-student',
+              name: 'Student Tier Agent',
+              description: 'Student',
+              maturity_level: 'STUDENT',
+              status: 'unknown',
+              capabilities: [],
+            },
+          ],
+        })
+      );
+
+      render(<AgentListScreen />);
+
+      await waitFor(() => {
+        expect(screen.getByText('Student Tier Agent')).toBeTruthy();
+      });
+
+      expect(screen.getByText('STUDENT')).toBeTruthy();
+      expect(screen.queryByText('online')).toBeNull();
+      expect(screen.queryByText('offline')).toBeNull();
+      expect(screen.getByText('Availability not reported')).toBeTruthy();
     });
   });
 

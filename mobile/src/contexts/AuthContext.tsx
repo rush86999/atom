@@ -44,11 +44,17 @@ interface BiometricResult {
   error?: string;
 }
 
+export interface AuthUser {
+  id: string;
+  email?: string;
+  [key: string]: unknown;
+}
+
 interface AuthContextType {
   // State
   isAuthenticated: boolean;
   isLoading: boolean;
-  user: any | null;
+  user: AuthUser | null;
   deviceInfo: DeviceInfo | null;
 
   // Methods
@@ -80,7 +86,7 @@ const API_BASE_URL = getApiOrigin();
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [user, setUser] = useState<any | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null);
 
   /**

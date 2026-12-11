@@ -1,8 +1,9 @@
 /**
  * AgentChatScreen Component Tests
  *
- * Tests for chat interface, message sending (streaming + fallback),
- * session loading, episode context, governance badges, and error paths.
+ * Tests for the signed-in REST chat interface: one-turn submission,
+ * durable history loading, approval/typed-error rendering, episode context,
+ * governance badges, and unrelated rendering behavior.
  */
 
 import React from 'react';
@@ -29,6 +30,32 @@ jest.mock('@react-navigation/native', () => ({
     params: mockRouteParams,
   }),
 }));
+
+// The screen now requires the signed-in user from AuthContext.
+let mockAuthUser: any = { id: 'user-1', email: 'test@example.com' };
+
+jest.mock('../../../contexts/AuthContext', () => ({
+  useAuth: () => ({ user: mockAuthUser }),
+}));
+
+const buildChatResponse = (overrides: Record<string, any> = {}) => ({
+  success: true,
+  message: 'Hello! How can I help you?',
+  session_id: 'session-123',
+  intent: 'general',
+  confidence: 0.9,
+  suggested_actions: [],
+  requires_confirmation: false,
+  next_steps: [],
+  timestamp: '2024-01-01T00:00:00Z',
+  metadata: {},
+  reasoning: null,
+  execution_id: 'exec-1',
+  ...overrides,
+});
+
+let mockRequestIdCounter = 0;
+const mockCreateChatRequestId = jest.fn(() => `request-${++mockRequestIdCounter}`);
 
 // Mock agentService
 const mockGetAgent = jest.fn<
@@ -68,47 +95,39 @@ const mockGetAvailableAgents = jest.fn<
 
 const mockSendMessage = jest.fn<
   Promise<{ success: boolean; data?: any; error?: string }>,
-  [string, string, string?]
+  [any]
 >(() =>
   Promise.resolve({
     success: true,
-    data: {
-      message: {
-        id: 'msg-1',
-        role: 'assistant',
-        content: 'Hello! How can I help you?',
-        timestamp: '2024-01-01T00:00:00Z',
-      },
-      session_id: 'session-123',
-    },
+    data: buildChatResponse(),
   })
 );
 
-const mockGetChatSession = jest.fn<
+const mockGetChatHistory = jest.fn<
   Promise<{ success: boolean; data?: any; error?: string }>,
-  [string]
+  [string, string?]
 >(() =>
   Promise.resolve({
     success: true,
     data: {
+      session_id: 'session-1',
+      timestamp: '2024-01-01T00:00:02Z',
       messages: [
         {
           id: 'msg-0',
           role: 'user',
-          content: 'Hello',
+          message: 'Hello',
           timestamp: '2024-01-01T00:00:00Z',
         },
         {
           id: 'msg-1',
           role: 'assistant',
-          content: 'Hi there!',
-          agent_name: 'Test Agent',
-          timestamp: '2024-01-01T00:00:01Z',
-          governance_badge: {
-            maturity: 'AUTONOMOUS',
-            confidence: 0.95,
-            requires_supervision: false,
+          response: {
+            message: 'Hi there!',
+            success: true,
+            outcome: 'completed',
           },
+          timestamp: '2024-01-01T00:00:01Z',
         },
       ],
     },
@@ -129,25 +148,13 @@ jest.mock('../../../services/agentService', () => ({
   agentService: {
     getAgent: (agentId: string) => mockGetAgent(agentId),
     getAvailableAgents: () => mockGetAvailableAgents(),
-    sendMessage: (agentId: string, message: string, sessionId?: string) =>
-      mockSendMessage(agentId, message, sessionId),
-    getChatSession: (sessionId: string) => mockGetChatSession(sessionId),
+    sendMessage: (params: any) => mockSendMessage(params),
+    getChatHistory: (sessionId: string, userId?: string) =>
+      mockGetChatHistory(sessionId, userId),
     getEpisodeContext: (agentId: string, query: string, limit: number) =>
       mockGetEpisodeContext(agentId, query, limit),
   },
-}));
-
-// Mock WebSocketContext
-const mockWebSocketContext: any = {
-  isConnected: true,
-  sendStreamingMessage: jest.fn(),
-  subscribeToStream: jest.fn(() => jest.fn()),
-};
-
-let streamHandlers: any = {};
-
-jest.mock('../../../contexts/WebSocketContext', () => ({
-  useWebSocket: () => mockWebSocketContext,
+  createChatRequestId: () => mockCreateChatRequestId(),
 }));
 
 // Mock react-native-paper
@@ -163,6 +170,14 @@ jest.mock('react-native-paper', () => ({
 
 import { AgentChatScreen } from '../../../screens/agent/AgentChatScreen';
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 describe('AgentChatScreen', () => {
   beforeEach(() => {
     mockPlatform('ios');
@@ -170,13 +185,8 @@ describe('AgentChatScreen', () => {
     jest.useFakeTimers();
     mockRouteParams.agentId = 'agent-123';
     mockRouteParams.sessionId = undefined;
-    mockWebSocketContext.isConnected = true;
-    mockWebSocketContext.subscribeToStream.mockImplementation(
-      (sessionId: string, onChunk: any, onComplete: any, onError: any) => {
-        streamHandlers = { sessionId, onChunk, onComplete, onError };
-        return jest.fn();
-      }
-    );
+    mockAuthUser = { id: 'user-1', email: 'test@example.com' };
+    mockRequestIdCounter = 0;
   });
 
   afterEach(() => {
@@ -301,39 +311,86 @@ describe('AgentChatScreen', () => {
   });
 
   describe('Session Loading', () => {
-    it('loads and renders a chat session when sessionId is provided', async () => {
+    it('loads and renders durable chat history when sessionId is provided', async () => {
       mockRouteParams.sessionId = 'session-1';
 
       renderChat();
 
       await waitFor(() => {
-        expect(mockGetChatSession).toHaveBeenCalledWith('session-1');
+        expect(mockGetChatHistory).toHaveBeenCalledWith('session-1', 'user-1');
         expect(screen.getByText('Hello')).toBeTruthy();
         expect(screen.getByText('Hi there!')).toBeTruthy();
       });
     });
 
-    it('renders agent name for assistant session messages', async () => {
+    it('renders persisted history failures without claiming success', async () => {
       mockRouteParams.sessionId = 'session-1';
+      mockGetChatHistory.mockResolvedValueOnce({
+        success: true,
+        data: {
+          session_id: 'session-1',
+          timestamp: '2024-01-01T00:00:02Z',
+          messages: [
+            {
+              id: 'msg-0',
+              role: 'user',
+              message: 'Run the report',
+              timestamp: '2024-01-01T00:00:00Z',
+            },
+            {
+              id: 'msg-1',
+              role: 'assistant',
+              response: {
+                message: 'The report could not be generated.',
+                success: false,
+                error_code: 'report_failed',
+                outcome: 'failed',
+                failure_reason: 'The data source is unavailable.',
+              },
+              timestamp: '2024-01-01T00:00:01Z',
+            },
+          ],
+        },
+      });
 
       renderChat();
 
       await waitFor(() => {
-        expect(screen.getAllByText('Test Agent').length).toBeGreaterThanOrEqual(2);
+        expect(screen.getByText('The report could not be generated.')).toBeTruthy();
+        expect(screen.getByTestId('message-failure')).toBeTruthy();
+        expect(screen.getByText('Request failed: report_failed')).toBeTruthy();
+        expect(screen.getByText('The data source is unavailable.')).toBeTruthy();
+        expect(screen.getByText('Outcome: failed')).toBeTruthy();
       });
     });
 
-    it('logs an error when session load fails', async () => {
+    it('surfaces history ownership failures in the history banner', async () => {
       mockRouteParams.sessionId = 'session-1';
-      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
-      mockGetChatSession.mockRejectedValueOnce(new Error('boom'));
+      mockGetChatHistory.mockResolvedValueOnce({
+        success: false,
+        error: 'Access denied: this session belongs to another account.',
+      });
 
       renderChat();
 
       await waitFor(() => {
-        expect(errorSpy).toHaveBeenCalled();
+        expect(screen.getByTestId('history-error')).toBeTruthy();
+        expect(
+          screen.getByText('Access denied: this session belongs to another account.')
+        ).toBeTruthy();
       });
-      errorSpy.mockRestore();
+    });
+
+    it('surfaces thrown history load failures in the history banner', async () => {
+      mockRouteParams.sessionId = 'session-1';
+      mockGetChatHistory.mockRejectedValueOnce(new Error('History unavailable'));
+
+      renderChat();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('history-error')).toBeTruthy();
+        expect(screen.getByText('History unavailable')).toBeTruthy();
+      });
     });
   });
 
@@ -355,7 +412,14 @@ describe('AgentChatScreen', () => {
       expect(input.props.maxLength).toBe(2000);
     });
 
-    it('disables input while sending', async () => {
+    it('disables input and keeps an in-flight turn honest', async () => {
+      const pending = createDeferred<{
+        success: boolean;
+        data?: any;
+        error?: string;
+      }>();
+      mockSendMessage.mockReturnValueOnce(pending.promise);
+
       renderChat();
 
       await waitForAgent();
@@ -368,6 +432,19 @@ describe('AgentChatScreen', () => {
 
       await waitFor(() => {
         expect(screen.getByPlaceholderText(/type a message/i).props.editable).toBe(false);
+      });
+
+      expect(screen.getByText('Hello')).toBeTruthy();
+      expect(screen.queryByText('Hello! How can I help you?')).toBeNull();
+      expect(screen.queryByTestId('approval-required')).toBeNull();
+
+      await act(async () => {
+        pending.resolve({ success: true, data: buildChatResponse() });
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText('Hello! How can I help you?')).toBeTruthy();
+        expect(screen.getByPlaceholderText(/type a message/i).props.editable).toBe(true);
       });
     });
   });
@@ -390,7 +467,6 @@ describe('AgentChatScreen', () => {
       fireEvent.changeText(screen.getByPlaceholderText(/type a message/i), '   ');
       fireEvent.press(screen.getByTestId('send-message-button'));
 
-      expect(mockWebSocketContext.sendStreamingMessage).not.toHaveBeenCalled();
       expect(mockSendMessage).not.toHaveBeenCalled();
     });
 
@@ -410,153 +486,152 @@ describe('AgentChatScreen', () => {
     });
   });
 
-  describe('Streaming Messages (WebSocket connected)', () => {
-    it('sends streaming message and subscribes to the stream', async () => {
+  describe('Message Submission (signed REST)', () => {
+    it('submits one signed turn through agentService with a stable request id', async () => {
       renderChat();
 
       await waitForAgent();
 
       await typeAndSend('Hi agent');
 
-      expect(mockWebSocketContext.sendStreamingMessage).toHaveBeenCalledWith(
-        'agent-123',
-        'Hi agent',
-        'new'
+      await waitFor(() => {
+        expect(mockSendMessage).toHaveBeenCalledTimes(1);
+      });
+
+      expect(mockSendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: 'agent-123',
+          message: 'Hi agent',
+          userId: 'user-1',
+          sessionId: undefined,
+          requestId: 'request-1',
+          context: expect.objectContaining({
+            platform: 'mobile',
+            current_page: '/agent-chat',
+          }),
+        })
       );
-      expect(mockWebSocketContext.subscribeToStream).toHaveBeenCalledWith(
-        'new',
-        expect.any(Function),
-        expect.any(Function),
-        expect.any(Function)
+    });
+
+    it('renders the signed REST reply and reuses its session id on the next turn', async () => {
+      renderChat();
+
+      await waitForAgent();
+
+      await typeAndSend('First turn');
+
+      await waitFor(() => {
+        expect(screen.getByText('Hello! How can I help you?')).toBeTruthy();
+      });
+
+      await typeAndSend('Second turn');
+
+      await waitFor(() => {
+        expect(mockSendMessage).toHaveBeenCalledTimes(2);
+      });
+
+      expect(mockSendMessage.mock.calls[1][0]).toEqual(
+        expect.objectContaining({
+          message: 'Second turn',
+          sessionId: 'session-123',
+          requestId: 'request-2',
+        })
       );
     });
 
-    it('renders streaming chunks and appends them to the streaming message', async () => {
+    it('guards against double submission of the same turn', async () => {
+      const pending = createDeferred<{
+        success: boolean;
+        data?: any;
+        error?: string;
+      }>();
+      mockSendMessage.mockReturnValueOnce(pending.promise);
+
       renderChat();
 
       await waitForAgent();
 
-      await typeAndSend('Tell me a story');
+      const input = screen.getByPlaceholderText(/type a message/i);
+      fireEvent.changeText(input, 'Only once');
+      const sendButton = screen.getByTestId('send-message-button');
 
-      await act(async () => {
-        streamHandlers.onChunk({ token: 'Once ', metadata: {} });
-      });
-      expect(screen.getByText('Once ')).toBeTruthy();
+      fireEvent.press(sendButton);
+      fireEvent.press(sendButton);
 
-      await act(async () => {
-        streamHandlers.onChunk({ token: 'upon ', metadata: {} });
-      });
-      expect(screen.getByText('Once upon ')).toBeTruthy();
-    });
-
-    it('renders governance badge from streaming chunk metadata', async () => {
-      renderChat();
-
-      await waitForAgent();
-
-      await typeAndSend('Analyze this');
-
-      await act(async () => {
-        streamHandlers.onChunk({
-          token: 'Working',
-          metadata: {
-            governance_badge: { maturity: 'SUPERVISED', confidence: 0.8 },
-          },
-        });
+      await waitFor(() => {
+        expect(mockSendMessage).toHaveBeenCalledTimes(1);
       });
 
-      expect(screen.getByText('SUPERVISED')).toBeTruthy();
-    });
-
-    it('marks the stream complete and re-enables input', async () => {
-      renderChat();
-
-      await waitForAgent();
-
-      await typeAndSend('Finish this');
-
       await act(async () => {
-        streamHandlers.onChunk({ token: 'Final answer', metadata: {} });
-      });
-      expect(screen.getByText('Final answer')).toBeTruthy();
-
-      await act(async () => {
-        streamHandlers.onComplete();
+        pending.resolve({ success: true, data: buildChatResponse() });
       });
 
       await waitFor(() => {
-        expect(screen.getByPlaceholderText(/type a message/i).props.editable).toBe(true);
-      });
-      expect(screen.getByText('Final answer')).toBeTruthy();
-    });
-
-    it('alerts the user when the stream errors', async () => {
-      renderChat();
-
-      await waitForAgent();
-
-      await typeAndSend('Broken stream');
-
-      await act(async () => {
-        streamHandlers.onError('Connection lost');
-      });
-
-      expect(Alert.alert).toHaveBeenCalledWith('Streaming Error', 'Connection lost');
-      await waitFor(() => {
-        expect(screen.getByPlaceholderText(/type a message/i).props.editable).toBe(true);
-      });
-    });
-
-    it('unsubscribes from the stream after 30 seconds', async () => {
-      const unsubscribe = jest.fn();
-      mockWebSocketContext.subscribeToStream.mockReturnValue(unsubscribe);
-
-      renderChat();
-
-      await waitForAgent();
-
-      await typeAndSend('Long request');
-
-      act(() => {
-        jest.advanceTimersByTime(30000);
-      });
-
-      expect(unsubscribe).toHaveBeenCalled();
-    });
-  });
-
-  describe('Non-Streaming Fallback (WebSocket disconnected)', () => {
-    it('sends via agentService and renders the assistant reply', async () => {
-      mockWebSocketContext.isConnected = false;
-
-      renderChat();
-
-      await waitForAgent();
-
-      await typeAndSend('Fallback message');
-
-      await waitFor(() => {
-        expect(mockSendMessage).toHaveBeenCalledWith('agent-123', 'Fallback message', undefined);
         expect(screen.getByText('Hello! How can I help you?')).toBeTruthy();
       });
     });
 
-    it('shows the agent governance badge on the fallback reply', async () => {
-      mockWebSocketContext.isConnected = false;
+    it('surfaces approval-required replies without claiming the action ran', async () => {
+      mockSendMessage.mockResolvedValueOnce({
+        success: true,
+        data: buildChatResponse({
+          message: 'I can delete those records once you approve.',
+          requires_confirmation: true,
+          suggested_actions: [
+            { type: 'delete_records', requires_confirmation: true },
+          ],
+          outcome: 'pending_approval',
+        }),
+      });
 
       renderChat();
 
       await waitForAgent();
 
-      await typeAndSend('Reply with badge');
+      await typeAndSend('Delete the records');
 
       await waitFor(() => {
-        expect(screen.getAllByText('AUTONOMOUS').length).toBeGreaterThanOrEqual(2);
+        expect(screen.getByText('I can delete those records once you approve.')).toBeTruthy();
+        expect(screen.getByTestId('approval-required')).toBeTruthy();
+        expect(screen.getByText(/Approval required\. This action has not run/)).toBeTruthy();
+        expect(screen.getByText('Outcome: pending_approval')).toBeTruthy();
+      });
+
+      expect(screen.queryByTestId('message-failure')).toBeNull();
+    });
+
+    it('renders structured server failures with their error fields', async () => {
+      mockSendMessage.mockResolvedValueOnce({
+        success: true,
+        data: buildChatResponse({
+          success: false,
+          message: 'The workflow could not be started.',
+          session_id: 'session-failed',
+          error_code: 'workflow_start_failed',
+          failure_reason: 'Missing credentials.',
+          outcome: 'failed',
+          recovery_url: 'https://example.com/recover',
+          execution_id: 'exec-failed',
+        }),
+      });
+
+      renderChat();
+
+      await waitForAgent();
+
+      await typeAndSend('Start the workflow');
+
+      await waitFor(() => {
+        expect(screen.getByText('The workflow could not be started.')).toBeTruthy();
+        expect(screen.getByTestId('message-failure')).toBeTruthy();
+        expect(screen.getByText('Request failed: workflow_start_failed')).toBeTruthy();
+        expect(screen.getByText('Missing credentials.')).toBeTruthy();
+        expect(screen.getByText('Outcome: failed')).toBeTruthy();
+        expect(screen.getByText('Recovery: https://example.com/recover')).toBeTruthy();
       });
     });
 
-    it('alerts when the fallback send fails with a server error', async () => {
-      mockWebSocketContext.isConnected = false;
+    it('renders transport failures as typed failures instead of alerts', async () => {
       mockSendMessage.mockResolvedValueOnce({ success: false, error: 'Rate limited' });
 
       renderChat();
@@ -566,13 +641,16 @@ describe('AgentChatScreen', () => {
       await typeAndSend('Fail me');
 
       await waitFor(() => {
-        expect(Alert.alert).toHaveBeenCalledWith('Error', 'Rate limited');
+        expect(screen.getByText('Rate limited')).toBeTruthy();
+        expect(screen.getByTestId('message-failure')).toBeTruthy();
+        expect(screen.getByText('Request failed: transport_error')).toBeTruthy();
       });
+
+      expect(Alert.alert).not.toHaveBeenCalled();
     });
 
-    it('alerts when the fallback send throws', async () => {
-      mockWebSocketContext.isConnected = false;
-      mockSendMessage.mockRejectedValueOnce(new Error('network'));
+    it('renders thrown send failures as typed failures', async () => {
+      mockSendMessage.mockRejectedValueOnce(new Error('network down'));
 
       renderChat();
 
@@ -581,8 +659,27 @@ describe('AgentChatScreen', () => {
       await typeAndSend('Crash me');
 
       await waitFor(() => {
-        expect(Alert.alert).toHaveBeenCalledWith('Error', 'Failed to send message');
+        expect(screen.getByText('network down')).toBeTruthy();
+        expect(screen.getByTestId('message-failure')).toBeTruthy();
+        expect(screen.getByText('Request failed: transport_error')).toBeTruthy();
       });
+    });
+
+    it('refuses to send without a signed-in user id', async () => {
+      mockAuthUser = null;
+
+      renderChat();
+
+      await waitForAgent();
+
+      await typeAndSend('No auth');
+
+      await waitFor(() => {
+        expect(screen.getByText(/Sign in again before sending a message/)).toBeTruthy();
+        expect(screen.getByText('Request failed: auth_required')).toBeTruthy();
+      });
+
+      expect(mockSendMessage).not.toHaveBeenCalled();
     });
   });
 
@@ -703,26 +800,6 @@ describe('AgentChatScreen', () => {
         expect(errorSpy).toHaveBeenCalled();
       });
       errorSpy.mockRestore();
-    });
-  });
-
-  describe('Connection Status', () => {
-    it('shows reconnection status when disconnected', async () => {
-      mockWebSocketContext.isConnected = false;
-
-      renderChat();
-
-      await waitForAgent();
-
-      expect(screen.getByText('Reconnecting...')).toBeTruthy();
-    });
-
-    it('does not show reconnection status when connected', async () => {
-      renderChat();
-
-      await waitForAgent();
-
-      expect(screen.queryByText('Reconnecting...')).toBeNull();
     });
   });
 
