@@ -779,71 +779,136 @@ class TestSimpleHandlers:
 
 
 class TestTaskHandler:
-    async def test_extract_task_details_path(self):
+    def _orch_with_session(self):
         orch = _make_orch()
+        # Task creation requires a bound, authenticated session whose stored
+        # row agrees with the caller's user id.
+        orch.conversation_sessions["s1"] = {
+            "id": "s1", "user_id": "u1", "history": [],
+        }
+        return orch
+
+    @staticmethod
+    def _task(task_id, title, description):
+        return SimpleNamespace(
+            id=task_id,
+            title=title,
+            as_dict=lambda: {
+                "id": task_id,
+                "title": title,
+                "description": description,
+                "priority": "medium",
+                "status": "todo",
+            },
+        )
+
+    async def test_extract_task_details_path(self):
+        orch = self._orch_with_session()
         orch.ai_engines = {"data_intelligence": MagicMock()}
         orch.ai_engines["data_intelligence"].extract_task_details.return_value = {
             "title": "Buy milk", "description": "2% gallon",
         }
-        with patch("core.unified_task_endpoints.create_task",
-                   new=AsyncMock(return_value={"success": True,
-                                               "task": SimpleNamespace(id="t-9")})) as create_task:
-            result = await orch._handle_task_request("buy milk", {}, {}, None)
+        task = self._task("t-9", "Buy milk", "2% gallon")
+        with patch("core.database.get_db_session"), \
+             patch("core.user_task_service.create_user_task",
+                   return_value=task) as create_task:
+            result = await orch._handle_task_request(
+                "buy milk", {}, {"id": "s1", "user_id": "u1"}, None,
+            )
         assert result["success"] is True
         assert result["data"]["task"]["title"] == "Buy milk"
         assert result["data"]["task"]["description"] == "2% gallon"
-        create_task.assert_awaited_once()
+        create_task.assert_called_once()
+        # The durable service owns the write: user id and payload are the
+        # handler's normalized task material.
+        assert create_task.call_args.args[1] == "u1"
+        assert create_task.call_args.args[2]["title"] == "Buy milk"
+        assert create_task.call_args.args[2]["description"] == "2% gallon"
 
     async def test_prefix_cleaned_and_no_colon(self):
-        orch = _make_orch()
-        with patch("core.unified_task_endpoints.create_task",
-                   new=AsyncMock(return_value={"success": True,
-                                               "task": SimpleNamespace(id="t-10")})) as create_task:
+        orch = self._orch_with_session()
+        task = self._task("t-10", "Call John", "")
+        with patch("core.database.get_db_session"), \
+             patch("core.user_task_service.create_user_task",
+                   return_value=task) as create_task:
             result = await orch._handle_task_request(
-                "create a reminder to call John", {}, {}, None,
+                "create a reminder to call John",
+                {}, {"id": "s1", "user_id": "u1"}, None,
             )
         assert result["success"] is True
         assert result["data"]["task"]["title"] == "Call John"
         assert result["data"]["task"]["description"] == ""
-        create_task.assert_awaited_once()
+        create_task.assert_called_once()
+        assert create_task.call_args.args[2]["title"] == "Call John"
+        assert create_task.call_args.args[2]["description"] == ""
 
     async def test_empty_clean_msg_falls_back_to_full_message(self):
-        orch = _make_orch()
-        with patch("core.unified_task_endpoints.create_task",
-                   new=AsyncMock(return_value={"success": True,
-                                               "task": SimpleNamespace(id="t-12")})) as create_task:
-            result = await orch._handle_task_request("create a reminder", {}, {}, None)
+        orch = self._orch_with_session()
+        task = self._task("t-12", "Create a reminder", "")
+        with patch("core.database.get_db_session"), \
+             patch("core.user_task_service.create_user_task",
+                   return_value=task) as create_task:
+            result = await orch._handle_task_request(
+                "create a reminder", {}, {"id": "s1", "user_id": "u1"}, None,
+            )
         assert result["success"] is True
         assert result["data"]["task"]["title"] == "Create a reminder"
-        create_task.assert_awaited_once()
+        assert result["data"]["task"]["description"] == ""
+        create_task.assert_called_once()
+        assert create_task.call_args.args[2]["title"] == "Create a reminder"
 
     async def test_long_title_truncated(self):
-        orch = _make_orch()
-        long_msg = "create a task " + "x" * 60
-        with patch("core.unified_task_endpoints.create_task",
-                   new=AsyncMock(return_value={"success": True,
-                                               "task": SimpleNamespace(id="t-11")})) as create_task:
-            result = await orch._handle_task_request(long_msg, {}, {}, None)
+        orch = self._orch_with_session()
+        long_body = "x" * 60
+        long_msg = "create a task " + long_body
+        # Titles over 50 chars move the full text into the description and
+        # keep a capitalized 50-char truncated title.
+        expected_title = "X" + ("x" * 46) + "..."
+        task = self._task("t-11", expected_title, long_body)
+        with patch("core.database.get_db_session"), \
+             patch("core.user_task_service.create_user_task",
+                   return_value=task) as create_task:
+            result = await orch._handle_task_request(
+                long_msg, {}, {"id": "s1", "user_id": "u1"}, None,
+            )
         assert result["success"] is True
+        assert result["data"]["task"]["title"] == expected_title
         assert result["data"]["task"]["title"].endswith("...")
         assert len(result["data"]["task"]["title"]) == 50
-        create_task.assert_awaited_once()
+        assert result["data"]["task"]["description"] == long_body
+        create_task.assert_called_once()
+        assert create_task.call_args.args[2]["title"] == expected_title
+        assert create_task.call_args.args[2]["description"] == long_body
 
     async def test_failure_response(self):
-        orch = _make_orch()
-        with patch("core.unified_task_endpoints.create_task",
-                   new=AsyncMock(return_value={"success": False})):
-            result = await orch._handle_task_request("create a task to ship", {}, {}, None)
+        import core.user_task_service as user_task_service
+
+        orch = self._orch_with_session()
+        with patch("core.database.get_db_session"), \
+             patch("core.user_task_service.create_user_task",
+                   side_effect=user_task_service.TaskServiceError(
+                       "task refused")) as create_task:
+            result = await orch._handle_task_request(
+                "create a task to ship", {}, {"id": "s1", "user_id": "u1"}, None,
+            )
         assert result["success"] is False
-        assert result["error"] == "Internal task creation failed."
+        assert result["error"] == "task_creation_refused"
+        assert result["data"]["message"] == (
+            "The task could not be created for the current user.")
+        create_task.assert_called_once()
 
     async def test_exception(self):
-        orch = _make_orch()
-        with patch("core.unified_task_endpoints.create_task",
-                   new=AsyncMock(side_effect=RuntimeError("db down"))):
-            result = await orch._handle_task_request("create a task to ship", {}, {}, None)
+        orch = self._orch_with_session()
+        with patch("core.database.get_db_session"), \
+             patch("core.user_task_service.create_user_task",
+                   side_effect=RuntimeError("db down")) as create_task:
+            result = await orch._handle_task_request(
+                "create a task to ship", {}, {"id": "s1", "user_id": "u1"}, None,
+            )
         assert result["success"] is False
         assert result["error"] == "task_creation_failed"
+        assert result["data"]["message"] == "Failed to create task"
+        create_task.assert_called_once()
 
 
 class TestWorkflowHandler:
@@ -1323,7 +1388,14 @@ class TestAgentRequestHandler:
         orch = _make_orch()
         orch._emit_agent_step = AsyncMock()
         orch._emit_agent_status = AsyncMock()
-        fake = self._fake_atom({"final_output": None, "failure_reason": "cost cap", "execution_id": "exec-2"})
+        # The handler promotes a typed budget-exceeded status to the budget
+        # envelope while preserving the human-readable failure reason.
+        fake = self._fake_atom({
+            "final_output": None,
+            "status": "budget_exceeded",
+            "failure_reason": "monthly cost cap reached",
+            "execution_id": "exec-2",
+        })
         with patch.dict(sys.modules, {"core.atom_meta_agent": fake}):
             result = await orch._handle_agent_request(
                 "big job", _intent(co.ChatIntent.AGENT_REQUEST), {"id": "s1"}, None,
@@ -1331,7 +1403,8 @@ class TestAgentRequestHandler:
         assert result["status"] == "budget_exceeded"
         assert result["success"] is False
         assert result["error_code"] == "budget_exceeded"
-        assert result["failure_reason"] == "cost cap"
+        assert result["failure_reason"] == "monthly cost cap reached"
+        assert result["outcome"] == "failed"
         statuses = [c.args[3] for c in orch._emit_agent_status.await_args_list]
         assert statuses == ["running", "failed"]
 
