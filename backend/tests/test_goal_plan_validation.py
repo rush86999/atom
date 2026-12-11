@@ -1,6 +1,7 @@
 """One semantic plan validator shared by router, service and executor."""
 from __future__ import annotations
 
+import json
 import math
 
 import pytest
@@ -75,6 +76,28 @@ def test_confidence_must_be_finite_and_in_range():
     assert not confidence_is_valid(-0.1)
     assert not confidence_is_valid(1.1)
     assert not confidence_is_valid("not-a-number")
+
+
+@pytest.mark.parametrize("cursor, current_id, remaining_ids", [
+    ("step-2", "step-2", ["step-3"]),
+    ("step-3", "step-3", []),
+    ("step-1", "step-1", ["step-2", "step-3"]),
+    ("stale-id", None, ["step-1", "step-2", "step-3"]),
+    (None, None, ["step-1", "step-2", "step-3"]),
+])
+def test_router_prompt_remaining_plan_is_after_the_matched_cursor(
+        cursor, current_id, remaining_ids):
+    plan = [_step("step-1"), _step("step-2"), _step("step-3")]
+    prompt = GoalRunRouter()._build_prompt(
+        {"run": {"plan": plan, "cursor": cursor}})
+    marker = "REMAINING PLAN (advisory):\n"
+    rendered = prompt.split(marker, 1)[1].split("\n\n", 1)[0]
+    assert [step["id"] for step in json.loads(rendered)] == remaining_ids
+    if current_id is None:
+        assert "CURRENT STEP: " not in prompt
+    else:
+        current = prompt.split("CURRENT STEP: ", 1)[1].split("\n\n", 1)[0]
+        assert json.loads(current)["id"] == current_id
 
 
 def test_router_coerce_rejects_semantically_invalid_replans():
