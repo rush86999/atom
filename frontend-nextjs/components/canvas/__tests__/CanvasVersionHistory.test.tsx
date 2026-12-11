@@ -198,6 +198,258 @@ describe("CanvasVersionHistory", () => {
         expect(screen.getByTestId("canvas-restore-v-late")).toBeInTheDocument();
     });
 
+    it("renders capability_edit as a collapsed Table edit and expands changed cells", async () => {
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                history: [{
+                    audit_id: "edit-1",
+                    user_id: "u-7",
+                    action_type: "capability_edit",
+                    canvas_type: "sheet",
+                    summary: "Canvas capability_edit",
+                    restorable: true,
+                    details: {
+                        revision: 2,
+                        user_id: "spoof-detail-user",
+                        audit_id: "spoof-detail-audit",
+                        edits: [{
+                            row: 2,
+                            column: "Amount",
+                            before: "75",
+                            after: "110",
+                            changed: true,
+                            already_satisfied: false,
+                            user_id: "spoof-cell-user",
+                            audit_id: "spoof-cell-audit",
+                        }],
+                        content: { Amount: "110", secret: "raw content" },
+                    },
+                }],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        await waitFor(() => expect(screen.getByText("Table edit")).toBeInTheDocument());
+        expect(screen.queryByText("CAPABILITY_EDIT")).not.toBeInTheDocument();
+        expect(screen.queryByText("Canvas capability_edit")).not.toBeInTheDocument();
+
+        const summary = screen.getByText("1 cell changed · Revision 2");
+        const details = summary.closest("details");
+        expect(details).not.toHaveAttribute("open");
+
+        fireEvent.click(summary);
+        expect(details).toContainElement(screen.getByText("Row 2"));
+        expect(details).toContainElement(screen.getByText("Column Amount"));
+        expect(screen.getByText("75 → 110")).toBeInTheDocument();
+        expect(screen.getByText("Edited by: u-7")).toBeInTheDocument();
+        expect(screen.getByText("Audit ID: edit-1")).toBeInTheDocument();
+        expect(screen.queryByText(/spoof/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/raw content/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
+    });
+
+    it("ignores user and audit IDs nested in capability edit details and cells", async () => {
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                history: [{
+                    audit_id: "edit-top",
+                    action_type: "capability_edit",
+                    canvas_type: "sheet",
+                    restorable: true,
+                    details: {
+                        revision: 1,
+                        user_id: "spoof-detail-user",
+                        audit_id: "spoof-detail-audit",
+                        edits: [{
+                            row: 1,
+                            column: "A",
+                            before: "1",
+                            after: "2",
+                            changed: true,
+                            user_id: "spoof-cell-user",
+                            audit_id: "spoof-cell-audit",
+                        }],
+                    },
+                }],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        const summary = await screen.findByText("1 cell changed · Revision 1");
+        fireEvent.click(summary);
+
+        expect(screen.getByText("Audit ID: edit-top")).toBeInTheDocument();
+        expect(screen.queryByText(/Edited by/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/spoof/)).not.toBeInTheDocument();
+    });
+
+    it("summarizes and lists multiple changes while keeping falsy values distinct", async () => {
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                history: [{
+                    audit_id: "edit-many",
+                    action_type: "capability_edit",
+                    canvas_type: "sheet",
+                    restorable: true,
+                    details: {
+                        revision: 3,
+                        edits: [
+                            { row: 1, column: "Name", before: "", after: "Ada", changed: true },
+                            { row: 2, column: "Amount", before: 0, after: false, changed: true },
+                            { row: 3, column: "Note", before: null, after: "", changed: true },
+                        ],
+                    },
+                }],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        const summary = await screen.findByText("3 cells changed · Revision 3");
+        fireEvent.click(summary);
+
+        expect(screen.getByText("Row 1")).toBeInTheDocument();
+        expect(screen.getByText("Column Name")).toBeInTheDocument();
+        expect(screen.getByText('"" → Ada')).toBeInTheDocument();
+        expect(screen.getByText("Row 2")).toBeInTheDocument();
+        expect(screen.getByText("Column Amount")).toBeInTheDocument();
+        expect(screen.getByText("0 → false")).toBeInTheDocument();
+        expect(screen.getByText("Row 3")).toBeInTheDocument();
+        expect(screen.getByText("Column Note")).toBeInTheDocument();
+        expect(screen.getByText('null → ""')).toBeInTheDocument();
+    });
+
+    it("skips unchanged and malformed edit records", async () => {
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                history: [{
+                    audit_id: "edit-mixed",
+                    action_type: "capability_edit",
+                    canvas_type: "sheet",
+                    restorable: true,
+                    details: {
+                        revision: 4,
+                        edits: [
+                            { row: 2, column: "Amount", before: "75", after: "110", changed: true },
+                            { row: 3, column: "Status", before: "same", after: "same", changed: false },
+                            { row: 0, column: "Zero", before: "a", after: "b", changed: true },
+                            { row: -1, column: "Negative", before: "a", after: "b", changed: true },
+                            { row: 2.5, column: "Fractional", before: "a", after: "b", changed: true },
+                            { row: "4", column: "StringRow", before: "a", after: "b", changed: true },
+                            { row: 4, column: "", before: "a", after: "b", changed: true },
+                            { row: 5, before: "a", after: "b", changed: true },
+                            null,
+                            { row: 6, column: "Object", before: { secret: "raw" }, after: "y", changed: true },
+                            { row: 7, column: "NoBefore", after: "y", changed: true },
+                        ],
+                        content: { secret: "raw content" },
+                    },
+                }],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        const summary = await screen.findByText("1 cell changed · Revision 4");
+        fireEvent.click(summary);
+
+        expect(screen.getByText("Row 2")).toBeInTheDocument();
+        expect(screen.getByText("Column Amount")).toBeInTheDocument();
+        expect(screen.getByText("75 → 110")).toBeInTheDocument();
+        expect(screen.queryByText("Column Status")).not.toBeInTheDocument();
+        expect(screen.queryByText("Column Zero")).not.toBeInTheDocument();
+        expect(screen.queryByText("Column Negative")).not.toBeInTheDocument();
+        expect(screen.queryByText("Column Fractional")).not.toBeInTheDocument();
+        expect(screen.queryByText("Column StringRow")).not.toBeInTheDocument();
+        expect(screen.queryByText("Row 4")).not.toBeInTheDocument();
+        expect(screen.queryByText("Row 5")).not.toBeInTheDocument();
+        expect(screen.queryByText("Column Object")).not.toBeInTheDocument();
+        expect(screen.queryByText("Column NoBefore")).not.toBeInTheDocument();
+        expect(screen.queryByText(/raw/)).not.toBeInTheDocument();
+    });
+
+    it("falls back to the legacy summary when edit details are unavailable", async () => {
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                history: [{
+                    audit_id: "legacy-edit",
+                    action_type: "capability_edit",
+                    canvas_type: "sheet",
+                    summary: "Canvas capability_edit",
+                    restorable: true,
+                    details: { content: { A: 1 } },
+                }],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        await waitFor(() => expect(screen.getByText("Table edit")).toBeInTheDocument());
+        expect(screen.getByText("Canvas capability_edit")).toBeInTheDocument();
+        expect(screen.queryByText(/cell changed/)).not.toBeInTheDocument();
+        expect(screen.getByTestId("canvas-restore-legacy-edit")).toBeInTheDocument();
+    });
+
+    it("falls back to the legacy summary when no edit record is valid", async () => {
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                history: [{
+                    audit_id: "edit-invalid",
+                    action_type: "capability_edit",
+                    canvas_type: "sheet",
+                    summary: "Canvas capability_edit",
+                    restorable: true,
+                    details: {
+                        revision: 6,
+                        user_id: "spoof-detail-user",
+                        audit_id: "spoof-detail-audit",
+                        edits: [
+                            { row: 0, column: "A", before: "1", after: "2", changed: true },
+                            { row: 1, column: "", before: "1", after: "2", changed: true },
+                            { row: 2, column: "B", before: "1", after: "2", changed: false },
+                        ],
+                    },
+                }],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        await waitFor(() => expect(screen.getByText("Table edit")).toBeInTheDocument());
+        expect(screen.getByText("Canvas capability_edit")).toBeInTheDocument();
+        expect(screen.queryByText(/cell changed/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/0 cells/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/spoof/)).not.toBeInTheDocument();
+        expect(screen.getByTestId("canvas-restore-edit-invalid")).toBeInTheDocument();
+    });
+
+    it("expanding capability edit details does not post", async () => {
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                history: [{
+                    audit_id: "edit-safe",
+                    action_type: "capability_edit",
+                    canvas_type: "sheet",
+                    restorable: true,
+                    details: {
+                        revision: 5,
+                        edits: [{ row: 1, column: "A", before: "1", after: "2", changed: true }],
+                    },
+                }],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        const summary = await screen.findByText("1 cell changed · Revision 5");
+        expect(summary.closest("details")).not.toHaveAttribute("open");
+        fireEvent.click(summary);
+        expect(screen.getByText("Row 1")).toBeInTheDocument();
+        expect(mockPost).not.toHaveBeenCalled();
+    });
+
     it("shows the empty message when the canvas has no history", async () => {
         mockGet.mockResolvedValue({ data: { success: true, history: [] } });
         render(<CanvasVersionHistory canvasId="c-1" />);
