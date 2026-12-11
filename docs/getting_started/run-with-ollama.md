@@ -152,6 +152,26 @@ Mac with synthetic inputs and a confirmed loaded Ollama context of at least
 with one inventory planning timeout at 120 seconds. These results are a narrow
 starting point for your own checks and do not extend to all requests.
 
+### If the first starter check times out
+
+A cold model can spend part of the request loading into memory. For an
+already-downloaded model on a local Ollama server, preload it before retrying
+Atom's starter check. This example uses the model and context from a local
+starter check. Use a context size your hardware can sustain.
+
+```sh
+curl -fsS http://127.0.0.1:11434/api/generate \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"llama3.1:8b","prompt":"","stream":false,"keep_alive":"4m","options":{"num_ctx":16384}}'
+ollama ps
+```
+
+Confirm that the selected model is listed with the expected context, then rerun
+the starter check while it is loaded. In a controlled Mac run, the cold starter
+check timed out and the warm check passed with verified model attribution.
+The result applies to the starter sample only. For other preload options, see
+[Ollama's local FAQ](https://docs.ollama.com/faq).
+
 Retain an interruption as incomplete. Do not mistake a visible partial for a
 finished task or automatically duplicate it with another generation attempt.
 For policy-sensitive delivery, keep review enabled for protected tasks. Passing
