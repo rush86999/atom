@@ -130,6 +130,10 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     // the user's) — so the "Reasoning Process" drawer never showed anything on
     // the main chat page.
     const _pendingStepsRef = useRef<ReasoningStep[]>([]);
+    // Executions whose provisional streamed assistant was discarded by an
+    // authoritative structured-failure response. A late token/done/step frame
+    // for that execution must not re-create the bubble the failure removed.
+    const _discardedExecutionsRef = useRef<Set<string>>(new Set());
 
     // Turn ownership (which execution this panel's POST is waiting on, which
     // session it is showing, how many frames it declined to bind) lives in
@@ -538,14 +542,38 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 if (data.session_id && data.session_id !== "unknown") {
                     onSessionCreated?.(data.session_id);
                 }
-                setMessages(prev => [...prev, {
-                    id: `failure-${data.error_code || "unknown"}-${
-                        data.execution_id || Date.now()}`,
-                    type: "error",
-                    content: data.message,
-                    errorCode: data.error_code || undefined,
-                    timestamp: new Date(),
-                }]);
+                // The draft on screen is keyed by the execution this panel's own
+                // POST bound to. The response may omit that id or echo a
+                // different one; when both exist they are NOT interchangeable,
+                // and trusting the HTTP id could delete another turn's draft.
+                // Use the bound id, falling back to the HTTP id only when no
+                // stream frame was ever bound (so no bound bubble exists).
+                const boundExecutionId = turn.localExecution();
+                const httpExecutionId = optionalHistoryString(data.execution_id);
+                const discardedExecutionId = boundExecutionId || httpExecutionId || null;
+                if (discardedExecutionId) {
+                    _discardedExecutionsRef.current.add(discardedExecutionId);
+                }
+                const failureId = `failure-${data.error_code || "unknown"}-${
+                    discardedExecutionId || Date.now()}`;
+                setMessages(prev => [
+                    ...prev.filter(m => {
+                        if (m.id === failureId) return false;
+                        // Remove ONLY this turn's bound provisional assistant,
+                        // by its exact execution-keyed bubble id — never by
+                        // text/type, and never by an HTTP id that differs from
+                        // what this panel streamed under.
+                        if (!discardedExecutionId || m.type !== "assistant") return true;
+                        return m.id !== streamBubbleId(discardedExecutionId);
+                    }),
+                    {
+                        id: failureId,
+                        type: "error",
+                        content: data.message,
+                        errorCode: data.error_code || undefined,
+                        timestamp: new Date(),
+                    },
+                ]);
                 return false;
             }
 
@@ -951,6 +979,9 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             }
         },
         renderStream: (action) => {
+            // The authoritative failure already discarded this turn's draft;
+            // a frame flushed after it must not resurrect the bubble.
+            if (_discardedExecutionsRef.current.has(action.execution)) return;
             if (action.kind === "token") {
                 setMessages(prev => turn.applyTokenFrame(prev, action.execution, action.delta, action.agentId));
                 return;
@@ -982,6 +1013,9 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             setMessages(prev => turn.applyDoneFrame(prev, action.execution, action.content));
         },
         onReasoningStep: (rawStep, execution, agentId) => {
+            // A late step must not open a fresh assistant bubble for a turn the
+            // failure response already settled and removed.
+            if (execution && _discardedExecutionsRef.current.has(execution)) return;
             const step: ReasoningStep = {
                 step: rawStep.step || 1,
                 thought: rawStep.thought,
