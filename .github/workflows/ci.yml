@@ -448,7 +448,7 @@ jobs:
           TRANSFORMERS_OFFLINE: "1"
         run: |
           python -m pytest -c /dev/null --noconftest -p no:cacheprovider -p tests.controlled_network_guard tests/api/test_health_routes_error_paths.py -q --tb=short
-      - name: Run workflow template read-only admission controls
+      - name: Run workflow template admission and usage concurrency controls
         env:
           TESTING: "1"
           PYTHON_DOTENV_DISABLED: "1"
@@ -458,7 +458,7 @@ jobs:
           SECRET_KEY: "ci-test-secret-key"
           ENVIRONMENT: "testing"
         run: |
-          python -m pytest -p tests.controlled_network_guard tests/test_workflow_template_execution_admission.py tests/test_round89_workflow_execution_scope.py -q --tb=short --timeout=300 --timeout-method=thread
+          python -m pytest -p tests.controlled_network_guard tests/test_workflow_template_execution_admission.py tests/test_round89_workflow_execution_scope.py tests/test_workflow_template_usage_concurrency.py -q --tb=short --timeout=300 --timeout-method=thread
       - name: Run document browser prerequisite controls
         env:
           TESTING: "1"
