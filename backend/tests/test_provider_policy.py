@@ -271,7 +271,7 @@ async def test_vision_auxiliary_uses_allowed_provider():
         revision="r2"))
     calls = []
 
-    class VisionClient:
+    class Dispatch:
         class chat:
             class completions:
                 @staticmethod
@@ -282,12 +282,24 @@ async def test_vision_auxiliary_uses_allowed_provider():
                             message=SimpleNamespace(
                                 content="allowed vision description"))])
 
-    handler.clients = {"deepseek": VisionClient()}
+    class VisionClient:
+        def __init__(self):
+            self.clone_options = []
+
+        def with_options(self, **kwargs):
+            # Production clones the client with retries disabled so exactly
+            # one physical wire request is made under one admission.
+            self.clone_options.append(kwargs)
+            return Dispatch()
+
+    client = VisionClient()
+    handler.clients = {"deepseek": client}
     handler._capture_echoed_model = lambda *a, **k: None
     out = await handler._get_coordinated_vision_description(
         "abc123", "free", True)
     assert out == "allowed vision description"
-    assert calls and calls[0]["model"] == "janus-pro-7b"
+    assert client.clone_options == [{"max_retries": 0}]
+    assert [call["model"] for call in calls] == ["janus-pro-7b"]
 
 
 @pytest.mark.asyncio
