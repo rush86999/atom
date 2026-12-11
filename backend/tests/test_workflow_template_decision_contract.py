@@ -31,6 +31,8 @@ def env(tmp_path, monkeypatch):
     seed.add_all([
         Tenant(id="t1", name="Tenant One", subdomain="tenant-one"),
         Workspace(id="ws1", name="Workspace One", tenant_id="t1"),
+        Tenant(id="t2", name="Tenant Two", subdomain="tenant-two"),
+        Workspace(id="ws2", name="Workspace Two", tenant_id="t2"),
         User(
             id="lead-1", tenant_id="t1", workspace_id="ws1",
             email="lead@example.com", first_name="Lead", last_name="One",
@@ -43,6 +45,10 @@ def env(tmp_path, monkeypatch):
             id="member-1", tenant_id="t1", workspace_id="ws1",
             email="member@example.com", first_name="Member", last_name="One",
             role="member", status="active", is_active=True),
+        User(
+            id="outsider-1", tenant_id="t2", workspace_id="ws2",
+            email="outsider@example.com", first_name="Out", last_name="Sider",
+            role="team_lead", status="active", is_active=True),
     ])
     seed.commit()
     seed.close()
@@ -78,6 +84,8 @@ def env(tmp_path, monkeypatch):
         "lead-1": Session().query(User).filter(User.id == "lead-1").one(),
         "admin-1": Session().query(User).filter(User.id == "admin-1").one(),
         "member-1": Session().query(User).filter(User.id == "member-1").one(),
+        "outsider-1": Session().query(User).filter(
+            User.id == "outsider-1").one(),
     }
     yield SimpleNamespace(
         engine=engine, Session=Session, app=app, client=client,
@@ -804,6 +812,67 @@ def test_same_import_replays_even_if_the_source_was_renamed(env):
     assert replay.json()["audit_id"] == applied.json()["audit_id"]
     assert replay.json()["verification"]["status"] == "already_applied"
     assert _payload(env, source)["usage_count"] == 1
+
+
+def test_receipts_are_historical_exact_target_with_audit_scope(env):
+    lead = env.client(env.actors["lead-1"])
+    member = env.client(env.actors["member-1"])
+    admin = env.client(env.actors["admin-1"])
+    outsider = env.client(env.actors["outsider-1"])
+
+    source_id = _create(
+        lead, operation_id="receipt-source", name="Receipt Source")
+    env.manager.load_templates()
+    imported = lead.post(
+        f"/api/workflow-templates/{source_id}/import"
+        f"?operation_id=receipt-import")
+    assert imported.status_code == 200, imported.text
+    draft_id = imported.json()["workflow_id"]
+    import_audit_id = imported.json()["audit_id"]
+
+    # Correct the source after the import. The import receipt must stay bound
+    # to the historical draft target rather than being re-pointed at the
+    # corrected source or claiming the current draft still equals the source.
+    corrected = lead.put(
+        f"/api/workflow-templates/{source_id}"
+        f"?operation_id=receipt-source-fix",
+        json={"name": "Corrected Source"})
+    assert corrected.status_code == 200, corrected.text
+
+    draft_items = lead.get(
+        f"/api/workflow-templates/{draft_id}/receipts?limit=20"
+    ).json()["items"]
+    assert len(draft_items) == 1
+    assert draft_items[0]["audit_id"] == import_audit_id
+    assert draft_items[0]["operation_id"] == (
+        "workflow-template:import:receipt-import")
+    assert draft_items[0]["action"] == "imported"
+    assert draft_items[0]["target_id"] == draft_id
+    assert "T" in draft_items[0]["recorded_at"]
+    serialized = json.dumps(draft_items)
+    assert "lead@example.com" not in serialized
+    assert "source_template_id" not in serialized
+    assert "Corrected Source" not in serialized
+
+    source_items = lead.get(
+        f"/api/workflow-templates/{source_id}/receipts?limit=20"
+    ).json()["items"]
+    assert [item["action"] for item in source_items] == ["updated", "created"]
+    assert all(item["target_id"] == source_id for item in source_items)
+    assert source_items[0]["operation_id"] == (
+        "workflow-template:update:receipt-source-fix")
+    assert source_items[-1]["operation_id"] == (
+        "workflow-template:create:receipt-source")
+
+    # Scope: an ordinary member sees only their own rows; a same-workspace
+    # supervisor sees the lead's rows; another tenant/workspace sees none.
+    assert member.get(
+        f"/api/workflow-templates/{draft_id}/receipts").json()["items"] == []
+    assert admin.get(
+        f"/api/workflow-templates/{draft_id}/receipts"
+    ).json()["items"][0]["audit_id"] == import_audit_id
+    assert outsider.get(
+        f"/api/workflow-templates/{draft_id}/receipts").json()["items"] == []
 
 
 def test_uncertain_import_operation_cannot_write_a_second_draft(env, monkeypatch):

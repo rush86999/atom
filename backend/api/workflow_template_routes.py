@@ -6,6 +6,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from core.api_governance import ActionComplexity, require_governance
+from core.audit_access import (
+    AuditAccessDenied,
+    authoritative_actor,
+    read_workflow_template_receipts,
+    resolve_audit_scope,
+)
 from core.auth import get_current_user, User
 from core.base_routes import BaseAPIRouter
 from core.database import get_db
@@ -325,6 +331,40 @@ async def get_template(template_id: str, current_user: User = Depends(get_curren
         raise router.not_found_error("Template", template_id)
     
     return template.dict()
+
+
+@router.get(
+    "/{template_id}/receipts",
+    dependencies=[Depends(require_permission(Permission.WORKFLOW_VIEW))],
+)
+def get_template_receipts(
+    template_id: str,
+    limit: int = 20,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Historical create/import/update receipts for this exact target.
+
+    Pure read of the authoritative audit trail. The current template file is
+    never consulted, so a later correction does not rewrite or hide the
+    original receipt. Scope follows the shared audit reader: a member sees
+    only their own rows; a supervisor sees their current workspace.
+    """
+    try:
+        actor = authoritative_actor(db, current_user)
+    except AuditAccessDenied as denial:
+        raise HTTPException(
+            status_code=denial.status_code,
+            detail={
+                "code": denial.code,
+                "message": denial.message,
+                **denial.details,
+            },
+        ) from denial
+    return {
+        "items": read_workflow_template_receipts(
+            db, resolve_audit_scope(actor), template_id, limit),
+    }
 
 @router.get(
     "/{template_id}/readiness",
