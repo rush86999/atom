@@ -115,7 +115,15 @@ export const ExecutionProgressScreen: React.FC = () => {
   const handleCancel = async () => {
     if (isCancelling) return;
 
-    const userId = user?.id ?? user?.user_id;
+    const signedUserId = user?.id;
+    const legacyUserId = user?.user_id;
+    const userId =
+      typeof signedUserId === 'string' && signedUserId.length > 0
+        ? signedUserId
+        : typeof legacyUserId === 'string' && legacyUserId.length > 0
+          ? legacyUserId
+          : undefined;
+
     if (!userId) return;
 
     setIsCancelling(true);

@@ -209,6 +209,49 @@ describe('ExecutionProgressScreen', () => {
       });
     });
 
+    it('falls back to a nonempty string legacy user id for cancellation', async () => {
+      useAuth.mockReturnValue({
+        isAuthenticated: true,
+        user: { id: '', user_id: 'legacy-user-1' },
+      });
+      getExecutionById.mockResolvedValue(runningExecution);
+      getExecutionSteps.mockResolvedValue(steps);
+      cancelExecution.mockResolvedValue({ success: true });
+
+      render(<ExecutionProgressScreen />);
+
+      await waitFor(() => {
+        expect(getByText('Cancel Execution')).toBeTruthy();
+      });
+
+      fireEvent.press(getByText('Cancel Execution'));
+
+      await waitFor(() => {
+        expect(cancelExecution).toHaveBeenCalledWith('exec-1', 'legacy-user-1');
+      });
+    });
+
+    it('does not submit a cancellation for a malformed legacy user id', async () => {
+      useAuth.mockReturnValue({
+        isAuthenticated: true,
+        user: { id: '', user_id: 123 },
+      });
+      getExecutionById.mockResolvedValue(runningExecution);
+      getExecutionSteps.mockResolvedValue(steps);
+
+      render(<ExecutionProgressScreen />);
+
+      await waitFor(() => {
+        expect(getByText('Cancel Execution')).toBeTruthy();
+      });
+
+      fireEvent.press(getByText('Cancel Execution'));
+
+      await waitFor(() => {
+        expect(cancelExecution).not.toHaveBeenCalled();
+      });
+    });
+
     it('does not submit a cancellation when there is no authenticated user', async () => {
       useAuth.mockReturnValue({
         isAuthenticated: false,
