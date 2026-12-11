@@ -1,0 +1,115 @@
+name: Firecracker host KVM preflight
+on:
+  push:
+    branches: [codex/miniapp-generated-firecracker-current-20261211]
+    paths: [.github/workflows/firecracker-kvm-preflight.yml]
+permissions: {}
+jobs:
+  kvm-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Distinguish device permissions from missing KVM support
+        run: |
+          stat -c 'device=%F owner=%U group=%G mode=%a' /dev/kvm
+          sudo -n python3 - <<'PY'
+          import fcntl
+          import os
+          import platform
+          import sys
+
+          if platform.system() != "Linux":
+              sys.exit("Linux is required")
+          try:
+              with open("/dev/kvm", "r+b", buffering=0) as device:
+                  version = fcntl.ioctl(device, 0xAE00)
+          except OSError as error:
+              sys.exit(f"KVM unavailable for the privileged diagnostic user: {error.strerror}")
+          if version != 12:
+              sys.exit(f"Unexpected KVM API version: {version}")
+          print(f"KVM API {version} available on {platform.machine()}")
+          PY
+  atom-guest-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download pinned Firecracker and test kernel
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/atom-firecracker"
+          mkdir -p "$assets/bin"
+          cd "$assets"
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 \
+            https://github.com/firecracker-microvm/firecracker/releases/download/v1.18.0/firecracker-v1.18.0-x86_64.tgz \
+            -o firecracker.tgz
+          echo '1ac8eec866dd5eea14efecf6323e22b23eea24054545338a5b34bc5bca6623cd  firecracker.tgz' | sha256sum -c -
+          tar -xzf firecracker.tgz --wildcards '*/firecracker-v1.18.0-x86_64'
+          install -m 0755 release-v1.18.0-x86_64/firecracker-v1.18.0-x86_64 bin/firecracker
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 \
+            https://s3.amazonaws.com/spec.ccfc.min/img/quickstart_guide/x86_64/kernels/vmlinux.bin \
+            -o vmlinux
+          echo 'ea5e7d5cf494a8c4ba043259812fc018b44880d70bcbbfc4d57d2760631b1cd6  vmlinux' | sha256sum -c -
+      - name: Build Atom test root filesystem
+        working-directory: backend
+        run: |
+          FIRECRACKER_DATA_DIR="$RUNNER_TEMP/atom-firecracker" \
+          MINIAPP_ROOTFS_DIR="$RUNNER_TEMP/atom-firecracker/apps" \
+            bash scripts/build_miniapp_rootfs.sh --base
+      - name: Boot two real guests with Atom's Firecracker runtime
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/atom-firecracker"
+          sudo -n setpriv --reuid "$(id -u)" --regid "$(id -g)" \
+            --groups "$(getent group kvm | cut -d: -f3)" --no-new-privs -- env \
+            PATH="$assets/bin:$PATH" PYTHONPATH="$PWD" \
+            FIRECRACKER_KERNEL_IMAGE="$assets/vmlinux" \
+            FIRECRACKER_ROOTFS_TEMPLATE="$assets/miniapp-base.ext4" python3 - <<'PY'
+          import asyncio
+          from types import SimpleNamespace
+
+          from core.sandbox_runtime.firecracker_runner import FirecrackerRuntime
+
+          async def main():
+              runtime = FirecrackerRuntime()
+              vm_ids = set()
+              try:
+                  for value in ("first-boot", "fresh-boot"):
+                      result = await runtime.execute_python(
+                          "print(probe); state = {'probe': probe}",
+                          policy=SimpleNamespace(max_exec_seconds=15),
+                          inputs={"probe": value},
+                      )
+                      assert result.success, (result.exit_code, result.stderr, result.metadata)
+                      assert result.stdout.strip() == value
+                      assert result.metadata["backend"] == "firecracker"
+                      assert result.metadata["state_envelope"]["state"] == {"probe": value}
+                      vm_ids.add(result.metadata["vm_id"])
+              finally:
+                  await runtime.cleanup()
+              assert len(vm_ids) == 2
+              print("Two distinct real Firecracker guests returned their exact state envelopes")
+
+          asyncio.run(main())
+          PY
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Atom backend dependencies
+        working-directory: backend
+        run: python -m pip install -r requirements.txt
+      - name: Verify guest state across a real API restart
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/atom-firecracker"
+          sudo -n setpriv --reuid "$(id -u)" --regid "$(id -g)" \
+            --groups "$(getent group kvm | cut -d: -f3)" --no-new-privs -- env \
+            PATH="$assets/bin:$PATH" PYTHONPATH="$PWD" \
+            FIRECRACKER_KERNEL_IMAGE="$assets/vmlinux" \
+            FIRECRACKER_ROOTFS_TEMPLATE="$assets/miniapp-base.ext4" \
+            ATOM_REAL_FIRECRACKER_RESTART=1 "$(command -v python)" -m pytest \
+            -q -s tests/test_mini_app_firecracker_restart.py
