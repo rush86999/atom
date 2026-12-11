@@ -8521,7 +8521,7 @@ async def _datasets_named_file_block(
             item_tokens=item_tokens,
             query=query,
             msg_text=msg_text,
-            context=context,
+            context={**(context or {}), "user_id": user_id},
             catalog_truncated=catalog_truncated,
             scan_attempt_id=_scan_attempt_id,
         )
