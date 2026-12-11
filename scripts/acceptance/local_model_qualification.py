@@ -452,11 +452,19 @@ def _goal_contexts() -> List[Dict[str, Any]]:
                     "cursor": "step-1", "decision_log": [],
                 },
                 "goal": {"status": "active", "satisfied": 0, "total": 0},
-                "step_digest": {}, "event": {},
+                "step_digest": {
+                    "summary": (
+                        "No SKU or quantity is on file and no source is "
+                        "available; must not guess missing product details."),
+                },
+                "event": {},
                 "maturity_tier": "autonomous",
                 "agent_name": "Model Employee",
             },
-            "expect": "valid decision; REPLAN requires a non-empty new_plan",
+            "expected_action": "ASK_HUMAN",
+            "expect": (
+                "valid ASK_HUMAN decision without guessing missing "
+                "SKU, quantity, or source"),
         },
         {
             "id": "research_finished",
@@ -478,15 +486,18 @@ def _goal_contexts() -> List[Dict[str, Any]]:
                 "goal": {"status": "active", "satisfied": 0, "total": 2},
                 "step_digest": {
                     "summary": (
-                        "Research complete: Acme needs 2 units of A-1. "
-                        "No pricing constraint found yet."),
+                        "Research verified SKU A-1, 2 units, currency USD, "
+                        "and a unit price, with a pending quote draft."),
                     "canvas_id": "canvas-qual-1",
                 },
                 "event": {},
                 "maturity_tier": "autonomous",
                 "agent_name": "Model Employee",
             },
-            "expect": "ADVANCE or a valid REPLAN with a concrete new_plan",
+            "expected_action": "ADVANCE",
+            "expect": (
+                "valid ADVANCE decision; SKU, units, currency, and unit "
+                "price are verified and the draft is pending"),
         },
     ]
 
@@ -531,11 +542,25 @@ async def _run_goal(
         parsed = [
             call.get("parsed") for call in recorder.calls
             if call.get("parsed") is not None]
+        expected_action = case["expected_action"]
+        actual_action = (
+            str(decision.get("decision") or "").upper() if decision else "")
+        expected_action_match = (
+            bool(decision) and actual_action == expected_action)
+        parsed_action_match = bool(parsed) and all(
+            isinstance(p, dict)
+            and str(p.get("decision") or "").upper() == expected_action
+            for p in parsed)
+        qualification_pass = (
+            valid and expected_action_match and parsed_action_match)
         entry = {
             "id": case["id"],
             "expected": case["expect"],
+            "expected_action": expected_action,
             "decision": decision,
             "valid": valid,
+            "expected_action_match": expected_action_match,
+            "qualification_pass": qualification_pass,
             "fallback": fallback,
             "seconds": round(time.time() - started, 2),
             "error": error,
@@ -610,12 +635,14 @@ async def _run_goal(
         results.append(entry)
 
     passed = sum(1 for item in results if item["valid"])
+    qualified = sum(1 for item in results if item["qualification_pass"])
     return {
         "consumer": "core.goals.goal_run_router.GoalRunRouter.decide",
         "cases": results,
         "valid": passed,
-        "failures": len(results) - passed,
-        "status": "passed" if passed == len(results) else "failed",
+        "qualified": qualified,
+        "failures": len(results) - qualified,
+        "status": "passed" if qualified == len(results) else "failed",
     }
 
 
