@@ -201,8 +201,19 @@ class GoalRunRouter:
         event = context.get("event") or {}
         plan: List[Dict[str, Any]] = run.get("plan") or []
         cursor = run.get("cursor")
-        remaining = [s for s in plan if s.get("id") != cursor]
-        current = next((s for s in plan if s.get("id") == cursor), None)
+        # Same semantics as the production ADVANCE slice: only the steps
+        # strictly after the matched cursor remain. An absent or stale cursor
+        # has no completed prefix we can trust, so keep the full plan rather
+        # than silently dropping steps or inventing progress.
+        cursor_index = next(
+            (i for i, s in enumerate(plan)
+             if cursor is not None and s.get("id") == cursor), None)
+        if cursor_index is None:
+            current = None
+            remaining = list(plan)
+        else:
+            current = plan[cursor_index]
+            remaining = plan[cursor_index + 1:]
         recent = [d for d in run.get("decision_log") or []
                   if d.get("kind") in ("decision", "wake", "override")][-6:]
 
