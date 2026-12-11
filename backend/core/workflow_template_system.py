@@ -475,14 +475,17 @@ class WorkflowTemplateManager:
         try:
             directory.mkdir(parents=True, exist_ok=True)
             with _template_lock(directory, template_id):
+                if not path.exists() and template_id in self.template_files:
+                    # Bundled templates can use a filename different from their ID.
+                    path = self.template_files[template_id]
+                    if not path.exists():
+                        # Leave a previously persisted template deleted.
+                        return
+
                 if path.exists():
                     payload = _read_payload(path)
                     if payload is None:
                         return
-                elif template_id in self.template_files:
-                    # The backing file was deleted after this manager loaded it;
-                    # usage must not recreate it from the in-memory copy.
-                    return
                 else:
                     # Built-in templates live only in memory until first use.
                     payload = template.model_dump(mode="json")

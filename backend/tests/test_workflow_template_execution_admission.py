@@ -987,3 +987,18 @@ def test_first_built_in_usage_persists_across_managers(tmp_path):
     assert builtin.usage_count == 1
     reloaded = WorkflowTemplateManager(directory).get_template(builtin.template_id)
     assert reloaded.usage_count == 1
+
+
+def test_usage_updates_original_bundled_template_filename(tmp_path):
+    repo_template = TEMPLATE_FILE.with_name("personal_support_triage.json")
+    backing_file = tmp_path / repo_template.name
+    backing_file.write_text(repo_template.read_text())
+    original = json.loads(backing_file.read_text())
+    template_id = original["template_id"]
+    manager = WorkflowTemplateManager(str(tmp_path))
+    assert backing_file == manager.template_files[template_id]
+    manager.record_template_usage(manager.get_template(template_id))
+
+    assert json.loads(backing_file.read_text())["usage_count"] == original["usage_count"] + 1
+    assert not (tmp_path / f"{template_id}.json").exists()
+    assert WorkflowTemplateManager(str(tmp_path)).get_template(template_id).usage_count == original["usage_count"] + 1
