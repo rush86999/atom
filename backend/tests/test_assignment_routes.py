@@ -5161,6 +5161,13 @@ def test_requested_document_compiles_after_verified_invoice_reconciliation(
             text += "\n" + " | ".join(cell.text for cell in row.cells)
     assert "270.00" in text, text
     assert "purchase-order.json" in text, text
+    assert "Invoice INV-7" in text, text
+    assert "for purchase order PO-7" in text, text
+    assert "quantity 2" in text, text
+    assert "unit price 120.00" in text, text
+    assert "freight 30.00" in text, text
+    assert "total: 270.00" in text, text
+    assert text.count("270.00") == 1, text
     criteria = (body.get("employee_job") or {}).get("criteria") or []
     assert any(
         item.get("kind") == "artifact_verified"

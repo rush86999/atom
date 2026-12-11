@@ -977,10 +977,13 @@ def _collect_evidence(
                 "required": True,
             })
         elif result.get("value") is not None and not result.get("text"):
+            label = result.get("result_label")
+            if not isinstance(label, str) or not label.strip():
+                label = result.get("summary") or "result"
             facts.append({
                 "step_id": step_id,
                 "label": (
-                    f"{result.get('summary') or 'result'}: "
+                    f"{label}: "
                     f"{result.get('value')} {result.get('unit') or ''}".strip()),
                 "value": result.get("value"),
                 "unit": result.get("unit") or "",
@@ -9337,8 +9340,14 @@ class AssignmentExecutor:
             return
 
         # APPLIED: persist the operation result BEFORE advancing the plan.
+        _result_label = result.get("result_label")
+        _result_label = (" ".join(_result_label.split())
+                         if isinstance(_result_label, str) else "")
+        if _result_label:
+            _result_label = _bounded(_result_label, 240)
         execution = _json_safe({
             "summary": _bounded(result.get("summary") or "", 500),
+            **({"result_label": _result_label} if _result_label else {}),
             "evidence": result.get("evidence") or [],
             "artifact": result.get("artifact"),
             "content_sha256": result.get("content_sha256"),
