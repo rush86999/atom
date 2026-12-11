@@ -113,6 +113,80 @@ type RunResponse = {
     workflow_status?: unknown;
 };
 
+const WORKFLOW_HISTORY_ACTIONS = ['created', 'imported', 'updated'] as const;
+type WorkflowHistoryAction = (typeof WORKFLOW_HISTORY_ACTIONS)[number];
+
+const WORKFLOW_HISTORY_ACTION_LABELS: Record<WorkflowHistoryAction, string> = {
+    created: 'Created',
+    imported: 'Imported',
+    updated: 'Updated',
+};
+
+type WorkflowHistoryItem = {
+    auditId: string;
+    operationId: string;
+    action: WorkflowHistoryAction;
+    recordedAt: string;
+    targetId: string;
+};
+
+type WorkflowHistoryState =
+    | { status: 'idle' }
+    | { status: 'loading'; templateId: string }
+    | { status: 'ready'; templateId: string; items: WorkflowHistoryItem[] }
+    | { status: 'unavailable'; templateId: string };
+
+const isWorkflowHistoryAction = (value: unknown): value is WorkflowHistoryAction =>
+    typeof value === 'string'
+    && (WORKFLOW_HISTORY_ACTIONS as readonly string[]).includes(value);
+
+const parseWorkflowHistory = (
+    payload: unknown,
+    templateId: string
+): WorkflowHistoryItem[] | null => {
+    if (!payload || typeof payload !== 'object') return null;
+    const items = (payload as { items?: unknown }).items;
+    if (!Array.isArray(items)) return null;
+
+    const parsed: WorkflowHistoryItem[] = [];
+    for (const value of items) {
+        if (!value || typeof value !== 'object') return null;
+        const row = value as Record<string, unknown>;
+        const targetId = asNonEmptyString(row.target_id);
+        if (!targetId) return null;
+        // The API is already server scoped, but never render a receipt that
+        // names another template than the one currently open.
+        if (targetId !== templateId) continue;
+
+        const auditId = asNonEmptyString(row.audit_id);
+        const operationId = asNonEmptyString(row.operation_id);
+        const recordedAt = asNonEmptyString(row.recorded_at);
+        const action = row.action;
+        if (!auditId || !operationId || !recordedAt
+            || !isWorkflowHistoryAction(action)) {
+            return null;
+        }
+        if (!Number.isFinite(Date.parse(recordedAt))) return null;
+        parsed.push({
+            auditId,
+            operationId,
+            action,
+            recordedAt,
+            targetId,
+        });
+    }
+    return parsed;
+};
+
+const formatWorkflowHistoryTime = (recordedAt: string) =>
+    new Date(recordedAt).toLocaleString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+    });
+
 const asNonEmptyString = (value: unknown): string | null =>
     typeof value === 'string' && value.trim().length > 0 ? value : null;
 
@@ -193,6 +267,7 @@ const buildRunToast = (data: unknown): { title: string; description: string } =>
 export default function WorkflowEditorPage() {
     const router = useRouter();
     const { id } = router.query;
+    const viewedTemplateId = typeof id === 'string' ? id : null;
     const isStockInvoice = id === STOCK_INVOICE_TEMPLATE;
     const receiptExecutionId = isStockInvoice && typeof router.query.execution === 'string'
         ? asNonEmptyString(router.query.execution) : null;
@@ -242,6 +317,14 @@ export default function WorkflowEditorPage() {
     const [initialData, setInitialData] = useState<{ nodes: Node[], edges: Edge[] } | undefined>(undefined);
     const [templateName, setTemplateName] = useState('');
 
+    // Stored workflow receipts: read lazily from the editor chrome so the
+    // canvas loads and runs exactly as before.
+    const [historyOpen, setHistoryOpen] = useState(false);
+    const [historyState, setHistoryState] = useState<WorkflowHistoryState>({ status: 'idle' });
+    const historyRequestRef = useRef(0);
+    const historyOpenRef = useRef(false);
+    const historyTemplateRef = useRef<string | null>(null);
+
     // First-run checklist: required inputs + integration readiness for the
     // imported workflow. Advisory only — never blocks editing.
     const [requiredInputs, setRequiredInputs] = useState<string[]>([]);
@@ -275,6 +358,61 @@ export default function WorkflowEditorPage() {
         executionId: string;
         terminal: boolean;
     } | null>(null);
+
+    const fetchWorkflowHistory = useCallback(async (templateId: string) => {
+        const requestId = historyRequestRef.current + 1;
+        historyRequestRef.current = requestId;
+        historyTemplateRef.current = templateId;
+        setHistoryState({ status: 'loading', templateId });
+
+        try {
+            const token = localStorage.getItem('auth_token');
+            const response = await fetch(
+                `/api/workflow-templates/${encodeURIComponent(templateId)}/receipts?limit=20`,
+                {
+                    cache: 'no-store',
+                    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+                }
+            );
+            if (!response.ok) throw new Error('Failed to load workflow history');
+            const payload = await response.json();
+            if (requestId !== historyRequestRef.current
+                || historyTemplateRef.current !== templateId) return;
+
+            const items = parseWorkflowHistory(payload, templateId);
+            if (items === null) {
+                setHistoryState({ status: 'unavailable', templateId });
+                return;
+            }
+            setHistoryState({ status: 'ready', templateId, items });
+        } catch {
+            if (requestId !== historyRequestRef.current
+                || historyTemplateRef.current !== templateId) return;
+            setHistoryState({ status: 'unavailable', templateId });
+        }
+    }, []);
+
+    const toggleWorkflowHistory = () => {
+        if (!viewedTemplateId) return;
+        if (historyOpen) {
+            historyOpenRef.current = false;
+            setHistoryOpen(false);
+            return;
+        }
+
+        historyOpenRef.current = true;
+        historyTemplateRef.current = viewedTemplateId;
+        setHistoryOpen(true);
+        const hasCurrentHistory = historyState.status !== 'idle'
+            && historyState.templateId === viewedTemplateId;
+        if (!hasCurrentHistory) {
+            void fetchWorkflowHistory(viewedTemplateId);
+        }
+    };
+
+    const retryWorkflowHistory = () => {
+        if (viewedTemplateId) void fetchWorkflowHistory(viewedTemplateId);
+    };
 
     const fetchWorkflow = useCallback(async (workflowId: string) => {
         setIsLoading(true);
@@ -364,6 +502,15 @@ export default function WorkflowEditorPage() {
         fetchWorkflow(id as string);
     }, [fetchWorkflow, id]);
 
+    useEffect(() => {
+        // A different template must never reuse another template's receipts.
+        historyRequestRef.current += 1;
+        historyTemplateRef.current = null;
+        historyOpenRef.current = false;
+        setHistoryOpen(false);
+        setHistoryState({ status: 'idle' });
+    }, [id]);
+
     const handleSave = async (data: { nodes: Node[], edges: Edge[] }) => {
         try {
             // Convert React Flow -> Backend JSON
@@ -401,6 +548,17 @@ export default function WorkflowEditorPage() {
             if (!res.ok) throw new Error('Failed to save to backend');
 
             toast({ title: 'Saved', description: 'Workflow template updated successfully.' });
+
+            if (historyOpenRef.current && viewedTemplateId) {
+                // Keep an open history panel truthful: the save adds an
+                // updated receipt next to the original import receipt.
+                void fetchWorkflowHistory(viewedTemplateId);
+            } else {
+                // Cached receipts became historical; the next open reads fresh.
+                historyRequestRef.current += 1;
+                historyTemplateRef.current = null;
+                setHistoryState({ status: 'idle' });
+            }
 
         } catch (error) {
             console.error(error);
@@ -670,6 +828,14 @@ export default function WorkflowEditorPage() {
         !checklistDismissed &&
         (requiredInputs.length > 0 || missingDeps.length > 0);
 
+    const currentHistory = viewedTemplateId
+        && historyState.status !== 'idle'
+        && historyState.templateId === viewedTemplateId
+        ? historyState
+        : null;
+    const historyStatus = currentHistory?.status ?? 'idle';
+    const historyItems = currentHistory?.status === 'ready' ? currentHistory.items : [];
+
     return (
         <div className="h-[calc(100vh-64px)] w-full bg-gray-50 dark:bg-gray-800">
             {showChecklist && (
@@ -710,6 +876,79 @@ export default function WorkflowEditorPage() {
                     </div>
                 </div>
             )}
+            <section
+              aria-label="Workflow history"
+              className="border-b border-gray-200 bg-white px-4 py-2 text-sm dark:border-gray-700 dark:bg-gray-900"
+            >
+                <button
+                  type="button"
+                  onClick={toggleWorkflowHistory}
+                  aria-expanded={historyOpen}
+                  className="flex w-full items-center justify-between gap-3 text-left"
+                >
+                    <span className="font-medium">Workflow history</span>
+                    <span className="text-xs text-muted-foreground">
+                        {historyOpen ? 'Hide' : 'Show'}
+                    </span>
+                </button>
+
+                {historyOpen && (
+                    <div data-testid="workflow-history-panel" className="mt-2 space-y-2">
+                        <p className="text-xs text-muted-foreground">
+                            Each receipt describes the workflow at the time of that change.
+                        </p>
+
+                        {(historyStatus === 'idle' || historyStatus === 'loading') && (
+                            <p role="status" className="text-xs text-muted-foreground">
+                                Loading workflow history…
+                            </p>
+                        )}
+
+                        {historyStatus === 'unavailable' && (
+                            <div role="alert" data-testid="workflow-history-error" className="text-xs">
+                                <p className="text-muted-foreground">Workflow history is unavailable.</p>
+                                <button
+                                  type="button"
+                                  onClick={retryWorkflowHistory}
+                                  className="mt-1 font-medium underline hover:no-underline"
+                                >
+                                    Retry
+                                </button>
+                            </div>
+                        )}
+
+                        {historyStatus === 'ready' && historyItems.length === 0 && (
+                            <p className="text-muted-foreground">No workflow history recorded yet.</p>
+                        )}
+
+                        {historyStatus === 'ready' && historyItems.length > 0 && (
+                            <ul className="max-h-40 space-y-1 overflow-y-auto">
+                                {historyItems.map(item => (
+                                    <li
+                                      key={item.auditId}
+                                      data-testid="workflow-history-item"
+                                      className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"
+                                    >
+                                        <span className="font-medium">
+                                            {WORKFLOW_HISTORY_ACTION_LABELS[item.action]}
+                                        </span>
+                                        <time
+                                          dateTime={item.recordedAt}
+                                          className="text-xs text-muted-foreground"
+                                        >
+                                            {formatWorkflowHistoryTime(item.recordedAt)}
+                                        </time>
+                                        <span className="font-mono text-xs" title={item.operationId}>
+                                            Receipt <span>{item.auditId}</span>
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                )}
+            </section>
+
             <WorkflowBuilder
                 initialData={initialData}
                 onSave={handleSave}

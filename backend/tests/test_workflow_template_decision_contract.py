@@ -31,6 +31,8 @@ def env(tmp_path, monkeypatch):
     seed.add_all([
         Tenant(id="t1", name="Tenant One", subdomain="tenant-one"),
         Workspace(id="ws1", name="Workspace One", tenant_id="t1"),
+        Tenant(id="t2", name="Tenant Two", subdomain="tenant-two"),
+        Workspace(id="ws2", name="Workspace Two", tenant_id="t2"),
         User(
             id="lead-1", tenant_id="t1", workspace_id="ws1",
             email="lead@example.com", first_name="Lead", last_name="One",
@@ -43,6 +45,10 @@ def env(tmp_path, monkeypatch):
             id="member-1", tenant_id="t1", workspace_id="ws1",
             email="member@example.com", first_name="Member", last_name="One",
             role="member", status="active", is_active=True),
+        User(
+            id="outsider-1", tenant_id="t2", workspace_id="ws2",
+            email="outsider@example.com", first_name="Out", last_name="Sider",
+            role="team_lead", status="active", is_active=True),
     ])
     seed.commit()
     seed.close()
@@ -78,6 +84,8 @@ def env(tmp_path, monkeypatch):
         "lead-1": Session().query(User).filter(User.id == "lead-1").one(),
         "admin-1": Session().query(User).filter(User.id == "admin-1").one(),
         "member-1": Session().query(User).filter(User.id == "member-1").one(),
+        "outsider-1": Session().query(User).filter(
+            User.id == "outsider-1").one(),
     }
     yield SimpleNamespace(
         engine=engine, Session=Session, app=app, client=client,
@@ -652,3 +660,244 @@ def test_anonymous_requests_are_refused(env):
         "/api/workflow-templates/",
         json={"name": "Anon", "description": "d"}).status_code == 401
     assert _audits(env) == []
+
+
+def test_marketplace_import_contract_is_idempotent_private_draft_and_audited(env):
+    client = env.client(env.actors["lead-1"])
+    source_id = _create(client)
+    env.manager.load_templates()
+    source_before = _payload(env, source_id)
+    assert source_before is not None
+    assert len(source_before["steps"]) == 1
+
+    url = f"/api/workflow-templates/{source_id}/import?operation_id=import-one"
+    first = client.post(url)
+    assert first.status_code == 200, first.text
+    imported = first.json()
+
+    workflow_id = imported["workflow_id"]
+    assert workflow_id != source_id
+    assert imported["editor_url"]
+    assert workflow_id in imported["editor_url"]
+    assert imported["operation_id"] == "workflow-template:import:import-one"
+    audit_id = imported["audit_id"]
+    assert audit_id
+
+    draft = _payload(env, workflow_id)
+    assert draft is not None
+    assert len(draft["steps"]) == 1
+
+    assert draft["is_public"] is False
+    assert draft["steps"][0]["step_id"] == source_before["steps"][0]["step_id"]
+
+    matching = _audits(env, audit_id)
+    assert len(matching) == 1
+    assert matching[0].id == audit_id
+
+    replay = client.post(url)
+    assert replay.status_code == 200, replay.text
+    replayed = replay.json()
+    assert replayed["workflow_id"] == workflow_id
+    assert replayed["operation_id"] == "workflow-template:import:import-one"
+    assert replayed["audit_id"] == audit_id
+    assert len(_audits(env, audit_id)) == 1
+
+    source_after = _payload(env, source_id)
+    assert source_after is not None
+
+    assert source_after["usage_count"] == source_before["usage_count"] + 1
+
+
+def test_concurrent_same_operation_returns_one_draft(env):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    actor = env.actors["lead-1"]
+    with env.client(actor) as client:
+        source = _create(client)
+    env.manager.load_templates()
+    ready = Barrier(2, timeout=10)
+    url = f"/api/workflow-templates/{source}/import?operation_id=parallel-replay"
+
+    def submit():
+        with env.client(actor) as client:
+            ready.wait()
+            response = client.post(url)
+            assert response.status_code == 200, response.text
+            return response.json()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = [future.result(timeout=20) for future in [pool.submit(submit), pool.submit(submit)]]
+    assert first["workflow_id"] == second["workflow_id"]
+    assert first["audit_id"] == second["audit_id"]
+    assert _payload(env, source)["usage_count"] == 1
+    assert len(_audits(env, first["audit_id"])) == 1
+
+
+def test_operation_id_conflict_cannot_increment_another_source(env):
+    with env.client(env.actors["lead-1"]) as client:
+        source = _create(client, operation_id="seed-source-one")
+        other = _create(client, operation_id="seed-source-two", name="Different draft")
+        env.manager.load_templates()
+        first = client.post(f"/api/workflow-templates/{source}/import?operation_id=same-key")
+        assert first.status_code == 200, first.text
+        conflict = client.post(f"/api/workflow-templates/{other}/import?operation_id=same-key")
+        assert conflict.status_code == 409
+    assert _payload(env, source)["usage_count"] == 1
+    assert _payload(env, other)["usage_count"] == 0
+    assert len(_audits(env, "workflow-template:import:same-key")) == 1
+
+
+def test_import_does_not_restore_source_deleted_after_manager_load(env):
+    with env.client(env.actors["lead-1"]) as client:
+        source = _create(client)
+        env.manager.load_templates()
+        peer = WorkflowTemplateManager(str(env.directory))
+        assert peer.delete_template(source)
+        response = client.post(f"/api/workflow-templates/{source}/import?operation_id=deleted-source")
+    assert response.status_code in (404, 409)
+    assert _payload(env, source) is None
+    assert not list(env.directory.glob("template_import_*.json"))
+
+
+def test_import_usage_merge_preserves_unknown_source_fields(env):
+    with env.client(env.actors["lead-1"]) as client:
+        source = _create(client)
+        env.manager.load_templates()
+        path = env.directory / f"{source}.json"
+        original = json.loads(path.read_text())
+        original["forward_compatible_option"] = {"revision": 3}
+        path.write_text(json.dumps(original))
+        response = client.post(f"/api/workflow-templates/{source}/import?operation_id=merge-only")
+    assert response.status_code == 200, response.text
+    after = _payload(env, source)
+    assert after["forward_compatible_option"] == original["forward_compatible_option"]
+    assert after["usage_count"] == original["usage_count"] + 1
+
+
+def test_bundled_import_receipt_verifies_the_backing_filename(env):
+    bundled = Path(__file__).resolve().parents[1] / "workflow_templates" / "personal_support_triage.json"
+    target = env.directory / bundled.name
+    target.write_text(bundled.read_text())
+    source = json.loads(target.read_text())
+    source_id = source["template_id"]
+    env.manager.load_templates()
+    url = f"/api/workflow-templates/{source_id}/import?operation_id=bundled-source"
+    with env.client(env.actors["lead-1"]) as client:
+        imported = client.post(url)
+        assert imported.status_code == 200, imported.text
+        replay = client.post(url)
+        assert replay.status_code == 200, replay.text
+    assert imported.json()["workflow_id"] == replay.json()["workflow_id"]
+    assert replay.json()["verification"]["status"] == "already_applied"
+    assert not (env.directory / f"{source_id}.json").exists()
+    assert json.loads(target.read_text())["usage_count"] == source["usage_count"] + 1
+    audit, = _audits(env, imported.json()["audit_id"])
+    assert json.loads(audit.metadata_json)["source_filename"] == target.name
+
+
+def test_same_import_replays_even_if_the_source_was_renamed(env):
+    with env.client(env.actors["lead-1"]) as client:
+        source = _create(client)
+        env.manager.load_templates()
+        url = f"/api/workflow-templates/{source}/import?operation_id=source-rename"
+        applied = client.post(url)
+        assert applied.status_code == 200, applied.text
+        peer = WorkflowTemplateManager(str(env.directory))
+        peer.update_template(source, {"name": "Renamed source after verified import"})
+        env.manager.load_templates()
+        replay = client.post(url)
+        assert replay.status_code == 200, replay.text
+    assert replay.json()["workflow_id"] == applied.json()["workflow_id"]
+    assert replay.json()["audit_id"] == applied.json()["audit_id"]
+    assert replay.json()["verification"]["status"] == "already_applied"
+    assert _payload(env, source)["usage_count"] == 1
+
+
+def test_receipts_are_historical_exact_target_with_audit_scope(env):
+    lead = env.client(env.actors["lead-1"])
+    member = env.client(env.actors["member-1"])
+    admin = env.client(env.actors["admin-1"])
+    outsider = env.client(env.actors["outsider-1"])
+
+    source_id = _create(
+        lead, operation_id="receipt-source", name="Receipt Source")
+    env.manager.load_templates()
+    imported = lead.post(
+        f"/api/workflow-templates/{source_id}/import"
+        f"?operation_id=receipt-import")
+    assert imported.status_code == 200, imported.text
+    draft_id = imported.json()["workflow_id"]
+    import_audit_id = imported.json()["audit_id"]
+
+    # Correct the source after the import. The import receipt must stay bound
+    # to the historical draft target rather than being re-pointed at the
+    # corrected source or claiming the current draft still equals the source.
+    corrected = lead.put(
+        f"/api/workflow-templates/{source_id}"
+        f"?operation_id=receipt-source-fix",
+        json={"name": "Corrected Source"})
+    assert corrected.status_code == 200, corrected.text
+
+    draft_items = lead.get(
+        f"/api/workflow-templates/{draft_id}/receipts?limit=20"
+    ).json()["items"]
+    assert len(draft_items) == 1
+    assert draft_items[0]["audit_id"] == import_audit_id
+    assert draft_items[0]["operation_id"] == (
+        "workflow-template:import:receipt-import")
+    assert draft_items[0]["action"] == "imported"
+    assert draft_items[0]["target_id"] == draft_id
+    assert "T" in draft_items[0]["recorded_at"]
+    serialized = json.dumps(draft_items)
+    assert "lead@example.com" not in serialized
+    assert "source_template_id" not in serialized
+    assert "Corrected Source" not in serialized
+
+    source_items = lead.get(
+        f"/api/workflow-templates/{source_id}/receipts?limit=20"
+    ).json()["items"]
+    assert [item["action"] for item in source_items] == ["updated", "created"]
+    assert all(item["target_id"] == source_id for item in source_items)
+    assert source_items[0]["operation_id"] == (
+        "workflow-template:update:receipt-source-fix")
+    assert source_items[-1]["operation_id"] == (
+        "workflow-template:create:receipt-source")
+
+    # Scope: an ordinary member sees only their own rows; a same-workspace
+    # supervisor sees the lead's rows; another tenant/workspace sees none.
+    assert member.get(
+        f"/api/workflow-templates/{draft_id}/receipts").json()["items"] == []
+    assert admin.get(
+        f"/api/workflow-templates/{draft_id}/receipts"
+    ).json()["items"][0]["audit_id"] == import_audit_id
+    assert outsider.get(
+        f"/api/workflow-templates/{draft_id}/receipts").json()["items"] == []
+
+
+def test_uncertain_import_operation_cannot_write_a_second_draft(env, monkeypatch):
+    client = env.client(env.actors["lead-1"])
+    first = _create(client, operation_id="source-one")
+    second = _create(client, operation_id="source-two", name="Other workflow")
+    env.manager.load_templates()
+
+    def interrupted(*args, **kwargs):
+        raise RuntimeError("uncertain audit commit after file effects")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_commit_import_and_verify", interrupted)
+        uncertain = client.post(f"/api/workflow-templates/{first}/import?operation_id=possibly-committed")
+    assert uncertain.status_code == 503
+    assert len(_audits(env, "workflow-template:import:possibly-committed")) == 0
+    first_drafts = set(env.directory.glob("template_import_*.json"))
+    assert len(first_drafts) == 1
+
+    retried = client.post(f"/api/workflow-templates/{first}/import?operation_id=possibly-committed")
+    assert retried.status_code == 503
+    assert set(env.directory.glob("template_import_*.json")) == first_drafts
+    assert _payload(env, first)["usage_count"] == 1
+
+    changed = client.post(f"/api/workflow-templates/{second}/import?operation_id=possibly-committed")
+    assert changed.status_code in (409, 503)
+    assert set(env.directory.glob("template_import_*.json")) == first_drafts
+    assert _payload(env, second)["usage_count"] == 0

@@ -44,7 +44,7 @@ const externalPieces = [
   },
 ];
 
-const catalogFetchUrls = ['/api/skills/list', '/api/v1/external-integrations/'];
+const catalogFetchUrls = ['/api/skills/list', '/api/workflow-catalog/external-pieces'];
 
 describe('PiecesSidebar', () => {
   let fetchSpy: jest.SpyInstance;
@@ -61,7 +61,7 @@ describe('PiecesSidebar', () => {
         if (String(url).includes('/api/skills/list')) {
           return jsonResponse(skillsPayload);
         }
-        if (String(url).includes('/api/v1/external-integrations/')) {
+        if (String(url).includes('/api/workflow-catalog/external-pieces')) {
           return jsonResponse(externalPieces);
         }
         return jsonResponse({});
@@ -264,6 +264,46 @@ describe('PiecesSidebar', () => {
       const call=fetchSpy.mock.calls.find(args=>String(args[0])==='/api/skills/list');
       expect(new Headers((call?.[1] as RequestInit)?.headers).get('Authorization')).toBe('Bearer controlled-browser-generation');
     } finally { window.localStorage.removeItem('auth_token'); }
+  });
+
+  it('uses the current browser bearer for the same-origin external catalog request',async()=>{
+    window.localStorage.setItem('auth_token','controlled-browser-generation');
+    try {
+      render(<PiecesSidebar onSelectPiece={onSelectPiece} />);
+      await screen.findByText('Salesforce Cloud');
+      const call=fetchSpy.mock.calls.find(args=>String(args[0])==='/api/workflow-catalog/external-pieces');
+      expect(new Headers((call?.[1] as RequestInit)?.headers).get('Authorization')).toBe('Bearer controlled-browser-generation');
+    } finally { window.localStorage.removeItem('auth_token'); }
+  });
+
+  it('fails soft without console errors when the optional external catalog is unavailable', async () => {
+    fetchSpy.mockImplementation(async (url: unknown) => {
+      if (String(url).startsWith('/api/integrations/')) {
+        return jsonResponse({ ok: true });
+      }
+      if (String(url).includes('/api/skills/list')) {
+        return jsonResponse(skillsPayload);
+      }
+      if (String(url).includes('/api/workflow-catalog/external-pieces')) {
+        return { ok: false, status: 401, json: async () => ({ detail: 'Not authenticated' }) };
+      }
+      return jsonResponse({});
+    });
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleWarn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      render(<PiecesSidebar onSelectPiece={onSelectPiece} />);
+
+      await screen.findByText('Additional integrations could not be loaded. Built-in pieces are still available.');
+      expect(screen.getByText('Core Pieces')).toBeInTheDocument();
+      expect(screen.queryByText('Salesforce Cloud')).not.toBeInTheDocument();
+      expect(consoleWarn).toHaveBeenCalledWith('External pieces unavailable');
+      // The expected 401 must not reach console.error (Next dev error overlay).
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+      consoleWarn.mockRestore();
+    }
   });
 
   it('survives failures of the skills, external-pieces and health fetches', async () => {

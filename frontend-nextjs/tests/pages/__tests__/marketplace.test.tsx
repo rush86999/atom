@@ -15,6 +15,11 @@ jest.mock("next/router", () => ({
   useRouter: () => ({ push: mockPush, query: {}, pathname: "/marketplace" }),
 }));
 
+const mockUseSession = jest.fn();
+jest.mock("next-auth/react", () => ({
+  useSession: () => mockUseSession(),
+}));
+
 const okResponse = (body: any) => ({
   ok: true,
   status: 200,
@@ -26,6 +31,39 @@ const errResponse = (status: number, body?: any) => ({
   json: async () => body || {},
   text: async () => JSON.stringify(body || {}),
 });
+
+const importOperationId = (url: string): string => {
+  const match = String(url).match(/[?&]operation_id=([^&]+)/);
+  return match ? decodeURIComponent(match[1]) : "";
+};
+
+const storedImportOperations = (): Array<string | null> => {
+  const values: Array<string | null> = [];
+  for (let i = 0; i < sessionStorage.length; i += 1) {
+    const key = sessionStorage.key(i);
+    values.push(key ? sessionStorage.getItem(key) : null);
+  }
+  return values;
+};
+
+const verifiedImportReceipt = (
+  operationId: string,
+  verificationStatus: "verified" | "already_applied" = "verified",
+) => {
+  const canonical = `workflow-template:import:${operationId}`;
+  return {
+    status: "success",
+    workflow_id: "workflow_abc123",
+    editor_url: "/workflows/editor/workflow_abc123",
+    operation_id: canonical,
+    audit_id: canonical,
+    verification: {
+      status: verificationStatus,
+      effect: "committed",
+      audit_id: canonical,
+    },
+  };
+};
 
 const TEMPLATES = [
   {
@@ -70,10 +108,28 @@ describe("MarketplacePage", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    sessionStorage.clear();
+    localStorage.clear();
+    mockUseSession.mockReturnValue({
+      data: {
+        user: {
+          id: "user-1",
+          email: "user@example.com",
+          tenant_id: "tenant-1",
+          workspace_id: "workspace-1",
+        },
+      },
+      status: "authenticated",
+    });
     global.fetch = mockFetch;
-    mockFetch.mockImplementation(() =>
-      Promise.resolve(okResponse(TEMPLATES)),
-    );
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/import")) {
+        return Promise.resolve(
+          okResponse(verifiedImportReceipt(importOperationId(url))),
+        );
+      }
+      return Promise.resolve(okResponse(TEMPLATES));
+    });
   });
 
   it("shows skeleton cards while templates are loading", () => {
@@ -201,20 +257,27 @@ describe("MarketplacePage", () => {
     expect(screen.queryByText("Lead Enrichment")).not.toBeInTheDocument();
   });
 
-  it("imports a template via POST and shows a success toast", async () => {
+  it("imports a template with an operation id and shows audit-backed success", async () => {
     render(<MarketplacePage />);
     await screen.findByText("Lead Enrichment");
 
     fireEvent.click(screen.getAllByRole("button", { name: /^Import$/i })[0]);
     await waitFor(() => {
       expect(mockFetch).toHaveBeenCalledWith(
-        "/api/workflow-templates/tpl-1/import",
+        expect.stringMatching(
+          /^\/api\/workflow-templates\/tpl-1\/import\?operation_id=/,
+        ),
         expect.objectContaining({ method: "POST" }),
       );
       expect(toast.success).toHaveBeenCalledWith(
-        "Workflow imported successfully!",
+        expect.stringContaining(
+          "Workflow imported — opening the editor… (audit: workflow-template:import:",
+        ),
       );
     });
+    expect(mockPush).toHaveBeenCalledWith(
+      "/workflows/editor/workflow_abc123",
+    );
   });
 
   it("shows an error toast when the import fails", async () => {
@@ -235,7 +298,7 @@ describe("MarketplacePage", () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it("shows a connection error toast when the import request throws", async () => {
+  it("shows one unresolved feedback element when the import request throws", async () => {
     mockFetch.mockImplementation((url: string) =>
       url.includes("/import")
         ? Promise.reject(new Error("network down"))
@@ -246,10 +309,13 @@ describe("MarketplacePage", () => {
 
     fireEvent.click(screen.getAllByRole("button", { name: /^Import$/i })[0]);
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        "Failed to connect to server",
+      expect(screen.getAllByRole("status")).toHaveLength(1);
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Failed to connect to server — retry to confirm the same import.",
       );
+      expect(screen.getByRole("status")).toHaveTextContent("Import reference:");
     });
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   describe("import permission feedback", () => {
@@ -374,11 +440,13 @@ describe("MarketplacePage", () => {
     );
     await waitFor(() => {
       expect(mockFetch).toHaveBeenCalledWith(
-        "/api/workflow-templates/tpl-1/import",
+        expect.stringMatching(
+          /^\/api\/workflow-templates\/tpl-1\/import\?operation_id=/,
+        ),
         expect.objectContaining({ method: "POST" }),
       );
       expect(toast.success).toHaveBeenCalledWith(
-        "Workflow imported successfully!",
+        expect.stringContaining("Workflow imported — opening the editor…"),
       );
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -489,7 +557,193 @@ describe("MarketplacePage", () => {
   });
 
   describe("post-import handoff", () => {
-    it("navigates to the editor when import returns an editor_url", async () => {
+    it("navigates to the editor for a verified matching receipt", async () => {
+      mockFetch.mockImplementation((url: string) => {
+        if (url.includes("/import")) {
+          return Promise.resolve(
+            okResponse(verifiedImportReceipt(importOperationId(url))),
+          );
+        }
+        return Promise.resolve(okResponse(TEMPLATES));
+      });
+
+      render(<MarketplacePage />);
+      await screen.findByText("Lead Enrichment");
+
+      fireEvent.click(screen.getAllByRole("button", { name: /^Import$/i })[0]);
+      await waitFor(() => {
+        const importCall = mockFetch.mock.calls.find(([url]) =>
+          String(url).includes("/import"),
+        );
+        const canonical = `workflow-template:import:${importOperationId(
+          importCall[0],
+        )}`;
+        expect(mockPush).toHaveBeenCalledWith(
+          "/workflows/editor/workflow_abc123",
+        );
+        expect(toast.success).toHaveBeenCalledWith(
+          expect.stringContaining(`audit: ${canonical}`),
+        );
+      });
+      expect(Object.keys(sessionStorage)).toHaveLength(0);
+    });
+
+    it("reuses the persisted operation id after a lost response and reload", async () => {
+      let importAttempts = 0;
+      mockFetch.mockImplementation((url: string) => {
+        if (url.includes("/import")) {
+          importAttempts += 1;
+          const operationId = importOperationId(url);
+          if (importAttempts === 1) {
+            return Promise.reject(new Error("network down"));
+          }
+          return Promise.resolve(
+            okResponse(verifiedImportReceipt(operationId, "already_applied")),
+          );
+        }
+        return Promise.resolve(okResponse(TEMPLATES));
+      });
+
+      const firstRender = render(<MarketplacePage />);
+      await screen.findByText("Lead Enrichment");
+      fireEvent.click(screen.getAllByRole("button", { name: /^Import$/i })[0]);
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "Failed to connect to server — retry to confirm the same import.",
+      );
+
+      const firstImportCall = mockFetch.mock.calls.find(([url]) =>
+        String(url).includes("/import"),
+      );
+      const operationId = importOperationId(firstImportCall[0]);
+      expect(operationId).not.toBe("");
+      expect(storedImportOperations()).toEqual([operationId]);
+
+      firstRender.unmount();
+      render(<MarketplacePage />);
+      await screen.findByText("Lead Enrichment");
+      fireEvent.click(screen.getAllByRole("button", { name: /^Import$/i })[0]);
+
+      await waitFor(() => {
+        expect(mockPush).toHaveBeenCalledWith(
+          "/workflows/editor/workflow_abc123",
+        );
+      });
+      const importCalls = mockFetch.mock.calls.filter(([url]) =>
+        String(url).includes("/import"),
+      );
+      expect(importCalls).toHaveLength(2);
+      expect(importOperationId(importCalls[1][0])).toBe(operationId);
+      expect(toast.success).toHaveBeenCalledWith(
+        expect.stringContaining("audit: workflow-template:import:"),
+      );
+      expect(storedImportOperations()).not.toContain(operationId);
+    });
+
+    it("retains the same operation id after a 503 unknown result", async () => {
+      let importAttempts = 0;
+      mockFetch.mockImplementation((url: string) => {
+        if (url.includes("/import")) {
+          importAttempts += 1;
+          const operationId = importOperationId(url);
+          const canonical = `workflow-template:import:${operationId}`;
+          if (importAttempts === 1) {
+            return Promise.resolve(
+              errResponse(503, {
+                operation_id: canonical,
+                audit_id: canonical,
+              }),
+            );
+          }
+          return Promise.resolve(
+            okResponse(verifiedImportReceipt(operationId)),
+          );
+        }
+        return Promise.resolve(okResponse(TEMPLATES));
+      });
+
+      render(<MarketplacePage />);
+      await screen.findByText("Lead Enrichment");
+      fireEvent.click(screen.getAllByRole("button", { name: /^Import$/i })[0]);
+      await waitFor(() => {
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "Import status unknown — retry to confirm the same operation.",
+        );
+      });
+
+      const firstImportCall = mockFetch.mock.calls.find(([url]) =>
+        String(url).includes("/import"),
+      );
+      const operationId = importOperationId(firstImportCall[0]);
+      const canonical = `workflow-template:import:${operationId}`;
+      expect(screen.getByRole("status")).toHaveTextContent(
+        `Import reference: ${canonical}`,
+      );
+      expect(storedImportOperations()).toContain(operationId);
+
+      await waitFor(() => {
+        expect(
+          screen.getAllByRole("button", { name: /^Import$/i })[0],
+        ).toBeEnabled();
+      });
+      fireEvent.click(screen.getAllByRole("button", { name: /^Import$/i })[0]);
+      await waitFor(() => {
+        expect(mockPush).toHaveBeenCalledWith(
+          "/workflows/editor/workflow_abc123",
+        );
+      });
+
+      const importCalls = mockFetch.mock.calls.filter(([url]) =>
+        String(url).includes("/import"),
+      );
+      expect(importCalls).toHaveLength(2);
+      expect(importOperationId(importCalls[1][0])).toBe(operationId);
+    });
+
+    it("refuses a mismatched receipt and keeps the operation for retry", async () => {
+      mockFetch.mockImplementation((url: string) => {
+        if (url.includes("/import")) {
+          const operationId = importOperationId(url);
+          const other = `workflow-template:import:${operationId}-other`;
+          return Promise.resolve(
+            okResponse({
+              ...verifiedImportReceipt(operationId),
+              operation_id: other,
+              audit_id: other,
+              verification: {
+                status: "verified",
+                effect: "committed",
+                audit_id: other,
+              },
+            }),
+          );
+        }
+        return Promise.resolve(okResponse(TEMPLATES));
+      });
+
+      render(<MarketplacePage />);
+      await screen.findByText("Lead Enrichment");
+      fireEvent.click(screen.getAllByRole("button", { name: /^Import$/i })[0]);
+      await waitFor(() => {
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "Import not confirmed — retry to reuse this operation.",
+        );
+      });
+
+      const importCall = mockFetch.mock.calls.find(([url]) =>
+        String(url).includes("/import"),
+      );
+      const operationId = importOperationId(importCall[0]);
+      const canonical = `workflow-template:import:${operationId}`;
+      expect(screen.getByRole("status")).toHaveTextContent(
+        `Import reference: ${canonical}`,
+      );
+      expect(screen.getByRole("status")).not.toHaveTextContent(`${canonical}-other`);
+      expect(mockPush).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(storedImportOperations()).toContain(operationId);
+    });
+
+    it("does not claim success or navigate for a legacy unverified 200", async () => {
       mockFetch.mockImplementation((url: string) =>
         url.includes("/import")
           ? Promise.resolve(
@@ -504,29 +758,77 @@ describe("MarketplacePage", () => {
 
       render(<MarketplacePage />);
       await screen.findByText("Lead Enrichment");
+      fireEvent.click(screen.getAllByRole("button", { name: /^Import$/i })[0]);
+      await waitFor(() => {
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "Import not confirmed — retry to reuse this operation.",
+        );
+      });
 
+      const importCall = mockFetch.mock.calls.find(([url]) =>
+        String(url).includes("/import"),
+      );
+      const operationId = importOperationId(importCall[0]);
+      const canonical = `workflow-template:import:${operationId}`;
+      expect(screen.getByRole("status")).toHaveTextContent(
+        `Import reference: ${canonical}`,
+      );
+      expect(mockPush).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(storedImportOperations()).toContain(operationId);
+    });
+
+    it("does not dispatch when import storage is unreadable", async () => {
+      const getItem = jest
+        .spyOn(window, "sessionStorage", "get")
+        .mockImplementation(() => {
+          throw new Error("storage blocked");
+        });
+
+      render(<MarketplacePage />);
+      await screen.findByText("Lead Enrichment");
+      fireEvent.click(screen.getAllByRole("button", { name: /^Import$/i })[0]);
+
+      await waitFor(() => {
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "browser storage is unavailable",
+        );
+        expect(screen.getByRole("status")).toHaveTextContent("Import reference:");
+      });
+      expect(mockFetch).not.toHaveBeenCalledWith(
+        expect.stringContaining("/import"),
+        expect.anything(),
+      );
+      expect(toast.error).not.toHaveBeenCalled();
+
+      getItem.mockRestore();
+    });
+
+    it("allows a signed-in user with null tenant and workspace", async () => {
+      mockUseSession.mockReturnValue({
+        data: {
+          user: {
+            id: "single-user",
+            tenant_id: null,
+            workspace_id: null,
+          },
+        },
+        status: "authenticated",
+      });
+
+      render(<MarketplacePage />);
+      await screen.findByText("Lead Enrichment");
       fireEvent.click(screen.getAllByRole("button", { name: /^Import$/i })[0]);
       await waitFor(() => {
         expect(mockPush).toHaveBeenCalledWith(
           "/workflows/editor/workflow_abc123",
         );
-        expect(toast.success).toHaveBeenCalledWith(
-          "Workflow imported — opening the editor…",
-        );
       });
-    });
 
-    it("falls back to a plain success toast when no editor_url is returned", async () => {
-      render(<MarketplacePage />);
-      await screen.findByText("Lead Enrichment");
-
-      fireEvent.click(screen.getAllByRole("button", { name: /^Import$/i })[0]);
-      await waitFor(() => {
-        expect(toast.success).toHaveBeenCalledWith(
-          "Workflow imported successfully!",
-        );
-      });
-      expect(mockPush).not.toHaveBeenCalled();
+      const importCall = mockFetch.mock.calls.find(([url]) =>
+        String(url).includes("/import"),
+      );
+      expect(importOperationId(importCall[0])).not.toBe("");
     });
   });
 });

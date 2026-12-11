@@ -32,7 +32,14 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
-from core.models import AgentExecution, AuditLog, User, UserRole, UserStatus
+from core.models import (
+    AgentExecution,
+    AuditEventType,
+    AuditLog,
+    User,
+    UserRole,
+    UserStatus,
+)
 from core.personal_scope import (
     PERSONAL_WORKSPACE_ID,
     resolve_tenant_id,
@@ -42,6 +49,18 @@ from core.security.rbac import user_meets_role
 
 AUDIT_EVENT_TYPES = ("agent_action", "llm_call")
 SUPERVISOR_MIN_ROLE = UserRole.TEAM_LEAD
+
+# Workflow-template decision receipts are written by
+# core.workflow_template_write_service with this exact schema and action set.
+# They are deliberately kept here (instead of importing the write service) so
+# the general audit reader stays free of the workflow-template system.
+WORKFLOW_TEMPLATE_RECEIPT_SCHEMA = "atom-workflow-template-decision-1"
+WORKFLOW_TEMPLATE_RECEIPT_ACTIONS: Dict[str, str] = {
+    "workflow_template_created": "created",
+    "workflow_template_imported": "imported",
+    "workflow_template_updated": "updated",
+}
+MAX_WORKFLOW_TEMPLATE_RECEIPTS = 100
 
 # Execution ids are server-minted (UUIDs) but durable readers also accept
 # legacy ids such as ``e1``/``legacy-1``. Percent/underscore are deliberately
@@ -160,17 +179,98 @@ def _workspace_condition(scope: Dict[str, Any]):
     return AuditLog.workspace_id == scope["workspace_id"]
 
 
-def audit_row_condition(scope: Dict[str, Any]):
-    """The single SQL predicate shared by every audit read."""
-    conditions = [
-        AuditLog.event_type.in_(AUDIT_EVENT_TYPES),
-        _workspace_condition(scope),
-    ]
+def _actor_workspace_condition(scope: Dict[str, Any]):
+    """Actor ownership plus workspace boundary, shared by audit readers.
+
+    A supervisor widens *whose* rows are visible but never *which* workspace;
+    an ordinary member stays bound to rows stamped with their own user id.
+    """
+    conditions = [_workspace_condition(scope)]
     if not scope["supervisor"]:
         # Owner scope: only rows stamped with this actor. Unbound legacy rows
         # remain unassigned rather than being handed to the first member.
         conditions.append(AuditLog.user_id == scope["user_id"])
     return and_(*conditions)
+
+
+def audit_row_condition(scope: Dict[str, Any]):
+    """The single SQL predicate shared by every agent-feed audit read."""
+    return and_(
+        AuditLog.event_type.in_(AUDIT_EVENT_TYPES),
+        _actor_workspace_condition(scope),
+    )
+
+
+def workflow_template_receipt_condition(
+    scope: Dict[str, Any], template_id: str,
+):
+    """Exact, scoped predicate for historical workflow-template receipts.
+
+    Reuses the agent feed's actor/workspace boundary, then narrows to the
+    caller's exact tenant, the known decision event/actions and one exact
+    template target. The schema and target metadata are re-checked in Python
+    by ``read_workflow_template_receipts``.
+    """
+    return and_(
+        _actor_workspace_condition(scope),
+        AuditLog.tenant_id == scope["tenant_id"],
+        AuditLog.event_type == AuditEventType.UPDATE.value,
+        AuditLog.action.in_(tuple(WORKFLOW_TEMPLATE_RECEIPT_ACTIONS)),
+        AuditLog.resource == f"workflow_template:{template_id}",
+        AuditLog.success.is_(True),
+    )
+
+
+def read_workflow_template_receipts(
+    db: Session, scope: Dict[str, Any], template_id: str, limit: int = 20,
+) -> List[Dict[str, Any]]:
+    """Read historical create/import/update receipts for one exact target.
+
+    Pure read: the current template file is never consulted, so a later
+    correction cannot rewrite or hide the original receipt. Only the known
+    decision schema/actions are projected; raw metadata and actor emails are
+    never returned.
+    """
+    if not isinstance(template_id, str) or not template_id:
+        return []
+    try:
+        bounded = max(1, min(int(limit), MAX_WORKFLOW_TEMPLATE_RECEIPTS))
+    except (TypeError, ValueError):
+        bounded = 20
+
+    rows = (
+        db.query(AuditLog)
+        .filter(workflow_template_receipt_condition(scope, template_id))
+        .order_by(AuditLog.timestamp.desc(), AuditLog.id.desc())
+        .limit(bounded)
+        .all()
+    )
+
+    items: List[Dict[str, Any]] = []
+    seen = set()
+    for row in rows:
+        if row.id in seen or row.timestamp is None:
+            continue
+        metadata = parse_metadata(row.metadata_json)
+        if (
+            metadata.get("schema") != WORKFLOW_TEMPLATE_RECEIPT_SCHEMA
+            or metadata.get("action") != row.action
+            or metadata.get("operation_id") != row.id
+            or metadata.get("target_id") != template_id
+        ):
+            continue
+        action = WORKFLOW_TEMPLATE_RECEIPT_ACTIONS.get(str(row.action or ""))
+        if action is None:
+            continue
+        seen.add(row.id)
+        items.append({
+            "audit_id": str(row.id),
+            "operation_id": str(row.id),
+            "action": action,
+            "recorded_at": row.timestamp.isoformat(),
+            "target_id": template_id,
+        })
+    return items
 
 
 def scoped_event_query(db: Session, scope: Dict[str, Any]):

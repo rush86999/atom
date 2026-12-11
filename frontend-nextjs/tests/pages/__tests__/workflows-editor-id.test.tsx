@@ -908,6 +908,119 @@ describe("WorkflowEditorPage", () => {
 });
 });
 
+describe("WorkflowEditorPage workflow history", () => {
+  const mockFetch = jest.fn();
+  const historyUrl = "/api/workflow-templates/wf-1/receipts?limit=20";
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(Storage.prototype, "getItem").mockReturnValue("test-token");
+    (useToast as jest.Mock).mockReturnValue({ toast: jest.fn() });
+    (useRouter as jest.Mock).mockReturnValue({
+      route: "/workflows/editor/wf-1",
+      pathname: "/workflows/editor/[id]",
+      query: { id: "wf-1" },
+      asPath: "/workflows/editor/wf-1",
+      isReady: true,
+      push: jest.fn(() => Promise.resolve(true)),
+      replace: jest.fn(() => Promise.resolve(true)),
+      back: jest.fn(),
+    });
+    global.fetch = mockFetch;
+    mockFetch.mockImplementation((url: string) => {
+      if (url === "/api/workflow-templates/wf-1") {
+        return Promise.resolve(okResponse(WORKFLOW));
+      }
+      if (url.includes("/readiness")) {
+        return Promise.resolve(
+          okResponse({ success: true, ready: true, missing: [], connect_urls: [] }),
+        );
+      }
+      return Promise.resolve(okResponse({}));
+    });
+  });
+
+  it("does not read history until the section is opened", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url === "/api/workflow-templates/wf-1") {
+        return Promise.resolve(okResponse(WORKFLOW));
+      }
+      if (url.includes("/readiness")) {
+        return Promise.resolve(
+          okResponse({ success: true, ready: true, missing: [], connect_urls: [] }),
+        );
+      }
+      if (url === historyUrl) return Promise.resolve(okResponse({ items: [] }));
+      return Promise.resolve(okResponse({}));
+    });
+
+    render(<WorkflowEditorPage />);
+    await screen.findByTestId("workflow-builder");
+
+    expect(
+      mockFetch.mock.calls.filter(([url]: [string]) => url.includes("/receipts")),
+    ).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: /workflow history/i }));
+
+    await waitFor(() => {
+      expect(mockFetch).toHaveBeenCalledWith(
+        historyUrl,
+        expect.objectContaining({
+          headers: expect.objectContaining({ Authorization: "Bearer test-token" }),
+        }),
+      );
+    });
+    expect(await screen.findByText("No workflow history recorded yet.")).toBeInTheDocument();
+  });
+
+  it("shows imported and later edited receipts with their receipt ids", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url === "/api/workflow-templates/wf-1") {
+        return Promise.resolve(okResponse(WORKFLOW));
+      }
+      if (url.includes("/readiness")) {
+        return Promise.resolve(
+          okResponse({ success: true, ready: true, missing: [], connect_urls: [] }),
+        );
+      }
+      if (url === historyUrl) {
+        return Promise.resolve(
+          okResponse({
+            items: [
+              {
+                audit_id: "audit-edited",
+                operation_id: "op-edited",
+                action: "updated",
+                recorded_at: "2026-01-02T10:00:00.000Z",
+                target_id: "wf-1",
+              },
+              {
+                audit_id: "audit-imported",
+                operation_id: "op-imported",
+                action: "imported",
+                recorded_at: "2026-01-01T10:00:00.000Z",
+                target_id: "wf-1",
+              },
+            ],
+          }),
+        );
+      }
+      return Promise.resolve(okResponse({}));
+    });
+
+    render(<WorkflowEditorPage />);
+    await screen.findByTestId("workflow-builder");
+    fireEvent.click(screen.getByRole("button", { name: /workflow history/i }));
+
+    expect(await screen.findByText("Imported")).toBeInTheDocument();
+    expect(screen.getByText("Updated")).toBeInTheDocument();
+    expect(screen.getByText("audit-imported")).toBeInTheDocument();
+    expect(screen.getByText("audit-edited")).toBeInTheDocument();
+    expect(screen.getByText(/workflow at the time of that change/i)).toBeInTheDocument();
+  });
+});
+
 it.each([
   { newerIntent: false, switchedAccount: false },
   { newerIntent: true, switchedAccount: false },

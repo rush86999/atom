@@ -785,6 +785,7 @@ const PiecesSidebar: React.FC<PiecesSidebarProps> = ({ onSelectPiece, className 
 
     const [isLoading, setIsLoading] = useState(true);
     const [skillsUnavailable, setSkillsUnavailable] = useState(false);
+    const [catalogUnavailable, setCatalogUnavailable] = useState(false);
 
     // Fetch Agent Skills from Atom backend
     useEffect(() => {
@@ -834,10 +835,11 @@ const PiecesSidebar: React.FC<PiecesSidebarProps> = ({ onSelectPiece, className 
     useEffect(() => {
         const fetchExternalPieces = async () => {
             try {
-                const response = await fetch('/api/v1/external-integrations/');
+                const response = await authFetch('/api/workflow-catalog/external-pieces');
                 if (!response.ok) throw new Error("Failed to fetch");
 
                 const externalPiecesRaw = await response.json();
+                if (!Array.isArray(externalPiecesRaw)) throw new Error('Invalid external pieces response');
 
                 // Map external pieces to UI format
                 const externalPieces: Piece[] = externalPiecesRaw.map((p: any) => ({
@@ -860,8 +862,9 @@ const PiecesSidebar: React.FC<PiecesSidebarProps> = ({ onSelectPiece, className 
                 }));
 
                 setAllPieces(prev => [...prev, ...externalPieces]);
-            } catch (err) {
-                console.error("Failed to load external pieces:", err);
+            } catch {
+                setCatalogUnavailable(true);
+                console.warn("External pieces unavailable");
             } finally {
                 setIsLoading(false);
             }
@@ -942,6 +945,9 @@ const PiecesSidebar: React.FC<PiecesSidebarProps> = ({ onSelectPiece, className 
 
             {skillsUnavailable && <p role="status" className="p-3 text-sm text-amber-700 dark:text-amber-300">
                 Agent skills could not be loaded. Reload this page to try again.
+            </p>}
+            {catalogUnavailable && <p role="status" className="p-3 text-sm text-amber-700 dark:text-amber-300">
+                Additional integrations could not be loaded. Built-in pieces are still available.
             </p>}
             {/* Pieces List */}
             <ScrollArea className="flex-1">
