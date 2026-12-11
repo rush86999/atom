@@ -38,6 +38,16 @@ load_dotenv(os.path.join(backend_dir, ".env"))
 load_dotenv(os.path.join(project_root, ".env"))
 load_dotenv(os.path.join(project_root, ".env.local"), override=True)
 
+# Two-terminal local dev: `make backend` pairs with `make frontend`, whose
+# FE_PORT defaults to 3001, but the OAuth redirect URI defaults to :3000.
+# The Makefile supplies the matching origin as ATOM_DEV_FRONTEND_URL solely
+# for that launch. Only use it when no FRONTEND_URL came from the process
+# environment or any of the .env files loaded above; explicit configuration
+# always wins, and other launchers/providers are untouched.
+_dev_frontend_url = os.getenv("ATOM_DEV_FRONTEND_URL")
+if _dev_frontend_url and not os.getenv("FRONTEND_URL"):
+    os.environ["FRONTEND_URL"] = _dev_frontend_url
+
 # Product surface: the shipped release is the core company-data + trained
 # agent workspace. Apply its worker defaults before any service reads them
 # (autonomous scheduling and external ingestion sync stay off).

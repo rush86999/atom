@@ -28,7 +28,8 @@ setup: ## One-shot dev bootstrap: venv, backend deps, frontend deps, .env
 # -------------------------------------------------------------------
 .PHONY: backend frontend dev
 backend: ## Run the full backend (main_api_app) on :$(PORT)
-	bash scripts/start-backend.sh --port $(PORT) --reload
+	ATOM_DEV_FRONTEND_URL="http://localhost:$(FE_PORT)" \
+	  bash scripts/start-backend.sh --port $(PORT) --reload
 
 frontend: ## Run the frontend dev server on :$(FE_PORT)
 	cd frontend-nextjs && npm run dev -- -p $(FE_PORT)
