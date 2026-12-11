@@ -1,7 +1,8 @@
 # Canvas System Quick Reference
 
-**Version**: 2.0.0 (August 2026)
-**Status**: Production Ready — **Full CRUD + Integration Support**
+This reference covers Canvas presentation and the tools for reading, updating,
+deleting, and listing canvases. See the [current goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md)
+for verified workflows and remaining release checks.
 
 ---
 
@@ -10,27 +11,31 @@
 ### Basic Usage
 
 ```python
-from tools.canvas_tool import present_chart, present_markdown, present_form, update_canvas
+from tools.canvas_tool import present_chart
 from tools.canvas_crud_tool import read_canvas, update_canvas_content, delete_canvas, list_canvases
 
 # Present a chart (CREATE)
-await present_chart(
+chart = await present_chart(
     user_id="user-1",
     chart_type="line_chart",
     data=[{"x": "Jan", "y": 100}, {"x": "Feb", "y": 150}],
     title="Sales Trend"
 )
 
+if not chart["success"]:
+    raise RuntimeError(chart.get("error", "Chart presentation failed"))
+canvas_id = chart["canvas_id"]
+
 # Read canvas (READ)
 await read_canvas(
     user_id="user-1",
-    canvas_id="canvas-abc123"
+    canvas_id=canvas_id
 )
 
 # Update chart data (UPDATE)
 await update_canvas_content(
     user_id="user-1",
-    canvas_id="canvas-abc123",
+    canvas_id=canvas_id,
     content={"data": [{"x": "Jan", "y": 100}, {"x": "Feb", "y": 200}]},
     canvas_type="charts"
 )
@@ -38,7 +43,7 @@ await update_canvas_content(
 # Delete canvas (DELETE)
 await delete_canvas(
     user_id="user-1",
-    canvas_id="canvas-abc123"
+    canvas_id=canvas_id
 )
 
 # List canvases (LIST)
@@ -115,20 +120,19 @@ await present_form(
 **Complexity**: 2 (MODERATE)
 **Maturity**: INTERN+
 
-### present_sheet
+### present_sheets_canvas
+
 ```python
-await present_sheet(
-    user_id: str,
-    data: List[Dict],       # Sheet data (rows)
-    columns: List[Dict],    # Column definitions
-    title: str = None,
-    agent_id: str = None,
-    session_id: str = None
+from tools.canvas_sheets_tool import present_sheets_canvas
+
+sheet = await present_sheets_canvas(
+    user_id="user-1",
+    title="Quarterly sales",
+    data={"A1": "Quarter", "B1": "Sales", "A2": "Q1", "B2": 100},
 )
 ```
 
-**Complexity**: 2 (MODERATE)
-**Maturity**: INTERN+
+The spreadsheet tool accepts a mapping from cell addresses to values.
 
 ---
 
@@ -196,24 +200,43 @@ Returns latest state of each unique `canvas_id` from audit trail. Groups by canv
 
 ---
 
-## Tool Registry (Aug 2026 — Full CRUD Registered)
+## Tool Registry (Aug 2026 — Canvas Metadata and Actions)
 
-All canvas tools are registered in the unified Action Registry (`core/action_registry.py`), auto-exposed to:
-- **Agent MCP loop** via `integrations/mcp_service.get_all_tools()`
-- **Frontend RPC** via `api/rpc_routes.py` (`POST /api/rpc/{action}`)
+Canvas tooling spans two registries, and their names are not interchangeable:
 
-### Canvas Tools Registered
+- `tools/registry.py` holds **discovery metadata** (complexity, maturity, tags) keyed by plain function names.
+- `core/action_registry.py` holds the **namespaced action IDs** executed by the RPC route and the MCP dispatch path.
 
-| Tool | Category | Complexity | Maturity | Cacheable | Description |
-|------|----------|------------|----------|-----------|-------------|
-| `present_chart` | canvas | 1 (LOW) | STUDENT+ | No | Create chart canvas |
-| `present_markdown` | canvas | 1 (LOW) | STUDENT+ | No | Create markdown canvas |
-| `present_form` | canvas | 2 (MODERATE) | INTERN+ | No | Create form canvas |
-| `present_sheet` | canvas | 2 (MODERATE) | INTERN+ | No | Create sheet canvas |
-| `read_canvas` | canvas | 1 (LOW) | STUDENT+ | **Yes** | Read canvas by ID |
-| `update_canvas_content` | canvas | 2 (MODERATE) | INTERN+ | No | Update canvas content |
-| `delete_canvas` | canvas | 1 (LOW) | STUDENT+ | No | Delete canvas by ID |
-| `list_canvases` | canvas | 1 (LOW) | STUDENT+ | **Yes** | List user's canvases |
+`integrations.mcp_service.MCPService.get_all_tools()` merges both lists into the agent tool catalog. The frontend RPC route (`api/rpc_routes.py`, `POST /api/rpc/{action_name}`) resolves **only Action Registry names**; a plain Tool Registry name is not an RPC action unless a matching action ID is registered.
+
+### Tool Registry Metadata (`tools/registry.py`)
+
+| Metadata name | Category | Complexity | Maturity | Cacheable | Action Registry ID |
+|---------------|----------|------------|----------|-----------|--------------------|
+| `present_chart` | canvas | 1 (LOW) | STUDENT+ | No | `canvas.present_chart` |
+| `present_markdown` | canvas | 1 (LOW) | STUDENT+ | No | `canvas.present_markdown` |
+| `present_form` | canvas | 2 (MODERATE) | INTERN+ | No | — (metadata only) |
+| `update_canvas` | canvas | 2 (MODERATE) | INTERN+ | No | — (see note) |
+| `read_canvas` | canvas | 1 (LOW) | STUDENT+ | **Yes** | `canvas.read` |
+| `update_canvas_content` | canvas | 2 (MODERATE) | INTERN+ | No | `canvas.update` |
+| `delete_canvas` | canvas | 1 (LOW) | STUDENT+ | No | — (dispatched via the MCP lifecycle path) |
+| `list_canvases` | canvas | 1 (LOW) | STUDENT+ | **Yes** | — (metadata only) |
+
+`update_canvas` is the revision-guarded update helper; the `canvas.update` action wraps `update_canvas_content` instead.
+`present_sheets_canvas` (`tools/canvas_sheets_tool.py`) is registered in the Python Tool Registry through dynamic discovery, but has no namespaced Action Registry ID and thus no direct RPC action.
+
+### Action Registry IDs (`core/action_registry.py`)
+
+| Action ID | Dispatches to |
+|-----------|---------------|
+| `canvas.present_chart` | `canvas_tool.present_chart` |
+| `canvas.present_markdown` | `canvas_tool.present_markdown` |
+| `canvas.read` | `canvas_crud_tool.read_canvas` |
+| `canvas.update` | `canvas_crud_tool.update_canvas_content` |
+| `canvas.list_versions` | `canvas_crud_tool.list_canvas_versions` |
+| `canvas.restore_version` | `canvas_crud_tool.restore_canvas_version` |
+
+The published registry does not define `canvas.present_form`, `canvas.delete`, or `canvas.list` actions; those operations are not available over RPC under those names. `delete_canvas` is a Tool Registry tool that `mcp_service.call_tool()` routes through its verified canvas-lifecycle path. Tool Registry metadata names appear in `get_all_tools()` for discovery, but the canvas names `call_tool()` resolves are the Action Registry IDs above (plus the explicit `delete_canvas` lifecycle path); use the namespaced IDs when invoking through MCP or RPC.
 
 ### Discover Tools
 
@@ -269,7 +292,7 @@ GET /api/tools/categories
 ### Integration Notes
 
 - **Governance enforced** at dispatch: `AgentGovernanceService.can_execute_action()` checks maturity + capability bindings
-- **Sandbox gate** (P9 default-on): Every call flows through `integrations/mcp_service.call_tool` → `core/sandbox_gate.evaluate_tool_call`
+- **Sandbox gate** (P9 default-on): Calls dispatched through `integrations/mcp_service.call_tool` flow through `core/sandbox_gate.evaluate_tool_call`; the RPC route invokes `action_registry.execute_action()` directly
 - **Audit trail**: Every CRUD op writes `CanvasAudit` row (append-only, IDOR-guarded via `Canvas.created_by`)
 - **WebSocket broadcast**: Update/delete ops broadcast `canvas:update` to `user:{user_id}` channel
 - **Session isolation**: `session_id` parameter on create ops for parallel workflow channels
@@ -282,7 +305,7 @@ GET /api/tools/categories
 
 | Level | Actions | Maturity Required |
 |-------|---------|-------------------|
-| 1 (LOW) | present_chart, present_markdown, present_sheet, read_canvas, delete_canvas, list_canvases | STUDENT+ |
+| 1 (LOW) | present_chart, present_markdown, read_canvas, delete_canvas, list_canvases | STUDENT+ |
 | 2 (MODERATE) | present_form, update_canvas_content, browser_navigate, device_camera_snap | INTERN+ |
 | 3 (HIGH) | submit_form, device_screen_record_start, device_screen_record_stop | SUPERVISED+ |
 | 4 (CRITICAL) | device_execute_command, delete, execute | AUTONOMOUS |
@@ -312,7 +335,7 @@ Canvas tools require capabilities:
 
 ### Sandbox Gate (P9 — Default-On)
 
-Every canvas tool call flows through:
+Canvas tool calls dispatched through `integrations/mcp_service.call_tool` flow through:
 ```
 integrations/mcp_service.call_tool
   → core/sandbox_gate.evaluate_tool_call
@@ -380,19 +403,29 @@ ws.onmessage = (event) => {
 
 ### Action Registry Integration
 
-All canvas tools are registered in the unified **Action Registry** (`core/action_registry.py`):
+The Action Registry (`core/action_registry.py`) exposes the canvas operations that have namespaced IDs. `get_all_tools()` returns those action IDs alongside the plain Tool Registry metadata names, so the agent catalog is a superset:
 
 ```python
-# Auto-exposed to agent MCP loop
-from integrations.mcp_service import get_all_tools
-tools = get_all_tools()  # Includes all canvas CRUD tools
+from integrations.mcp_service import mcp_service
 
-# Auto-exposed to frontend RPC
-# POST /api/rpc/read_canvas
-# POST /api/rpc/update_canvas_content
-# POST /api/rpc/delete_canvas
-# POST /api/rpc/list_canvases
+tools = await mcp_service.get_all_tools()
+# Contains action IDs such as "canvas.read" and "canvas.update",
+# plus Tool Registry metadata names such as "present_form".
 ```
+
+`api/rpc_routes.py` declares `GET /api/rpc/actions` and `POST /api/rpc/{action_name}`. Only Action Registry names resolve; a Tool Registry metadata name returns 404 unless an action of that name exists:
+
+```bash
+# Registered canvas actions
+POST /api/rpc/canvas.present_chart
+POST /api/rpc/canvas.present_markdown
+POST /api/rpc/canvas.read
+POST /api/rpc/canvas.update
+POST /api/rpc/canvas.list_versions
+POST /api/rpc/canvas.restore_version
+```
+
+There is no registered `canvas.delete`, `canvas.list`, or `canvas.present_form` action, so `delete_canvas`, `list_canvases`, and `present_form` are not reachable through this RPC route.
 
 ### Governance Enforcement
 
@@ -412,7 +445,7 @@ BLOCKED → Audit + Training data
 
 ### Sandbox Gate (P9 Default-On)
 
-Every canvas tool call flows through the shared sandbox gate:
+Canvas tool calls dispatched through the MCP loop flow through the shared sandbox gate:
 ```python
 integrations/mcp_service.call_tool
   → core/sandbox_gate.evaluate_tool_call
