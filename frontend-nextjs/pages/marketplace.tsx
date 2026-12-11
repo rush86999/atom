@@ -6,8 +6,11 @@
 // prerender pass for client components with module-scoped refs).
 export const dynamic = 'force-dynamic'
 
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useRouter } from 'next/router'
+import { useSession } from 'next-auth/react'
+import type { Session } from 'next-auth'
+import { newCreationOperationId } from '@/lib/agent-onboarding-api'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -74,8 +77,136 @@ const formatCategory = (category?: string) => {
 
 const IMPORT_PERMISSION_MESSAGE = "You don't have permission to import workflows."
 
+const IMPORT_OPERATION_STORAGE_PREFIX = 'marketplace:import:operation:'
+const IMPORT_OPERATION_PREFIX = 'workflow-template:import:'
+const IMPORT_STORAGE_UNAVAILABLE =
+    'Import not started — browser storage is unavailable. Retry to reuse this import.'
+
+interface ImportScope {
+    actor: string
+    tenant: string | null
+    workspace: string | null
+}
+
+interface ImportStatusNotice {
+    tone: 'success' | 'unresolved'
+    message: string
+    reference: string
+}
+
+const canonicalImportOperationId = (submittedOperationId: string): string => {
+    const value = String(submittedOperationId || '').trim()
+    return value.startsWith(IMPORT_OPERATION_PREFIX)
+        ? value
+        : `${IMPORT_OPERATION_PREFIX}${value}`
+}
+
+const unresolvedNotice = (
+    message: string,
+    submittedOperationId: string
+): ImportStatusNotice => ({
+    tone: 'unresolved',
+    message,
+    reference: canonicalImportOperationId(submittedOperationId),
+})
+
+// A 200 is only trusted when it binds this exact operation, audit, workflow,
+// and editor URL. Legacy unverified 200s are deliberately not success.
+const assertVerifiedImport = (data: any, submittedOperationId: string) => {
+    const fail = (problem: string): never => {
+        const error: any = new Error(
+            `Marketplace import returned a receipt that does not bind this import (${problem}); retry the same operation to confirm`
+        )
+        error.code = 'UNVERIFIED_IMPORT'
+        error.receipt_problem = problem
+        error.data = data
+        throw error
+    }
+
+    if (!data || typeof data !== 'object') fail('no receipt body')
+    if (data.status !== 'success') fail('status is not success')
+    if (typeof data.workflow_id !== 'string' || !data.workflow_id.trim()) {
+        fail('no exact workflow id')
+    }
+    const expected = canonicalImportOperationId(submittedOperationId)
+    if (data.operation_id !== expected) fail('operation id does not match this intent')
+    if (data.audit_id !== expected) fail('audit id does not match this operation')
+    const verification = data.verification
+    if (
+        !verification ||
+        (verification.status !== 'verified' && verification.status !== 'already_applied')
+    ) {
+        fail('verification is not a committed decision')
+    }
+    if (verification.effect !== 'committed') fail('verification effect is not committed')
+    if (verification.audit_id !== expected) {
+        fail('verification audit does not match this operation')
+    }
+    if (data.editor_url !== `/workflows/editor/${data.workflow_id}`) {
+        fail('editor url does not match this workflow')
+    }
+    return data
+}
+
+const getImportScope = (
+    session: Session | null | undefined,
+    status?: string
+): ImportScope | null => {
+    if (status !== 'authenticated' || !session?.user?.id) return null
+    return {
+        actor: session.user.id,
+        tenant: session.user.tenant_id ?? null,
+        workspace: session.user.workspace_id ?? null,
+    }
+}
+
+const importOperationStorageKey = (templateId: string, scope: ImportScope): string =>
+    `${IMPORT_OPERATION_STORAGE_PREFIX}${JSON.stringify([
+        templateId,
+        scope.actor,
+        scope.tenant,
+        scope.workspace,
+    ])}`
+
+const readStoredImportOperation = (
+    key: string
+): { available: boolean; operationId: string | null } => {
+    if (typeof window === 'undefined') {
+        return { available: false, operationId: null }
+    }
+    try {
+        const value = window.sessionStorage.getItem(key)
+        return {
+            available: true,
+            operationId: value && value.trim() ? value.trim() : null,
+        }
+    } catch {
+        return { available: false, operationId: null }
+    }
+}
+
+const writeStoredImportOperation = (key: string, operationId: string): boolean => {
+    if (typeof window === 'undefined') return false
+    try {
+        window.sessionStorage.setItem(key, operationId)
+        return true
+    } catch {
+        return false
+    }
+}
+
+const clearStoredImportOperation = (key: string) => {
+    if (typeof window === 'undefined') return
+    try {
+        window.sessionStorage.removeItem(key)
+    } catch {
+        // A verified receipt already committed; a stale retry key is harmless.
+    }
+}
+
 export default function MarketplacePage() {
     const router = useRouter()
+    const sessionState = useSession()
     const [templates, setTemplates] = useState<WorkflowTemplate[]>([])
     const [loading, setLoading] = useState(true)
     const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -86,6 +217,12 @@ export default function MarketplacePage() {
     // Preview State
     const [previewTemplate, setPreviewTemplate] = useState<WorkflowTemplate | null>(null)
     const [isPreviewOpen, setIsPreviewOpen] = useState(false)
+
+    // Import State. The ref is the immediate overlap guard; the state disables
+    // the controls on the next render for the same template.
+    const inFlightImportsRef = useRef<Set<string>>(new Set())
+    const [importingTemplateIds, setImportingTemplateIds] = useState<Record<string, boolean>>({})
+    const [importNotice, setImportNotice] = useState<ImportStatusNotice | null>(null)
 
     // Per-template integration readiness (personal starters): drives the
     // "Connect Gmail" CTA instead of failing mid-workflow.
@@ -170,33 +307,110 @@ export default function MarketplacePage() {
             toast.error(IMPORT_PERMISSION_MESSAGE)
             return
         }
+        if (inFlightImportsRef.current.has(template.id)) return
+
+        const scope = getImportScope(sessionState.data, sessionState.status)
+        if (!scope) {
+            toast.error('Sign in to import workflows.')
+            return
+        }
+
+        const storageKey = importOperationStorageKey(template.id, scope)
+        const stored = readStoredImportOperation(storageKey)
+        const operationId = stored.operationId || newCreationOperationId()
+        const storageUnavailable = () =>
+            setImportNotice(unresolvedNotice(IMPORT_STORAGE_UNAVAILABLE, operationId))
+
+        // Never send an import we cannot replay. Persist the original operation
+        // id and verify the readback before the first send.
+        if (!stored.available) {
+            storageUnavailable()
+            return
+        }
+        if (!stored.operationId) {
+            if (!writeStoredImportOperation(storageKey, operationId)) {
+                storageUnavailable()
+                return
+            }
+            const readback = readStoredImportOperation(storageKey)
+            if (!readback.available || readback.operationId !== operationId) {
+                storageUnavailable()
+                return
+            }
+        }
+
+        inFlightImportsRef.current.add(template.id)
+        setImportingTemplateIds(prev => ({ ...prev, [template.id]: true }))
+        setImportNotice(null)
+
         try {
             const token = localStorage.getItem('auth_token')
-            const response = await fetch(`/api/workflow-templates/${template.id}/import`, {
-                method: 'POST',
-                headers: { 
-                    'Content-Type': 'application/json',
-                    ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+            const response = await fetch(
+                `/api/workflow-templates/${template.id}/import?operation_id=${encodeURIComponent(operationId)}`,
+                {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+                    }
                 }
-            })
+            )
+
+            let data: any = null
+            try {
+                data = await response.json()
+            } catch {
+                data = null
+            }
 
             if (response.ok) {
-                const data = await response.json().catch((): null => null)
-                toast.success(
-                    data?.editor_url
-                        ? 'Workflow imported — opening the editor…'
-                        : 'Workflow imported successfully!'
-                )
-                if (data?.workflow_id && data?.editor_url) {
-                    router.push(data.editor_url)
+                let receipt: any
+                try {
+                    receipt = assertVerifiedImport(data, operationId)
+                } catch {
+                    // Unknown/mismatched/legacy 200: keep the operation so the
+                    // next click can reconcile it, and never claim success.
+                    setImportNotice(unresolvedNotice(
+                        'Import not confirmed — retry to reuse this operation.',
+                        operationId
+                    ))
+                    return
                 }
-            } else {
-                const error = await response.json()
-                toast.error(`Import failed: ${error.detail || 'Unknown error'}`)
+
+                // Clear retry intent only after a verified matching receipt and
+                // matching editor URL have both been accepted.
+                clearStoredImportOperation(storageKey)
+                const reference = receipt.audit_id
+                const message = 'Workflow imported — opening the editor…'
+                setImportNotice({ tone: 'success', message, reference })
+                toast.success(`${message} (audit: ${reference})`)
+                router.push(receipt.editor_url)
+                return
             }
+
+            if (response.status === 503) {
+                setImportNotice(unresolvedNotice(
+                    'Import status unknown — retry to confirm the same operation.',
+                    operationId
+                ))
+                return
+            }
+
+            toast.error(`Import failed: ${data?.detail || 'Unknown error'}`)
         } catch (error) {
             console.error('Import error:', error)
-            toast.error('Failed to connect to server')
+            setImportNotice(unresolvedNotice(
+                'Failed to connect to server — retry to confirm the same import.',
+                operationId
+            ))
+        } finally {
+            inFlightImportsRef.current.delete(template.id)
+            setImportingTemplateIds(prev => {
+                if (!prev[template.id]) return prev
+                const next = { ...prev }
+                delete next[template.id]
+                return next
+            })
         }
     }
 
@@ -268,6 +482,25 @@ export default function MarketplacePage() {
                 </div>
             )}
 
+            {importNotice && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className={
+                        importNotice.tone === 'success'
+                            ? "rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300"
+                            : "rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300"
+                    }
+                >
+                    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                        <span>{importNotice.message}</span>
+                        <span className="font-mono text-xs break-all">
+                            {importNotice.tone === 'success' ? 'Audit' : 'Import reference'}: {importNotice.reference}
+                        </span>
+                    </div>
+                </div>
+            )}
+
             {/* Templates Grid */}
             {loading ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -328,7 +561,8 @@ export default function MarketplacePage() {
                                 <Button
                                     className="w-full"
                                     onClick={() => handleImport(template)}
-                                    disabled={template.can_import !== true}
+                                    disabled={template.can_import !== true || importingTemplateIds[template.id] === true}
+                                    aria-busy={importingTemplateIds[template.id] === true}
                                     title={template.can_import !== true ? IMPORT_PERMISSION_MESSAGE : undefined}
                                 >
                                     <Zap className="h-4 w-4 mr-2" />
@@ -464,7 +698,12 @@ export default function MarketplacePage() {
                                     setIsPreviewOpen(false);
                                 }
                             }}
-                            disabled={!previewTemplate || previewTemplate.can_import !== true}
+                            disabled={
+                                !previewTemplate ||
+                                previewTemplate.can_import !== true ||
+                                importingTemplateIds[previewTemplate.id] === true
+                            }
+                            aria-busy={previewTemplate ? importingTemplateIds[previewTemplate.id] === true : false}
                             title={previewTemplate && previewTemplate.can_import !== true ? IMPORT_PERMISSION_MESSAGE : undefined}
                         >
                             <Download className="w-4 h-4 mr-2" />

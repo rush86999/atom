@@ -11,7 +11,9 @@ from core.base_routes import BaseAPIRouter
 from core.database import get_db
 from core.workflow_security import require_workflow_executor_definition
 from core.workflow_template_write_service import (
+    build_imported_template_payload as _build_imported_template_payload,
     create_template as _create_workflow_template_decision,
+    import_template as _import_workflow_template_decision,
     update_template as _update_workflow_template_decision,
 )
 from core.security_dependencies import require_permission
@@ -520,31 +522,16 @@ def _persist_imported_workflow(
     )
     workflow_def = result.get("workflow_definition") or {}
 
-    # Generated steps carry parameters under "input_parameters"; the
-    # TemplateStep model expects "parameters". Remap so edits keep param data.
-    steps = []
-    for step in workflow_def.get("steps", []):
-        step = dict(step)
-        params = step.pop("input_parameters", None)
-        if params is not None:
-            step["parameters"] = params
-        steps.append(step)
-
-    def _enum_value(value):
-        return value.value if hasattr(value, "value") else str(value)
-
-    imported = manager.create_template({
-        "template_id": result["workflow_id"],
-        "name": workflow_name,
-        "description": template.description,
-        "category": _enum_value(template.category),
-        "complexity": _enum_value(template.complexity),
-        "tags": ["imported"] + list(template.tags or []),
-        "author": author_email or "import",
-        "is_public": False,
-        "steps": steps,
-        "inputs": [p.model_dump() for p in template.inputs],
-    })
+    # The legacy low-level helper keeps its historical side effects (draft
+    # creation through the manager, including normal usage recording) but
+    # shares the exact payload assembly used by the verified import route.
+    imported = manager.create_template(_build_imported_template_payload(
+        template=template,
+        workflow_name=workflow_name,
+        author_email=author_email,
+        workflow_definition=workflow_def,
+        template_id=result["workflow_id"],
+    ))
     return {
         "workflow_id": imported.template_id,
         "workflow_name": imported.name,
@@ -560,30 +547,51 @@ def _persist_imported_workflow(
 async def import_template(
     template_id: str,
     request: Request,
+    operation_id: Optional[str] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     body: Optional[Dict[str, Any]] = None
 ):
-    """Import a template as a new workflow (Simplified Instantiation)"""
+    """Import a template as a verified, idempotent private draft.
+
+    ``operation_id`` binds the request to one deterministic draft target. A
+    retry of the same operation replays the audited outcome instead of
+    creating another draft or incrementing the source usage again.
+    """
     try:
         manager = get_template_manager()
         template = manager.get_template(template_id)
         if not template:
              raise router.not_found_error("Template", template_id)
 
-        result = _persist_imported_workflow(
-            manager,
-            template=template,
+        result = _import_workflow_template_decision(
+            db,
+            actor=current_user,
+            template_id=template_id,
             workflow_name=f"Imported {template.name}",
-            author_email=getattr(current_user, "email", None),
             template_parameters=body if isinstance(body, dict) else {},
+            author_email=getattr(current_user, "email", None),
+            operation_id=operation_id,
+            manager=manager,
         )
+        _raise_workflow_template_decision(result)
+        data = result.get("data") or {}
+        workflow_id = data.get("workflow_id") or data.get("template_id")
+        workflow_name = data.get("workflow_name")
+        editor_url = data.get("editor_url")
+        if not editor_url and workflow_id:
+            editor_url = f"/workflows/editor/{workflow_id}"
 
         return {
             "status": "success",
-            "message": f"Template imported as '{result.get('workflow_name')}'",
-            "workflow_id": result.get("workflow_id"),
-            "editor_url": result.get("editor_url")
+            "message": (
+                f"Template imported as "
+                f"'{workflow_name or workflow_id}'"),
+            "workflow_id": workflow_id,
+            "editor_url": editor_url,
+            "verification": data.get("verification"),
+            "operation_id": result.get("operation_id"),
+            "audit_id": result.get("audit_id"),
         }
         
     except ValueError as e:
