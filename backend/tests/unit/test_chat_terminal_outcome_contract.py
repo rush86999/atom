@@ -217,6 +217,109 @@ def test_coordinated_response_aligns_terminal_and_preserves_ids():
     assert result["data"]["agent_execution_id"] == "exec-1"
     assert result["data"]["chain_id"] == "chain-1"
     assert result["data"]["terminal_outcome"]["state"] == "failed"
+    assert "recovery_url" not in result
+
+
+@pytest.mark.parametrize("reason", [
+    "no_eligible_providers",
+    "no_providers_configured",
+])
+def test_no_provider_reason_maps_to_client_recovery_contract(reason):
+    orch = _orch(None)
+    responses = {
+        co.FeatureType.AGENT: _terminal(
+            error_code=reason, failure_reason=reason,
+            message="The agent route did not complete."),
+    }
+
+    terminal = orch._terminal_feature_outcome(responses)
+    assert terminal["state"] == "failed"
+    assert terminal["error_code"] == "no_llm_provider"
+    assert terminal["failure_reason"] == reason
+    assert terminal["recovery_url"] == "/settings/ai"
+    assert terminal["message"] == "The agent route did not complete."
+
+    intent = {"primary_intent": co.ChatIntent.AGENT_REQUEST, "confidence": 0.9}
+    result = orch._generate_coordinated_response(
+        "diagnose the failed fleet run", intent, responses,
+        {"id": "session-1"})
+    assert result["success"] is False
+    assert result["outcome"] == "failed"
+    assert result["error_code"] == "no_llm_provider"
+    assert result["failure_reason"] == reason
+    assert result["recovery_url"] == "/settings/ai"
+    assert result["message"] == "The agent route did not complete."
+    assert result["data"]["terminal_outcome"]["failure_reason"] == reason
+
+
+@pytest.mark.parametrize("reason", [
+    "no_eligible_providers",
+    "no_providers_configured",
+])
+def test_handle_agent_request_no_provider_reason_reaches_terminal_builder(
+        monkeypatch, reason):
+    class FakeAtom:
+        async def execute(self, **_kwargs):
+            return {
+                "status": "failed", "success": False,
+                "failure_reason": reason,
+                "execution_id": "exec-atom", "chain_id": "chain-atom",
+                "final_output": "The agent route did not complete.",
+            }
+
+    import core.atom_meta_agent as ama
+    import core.request_scope as rs
+    monkeypatch.setattr(ama, "get_atom_agent", lambda *a, **k: FakeAtom())
+    monkeypatch.setattr(rs, "current_request_scope", lambda: {})
+
+    orch = _orch(None)
+    async def noop(*_a, **_k):
+        return None
+    orch._emit_agent_status = noop
+    orch._emit_agent_step = noop
+    orch.feature_handlers = {co.FeatureType.AGENT: orch._handle_agent_request}
+
+    fallback, intent, responses = _run(orch)
+    response = responses[co.FeatureType.AGENT]
+    assert fallback == []
+    # The producer keeps its raw typed reason/code; the terminal builder maps.
+    assert response["error_code"] == reason
+    assert response["failure_reason"] == reason
+
+    result = orch._generate_coordinated_response(
+        "diagnose the failed fleet run", intent, responses,
+        {"id": "session-1"})
+    assert result["success"] is False
+    assert result["outcome"] == "failed"
+    assert result["error_code"] == "no_llm_provider"
+    assert result["failure_reason"] == reason
+    assert result["recovery_url"] == "/settings/ai"
+
+
+def test_ordinary_terminal_failure_does_not_match_provider_recovery_prose():
+    orch = _orch(None)
+    responses = {
+        co.FeatureType.AGENT: _terminal(
+            failure_reason="agent_execution_failed",
+            message=(
+                "No eligible providers or configured providers are "
+                "available.")),
+    }
+
+    terminal = orch._terminal_feature_outcome(responses)
+    assert terminal["error_code"] == "agent_execution_failed"
+    assert terminal["failure_reason"] == "agent_execution_failed"
+    assert "recovery_url" not in terminal
+
+    intent = {"primary_intent": co.ChatIntent.AGENT_REQUEST, "confidence": 0.9}
+    result = orch._generate_coordinated_response(
+        "diagnose the failed fleet run", intent, responses,
+        {"id": "session-1"})
+    assert result["success"] is False
+    assert result["outcome"] == "failed"
+    assert result["error_code"] == "agent_execution_failed"
+    assert result["failure_reason"] == "agent_execution_failed"
+    assert "recovery_url" not in result
 
 
 def test_no_match_fallback_global_restored_after_exception():
