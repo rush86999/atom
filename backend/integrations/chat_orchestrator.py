@@ -18650,6 +18650,7 @@ class ChatOrchestrator:
                         }},
                         "model": (ai_response or {}).get("model"),
                         "provider": (ai_response or {}).get("provider"),
+                        "agent_id": (ai_response or {}).get("agent_id"),
                         "suggested_actions": [], "requires_confirmation": False,
                         "next_steps": [], "timestamp": datetime.now().isoformat(),
                     }
@@ -18884,6 +18885,11 @@ class ChatOrchestrator:
             #    answered and feedback can be tied to a routing decision.
             used_model = None
             used_provider = None
+            # A completed fleet result owns the answer even when no direct
+            # reply was produced. Resolve it once so its separate
+            # AgentExecution can be carried without treating the turn's
+            # selected employee as its author.
+            _agent_done = self._completed_agent_message(feature_responses)
             # Retryable provider saturation (the reserved busy frame) is a
             # terminal failure like any other, but it must NOT project to the
             # missing-provider/credit envelope. Initialized for every turn so
@@ -19552,6 +19558,23 @@ class ChatOrchestrator:
                     "state") in ("failed", "unconfirmed"))
                 or _terminal_outcome is not None)
 
+            # ANSWER AUTHORSHIP (direct vs fleet). A direct reply carries the
+            # registered persona that actually authored it; a fleet result
+            # keeps its OWN AgentExecution id and never borrows the request's
+            # selected employee. Both are facts reported by their producer,
+            # not inferred from session state, the request id, or prose.
+            _direct_agent_id = None
+            if not isinstance(_agent_done, dict):
+                _direct_agent_id = (ai_response or {}).get("agent_id") or None
+            _fleet_execution_id = (
+                _agent_done.get("execution_id")
+                if isinstance(_agent_done, dict) else None) or None
+            if _fleet_execution_id:
+                combined_data = {
+                    **combined_data,
+                    "agent_execution_id": str(_fleet_execution_id),
+                }
+
             response = {
                 "success": (
                     not budget_failure
@@ -19572,6 +19595,14 @@ class ChatOrchestrator:
                 "timestamp": datetime.now().isoformat(),
                 "model": used_model,
                 "provider": used_provider,
+                # EMPLOYEE AUTHORSHIP: the effective registered persona for a
+                # direct reply. Fleet replacement leaves this unset and names
+                # its own execution separately, so history cannot mislabel a
+                # fleet answer as the selected employee's.
+                "agent_id": _direct_agent_id,
+                "agent_execution_id": (
+                    str(_fleet_execution_id)
+                    if _fleet_execution_id else None),
                 # OUTCOME FIELD (owner work order): the record-resolved
                 # state rides the envelope AND the persisted metadata so
                 # text, machine status, and history agree.
@@ -22695,9 +22726,11 @@ class ChatOrchestrator:
         planner/executor here are skipped entirely — re-running them would
         double latency and provider calls for identical results.
 
-        Returns ``{"content": str, "model": str, "provider": str}`` on success
-        (so model identity can be surfaced to the UI and tied to feedback), or
-        ``None`` on failure.
+        Returns ``{"content": str, "model": str, "provider": str,
+        "agent_id": str | None}`` on success (so model identity AND the
+        effective registered employee persona can be surfaced to the UI,
+        persisted on the assistant row, and tied to feedback), or ``None``
+        on failure.
 
         ``sticky_hint`` (when present) is a ``(provider, model)`` tuple from
         the session's last-known-good path — forwarded to the routing layer
@@ -22759,6 +22792,13 @@ class ChatOrchestrator:
         # entire conversational response (S3 replay: "I'll manage those
         # tasks" fallback). Empty means "no resolved work to chain".
         _chain_query = ""
+        # The employee persona ACTUALLY used to author a direct reply. It is
+        # set only when the registry lookup succeeds and the reply is built
+        # from a hired-employee persona — the request id, session state and
+        # prose are not evidence of authorship. This is deliberately distinct
+        # from the request's selected agent (the turn assignment) and from a
+        # fleet AgentExecution that may later replace the direct answer.
+        _effective_persona_id: Optional[str] = None
 
         try:
             # Build messages from history
@@ -22843,6 +22883,11 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
             if agent_id:
                 persona_agent = self._lookup_agent(agent_id)
                 if persona_agent and not self._is_platform_agent(persona_agent):
+                    # The registry row, not the request, proves the persona
+                    # used for this reply. Preserve that exact id so history
+                    # can name the employee who authored the delivered text.
+                    _effective_persona_id = str(
+                        getattr(persona_agent, "id", None) or agent_id)
                     tier = persona_agent.status or "student"
                     tier_behavior = (
                         "You are still learning: be honest about what you don't know yet, "
@@ -30104,6 +30149,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                 message, {"canvas": canvas_context})):
                         response_data = dict(response_data or {})
                         response_data["content"] = _vfy["reply"]
+                        response_data["agent_id"] = _effective_persona_id
                         response_data["verified_comparison"] = (
                             _vfy.get("comparison"))
                         response_data["deterministic_delivery"] = True
@@ -31827,6 +31873,10 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                     "content": _final_content,
                     "model": response_data.get("model"),
                     "provider": response_data.get("provider"),
+                    # Effective REGISTERED persona that authored this direct
+                    # reply, or None when the platform assistant answered.
+                    # Never the request's assignment and never a fleet run.
+                    "agent_id": _effective_persona_id,
                     "memory_context": memory_block,
                     "reasoning": _turn_reasoning,
                     "objective_evidence": response_data.get(
@@ -36707,9 +36757,19 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             session["_pending_file_task"] = _pending_value
                         else:
                             session.pop("_pending_file_task", None)
+                    _restored_response: Dict[str, Any] = {
+                        "message": "" if _row_error else content}
+                    # Restored turns keep the same authorship facts the row
+                    # recorded — no session/request inference, and nothing is
+                    # added for legacy rows that never carried them.
+                    for _identity_key in ("agent_id", "agent_execution_id",
+                                          "model", "provider"):
+                        if _meta.get(_identity_key) is not None:
+                            _restored_response[_identity_key] = _meta[
+                                _identity_key]
                     turns.append({
                         "message": pending_user or "",
-                        "response": {"message": "" if _row_error else content},
+                        "response": _restored_response,
                         "intent": {},
                         "timestamp": str(row.created_at or ""),
                         "error": _row_error,
@@ -39626,6 +39686,19 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                 _msg_meta["model"] = str(response.get("model"))[:120]
                             if response.get("provider"):
                                 _msg_meta["provider"] = str(response.get("provider"))[:120]
+                            # ANSWER AUTHORSHIP rides the SAME durable carrier
+                            # as model/provider. ``agent_id`` is the effective
+                            # registered persona that authored a DIRECT reply
+                            # (None for platform/fleet answers); a fleet run's
+                            # separate AgentExecution is recorded under its own
+                            # key so it can never be read as the selected
+                            # employee. Only producer-reported values land here.
+                            if response.get("agent_id"):
+                                _msg_meta["agent_id"] = str(
+                                    response.get("agent_id"))[:120]
+                            if response.get("agent_execution_id"):
+                                _msg_meta["agent_execution_id"] = str(
+                                    response.get("agent_execution_id"))[:120]
                         if _turn_reasoning:
                             _msg_meta["reasoning"] = str(_turn_reasoning)[:20000]
                         # STRUCTURED mail handles (2026-09-22): this turn's
