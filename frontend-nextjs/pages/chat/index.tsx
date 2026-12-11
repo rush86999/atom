@@ -142,12 +142,12 @@ const ChatPage = () => {
         if (!enabled) cancelSettleTimer();
     }, [cancelSettleTimer]);
 
-    const handleSessionCreated = (sessionId: string) => {
+    const handleSessionCreated = useCallback((sessionId: string) => {
         setSessionOverride(sessionId);
         if (sessionId && sessionId !== "new" && sessionId !== "unknown") {
             window.localStorage.setItem("atom_chat_session_id", sessionId);
         }
-    };
+    }, []);
 
     const handleSelectSession = (id: string) => {
         setSessionOverride(id);
