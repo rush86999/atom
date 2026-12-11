@@ -12,7 +12,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import time
+from decimal import Decimal
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -31,25 +33,31 @@ def login(page, frontend: str, password: str) -> None:
 
 def new_canvas(page, frontend: str, agent_id: str) -> str:
     page.goto(f"{frontend}/canvas", wait_until="domcontentloaded")
-    page.wait_for_timeout(1500)
-    page.get_by_test_id("new-blank-canvas-button").click()
-    page.wait_for_timeout(2500)
-    page.locator(
+    create = page.get_by_test_id("new-blank-canvas-button")
+    create.wait_for(state="visible", timeout=60000)
+    create.click()
+    page.wait_for_url(re.compile(r"/canvas/[^/]+$"), timeout=60000)
+    add_agent = page.locator(
         '[data-testid="add-agent-button"], '
-        '[data-testid="banner-add-agent-button"]').first.click()
+        '[data-testid="banner-add-agent-button"]').first
+    add_agent.wait_for(state="visible", timeout=60000)
+    add_agent.click()
     page.wait_for_timeout(800)
-    page.get_by_test_id(
-        f"attach-agent-option-{agent_id}").evaluate("el => el.click()")
+    option = page.get_by_test_id(f"attach-agent-option-{agent_id}")
+    option.wait_for(state="visible", timeout=60000)
+    option.click()
     page.get_by_test_id("canvas-capability-panel").wait_for(
-        state="attached", timeout=60000)
+        state="visible", timeout=120000)
     return page.url
 
 
 def open_panel(page) -> None:
     panel = page.get_by_test_id("canvas-capability-panel")
-    panel.wait_for(state="attached", timeout=60000)
-    panel.get_by_role("button", name="Data operations").click()
-    page.wait_for_timeout(400)
+    panel.wait_for(state="visible", timeout=120000)
+    button = panel.get_by_role("button", name="Data operations")
+    if button.count():
+        button.click()
+        page.wait_for_timeout(400)
 
 
 def configure(page, manifest: dict) -> str:
@@ -58,6 +66,10 @@ def configure(page, manifest: dict) -> str:
     if panel.get_by_test_id("capability-enable").count():
         panel.get_by_test_id("capability-enable").click()
         page.wait_for_timeout(1000)
+    advanced = panel.get_by_test_id("capability-advanced-manifest")
+    if advanced.count() and not advanced.get_attribute("open"):
+        advanced.locator("summary").click()
+        page.wait_for_timeout(300)
     panel.get_by_test_id("capability-manifest").fill(
         json.dumps(manifest, indent=2))
     panel.get_by_test_id("capability-save-manifest").click()
@@ -165,10 +177,21 @@ def main() -> int:
         page.screenshot(path=str(out / "canvas-completed.png"), full_page=True)
 
         page.reload(wait_until="domcontentloaded")
-        page.get_by_test_id("canvas-capability-panel").wait_for(
-            state="attached", timeout=60000)
+        panel = page.get_by_test_id("canvas-capability-panel")
+        panel.wait_for(state="visible", timeout=120000)
+        page.wait_for_function(
+            "() => (document.querySelector('[data-testid=\"capability-revision\"]')"
+            "?.textContent || '').includes('4 rows')",
+            timeout=60000)
         revision_text = page.get_by_test_id(
             "capability-revision").inner_text()
+        if not panel.get_by_test_id("capability-ask").is_visible():
+            open_panel(page)
+        reload_calc = run_op(page, "calculate", "sum Amount for all rows")
+        reload_total = (
+            (reload_calc["body"].get("total_values") or {}).get("(unstated)")
+            or reload_calc["body"].get("total")
+            or "")
         browser.close()
 
     import openpyxl
@@ -176,6 +199,13 @@ def main() -> int:
     workbook = openpyxl.load_workbook(export_path, data_only=True)
     sheet = workbook.active
     rows = list(sheet.iter_rows(values_only=True))
+    header = [str(cell) for cell in rows[0]]
+    amount_index = header.index("Amount")
+    data_rows = [row for row in rows[1:]
+                 if any(cell is not None for cell in row)]
+    amounts = [Decimal(str(row[amount_index])) for row in data_rows]
+    amount_row_2 = amounts[0] if amounts else None
+    amount_total = sum(amounts, Decimal("0"))
     record = {
         "schema": "atom-canvas-capability-local-1",
         "status": "passed",
@@ -195,8 +225,12 @@ def main() -> int:
             "bytes": export_path.stat().st_size,
             "sha256": hashlib.sha256(export_path.read_bytes()).hexdigest(),
             "rows": [list(row) for row in rows[:10]],
+            "amount_row_2": str(amount_row_2),
+            "amount_rows": len(amounts),
+            "amount_total": str(amount_total),
         },
         "reload_revision": revision_text,
+        "reload_calculation": {"total": reload_total},
         "page_errors": errors,
     }
     passed = (
@@ -206,7 +240,11 @@ def main() -> int:
         and str((edit_body.get("edits") or [{}])[0].get("readback")) == "110"
         and after_total == "325.00"
         and export_path.stat().st_size > 1000
+        and amount_row_2 == Decimal("110")
+        and len(amounts) == 4
+        and amount_total == Decimal("325.00")
         and "4 rows" in revision_text
+        and reload_total == "325.00"
         and not errors
     )
     record["status"] = "passed" if passed else "failed"
