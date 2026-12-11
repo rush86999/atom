@@ -562,3 +562,53 @@ describe('image submission', () => {
     expect(screen.getByTitle('Attach image')).toBeDisabled();
   });
 });
+
+// ── draft composition while processing ──────────────────────────────────────
+
+describe('drafting while processing', () => {
+  const props = (overrides: Record<string, unknown> = {}) => ({
+    input: '',
+    setInput: jest.fn(),
+    pendingImages: [],
+    setPendingImages: jest.fn(),
+    isProcessing: false,
+    isUploading: false,
+    activeAttachments: [],
+    setActiveAttachments: jest.fn(),
+    handleSend: jest.fn().mockResolvedValue(true),
+    handleStop: jest.fn(),
+    setIsVoiceModeOpen: jest.fn(),
+    uploadFile: jest.fn(),
+    toast: jest.fn(),
+    messagesCount: 0,
+    ...overrides,
+  });
+
+  test('keeps textarea editable and ignores Enter while busy', () => {
+    const setInput = jest.fn();
+    const setPendingImages = jest.fn();
+    const handleSend = jest.fn().mockResolvedValue(true);
+
+    render(
+      <ChatInput
+        {...props({ isProcessing: true, setInput, setPendingImages, handleSend })}
+        pendingImages={['data:image/png;base64,AAA']}
+      />
+    );
+
+    const textarea = screen.getByPlaceholderText('Type a message...');
+    expect(textarea).not.toBeDisabled();
+
+    // A draft can still be composed during an active reply.
+    fireEvent.change(textarea, { target: { value: 'draft for later' } });
+    expect(setInput).toHaveBeenCalledWith('draft for later');
+
+    // Enter must not send or clear pending attachments while busy.
+    fireEvent.keyDown(textarea, { key: 'Enter', code: 'Enter' });
+    expect(handleSend).not.toHaveBeenCalled();
+    expect(setPendingImages).not.toHaveBeenCalled();
+
+    // The Stop control remains available.
+    expect(screen.getByRole('button', { name: /stop agent/i })).toBeInTheDocument();
+  });
+});
