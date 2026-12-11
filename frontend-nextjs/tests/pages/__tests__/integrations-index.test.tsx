@@ -132,7 +132,7 @@ describe("IntegrationsPage", () => {
     expect(screen.getAllByText("Connect").length).toBe(total);
   });
 
-  it("calls every integration health endpoint and connection-status", async () => {
+  it("reads connection-status and probes only the connected integration", async () => {
     mockFetch.mockImplementation((url: string) =>
       url.includes("/connection-status")
         ? Promise.resolve(
@@ -151,23 +151,57 @@ describe("IntegrationsPage", () => {
     const { connected } = await expectSummary();
     expect(connected).toBe(1);
 
+    expect(mockFetch.mock.calls).toContainEqual([
+      "/api/integrations/connection-status",
+      expect.objectContaining({ headers: expect.any(Object) }),
+    ]);
+
     const healthCalls = mockFetch.mock.calls.filter(([url]: [string]) =>
       String(url).includes("/health"),
     );
-    // the hub probes its whole health map; connected ⊆ probed
-    expect(healthCalls.length).toBeGreaterThanOrEqual(connected);
-    expect(mockFetch.mock.calls).toContainEqual([
-      "/api/integrations/salesforce/health",
-      expect.objectContaining({ headers: expect.any(Object) }),
+    // Only the connected provider is probed; unconnected ones are skipped.
+    expect(healthCalls).toEqual([
+      [
+        "/api/integrations/salesforce/health",
+        expect.objectContaining({ headers: expect.any(Object) }),
+      ],
     ]);
-    expect(mockFetch.mock.calls).toContainEqual([
-      "/api/integrations/gmail/health",
-      expect.objectContaining({ headers: expect.any(Object) }),
-    ]);
-    expect(mockFetch.mock.calls).toContainEqual([
-      "/api/integrations/trello/health",
-      expect.objectContaining({ headers: expect.any(Object) }),
-    ]);
+  });
+
+  it("skips health probes for disconnected integrations but probes connected ones", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/connection-status")) {
+        return Promise.resolve(
+          okResponse({
+            providers: {
+              slack: { connected: true, source: "user_connection" },
+              whatsapp: { connected: false, source: "env" },
+            },
+          }),
+        );
+      }
+      if (url.includes("/ingestion-status")) {
+        return Promise.resolve(okResponse({ apps: {} }));
+      }
+      if (url.includes("/health") || url.includes("/status")) {
+        return Promise.resolve(okResponse({}));
+      }
+      return Promise.resolve(errResponse(404));
+    });
+
+    render(<IntegrationsPage />);
+    const { connected } = await expectSummary();
+    expect(connected).toBe(1);
+
+    const probed = mockFetch.mock.calls
+      .map(([url]: [string]) => String(url))
+      .filter((url) => url.includes("/health"));
+
+    // Connected provider is still probed...
+    expect(probed).toContain("/api/integrations/slack/health");
+    // ...but the disconnected one is never probed (no 503 from its health).
+    expect(probed).not.toContain("/api/whatsapp/health");
+    expect(probed).toEqual(["/api/integrations/slack/health"]);
   });
 
   it("filters the grid by category", async () => {
