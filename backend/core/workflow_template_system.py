@@ -12,6 +12,14 @@ from typing import Any, Dict, List, Optional, Union
 import uuid
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from core.workflow_template_storage import (
+    _atomic_replace,
+    _read_payload,
+    _template_bytes,
+    _template_lock,
+    _template_path,
+)
+
 logger = logging.getLogger(__name__)
 
 class TemplateCategory(str, Enum):
@@ -446,10 +454,61 @@ class WorkflowTemplateManager:
             raise
 
     def record_template_usage(self, template: WorkflowTemplate) -> None:
-        """Record usage on the selected object while it is still current."""
-        if self.templates.get(template.template_id) is template:
-            template.add_usage()
-            self._save_template(template)
+        """Record usage against the current stored template under the lock.
+
+        The caller's object may predate a peer edit. Merge only the counter and
+        update timestamp onto the exact material currently on disk so a stale
+        write cannot restore old fields or recreate a deleted template.
+        """
+        if self.templates.get(template.template_id) is not template:
+            return
+
+        template_id = template.template_id
+        directory = Path(self.template_dir)
+        path = _template_path(directory, template_id)
+        if path is None:
+            return
+
+        original_usage_count = template.usage_count
+        original_updated_at = template.updated_at
+
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            with _template_lock(directory, template_id):
+                if path.exists():
+                    payload = _read_payload(path)
+                    if payload is None:
+                        return
+                elif template_id in self.template_files:
+                    # The backing file was deleted after this manager loaded it;
+                    # usage must not recreate it from the in-memory copy.
+                    return
+                else:
+                    # Built-in templates live only in memory until first use.
+                    payload = template.model_dump(mode="json")
+
+                try:
+                    usage_count = int(payload.get("usage_count") or 0)
+                except (TypeError, ValueError):
+                    usage_count = 0
+                usage_count += 1
+
+                template.add_usage()
+                updated_at = template.updated_at
+                payload["usage_count"] = usage_count
+                payload["updated_at"] = updated_at
+
+                _atomic_replace(path, _template_bytes(payload))
+        except Exception as exc:  # noqa: BLE001 — usage must not corrupt data
+            template.usage_count = original_usage_count
+            template.updated_at = original_updated_at
+            logger.error(
+                "Failed to record usage for template %s: %s", template_id, exc)
+            return
+
+        template.usage_count = usage_count
+        template.updated_at = updated_at
+        self.template_files[template_id] = path
 
     def delete_template(self, template_id: str) -> bool:
         """Delete a template"""
@@ -466,11 +525,14 @@ class WorkflowTemplateManager:
         # Remove from indexes
         self._update_indexes(template, remove=True)
 
-        # Delete file
+        # Delete file under the same per-template lock as usage recording so a
+        # concurrent counter merge cannot recreate it after deletion.
         template_file = self.template_files.get(template_id)
-        if template_file and template_file.exists():
-            template_file.unlink()
-            del self.template_files[template_id]
+        if template_file:
+            with _template_lock(Path(self.template_dir), template_id):
+                if template_file.exists():
+                    template_file.unlink()
+            self.template_files.pop(template_id, None)
 
         logger.info(f"Deleted template: {template.name}")
         return True
