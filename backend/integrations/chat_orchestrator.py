@@ -1959,6 +1959,18 @@ def _apply_model_busy_envelope(
     return response
 
 
+#: Exact TYPED setup reasons the LLM layer reports when no provider can serve
+#: the turn. These are configuration failures, not retryable saturation and
+#: not an exhausted balance, so the terminal projection exposes the client's
+#: existing ``no_llm_provider`` recovery contract with the AI-settings URL.
+#: Matching is exact and reason-only — never prose, never generic failures.
+_NO_LLM_PROVIDER_FAILURE_REASONS = frozenset({
+    "no_eligible_providers",
+    "no_providers_configured",
+})
+_NO_LLM_PROVIDER_RECOVERY_URL = "/settings/ai"
+
+
 #: Provider-layer failures that reach the reply path as ORDINARY TEXT — the
 #: streaming ladder yields "[Error: …]" and generate_completion returns the
 #: "check your API key" apology as content. Validators that count cell
@@ -19649,6 +19661,15 @@ class ChatOrchestrator:
                 response["failure_reason"] = (
                     _terminal_outcome.get("failure_reason")
                     or response.get("error_code"))
+                # No-provider setup recovery comes from the shared terminal
+                # projection, so this builder and the coordinated builder
+                # expose the same client contract. Only those exact typed
+                # reasons carry the projection's recovery URL.
+                if _terminal_outcome.get("recovery_url"):
+                    response["error_code"] = (
+                        _terminal_outcome.get("error_code"))
+                    response["recovery_url"] = (
+                        _terminal_outcome["recovery_url"])
             if locals().get("_llm_model_busy"):
                 # Retryable saturation: a failed turn with a stable code and
                 # NO billing/setup URL. The generic "[Error: …]" path below
@@ -35878,19 +35899,32 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                 state = str(response.get("outcome") or "failed")
                 if state not in ("failed", "denied", "partial"):
                     state = "failed"
-                return {
+                failure_reason = (
+                    response.get("failure_reason")
+                    or response.get("error_code"))
+                error_code = (
+                    response.get("error_code")
+                    or response.get("failure_reason")
+                    or "agent_execution_failed")
+                terminal = {
                     "state": state,
-                    "error_code": (
-                        response.get("error_code")
-                        or response.get("failure_reason")
-                        or "agent_execution_failed"),
-                    "failure_reason": (
-                        response.get("failure_reason")
-                        or response.get("error_code")),
+                    "error_code": error_code,
+                    "failure_reason": failure_reason,
                     "execution_id": response.get("execution_id"),
                     "chain_id": response.get("chain_id"),
                     "message": response.get("message"),
                 }
+                # No-provider setup recovery: map ONLY the exact typed reasons
+                # onto the client's established no_llm_provider contract. The
+                # original failure_reason, failed state and message stay as the
+                # producer reported them.
+                if (isinstance(failure_reason, str)
+                        and failure_reason in
+                        _NO_LLM_PROVIDER_FAILURE_REASONS):
+                    terminal["error_code"] = "no_llm_provider"
+                    terminal["recovery_url"] = (
+                        _NO_LLM_PROVIDER_RECOVERY_URL)
+                return terminal
         return None
 
     def _generate_coordinated_response(
@@ -35960,11 +35994,19 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                 outcome.get("state") if outcome
                 else (terminal["state"] if terminal else None)),
             "error_code": (
-                _FALLBACK_OUTCOME_ERROR_CODES.get(outcome.get("state"))
+                terminal.get("error_code")
+                if terminal and terminal.get("recovery_url")
+                else _FALLBACK_OUTCOME_ERROR_CODES.get(outcome.get("state"))
                 if _coordinated_failed and outcome
                 else (terminal.get("error_code") if terminal else None)),
             "failure_reason": (
                 terminal.get("failure_reason") if terminal else None),
+            # No-provider setup recovery rides the shared terminal projection;
+            # only those exact typed reasons carry a recovery URL.
+            **(
+                {"recovery_url": terminal.get("recovery_url")}
+                if terminal and terminal.get("recovery_url") else {}
+            ),
             "data": combined_data,
             "suggested_actions": suggested_actions[:5],  # Limit to top 5
             "ui_updates": ui_updates,
