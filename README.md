@@ -116,10 +116,10 @@ requirements before relying on them in production.
 
 ## Bring a workflow
 
-What recurring job does your team want to hand off? In
-[GitHub Discussions](https://github.com/rush86999/atom/discussions/categories/ideas),
-share the trigger, the tools or records it uses, the expected result, and any
-step that must stay under human review. Use a sanitized example.
+What recurring job does your team want to hand off?
+[Share a workflow in GitHub Discussions](https://github.com/rush86999/atom/discussions/new?category=ideas).
+Use a sanitized example of what starts the work, the result you need, and where
+a person should review it.
 
 If you hit a reproducible problem, [open an issue](https://github.com/rush86999/atom/issues)
 with your operating system, Atom version, and the smallest example you can share.

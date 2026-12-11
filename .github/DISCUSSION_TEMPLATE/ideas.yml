@@ -1,0 +1,13 @@
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What would you like Atom to help with?
+      description: This discussion is public. Use a sanitized example and leave out private records and credentials.
+      placeholder: |
+        What starts the work?
+        Which tools or records does it use?
+        What should the result look like?
+        Which step needs human review?
+    validations:
+      required: true
