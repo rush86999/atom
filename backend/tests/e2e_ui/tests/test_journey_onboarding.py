@@ -46,17 +46,32 @@ def test_first_run_onboarding_completes_and_persists(
 
     # Welcome -> Profile -> Connect -> Ready. Connecting a provider is
     # optional for completing onboarding; this test deliberately uses no
-    # live model/provider.
-    dialog.get_by_role("button", name="Next", exact=True).click()
-    assert "Tell us about yourself" in dialog.inner_text()
+    # live model/provider. Wait for each real step heading before advancing.
+    next_button = dialog.get_by_role("button", name="Next", exact=True)
 
-    dialog.get_by_role("button", name="Next", exact=True).click()
-    assert "Connect Your Intelligence" in dialog.inner_text()
+    next_button.click()
+    dialog.get_by_role(
+        "heading", name="Tell us about yourself", exact=True
+    ).wait_for(state="visible", timeout=20000)
 
-    dialog.get_by_role("button", name="Next", exact=True).click()
-    assert "You're Ready!" in dialog.inner_text()
+    next_button.click()
+    dialog.get_by_role(
+        "heading", name="Connect Your Intelligence", exact=True
+    ).wait_for(state="visible", timeout=20000)
 
-    dialog.get_by_role("button", name="Start Automating").click()
+    next_button.click()
+    dialog.get_by_role(
+        "heading", name="Workspace ready", exact=True
+    ).wait_for(state="visible", timeout=20000)
+    dialog.get_by_text(
+        "No AI provider is saved.", exact=True
+    ).wait_for(state="visible", timeout=20000)
+
+    start_automating = dialog.get_by_role(
+        "button", name="Start Automating", exact=True
+    )
+    start_automating.wait_for(state="visible", timeout=20000)
+    start_automating.click()
     dialog.wait_for(state="hidden", timeout=20000)
 
     status = _onboarding_status(creds["access_token"])
