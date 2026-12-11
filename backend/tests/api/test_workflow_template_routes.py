@@ -867,35 +867,81 @@ class TestTemplateImport:
         mock_template.name = "Importable Template"
         mock_template_manager.get_template.return_value = mock_template
 
-        mock_template_manager.create_workflow_from_template.return_value = {
-            "workflow_id": "wf_imported",
-            "workflow_name": "Imported Importable Template",
-            "status": "created"
+        result = {
+            "status": "applied",
+            "data": {
+                "workflow_id": "wf_imported",
+                "workflow_name": "Imported Importable Template",
+                "editor_url": "/workflows/editor/wf_imported",
+                "verification": {"status": "verified", "effect": "committed"},
+            },
+            "operation_id": "workflow-template:import:import-success",
+            "audit_id": "audit-import-success",
         }
 
-        response = client.post(f"/api/workflow-templates/{sample_template_id}/import")
+        with patch(
+            "api.workflow_template_routes._import_workflow_template_decision",
+            return_value=result,
+        ) as decision:
+            response = client.post(
+                f"/api/workflow-templates/{sample_template_id}/import"
+                "?operation_id=import-success"
+            )
 
         assert response.status_code == 200
-        data = response.json()
-        assert data["status"] == "success"
-        assert "workflow_id" in data
+        assert response.json() == {
+            "status": "success",
+            "message": "Template imported as 'Imported Importable Template'",
+            "workflow_id": "wf_imported",
+            "editor_url": "/workflows/editor/wf_imported",
+            "verification": {"status": "verified", "effect": "committed"},
+            "operation_id": "workflow-template:import:import-success",
+            "audit_id": "audit-import-success",
+        }
+
+        decision.assert_called_once()
+        args, kwargs = decision.call_args
+        assert len(args) == 1
+        assert args[0] is not None
+        actor = kwargs.pop("actor")
+        assert actor.id == "test-user"
+        assert actor.role == UserRole.ADMIN
+        assert kwargs == {
+            "template_id": sample_template_id,
+            "workflow_name": "Imported Importable Template",
+            "template_parameters": {},
+            "author_email": actor.email,
+            "operation_id": "import-success",
+            "manager": mock_template_manager,
+        }
+        mock_template_manager.create_workflow_from_template.assert_not_called()
 
     def test_import_template_member_forbidden(self, client_for_role, mock_template_manager, sample_template_id):
         """Import authorization is unchanged: members still receive HTTP 403."""
-        response = client_for_role(UserRole.MEMBER).post(
-            f"/api/workflow-templates/{sample_template_id}/import"
-        )
+        with patch(
+            "api.workflow_template_routes._import_workflow_template_decision"
+        ) as decision:
+            response = client_for_role(UserRole.MEMBER).post(
+                f"/api/workflow-templates/{sample_template_id}/import"
+            )
 
         assert response.status_code == 403
+        decision.assert_not_called()
         mock_template_manager.create_workflow_from_template.assert_not_called()
 
     def test_import_template_not_found(self, client, mock_template_manager, sample_template_id):
         """Test importing non-existent template returns 404."""
         mock_template_manager.get_template.return_value = None
 
-        response = client.post(f"/api/workflow-templates/{sample_template_id}/import")
+        with patch(
+            "api.workflow_template_routes._import_workflow_template_decision"
+        ) as decision:
+            response = client.post(
+                f"/api/workflow-templates/{sample_template_id}/import"
+            )
 
         assert response.status_code == 404
+        decision.assert_not_called()
 
     def test_import_template_customizations(self, client, mock_template_manager, sample_template_id):
         """Test importing template with customizations parameter."""
@@ -903,18 +949,55 @@ class TestTemplateImport:
         mock_template.name = "Customizable Template"
         mock_template_manager.get_template.return_value = mock_template
 
-        mock_template_manager.create_workflow_from_template.return_value = {
-            "workflow_id": "wf_customized",
-            "workflow_name": "Imported Customizable Template",
-            "status": "created"
+        body = {"customizations": {"timeout": 300}}
+        result = {
+            "status": "applied",
+            "data": {
+                "workflow_id": "wf_customized",
+                "workflow_name": "Imported Customizable Template",
+                "verification": {"status": "verified", "effect": "committed"},
+            },
+            "operation_id": "workflow-template:import:import-customized",
+            "audit_id": "audit-import-customized",
         }
 
-        response = client.post(
-            f"/api/workflow-templates/{sample_template_id}/import",
-            json={"customizations": {"timeout": 300}}
-        )
+        with patch(
+            "api.workflow_template_routes._import_workflow_template_decision",
+            return_value=result,
+        ) as decision:
+            response = client.post(
+                f"/api/workflow-templates/{sample_template_id}/import"
+                "?operation_id=import-customized",
+                json=body,
+            )
 
         assert response.status_code == 200
+        assert response.json() == {
+            "status": "success",
+            "message": "Template imported as 'Imported Customizable Template'",
+            "workflow_id": "wf_customized",
+            "editor_url": "/workflows/editor/wf_customized",
+            "verification": {"status": "verified", "effect": "committed"},
+            "operation_id": "workflow-template:import:import-customized",
+            "audit_id": "audit-import-customized",
+        }
+
+        decision.assert_called_once()
+        args, kwargs = decision.call_args
+        assert len(args) == 1
+        assert args[0] is not None
+        actor = kwargs.pop("actor")
+        assert actor.id == "test-user"
+        assert actor.role == UserRole.ADMIN
+        assert kwargs == {
+            "template_id": sample_template_id,
+            "workflow_name": "Imported Customizable Template",
+            "template_parameters": body,
+            "author_email": actor.email,
+            "operation_id": "import-customized",
+            "manager": mock_template_manager,
+        }
+        mock_template_manager.create_workflow_from_template.assert_not_called()
 
     def test_import_template_service_error(self, client, mock_template_manager, sample_template_id):
         """Test import with service error returns 500."""
@@ -922,11 +1005,34 @@ class TestTemplateImport:
         mock_template.name = "Error Template"
         mock_template_manager.get_template.return_value = mock_template
 
-        mock_template_manager.create_workflow_from_template.side_effect = Exception("Import failed")
-
-        response = client.post(f"/api/workflow-templates/{sample_template_id}/import")
+        body = {"customizations": {"timeout": 300}}
+        with patch(
+            "api.workflow_template_routes._import_workflow_template_decision",
+            side_effect=Exception("Import failed"),
+        ) as decision:
+            response = client.post(
+                f"/api/workflow-templates/{sample_template_id}/import"
+                "?operation_id=import-error",
+                json=body,
+            )
 
         assert response.status_code == 500
+
+        decision.assert_called_once()
+        args, kwargs = decision.call_args
+        assert len(args) == 1
+        assert args[0] is not None
+        actor = kwargs.pop("actor")
+        assert actor.id == "test-user"
+        assert actor.role == UserRole.ADMIN
+        assert kwargs == {
+            "template_id": sample_template_id,
+            "workflow_name": "Imported Error Template",
+            "template_parameters": body,
+            "author_email": actor.email,
+            "operation_id": "import-error",
+            "manager": mock_template_manager,
+        }
 
 
 # =============================================================================
