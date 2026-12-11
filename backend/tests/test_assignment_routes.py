@@ -5175,6 +5175,53 @@ def test_requested_document_compiles_after_verified_invoice_reconciliation(
         for item in criteria), criteria
 
 
+def test_invoice_reconciliation_compacts_long_identifiers_in_label():
+    """The registered adapter keeps long identifiers and the calculation."""
+    import core.assignment_invoice
+
+    invoice_tail = "-invoice-end"
+    po_tail = "-purchase-end"
+    invoice_id = "INV-" + ("a" * 140) + invoice_tail
+    po_id = "PO-" + ("b" * 140) + po_tail
+
+    handler = default_adapter_registry.get("invoice.reconcile").handler
+    result = asyncio.run(handler({
+        "invoice": {
+            "invoice_id": invoice_id,
+            "po_id": po_id,
+            "quantity": "2",
+            "unit_price": "120.00",
+            "freight": "30.00",
+            "currency": "USD",
+        },
+        "purchase_order": {
+            "po_id": po_id,
+            "vendor_id": "V-9",
+        },
+        "receiving": {
+            "po_id": po_id,
+            "received_quantity": "2",
+        },
+    }, {}))
+
+    label = result["result_label"]
+    assert invoice_id not in label
+    assert po_id not in label
+    assert label.count("...") == 2
+    assert invoice_id[:25] in label
+    assert po_id[:25] in label
+    assert invoice_tail in label
+    assert po_tail in label
+    assert "quantity 2" in label
+    assert "unit price 120.00" in label
+    assert "freight 30.00" in label
+    assert "total" in label
+    assert result["data"]["invoice_id"] == invoice_id
+    assert result["data"]["po_id"] == po_id
+    assert result["data"]["bill"]["invoice_id"] == invoice_id
+    assert result["verification"]["resource_id"] == invoice_id
+
+
 def test_no_suitable_reasoning_route_is_durable_and_business_safe(
         route_env, tmp_path, monkeypatch):
     note = tmp_path / "commercial-notes.txt"
