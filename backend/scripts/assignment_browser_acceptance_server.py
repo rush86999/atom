@@ -46,9 +46,9 @@ from core.database import get_db  # noqa: E402
 from core.goals.goal_run_service import GoalRunService  # noqa: E402
 from core.goals.goal_service import GoalService  # noqa: E402
 from core.models import (  # noqa: E402
-    AgentRegistry, Base, DatasetEntry, GoalObjective, GoalRun, HITLAction,
-    IntegrationToken, RuntimeSetting, TaskOperationRecord, Tenant, User,
-    Workspace,
+    AgentEpisode, AgentRegistry, Base, DatasetEntry, GoalObjective, GoalRun,
+    HITLAction, IngestedDocument, IntegrationToken, RuntimeSetting,
+    TaskOperationRecord, Tenant, User, Workspace,
 )
 from core.student_learning_service import deliver_teacher_lesson  # noqa: E402
 from core.task_lifecycle import TaskLifecycle  # noqa: E402
@@ -64,8 +64,9 @@ os.environ["ATOM_ASSIGNMENT_OUTBOX"] = str(SCRATCH / "outbox.jsonl")
 
 engine = create_engine(f"sqlite:///{SCRATCH}/atom.db")
 for table in (User.__table__, AgentRegistry.__table__,
-              GoalObjective.__table__, GoalRun.__table__,
-              TaskOperationRecord.__table__, HITLAction.__table__,
+              AgentEpisode.__table__, GoalObjective.__table__,
+              GoalRun.__table__, TaskOperationRecord.__table__,
+              HITLAction.__table__, IngestedDocument.__table__,
               Tenant.__table__, Workspace.__table__,
               DatasetEntry.__table__, IntegrationToken.__table__,
               RuntimeSetting.__table__):
@@ -219,14 +220,44 @@ class _ControlledOutlook:
         return "controlled-token"
 
     async def create_draft_email(self, **kwargs):
+        draft_id = f"draft-browser-{len(CONNECTED['drafts']) + 1}"
         CONNECTED["drafts"].append({
+            "id": draft_id,
             "subject": kwargs.get("subject"),
             "body": kwargs.get("body"),
-            "to": kwargs.get("to_recipients"),
+            "to_recipients": kwargs.get("to_recipients"),
+            "cc_recipients": kwargs.get("cc_recipients"),
+            "bcc_recipients": kwargs.get("bcc_recipients"),
         })
         _save_connected_state()
-        return {"id": f"draft-browser-{len(CONNECTED['drafts'])}",
-                "subject": kwargs.get("subject")}
+        return {"id": draft_id, "subject": kwargs.get("subject")}
+
+    async def get_email_by_id(self, user_id, email_id, token=None):
+        if not email_id:
+            return None
+        draft = next(
+            (item for item in CONNECTED["drafts"]
+             if item.get("id") == email_id), None)
+        if draft is None:
+            return None
+
+        return {
+            "id": draft["id"],
+            "subject": draft.get("subject"),
+            "body": {"content": draft.get("body")},
+            "to_recipients": [
+                {"emailAddress": {"address": item}}
+                for item in (draft.get("to_recipients") or [])
+            ],
+            "cc_recipients": [
+                {"emailAddress": {"address": item}}
+                for item in (draft.get("cc_recipients") or [])
+            ],
+            "bcc_recipients": [
+                {"emailAddress": {"address": item}}
+                for item in (draft.get("bcc_recipients") or [])
+            ],
+        }
 
     async def send_email(self, *args, **kwargs):  # pragma: no cover
         CONNECTED["send_attempts"] += 1
