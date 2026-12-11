@@ -17,7 +17,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from api.approvals_routes import router
+from api.agent_routes import router as agent_router
+from api.approvals_routes import router as approvals_router
 from core.agent_governance_service import AgentGovernanceService
 from core.auth import get_current_user
 from core.database import Base, get_db
@@ -42,6 +43,12 @@ def approval_world(tmp_path, monkeypatch):
             role="team_lead", status="active", is_active=True,
         )
         db.add(reviewer)
+        db.add(User(
+            id="local-member", email="member@example.invalid",
+            first_name="Local", last_name="Member",
+            tenant_id="tenant-local", workspace_id="workspace-local",
+            role="member", status="active", is_active=True,
+        ))
         db.add(AgentRegistry(
             id="local-agent", name="Local", category="test",
             module_path="test", class_name="TestAgent", status="student",
@@ -62,7 +69,11 @@ def approval_world(tmp_path, monkeypatch):
     monkeypatch.setattr(intervention_module, "get_db_session", session_context)
 
     app = FastAPI()
-    app.include_router(router)
+    # Production mount order: api.agent_routes owns the effective
+    # /api/agents/approvals/* handlers; api.approvals_routes is mounted after
+    # and is therefore shadowed for the public pending/decision paths.
+    app.include_router(agent_router)
+    app.include_router(approvals_router)
     app.dependency_overrides[get_db] = db_dependency
     app.dependency_overrides[get_current_user] = lambda: reviewer
     with Session() as db:
@@ -127,3 +138,73 @@ def test_wrong_scope_reviewer_cannot_list_or_decide(approval_world, foreign_scop
     assert decided.status_code == 404, decided.text
     with Session() as db:
         assert db.get(HITLAction, action_id).status == "pending"
+
+
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+def test_team_lead_lists_and_decides_ordinary_workflow_approval(
+        approval_world, decision):
+    """TEAM_LEAD uses the same queue/decision surface the browser calls.
+
+    Both routers are mounted in production order, so these requests exercise
+    the effective api.agent_routes handlers rather than the shadowed alias.
+    """
+    Session, client, action_id = approval_world
+    listed = client.get("/api/agents/approvals/pending")
+    assert listed.status_code == 200, listed.text
+    assert action_id in {row["id"] for row in listed.json()}, listed.json()
+
+    decided = client.post(
+        f"/api/agents/approvals/{action_id}", json={"decision": decision})
+    assert decided.status_code == 200, decided.text
+    with Session() as db:
+        row = db.get(HITLAction, action_id)
+        assert row.status == decision
+        assert row.reviewed_by == "local-reviewer"
+
+
+def test_member_is_denied_on_the_effective_approval_routes(approval_world):
+    """The role fix narrows to TEAM_LEAD; it does not open the surface to
+    members. The pending 403 (rather than a 200) also proves the production
+    agent_routes handler owns the path."""
+    Session, client, action_id = approval_world
+    with Session() as db:
+        member = db.query(User).filter(User.id == "local-member").first()
+    client.app.dependency_overrides[get_current_user] = lambda: member
+
+    listed = client.get("/api/agents/approvals/pending")
+    assert listed.status_code == 403, listed.text
+    decided = client.post(
+        f"/api/agents/approvals/{action_id}", json={"decision": "approved"})
+    assert decided.status_code == 403, decided.text
+    with Session() as db:
+        assert db.get(HITLAction, action_id).status == "pending"
+
+
+@pytest.mark.parametrize("policy_location", ["column", "snapshot"])
+def test_stricter_per_action_role_still_blocks_team_lead(
+        approval_world, policy_location):
+    """A per-action required_role stricter than the route band is unchanged."""
+    Session, client, action_id = approval_world
+    with Session() as db:
+        stricter = HITLAction(
+            tenant_id="tenant-local",
+            workspace_id="workspace-local",
+            action_type="local_write",
+            platform="governance_policy",
+            params={"execution_id": "strict-execution"},
+            reason="Requires an admin",
+            required_role=("admin" if policy_location == "column" else None),
+            context_snapshot=(
+                {"required_role": "admin"}
+                if policy_location == "snapshot" else None),
+            status="pending",
+        )
+        db.add(stricter)
+        db.commit()
+        stricter_id = stricter.id
+
+    decided = client.post(
+        f"/api/agents/approvals/{stricter_id}", json={"decision": "approved"})
+    assert decided.status_code == 403, decided.text
+    with Session() as db:
+        assert db.get(HITLAction, stricter_id).status == "pending"

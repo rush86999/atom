@@ -59,6 +59,7 @@ from core.personal_scope import (
     resolve_workspace_id,
 )
 from core.rbac_service import Permission, RBACService
+from core.security.rbac import require_role
 from core.security_dependencies import require_permission
 from core.websockets import manager as ws_manager
 
@@ -898,7 +899,7 @@ async def promote_agent(
 @router.get("/approvals/pending", response_model=List[Dict[str, Any]])
 async def list_pending_approvals(
     limit: int = 100,
-    user: User = Depends(require_permission(Permission.AGENT_MANAGE)),
+    user: User = Depends(require_role(UserRole.TEAM_LEAD)),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -941,7 +942,7 @@ async def list_pending_approvals(
 async def decide_hitl_action(
     action_id: str,
     req: HITLApprovalRequest,
-    user: User = Depends(require_permission(Permission.AGENT_MANAGE)),
+    user: User = Depends(require_role(UserRole.TEAM_LEAD)),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
