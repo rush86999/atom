@@ -350,7 +350,11 @@ class TestGetQwenResponse:
         orch = _make_orch()
         assert await orch._get_qwen_response("hi", [], None) is None
 
-    async def test_success_with_history(self):
+    @pytest.mark.parametrize("memory_block", [
+        "SYNTHETIC MEMORY: user prefers concise answers",
+        None,
+    ])
+    async def test_success_with_history(self, memory_block):
         orch = _make_orch()
         orch.llm_service = MagicMock()
         orch.llm_service.generate_completion = AsyncMock(return_value={
@@ -360,17 +364,35 @@ class TestGetQwenResponse:
             {"message": "user turn", "response": {"message": "assistant turn"}},
             {"message": "another", "response": {}},
         ]
-        res = await orch._get_qwen_response("final", history, None)
-        # memory_context is included whenever the assembler returns a block
-        # (or None) — subset-compare so an assembled block doesn't fail this.
+        with (
+            patch("core.memory_context_assembler.assembly_enabled", return_value=True),
+            patch(
+                "core.memory_context_assembler.assemble_memory_context",
+                new_callable=AsyncMock,
+            ) as assemble_memory_context,
+        ):
+            assemble_memory_context.return_value = memory_block
+            res = await orch._get_qwen_response("final", history, None)
+        assemble_memory_context.assert_awaited_once()
         assert res["content"] == "Hello world"
         assert res["model"] == "m1"
         assert res["provider"] == "p1"
         assert "memory_context" in res
         messages = orch.llm_service.generate_completion.await_args.kwargs["messages"]
-        roles = [m["role"] for m in messages]
-        # A memory block is injected as a SECOND system message before history.
-        assert roles == ["system", "system", "user", "assistant", "user", "user"]
+        # Production adds an optional second system message (the assembled
+        # memory block) between the base system prompt and the history.
+        expected_roles = ["system", "user", "assistant", "user", "user"]
+        if memory_block is not None:
+            expected_roles.insert(1, "system")
+        assert [m["role"] for m in messages] == expected_roles
+        # History user/assistant turns are carried verbatim in both cases.
+        user_contents = [m["content"] for m in messages if m["role"] == "user"]
+        assistant_contents = [m["content"] for m in messages if m["role"] == "assistant"]
+        assert user_contents == ["user turn", "another", "final"]
+        assert assistant_contents == ["assistant turn"]
+        if memory_block is not None:
+            assert messages[1]["role"] == "system"
+            assert memory_block in messages[1]["content"]
 
     async def test_failure_returns_none(self):
         orch = _make_orch()

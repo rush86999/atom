@@ -516,7 +516,7 @@ async def test_credit_exhaustion_is_terminal_truthful_persisted(monkeypatch):
     from sqlalchemy.orm import sessionmaker
     from sqlalchemy.pool import StaticPool
 
-    from core.models import Base, ChatMessage
+    from core.models import Base, ChatMessage, User
 
     engine = create_engine(
         "sqlite://",
@@ -538,6 +538,29 @@ async def test_credit_exhaustion_is_terminal_truthful_persisted(monkeypatch):
     import core.database as _dbmod
     monkeypatch.setattr(_dbmod, "get_db_session", _scratch_db)
 
+    # The real session manager imports get_db_session at module level, so
+    # patching core.database alone leaves it on the other test DB: the
+    # conversation is created there, and the orchestrator's dynamic lookup
+    # (in-memory DB) then appends to a conversation with no durable owner.
+    import core.chat_session_manager as _sessionmod
+    monkeypatch.setattr(_sessionmod, "get_db_session", _scratch_db)
+
+    uid = f"u-credit-{uuid.uuid4().hex[:8]}"
+    sid = f"s-credit-{uuid.uuid4().hex[:8]}"
+    _seed = factory()
+    _seed.add(User(
+        id=uid,
+        email=f"{uid}@example.invalid",
+        hashed_password="unused",
+        first_name="Credit",
+        last_name="Fixture",
+        role="member",
+        tenant_id="default",
+        status="active",
+    ))
+    _seed.commit()
+    _seed.close()
+
     CREDIT = (
         "I couldn't generate a response — every configured provider is "
         "out of credits (opencode-go). The last provider error: 402. "
@@ -554,8 +577,6 @@ async def test_credit_exhaustion_is_terminal_truthful_persisted(monkeypatch):
     orch._get_qwen_response = AsyncMock(return_value={
         "content": CREDIT, "model": "m", "provider": "p"})
 
-    uid = f"u-credit-{uuid.uuid4().hex[:8]}"
-    sid = f"s-credit-{uuid.uuid4().hex[:8]}"
     resp = await orch.process_chat_message(uid, "hello", session_id=sid)
     # Terminal + truthful: failed, machine-readable, remedy named.
     assert resp["success"] is False, resp
