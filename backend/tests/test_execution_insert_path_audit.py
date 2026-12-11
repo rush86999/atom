@@ -33,7 +33,8 @@ BACKEND = Path(__file__).resolve().parents[1]
 #: without the mapper listener.
 BYPASS_PATTERNS = (
     ("table_insert", re.compile(r"AgentExecution\.__table__\.insert")),
-    ("core_insert", re.compile(r"\bexecute\(\s*insert\s*\(")),
+    ("core_insert", re.compile(
+        r"\bexecute\(\s*insert\s*\((?!\s*WorkflowExecution\s*\))")),
     ("bulk_insert_mappings", re.compile(r"bulk_insert_mappings\s*\(")),
     ("bulk_save_objects", re.compile(r"bulk_save_objects\s*\(")),
     ("copy_from", re.compile(r"copy_from\s*=")),
@@ -117,3 +118,12 @@ def test_the_listener_is_actually_registered_and_fires():
     finally:
         session.close()
         engine.dispose()
+
+
+def test_core_insert_scan_stays_narrow():
+    core_insert = dict(BYPASS_PATTERNS)["core_insert"]
+
+    assert not core_insert.search(
+        "session.execute(\n    insert(\n        WorkflowExecution\n    )\n)")
+    assert core_insert.search("session.execute(insert(AgentExecution))")
+    assert core_insert.search("session.execute(insert(execution_table))")
