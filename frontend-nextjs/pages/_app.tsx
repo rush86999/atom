@@ -234,7 +234,9 @@ function MyApp({ Component, pageProps: { session, ...pageProps } }: AppProps) {
     router.pathname === "/login" ||
     router.pathname === "/register" ||
     router.pathname === "/forgot-password" ||
-    router.pathname === "/reset-password"
+    router.pathname === "/reset-password" ||
+    router.pathname === "/oauth/success" ||
+    router.pathname === "/oauth/error"
   ) : false;
 
 
