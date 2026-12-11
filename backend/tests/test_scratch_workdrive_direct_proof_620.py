@@ -127,6 +127,7 @@ class _FakeWorkDriveStorage:
         self.content = content
         self.downloads = 0
         self.downloaded_ids: list[str] = []
+        self.downloaded_user_ids: list[str] = []
 
     async def get_file_metadata(self, user_id, file_id):
         return {
@@ -142,6 +143,7 @@ class _FakeWorkDriveStorage:
     async def download_file(self, user_id, file_id, workspace_id=None):
         self.downloads += 1
         self.downloaded_ids.append(str(file_id))
+        self.downloaded_user_ids.append(str(user_id))
         return self.content
 
 
@@ -249,6 +251,7 @@ def test_strict_read_derives_answer_and_proof_from_downloaded_bytes(
 
     assert storage.downloads == 1
     assert storage.downloaded_ids == [RID]
+    assert storage.downloaded_user_ids == ["u1"]
     assert result["ok"] is True
     proof = result["direct_source_proof"]
     assert proof["status"] == "verified"
