@@ -171,6 +171,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                         onKeyDown={(e) => {
                             if (e.key === "Enter" && !e.shiftKey) {
                                 e.preventDefault();
+                                // While a reply is in flight the composer stays editable for
+                                // drafting, but Enter must not send or consume attachments.
+                                if (isProcessing) return;
                                 if (input.trim() || pendingImages.length) {
                                     handleSend(undefined, pendingImages);
                                     setPendingImages([]);
@@ -179,7 +182,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                         }}
                         placeholder="Type a message..."
                         className="flex-1 min-h-[48px] max-h-[160px] resize-none px-4 py-3 text-base"
-                        disabled={isProcessing}
                         data-testid={AGENT_CHAT.INPUT}
                     />
                     {isProcessing ? (
