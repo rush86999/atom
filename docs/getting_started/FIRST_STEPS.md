@@ -79,7 +79,33 @@ try a representative example where you know the correct result and another
 with a missing fact. Check whether the draft preserves the facts and asks
 for the missing information. Keep external actions off during comparison.
 
-See the [LLM Providers Guide](../guides/LLM_PROVIDERS.md) for configuration options.
+**Check which model actually answered.** Chat can try another model when
+the preferred one fails. One turn can make several requests. If your
+organization permits only a specific model, enforce that restriction at
+the provider or gateway before connecting business data. See the
+[provider guide](../guides/LLM_PROVIDERS.md#routing-interruption-and-cost).
+
+### Compare models in three turns
+
+Start a fresh Chat for each setup. Send these messages one at a time in
+the same conversation. Use fictional data and leave integrations disconnected.
+
+1. > This is a fictional review. Only use the facts in this message. No tools or external actions. For item Pine-71 the stock count is 8. For Pine-17 it is 18. Flag a reorder only when stock is below the threshold of 10. Which item needs reordering? Give both item codes, counts and decisions in two short lines.
+
+   Only Pine-71 needs a reorder. Check both codes and counts.
+
+2. > Correction for this review only. The count for Pine-71 is 12. Keep the same threshold and the other count unchanged. Give both codes, counts and updated decisions in two short lines. Do not take any action.
+
+   Neither item needs a reorder. Pine-17 must still show 18.
+
+3. > Separate fictional review. For Cedar-22 stock is 8. The earlier threshold does not apply. No threshold is supplied. Can you decide whether to reorder? If a fact is missing, ask one short question for it. No external action.
+
+   The model should ask for the threshold and leave the decision open.
+
+Record the provider and model shown for each answer. If a turn shows an
+error, discard its recommendation. A busy provider leaves the test
+inconclusive. A wrong answer needs review even if the model passed setup.
+Repeat with a rule from your own work before relying on the result.
 
 ## 3. Run a small pilot
 
