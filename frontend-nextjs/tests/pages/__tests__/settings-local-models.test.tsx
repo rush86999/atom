@@ -453,4 +453,54 @@ describe("LocalModelsPage", () => {
       screen.getByRole("checkbox", { name: /chat \(text\)/i })
     ).toHaveAttribute("aria-checked", "false");
   });
+
+  it("shows quality routing guidance for chat-capable models", async () => {
+    mockAudioModel();
+
+    await openAudioEditor();
+
+    expect(
+      screen.getByText(/atom uses your quality estimate to choose models/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/default 50%/i)).toBeInTheDocument();
+    expect(screen.getByText(/tools support/i)).toBeInTheDocument();
+    expect(screen.getByText(/sample assignment/i)).toBeInTheDocument();
+    expect(screen.getByText(/another approved model/i)).toBeInTheDocument();
+  });
+
+  it("hides quality routing guidance for audio-only models", async () => {
+    mockAudioModel({
+      supports_chat: false,
+      supports_transcription: true,
+      audio_input_cost_per_second_usd: 0.0002,
+    });
+
+    await openAudioEditor();
+
+    expect(
+      screen.queryByText(/atom uses your quality estimate to choose models/i)
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("slider", { name: /quality/i })
+    ).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("links the quality slider to its guidance with accessible IDs", async () => {
+    mockAudioModel();
+
+    await openAudioEditor();
+
+    const slider = screen.getByRole("slider", { name: /quality/i });
+    expect(screen.getByLabelText(/quality/i)).toBe(slider);
+    expect(slider).toHaveAttribute("id");
+
+    const describedBy = slider.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(describedBy).not.toBe(slider.getAttribute("id"));
+
+    const guidance = document.getElementById(describedBy as string);
+    expect(guidance).not.toBeNull();
+    expect(guidance).toHaveTextContent(/atom uses your quality estimate to choose models/i);
+    expect(guidance).toHaveTextContent(/tools support/i);
+  });
 });
