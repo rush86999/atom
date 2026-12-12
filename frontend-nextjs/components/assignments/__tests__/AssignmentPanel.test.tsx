@@ -785,6 +785,7 @@ test("non-sales expense report sum uses the requested total without quote fields
     .map((option) => option.textContent)).toEqual([
       "Quote line items",
       "Sum source rows",
+      "Count source rows",
       "Advanced quote JSON",
     ]);
   fireEvent.change(modeSelect, { target: { value: "sum" } });
@@ -884,6 +885,68 @@ test("scoped expense sum totals only exact matching rows", async () => {
     },
   });
   expect(body.calculation.line_items).toBeUndefined();
+});
+
+test("filtered document_reply count with no numeric columns uses the requested row count without sending", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "contact-list",
+    sheet: "Contacts",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "contacts-1",
+    source_version: "v1",
+    columns: ["Status"],
+    numeric_columns: [],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Count open contact rows for review" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  expect(screen.getByRole("option", { name: "Document + total reply" }))
+    .toBeInTheDocument();
+  const modeSelect = screen.getByLabelText("Total source");
+  expect(within(modeSelect).getByRole("option", { name: "Count source rows" }))
+    .toBeInTheDocument();
+  fireEvent.change(modeSelect, { target: { value: "count" } });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-column"), {
+    target: { value: "Status" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-value"), {
+    target: { value: "Open" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.deliverables).toEqual([
+    { kind: "document", description: "Count open contact rows for review" },
+    {
+      kind: "email_draft",
+      description: "Reply for review",
+      subject: "Requested row count",
+      reply_from_total: true,
+    },
+  ]);
+  expect(body.calculation).toEqual({
+    aggregate: {
+      operation: "count",
+      filters: [{ column: "Status", operator: "eq", value: "Open" }],
+    },
+  });
+  expect(body.calculation.aggregate.value_column).toBeUndefined();
+  expect((apiClient.post as jest.Mock).mock.calls.some(
+    ([path]) => path !== "/api/assignments" && /send/i.test(String(path))))
+    .toBe(false);
 });
 
 test("scoped count totals rows matching an exact source value", async () => {

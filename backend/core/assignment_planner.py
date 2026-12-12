@@ -264,7 +264,7 @@ def _validate_reply_total_calculation(
     calculation: Optional[Dict[str, Any]],
     aggregate: Optional[Dict[str, Any]],
 ) -> None:
-    """A reply total must be a real quote line-item or sum calculation."""
+    """A reply total must be a quote line-item, sum or explicit row count."""
     line_items = (
         calculation.get("line_items")
         if isinstance(calculation, dict) else None)
@@ -274,12 +274,15 @@ def _validate_reply_total_calculation(
         operation = str(aggregate.get("operation") or "sum").strip().lower()
         if operation == "sum":
             return
+        if operation == "count" and not aggregate.get("value_column"):
+            return
         raise AssignmentPlanError(
-            "reply_from_total requires a quote line-item calculation or a sum "
-            f"aggregate; aggregate operation '{operation}' is not a quote total")
+            "reply_from_total requires a quote line-item calculation, a sum "
+            "aggregate, or an explicit row count without value_column; "
+            f"aggregate operation '{operation}' is not a quote total")
     raise AssignmentPlanError(
-        "reply_from_total requires a validated quote calculation (line items "
-        "or a sum aggregate); no calculation method was supplied")
+        "reply_from_total requires a validated quote calculation (line items, "
+        "a sum aggregate, or a row count); no calculation method was supplied")
 
 
 def _exact_currency_code(value: Any) -> bool:
