@@ -346,10 +346,150 @@ describe('OnboardingWizard', () => {
       await screen.findByText(/could not list its models/i)
     ).toBeInTheDocument();
     expect(screen.getByText(/check model storage or restart ollama/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/reconnect external model storage if applicable/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/continue without a model using the bundled sample/i)
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Check again/i })).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Enable Ollama/i })
     ).not.toBeInTheDocument();
+  });
+
+  it('reprobes Ollama after Back and Next instead of keeping a stale enable action', async () => {
+    let probeCalls = 0;
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => {
+          probeCalls += 1;
+          return probeCalls === 1
+            ? {
+                ok: true,
+                json: { data: { reachable: true, model_status: 'available' } },
+              }
+            : {
+                ok: true,
+                json: { data: { reachable: true, model_status: 'unreadable' } },
+              };
+        },
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(
+      await screen.findByRole('button', { name: /Enable Ollama/i })
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(
+      await screen.findByText(/could not list its models/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Enable Ollama/i })
+    ).not.toBeInTheDocument();
+    expect(probeCalls).toBe(2);
+  });
+
+  it('clears an unreadable Ollama result when the wizard closes and reprobes on reopen', async () => {
+    let probeCalls = 0;
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => {
+          probeCalls += 1;
+          return probeCalls === 1
+            ? {
+                ok: true,
+                json: { data: { reachable: true, model_status: 'unreadable' } },
+              }
+            : {
+                ok: true,
+                json: { data: { reachable: true, model_status: 'available' } },
+              };
+        },
+      },
+    ]);
+    const props = {
+      onClose: mockOnClose,
+      user: { first_name: 'Ada' },
+      onUpdate: mockOnUpdate,
+    };
+    const { rerender } = render(<OnboardingWizard isOpen {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(
+      await screen.findByText(/could not list its models/i)
+    ).toBeInTheDocument();
+
+    rerender(<OnboardingWizard isOpen={false} {...props} />);
+    rerender(<OnboardingWizard isOpen {...props} />);
+
+    expect(
+      await screen.findByRole('button', { name: /Enable Ollama/i })
+    ).toBeInTheDocument();
+    expect(probeCalls).toBe(2);
+  });
+
+  it('ignores a delayed Ollama probe from before the user left Connect', async () => {
+    let resolveFirst: (() => void) | undefined;
+    const firstResponse = new Promise<void>((resolve) => {
+      resolveFirst = resolve;
+    });
+    let probeCalls = 0;
+
+    (global.fetch as jest.Mock) = jest.fn((url: string) => {
+      if (String(url).includes('/api/onboarding/probe-ollama')) {
+        probeCalls += 1;
+        if (probeCalls === 1) {
+          return firstResponse.then(() => ({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: { reachable: true, model_status: 'available' },
+            }),
+          }));
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: { reachable: true, model_status: 'unreadable' },
+          }),
+        });
+      }
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(
+      await screen.findByText(/could not list its models/i)
+    ).toBeInTheDocument();
+
+    resolveFirst?.();
+    // Let the delayed response and its stale-result guard run before asserting.
+    await Promise.resolve();
+    await Promise.resolve();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: /Enable Ollama/i })
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(/could not list its models/i)).toBeInTheDocument();
+    expect(probeCalls).toBe(2);
   });
 
   it('retries after a transport failure and only enables on an explicit click', async () => {

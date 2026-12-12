@@ -479,6 +479,14 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         resetStarterCheck();
     };
 
+    const resetOllamaProbe = () => {
+        // Invalidate any in-flight probe too, so a stale result cannot re-enable
+        // the card after the user leaves Connect or closes the wizard.
+        ollamaProbeRequestRef.current += 1;
+        ollamaProbeBusyRef.current = false;
+        setOllamaStatus(null);
+    };
+
     useEffect(() => {
         if (isOpen) return;
         providerCheckRequestRef.current += 1;
@@ -489,6 +497,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     }, [isOpen]);
 
     const handleClose = () => {
+        resetOllamaProbe();
         resetProviderCheck();
         onClose();
     };
@@ -577,8 +586,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     // right state (1-click enable, model guidance, or install instructions).
     useEffect(() => {
         if (!isOpen || activeStep !== 2) {
-            ollamaProbeRequestRef.current += 1;
-            ollamaProbeBusyRef.current = false;
+            resetOllamaProbe();
             return;
         }
         if (ollamaStatus !== null) return;
@@ -1084,7 +1092,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                     {ollamaStatus === "unreadable" && (
                                         <div className="text-xs text-muted-foreground space-y-2">
                                             <p>
-                                                Ollama responded, but Atom could not list its models. Check model storage or restart Ollama, then check again.
+                                                Ollama responded, but Atom could not list its models. Check model storage or restart Ollama — reconnect external model storage if applicable — then check again. You can also continue without a model using the bundled sample.
                                             </p>
                                             <Button type="button" size="sm" onClick={probeOllama}>
                                                 Check again
