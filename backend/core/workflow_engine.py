@@ -772,7 +772,33 @@ def _manual_graph_plan_for_state(
     return plan
 
 
+def parse_goal_target_date(value: Any) -> datetime:
+    """Parse a goal target date from an ISO string or date/datetime value.
+
+    Valid ISO timestamps, including offsets, are preserved. Invalid literals
+    fail with guidance to use a YYYY-MM-DD date without echoing the input.
+    """
+    if isinstance(value, datetime):
+        return value
+    if not isinstance(value, str):
+        try:
+            return datetime.combine(value, datetime.min.time())
+        except TypeError:
+            raise ValueError(
+                "target_date must be an ISO date string in YYYY-MM-DD format."
+            ) from None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(
+            "target_date must be a valid date in YYYY-MM-DD format."
+        ) from None
+
+
 class WorkflowEngine:
+    # Regex for finding variable references like ${step_id.output_key}
+    var_pattern = re.compile(r'\${([^}]+)}')
+
     #: Canonical service registry names. The bound executor methods are
     #: resolved lazily in ``_service_registry`` so tests can still replace a
     #: handler on an instance. Catalog-template admission reads
@@ -821,8 +847,6 @@ class WorkflowEngine:
 
     def __init__(self, max_concurrent_steps: int = 5):
         self.state_manager = get_state_manager()
-        # Regex for finding variable references like ${step_id.output_key}
-        self.var_pattern = re.compile(r'\${([^}]+)}')
         self.max_concurrent_steps = max_concurrent_steps
         self.semaphore = asyncio.Semaphore(max_concurrent_steps)
         self.cancellation_requests = set()
@@ -5559,9 +5583,7 @@ Return your response in a clear, structured format."""
             if not title or not target_date_str:
                 raise ValueError("Missing title or target_date for create_goal")
 
-            from datetime import datetime
-            target_date = datetime.fromisoformat(
-                str(target_date_str).replace('Z', '+00:00'))
+            target_date = parse_goal_target_date(target_date_str)
 
             # Only the single authoritative step context is trusted. Never use
             # params, template metadata, definition scope, or a legacy step

@@ -627,6 +627,33 @@ def _validate_required_action_inputs(workflow: Dict[str, Any]) -> None:
                 ),
             )
 
+        if (service, action) == ("goal_management", "create_goal"):
+            from core.workflow_engine import (
+                WorkflowEngine,
+                parse_goal_target_date,
+            )
+
+            target_date = parameters.get("target_date")
+            if not (
+                isinstance(target_date, str)
+                and WorkflowEngine.var_pattern.search(target_date)
+            ):
+                try:
+                    parse_goal_target_date(target_date)
+                except ValueError:
+                    step_id = (
+                        step.get("id")
+                        or step.get("step_id")
+                        or f"index {index}"
+                    )
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            f"Step {step_id} (goal_management.create_goal) "
+                            "has an invalid target_date; use YYYY-MM-DD."
+                        ),
+                    ) from None
+
 
 def _validate_workflow_dag(workflow: Dict[str, Any]) -> None:
     """Reject cyclic node graphs using the engine's authoritative linearization.

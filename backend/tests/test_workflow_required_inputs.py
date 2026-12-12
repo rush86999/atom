@@ -70,3 +70,75 @@ def test_http2_disabled_then_activate_with_revision(world):
     }
     accepted = client.put("/workflows/workflow-one", json=change)
     assert accepted.status_code == 200, accepted.text
+
+
+INVALID_TARGET_DATES = ["2030-02-30", "01/01/2030", 20300101, 2030.01]
+VALID_TARGET_DATES = [
+    "2028-02-29",
+    "2030-01-01T12:34:56+05:30",
+    "2030-01-01T12:34:56Z",
+    "${input.event.payload.target_date}",
+    "${input.event.payload.target_date}T12:00:00",
+]
+
+
+@pytest.mark.parametrize("kind", ["graph", "step"])
+@pytest.mark.parametrize("target_date", INVALID_TARGET_DATES)
+def test_target_date_rejects_invalid_on_post(world, kind, target_date):
+    client, catalog, *_, original = world
+    payload = body(original, kind, "goal_management", "create_goal",
+                   {"title": "Private goal", "target_date": target_date})
+    result = client.post("/workflows", json=payload)
+    assert result.status_code == 400, result.text
+    detail = str(result.json()["detail"])
+    assert "step-one" in detail and "target_date" in detail and "YYYY-MM-DD" in detail
+    assert str(target_date) not in detail
+
+
+@pytest.mark.parametrize("kind", ["graph", "step"])
+@pytest.mark.parametrize("target_date", VALID_TARGET_DATES)
+def test_target_date_accepts_supported_values(world, kind, target_date):
+    client, catalog, *_, original = world
+    payload = body(original, kind, "goal_management", "create_goal",
+                   {"title": "Private goal", "target_date": target_date})
+    result = client.post("/workflows", json=payload)
+    assert result.status_code == 200, result.text
+
+
+@pytest.mark.parametrize("kind", ["graph", "step"])
+@pytest.mark.parametrize("target_date", [
+    "${step-one.result.goal.target_date}",
+    "${step-one.result.goal.target_date}T12:00:00",
+])
+def test_target_date_accepts_prior_step_references(world, kind, target_date):
+    client, catalog, *_, original = world
+    payload = body(original, kind, "goal_management", "create_goal",
+                   {"title": "Private goal", "target_date": "2030-01-01"})
+    dependent = action(kind, "goal_management", "create_goal",
+                       {"title": "Private goal", "target_date": target_date})
+    dependent["id"] = "step-two"
+    if kind == "graph":
+        payload["nodes"].append(dependent)
+    else:
+        payload["steps"].append(dependent)
+    result = client.post("/workflows", json=payload)
+    assert result.status_code == 200, result.text
+
+
+@pytest.mark.parametrize("kind", ["graph", "step"])
+def test_target_date_rejects_invalid_on_enable_without_mutation(world, kind):
+    client, catalog, *_, original = world
+    payload = body(original, kind, "goal_management", "create_goal",
+                   {"title": "Private goal", "target_date": "2030-02-30"},
+                   enabled=False)
+    assert client.post("/workflows", json=payload).status_code == 200
+    revision = client.get("/workflows/workflow-one").json()["revision"]
+    before = catalog.read_bytes()
+    change = copy.deepcopy(payload)
+    change.update(enabled=True, revision=revision, reason="Activate workflow")
+    rejected = client.put("/workflows/workflow-one", json=change)
+    assert rejected.status_code == 400, rejected.text
+    detail = str(rejected.json()["detail"])
+    assert "step-one" in detail and "target_date" in detail and "YYYY-MM-DD" in detail
+    assert "2030-02-30" not in detail
+    assert catalog.read_bytes() == before

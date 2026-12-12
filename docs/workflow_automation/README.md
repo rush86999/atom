@@ -34,6 +34,15 @@ and sends in-app notifications to its caller.
 The step creates a goal in your Atom workspace when the workflow runs.
 It needs no external connection. Each new run can create another goal.
 
+Atom checks fixed target dates when you save an enabled workflow or start
+a manual run. If you enter a date that does not exist, reopen the step,
+correct the date and save again. The title stays in the draft.
+
+If a step supplies the date, Atom checks the value when it reaches the
+goal step. For example, a second goal can reuse the first goal's deadline
+with `${first.result.goal.target_date}` when the first step's ID is
+`first`. Test with representative inputs before enabling automatic runs.
+
 ## Check required inputs before enabling a workflow
 
 For example, a school might use a calendar event's subject to decide whether
