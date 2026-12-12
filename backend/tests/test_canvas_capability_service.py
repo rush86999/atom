@@ -424,3 +424,16 @@ def test_two_different_user_canvases_share_supported_operations(
     assert [c.value for c in second_ws[1]][:3] == [
         "Grant Ref", "Requested", "Stage"]
     assert db.query(Canvas).filter(Canvas.id == second.id).first() is not None
+
+
+def test_two_thousandth_rows_total_exactly(db, canvas, user):
+    from core.canvas_capability_service import (
+        bind_dataset, calculate_operation, set_manifest)
+
+    set_manifest(db, canvas, user, _manifest())
+    rows = [["R-1", 0.004, "Open"], ["R-2", 0.004, "Open"]]
+    bind_dataset(db, canvas, user, ["Ref", "Amount", "Status"], rows,
+                 source={"file_name": "small-amounts.csv"})
+    result = calculate_operation(db, canvas, user, "sum Amount for Open rows")
+    assert result["selected_count"] == 2
+    assert result["total_values"]["(unstated)"] == "0.008"
