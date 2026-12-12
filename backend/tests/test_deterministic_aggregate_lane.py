@@ -408,3 +408,34 @@ async def test_unsupported_calculation_still_returns_to_the_planner(tmp_path):
     )
     assert result["status"] == "error"
     assert "PLANNER UNAVAILABLE" in result["block"]
+
+
+CAPTURED_ASK_TEMPLATE = "sum {field} for Open rows"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "field",
+    ["Invoice Amount", "Visit Count", "Count", "Daily counts"],
+)
+async def test_captured_sum_ask_for_open_rows_succeeds_without_model_planner(
+        tmp_path, field):
+    frame = _vendor_frame()
+    if field != "Invoice Amount":
+        frame = frame.rename(columns={"Invoice Amount": field})
+    entry = _write_entry(tmp_path, frame)
+    result = await aggregate_named_dataset(
+        [entry], CAPTURED_ASK_TEMPLATE.format(field=field), None,
+        file_name="vendor_loop.csv",
+    )
+    assert result["status"] == "complete"
+    assert result["complete"] is True
+    assert result["operation"] == "sum"
+    assert result["measure"] == field
+    assert result["selected_count"] == 3
+    assert result["not_selected_count"] == 1
+    # The authoritative fixture is 3200 + 7000 + 12000 = 22200.
+    assert result["subtotals"] == {
+        "(unstated)": {"rows": 3, "value": "22200.00"}
+    }
+    assert len([row["identity"] for row in result["rows"]]) == 3
