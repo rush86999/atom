@@ -1,0 +1,415 @@
+"""Price-proof projection tests for applied quote calculations."""
+import pytest
+
+from core.assignment_plan import assignment_projection
+
+_MISSING = object()
+
+_RESOURCE = "res-price-1"
+_VERSION = "v7"
+_SHEET = "Prices"
+_PRICE_COLUMN = "Unit Price"
+
+
+def _source_ref(**overrides):
+    source_ref = {
+        "resource_id": _RESOURCE,
+        "version": _VERSION,
+        "sheet": _SHEET,
+        "row": 4,
+        "sheet_row": 4,
+        "price_column": _PRICE_COLUMN,
+    }
+    source_ref.update(overrides)
+    return source_ref
+
+
+def _line_evidence(*refs):
+    return [
+        {
+            "item_id": f"item-{index}",
+            "source_ref": ref,
+            "evidence": [{"raw": "private-evidence"}],
+        }
+        for index, ref in enumerate(refs, start=1)
+    ]
+
+
+def _price_step(
+    *,
+    status="applied",
+    adapter="quote.calculate",
+    line_evidence=_MISSING,
+    receipt=_MISSING,
+    price_lookup=_MISSING,
+    source_binding=_MISSING,
+    result=None,
+):
+    step_result = dict(result or {})
+    if receipt is not _MISSING:
+        step_result["calculation_receipt"] = receipt
+    elif line_evidence is not _MISSING:
+        step_result["calculation_receipt"] = {"line_evidence": line_evidence}
+    inputs = {}
+    if price_lookup is not _MISSING:
+        inputs["price_lookup"] = price_lookup
+    if source_binding is not _MISSING:
+        inputs["source_binding"] = source_binding
+    return {
+        "step_id": "step-price",
+        "status": status,
+        "adapter": adapter,
+        "inputs": inputs,
+        "result": step_result,
+    }
+
+
+def _valid_step(**overrides):
+    defaults = {
+        "line_evidence": _line_evidence(_source_ref()),
+        "price_lookup": {
+            "item_column": "Item",
+            "price_column": _PRICE_COLUMN,
+            "currency_column": "Currency",
+            "resource_id": _RESOURCE,
+            "source_version": _VERSION,
+        },
+        "source_binding": {
+            "sheet": _SHEET,
+            "source_version": _VERSION,
+            "resource_id": _RESOURCE,
+        },
+    }
+    defaults.update(overrides)
+    return _price_step(**defaults)
+
+
+def _projected_step(step):
+    projection = assignment_projection({"steps": [step]})
+    return projection["steps"][0]
+
+
+def test_valid_price_proof_is_projected_without_private_material():
+    step = _valid_step()
+    step["result"]["calculation_receipt"]["line_evidence"][0][
+        "evidence"] = [{"item": "private-item", "price": 987654}]
+    step["inputs"]["filters"] = [
+        {"column": "region", "operator": "eq", "value": "private-EMEA"},
+    ]
+
+    price_proof = _projected_step(step)["price_proof"]
+
+    assert price_proof == {
+        "sheet": _SHEET,
+        "version": _VERSION,
+        "column": _PRICE_COLUMN,
+        "rows": [4],
+    }
+    assert set(price_proof) == {"sheet", "version", "column", "rows"}
+    assert "private-item" not in repr(price_proof)
+    assert "987654" not in repr(price_proof)
+    assert "private-EMEA" not in repr(price_proof)
+    assert "item-1" not in repr(price_proof)
+    assert "evidence" not in price_proof
+
+
+def test_rows_follow_line_evidence_order():
+    step = _valid_step(
+        line_evidence=_line_evidence(
+            _source_ref(row=9, sheet_row=9),
+            _source_ref(row=2, sheet_row=2),
+            _source_ref(row=7, sheet_row=7),
+        ),
+    )
+
+    assert _projected_step(step)["price_proof"]["rows"] == [9, 2, 7]
+
+
+@pytest.mark.parametrize(
+    "ref_override",
+    [
+        {"row": 4, "sheet_row": 5},
+        {"row": True, "sheet_row": True},
+        {"row": True},
+        {"row": 4, "sheet_row": True},
+        {"row": 4, "sheet_row": False},
+        {"row": 4, "sheet_row": 4.0},
+        {"row": 4, "sheet_row": "4"},
+        {"row": 4, "sheet_row": 0},
+        {"row": 4, "sheet_row": None},
+    ],
+)
+def test_row_and_sheet_row_mismatch_or_bool_omits_whole_proof(ref_override):
+    step = _valid_step(
+        line_evidence=_line_evidence(
+            _source_ref(),
+            _source_ref(**ref_override),
+        ))
+
+    assert "price_proof" not in _projected_step(step)
+
+
+def test_duplicate_rows_omit_whole_proof():
+    step = _valid_step(
+        line_evidence=_line_evidence(
+            _source_ref(row=4, sheet_row=4),
+            _source_ref(row=4, sheet_row=4),
+        ))
+
+    assert "price_proof" not in _projected_step(step)
+
+
+def test_line_items_count_must_match_when_present():
+    step = _valid_step(
+        line_evidence=_line_evidence(
+            _source_ref(row=4, sheet_row=4),
+            _source_ref(row=5, sheet_row=5),
+        ))
+    step["inputs"]["line_items"] = [{"item_id": "item-1"},
+                                   {"item_id": "item-2"}]
+
+    assert _projected_step(step)["price_proof"]["rows"] == [4, 5]
+
+
+@pytest.mark.parametrize(
+    "line_items",
+    [[], [{"item_id": "item-1"}], [{"item_id": "item-1"},
+                                   {"item_id": "item-2"},
+                                   {"item_id": "item-3"}],
+     "not-a-list", None, {}],
+)
+def test_inconsistent_line_items_omit_whole_proof(line_items):
+    step = _valid_step(
+        line_evidence=_line_evidence(
+            _source_ref(row=4, sheet_row=4),
+            _source_ref(row=5, sheet_row=5),
+        ))
+    step["inputs"]["line_items"] = line_items
+
+    assert "price_proof" not in _projected_step(step)
+
+
+def test_empty_line_evidence_omits_the_whole_proof():
+    step = _valid_step(line_evidence=[])
+
+    assert "price_proof" not in _projected_step(step)
+
+
+def test_five_hundred_entries_are_allowed_and_five_hundred_one_is_not():
+    allowed = _valid_step(
+        line_evidence=_line_evidence(
+            *[_source_ref(row=index + 1, sheet_row=index + 1)
+              for index in range(500)]))
+    rejected = _valid_step(
+        line_evidence=_line_evidence(
+            *[_source_ref(row=index + 1, sheet_row=index + 1)
+              for index in range(501)]))
+
+    assert len(_projected_step(allowed)["price_proof"]["rows"]) == 500
+    assert "price_proof" not in _projected_step(rejected)
+
+
+@pytest.mark.parametrize(
+    "ref_override",
+    [
+        {"resource_id": "res-other"},
+        {"version": "v8"},
+        {"sheet": "Other Prices"},
+        {"price_column": "Cost"},
+        {"row": 0},
+        {"row": -1},
+        {"row": True},
+        {"row": False},
+        {"row": 1.5},
+        {"row": "4"},
+        {"row": None},
+    ],
+)
+def test_inconsistent_or_invalid_source_ref_omits_whole_proof(ref_override):
+    step = _valid_step(
+        line_evidence=_line_evidence(
+            _source_ref(),
+            _source_ref(**ref_override),
+        ))
+
+    assert "price_proof" not in _projected_step(step)
+
+
+@pytest.mark.parametrize(
+    "bad_entry",
+    [
+        "not-a-line",
+        {"item_id": "item-1"},
+        {"item_id": "item-1", "source_ref": "not-a-ref"},
+        {"item_id": "item-1", "source_ref": None},
+    ],
+)
+def test_malformed_line_evidence_omits_whole_proof(bad_entry):
+    step = _valid_step(line_evidence=[_dict_valid(), bad_entry])
+
+    assert "price_proof" not in _projected_step(step)
+
+
+def _dict_valid():
+    return {
+        "item_id": "item-0",
+        "source_ref": _source_ref(),
+        "evidence": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "receipt",
+    [_MISSING, None, "receipt", {}, {"line_evidence": None},
+     {"line_evidence": {"row": 1}}, {"line_evidence": "rows"}],
+)
+def test_missing_or_malformed_receipt_does_not_produce_price_proof(receipt):
+    step = _price_step(
+        receipt=receipt,
+        price_lookup={
+            "item_column": "Item",
+            "price_column": _PRICE_COLUMN,
+            "currency_column": "Currency",
+            "resource_id": _RESOURCE,
+            "source_version": _VERSION,
+        },
+        source_binding={
+            "sheet": _SHEET,
+            "source_version": _VERSION,
+            "resource_id": _RESOURCE,
+        },
+    )
+
+    assert "price_proof" not in _projected_step(step)
+
+
+@pytest.mark.parametrize(
+    "price_lookup",
+    [
+        _MISSING,
+        None,
+        "lookup",
+        {},
+        {
+            "item_column": "Item",
+            "currency_column": "Currency",
+            "resource_id": _RESOURCE,
+            "source_version": _VERSION,
+        },
+        {
+            "item_column": "Item",
+            "price_column": _PRICE_COLUMN,
+            "resource_id": _RESOURCE,
+            "source_version": _VERSION,
+        },
+        {
+            "item_column": "Item",
+            "price_column": "",
+            "currency_column": "Currency",
+            "resource_id": _RESOURCE,
+            "source_version": _VERSION,
+        },
+    ],
+)
+def test_missing_or_incomplete_price_lookup_omits_proof(price_lookup):
+    step = _valid_step(price_lookup=price_lookup)
+
+    assert "price_proof" not in _projected_step(step)
+
+
+@pytest.mark.parametrize(
+    "source_binding",
+    [
+        _MISSING,
+        None,
+        "binding",
+        {},
+        {"source_version": _VERSION, "resource_id": _RESOURCE},
+        {"sheet": "", "source_version": _VERSION, "resource_id": _RESOURCE},
+        {"sheet": _SHEET, "resource_id": _RESOURCE},
+        {"sheet": _SHEET, "source_version": _VERSION},
+    ],
+)
+def test_missing_or_incomplete_source_binding_omits_proof(source_binding):
+    step = _valid_step(source_binding=source_binding)
+
+    assert "price_proof" not in _projected_step(step)
+
+
+@pytest.mark.parametrize(
+    "lookup_override",
+    [
+        {"resource_id": "res-other"},
+        {"source_version": "v8"},
+    ],
+)
+def test_lookup_and_source_binding_must_agree(lookup_override):
+    lookup = {
+        "item_column": "Item",
+        "price_column": _PRICE_COLUMN,
+        "currency_column": "Currency",
+        "resource_id": _RESOURCE,
+        "source_version": _VERSION,
+    }
+    lookup.update(lookup_override)
+    step = _valid_step(price_lookup=lookup)
+
+    assert "price_proof" not in _projected_step(step)
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        _valid_step(status="running"),
+        _valid_step(status="pending"),
+        _valid_step(status="failed"),
+        _valid_step(adapter="dataset.aggregate"),
+        _valid_step(adapter="quote.manual"),
+    ],
+)
+def test_price_proof_is_limited_to_applied_quote_calculate_steps(step):
+    assert "price_proof" not in _projected_step(step)
+
+
+def test_manual_quote_without_explicit_bindings_is_unchanged():
+    step = _price_step(
+        adapter="quote.calculate",
+        line_evidence=_line_evidence(_source_ref()),
+        result={"value": 42, "summary": "manual quote"},
+    )
+
+    projected = _projected_step(step)
+
+    assert "price_proof" not in projected
+    assert projected["result_value"] == 42
+    assert projected["result_summary"] == "manual quote"
+
+
+def test_labels_are_bounded_and_version_is_exact():
+    long_sheet = "S" * 500
+    long_column = "C" * 500
+    step = _valid_step(
+        line_evidence=_line_evidence(
+            _source_ref(
+                sheet=long_sheet,
+                price_column=long_column,
+                version="release-2026.12.11-exact")),
+        price_lookup={
+            "item_column": "Item",
+            "price_column": long_column,
+            "currency_column": "Currency",
+            "resource_id": _RESOURCE,
+            "source_version": "release-2026.12.11-exact",
+        },
+        source_binding={
+            "sheet": long_sheet,
+            "source_version": "release-2026.12.11-exact",
+            "resource_id": _RESOURCE,
+        },
+    )
+
+    price_proof = _projected_step(step)["price_proof"]
+
+    assert price_proof["sheet"] == "S" * 200
+    assert price_proof["column"] == "C" * 200
+    assert price_proof["version"] == "release-2026.12.11-exact"

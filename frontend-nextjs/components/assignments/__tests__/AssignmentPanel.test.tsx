@@ -905,6 +905,364 @@ test("applied result shows an exact row scope match without exposing the value",
   expect(result.textContent).not.toContain("Travel");
 });
 
+test("guided source prices require three distinct real columns and omit manual prices", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "price-list",
+    sheet: "Prices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "price-1",
+    source_version: "v1",
+    columns: ["Item", "SellingPrice", "Currency", "__row_id"],
+    numeric_columns: ["SellingPrice"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote approved source prices" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  await screen.findByRole("option", { name: /price-list/ });
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "2" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-price-0"), {
+    target: { value: "99.00" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "selling" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
+    target: { value: "0" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
+    target: { value: "0" },
+  });
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  expect(screen.queryByTestId("assignment-quote-unit-price-0"))
+    .not.toBeInTheDocument();
+  expect(start).toBeDisabled();
+
+  const item = screen.getByTestId("assignment-quote-price-lookup-item-column");
+  const price = screen.getByTestId("assignment-quote-price-lookup-price-column");
+  const currency = screen.getByTestId(
+    "assignment-quote-price-lookup-currency-column");
+  expect(within(item).getAllByRole("option").map((o) => o.textContent))
+    .toEqual(["Select item column", "Item", "SellingPrice", "Currency"]);
+  expect(within(price).getAllByRole("option").map((o) => o.textContent))
+    .toEqual(["Select numeric price column", "SellingPrice"]);
+  expect(within(currency).getAllByRole("option").map((o) => o.textContent))
+    .toEqual(["Select currency column", "Item", "SellingPrice", "Currency"]);
+
+  fireEvent.change(item, { target: { value: "Item" } });
+  fireEvent.change(price, { target: { value: "SellingPrice" } });
+  expect(start).toBeDisabled();
+  fireEvent.change(currency, { target: { value: "Item" } });
+  expect(start).toBeDisabled();
+  expect(screen.getByTestId("assignment-quote-price-lookup-invalid").textContent)
+    .toContain("three different source columns");
+  fireEvent.change(currency, { target: { value: "Currency" } });
+  await waitFor(() => expect(start).toBeEnabled());
+
+  const lookup = screen.getByTestId("assignment-quote-price-lookup");
+  expect(lookup.textContent).toContain("approved selling prices per single unit");
+  expect(lookup.textContent).toContain("exact and case-sensitive");
+  expect(lookup.textContent).toContain("currency conflicts stop the quote");
+  expect(lookup.textContent).toContain("nothing is sent");
+
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual({
+    line_items: [{
+      item_id: "WIDGET-1",
+      quantity: "2",
+      unit: "each",
+      pack_size: "1",
+      price_basis: "selling",
+      currency: "USD",
+    }],
+    price_lookup: {
+      item_column: "Item",
+      price_column: "SellingPrice",
+      currency_column: "Currency",
+    },
+    currency: "USD",
+    freight: "0",
+    tax: { basis: "amount", amount: "0" },
+  });
+  expect(body.calculation.line_items[0]).not.toHaveProperty("unit_price");
+});
+
+
+test("source price lookup does not leak into sum or advanced JSON modes", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "price-list",
+    sheet: "Prices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "price-1",
+    source_version: "v1",
+    columns: ["Item", "SellingPrice", "Currency", "Total"],
+    numeric_columns: ["SellingPrice", "Total"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Keep source prices out of other quote modes" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  await screen.findByRole("option", { name: /price-list/ });
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Item" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-price-column"),
+    { target: { value: "SellingPrice" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-currency-column"),
+    { target: { value: "Currency" } });
+
+  fireEvent.change(screen.getByTestId("assignment-quote-mode-select"), {
+    target: { value: "sum" },
+  });
+  expect(screen.queryByTestId("assignment-quote-price-lookup"))
+    .not.toBeInTheDocument();
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "Total" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  let body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual({
+    aggregate: { operation: "sum", value_column: "Total" },
+  });
+  expect(body.calculation.price_lookup).toBeUndefined();
+  expect(body.calculation.line_items).toBeUndefined();
+
+  (apiClient.post as jest.Mock).mockClear();
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-deliverable-kind"))
+      .toHaveValue("document"));
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-objective-input")).toHaveValue(""));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Keep source prices out of advanced JSON mode" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-mode-select"), {
+    target: { value: "guided" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-mode-select"), {
+    target: { value: "json" },
+  });
+  const jsonCalculation = {
+    line_items: [{
+      item_id: "J",
+      quantity: "1",
+      unit: "each",
+      pack_size: "1",
+      unit_price: "7",
+      price_basis: "contract",
+      currency: "CAD",
+    }],
+    currency: "CAD",
+    freight: "2",
+    tax: { basis: "amount", amount: "1" },
+  };
+  fireEvent.change(screen.getByTestId("assignment-line-items-input"), {
+    target: { value: JSON.stringify(jsonCalculation) },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual(jsonCalculation);
+  expect(body.calculation.price_lookup).toBeUndefined();
+});
+
+
+test("source price mapping resets on source change and successful launch", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "price-list-a",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-a",
+      source_version: "v1",
+      columns: ["Item", "Price", "Currency"],
+      numeric_columns: ["Price"],
+    },
+    {
+      dataset_name: "price-list-b",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-b",
+      source_version: "v1",
+      columns: ["Sku", "Amount", "Currency"],
+      numeric_columns: ["Amount"],
+    },
+  ]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Reset source price mapping" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  await screen.findByRole("option", { name: /price-list-a/ });
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Item" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-price-column"),
+    { target: { value: "Price" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-currency-column"),
+    { target: { value: "Currency" } });
+
+  fireEvent.change(screen.getByTestId("assignment-source-select"), {
+    target: { value: "price-list-b::Prices" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId(
+      "assignment-quote-price-lookup-item-column")).toHaveValue(""));
+  expect(screen.getByTestId("assignment-quote-price-lookup-enabled"))
+    .toBeChecked();
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-price-column")).toHaveValue("");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-currency-column")).toHaveValue("");
+
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Sku" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-price-column"),
+    { target: { value: "Amount" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-currency-column"),
+    { target: { value: "Currency" } });
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "SKU-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "selling" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "USD" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
+    target: { value: "0" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
+    target: { value: "0" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-deliverable-kind"))
+      .toHaveValue("document"));
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  expect(screen.getByTestId("assignment-quote-price-lookup-enabled"))
+    .toBeChecked();
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-item-column")).toHaveValue("");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-price-column")).toHaveValue("");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-currency-column")).toHaveValue("");
+});
+test("applied result exposes an expandable price source proof", async () => {
+  const priced = JSON.parse(JSON.stringify(detail));
+  const version = "source-version-2026-12-11-abcdefghijklmnopqrstuvwxyz";
+  priced.assignment.steps[0].result_value = "42";
+  priced.assignment.steps[0].result_unit = "USD";
+  priced.assignment.steps[0].result_measure = "Total";
+  priced.assignment.steps[0].price_proof = {
+    sheet: "Prices",
+    version,
+    column: "Unit price",
+    rows: [2, 5, 11],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(priced);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-price-proof-doc");
+  expect(proof).not.toHaveAttribute("open");
+  expect(proof).toHaveTextContent("Price source");
+  fireEvent.click(within(proof).getByText("Price source"));
+  expect(proof).toHaveAttribute("open");
+  expect(proof).toHaveTextContent("Sheet: Prices");
+  expect(proof).toHaveTextContent("Price column: Unit price");
+  expect(proof).toHaveTextContent("Row numbers: 2, 5, 11");
+  expect(proof).toHaveTextContent(`Version: ${version}`);
+  expect(within(proof).getByText(`Version: ${version}`)).toHaveClass("break-all");
+});
+
+test("applied result hides price source when the proof is absent", async () => {
+  const plain = JSON.parse(JSON.stringify(detail));
+  plain.assignment.steps[0].result_value = "42";
+  plain.assignment.steps[0].result_unit = "USD";
+  plain.assignment.steps[0].result_measure = "Total";
+  (getAssignment as jest.Mock).mockResolvedValue(plain);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  expect(within(result).queryByTestId("assignment-result-price-proof-doc"))
+    .not.toBeInTheDocument();
+  expect(within(result).queryByText("Price source")).not.toBeInTheDocument();
+});
+
 test("explicit advanced JSON mode sends only the JSON alternative", async () => {
   (apiClient.post as jest.Mock).mockImplementation(
     async (_url, request) => launchResult(request));

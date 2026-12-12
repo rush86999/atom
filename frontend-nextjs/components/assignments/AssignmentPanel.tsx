@@ -228,6 +228,12 @@ export function AssignmentPanel({
   const [quoteCurrency, setQuoteCurrency] = useState("");
   const [quoteFreight, setQuoteFreight] = useState("");
   const [quoteTax, setQuoteTax] = useState("");
+  const [quoteUseSourcePrices, setQuoteUseSourcePrices] = useState(false);
+  const [quotePriceMapping, setQuotePriceMapping] = useState({
+    item_column: "",
+    price_column: "",
+    currency_column: "",
+  });
   const [rowFilterColumn, setRowFilterColumn] = useState("");
   const [rowFilterValue, setRowFilterValue] = useState("");
   const [pendingLaunch, setPendingLaunch] = useState<LaunchIntent | null>(null);
@@ -343,6 +349,11 @@ export function AssignmentPanel({
   useEffect(() => {
     setRowFilterColumn("");
     setRowFilterValue("");
+    setQuotePriceMapping({
+      item_column: "",
+      price_column: "",
+      currency_column: "",
+    });
   }, [selectedSourceKey]);
 
   useEffect(() => {
@@ -371,6 +382,24 @@ export function AssignmentPanel({
 
   const selectedSource =
     sources.find((source) => sourceKey(source) === selectedSourceKey) || null;
+  const quoteSourceColumns = realSourceColumns(selectedSource);
+  const quotePriceColumns = (selectedSource?.numeric_columns || []).filter(
+    (column) =>
+      typeof column === "string" && column !== "" && !column.startsWith("_")
+      && (!quoteSourceColumns.length || quoteSourceColumns.includes(column))
+  );
+  const quotePriceMappingValues = [
+    quotePriceMapping.item_column,
+    quotePriceMapping.price_column,
+    quotePriceMapping.currency_column,
+  ];
+  const quotePriceMappingReady = !quoteUseSourcePrices || (
+    quotePriceMappingValues.every(Boolean)
+    && new Set(quotePriceMappingValues).size === 3
+    && quoteSourceColumns.includes(quotePriceMapping.item_column)
+    && quoteSourceColumns.includes(quotePriceMapping.currency_column)
+    && quotePriceColumns.includes(quotePriceMapping.price_column)
+  );
   const isDocumentReply = startDraft.deliverableKind === "document_reply";
   const documentReplySum =
     measure !== "" && measure !== "__count__" && measure !== "__custom__"
@@ -392,11 +421,12 @@ export function AssignmentPanel({
       Boolean(line.item_id.trim())
       && isPositiveNumber(line.quantity)
       && Boolean(line.unit.trim())
-      && isNonNegativeNumber(line.unit_price)
+      && (quoteUseSourcePrices || isNonNegativeNumber(line.unit_price))
       && isAllowedPriceBasis(line.price_basis.trim()))
     && isThreeLetterCurrency(quoteCurrency)
     && isNonNegativeNumber(quoteFreight)
-    && isNonNegativeNumber(quoteTax);
+    && isNonNegativeNumber(quoteTax)
+    && quotePriceMappingReady;
   const documentReplyCalculationReady = quoteMode === "guided"
     ? quoteGuidedReady
     : quoteMode === "json"
@@ -557,8 +587,11 @@ export function AssignmentPanel({
         if (quoteMode === "guided") {
           if (!quoteGuidedReady) {
             setError(
-              "Complete every quote item line and enter a three-letter "
-              + "currency, freight and tax (use 0 when a charge does not apply)."
+              quoteUseSourcePrices && !quotePriceMappingReady
+                ? "Choose three different source columns for item, numeric price "
+                  + "and currency before starting."
+                : "Complete every quote item line and enter a three-letter "
+                  + "currency, freight and tax (use 0 when a charge does not apply)."
             );
             setBusy(false);
             return;
@@ -570,10 +603,21 @@ export function AssignmentPanel({
               quantity: line.quantity.trim(),
               unit: line.unit.trim(),
               pack_size: "1",
-              unit_price: line.unit_price.trim(),
+              ...(quoteUseSourcePrices
+                ? {}
+                : { unit_price: line.unit_price.trim() }),
               price_basis: line.price_basis.trim(),
               currency,
             })),
+            ...(quoteUseSourcePrices
+              ? {
+                  price_lookup: {
+                    item_column: quotePriceMapping.item_column,
+                    price_column: quotePriceMapping.price_column,
+                    currency_column: quotePriceMapping.currency_column,
+                  },
+                }
+              : {}),
             currency,
             freight: quoteFreight.trim(),
             tax: { basis: "amount", amount: quoteTax.trim() },
@@ -715,6 +759,11 @@ export function AssignmentPanel({
       setQuoteCurrency("");
       setQuoteFreight("");
       setQuoteTax("");
+      setQuotePriceMapping({
+        item_column: "",
+        price_column: "",
+        currency_column: "",
+      });
       setRowFilterColumn("");
       setRowFilterValue("");
       setMeasure("");
@@ -1159,11 +1208,106 @@ export function AssignmentPanel({
             {quoteMode === "guided" ? (
               <div className="space-y-1" data-testid="assignment-guided-quote">
                 <p>
-                  Complete every item line and the shared three-letter
-                  currency. Enter the price per single unit; these are manually
-                  entered prices, not looked up or inferred. Freight and tax
-                  are required: enter 0 when they do not apply.
+                  {quoteUseSourcePrices
+                    ? "Complete every item line and the shared three-letter "
+                      + "currency. Prices are read from the selected source; "
+                      + "freight and tax are required: enter 0 when they do "
+                      + "not apply."
+                    : "Complete every item line and the shared three-letter "
+                      + "currency. Enter the price per single unit; these are "
+                      + "manually entered prices, not looked up or inferred. "
+                      + "Freight and tax are required: enter 0 when they do "
+                      + "not apply."}
                 </p>
+                <label className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={quoteUseSourcePrices}
+                    onChange={(e) =>
+                      setQuoteUseSourcePrices(e.target.checked)}
+                    aria-label="Use prices from selected source"
+                    data-testid="assignment-quote-price-lookup-enabled"
+                  />
+                  Use prices from selected source
+                </label>
+                {quoteUseSourcePrices ? (
+                  <div
+                    className="space-y-1 rounded border border-indigo-200 bg-white p-1"
+                    data-testid="assignment-quote-price-lookup"
+                  >
+                    <p>
+                      Choose approved selling prices per single unit. Item
+                      matches are exact and case-sensitive. Duplicate item rows
+                      or currency conflicts stop the quote; nothing is sent.
+                    </p>
+                    <select
+                      required
+                      value={quotePriceMapping.item_column}
+                      onChange={(e) =>
+                        setQuotePriceMapping((mapping) => ({
+                          ...mapping,
+                          item_column: e.target.value,
+                        }))}
+                      className="w-full rounded border px-1.5 py-1"
+                      aria-label="Price lookup item column"
+                      data-testid="assignment-quote-price-lookup-item-column"
+                    >
+                      <option value="">Select item column</option>
+                      {quoteSourceColumns.map((column) => (
+                        <option key={column} value={column}>
+                          {column}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      required
+                      value={quotePriceMapping.price_column}
+                      onChange={(e) =>
+                        setQuotePriceMapping((mapping) => ({
+                          ...mapping,
+                          price_column: e.target.value,
+                        }))}
+                      className="w-full rounded border px-1.5 py-1"
+                      aria-label="Price lookup numeric price column"
+                      data-testid="assignment-quote-price-lookup-price-column"
+                    >
+                      <option value="">Select numeric price column</option>
+                      {quotePriceColumns.map((column) => (
+                        <option key={column} value={column}>
+                          {column}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      required
+                      value={quotePriceMapping.currency_column}
+                      onChange={(e) =>
+                        setQuotePriceMapping((mapping) => ({
+                          ...mapping,
+                          currency_column: e.target.value,
+                        }))}
+                      className="w-full rounded border px-1.5 py-1"
+                      aria-label="Price lookup currency column"
+                      data-testid="assignment-quote-price-lookup-currency-column"
+                    >
+                      <option value="">Select currency column</option>
+                      {quoteSourceColumns.map((column) => (
+                        <option key={column} value={column}>
+                          {column}
+                        </option>
+                      ))}
+                    </select>
+                    {quotePriceMappingValues.every(Boolean)
+                    && !quotePriceMappingReady ? (
+                      <p
+                        className="text-rose-700"
+                        data-testid="assignment-quote-price-lookup-invalid"
+                      >
+                        Choose three different source columns.
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 {quoteLines.map((line, index) => (
                   <div
                     key={index}
@@ -1230,20 +1374,22 @@ export function AssignmentPanel({
                         aria-label={`Unit for line ${index + 1}`}
                         data-testid={`assignment-quote-unit-${index}`}
                       />
-                      <input
-                        value={line.unit_price}
-                        onChange={(e) =>
-                          setQuoteLines((lines) =>
-                            lines.map((entry, lineIndex) =>
-                              lineIndex === index
-                                ? { ...entry, unit_price: e.target.value }
-                                : entry))}
-                        placeholder="Unit price per single unit"
-                        inputMode="decimal"
-                        className="w-full rounded border px-1.5 py-1"
-                        aria-label={`Unit price for line ${index + 1}`}
-                        data-testid={`assignment-quote-unit-price-${index}`}
-                      />
+                      {quoteUseSourcePrices ? null : (
+                        <input
+                          value={line.unit_price}
+                          onChange={(e) =>
+                            setQuoteLines((lines) =>
+                              lines.map((entry, lineIndex) =>
+                                lineIndex === index
+                                  ? { ...entry, unit_price: e.target.value }
+                                  : entry))}
+                          placeholder="Unit price per single unit"
+                          inputMode="decimal"
+                          className="w-full rounded border px-1.5 py-1"
+                          aria-label={`Unit price for line ${index + 1}`}
+                          data-testid={`assignment-quote-unit-price-${index}`}
+                        />
+                      )}
                       <select
                         value={line.price_basis}
                         onChange={(e) =>
@@ -2001,6 +2147,24 @@ export function AssignmentPanel({
                           {s.row_scope.selected_count} matching{" "}
                           {s.row_scope.selected_count === 1 ? "row" : "rows"}.
                         </span>
+                      ) : null}
+                      {s.price_proof ? (
+                        <details
+                          className="mt-0.5 text-[10px] text-muted-foreground"
+                          data-testid={`assignment-result-price-proof-${s.step_id}`}
+                        >
+                          <summary className="cursor-pointer font-medium">
+                            Price source
+                          </summary>
+                          <div className="mt-0.5 space-y-0.5">
+                            <p>Sheet: {s.price_proof.sheet}</p>
+                            <p>Price column: {s.price_proof.column}</p>
+                            <p>Row numbers: {s.price_proof.rows.join(", ")}</p>
+                            <p className="break-all">
+                              Version: {s.price_proof.version}
+                            </p>
+                          </div>
+                        </details>
                       ) : null}
                     </li>
                   ))}

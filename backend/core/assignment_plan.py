@@ -832,6 +832,119 @@ def _projected_row_scope(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"column": column, "selected_count": selected_count}
 
 
+_PRICE_PROOF_MAX_LINES = 500
+_PRICE_PROOF_LABEL_LIMIT = 200
+
+
+def _price_proof_text(value: Any) -> Optional[str]:
+    """A required, nonblank string without rewriting it."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value
+
+
+def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Bounded price provenance for one applied quote calculation.
+
+    The projection is driven only by ``result.calculation_receipt
+    .line_evidence`` and the two explicit input bindings. Each evidence
+    source ref must agree with the server binding and the price column, and
+    its row must be a positive integer. A present ``sheet_row`` must agree
+    with ``row``, rows must be distinct, and a present ``inputs.line_items``
+    must have exactly the same length as the evidence. Any inconsistency,
+    including empty evidence, omits the whole proof; raw items, prices,
+    filters and evidence payloads never leave the calculation receipt.
+    """
+    if step.get("adapter") != "quote.calculate":
+        return None
+    if step.get("status") != "applied":
+        return None
+    result = step.get("result")
+    if not isinstance(result, dict):
+        return None
+    receipt = result.get("calculation_receipt")
+    if not isinstance(receipt, dict):
+        return None
+    line_evidence = receipt.get("line_evidence")
+    if (not isinstance(line_evidence, list)
+            or not line_evidence
+            or len(line_evidence) > _PRICE_PROOF_MAX_LINES):
+        return None
+    inputs = step.get("inputs")
+    if not isinstance(inputs, dict):
+        return None
+    if "line_items" in inputs:
+        line_items = inputs.get("line_items")
+        if not isinstance(line_items, list):
+            return None
+        if len(line_items) != len(line_evidence):
+            return None
+    lookup = inputs.get("price_lookup")
+    binding = inputs.get("source_binding")
+    if not isinstance(lookup, dict) or not isinstance(binding, dict):
+        return None
+    item_column = _price_proof_text(lookup.get("item_column"))
+    price_column = _price_proof_text(lookup.get("price_column"))
+    currency_column = _price_proof_text(lookup.get("currency_column"))
+    lookup_resource = _price_proof_text(lookup.get("resource_id"))
+    lookup_version = _price_proof_text(lookup.get("source_version"))
+    binding_sheet = _price_proof_text(binding.get("sheet"))
+    binding_version = _price_proof_text(binding.get("source_version"))
+    binding_resource = _price_proof_text(binding.get("resource_id"))
+    if (
+        item_column is None
+        or price_column is None
+        or currency_column is None
+        or lookup_resource is None
+        or lookup_version is None
+        or binding_sheet is None
+        or binding_version is None
+        or binding_resource is None
+    ):
+        return None
+    if lookup_resource != binding_resource or lookup_version != binding_version:
+        return None
+    sheet = _bounded(binding_sheet.strip(), _PRICE_PROOF_LABEL_LIMIT)
+    column = _bounded(price_column.strip(), _PRICE_PROOF_LABEL_LIMIT)
+    if not sheet or not column:
+        return None
+    rows: List[int] = []
+    seen_rows: set = set()
+    for entry in line_evidence:
+        if not isinstance(entry, dict):
+            return None
+        source_ref = entry.get("source_ref")
+        if not isinstance(source_ref, dict):
+            return None
+        if _price_proof_text(source_ref.get("resource_id")) != binding_resource:
+            return None
+        if _price_proof_text(source_ref.get("version")) != binding_version:
+            return None
+        if _price_proof_text(source_ref.get("sheet")) != binding_sheet:
+            return None
+        if _price_proof_text(source_ref.get("price_column")) != price_column:
+            return None
+        row = source_ref.get("row")
+        if isinstance(row, bool) or not isinstance(row, int) or row < 1:
+            return None
+        if "sheet_row" in source_ref:
+            sheet_row = source_ref.get("sheet_row")
+            if (isinstance(sheet_row, bool)
+                    or not isinstance(sheet_row, int)
+                    or sheet_row != row):
+                return None
+        if row in seen_rows:
+            return None
+        seen_rows.add(row)
+        rows.append(row)
+    return {
+        "sheet": sheet,
+        "version": binding_version,
+        "column": column,
+        "rows": rows,
+    }
+
+
 def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
     """Bounded read model — no raw source content or secrets."""
     if not isinstance(assignment, dict):
@@ -895,6 +1008,9 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
         row_scope = _projected_row_scope(step)
         if row_scope is not None:
             step_view["row_scope"] = row_scope
+        price_proof = _projected_price_proof(step)
+        if price_proof is not None:
+            step_view["price_proof"] = price_proof
         steps.append(step_view)
     sources = assignment.get("sources") or []
     mappings = []

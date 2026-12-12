@@ -17,6 +17,7 @@ export interface AssignmentStep {
   result_unit?: string | null;
   result_measure?: string | null;
   row_scope?: { column: string; selected_count: number };
+  price_proof?: { sheet: string; version: string; column: string; rows: number[] };
   prior_result_count?: number;
   artifact_revision: string | null;
   gap_ids: string[];

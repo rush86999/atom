@@ -1,0 +1,49 @@
+# Prepare a document and a reply for review
+
+Run the [sample workspace](quick-start.md) first. In **Assignments**, select
+**Sample Quote Analyst** and **sample_quote.csv**. Choose **Document + total
+reply**. This creates two separate downloads. Atom does not select a recipient,
+attach the document or send a message.
+
+## Check one item in a report
+
+1. Enter an objective such as “Summarize equipment expenses for the laser nozzle pack.”
+2. Select **Sum source rows** and **Sum Price**.
+3. Change **All rows** to **Item** and enter `Laser nozzle pack` exactly.
+4. Start the assignment. Check that the result shows one matching row and
+   **340.00 USD**. Download the document and compare it with the reply draft.
+
+The objective describes the job. The selected column and exact value control
+which rows count. Capitalization matters. A sum includes every matching row,
+including duplicates. An unmatched sum waits for clarification. Selecting
+**All rows** on this sample gives **232,990.00 USD**.
+
+Use the same approach for a department expense report or a project total.
+For a record count, choose a regular document and **Count rows**.
+
+## Prepare a quote from a price sheet
+
+Choose a source that contains approved selling prices for a single unit.
+You decide which sheet and price basis apply. Atom cannot establish that a
+price is approved for a particular customer from an item match alone.
+
+1. Enter “Prepare a quote for two laser nozzle packs.” Select **Quote line items**.
+2. Turn on **Use prices from selected source**. Map item to **Item**, price to
+   **Price** and currency to **Currency**.
+3. Enter `Laser nozzle pack`, quantity `2`, unit `each`, price basis `contract`
+   and currency `USD`. For this example use freight `20.00` and tax amount
+   `88.40`. These are sample inputs. Enter the applicable amounts for your work.
+4. Start the assignment. Expand **Price source** and compare the sheet,
+   price column, row **6** and revision with your source.
+5. Check the document for **680.00 USD** in goods plus freight and tax.
+   The document and **Download draft** should both show **788.40 USD**.
+
+The lookup needs a unique exact match for each item. If more than one row
+matches, confirm which entry applies before preparing another quote. If the
+currency differs, verify the source and terms. If the workbook changed,
+select the current version and check the mapping again. Keep the earlier
+assignment as a review record.
+
+To supply a price yourself, turn off source pricing and enter the unit price.
+A manually entered price has no verified workbook row. Review both downloads
+before using either outside Atom.

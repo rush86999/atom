@@ -14,7 +14,7 @@ steps.
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.assignment_executor import default_adapter_registry
 import core.assignment_quote  # noqa: F401,E402  (registers quote.calculate)
@@ -47,6 +47,16 @@ _SOURCE_ADAPTERS = {
     "workbook": "workbook.read",
     "document": "document.read",
 }
+
+_PRICE_LOOKUP_KEYS = frozenset({
+    "item_column", "price_column", "currency_column",
+})
+_PRICE_LOOKUP_LINE_FIELDS = frozenset({
+    "item_id", "quantity", "unit", "price_basis", "pack_size", "currency",
+})
+_PRICE_LOOKUP_FORBIDDEN_LINE_FIELDS = frozenset({
+    "unit_price", "source_ref", "evidence",
+})
 
 _MUTATING_ACTION_EFFECTS = MUTATING_EFFECTS
 
@@ -267,6 +277,154 @@ def _validate_reply_total_calculation(
     raise AssignmentPlanError(
         "reply_from_total requires a validated quote calculation (line items "
         "or a sum aggregate); no calculation method was supplied")
+
+
+def _price_lookup_mapping(
+    calculation: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, str]]:
+    """Return the opt-in verified price-lookup column mapping, if supplied."""
+    if not isinstance(calculation, dict) or "price_lookup" not in calculation:
+        return None
+    raw = calculation.get("price_lookup")
+    if not isinstance(raw, dict):
+        raise AssignmentPlanError("calculation.price_lookup must be an object")
+    missing = sorted(_PRICE_LOOKUP_KEYS - set(raw))
+    unknown = sorted(set(raw) - _PRICE_LOOKUP_KEYS)
+    if missing or unknown:
+        raise AssignmentPlanError(
+            "calculation.price_lookup must contain exactly "
+            f"{sorted(_PRICE_LOOKUP_KEYS)}; missing={missing}, unknown={unknown}")
+    mapping: Dict[str, str] = {}
+    for key in _PRICE_LOOKUP_KEYS:
+        value = raw.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise AssignmentPlanError(
+                f"calculation.price_lookup.{key} must be a non-empty column name")
+        column = value.strip()
+        if column.startswith("_"):
+            raise AssignmentPlanError(
+                f"calculation.price_lookup.{key} must not name a hidden column")
+        mapping[key] = column
+    if len(set(mapping.values())) != len(mapping):
+        raise AssignmentPlanError(
+            "calculation.price_lookup columns must be distinct real columns")
+    return mapping
+
+
+def _validate_price_lookup_source_columns(
+    mapping: Dict[str, str],
+    source: Dict[str, Any],
+) -> None:
+    """The mapping must name real columns of the resolved source."""
+    columns = {
+        column for column in (source.get("columns") or [])
+        if isinstance(column, str)
+    }
+    numeric_columns = {
+        column for column in (source.get("numeric_columns") or [])
+        if isinstance(column, str)
+    }
+    for key in _PRICE_LOOKUP_KEYS:
+        column = mapping[key]
+        if column not in columns:
+            raise AssignmentPlanError(
+                f"calculation.price_lookup.{key} must name a resolved "
+                f"source.columns entry; {column!r} is not present")
+    if mapping["price_column"] not in numeric_columns:
+        raise AssignmentPlanError(
+            "calculation.price_lookup.price_column must name a resolved "
+            f"source.numeric_columns entry; {mapping['price_column']!r} is "
+            "not numeric")
+
+
+def _price_lookup_line_items(
+    line_items: Sequence[Dict[str, Any]],
+    calculation: Dict[str, Any],
+) -> List[str]:
+    """Validate the literal quote lines that will receive looked-up prices."""
+    if not isinstance(line_items, list) or not line_items:
+        raise AssignmentPlanError(
+            "a price_lookup calculation requires explicit line items")
+    if len(line_items) > 500:
+        raise AssignmentPlanError(
+            "a price_lookup calculation accepts at most 500 line items")
+    currency = str(calculation.get("currency") or "").strip().upper()
+    if not currency:
+        raise AssignmentPlanError(
+            "a price_lookup calculation requires an explicit document currency")
+    seen: set[str] = set()
+    item_ids: List[str] = []
+    for index, raw in enumerate(line_items):
+        if not isinstance(raw, dict):
+            raise AssignmentPlanError(
+                f"price_lookup line {index + 1} must be an object")
+        for field in _PRICE_LOOKUP_FORBIDDEN_LINE_FIELDS:
+            if field in raw:
+                raise AssignmentPlanError(
+                    f"price_lookup line {index + 1} must not supply {field}; "
+                    "the verified price read is the only authority")
+        unknown = sorted(set(raw) - _PRICE_LOOKUP_LINE_FIELDS)
+        if unknown:
+            raise AssignmentPlanError(
+                f"price_lookup line {index + 1} has unknown properties "
+                f"{unknown}; allowed: {sorted(_PRICE_LOOKUP_LINE_FIELDS)}")
+        item_id = raw.get("item_id")
+        if not isinstance(item_id, str) or not item_id or item_id != item_id.strip():
+            raise AssignmentPlanError(
+                f"price_lookup line {index + 1} requires an exact item_id string")
+        if item_id in seen:
+            raise AssignmentPlanError(
+                f"price_lookup line items contain duplicate item_id {item_id!r}")
+        seen.add(item_id)
+        item_ids.append(item_id)
+        if raw.get("quantity") in (None, ""):
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} requires an explicit quantity")
+        unit = raw.get("unit")
+        if not isinstance(unit, str) or not unit.strip():
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} requires an explicit unit")
+        price_basis = raw.get("price_basis")
+        if not isinstance(price_basis, str) or not price_basis.strip():
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} requires an explicit price_basis")
+        pack_size = raw.get("pack_size")
+        if isinstance(pack_size, bool) or pack_size not in (1, "1"):
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} requires pack_size 1")
+        line_currency = raw.get("currency")
+        if not isinstance(line_currency, str) or not line_currency.strip():
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} requires an explicit currency")
+        if line_currency.strip().upper() != currency:
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} currency {line_currency!r} does "
+                f"not match document currency {currency}")
+    return item_ids
+
+
+def _price_lookup_source(
+    sources: Optional[Sequence[Dict[str, Any]]],
+) -> Tuple[Dict[str, Any], Dict[str, Any], str]:
+    """Require one server-resolved, versioned Parquet source for the lookup."""
+    if not isinstance(sources, (list, tuple)) or len(sources) != 1:
+        raise AssignmentPlanError(
+            "price_lookup requires exactly one resolved parquet_frame source")
+    source = dict(sources[0] or {})
+    if str(source.get("representation") or "").strip().lower() != "parquet_frame":
+        raise AssignmentPlanError(
+            "price_lookup requires a materialized parquet_frame source")
+    binding = resource_binding(source)
+    if not binding.get("resource_id"):
+        raise AssignmentPlanError(
+            "price_lookup requires a server-resolved resource binding")
+    version = str(
+        source.get("source_version") or source.get("version")
+        or binding.get("source_version") or binding.get("version") or "").strip()
+    if not version:
+        raise AssignmentPlanError(
+            "price_lookup requires a resolved source version")
+    return source, binding, version
 
 
 def _validate_reply_total_deliverables(
@@ -542,6 +700,10 @@ def plan_assignment(
     """
     teaching = teaching_snapshot or new_teaching_snapshot(
         revision="untrained")
+    price_lookup = _price_lookup_mapping(calculation)
+    if price_lookup is not None and calculation.get("expression"):
+        raise AssignmentPlanError(
+            "price_lookup is only available with explicit line items")
     aggregate: Optional[Dict[str, Any]] = None
     if calculation and isinstance(calculation.get("aggregate"), dict):
         aggregate = dict(calculation["aggregate"])
@@ -549,6 +711,9 @@ def plan_assignment(
             raise AssignmentPlanError(
                 "a calculation cannot be both an expression/line-item "
                 "calculation and a connected aggregate")
+        if price_lookup is not None:
+            raise AssignmentPlanError(
+                "price_lookup cannot be combined with a connected aggregate")
     line_items = (
         list(calculation.get("line_items") or [])
         if calculation and isinstance(calculation.get("line_items"), list)
@@ -556,6 +721,15 @@ def plan_assignment(
     if line_items and calculation.get("expression"):
         raise AssignmentPlanError(
             "a calculation cannot be both an expression and line items")
+    price_lookup_item_ids: List[str] = []
+    price_lookup_binding: Optional[Dict[str, Any]] = None
+    price_lookup_version = ""
+    if price_lookup is not None:
+        price_lookup_item_ids = _price_lookup_line_items(line_items, calculation)
+        price_lookup_source, price_lookup_binding, price_lookup_version = (
+            _price_lookup_source(sources))
+        _validate_price_lookup_source_columns(
+            price_lookup, price_lookup_source)
     aggregate_index = 0
     aggregate_all_sources = False
     if aggregate is not None:
@@ -592,6 +766,21 @@ def plan_assignment(
             for index, source in enumerate(sources or [])
         ]
     source_ids = [step["step_id"] for step in source_steps]
+    if price_lookup is not None:
+        # source-1 reads only the verified lookup columns for the exact quote
+        # items; the quote step never receives a caller-supplied price.
+        source_inputs = source_steps[0]["inputs"]
+        source_inputs["columns"] = [
+            price_lookup["item_column"],
+            price_lookup["price_column"],
+            price_lookup["currency_column"],
+        ]
+        source_inputs["filters"] = [{
+            "column": price_lookup["item_column"],
+            "operator": "in",
+            "value": list(price_lookup_item_ids),
+        }]
+        source_inputs["max_rows"] = 500
     read_steps: List[Dict[str, Any]] = []
     read_ids: List[str] = []
     for index, raw in enumerate(evidence_reads or []):
@@ -662,6 +851,27 @@ def plan_assignment(
             "sheet": source.get("sheet"),
             "coverage": dict(source.get("coverage") or {}),
         } for source in (sources or []) if isinstance(source, dict)]
+        calculation_inputs: Dict[str, Any] = {
+            "line_items": line_items,
+            "currency": calculation.get("currency"),
+            "freight": calculation.get("freight"),
+            "tax": calculation.get("tax"),
+            "discount_rules": selected_rules,
+            "as_of": calculation.get("as_of") or "",
+            "rounding": calculation.get("rounding") or "half_up",
+            "scale": int(calculation.get("scale") or 2),
+            "rounding_authority": calculation.get(
+                "rounding_authority") or "currency_minor_unit",
+            "source_evidence": source_evidence,
+        }
+        if price_lookup is not None:
+            calculation_inputs["price_lookup"] = {
+                **price_lookup,
+                "resource_id": price_lookup_binding.get("resource_id"),
+                "source_version": price_lookup_version,
+            }
+            calculation_inputs["source_binding"] = dict(
+                price_lookup_binding or {})
         calc_steps = [new_step(
             step_id=calc_step,
             title="Calculate the requested line items",
@@ -670,19 +880,7 @@ def plan_assignment(
             depends_on=(
                 source_ids + read_ids
                 + ([wait_step] if wait_step else [])),
-            inputs={
-                "line_items": line_items,
-                "currency": calculation.get("currency"),
-                "freight": calculation.get("freight"),
-                "tax": calculation.get("tax"),
-                "discount_rules": selected_rules,
-                "as_of": calculation.get("as_of") or "",
-                "rounding": calculation.get("rounding") or "half_up",
-                "scale": int(calculation.get("scale") or 2),
-                "rounding_authority": calculation.get(
-                    "rounding_authority") or "currency_minor_unit",
-                "source_evidence": source_evidence,
-            },
+            inputs=calculation_inputs,
             effect="local",
         )]
     elif calculation and calculation.get("expression"):
@@ -739,6 +937,10 @@ def plan_assignment(
             outbound=outbound,
             actions=actions,
         )
+    if price_lookup is not None and not reply_deliverables:
+        raise AssignmentPlanError(
+            "price_lookup requires a paired reply_from_total email draft and "
+            "document deliverable")
 
     deliverable_steps: List[Dict[str, Any]] = []
     deliverable_records: List[Dict[str, Any]] = []
