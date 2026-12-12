@@ -17,7 +17,11 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.date import DateTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 
+import ai.workflow_scheduler as workflow_scheduler_module
 from ai.workflow_scheduler import WorkflowScheduler
 
 
@@ -54,6 +58,84 @@ def _date_config(seconds: float) -> dict:
             "run_date": datetime.now(timezone.utc) + timedelta(seconds=seconds)
         },
     }
+
+
+class _DummyScheduler:
+    """Capture add_job calls without touching a real jobstore."""
+
+    def __init__(self):
+        self.jobs = []
+
+    def add_job(self, func, trigger=None, **kwargs):
+        self.jobs.append({"func": func, "trigger": trigger, **kwargs})
+
+
+def _make_dummy_scheduler(monkeypatch) -> WorkflowScheduler:
+    monkeypatch.setattr(
+        workflow_scheduler_module, "require_scheduler_store_ready", lambda: None)
+    scheduler = WorkflowScheduler.__new__(WorkflowScheduler)
+    scheduler.scheduler = _DummyScheduler()
+    return scheduler
+
+
+def test_cron_expr_schedules_with_real_crontab_trigger(monkeypatch):
+    scheduler = _make_dummy_scheduler(monkeypatch)
+
+    job_id = scheduler.schedule_workflow(
+        "wf-cron", "cron", {"cron_expr": "  */5 * * * *  "})
+
+    assert job_id
+    assert len(scheduler.scheduler.jobs) == 1
+    job = scheduler.scheduler.jobs[0]
+    trigger = job["trigger"]
+    assert isinstance(trigger, CronTrigger)
+    # A fixed weekday makes the next slot deterministic from 10:02 -> 10:05.
+    tz = trigger.timezone
+    now = datetime(2025, 1, 6, 10, 2)  # Monday
+    now = (tz.localize(now) if hasattr(tz, "localize")
+           else now.replace(tzinfo=tz))
+    next_fire = trigger.get_next_fire_time(None, now)
+    assert next_fire == now.replace(hour=10, minute=5)
+    assert job["args"] == ["wf-cron", None, False]
+
+
+@pytest.mark.parametrize("config", [
+    {"cron_expr": "not-a-cron"},
+    {"cron_expr": "* * * * *", "minute": "0"},
+    {"cron_expr": "   "},
+])
+def test_invalid_or_mixed_cron_config_adds_no_job(monkeypatch, config):
+    scheduler = _make_dummy_scheduler(monkeypatch)
+
+    with pytest.raises(ValueError):
+        scheduler.schedule_workflow("wf-bad", "cron", config)
+
+    assert scheduler.scheduler.jobs == []
+
+
+def test_legacy_trigger_configs_and_job_args_are_preserved(monkeypatch):
+    scheduler = _make_dummy_scheduler(monkeypatch)
+    input_data = {"key": "value"}
+
+    scheduler.schedule_workflow(
+        "wf-field-cron", "cron", {"minute": "*/10"},
+        input_data=input_data, authorized=True)
+    scheduler.schedule_workflow(
+        "wf-interval", "interval", {"minutes": 7},
+        input_data=input_data, authorized=True)
+    scheduler.schedule_workflow(
+        "wf-date", "date",
+        {"run_date": datetime.now(timezone.utc) + timedelta(hours=1)},
+        input_data=input_data, authorized=True)
+
+    cron_job, interval_job, date_job = scheduler.scheduler.jobs
+    assert isinstance(cron_job["trigger"], CronTrigger)
+    assert isinstance(interval_job["trigger"], IntervalTrigger)
+    assert isinstance(date_job["trigger"], DateTrigger)
+    for job, workflow_id in zip(
+            (cron_job, interval_job, date_job),
+            ("wf-field-cron", "wf-interval", "wf-date")):
+        assert job["args"] == [workflow_id, input_data, True]
 
 
 @pytest.mark.asyncio

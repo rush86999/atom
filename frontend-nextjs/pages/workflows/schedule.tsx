@@ -207,7 +207,10 @@ const SchedulePage: React.FC = () => {
                 onChange={(e) => setCronExpr(e.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                Standard 5-field cron: minute hour day-of-month month day-of-week.
+                APScheduler 5-field cron: minute hour day-of-month month
+                day-of-week. Weekdays are Monday=0 through Sunday=6; prefer
+                named weekdays such as mon-fri. If both day-of-month and
+                day-of-week are set, both must match.
               </p>
             </div>
           )}

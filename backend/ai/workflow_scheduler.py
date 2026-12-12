@@ -407,7 +407,25 @@ class WorkflowScheduler:
 
         trigger = None
         if trigger_type == 'cron':
-            trigger = CronTrigger(**trigger_config)
+            # The schedule page submits the conventional single cron string as
+            # {"cron_expr": "..."}; feed that through from_crontab() instead of
+            # passing it to CronTrigger(**...) (which has no cron_expr keyword).
+            # Keep the APScheduler field-based form working, but never merge the
+            # two shapes: a mixed config is ambiguous and used to raise a bare
+            # TypeError from CronTrigger(**trigger_config).
+            if (isinstance(trigger_config, dict)
+                    and 'cron_expr' in trigger_config):
+                cron_expr = trigger_config['cron_expr']
+                if len(trigger_config) != 1:
+                    raise ValueError(
+                        "cron_expr cannot be combined with other trigger "
+                        "fields; provide either cron_expr alone or "
+                        "APScheduler cron fields")
+                if not isinstance(cron_expr, str) or not cron_expr.strip():
+                    raise ValueError("cron_expr must be a non-empty string")
+                trigger = CronTrigger.from_crontab(cron_expr.strip())
+            else:
+                trigger = CronTrigger(**trigger_config)
         elif trigger_type == 'interval':
             trigger = IntervalTrigger(**trigger_config)
         elif trigger_type == 'date':
