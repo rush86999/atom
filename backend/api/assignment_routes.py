@@ -2336,7 +2336,14 @@ async def _advance_employee_work(
                 "unavailable", "missing", "ambiguous")
             for item in context.get("available_business_operations") or []
             if isinstance(item, dict))
-        if unread and (
+        connected_read_answer = next(
+            (observation for observation in observations
+             if isinstance(observation, Mapping)
+             and observation.get("kind") == "connected_read_answer"),
+            None)
+        if connected_read_answer is not None:
+            context["connected_read_answer"] = connected_read_answer
+        if (unread or connected_read_answer is not None) and (
                 not context.get("work_request_schemas")
                 or (needs_more_evidence and not waiting_open)):
             remaining = max(0.0, deadline - time.monotonic())
@@ -4396,7 +4403,8 @@ async def resolve_assignment_gap(
     rounds = await _continue_employee_after_answer(
         executor, run_id, current_user, db)
     if rounds:
-        return {**resumed, "adaptive_rounds": rounds}
+        projection = executor.status(run_id)
+        return {**projection, "adaptive_rounds": rounds}
     return resumed
 
 

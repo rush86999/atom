@@ -158,7 +158,67 @@ def evidence_observations(record: Mapping[str, Any]) -> List[Dict[str, Any]]:
         if observation["observation_id"] in consumed:
             continue
         observations.append(observation)
+    observation = _connected_read_answer_observation(record)
+    if observation is not None and observation["observation_id"] not in consumed:
+        observations.append(observation)
     return observations
+
+
+def _connected_read_answer_observation(record):
+    assignment, revision = (
+        record.get("assignment") or {},
+        record.get("task_revision") or {},
+    )
+    provenance = assignment.get("provenance") or {}
+    initial, questions = assignment.get("initial_questions"), revision.get("unresolved")
+    if (
+        assignment.get("steps")
+        or assignment.get("sources")
+        or assignment.get("status") in _TERMINAL
+        or revision.get("authorization") == "cancelled"
+    ):
+        return None
+    if (
+        provenance.get("started_from") != "employee_objective"
+        or not provenance.get("use_model")
+        or "retrieve" not in (assignment.get("authorized_actions") or [])
+        or not any(
+            (view or {}).get("parameters_schema")
+            for view in (action_views(assignment) or [])
+        )
+    ):
+        return None
+    if not (
+        isinstance(initial, list)
+        and len(initial) == 1
+        and isinstance(initial[0], dict)
+        and isinstance(questions, list)
+        and len(questions) == 1
+        and isinstance(questions[0], dict)
+    ):
+        return None
+    original, answer = initial[0], questions[0]
+    if (
+        original.get("question") != answer.get("question")
+        or original.get("concept") != answer.get("concept")
+        or original.get("kind") != "business_decision"
+        or answer.get("kind") != "business_decision"
+    ):
+        return None
+    question_id, resolution = answer.get("question_id"), answer.get("resolution")
+    if (
+        answer.get("status") != "resolved"
+        or not question_id
+        or not isinstance(resolution, str)
+        or not resolution.strip()
+        or len(resolution) > 400
+    ):
+        return None
+    return {
+        "kind": "connected_read_answer",
+        "question_id": question_id,
+        "observation_id": _json_identity([question_id, resolution]),
+    }
 
 
 def receiving_wait_covers_prerequisites(
@@ -193,6 +253,7 @@ def action_views(assignment: Mapping[str, Any]) -> List[Dict[str, Any]]:
     """Authorized registered external actions, without expanding authority."""
     from core.action_registry import action_registry
     from core.assignment_planner import _registered_action_effect
+    from core.employee_connected_reads import connected_read_view
 
     views = []
     for raw in assignment.get("authorized_actions") or []:
@@ -202,11 +263,15 @@ def action_views(assignment: Mapping[str, Any]) -> List[Dict[str, Any]]:
         action = action_registry.get_action(name)
         if action is None:
             continue
-        views.append({
+        view = {
             "action": name,
             "effect": _registered_action_effect(action),
             "description": getattr(action, "description", "") or "",
-        })
+        }
+        connected_view = connected_read_view(action)
+        if connected_view is not None:
+            view["parameters_schema"] = connected_view["parameters_schema"]
+        views.append(view)
     return views
 
 
@@ -433,6 +498,71 @@ def compile_evidence_read_patch(
     if not checked["valid"]:
         raise ValueError("; ".join(checked["errors"]))
     normalized = checked["proposal"]
+    connected_read_answer = context.get("connected_read_answer")
+    if isinstance(connected_read_answer, Mapping):
+        marker = dict(connected_read_answer)
+        if (normalized.get("clarification")
+                or assignment.get("steps")
+                or assignment.get("sources")):
+            raise ValueError(
+                "connected read answer must not include clarification, "
+                "steps, or sources")
+        read_candidates = normalized.get("evidence_reads") or []
+        if (len(read_candidates) != 1
+                or not isinstance(read_candidates[0], Mapping)):
+            raise ValueError(
+                "connected read answer must select a single action read")
+        read = dict(read_candidates[0])
+        if any(read.get(key) for key in ("source_id", "source", "binding")):
+            raise ValueError(
+                "connected read answer must be a pure action read")
+        name = str(read.get("action") or "").strip()
+        if not name:
+            raise ValueError(
+                "connected read answer must name an action")
+        authorized = assignment.get("authorized_actions") or []
+        if "retrieve" not in authorized or name not in authorized:
+            raise ValueError(
+                f"action {name!r} is not in the retained authorized scope")
+        from core.assignment_planner import _action_steps
+        from core.action_registry import action_registry
+        from core.employee_connected_reads import connected_read_view
+
+        view = connected_read_view(action_registry.get_action(name))
+        if view is None or view.get("action") != name:
+            raise ValueError(
+                f"registered action '{name}' is not an eligible connected read")
+        steps = _action_steps([dict(read)], depends_on=[])
+        if len(steps) != 1 or steps[0].get("operation_type") != "retrieve":
+            raise ValueError(
+                "connected read answer must compile to a single retrieve step")
+        add_steps = [
+            {
+                key: step.get(key) for key in (
+                    "step_id", "title", "operation_type", "adapter",
+                    "depends_on", "inputs", "effect", "requires", "required")
+                if step.get(key) is not None
+            }
+            for step in steps
+        ]
+        return {
+            "selected": [{"action": name}],
+            "patch": {
+                "patch_id": _json_identity(marker),
+                "base_task_version": int(context.get("task_version") or 0),
+                "base_plan_revision": int(
+                    assignment.get("plan_revision") or 1),
+                "reason": (
+                    "Read authorized connected action selected by the model"),
+                "observations": [marker],
+                "invalidate_steps": [],
+                "remove_steps": [],
+                "add_steps": add_steps,
+                "update_steps": [],
+                "add_facts": [],
+                "set_requires": {},
+            },
+        }
     by_handle = {
         source_handle(source): dict(source)
         for source in assignment.get("sources") or []

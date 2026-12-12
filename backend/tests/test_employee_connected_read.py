@@ -144,3 +144,67 @@ def test_read_projection_omits_invalid_source_proof(case):
     shown = assignment_projection(plan)["steps"][0]
     assert not shown.get("result_sources")
     assert not shown.get("result_value")
+
+
+def test_connected_answer_resumes_original_read_once(route_env, monkeypatch):
+    from core.task_lifecycle import open_unresolved_questions
+
+    reads = _patch_reads(monkeypatch)
+    contexts = []
+
+    async def propose(context, **kwargs):
+        contexts.append(context)
+        proposal = _proposal(ARGS) if len(contexts) > 1 else {
+            "proposal_kind": "clarification",
+            "reason": "The review requires the delivery details.",
+            "clarification": {"question": "Which receipt ID applies?",
+                              "concept": "receipt identifiers",
+                              "unblocks": "Compare delivered quantities."}}
+        return {"proposal": proposal, "source": "controlled_proposal",
+                "technical_fallback": False, "errors": []}
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    body = dict(_request(), objective=OBJECTIVE.replace(" and receipt 11", ""))
+    start = client.post("/api/assignments/from-objective", json=body)
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+    state = route_env["lifecycle"].get_task(run_id)
+    question, = open_unresolved_questions(state)
+    assert not reads
+    path = f"/api/assignments/{run_id}/gaps/{question['question_id']}/resolve"
+    answer = {"resolution": "Use receipt 11"}
+    response = client.post(path, json=answer)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    state = route_env["lifecycle"].get_task(run_id)
+    assert len(contexts) == 2, (state["assignment"]["status"],
+                                state["task_revision"]["unresolved"], result.get("adaptive_rounds"))
+    assert reads and len(reads) == 3, str(result.get("adaptive_rounds"))
+    step, = result["assignment"]["steps"]
+    assert step["result_value"] == "43.00"
+    assert step["result_unit"] == "CAD"
+    assert [s["resource_id"] for s in step["result_sources"]] == ["501", "601", "11"]
+    assert not open_unresolved_questions(state)
+    again = client.post(path, json=answer)
+    assert again.status_code == 200
+    assert len(contexts) == 2 and len(reads) == 3
+    assert route_env["calls"]["send"] == 0
+
+
+@pytest.mark.parametrize("resolution, qid, valid", [
+    ("Use receipt 11", "q", True), ("Use receipt 111", "q", False),
+    ("Use receipt 11", "other", False), ("Unknown", "q", False),
+])
+def test_answer_grounding_requires_exact_settled_value(resolution, qid, valid):
+    from api.assignment_routes import _employee_action_views
+    from core.employee_proposal import validate_employee_proposal
+    context = {"objective": OBJECTIVE.replace(" and receipt 11", ""),
+               "action_views": _employee_action_views([ACTION]),
+               "connected_read_answer": {"question_id": "q"},
+               "resolved_obligations": [{"question_id": qid, "question": "Is it 11?",
+                                         "resolution": resolution}]}
+    assert validate_employee_proposal(_proposal(ARGS), context)["valid"] is valid
+    del context["connected_read_answer"]
+    assert not validate_employee_proposal(_proposal(ARGS), context)["valid"]

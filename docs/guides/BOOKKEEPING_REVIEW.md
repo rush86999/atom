@@ -22,7 +22,9 @@ Include the exact record IDs in your objective. For example, try this wording wi
 
 > Review supplier bill 501 for organization 123 against purchase order 601 and receipt 11. Report the total and sources. No posting.
 
-Start the assignment. For a successful comparison, expand **Verify sources** beside the amount to check the bill, order and receipt IDs. If a version is unavailable, check the current record in Zoho before relying on the result. The amount is evidence for review. Further work on the assignment can still be outstanding.
+Start the assignment. If Atom asks for a missing receipt ID before any lookup, answer in the same assignment. For example, enter “Use receipt 11” with the correct internal ID. Atom can then use that answer to look up the records you authorized. The answer identifies a record. Only the retrieved records support the comparison.
+
+For a successful comparison, expand **Verify sources** beside the amount to check the bill, order and receipt IDs. If a version is unavailable, check the current record in Zoho before relying on the result. The amount is evidence for review. Further work on the assignment can still be outstanding.
 
 ### Calling the action directly
 
