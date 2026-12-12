@@ -558,3 +558,84 @@ def test_paired_reply_quote_document_leaves_other_documents_alone():
     context["assignment"]["steps"][2]["inputs"]["reply_from_total"] = False
     assert _paired_reply_quote_step(context) is None
     assert _compose_paired_reply_quote_content({}, context) is None
+
+
+@pytest.mark.parametrize("result", [
+    # Subtotal amount disagrees with the aggregate total.
+    {**_sum_result(), "subtotals": {"USD": {"value": "74.00", "rows": 3}}},
+    # Subtotal for the reported currency is missing.
+    {**_sum_result(), "subtotals": {}},
+    # Malformed subtotal value.
+    {**_sum_result(), "subtotals": {"USD": {"value": "not-a-number", "rows": 3}}},
+    # Malformed value entry.
+    {**_sum_result(), "values": [{"currency": "USD", "value": "not-a-number", "rows": 3}]},
+    # Subtotal rows disagree with the value entry rows.
+    {**_sum_result(), "subtotals": {"USD": {"value": "75.00", "rows": 2}}},
+    # Subtotal rows disagree with selected_count.
+    {**_sum_result(), "selected_count": 4},
+    # Nonfinite totals.
+    _sum_result(total="NaN"),
+    _sum_result(total="Infinity"),
+    _sum_result(total="-Infinity"),
+    # Malformed total.
+    _sum_result(total="not-a-number"),
+    # Currency is not three letters.
+    _sum_result(currency="US"),
+    _sum_result(currency="USDD"),
+    _sum_result(currency="US1"),
+])
+def test_reply_body_rejects_invalid_aggregate_subtotals(result):
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(
+            _reply_inputs(), _context("dataset.aggregate", result))
+
+
+@pytest.mark.parametrize("result", [
+    _quote_result(total="NaN"),
+    _quote_result(total="Infinity"),
+    _quote_result(total="-Infinity"),
+])
+def test_reply_body_rejects_nonfinite_quote_totals(result):
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(
+            _reply_inputs(), _context("quote.calculate", result))
+
+
+def test_reply_body_keeps_quote_total_with_distinct_tax_subtotal():
+    result = _quote_result(total="107.25", subtotal="100.00")
+    assert _validated_reply_total(
+        _reply_inputs(), _context("quote.calculate", result)
+    ) == ("107.25", "USD")
+    assert "107.25" in _compose_reply_total_body(
+        _reply_inputs(), _context("quote.calculate", result))
+
+
+@pytest.mark.parametrize("total", ["0.00", "-12.50"])
+def test_reply_body_accepts_zero_and_negative_aggregate_totals(total):
+    result = _sum_result(total=total)
+    assert _validated_reply_total(
+        _reply_inputs(), _context("dataset.aggregate", result)
+    ) == (total, "USD")
+    assert f"The requested total is {total} USD." in _compose_reply_total_body(
+        _reply_inputs(), _context("dataset.aggregate", result))
+
+
+def test_total_body_preserves_numeric_zero_with_truncated_rows():
+    result = _sum_result(total=0)
+    result.update(selected_count=3, rows=[{"row": 2}])
+
+    body = _compose_reply_total_body(
+        _reply_inputs(), _context("dataset.aggregate", result)
+    )
+
+    assert "The requested total is 0 USD." in body
+
+
+@pytest.mark.parametrize("value", ["1,2", "1e4", "sNaN", "1_000", True])
+def test_total_body_rejects_malformed_total(value):
+    result = _sum_result(total=value)
+
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(
+            _reply_inputs(), _context("dataset.aggregate", result)
+        )
