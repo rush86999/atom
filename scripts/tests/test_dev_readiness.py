@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Deterministic tests for the dev readiness gate."""
 
+import contextlib
+import io
 import json
+import socket
 import sys
 import threading
 import unittest
@@ -204,6 +207,57 @@ class ReadinessTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertEqual(result.kind, "child-exit")
         self.assertEqual(clock.now, 0.0)
+
+
+class PreflightTests(unittest.TestCase):
+    def free_port(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            return sock.getsockname()[1]
+
+    def run_preflight(self, backend, frontend):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            status = dr.preflight(backend, frontend)
+        return status, stderr.getvalue()
+
+    def test_distinct_available_ports_pass(self):
+        backend = self.free_port()
+        frontend = self.free_port()
+        while frontend == backend:
+            frontend = self.free_port()
+        status, message = self.run_preflight(backend, frontend)
+        self.assertEqual(status, 0)
+        self.assertEqual(message, "")
+
+    def test_existing_localhost_listener_is_reported(self):
+        server = _Server(_backend_ok)
+        self.addCleanup(server.close)
+        frontend = self.free_port()
+        while frontend == server.port:
+            frontend = self.free_port()
+
+        status, message = self.run_preflight(server.port, frontend)
+
+        self.assertNotEqual(status, 0)
+        self.assertEqual(server.paths, [])
+        self.assertIn("backend", message)
+        self.assertIn(str(server.port), message)
+        self.assertIn("BACKEND_PORT", message)
+
+    def test_invalid_ports_are_rejected(self):
+        frontend = self.free_port()
+        for backend, frontend_port in ((0, frontend), (65536, frontend), (frontend, 0)):
+            with self.subTest(backend=backend, frontend=frontend_port):
+                status, message = self.run_preflight(backend, frontend_port)
+                self.assertNotEqual(status, 0)
+                self.assertIn("must be an integer between 1 and 65535", message)
+
+    def test_same_port_is_rejected(self):
+        port = self.free_port()
+        status, message = self.run_preflight(port, port)
+        self.assertNotEqual(status, 0)
+        self.assertIn("must be distinct", message)
 
 
 if __name__ == "__main__":

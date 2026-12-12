@@ -20,6 +20,14 @@ if [ ! -f "backend/.env" ]; then
     exit 1
 fi
 
+# Fail before starting servers or writing config if a configured port is
+# already taken. Never stops or reuses an existing listener.
+if ! python3 scripts/dev_readiness.py --preflight \
+    --backend-port "$BACKEND_PORT" \
+    --frontend-port "$FRONTEND_PORT"; then
+    exit 1
+fi
+
 # Start backend (the FULL app — same as `make backend`)
 echo "Starting backend on :$BACKEND_PORT..."
 cd backend

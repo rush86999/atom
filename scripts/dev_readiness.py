@@ -7,6 +7,7 @@ import argparse
 import http.client
 import json
 import os
+import socket
 import sys
 import time
 import urllib.error
@@ -19,6 +20,10 @@ POLL_INTERVAL = 0.25
 REQUEST_TIMEOUT = 2.0
 MAX_BODY = 1024 * 1024
 LOOPBACK = "127.0.0.1"
+PORT_MIN = 1
+PORT_MAX = 65535
+PREFLIGHT_TIMEOUT = 0.5
+LOOPBACKS = ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1"))
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -194,6 +199,74 @@ def pid_is_alive(pid: int) -> bool:
     return True
 
 
+def validate_ports(backend_port: int, frontend_port: int) -> Optional[str]:
+    for name, port in (("BACKEND_PORT", backend_port), ("FRONTEND_PORT", frontend_port)):
+        if not PORT_MIN <= port <= PORT_MAX:
+            return (
+                f"{name} must be an integer between {PORT_MIN} and {PORT_MAX} "
+                f"(got {port})."
+            )
+    if backend_port == frontend_port:
+        return (
+            "BACKEND_PORT and FRONTEND_PORT must be distinct "
+            f"(both {backend_port})."
+        )
+    return None
+
+
+def _has_loopback_listener(port: int, timeout: float = PREFLIGHT_TIMEOUT) -> bool:
+    for family, host in LOOPBACKS:
+        try:
+            sock = socket.socket(family, socket.SOCK_STREAM)
+        except OSError:
+            continue  # IPv6 may be unavailable.
+        try:
+            sock.settimeout(timeout)
+            try:
+                if sock.connect_ex((host, port)) == 0:
+                    return True
+            except TimeoutError:
+                return True
+            except OSError:
+                continue
+        finally:
+            sock.close()
+    return False
+
+
+def preflight(
+    backend_port: int,
+    frontend_port: int,
+    timeout: float = PREFLIGHT_TIMEOUT,
+) -> int:
+    error = validate_ports(backend_port, frontend_port)
+    if error:
+        print(f"❌ {error}", file=sys.stderr)
+        return 2
+
+    conflicts = [
+        (service, variable, port)
+        for service, variable, port in (
+            ("backend", "BACKEND_PORT", backend_port),
+            ("frontend", "FRONTEND_PORT", frontend_port),
+        )
+        if _has_loopback_listener(port, timeout)
+    ]
+    if not conflicts:
+        return 0
+
+    for service, variable, port in conflicts:
+        print(
+            f"❌ {service} port {port} is already in use on loopback.",
+            file=sys.stderr,
+        )
+        print(
+            f"   Set {variable}=<a different port> and run again.",
+            file=sys.stderr,
+        )
+    return 1
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Wait for Atom dev servers to become ready.")
     parser.add_argument("--backend-port", type=int, required=True)
@@ -201,7 +274,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--backend-pid", type=int)
     parser.add_argument("--frontend-pid", type=int)
     parser.add_argument("--deadline", type=float, default=DEFAULT_DEADLINE)
+    parser.add_argument(
+        "--preflight",
+        action="store_true",
+        help="Only check that the configured ports are valid and free.",
+    )
     args = parser.parse_args(argv)
+
+    if args.preflight:
+        return preflight(args.backend_port, args.frontend_port)
 
     pids = tuple(pid for pid in (args.backend_pid, args.frontend_pid) if pid)
     is_alive = (lambda: all(pid_is_alive(pid) for pid in pids)) if pids else None

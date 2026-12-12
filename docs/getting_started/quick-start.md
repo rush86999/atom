@@ -86,7 +86,10 @@ judgment. For your next workflow, use the [verified demo guide](../demo/VERIFIED
 
 ## Busy ports
 
-Use matching ports for startup and the sample:
+If either port is already in use, `make dev` stops before launching the
+servers. Check whether Atom is already running in another terminal. To use
+the app on other ports, choose two different unused ports and use the same pair
+when loading the sample.
 
 ~~~bash
 BACKEND_PORT=8101 FRONTEND_PORT=3101 make dev
