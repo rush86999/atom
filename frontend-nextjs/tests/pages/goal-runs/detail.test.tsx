@@ -718,3 +718,85 @@ describe("Goal utility target (GOAL-02)", () => {
     expect(await screen.findByTestId("goal-utility-ranking")).toBeInTheDocument();
   });
 });
+
+/**
+ * Decision-log identity (2026-12-12). The reviewer is stored for overrides
+ * and approvals, and an override may record the correction scope the reviewer
+ * requested. Both are audit facts: show them when present, never infer a
+ * missing legacy field, and never imply a lesson was saved.
+ */
+describe("GoalRun detail — decision log identity", () => {
+  beforeEach(() => {
+    mockUseUserRole.mockReturnValue(supervisorRole);
+  });
+
+  it("shows the reviewer and requested correction scope for an override", async () => {
+    const reviewer = "reviewer-a1b2c3d4-e5f6-7890-abcd-ef1234567890";
+    getGoalRun.mockResolvedValue(run({
+      decision_log: [{
+        ts: "2026-12-01T10:00:00Z",
+        kind: "override",
+        decision: "ASK_HUMAN",
+        reviewer,
+        guidance_scope: "goal",
+      }],
+    }));
+    render(<GoalRunDetailPage />);
+
+    const reviewerEl = await waitFor(() => screen.getByTestId("decision-reviewer"));
+    expect(reviewerEl).toHaveTextContent(reviewer);
+    expect(reviewerEl).toHaveTextContent(/reviewer/i);
+    expect(reviewerEl.className).toContain("break-words");
+
+    const scope = screen.getByTestId("decision-guidance-scope");
+    expect(scope).toHaveTextContent("This goal only");
+    expect(scope).toHaveTextContent(/requested correction scope/i);
+    expect(scope.textContent).not.toMatch(/lesson|saved/i);
+  });
+
+  it("shows the global requested correction scope for an override", async () => {
+    getGoalRun.mockResolvedValue(run({
+      decision_log: [{
+        ts: "2026-12-01T10:00:00Z",
+        kind: "override",
+        reviewer: "supervisor-9",
+        guidance_scope: "global",
+      }],
+    }));
+    render(<GoalRunDetailPage />);
+
+    const scope = await waitFor(() => screen.getByTestId("decision-guidance-scope"));
+    expect(scope).toHaveTextContent("All of this agent's work");
+  });
+
+  it("shows an approval's reviewer but omits a scope it did not request", async () => {
+    getGoalRun.mockResolvedValue(run({
+      decision_log: [{
+        ts: "2026-12-01T10:00:00Z",
+        kind: "approved",
+        reviewer: "supervisor-9",
+      }],
+    }));
+    render(<GoalRunDetailPage />);
+
+    const reviewerEl = await waitFor(() => screen.getByTestId("decision-reviewer"));
+    expect(reviewerEl).toHaveTextContent("supervisor-9");
+    expect(screen.queryByTestId("decision-guidance-scope")).toBeNull();
+  });
+
+  it("omits missing reviewer and scope from legacy history instead of inferring", async () => {
+    getGoalRun.mockResolvedValue(run({
+      decision_log: [{
+        ts: "2026-01-01T00:00:00Z",
+        kind: "decision",
+        decision: "ADVANCE",
+        rationale: "legacy row",
+      }],
+    }));
+    render(<GoalRunDetailPage />);
+
+    await waitFor(() => screen.getByTestId("decision-rationale"));
+    expect(screen.queryByTestId("decision-reviewer")).toBeNull();
+    expect(screen.queryByTestId("decision-guidance-scope")).toBeNull();
+  });
+});

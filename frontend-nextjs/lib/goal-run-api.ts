@@ -110,6 +110,10 @@ export interface DecisionEntry {
   confidence?: number;
   hitl_id?: string;
   reviewer?: string;
+  /** The scope the reviewer requested for an override correction, when the
+   *  backend recorded one. Known values are 'goal' and 'global'; legacy
+   *  entries omit it, and any other value is ignored rather than inferred. */
+  guidance_scope?: string;
   /**
    * Exact reviewed pending-decision identity/binding. A public approval must
    * echo these; the backend refuses an unbound or stale approval rather than
