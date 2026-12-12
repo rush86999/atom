@@ -83,6 +83,13 @@ function sourceKey(source: AssignmentSource): string {
   return `${source.dataset_name || ""}::${source.sheet || ""}`;
 }
 
+function realSourceColumns(source: AssignmentSource | null): string[] {
+  return (source?.columns || []).filter(
+    (column) => typeof column === "string" && column !== ""
+      && !column.startsWith("_")
+  );
+}
+
 const STATE_STYLES: Record<string, string> = {
   completed: "bg-emerald-100 text-emerald-800",
   running: "bg-indigo-100 text-indigo-800",
@@ -221,6 +228,8 @@ export function AssignmentPanel({
   const [quoteCurrency, setQuoteCurrency] = useState("");
   const [quoteFreight, setQuoteFreight] = useState("");
   const [quoteTax, setQuoteTax] = useState("");
+  const [rowFilterColumn, setRowFilterColumn] = useState("");
+  const [rowFilterValue, setRowFilterValue] = useState("");
   const [pendingLaunch, setPendingLaunch] = useState<LaunchIntent | null>(null);
   const [launchReady, setLaunchReady] = useState(false);
   const refreshLaunch = useCallback(async () => {
@@ -332,6 +341,11 @@ export function AssignmentPanel({
   }, [linkedRunId]);
 
   useEffect(() => {
+    setRowFilterColumn("");
+    setRowFilterValue("");
+  }, [selectedSourceKey]);
+
+  useEffect(() => {
     if (selected) refreshDetail(selected);
   }, [selected, refreshDetail]);
 
@@ -390,6 +404,22 @@ export function AssignmentPanel({
       : documentReplySum;
   const documentReplySubject =
     quoteMode === "sum" ? "Requested total" : "Your quote";
+  const rowScopeColumnOptions = realSourceColumns(selectedSource);
+  const ordinaryAggregatePath = !isDocumentReply
+    && !startDraft.lineItems.trim()
+    && !startDraft.employeeDecides
+    && !startDraft.discover
+    && Boolean(selectedSource)
+    && (measure === "__count__"
+      || (measure !== "" && measure !== "__custom__"
+        && Boolean(selectedSource?.numeric_columns?.includes(measure))));
+  const rowScopeApplies = Boolean(selectedSource)
+    && !startDraft.employeeDecides
+    && !startDraft.discover
+    && ((isDocumentReply && quoteMode === "sum") || ordinaryAggregatePath);
+  const rowScopeIncomplete = rowScopeApplies
+    && (rowFilterColumn !== "" || rowFilterValue !== "")
+    && (!rowFilterColumn || !rowFilterValue.trim());
 
   const start = async () => {
     setBusy(true);
@@ -397,6 +427,11 @@ export function AssignmentPanel({
     try {
       if (!launchReady || pendingLaunch) {
         throw new Error("Check the original submission before starting another task.");
+      }
+      if (rowScopeIncomplete) {
+        setError("Enter an exact row scope value, or choose all rows.");
+        setBusy(false);
+        return;
       }
       const chosenSources = startDraft.employeeDecides
         ? selectedSourceKeys
@@ -480,6 +515,8 @@ export function AssignmentPanel({
           scopeQuery: "",
           employeeDecides: false,
         });
+        setRowFilterColumn("");
+        setRowFilterValue("");
         setSelected(result.run_id);
         await refreshList();
         await refreshDetail(result.run_id);
@@ -513,6 +550,9 @@ export function AssignmentPanel({
       const measureValue = measure === "__custom__"
         ? customMeasure.trim()
         : measure;
+      const aggregateFilters = rowScopeApplies && rowFilterColumn
+        ? [{ column: rowFilterColumn, operator: "eq", value: rowFilterValue }]
+        : undefined;
       if (isDocumentReply) {
         if (quoteMode === "guided") {
           if (!quoteGuidedReady) {
@@ -572,7 +612,11 @@ export function AssignmentPanel({
             return;
           }
           payload.calculation = {
-            aggregate: { operation: "sum", value_column: measure },
+            aggregate: {
+              operation: "sum",
+              value_column: measure,
+              ...(aggregateFilters ? { filters: aggregateFilters } : {}),
+            },
           };
         }
       } else if (startDraft.lineItems.trim()) {
@@ -596,8 +640,15 @@ export function AssignmentPanel({
       } else if (measureValue) {
         payload.calculation = {
           aggregate: measureValue === "__count__"
-            ? { operation: "count" }
-            : { operation: "sum", value_column: measureValue },
+            ? {
+                operation: "count",
+                ...(aggregateFilters ? { filters: aggregateFilters } : {}),
+              }
+            : {
+                operation: "sum",
+                value_column: measureValue,
+                ...(aggregateFilters ? { filters: aggregateFilters } : {}),
+              },
         };
       } else if (startDraft.expression.trim()) {
         payload.calculation = {
@@ -664,6 +715,8 @@ export function AssignmentPanel({
       setQuoteCurrency("");
       setQuoteFreight("");
       setQuoteTax("");
+      setRowFilterColumn("");
+      setRowFilterValue("");
       setMeasure("");
       setCustomMeasure("");
       setQualification("");
@@ -986,7 +1039,7 @@ export function AssignmentPanel({
                 data-testid="assignment-quote-mode-select"
               >
                 <option value="guided">Quote line items</option>
-                <option value="sum">Sum whole source</option>
+                <option value="sum">Sum source rows</option>
                 <option value="json">Advanced quote JSON</option>
               </select>
             </>
@@ -1044,6 +1097,55 @@ export function AssignmentPanel({
             data-testid="assignment-custom-measure-input"
             disabled={isDocumentReply}
           />
+        ) : null}
+        {rowScopeApplies ? (
+          <div
+            className="space-y-1 rounded border bg-white p-1.5"
+            data-testid="assignment-row-scope"
+          >
+            <div className="flex gap-1">
+              <select
+                value={rowFilterColumn}
+                onChange={(e) => {
+                  setRowFilterColumn(e.target.value);
+                  setRowFilterValue("");
+                }}
+                className="min-w-0 flex-1 rounded border px-1.5 py-1"
+                aria-label="Exact row scope column"
+                data-testid="assignment-row-scope-column"
+              >
+                <option value="">All rows</option>
+                {rowScopeColumnOptions.map((column) => (
+                  <option key={column} value={column}>
+                    {column}
+                  </option>
+                ))}
+              </select>
+              {rowFilterColumn ? (
+                <input
+                  value={rowFilterValue}
+                  onChange={(e) => setRowFilterValue(e.target.value)}
+                  placeholder="Exact value (case-sensitive)"
+                  className="min-w-0 flex-1 rounded border px-1.5 py-1"
+                  aria-label="Exact row scope value"
+                  data-testid="assignment-row-scope-value"
+                />
+              ) : null}
+            </div>
+            <p
+              className="text-[10px] text-muted-foreground"
+              data-testid="assignment-row-scope-note"
+            >
+              {rowFilterColumn
+                ? "Only rows matching this exact value are included."
+                : "All rows in this source are included."}
+            </p>
+            {rowScopeIncomplete ? (
+              <p className="text-[10px] text-rose-700">
+                Enter an exact value or choose all rows.
+              </p>
+            ) : null}
+          </div>
         ) : null}
         {isDocumentReply ? (
           <div
@@ -1208,7 +1310,9 @@ export function AssignmentPanel({
             ) : null}
             {quoteMode === "sum" ? (
               <p data-testid="assignment-document-reply-sum-warning">
-                Sum covers the whole source: every selected row is included.
+                {rowFilterColumn
+                  ? "Check the selected rows before using the total. "
+                  : "Sum covers the whole source: every selected row is included. "}
                 This mode is not combined with item lines or advanced JSON.
               </p>
             ) : null}
@@ -1418,7 +1522,8 @@ export function AssignmentPanel({
             (!startDraft.discover && !startDraft.employeeDecides
               && !selectedSource) ||
             (startDraft.discover && !startDraft.scopeQuery.trim()) ||
-            (isDocumentReply && !documentReplyCalculationReady)
+            (isDocumentReply && !documentReplyCalculationReady) ||
+            rowScopeIncomplete
           }
           onClick={start}
           data-testid="assignment-start-button"
@@ -1885,6 +1990,16 @@ export function AssignmentPanel({
                       {s.result_measure ? (
                         <span className="text-muted-foreground">
                           {" "}· {s.result_measure}
+                        </span>
+                      ) : null}
+                      {s.row_scope ? (
+                        <span
+                          className="text-muted-foreground"
+                          data-testid={`assignment-result-row-scope-${s.step_id}`}
+                        >
+                          {" "}· Exact match on {s.row_scope.column} ·{" "}
+                          {s.row_scope.selected_count} matching{" "}
+                          {s.row_scope.selected_count === 1 ? "row" : "rows"}.
                         </span>
                       ) : null}
                     </li>

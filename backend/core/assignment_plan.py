@@ -789,6 +789,49 @@ def derive_state(
     return "blocked"
 
 
+def _projected_row_scope(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Bounded row scope for one applied aggregate step.
+
+    The executor reads ``step.inputs.filters`` exclusively and compares the
+    literal ``operator`` key against ``"eq"``. Project only that exact shape:
+    no aliases and no result-side fallback. Only the equality column name and
+    the selected row count leave this projection; the filter value, aggregate
+    value, raw records and the filter object itself stay out of the read model.
+    """
+    if step.get("adapter") != "dataset.aggregate":
+        return None
+    if step.get("status") != "applied":
+        return None
+    result = step.get("result")
+    if not isinstance(result, dict):
+        return None
+    selected_count = result.get("selected_count")
+    if (isinstance(selected_count, bool)
+            or not isinstance(selected_count, int)
+            or selected_count < 0):
+        return None
+    inputs = step.get("inputs")
+    if not isinstance(inputs, dict):
+        return None
+    filters = inputs.get("filters")
+    if not isinstance(filters, list) or len(filters) != 1:
+        return None
+    raw_filter = filters[0]
+    if not isinstance(raw_filter, dict):
+        return None
+    if raw_filter.get("operator") != "eq":
+        return None
+    if "value" not in raw_filter:
+        return None
+    raw_column = raw_filter.get("column")
+    if not isinstance(raw_column, str):
+        return None
+    column = _bounded(raw_column.strip(), 200)
+    if not column or column.startswith("_"):
+        return None
+    return {"column": column, "selected_count": selected_count}
+
+
 def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
     """Bounded read model — no raw source content or secrets."""
     if not isinstance(assignment, dict):
@@ -808,7 +851,7 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
             "running": "safe_to_reenter_under_claim",
             "pending": "safe_to_resume",
         }.get(status, "unknown")
-        steps.append({
+        step_view = {
             "step_id": step.get("step_id"),
             "title": step.get("title"),
             "operation_type": step.get("operation_type"),
@@ -848,7 +891,11 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
             "standing_authority_receipt": copy.deepcopy(
                 step.get("standing_authority_receipt") or {}),
             "failure": copy.deepcopy(step.get("failure") or {}),
-        })
+        }
+        row_scope = _projected_row_scope(step)
+        if row_scope is not None:
+            step_view["row_scope"] = row_scope
+        steps.append(step_view)
     sources = assignment.get("sources") or []
     mappings = []
     for raw in (assignment.get("teaching_snapshot") or {}).get(

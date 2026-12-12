@@ -585,6 +585,7 @@ test("explicit sum mode warns that the sum covers the whole source", async () =>
   expect(body.calculation.currency).toBeUndefined();
   expect(body.calculation.freight).toBeUndefined();
   expect(body.calculation.tax).toBeUndefined();
+  expect(body.calculation.aggregate.filters).toBeUndefined();
 });
 
 test("non-sales expense report sum uses the requested total without quote fields or send", async () => {
@@ -613,7 +614,7 @@ test("non-sales expense report sum uses the requested total without quote fields
   expect(within(modeSelect).getAllByRole("option")
     .map((option) => option.textContent)).toEqual([
       "Quote line items",
-      "Sum whole source",
+      "Sum source rows",
       "Advanced quote JSON",
     ]);
   fireEvent.change(modeSelect, { target: { value: "sum" } });
@@ -653,6 +654,255 @@ test("non-sales expense report sum uses the requested total without quote fields
   expect(body.deliverables[1]).not.toHaveProperty("body");
   expect(body.deliverables[1]).not.toHaveProperty("recipient");
   expect(body.deliverables[1]).not.toHaveProperty("send");
+  expect(body.calculation.aggregate.filters).toBeUndefined();
+});
+
+test("scoped expense sum totals only exact matching rows", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "expense-report",
+    sheet: "Expenses",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "expenses-1",
+    source_version: "v1",
+    columns: ["Category", "Amount", "__row_id"],
+    numeric_columns: ["Amount"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Total travel expenses for finance" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-mode-select"), {
+    target: { value: "sum" },
+  });
+  await screen.findByRole("option", { name: "Sum Amount" });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "Amount" },
+  });
+  const scopeColumns = within(screen.getByTestId("assignment-row-scope-column"))
+    .getAllByRole("option").map((option) => option.textContent);
+  expect(scopeColumns).toEqual(["All rows", "Category", "Amount"]);
+  fireEvent.change(screen.getByTestId("assignment-row-scope-column"), {
+    target: { value: "Category" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-value"), {
+    target: { value: "Travel" },
+  });
+  expect(screen.getByTestId("assignment-row-scope-note").textContent)
+    .toContain("Only rows matching this exact value are included.");
+  expect(screen.getByTestId("assignment-document-reply-sum-warning").textContent)
+    .toContain("Check the selected rows before using the total.");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual({
+    aggregate: {
+      operation: "sum",
+      value_column: "Amount",
+      filters: [{ column: "Category", operator: "eq", value: "Travel" }],
+    },
+  });
+  expect(body.calculation.line_items).toBeUndefined();
+});
+
+test("scoped count totals rows matching an exact source value", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "expense-report",
+    sheet: "Expenses",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "expenses-1",
+    source_version: "v1",
+    columns: ["Status", "Amount"],
+    numeric_columns: ["Amount"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Count open expense rows" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "__count__" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-column"), {
+    target: { value: "Status" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-value"), {
+    target: { value: "Open" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual({
+    aggregate: {
+      operation: "count",
+      filters: [{ column: "Status", operator: "eq", value: "Open" }],
+    },
+  });
+  expect(body.calculation.aggregate.value_column).toBeUndefined();
+});
+
+test("blank exact row scope blocks launch instead of summing all rows", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "expense-report",
+    sheet: "Expenses",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "expenses-1",
+    source_version: "v1",
+    columns: ["Category", "Amount"],
+    numeric_columns: ["Amount"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Total a scoped expense subset" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "Amount" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.change(screen.getByTestId("assignment-row-scope-column"), {
+    target: { value: "Category" },
+  });
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  fireEvent.change(screen.getByTestId("assignment-row-scope-value"), {
+    target: { value: "   " },
+  });
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByTestId("assignment-row-scope-value"), {
+    target: { value: "Travel" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+});
+
+test("row scope resets on source change and successful launch", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "expense-report",
+      sheet: "Expenses",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "expenses-1",
+      source_version: "v1",
+      columns: ["Category", "Amount"],
+      numeric_columns: ["Amount"],
+    },
+    {
+      dataset_name: "other-report",
+      sheet: "Other",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "other-1",
+      source_version: "v1",
+      columns: ["Status", "Amount"],
+      numeric_columns: ["Amount"],
+    },
+  ]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Total travel expenses" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-mode-select"), {
+    target: { value: "sum" },
+  });
+  await screen.findByRole("option", { name: "Sum Amount" });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "Amount" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-column"), {
+    target: { value: "Category" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-value"), {
+    target: { value: "Travel" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-source-select"), {
+    target: { value: "other-report::Other" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-row-scope-column")).toHaveValue(""));
+  expect(screen.queryByTestId("assignment-row-scope-value"))
+    .not.toBeInTheDocument();
+  fireEvent.change(screen.getByTestId("assignment-source-select"), {
+    target: { value: "expense-report::Expenses" },
+  });
+  await screen.findByRole("option", { name: "Sum Amount" });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "Amount" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-column"), {
+    target: { value: "Category" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-value"), {
+    target: { value: "Travel" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-deliverable-kind")).toHaveValue("document"));
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-quote-mode-select")).toHaveValue("guided"));
+  fireEvent.change(screen.getByTestId("assignment-quote-mode-select"), {
+    target: { value: "sum" },
+  });
+  await screen.findByRole("option", { name: "Sum Amount" });
+  expect(screen.getByTestId("assignment-row-scope-column")).toHaveValue("");
+  expect(screen.queryByTestId("assignment-row-scope-value"))
+    .not.toBeInTheDocument();
+});
+
+test("applied result shows an exact row scope match without exposing the value", async () => {
+  const scoped = JSON.parse(JSON.stringify(detail));
+  scoped.assignment.steps[0].result_value = "0";
+  scoped.assignment.steps[0].result_unit = "USD";
+  scoped.assignment.steps[0].result_measure = "Total";
+  scoped.assignment.steps[0].row_scope = {
+    column: "Category",
+    selected_count: 0,
+    value: "Travel",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  expect(result.textContent).toContain(
+    "Exact match on Category · 0 matching rows.");
+  expect(result.textContent).not.toContain("Travel");
 });
 
 test("explicit advanced JSON mode sends only the JSON alternative", async () => {
