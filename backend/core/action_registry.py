@@ -1168,12 +1168,20 @@ async def _canvas_update(args: Dict[str, Any], context: Dict[str, Any]) -> Dict[
     user_id = _context_user_id(context)
     if not user_id:
         return {"success": False, "error": "Authenticated user is required to update a canvas"}
+    operation_kwargs = {}
+    operation_id = (context or {}).get("operation_id")
+    if operation_id:
+        # Operation identity is server-owned: use handler context only, never
+        # model args, and bind it to this content for replayed calls.
+        operation_kwargs["operation_id"] = operation_id
+        operation_kwargs["bind_operation_material"] = True
     return await update_canvas_content(
         user_id=user_id,
         canvas_id=str(canvas_id),
         content=content,
         canvas_type=args.get("canvas_type", "generic"),
         title=args.get("title"),
+        **operation_kwargs,
     )
 
 

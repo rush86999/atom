@@ -199,6 +199,172 @@ beforeEach(() => {
   (reconcileAssignmentStep as jest.Mock).mockResolvedValue(detail);
 });
 
+test("duplicated summary objectives show local time with dateTime and a short run label", async () => {
+  const createdAt = "2026-12-11T10:20:30.000Z";
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "run-alpha-1234",
+      created_at: createdAt,
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-alpha",
+        objective: "Prepare the weekly report",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "run-beta-5678",
+      created_at: null,
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-beta",
+        objective: "Prepare the weekly report",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+  ]);
+  render(<AssignmentPanel />);
+  const first = await screen.findByTestId("assignment-summary-run-alpha-1234");
+  const second = screen.getByTestId("assignment-summary-run-beta-5678");
+
+  expect(first).toHaveTextContent("Run run-alph");
+  expect(second).toHaveTextContent("Run run-beta");
+  const time = first.querySelector("time");
+  expect(time).not.toBeNull();
+  expect(time?.getAttribute("dateTime")).toBe(createdAt);
+  expect(time?.textContent).toBe(new Date(createdAt).toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }));
+  expect(second.querySelector("time")).toBeNull();
+});
+
+test("duplicated summaries omit invalid or missing times but keep the run label", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "invalid-run-1",
+      created_at: "not-a-date",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-invalid",
+        objective: "Repeated objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "missing-run-2",
+      created_at: null,
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-missing",
+        objective: "Repeated objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+  ]);
+  render(<AssignmentPanel />);
+  const first = await screen.findByTestId("assignment-summary-invalid-run-1");
+  const second = screen.getByTestId("assignment-summary-missing-run-2");
+
+  expect(first).toHaveTextContent("Run invalid-");
+  expect(second).toHaveTextContent("Run missing-");
+  expect(first.querySelector("time")).toBeNull();
+  expect(second.querySelector("time")).toBeNull();
+  expect(first).not.toHaveTextContent("Invalid Date");
+});
+
+test("duplicated summary run labels use the full ID when the first 8 characters collide", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "abcdefgh-one",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-collision-one",
+        objective: "Repeated objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "abcdefgh-two",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-collision-two",
+        objective: "Repeated objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+  ]);
+  render(<AssignmentPanel />);
+  const first = await screen.findByTestId("assignment-summary-abcdefgh-one");
+  const second = screen.getByTestId("assignment-summary-abcdefgh-two");
+
+  expect(first).toHaveTextContent("Run abcdefgh-one");
+  expect(second).toHaveTextContent("Run abcdefgh-two");
+});
+
+test("unique summary objectives keep the existing row without duplicate context", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "dup-run-1111",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-dup-one",
+        objective: "Repeated objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "dup-run-2222",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-dup-two",
+        objective: "Repeated objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "solo-run-3333",
+      created_at: "2026-12-11T10:20:30.000Z",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-solo",
+        objective: "Unique objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+  ]);
+  render(<AssignmentPanel />);
+  const unique = await screen.findByTestId("assignment-summary-solo-run-3333");
+
+  expect(unique).toHaveTextContent("Unique objective");
+  expect(unique).not.toHaveTextContent("Run ");
+  expect(unique.querySelector("time")).toBeNull();
+  expect(screen.queryByTestId(
+    "assignment-summary-identity-solo-run-3333")).not.toBeInTheDocument();
+});
+
 test("document + reply draft starts an internal document with a review reply draft", async () => {
   (listAssignmentSources as jest.Mock).mockResolvedValue([{
     dataset_name: "quote-lines",
@@ -905,6 +1071,37 @@ test("applied result shows an exact row scope match without exposing the value",
   expect(result.textContent).toContain(
     "Exact match on Category · 0 matching rows.");
   expect(result.textContent).not.toContain("Travel");
+});
+
+test("applied result suppresses a duplicate measure but keeps distinct measures and row scope", async () => {
+  const scoped = JSON.parse(JSON.stringify(detail));
+  scoped.assignment.steps[0].result_value = "2";
+  scoped.assignment.steps[0].result_unit = "rows";
+  scoped.assignment.steps[0].result_measure = " rows ";
+  scoped.assignment.steps[0].row_scope = {
+    column: "Status",
+    selected_count: 2,
+    value: "Done",
+  };
+  scoped.assignment.steps[1].status = "applied";
+  scoped.assignment.steps[1].result_value = "3";
+  scoped.assignment.steps[1].result_unit = "rows";
+  scoped.assignment.steps[1].result_measure = "Total";
+  scoped.assignment.steps[1].row_scope = {
+    column: "Status",
+    selected_count: 1,
+    value: "Open",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const duplicate = await screen.findByTestId("assignment-result-doc");
+  expect(duplicate.textContent).toBe(
+    "Result: 2 rows · Exact match on Status · 2 matching rows.");
+
+  const distinct = screen.getByTestId("assignment-result-send");
+  expect(distinct.textContent).toBe(
+    "Result: 3 rows · Total · Exact match on Status · 1 matching row.");
 });
 
 test("guided source prices require three distinct real columns and omit manual prices", async () => {
@@ -2058,6 +2255,170 @@ test("answers an open prerequisite with the selected authorized source", async (
 });
 
 
+test("an open-question source choice stays independent of the new assignment draft", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "price-list-a",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-a",
+      source_version: "v1",
+      columns: ["Item", "Price", "Currency"],
+      numeric_columns: ["Price"],
+    },
+    {
+      dataset_name: "price-list-b",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-b",
+      source_version: "v1",
+      columns: ["Sku", "Amount", "Currency"],
+      numeric_columns: ["Amount"],
+    },
+  ]);
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    employee_job: {
+      ...detail.employee_job,
+      open_obligations: [{
+        question_id: "q-invoice",
+        question: "Which authorized source contains the invoice?",
+        kind: "missing_evidence",
+      }],
+    },
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-answer-source-select");
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Item" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-price-column"),
+    { target: { value: "Price" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-currency-column"),
+    { target: { value: "Currency" } });
+
+  expect(screen.getByTestId("assignment-source-select"))
+    .toHaveValue("price-list-a::Prices");
+  fireEvent.change(screen.getByTestId("assignment-answer-source-select"), {
+    target: { value: "price-list-b::Prices" },
+  });
+
+  expect(screen.getByTestId("assignment-answer-source-select"))
+    .toHaveValue("price-list-b::Prices");
+  expect(screen.getByTestId("assignment-source-select"))
+    .toHaveValue("price-list-a::Prices");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-item-column")).toHaveValue("Item");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-price-column")).toHaveValue("Price");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-currency-column")).toHaveValue("Currency");
+});
+
+
+test("a verified price lookup gap chooses its source for a new quote without launching", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "price-list-a",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-a",
+      source_version: "v1",
+      columns: ["Item", "Price", "Currency"],
+      numeric_columns: ["Price"],
+    },
+    {
+      dataset_name: "price-list-b",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-b",
+      source_version: "v2",
+      columns: ["Sku", "Amount", "Currency"],
+      numeric_columns: ["Amount"],
+    },
+  ]);
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    employee_job: {
+      ...detail.employee_job,
+      open_obligations: [{
+        question_id: "q-price",
+        question: "Which source should the new quote use?",
+        kind: "missing_evidence",
+      }],
+    },
+    open_gaps: [{
+      question_id: "q-price",
+      question: "Which source should the new quote use?",
+      reason: "the quote prices are pinned to the original source version",
+      kind: "missing_evidence",
+      concept: "verified_price_lookup",
+    }],
+  });
+  render(<AssignmentPanel />);
+  const answerSource = await screen.findByTestId(
+    "assignment-answer-source-select");
+  fireEvent.change(answerSource, {
+    target: { value: "price-list-b::Prices" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Item" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-price-column"),
+    { target: { value: "Price" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-currency-column"),
+    { target: { value: "Currency" } });
+
+  const guidance = screen.getByTestId(
+    "assignment-verified-price-lookup-guidance");
+  expect(guidance.textContent).toContain(
+    "This quote uses the original price sheet.");
+  expect(guidance.textContent).toContain(
+    "This resets price mappings, delivery settings and any correction link in the start form.");
+  expect(guidance.textContent).toContain(
+    "Check all items and terms before starting.");
+  expect(guidance.textContent).toContain(
+    "The original quote stays waiting.");
+  expect(screen.queryByTestId("assignment-use-source"))
+    .not.toBeInTheDocument();
+  const choose = screen.getByTestId("assignment-use-source-for-new-quote");
+  expect(choose).toHaveTextContent("Choose this source for a new quote");
+
+  fireEvent.click(choose);
+
+  const newSource = screen.getByTestId("assignment-source-select");
+  expect(newSource).toHaveValue("price-list-b::Prices");
+  expect(newSource).toHaveFocus();
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-item-column")).toHaveValue("");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-price-column")).toHaveValue("");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-currency-column")).toHaveValue("");
+  expect(screen.getByTestId("assignment-answer-source-select"))
+    .toHaveValue("price-list-b::Prices");
+  expect(addAssignmentSource).not.toHaveBeenCalled();
+  expect(cancelAssignment).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+
 test.each([false, true])("explains a durable wait with mailbox bound=%s", async (bound) => {
   const waitingDetail = {
     ...detail,
@@ -2292,6 +2653,150 @@ test("an inbox link opens and focuses the exact question", async () => {
   expect(getAssignment).not.toHaveBeenCalledWith("different-run");
   const question = await screen.findByText("What expiry applies?");
   await waitFor(() => expect(question.parentElement).toHaveFocus());
+});
+
+
+test("guided assignment can opt in to linking a completed correction and resets after launch", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "run-original-completed",
+      created_at: null,
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-original",
+        objective: "Prepare the earlier correction",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "run-active",
+      status: "waiting",
+      assignment: {
+        assignment_id: "asg-active",
+        objective: "Current guided work",
+        state: "waiting",
+        plan_revision: 1,
+        current_action: "Review",
+      },
+    },
+  ]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  const select = await screen.findByTestId("assignment-correction-select");
+  expect(within(select).getAllByRole("option").map((option) => option.textContent))
+    .toEqual([
+      "None",
+      "Prepare the earlier correction · run-original-completed",
+    ]);
+  expect(within(select).getByRole("option", {
+    name: "Prepare the earlier correction · run-original-completed",
+  })).toHaveValue("run-original-completed");
+
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Correct the earlier result" },
+  });
+  fireEvent.change(select, { target: { value: "run-original-completed" } });
+  const reminder = screen.getByTestId("assignment-correction-reminder");
+  expect(reminder.textContent).toContain("run-original-completed");
+  expect(reminder.textContent).toContain("original stays unchanged");
+  expect(reminder.textContent).toContain("no settings are copied");
+
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.filter(
+      ([path]) => path === "/api/assignments").length).toBe(1));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.corrects_run_id).toBe("run-original-completed");
+
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-correction-select")).toHaveValue(""));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "A later unrelated assignment" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.filter(
+      ([path]) => path === "/api/assignments").length).toBe(2));
+  const nextBody = (apiClient.post as jest.Mock).mock.calls.filter(
+    ([path]) => path === "/api/assignments")[1][1];
+  expect(nextBody).not.toHaveProperty("corrects_run_id");
+});
+
+test("employee-decides hides and clears the correction and never sends it", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([{
+    run_id: "run-original-completed",
+    status: "completed",
+    assignment: {
+      assignment_id: "asg-original",
+      objective: "Prepare the earlier correction",
+      state: "completed",
+      plan_revision: 1,
+      current_action: null,
+    },
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  const select = await screen.findByTestId("assignment-correction-select");
+  fireEvent.change(select, { target: { value: "run-original-completed" } });
+  expect(screen.getByTestId("assignment-correction-reminder")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  expect(screen.queryByTestId("assignment-correction-select"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-correction-reminder"))
+    .not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  expect(await screen.findByTestId("assignment-correction-select")).toHaveValue("");
+
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Let the employee decide the correction work" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const employeeBody = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(employeeBody).not.toHaveProperty("corrects_run_id");
+});
+
+test("detail shows an explicit original assignment link with the encoded run id", async () => {
+  const corrected = JSON.parse(JSON.stringify(detail));
+  corrected.corrects_run_id = "run/original 1";
+  (getAssignment as jest.Mock).mockResolvedValue(corrected);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const link = await screen.findByTestId("assignment-original-link");
+  expect(link).toHaveTextContent("Open original assignment");
+  expect(link).toHaveAttribute("href", "/assignments?run=run%2Foriginal%201");
+  expect(screen.getByTestId("assignment-detail").textContent)
+    .toContain("run/original 1");
+});
+
+test("detail does not infer an original assignment link without an explicit correction", async () => {
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  await screen.findByTestId("assignment-detail");
+  expect(screen.queryByTestId("assignment-original-link"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-correction-select"))
+    .not.toBeInTheDocument();
 });
 
 test("the task owner routes an open question by workspace account email", async () => {

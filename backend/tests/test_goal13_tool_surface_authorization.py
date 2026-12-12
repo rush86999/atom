@@ -44,7 +44,7 @@ def _intern_specialist(**overrides):
     return AgentRegistry(**fields)
 
 
-def _agent_with(mock_mcp, mock_llm, agent_model):
+def _agent_with(mock_mcp, mock_llm, agent_model, managed_overrides=None):
     reflection = MagicMock()
     reflection.get_relevant_critiques = AsyncMock(return_value=[])
     reflection.add_critique = AsyncMock(return_value=None)
@@ -54,7 +54,8 @@ def _agent_with(mock_mcp, mock_llm, agent_model):
          patch("core.generic_agent.CanvasSummaryService"), \
          patch("core.generic_agent.mcp_service", mock_mcp), \
          patch("core.generic_agent.LLMService", return_value=mock_llm):
-        return GenericAgent(agent_model, workspace_id="w")
+        return GenericAgent(agent_model, workspace_id="w",
+                            managed_overrides=managed_overrides)
 
 
 def _mock_llm():
@@ -300,3 +301,256 @@ class TestDispatchDenialNote:
         assert len(prompts) == 2
         assert "[TOOL DENIED]" in prompts[1]
         assert "Do not request it again" in prompts[1]
+
+
+# ============================================================================
+# Assigned-goal canvas tools lead the bounded catalog
+# ============================================================================
+
+class TestStructuredGoalCanvasPriority:
+    STRUCTURED_CONTEXT = {
+        "optimization": {},
+        "goal_run_id": "run-1",
+        "goal_run_step_id": "step-1",
+        "canvas_id": "canvas-1",
+    }
+
+    @staticmethod
+    def _catalog_with_canvas():
+        # Canvas tools start near the tail so promotion is observable.
+        return list(CORE_CATALOG) + [
+            {"name": "canvas.read", "description": "read canvas"},
+            {"name": "canvas.update", "description": "update canvas"},
+        ]
+
+    @staticmethod
+    def _configured_for(tools):
+        return _intern_specialist(configuration={
+            "tools": [t["name"] for t in tools],
+            "max_steps": 4,
+        })
+
+    async def _render_turn(
+        self, tools, context, *, agent_model=None, managed_overrides=None,
+        dispatch_tier=None,
+    ):
+        agent_model = agent_model or self._configured_for(tools)
+        mock_mcp = AsyncMock()
+        mock_mcp.get_all_tools.return_value = [dict(t) for t in tools]
+        mock_llm = _mock_llm()
+        agent = _agent_with(
+            mock_mcp, mock_llm, agent_model,
+            managed_overrides=managed_overrides)
+        if dispatch_tier is not None:
+            agent._dispatch_tool_allowed = build_dispatch_tool_predicate(
+                agent_model, tier=dispatch_tier)
+        with patch("core.coordination_planning.execute_planning_phase",
+                   new=AsyncMock(return_value=None)):
+            await agent._react_step(
+                "work the assigned goal", {}, "", context)
+        return mock_llm.generate_structured.call_args.kwargs
+
+    async def _render_catalog(self, tools, context):
+        kwargs = await self._render_turn(tools, context)
+        return _catalog_block(kwargs["system_instruction"])
+
+    @pytest.mark.asyncio
+    async def test_structured_run_context_promotes_update_before_read(self):
+        catalog = await self._render_catalog(
+            self._catalog_with_canvas(), self.STRUCTURED_CONTEXT)
+
+        assert '"canvas.update"' in catalog
+        assert '"canvas.read"' in catalog
+        assert catalog.index('"canvas.update"') < catalog.index('"canvas.read"')
+        assert catalog.index('"canvas.read"') < catalog.index('"documents.search"')
+
+    @pytest.mark.asyncio
+    async def test_missing_canvas_registration_is_not_synthesized(self):
+        catalog = await self._render_catalog(
+            list(CORE_CATALOG), self.STRUCTURED_CONTEXT)
+
+        assert '"canvas.update"' not in catalog
+        assert '"canvas.read"' not in catalog
+        # The existing catalog order is untouched when nothing is registered.
+        assert catalog.index('"documents.search"') < catalog.index('"documents.ls"')
+
+    @pytest.mark.asyncio
+    async def test_unrelated_or_incomplete_context_keeps_legacy_order(self):
+        contexts = [
+            {"optimization": {}, "topic": "weather"},
+            {"optimization": {}, "goal_run_id": "run-1",
+             "canvas_id": "canvas-1"},
+        ]
+        for context in contexts:
+            catalog = await self._render_catalog(
+                self._catalog_with_canvas(), context)
+            assert catalog.index('"documents.search"') < catalog.index(
+                '"canvas.read"') < catalog.index('"canvas.update"')
+
+    @pytest.mark.asyncio
+    async def test_explicit_read_only_canvas_sees_target_but_not_update_hint(
+            self):
+        tools = self._catalog_with_canvas()
+        agent_model = self._configured_for(
+            [t for t in tools if t["name"] == "canvas.read"])
+
+        kwargs = await self._render_turn(
+            tools, self.STRUCTURED_CONTEXT, agent_model=agent_model)
+        catalog = _catalog_block(kwargs["system_instruction"])
+
+        assert '"canvas.read"' in catalog
+        assert '"canvas.update"' not in catalog
+        # The concrete target is still relevant to an allowed canvas read.
+        assert '{"canvas_id": "canvas-1"}' in kwargs["prompt"]
+        assert "ASSIGNED GOAL CANVAS TARGET" in kwargs["prompt"]
+        # No update tool made it into the catalog, so no update example.
+        assert "CANVAS DOCUMENT UPDATE PARAMS" not in kwargs["prompt"]
+        assert '"content":"draft text"' not in kwargs["prompt"]
+
+    @pytest.mark.asyncio
+    async def test_wildcard_blocked_canvas_tools_hide_both_and_target(self):
+        tools = self._catalog_with_canvas()
+        agent_model = _intern_specialist(
+            status="autonomous",
+            capabilities=[],
+            configuration={"tools": "*", "max_steps": 4},
+        )
+
+        kwargs = await self._render_turn(
+            tools, self.STRUCTURED_CONTEXT, agent_model=agent_model,
+            managed_overrides={
+                "blocked_tools": ["canvas.update", "canvas.read"],
+            },
+            dispatch_tier="autonomous")
+        catalog = _catalog_block(kwargs["system_instruction"])
+
+        assert '"canvas.update"' not in catalog
+        assert '"canvas.read"' not in catalog
+        # With neither canvas tool advertised, the target/examples vanish too.
+        assert "ASSIGNED GOAL CANVAS TARGET" not in kwargs["prompt"]
+        assert "CANVAS DOCUMENT UPDATE PARAMS" not in kwargs["prompt"]
+        assert "canvas_id" not in kwargs["prompt"]
+        assert "draft text" not in kwargs["prompt"]
+
+    @pytest.mark.asyncio
+    async def test_explicit_canvas_update_with_unrelated_context_has_no_hint(
+            self):
+        tools = self._catalog_with_canvas()
+        agent_model = self._configured_for(
+            [t for t in tools if t["name"] == "canvas.update"])
+
+        kwargs = await self._render_turn(
+            tools, {"optimization": {}, "topic": "weather"},
+            agent_model=agent_model)
+        catalog = _catalog_block(kwargs["system_instruction"])
+
+        assert '"canvas.update"' in catalog
+        assert "ASSIGNED GOAL CANVAS TARGET" not in kwargs["prompt"]
+        assert "CANVAS DOCUMENT UPDATE PARAMS" not in kwargs["prompt"]
+        assert "canvas_id" not in kwargs["prompt"]
+        assert "draft text" not in kwargs["prompt"]
+
+    @pytest.mark.asyncio
+    async def test_capped_catalog_keeps_promoted_canvas_tools_visible(
+            self, monkeypatch):
+        monkeypatch.setenv("ATOM_AGENT_TOOL_PROMPT_CAP", "2")
+
+        catalog = await self._render_catalog(
+            self._catalog_with_canvas(), self.STRUCTURED_CONTEXT)
+
+        assert '"canvas.update"' in catalog
+        assert '"canvas.read"' in catalog
+        assert catalog.index('"canvas.update"') < catalog.index('"canvas.read"')
+        assert "more tools exist but are not listed" in catalog
+
+    @pytest.mark.asyncio
+    async def test_wildcard_assigned_goal_uses_registered_canvas_for_one_step(
+            self):
+        """Real wildcard path: no explicit tool list and no session tools.
+
+        The registered canvas actions widen the step-local core set, then an
+        ordinary follow-up turn reverts without changing the shared core list.
+        """
+        tools = self._catalog_with_canvas()
+        agent_model = _intern_specialist(
+            status="autonomous",
+            capabilities=[],
+            configuration={"tools": "*", "max_steps": 4},
+        )
+        mock_mcp = AsyncMock()
+        mock_mcp.get_all_tools.return_value = [dict(t) for t in tools]
+        mock_llm = _mock_llm()
+        agent = _agent_with(mock_mcp, mock_llm, agent_model)
+        agent._dispatch_tool_allowed = build_dispatch_tool_predicate(
+            agent_model, tier="autonomous")
+
+        with patch("core.coordination_planning.execute_planning_phase",
+                   new=AsyncMock(return_value=None)):
+            await agent._react_step(
+                "work the assigned goal", {}, "", self.STRUCTURED_CONTEXT)
+
+        kwargs = mock_llm.generate_structured.call_args.kwargs
+        catalog = _catalog_block(kwargs["system_instruction"])
+        assert '"canvas.update"' in catalog
+        assert '"canvas.read"' in catalog
+        assert catalog.index('"canvas.update"') < catalog.index('"canvas.read"')
+        assert catalog.index('"canvas.read"') < catalog.index('"documents.search"')
+        assert '{"canvas_id": "canvas-1"}' in kwargs["prompt"]
+        assert '{"content":"draft text"}' in kwargs["prompt"]
+        assert agent.session_tools == []
+        assert "canvas.update" not in GenericAgent.CORE_TOOLS_NAMES
+        assert "canvas.read" not in GenericAgent.CORE_TOOLS_NAMES
+
+        # Ordinary next turn: the wildcard core set no longer includes canvas.
+        mock_mcp.get_all_tools.return_value = [dict(t) for t in tools]
+        with patch("core.coordination_planning.execute_planning_phase",
+                   new=AsyncMock(return_value=None)):
+            await agent._react_step(
+                "ordinary follow-up", {}, "", {"optimization": {}})
+
+        kwargs = mock_llm.generate_structured.call_args.kwargs
+        catalog = _catalog_block(kwargs["system_instruction"])
+        assert '"canvas.update"' not in catalog
+        assert '"canvas.read"' not in catalog
+        assert "canvas_id" not in kwargs["prompt"]
+        assert "draft text" not in kwargs["prompt"]
+        assert agent.session_tools == []
+        assert "canvas.update" not in GenericAgent.CORE_TOOLS_NAMES
+        assert "canvas.read" not in GenericAgent.CORE_TOOLS_NAMES
+
+    @pytest.mark.asyncio
+    async def test_wildcard_requires_exact_nonblank_assigned_goal_context(self):
+        tools = self._catalog_with_canvas()
+        contexts = [
+            {"optimization": {}},
+            {"optimization": {}, "goal_run_id": "run-1",
+             "goal_run_step_id": "step-1", "canvas_id": "   "},
+            {"optimization": {}, "goal_run_id": "run-1",
+             "goal_run_step_id": " ", "canvas_id": "canvas-1"},
+            {"optimization": {}, "goal_run_id": "run-1",
+             "canvas_id": "canvas-1"},
+        ]
+        for context in contexts:
+            agent_model = _intern_specialist(
+                status="autonomous",
+                capabilities=[],
+                configuration={"tools": "*", "max_steps": 4},
+            )
+            mock_mcp = AsyncMock()
+            mock_mcp.get_all_tools.return_value = [dict(t) for t in tools]
+            mock_llm = _mock_llm()
+            agent = _agent_with(mock_mcp, mock_llm, agent_model)
+            agent._dispatch_tool_allowed = build_dispatch_tool_predicate(
+                agent_model, tier="autonomous")
+
+            with patch("core.coordination_planning.execute_planning_phase",
+                       new=AsyncMock(return_value=None)):
+                await agent._react_step(
+                    "work the assigned goal", {}, "", context)
+
+            kwargs = mock_llm.generate_structured.call_args.kwargs
+            catalog = _catalog_block(kwargs["system_instruction"])
+            assert '"canvas.update"' not in catalog
+            assert '"canvas.read"' not in catalog
+            assert "canvas_id" not in kwargs["prompt"]
+            assert "draft text" not in kwargs["prompt"]

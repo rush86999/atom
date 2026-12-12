@@ -2064,18 +2064,38 @@ class GenericAgent:
             return planning_step
         # Get available tools (Core + Session Lazy Loaded)
         all_tools = await self.mcp.get_all_tools()
-        
+
+        # Assigned-goal context is an exact, non-blank string signal from the
+        # goal-run schema. It may widen the wildcard core filter for THIS step
+        # only; it never mutates the shared core-name list or the session's
+        # lazily-loaded tools. Maps, lists, and numbers are not schema IDs.
+        _assigned_goal_context = all(
+            isinstance(value, str) and bool(value.strip())
+            for value in (
+                context.get(key)
+                for key in ("goal_run_id", "goal_run_step_id", "canvas_id")
+            )
+        )
+
         # 1. Filter Logic
         active_tools = []
         
         # If agent has explicit "allowed_tools", respect that (ignore core/lazy if restricted subset)
         # But if allowed_tools is "*", we use Lazy Loading
         if self.allowed_tools == "*":
-             # Core Tools + Session Tools (permission-profile blocks removed)
+             # Core Tools + Session Tools (permission-profile blocks removed).
+             # Canvas read/update are registered actions, not implicit core
+             # tools: include them only when a concrete assigned-goal context
+             # makes them relevant for this step. ``all_tools`` is the
+             # registry and the comprehension below filters by membership, so
+             # naming them here never synthesizes an unregistered tool.
+             core_tool_names = set(self.CORE_TOOLS_NAMES)
+             if _assigned_goal_context:
+                 core_tool_names.update(("canvas.update", "canvas.read"))
              active_tools = [
                  t
                  for t in all_tools
-                 if t["name"] in self.CORE_TOOLS_NAMES and t["name"] not in self.blocked_tools
+                 if t["name"] in core_tool_names and t["name"] not in self.blocked_tools
              ]
              active_tools.extend(self.session_tools)
         else:
@@ -2126,16 +2146,53 @@ class GenericAgent:
                     "parameters": {},
                 })
 
+        # Assigned-goal canvases: a context that names a concrete goal, step,
+        # and canvas is a strong signal that the registered canvas actions are
+        # relevant. Reorder only entries that already survived the restriction
+        # and dispatch filters above; never add or synthesize a tool. The sort
+        # is stable, so all other contexts/turns keep their existing order.
+        if _assigned_goal_context:
+            _canvas_rank = {"canvas.update": 0, "canvas.read": 1}
+            unique_active_tools.sort(
+                key=lambda t: _canvas_rank.get(t.get("name"), len(_canvas_rank)))
+
         # Bounded render (2026-09-16 audit, gap #4): over the cap the model
         # sees the first ATOM_AGENT_TOOL_PROMPT_CAP entries plus this
         # pointer — a hidden tool it can't see must at least be discoverable.
         from core.agent_tool_budget import render_tool_catalog
         tool_descriptions, hidden_tool_count = render_tool_catalog(unique_active_tools)
+        _rendered_tool_names = {
+            t.get("name")
+            for t in unique_active_tools[
+                :len(unique_active_tools) - hidden_tool_count]
+        }
         if hidden_tool_count and "mcp_tool_search" in advertised_names:
             tool_descriptions += (
                 f"\n(+{hidden_tool_count} more tools exist but are not listed — "
                 "call mcp_tool_search with what you need to surface them.)"
             )
+
+        # The concrete assigned canvas target and the document-update parameter
+        # example are surfaced only for an exact assigned-goal context and only
+        # for tools that actually made it into the rendered catalog (not
+        # merely registered, explicitly allowed, or filtered out). Keep them in
+        # ONE compact block so unrelated prompts gain no extra blank lines.
+        _canvas_prompt_block = ""
+        if _assigned_goal_context:
+            _canvas_block_lines = []
+            if any(name in _rendered_tool_names
+                   for name in ("canvas.update", "canvas.read")):
+                _canvas_block_lines.append(
+                    "ASSIGNED GOAL CANVAS TARGET: "
+                    + json.dumps({"canvas_id": context["canvas_id"]})
+                )
+            if "canvas.update" in _rendered_tool_names:
+                _canvas_block_lines.append(
+                    'CANVAS DOCUMENT UPDATE PARAMS (example only): '
+                    '{"canvas_id":"<target>","canvas_type":"document",'
+                    '"content":{"content":"draft text"}}'
+                )
+            _canvas_prompt_block = "\n".join(_canvas_block_lines)
 
         # Truthful surface contract: when nothing is dispatchable, say so and
         # require an answer instead of inviting a tool call the platform will
@@ -2469,7 +2526,15 @@ Only provide EITHER action OR actions OR final_answer OR information_wait, not m
         )
         critique_display = "\n".join([f"- CRITIQUE: {c.critique}" for c in critiques[:2]])
 
-        user_prompt = f"""Request: {task_input}
+        # Append the compact assigned-canvas block to the request text used by
+        # THIS user prompt only. ``task_input`` itself (already used for skill,
+        # BPE, critique, and field-guide retrieval above) stays untouched, and
+        # no placeholder line is left behind when the block is absent.
+        _user_task_input = task_input
+        if _canvas_prompt_block:
+            _user_task_input = f"{task_input}\n\n{_canvas_prompt_block}"
+
+        user_prompt = f"""Request: {_user_task_input}
 
 {f"SEMANTIC UI LAYOUT (SCREEN READER):{semantic_ui_summary}" if semantic_ui_summary else ""}
 {f"SELF-EVOLUTION CRITIQUES (LEARN FROM THESE):{critique_display}" if critique_display else ""}

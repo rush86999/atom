@@ -101,6 +101,21 @@ To supply a price yourself, turn off source pricing and enter the unit price.
 A manually entered price has no verified workbook row. Review both downloads
 before using either outside Atom.
 
+### Correct a missing price
+
+If one item has no verified price, the whole quote waits. The document
+and reply stay pending. Check the exact item code and the approved price
+sheet before proceeding.
+
+If the price is in a different workbook, select the corrected sheet in
+the open question and choose it for a new quote. This takes you to the
+assignment form. Check the item and price columns, currency, quantities,
+freight and tax before you start. The new quote uses one source version
+for all items.
+
+The earlier run stays in history with its original source. If you no longer
+need it, open that waiting run, verify its ID and choose **Cancel**.
+
 ### When a price column names the currency
 
 A service catalog might have **Code** and **EUR hourly rate** with no
@@ -116,3 +131,54 @@ revision. For formulas, Atom reads the saved result. Recalculate and save
 the workbook first if the inputs may have changed. To correct a quote,
 start a new assignment against the intended revision and retain the old
 one for comparison.
+
+## Count completed training records
+
+Start with a worksheet like this one. Each row represents one training record.
+
+| Course | Status |
+| --- | --- |
+| Writing | Complete |
+| Painting | Pending |
+| Music | Complete |
+
+Upload the worksheet, open **Assignments**, and select the worksheet and
+an agent. Enter “Count completed training records” as the objective. Choose
+**Document**, then **Count rows**. Set the match column to **Status** and
+enter `Complete` exactly.
+
+Start the assignment. Check that the result shows **2 matching rows**.
+Open the document and compare rows **2** and **4** with the source revision.
+The count measures records. If a person has completed two courses, both
+records count. To count people, first use a source with one row per person.
+
+### Verify a zero count
+
+Repeat the training example with **Status** set to `Overdue`. The worksheet
+has three records and none match. Expect **0 matching rows** and a completed
+report. Check the **Audit** section for the match column, count and source
+revision. A missing source or a request for clarification is not evidence
+of zero matches.
+
+The match note omits the filter value. Your objective and the source rows
+can still contain sensitive details. Review the entire document before
+sharing it. If you chose the wrong status, keep the original assignment
+and start a corrected one against the intended revision.
+
+### Find the original after a correction
+
+If two assignments share a title, the history list shows the local creation
+time when available and a run ID. Open **Review evidence** to compare the
+full ID with the one you recorded. Download the report from each run to
+check the counts and source revisions. A new assignment keeps a separate
+record. It does not withdraw the earlier report.
+
+To record a correction, open **Link a correction** under the objective
+in a guided assignment. Select a completed run you created. Check the
+run ID against **Review evidence** on the original, then enter the new
+settings and source selection. No settings or actions are copied from
+the original. Leave **None** selected for unrelated work.
+
+After the new run starts, use **Open original assignment** to compare
+the two reports. The reference is visible to the requester on the new
+assignment. It does not change the original or cancel any past action.

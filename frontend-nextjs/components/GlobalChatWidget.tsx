@@ -768,11 +768,11 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
     };
 
     return (
-        <div className="fixed bottom-6 right-6 z-50">
+        <div className="fixed top-1 right-16 z-50 sm:bottom-6 sm:top-auto sm:right-6">
             <Popover open={isOpen} onOpenChange={setIsOpen}>
                 <PopoverTrigger asChild>
                     <Button
-                        className="relative h-14 w-14 rounded-full shadow-xl bg-blue-600 hover:bg-blue-700 text-white transition-all duration-300"
+                        className="relative h-10 w-10 p-0 rounded-full shadow-xl bg-blue-600 hover:bg-blue-700 text-white transition-all duration-300 sm:h-14 sm:w-14 sm:px-4 sm:py-2"
                         onClick={() => setIsOpen(true)}
                         aria-label={((pendingApproval || pendingProposals) && !isOpen) ? 'Messages — review needed' : 'Open ATOM Assistant'}
                     >
@@ -793,9 +793,10 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent
-                    className="w-[380px] sm:w-[450px] h-[600px] p-0 mr-4 mb-2 shadow-2xl border-border/50 backdrop-blur-sm"
+                    className="w-[calc(100vw_-_2rem)] max-w-[380px] h-[calc(100dvh_-_4.5rem)] max-h-[600px] p-0 mr-4 mb-2 shadow-2xl border-border/50 backdrop-blur-sm sm:w-[450px] sm:max-w-none sm:h-[600px] sm:max-h-[min(600px,calc(100dvh_-_6rem))]"
                     side="top"
                     align="end"
+                    collisionPadding={8}
                 >
                     <div className="flex flex-col h-full bg-background/95">
                         {/* Header */}
@@ -815,7 +816,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                         </div>
 
                         {/* Messages */}
-                        <div className="flex-1 overflow-y-auto p-4 scrollbar-thin scrollbar-thumb-muted scrollbar-track-transparent">
+                        <div className="flex-1 min-h-0 overflow-y-auto p-4 scrollbar-thin scrollbar-thumb-muted scrollbar-track-transparent">
                             {historyError && messages.length <= 1 && (
                                 <div className="flex items-center gap-2 px-3 py-2 mb-2 rounded-lg border border-destructive/40 bg-destructive/10 text-xs">
                                     <AlertCircle className="h-4 w-4 text-destructive shrink-0" />

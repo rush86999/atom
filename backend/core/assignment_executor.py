@@ -1169,16 +1169,30 @@ _DOCUMENT_COLUMN_PRIORITY = (
 )
 
 
+def _document_blank(value: Any) -> bool:
+    return value is None or (
+        isinstance(value, str) and not value.strip())
+
+
+def _document_cell_text(value: Any) -> str:
+    if _document_blank(value) or not isinstance(value, _DOCUMENT_SCALAR_TYPES):
+        return ""
+    return str(value)
+
+
 def _document_columns(rows: List[Dict[str, Any]]) -> List[str]:
     available: List[str] = []
-    for key, value in (rows[0] if rows else {}).items():
-        name = str(key)
-        if name == "__sheet_row" or name in _DOCUMENT_AUDIT_COLUMNS:
-            continue
-        if value is not None and not isinstance(
-                value, _DOCUMENT_SCALAR_TYPES):
-            continue
-        available.append(name)
+    for row in rows:
+        for key, value in row.items():
+            name = str(key)
+            if name == "__sheet_row" or name in _DOCUMENT_AUDIT_COLUMNS:
+                continue
+            if name in available:
+                continue
+            if _document_blank(value):
+                continue
+            if isinstance(value, _DOCUMENT_SCALAR_TYPES):
+                available.append(name)
     ordered = [
         column for column in _DOCUMENT_COLUMN_PRIORITY if column in available]
     ordered += [
@@ -1308,6 +1322,12 @@ def _population_line(population: Dict[str, Any]) -> str:
     return "; ".join(parts)
 
 
+def _audit_plain_text(value: Any) -> str:
+    if value is None:
+        return ""
+    return " ".join(str(value).split()).replace("|", "/")
+
+
 def _compose_evidence_content(
     kind: str,
     inputs: Dict[str, Any],
@@ -1322,6 +1342,11 @@ def _compose_evidence_content(
     sources = evidence["sources"]
     population = evidence["population"]
     population_line = _population_line(population)
+    assignment = context.get("assignment") or {}
+    steps = (
+        assignment.get("steps") or []
+        if isinstance(assignment, dict) else []
+    )
     if not facts and not row_sets:
         return ""
     title = str(inputs.get("title") or context.get("objective")
@@ -1343,8 +1368,10 @@ def _compose_evidence_content(
                 columns = _document_columns(entry["rows"])
                 for row in entry["rows"][:4]:
                     cells = " | ".join(
-                        f"{_DOCUMENT_COLUMN_LABELS.get(column, column)}: {row[column]}"
-                        for column in columns if row.get(column) not in (None, "")
+                        f"{_DOCUMENT_COLUMN_LABELS.get(column, column)}: "
+                        f"{_document_cell_text(row.get(column))}"
+                        for column in columns
+                        if _document_cell_text(row.get(column))
                     )
                     row_number = row.get("__sheet_row")
                     prefix = f"row {row_number}: " if row_number else ""
@@ -1367,7 +1394,8 @@ def _compose_evidence_content(
                 for label in (labels[:8] or ["authorized source"])]
             slide += 1
         audit = _document_audit_lines(
-            facts, row_sets, sources=sources, population=population)
+            facts, row_sets, sources=sources, population=population,
+            steps=steps)
         for start in range(0, len(audit), 6):
             lines += ["", f"Slide {slide}: Audit", *audit[start:start + 6]]
             slide += 1
@@ -1396,20 +1424,28 @@ def _compose_evidence_content(
         for entry in row_sets[:3]:
             rows = entry["rows"]
             columns = _document_columns(rows)
+            has_sheet_row = any(
+                not _document_blank(row.get("__sheet_row")) for row in rows)
             lines += ["", f"### {_row_set_label(entry)}"]
             if columns:
-                lines.append("| Row | " + " | ".join(
+                header = [
                     _DOCUMENT_COLUMN_LABELS.get(column, column)
-                    for column in columns) + " |")
-                lines.append("|" + "---|" * (len(columns) + 1))
+                    for column in columns]
+                if has_sheet_row:
+                    header.insert(0, "Row")
+                lines.append("| " + " | ".join(header) + " |")
+                lines.append("|" + "---|" * len(header))
                 for row in rows[:10]:
                     values = [
-                        str(row.get(column, "") or "").replace("|", "/")
+                        _document_cell_text(row.get(column)).replace("|", "/")
                         for column in columns
                     ]
-                    lines.append(
-                        "| " + str(row.get("__sheet_row") or "") + " | "
-                        + " | ".join(values) + " |")
+                    if has_sheet_row:
+                        values.insert(
+                            0,
+                            _document_cell_text(
+                                row.get("__sheet_row")).replace("|", "/"))
+                    lines.append("| " + " | ".join(values) + " |")
             else:
                 lines += [f"- {row}" for row in rows[:10]]
     if not sources:
@@ -1417,7 +1453,8 @@ def _compose_evidence_content(
         lines += [
             f"- {label}" for label in (labels[:12] or ["authorized source"])]
     audit = _document_audit_lines(
-        facts, row_sets, sources=sources, population=population)
+        facts, row_sets, sources=sources, population=population,
+        steps=steps)
     if audit:
         lines += ["", "## Audit"]
         lines += audit
@@ -1430,17 +1467,43 @@ def _document_audit_lines(
     *,
     sources: Sequence[Dict[str, Any]] = (),
     population: Optional[Dict[str, Any]] = None,
+    steps: Sequence[Dict[str, Any]] = (),
 ) -> List[str]:
     """Technical lineage kept out of the human-facing tables.
 
     Every contributing source is named with its identity, revision and counts;
     the row preview is labelled with how many of the selected rows it retains.
     """
+    from core.assignment_plan import _projected_row_scope
+
     lines: List[str] = []
-    for fact in facts[:8]:
+    included_step_ids = set()
+    for index, fact in enumerate(facts):
         step_id = str(fact.get("step_id") or "").strip()
-        if step_id:
+        if not step_id:
+            continue
+        included_step_ids.add(step_id)
+        if index < 8:
             lines.append(f"- Calculation step: {step_id}")
+    matched_step_ids = set()
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        step_id = str(step.get("step_id") or "").strip()
+        if (not step_id or step_id in matched_step_ids
+                or step_id not in included_step_ids):
+            continue
+        row_scope = _projected_row_scope(step)
+        if not row_scope:
+            continue
+        column = _audit_plain_text(row_scope.get("column"))
+        if not column:
+            continue
+        matched_step_ids.add(step_id)
+        count = row_scope["selected_count"]
+        noun = "row" if count == 1 else "rows"
+        lines.append(
+            f"- Exact match on {column} · {count} matching {noun}.")
     population_line = _population_line(population or {})
     if population_line:
         lines.append(f"- Population: {population_line}")

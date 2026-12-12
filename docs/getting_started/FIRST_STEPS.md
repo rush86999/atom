@@ -36,19 +36,34 @@ default (configurable via `ACCESS_TOKEN_EXPIRE_MINUTES`).
 
 ## 2. Pick an LLM provider
 
-At least one provider key is needed for agent features to do anything useful.
-The server boots without one — LLM features are just disabled until you configure
-a provider.
+Start with the [sample workspace](quick-start.md) if you want to check
+installation, calculations and document generation before choosing a model.
+For Chat and other model-backed tasks, choose a route your organization
+allows.
 
-**Quick pick:**
-| Goal | Provider | Setup |
-|------|----------|-------|
-| Free, local, private | **Ollama** | `OLLAMA_BASE_URL=http://localhost:11434/v1` + `ollama pull llama3:8b` |
-| Lowest cost, high volume | **OpenCode Go** | `OPENCODE_API_KEY=sk-opencode-...` (subscription) |
-| Best quality | **OpenAI** / **Anthropic** | `OPENAI_API_KEY=sk-...` |
-| Model variety | **OpenRouter** | `OPENROUTER_API_KEY=...` |
+- **Local inference** — [Set up Ollama](run-with-ollama.md) when data must
+  stay on your hardware. Keep tasks under review if the model misses details.
+- **Hosted inference** — [Compare an API model](run-with-ollama.md#when-to-use-an-api-model)
+  on the same synthetic task if local results fall short or you prefer
+  hosted inference. Check provider pricing and data handling first.
 
-**Full comparison & setup**: [LLM Providers Guide](../guides/LLM_PROVIDERS.md)
+In **Settings → AI**, select **Test Connection** on a configured provider.
+This asks for a list of models. If a sample model selector appears, pick
+the model you intend to use and choose **Run sample check**. This sends a
+synthetic request and may incur charges. The choice is for this check only.
+
+If the provider responds but **Configured model unavailable** appears,
+check that your account has access to the selected model. For a local
+model, check that it is installed. After correcting the configuration,
+choose **Test Connection** again. You can also choose a different model
+for the sample. Testing it leaves your default unchanged.
+
+A pass verifies one structured answer. Before using the model for work,
+try a representative example where you know the correct result and another
+with a missing fact. Check whether the draft preserves the facts and asks
+for the missing information. Keep external actions off during comparison.
+
+See the [LLM Providers Guide](../guides/LLM_PROVIDERS.md) for configuration options.
 
 **Minimal config** (backend/.env):
 ```bash
@@ -92,13 +107,10 @@ specialist.
 
 ## 5. Open the frontend UI
 
-If you haven't already:
-```bash
-cd frontend-nextjs && npm run dev
-```
-
-Open http://localhost:3001 and sign in with `admin@example.com` + the
-password from `backend/logs/bootstrap_admin_password.txt`.
+If `make dev` is already running, use its printed frontend URL. Otherwise,
+run `make dev` from the repository root and wait for **Atom is running!**.
+The default sign-in page is http://localhost:3001/login. Use the local
+bootstrap account described in [Quick Start](quick-start.md#3-start-the-app).
 
 The UI gives you:
 - **Dashboard** — agents, runs, governance state

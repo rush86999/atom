@@ -62,6 +62,18 @@ and [first-use test record](docs/demo/FIRST_USE_TEST_2026-11-01.md).
 [48-hour assignment replay](docs/acceptance/evidence/task_wait_real_48hour_original_d6d9b82a8/README.md) ·
 [Training coordination replay](docs/acceptance/evidence/training_repeated_elapsed_20261207/README.md)
 
+## Route requests by topic
+
+Try a training request, a service ticket, or a question about an invoice.
+In the [Full profile](docs/deployment/DOCKER_DEPLOYMENT.md#enable-workflow-automation),
+open **Automations → Topic Routing Starter**. Set your own categories and
+try a message that should go to review. A configured model classifies the
+text. The starter notifies you inside Atom, so you can inspect the run
+receipt before connecting an external action.
+
+[Build a routing rule](docs/workflow_automation/README.md#route-a-message-by-topic) ·
+[Connect Outlook events](docs/workflow_automation/README.md#start-a-workflow-from-outlook-events)
+
 ## Train an agent, then put its training to work
 
 - **Teach your process.** Save business rules, field mappings, accepted
@@ -74,6 +86,9 @@ and [first-use test record](docs/demo/FIRST_USE_TEST_2026-11-01.md).
 - **Decide when an agent needs approval.** Use permissions, policies, and human
   checkpoints on supported actions. Review what the agent used, what completed,
   and what still needs a decision.
+- **Teach a rule with your own data.** [Try the seven-row inventory example](docs/getting_started/canvas-rules.md#review-stock-with-ordered-rules).
+  See why a hold takes priority over low stock, correct two missing values
+  and review the result in Canvas. This example runs without a model key.
 - **Build a small tool for repeat work.** [Canvas mini-apps](docs/architecture/MINI_APPS.md)
   combine an interface, logic, and state for tasks such as data entry or
   calculations. Running them requires a [supported host setup](docs/deployment/FIRECRACKER_HOST_SETUP.md)

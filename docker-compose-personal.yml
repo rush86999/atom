@@ -33,6 +33,10 @@ services:
       - PYTHONUNBUFFERED=1
       - HOST=0.0.0.0
       - PORT=8000
+      # Optional public HTTPS base for workflow event delivery.
+      - ATOM_PUBLIC_WEBHOOK_BASE_URL=${ATOM_PUBLIC_WEBHOOK_BASE_URL:-}
+      # Product profile defaults to core; full must be set explicitly.
+      - ATOM_PRODUCT_PROFILE=${ATOM_PRODUCT_PROFILE:-core}
 
       # --- Encryption keys (REQUIRED — no insecure defaults) ---
       # Generate each with: openssl rand -base64 32
