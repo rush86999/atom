@@ -21,10 +21,12 @@ installation is a target; download/build time on other machines is unmeasured.
 ~~~bash
 git clone https://github.com/rush86999/atom.git
 cd atom
-# Optional: pin the recommended tested snapshot instead of development main.
-git checkout successor-first-use-2026-11-01
 PYTHON=python3.11 make setup
 ~~~
+
+These commands use the current default branch. To reproduce the November
+2026 setup separately, follow the [historical checkout instructions](../demo/VERIFIED_WORKFLOWS.md#first-use-target--15-minutes).
+That snapshot predates the current startup checks and model setup screens.
 
 Use `PYTHON=python3.12` or `PYTHON=python3.13` if that is your installed supported
 interpreter. Setup creates `backend/venv`, installs backend/frontend dependencies
@@ -135,8 +137,8 @@ records, not permission for new sends or proof that every connector works.
   `PYTHON=python3.11 make setup` command.
 - **Cannot sign in:** wait for readiness; confirm you are using the frontend
   port and generated password from this checkout.
-- **Empty first visit:** use a checkout containing the successor's first-login
-  fix. Confirm the sample ran against the same backend/port.
+- **Empty first visit:** confirm that the sample finished successfully and
+  used the same backend port as the browser. Open **Assignments** and refresh.
 - **No provider:** the sample should not need one; other model-backed features
   require a configured, reachable provider.
 - **Existing data trouble:** preserve the data and keys. Do not delete or

@@ -1,38 +1,54 @@
-# First Steps After Install
+# First steps after installation
 
-## Start with the sample employee
+## 1. Verify a result in Assignments
 
-With `make dev` running, use a second terminal in the repository root:
-`make sample`. Open http://localhost:3001 and sign in with `admin@example.com`
-and the generated password in `backend/logs/bootstrap_admin_password.txt`.
-Assignments should show a completed **232990.00** calculation and DOCX.
-Find editable lessons under Agents → Sample Quote Analyst → Training.
-For matching port overrides and prerequisites, follow [Quick Start](quick-start.md).
-The [demo guide](../demo/VERIFIED_WORKFLOWS.md) is the current next step;
-the broader feature instructions below depend on configuration and tested scope.
+Start Atom with `make dev` and wait for **Atom is running!**. In another
+terminal, run `make sample` from the same checkout. Open
+[the local sign-in page](http://localhost:3001/login). On a fresh setup,
+use `admin@example.com` and the generated password in
+`backend/logs/bootstrap_admin_password.txt`. If you supplied a password
+at setup, use that instead. For custom ports or a different password file,
+see [Quick Start](quick-start.md).
 
-> **You've launched the server — now what?** This walks through the first
-> 5 things to do after step 6 of the
-> [Quick Start](./quick-start.md).
+Open **Assignments** and find **Sum Price for the sample quote sheet**.
+Download the DOCX. Compare the five prices in the
+[sample CSV](../../sample-workspace/sample_quote.csv) with the document
+total of **232,990.00 USD**. The example uses a fixed calculation and
+sends no email. Look under **Agents → Sample Quote Analyst → Training**
+to see the editable instructions.
 
----
+### Try a task closer to your work
 
-## 1. Confirm you're authenticated
+| Task | How to verify it |
+| --- | --- |
+| [Count completed training records](reviewed-totals.md#count-completed-training-records) | Check that rows 2 and 4 match. Repeat with `Overdue` and verify that the report shows zero matches. |
+| [Prepare a quote and a reply for review](reviewed-totals.md#prepare-a-quote-from-a-price-sheet) | The order uses two units from row 6. Check 680.00 in goods plus 20.00 freight and 88.40 tax. Both downloads should show **788.40 USD**. |
+| [Teach a training rule](canvas-rules.md) | Change the passing score from 80 to 90. Reopen Canvas and verify that A now needs review, B still passes and C still needs review. |
+| [Correct missing stock data](canvas-rules.md#review-stock-with-ordered-rules) | Compare the original file with the edited Canvas. Only D and E should change. Check the hold rule before approving. |
 
-```bash
-PWD_VAL=$(cat backend/logs/bootstrap_admin_password.txt)
+### Try the same check in your field
 
-TOKEN=$(curl -s -X POST http://localhost:8001/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d "{\"username\":\"admin@example.com\",\"password\":\"$PWD_VAL\"}" \
-  | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
+Choose one question you can answer by hand. For example, a facilities
+team might count overdue inspections, and an editorial team might count
+articles ready for review. Make a small worksheet with fictional records.
 
-curl http://localhost:8001/api/users/me -H "Authorization: Bearer $TOKEN"
-# → {"email":"admin@example.com","role":"workspace_admin", ...}
-```
+| Article | Stage |
+| --- | --- |
+| Spring guide | Ready |
+| Field notes | Editing |
+| Interview | Ready |
 
-Save `$TOKEN` somewhere — you'll reuse it. JWTs expire after 1 hour by
-default (configurable via `ACCESS_TOKEN_EXPIRE_MINUTES`).
+Follow the [counting instructions](reviewed-totals.md#count-completed-training-records).
+Use “Count articles ready for review” as the objective, select **Stage**
+as the match column and enter `Ready`. Check that the report counts two
+rows. Compare them with the original sheet. Then run a new assignment
+for `Editing` and check that only Field notes matches.
+
+When adapting this exercise, decide what one row represents and which
+recorded value qualifies. Two reviews of one article count as two rows.
+If a decision depends on a rule, such as a minimum score, try the
+[Canvas exercise](canvas-rules.md) and inspect **Why?** before accepting
+the result.
 
 ## 2. Pick an LLM provider
 
@@ -65,85 +81,31 @@ for the missing information. Keep external actions off during comparison.
 
 See the [LLM Providers Guide](../guides/LLM_PROVIDERS.md) for configuration options.
 
-**Minimal config** (backend/.env):
-```bash
-DATABASE_URL=sqlite:///./atom_dev.db
-SECRET_KEY=<openssl rand -base64 48>
-# ONE of these:
-OPENAI_API_KEY=sk-...                    # Cloud
-# ATOM_LOCAL_ONLY=true + OLLAMA_BASE_URL=http://localhost:11434/v1  # Local
-```
+## 3. Run a small pilot
 
-After editing, restart the server (`Ctrl+C` then re-run the launch command).
+Choose one recurring task. Agree on the source of truth, who can correct
+a mistake, and which actions must always wait for approval.
 
-## 3. Create your first agent
+1. **Prepare** two fictional records with similar names or identifiers.
+   Give the employee only the sources it needs. Keep sending and external
+   writes off.
+2. **Verify** the selected record, inputs, calculation or decision, and
+   draft. A correct total from the wrong record is a failed test.
+3. **Correct** one input. Reopen the result, compare it with the original
+   and confirm that only the intended output changed. Check the history
+   for what happened before approving anything.
+4. **Repeat** with a different record. Confirm that a one-off exception
+   does not become a general rule. Keep a person responsible for any step
+   that failed or could not be verified.
 
-```bash
-curl -X POST http://localhost:8001/api/agents \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "research-assistant",
-    "display_name": "Research Assistant",
-    "description": "Helps with research and summarization"
-  }'
-```
+For a first automation, [route a request by topic](../workflow_automation/README.md#route-a-message-by-topic)
+in the Full profile. Start with an internal notification and inspect the
+run receipt before connecting an external action.
 
-New agents start at **STUDENT** tier (read-only). They graduate to
-INTERN → SUPERVISED → AUTONOMOUS as they accumulate clean executions.
+## Further reading
 
-## 4. Try a workflow
-
-```bash
-curl -X POST http://localhost:8001/api/agent/route \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"request": "Summarize the benefits of multi-agent governance in 3 bullets"}'
-```
-
-The router classifies your request (CHAT / WORKFLOW / TASK) and dispatches
-to the right agent. For TASK intents, the Fleet Admiral recruits a
-specialist.
-
-## 5. Open the frontend UI
-
-If `make dev` is already running, use its printed frontend URL. Otherwise,
-run `make dev` from the repository root and wait for **Atom is running!**.
-The default sign-in page is http://localhost:3001/login. Use the local
-bootstrap account described in [Quick Start](quick-start.md#3-start-the-app).
-
-The UI gives you:
-- **Dashboard** — agents, runs, governance state
-- **Canvas** — rich presentations (charts, markdown, forms) from agent output
-- **Workflows** — visual workflow builder
-- **Integrations** — connect Slack, Gmail, Notion, etc.
-
----
-
-## What to read next
-
-### Core Concepts
-- [Documentation Index](../INDEX.md) — Complete navigation by topic
-- [Architecture Overview](../architecture/README.md) — How the pieces fit
-- [Agent Systems](../agents/overview.md) — Governance, maturity, intent types
-- [Execution Sandbox](../architecture/SANDBOX_LAYER.md) — How blast radius is bounded
-- [Makefile Reference](../../Makefile) — `make backend`, `make test`, `make setup`
-
-### Features
-- [LLM Providers Guide](../guides/LLM_PROVIDERS.md) — All providers, costs, routing
-- [Canvas & Office Automation](../guides/ATOM_OFFICE_AUTOMATION_GUIDE.md) — Presentations, spreadsheets, co-editing
-- [Mini-Apps](../architecture/MINI_APPS.md) — Agent-authored stateful apps
-
-### Operations
-- [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) — When something breaks
-- [Production Readiness](../operations/production-readiness.md) — Pre-flight checklist
-- [Monitoring](../operations/monitoring.md) — Prometheus, health checks, alerts
-
-### Reference
-- [Environment Variables](../reference/ENVIRONMENT_VARIABLES.md) — Complete reference
-- [API Overview](../api/OVERVIEW.md) — All endpoints
-- `CLAUDE.md` (repo root) — Engineering reference (comprehensive)
-
----
-
-**Last Updated**: August 2026
+- [Agent training and graduation](../agents/graduation.md)
+- [Permissions and oversight](../agents/governance.md)
+- [Canvas mini-apps](../architecture/MINI_APPS.md)
+- [API overview](../api/OVERVIEW.md)
+- [Troubleshooting](TROUBLESHOOTING.md)
