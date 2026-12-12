@@ -1071,3 +1071,41 @@ def test_revoked_grant_between_start_and_resumed_executor_read(
     assert read_step["status"] == "waiting"
     assert (read_step.get("waiting") or {}).get("state") == (
         "source_access_revoked")
+
+
+def test_real_parquet_read_preserves_parquet_null_as_none(
+        tmp_path, monkeypatch):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    db, user, _token, _factory = _real_connected_catalog(tmp_path, monkeypatch)
+    parquet = tmp_path / "sheet_datasets" / "scotch.parquet"
+    pq.write_table(pa.table({
+        "Item Number": ["A-1", "A-2", "A-3"],
+        "Total": pa.array([None, 0.0, 1.5], type=pa.float64()),
+        "Currency": ["USD", "USD", "USD"],
+        "__sheet_row": pa.array([2, 3, 4], type=pa.int64()),
+    }), parquet)
+    resolved = resolve_assignment_source(
+        db, user, {"dataset_name": "scotch_parts_price_list",
+                   "sheet": "US$ SCOTCH PARTS"})
+    binding = resource_binding(resolved)
+    from core.assignment_executor import _dataset_read
+
+    result = asyncio.run(_dataset_read(
+        {"resource_binding": binding,
+         "columns": ["Item Number", "Total", "Currency"], "max_rows": 10},
+        {"employee_id": "u1", "workspace_id": "ws-a", "tenant_id": "t1"}))
+    assert result["matched_count"] == 3
+    assert [row["__sheet_row"] for row in result["rows"]] == [2, 3, 4]
+    assert [row["Item Number"] for row in result["rows"]] == [
+        "A-1", "A-2", "A-3"]
+    assert result["rows"][0]["Total"] is None
+    assert [row["Total"] for row in result["rows"][1:]] == [0.0, 1.5]
+    assert [row["Currency"] for row in result["rows"]] == [
+        "USD", "USD", "USD"]
+    assert result["source"]["dataset_name"] == "scotch_parts_price_list"
+    assert result["source"]["sheet"] == "US$ SCOTCH PARTS"
+    assert result["source_version"] == "a" * 40
+    assert result["evidence"][0]["sheet_rows"] == [2, 3, 4]
+    json.dumps(result["rows"], allow_nan=False)
