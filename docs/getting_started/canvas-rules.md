@@ -141,6 +141,23 @@ authorized assessment. Check its execution reference against the assessment
 you reviewed. If the source, rules or assessment changed, review the new
 result before using it.
 
+## Keep a workbook before and after a correction
+
+Export the table as XLSX before editing, then export it again after the
+correction. Each export has its own file and download link. Compare the
+two **Data** sheets and check the source version on each **Provenance**
+sheet. The export audit entry includes the file’s SHA-256 digest, the
+Canvas revision and the source and manifest versions.
+
+If someone saves a change during export, refresh the Canvas, review the
+new values and export again. An interrupted export does not confirm that
+you have a copy of the latest data.
+
+Canvas recognizes the ten most recent export links per table. Save any
+copies you need for longer-term review in your records system. Expiring a
+link does not delete the file from server storage. Operators should include
+the Office directory in storage monitoring and retention planning.
+
 ## Trace a correction after reopening the Canvas
 
 Open **Version history** and select **Activity**. Expand the changed cells

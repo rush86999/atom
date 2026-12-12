@@ -5415,6 +5415,8 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     import openpyxl
     from core.office_service import _validate_office_path
 
+    canvas = _reload_canvas(db, canvas)
+    original_content = copy.deepcopy(_canvas_content(canvas))
     manifest = _require_effective(canvas, "export")
     _require_approval(canvas, manifest, "export", user)
     _assert_bound_source_access(db, canvas, user)
@@ -5471,7 +5473,9 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     office_dir = resolve_local_path(os.getenv("ATOM_OFFICE_DIR") or os.path.join("data", "office"))
     office_dir.mkdir(parents=True, exist_ok=True)
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in canvas.name)[:50] or "canvas"
-    target = _validate_office_path(str(office_dir / f"{safe}-{canvas.id[:8]}.xlsx"))
+    target = _validate_office_path(
+        str(office_dir / f"{safe}-{canvas.id[:8]}-{uuid.uuid4().hex}.xlsx")
+    )
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Data"
@@ -5522,20 +5526,53 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     meta.append(["manifest_revision", manifest.get("manifest_revision")])
     meta.append(["policy_revision", policy_revision(manifest)])
     meta.append(["exported_at", _now().isoformat()])
-    wb.save(target)
-    content = _canvas_content(canvas)
-    exports = [str(p) for p in (content.get("capability_exports") or [])]
-    if str(target) not in exports:
-        exports.append(str(target))
-    content["capability_exports"] = exports[-10:]
-    canvas.content = content
-    _audit(db, canvas, user, "capability_export", {
-        "artifact": target,
-        "source_version": source.get("source_version"),
-        "rows": len(rows),
-        "teaching": teaching,
-    })
-    db.commit()
+    created = False
+    try:
+        with open(target, "xb") as handle:
+            created = True
+            wb.save(handle)
+        sha256 = hashlib.sha256(Path(target).read_bytes()).hexdigest()
+        content = copy.deepcopy(original_content)
+        exports = [str(p) for p in (content.get("capability_exports") or [])]
+        if str(target) not in exports:
+            exports.append(str(target))
+        content["capability_exports"] = exports[-10:]
+        _audit(db, canvas, user, "capability_export", {
+            "artifact": target,
+            "sha256": sha256,
+            "capability_revision":
+                int(original_content.get("capability_revision") or 0),
+            "manifest_revision": manifest.get("manifest_revision"),
+            "source_version": source.get("source_version"),
+            "content": content,
+            "rows": len(rows),
+            "teaching": teaching,
+        })
+        result = db.execute(
+            update(Canvas)
+            .where(Canvas.id == canvas.id, Canvas.content == original_content)
+            .values(content=content)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            raise CapabilityError(
+                "concurrent_edit",
+                "Canvas changed during export. Refresh and export again.",
+                409,
+            )
+    except Exception:
+        db.rollback()
+        if created:
+            try:
+                Path(target).unlink()
+            except OSError:
+                pass
+        raise
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return {
         "success": True,
         "operation": "export",
@@ -5546,7 +5583,7 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
             "format": "xlsx",
             "rows": len(rows),
             "columns": columns,
-            "sha256": hashlib.sha256(Path(target).read_bytes()).hexdigest(),
+            "sha256": sha256,
         },
         "source": source,
         "manifest_revision": manifest.get("manifest_revision"),

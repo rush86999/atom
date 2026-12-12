@@ -294,6 +294,133 @@ def test_export_is_a_real_xlsx_with_readback(db, canvas, user, office_root):
     assert wb["Provenance"]["A1"].value == "canvas_id"
 
 
+def test_reexport_after_edit_retains_versions_and_audit(
+    db, canvas, user, office_root
+):
+    import hashlib
+
+    from core.canvas_capability_service import edit_operation, export_operation
+    from core.models import CanvasAudit
+
+    _bind(db, canvas, user)
+    first = export_operation(db, canvas, user)
+    edited = edit_operation(
+        db, canvas, user,
+        [{"row": 2, "column": "Amount", "value": 135}],
+        expected_revision=1,
+    )
+    assert edited["revision"] == 2
+    second = export_operation(db, canvas, user)
+
+    first_path = first["artifact"]["file_path"]
+    second_path = second["artifact"]["file_path"]
+    assert first_path != second_path
+    assert first["download_url"] != second["download_url"]
+
+    for result, amount in ((first, 120), (second, 135)):
+        path = result["artifact"]["file_path"]
+        assert os.path.exists(path)
+        with open(path, "rb") as handle:
+            assert result["artifact"]["sha256"] == hashlib.sha256(
+                handle.read()
+            ).hexdigest()
+        wb = openpyxl.load_workbook(path, data_only=True)
+        assert wb["Data"]["B2"].value == amount
+        provenance = {
+            row[0]: row[1]
+            for row in wb["Provenance"].iter_rows(values_only=True)
+            if row and row[0]
+        }
+        assert provenance["source_version"] == result["source"]["source_version"]
+
+    db.refresh(canvas)
+    retained = (canvas.content or {}).get("capability_exports") or []
+    assert first_path in retained
+    assert second_path in retained
+
+    audits = (
+        db.query(CanvasAudit)
+        .filter(
+            CanvasAudit.canvas_id == canvas.id,
+            CanvasAudit.action_type == "capability_export",
+        )
+        .all()
+    )
+    assert len(audits) == 2
+    by_path = {
+        str((audit.details_json or {}).get("artifact")): audit.details_json or {}
+        for audit in audits
+    }
+    for result in (first, second):
+        details = by_path[str(result["artifact"]["file_path"])]
+        assert details["source_version"] == result["source"]["source_version"]
+        assert details["sha256"] == result["artifact"]["sha256"]
+
+
+def test_export_rejects_concurrent_edit_without_artifact_or_audit(
+    db, canvas, user, office_root, monkeypatch
+):
+    from core.canvas_capability_service import (
+        CapabilityError, edit_operation, export_operation,
+    )
+    from core.models import CanvasAudit
+
+    _bind(db, canvas, user)
+    original_save = openpyxl.Workbook.save
+    observed = {}
+
+    def save_then_edit(workbook, *args, **kwargs):
+        original_save(workbook, *args, **kwargs)
+        if "revision" in observed:
+            return
+        session = sessionmaker(bind=db.get_bind())()
+        try:
+            current = session.get(Canvas, canvas.id)
+            edited = edit_operation(
+                session, current, user,
+                [{"row": 2, "column": "Amount", "value": 135}],
+                expected_revision=1,
+            )
+            session.commit()
+            observed["revision"] = edited["revision"]
+        finally:
+            session.close()
+
+    monkeypatch.setattr(openpyxl.Workbook, "save", save_then_edit)
+
+    with pytest.raises(CapabilityError) as excinfo:
+        export_operation(db, canvas, user)
+    error = excinfo.value
+    assert "concurrent_edit" in str(error) or getattr(
+        error, "code", None
+    ) == "concurrent_edit"
+
+    db.rollback()
+    export_audits = (
+        db.query(CanvasAudit)
+        .filter(
+            CanvasAudit.canvas_id == canvas.id,
+            CanvasAudit.action_type.like("%export%"),
+        )
+        .all()
+    )
+    assert export_audits == []
+    assert list(office_root.rglob("*.xlsx")) == []
+
+    check = sessionmaker(bind=db.get_bind())()
+    try:
+        current = check.get(Canvas, canvas.id)
+        readback = edit_operation(
+            check, current, user,
+            [{"row": 2, "column": "Amount", "value": 135}],
+            expected_revision=observed["revision"],
+        )
+        assert readback["changed_count"] == 0
+        assert readback["edits"][0]["readback_matches"] is True
+    finally:
+        check.close()
+
+
 def test_edit_requires_an_explicit_revision(db, canvas, user):
     from core.canvas_capability_service import CapabilityError, edit_operation
 
