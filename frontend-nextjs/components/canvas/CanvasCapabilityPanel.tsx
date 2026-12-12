@@ -170,6 +170,81 @@ function guidedStateFromManifest(manifest: Record<string, any> | undefined) {
     };
 }
 
+function AssessmentEvidence({ assessment }: { assessment: any }) {
+    const toTextList = (value: any): string[] => Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === "string" && item.trim() !== "")
+        : [];
+
+    const allRefs = Array.isArray(assessment?.evidence_refs)
+        ? assessment.evidence_refs
+        : Array.isArray(assessment?.evidence)
+            ? assessment.evidence
+            : [];
+
+    const refs: { rowRef: string; evidenceId: string; values: string[] }[] = [];
+    for (const ref of allRefs) {
+        if (!ref || typeof ref !== "object" || Array.isArray(ref)) continue;
+        const rowRef = typeof ref.row_ref === "string" ? ref.row_ref.trim() : "";
+        const evidenceId = typeof ref.evidence_id === "string" && ref.evidence_id.trim() ? ref.evidence_id : "";
+        const values = toTextList(ref.values);
+        if (rowRef || evidenceId || values.length > 0) {
+            refs.push({ rowRef, evidenceId, values });
+        }
+    }
+
+    const basis = toTextList(assessment?.basis);
+    const unresolved = toTextList(assessment?.unresolved_requirements);
+    const filteredBasis = basis.filter((item) => !unresolved.includes(item));
+    const summaryRowRefs = refs.map((ref) => ref.rowRef).filter((rowRef) => rowRef.length > 0);
+
+    return (
+        <details className="w-full max-w-full [overflow-wrap:anywhere]">
+            <summary
+                className="cursor-pointer"
+                aria-label={`Review evidence for ${assessment?.subject_id}`}
+            >
+                Why?
+                {summaryRowRefs.length > 0 ? ` — ${summaryRowRefs.join(", ")}` : ""}
+            </summary>
+            <div className="mt-1 space-y-1">
+                {filteredBasis.length > 0 && (
+                    <div>
+                        <div className="font-medium">Decision basis</div>
+                        <ul className="list-disc pl-4">
+                            {filteredBasis.map((item, index) => <li key={index}>{item}</li>)}
+                        </ul>
+                    </div>
+                )}
+                {unresolved.length > 0 && (
+                    <div>
+                        <div className="font-medium">Still needed</div>
+                        <ul className="list-disc pl-4">
+                            {unresolved.map((item, index) => <li key={index}>{item}</li>)}
+                        </ul>
+                    </div>
+                )}
+                {refs.length === 0 ? (
+                    <div>No evidence recorded</div>
+                ) : (
+                    <ul className="space-y-1">
+                        {refs.map((ref, index) => (
+                            <li key={index}>
+                                {ref.rowRef && <div className="font-medium">{ref.rowRef}</div>}
+                                {ref.evidenceId && <div>Evidence ID: {ref.evidenceId}</div>}
+                                {ref.values.length > 0 && (
+                                    <ul className="list-disc pl-4">
+                                        {ref.values.map((value, valueIndex) => <li key={valueIndex}>{value}</li>)}
+                                    </ul>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+        </details>
+    );
+}
+
 export function CanvasCapabilityPanel({
     canvasId,
     initial,
@@ -1148,11 +1223,13 @@ export function CanvasCapabilityPanel({
                                 <table className="mt-1 border-collapse">
                                     <thead><tr><th className="border px-2 py-0.5 text-left">Subject</th><th className="border px-2 py-0.5 text-left">Decision</th><th className="border px-2 py-0.5 text-left">Evidence</th></tr></thead>
                                     <tbody>
-                                        {result.assessments.map((a: any, i: number) => (
-                                            <tr key={i}>
+                                        {result.assessments.map((a: any) => (
+                                            <tr key={`${result.execution_id}-${a.subject_id}`}>
                                                 <td className="border px-2 py-0.5">{a.subject_id}</td>
                                                 <td className="border px-2 py-0.5">{a.decision}</td>
-                                                <td className="border px-2 py-0.5">{(a.evidence_refs || []).map((e: any) => e.evidence_id).join(", ")}</td>
+                                                <td className="border px-2 py-0.5 align-top whitespace-normal [overflow-wrap:anywhere]">
+                                                    <AssessmentEvidence assessment={a} />
+                                                </td>
                                             </tr>
                                         ))}
                                     </tbody>
