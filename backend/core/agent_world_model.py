@@ -453,7 +453,8 @@ class WorldModelService:
         Get statistics about agent experiences for monitoring learning health.
         """
         try:
-            results = self.db.search(
+            results = await asyncio.to_thread(
+                self.db.search,
                 table_name=self.table_name,
                 query="experience",
                 limit=1000
@@ -1364,7 +1365,7 @@ class WorldModelService:
                 # verbatim ("Failed", "Failure", etc.) and other call sites already
                 # normalize via .lower(); without this a capitalized low-confidence
                 # failure leaks past the filter.
-                if outcome.lower() == "failed" and confidence < 0.8:
+                if (outcome or "").strip().lower() in {"failed", "failure"} and confidence < 0.8:
                     continue
 
                 valid_experiences.append((

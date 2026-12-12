@@ -58,6 +58,7 @@ async def test_agent_semantic_search_leaves_event_loop():
             limit=5,
         )
 
+    await service.get_experience_statistics(agent_id=agent.id)
     observed_tables = {table_name for table_name, _ in search_calls}
     assert {"agent_experience", "documents", "business_facts"} <= observed_tables
     assert search_calls, "expected semantic searches to be invoked"

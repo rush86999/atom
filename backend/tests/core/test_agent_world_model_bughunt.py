@@ -240,8 +240,12 @@ class TestCanvasTypePreferencesFeedbackDefault:
 
 class TestRecallExperiencesFailureFilterCase:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "failure_label",
+        ["Failed", "FAILED", "Failure", "failure", "  Failure  "],
+    )
     async def test_low_confidence_failure_with_capital_F_is_filtered(
-        self, world_model_service, mock_lancedb_handler
+        self, world_model_service, mock_lancedb_handler, failure_label
     ):
         """BUG: recall_experiences filters failures with
             if outcome == "failed" and confidence < 0.8: continue
@@ -266,7 +270,7 @@ class TestRecallExperiencesFailureFilterCase:
                         "score": 0.5,
                         "metadata": {
                             "agent_id": "agent_sales",
-                            "outcome": "Failed",  # capitalized
+                            "outcome": failure_label,
                             "agent_role": "Sales",
                             "confidence_score": 0.3,  # low
                         },
