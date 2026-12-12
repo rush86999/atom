@@ -1445,10 +1445,18 @@ export default function CanvasDetailPage() {
                     </div>
                 </div>
 
-                {/* Main content: canvas + side chat */}
-                <div className="flex-1 flex overflow-hidden">
+                {/* Main content: canvas + side chat. Narrow screens stack the
+                    two columns and scroll the page vertically; desktop keeps
+                    the side-by-side split with its own internal scrolling. */}
+                <div
+                    className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden"
+                    data-testid="canvas-main-content"
+                >
                     {/* Canvas panel (left/center, takes most space) + mini-app harness (bottom) */}
-                    <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+                    <div
+                        className="w-full md:w-auto flex-none md:flex-1 min-w-0 flex flex-col md:overflow-hidden"
+                        data-testid="canvas-workspace"
+                    >
                         {/* Step 3 of the journey: load data — refused until a
                             hire is attached (the section disables itself; the
                             backend 409s regardless). */}
@@ -1503,7 +1511,10 @@ export default function CanvasDetailPage() {
                                 </Button>
                             </div>
                         )}
-                        <div className="flex-1 overflow-hidden">
+                        <div
+                            className="flex-1 overflow-hidden min-h-[420px] md:min-h-0"
+                            data-testid="canvas-editor"
+                        >
                             {loading ? (
                                 <div className="flex items-center justify-center h-full">
                                     <p className="text-muted-foreground">Loading canvas…</p>
@@ -1564,17 +1575,23 @@ export default function CanvasDetailPage() {
                     </div>
 
                     {/* Draggable vertical border (canvas view ↔ side chat):
-                        arrow keys / Home / End also resize it, double-click resets. */}
-                    <ResizableDivider
-                        {...sidePanel.handleProps}
-                        isResizing={sidePanel.isResizing}
-                        label="Resize canvas chat panel"
-                        data-testid="canvas-panel-resizer"
-                    />
+                        arrow keys / Home / End also resize it, double-click resets.
+                        Stacked narrow layouts have no divider to drag. */}
+                    <div
+                        className="hidden md:flex shrink-0"
+                        data-testid="canvas-resizer-container"
+                    >
+                        <ResizableDivider
+                            {...sidePanel.handleProps}
+                            isResizing={sidePanel.isResizing}
+                            label="Resize canvas chat panel"
+                            data-testid="canvas-panel-resizer"
+                        />
+                    </div>
 
                     {/* Side panel (right): agent co-editor chat ↔ agent training */}
                     <div
-                        className="flex flex-col bg-muted/30 shrink-0"
+                        className="flex flex-col bg-muted/30 shrink-0 min-h-[420px] md:min-h-0 max-md:!w-full"
                         style={{ width: sidePanel.width }}
                         data-testid="canvas-side-panel"
                     >
@@ -1820,8 +1837,9 @@ export default function CanvasDetailPage() {
                     chat-page host renders (restore works for every canvas app) */}
                 {showHistory && (
                     <div
-                        className="absolute top-12 bottom-0 w-64 bg-background border-l shadow-lg z-10 overflow-y-auto"
+                        className="absolute top-12 bottom-0 w-64 max-md:!w-full bg-background border-l shadow-lg z-10 overflow-y-auto max-md:!right-0"
                         style={{ right: sidePanel.width }}
+                        data-testid="canvas-history-panel"
                     >
                         <div className="p-3 border-b flex justify-between items-center">
                             <h3 className="text-sm font-semibold">Version History</h3>
