@@ -16,6 +16,16 @@ A supplier billed two units at CAD 50 each, with no freight. The warehouse recei
 
 ## Review a Zoho supplier bill in one action
 
+In Assignments, select **Let the employee decide the next supported work**, then **Add a connected read**. Choose **Books · Review supplier bill** and **Answer only (no document)**. Selecting a read lets the employee use that operation for this assignment. Opening the list does not fetch any business records.
+
+Include the exact record IDs in your objective. For example, try this wording with your own IDs.
+
+> Review supplier bill 501 for organization 123 against purchase order 601 and receipt 11. Report the total and sources. No posting.
+
+Start the assignment. For a successful comparison, expand **Verify sources** beside the amount to check the bill, order and receipt IDs. If a version is unavailable, check the current record in Zoho before relying on the result. The amount is evidence for review. Further work on the assignment can still be outstanding.
+
+### Calling the action directly
+
 Use the registered read action `connected.books.review_supplier_bill` with one [Books bill](https://www.zoho.com/books/api/v3/bills/), one [Inventory purchase order](https://www.zoho.com/inventory/api/v1/purchaseorders/) and the [receipts](https://www.zoho.com/inventory/api/v1/purchasereceives/) that cover that bill. Use the internal record IDs. The example below uses synthetic IDs.
 
 ```json

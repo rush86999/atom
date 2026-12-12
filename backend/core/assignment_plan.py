@@ -1029,6 +1029,81 @@ def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return proof
 
 
+def _projected_read_review(step):
+    if not isinstance(step, dict):
+        return None
+    if (
+        step.get("status") != "applied"
+        or step.get("effect") != "read_only"
+        or step.get("adapter") != "action.registry"
+    ):
+        return None
+    result = step.get("result")
+    payload = result.get("data") if isinstance(result, dict) else None
+    if not isinstance(payload, dict) or payload.get("status") != "success":
+        return None
+    review, receipt = payload.get("review_result"), payload.get("read_receipt")
+    if (
+        not isinstance(review, dict)
+        or not isinstance(receipt, dict)
+        or receipt.get("access") != "granted"
+    ):
+        return None
+    fields = receipt.get("fields")
+    if (
+        not isinstance(fields, dict)
+        or fields.get("sources") != review.get("sources")
+        or fields.get("total") != review.get("value")
+        or fields.get("currency") != review.get("unit")
+    ):
+        return None
+    resource_id = receipt.get("resource_id")
+    if not isinstance(resource_id, str) or not resource_id or len(resource_id) > 128:
+        return None
+    value = review.get("value")
+    if isinstance(value, bool):
+        return None
+    value = str(value) if isinstance(value, (int, float)) else value
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value) > 64
+        or re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)", value) is None
+    ):
+        return None
+    unit = review.get("unit")
+    if not isinstance(unit, str) or re.fullmatch(r"[A-Z]{3}", unit) is None:
+        return None
+    sources = review.get("sources")
+    if not isinstance(sources, list) or not 1 <= len(sources) <= 35:
+        return None
+    projected, matched = [], False
+    for source in sources:
+        if not isinstance(source, dict) or set(source) != {
+            "kind",
+            "resource_id",
+            "version",
+        }:
+            return None
+        kind, sid, version = source["kind"], source["resource_id"], source["version"]
+        if (
+            not isinstance(kind, str)
+            or not kind
+            or len(kind) > 80
+            or not isinstance(sid, str)
+            or not sid
+            or len(sid) > 128
+            or not isinstance(version, str)
+            or len(version) > 128
+        ):
+            return None
+        matched = matched or sid == resource_id
+        projected.append({"kind": kind, "resource_id": sid, "version": version})
+    if not matched:
+        return None
+    return {"result_value": value, "result_unit": unit, "result_sources": projected}
+
+
 def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
     """Bounded read model — no raw source content or secrets."""
     if not isinstance(assignment, dict):
@@ -1095,6 +1170,8 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
         price_proof = _projected_price_proof(step)
         if price_proof is not None:
             step_view["price_proof"] = price_proof
+        if proof := _projected_read_review(step):
+            step_view.update(proof)
         steps.append(step_view)
     sources = assignment.get("sources") or []
     mappings = []

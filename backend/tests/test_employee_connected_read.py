@@ -1,0 +1,146 @@
+"""Connected read selection through the original employee launch contract."""
+import copy
+
+import pytest
+
+from tests import test_assignment_routes as assignment_fixtures
+from tests.test_zoho_supplier_review import _patch_reads
+
+route_env = assignment_fixtures.route_env
+
+ACTION = "connected.books.review_supplier_bill"
+ARGS = {"organization_id": "123", "bill_id": "501", "purchaseorder_id": "601",
+        "receive_ids": ["11"]}
+OBJECTIVE = ("Review supplier bill 501 for organization 123 against purchase order "
+             "601 and receipt 11. Report the total and sources. No posting.")
+
+
+def _request():
+    return {"objective": OBJECTIVE, "idempotency_key": "employee-connected-source",
+            "authorized_actions": ["retrieve", "calculate", ACTION], "use_model": True}
+
+
+def _proposal(arguments):
+    return {"proposal_kind": "evidence_read", "reason": "Compare the selected records",
+            "evidence_reads": [{"step_id": "compare", "title": "Review supplier bill",
+                                "action": ACTION, "arguments": arguments}]}
+
+
+def test_catalog_excludes_writes_and_needs_no_provider(route_env, monkeypatch):
+    reads = _patch_reads(monkeypatch)
+    response = route_env["client"].get("/api/assignments/connected-reads")
+    assert response.status_code == 200, response.text
+    views = {item["action"]: item for item in response.json()["actions"]}
+    assert ACTION in views
+    assert set(views[ACTION]["parameters_schema"]["required"]) == set(ARGS)
+    assert "connected.books.create_bill" not in views
+    assert "connected.outlook.create_draft" not in views
+    assert "connected.inventory.get_purchase_order" in views
+    assert not reads
+
+
+def test_no_file_employee_read_preserves_sources_and_retry(route_env, monkeypatch):
+    reads = _patch_reads(monkeypatch)
+    contexts = []
+
+    async def propose(context, **kwargs):
+        contexts.append(context)
+        return {"proposal": _proposal(ARGS), "source": "controlled_proposal",
+                "technical_fallback": False, "errors": []}
+
+    async def no_followup(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes._advance_employee_work", no_followup)
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    path = "/api/assignments/from-objective"
+    response = client.post(path, json=_request())
+    assert response.status_code == 200, response.text
+    assert len(contexts) == 1
+    views = contexts[0]["action_views"]
+    assert [item["action"] for item in views] == [ACTION]
+    assert set(views[0]["parameters_schema"]["required"]) == set(ARGS)
+    step = response.json()["assignment"]["assignment"]["steps"][0]
+    assert step["status"] == "applied", step
+    assert step["result_value"] == "43.00"
+    assert step["result_unit"] == "CAD"
+    assert "result" not in step
+    assert [s["resource_id"] for s in step["result_sources"]] == ["501", "601", "11"]
+    again = client.post(path, json=_request())
+    assert again.status_code == 200, again.text
+    assert again.json()["run_id"] == response.json()["run_id"]
+    assert len(contexts) == 1
+    assert len(reads) == 3
+    assert route_env["calls"]["send"] == 0
+
+
+@pytest.mark.parametrize("change", [
+    {"bill_id": "50"}, {"receive_ids": ["11", "12"]}, {"bill_id": ""},
+    {"receive_ids": []}, {"receive_ids": "11"}, {"extra": "501"},
+])
+def test_invented_or_malformed_read_arguments_are_rejected(change):
+    from api.assignment_routes import _employee_action_views
+    from core.employee_proposal import validate_employee_proposal
+    context = {"objective": OBJECTIVE, "action_views": _employee_action_views([ACTION])}
+    args = copy.deepcopy(ARGS)
+    args.update(change)
+    assert not validate_employee_proposal(_proposal(args), context)["valid"]
+
+
+@pytest.mark.parametrize("case", ["unnamed", "extra_field", "write", "mixed"])
+def test_no_file_plans_accept_only_named_read_steps(case):
+    from core.assignment_plan import new_assignment, new_step
+    from core.assignment_planner import AssignmentPlanError, validate_proposed_plan
+
+    def step(name, args, step_id):
+        return new_step(step_id=step_id, title="Check records", operation_type="retrieve",
+                        adapter="action.registry", effect="read_only",
+                        inputs={"action": name, "arguments": args})
+
+    write = "connected.books.create_bill"
+    name = write if case == "write" else ACTION
+    actions = ["retrieve"] if case == "unnamed" else ["retrieve", name]
+    args = dict(ARGS, extra=True) if case == "extra_field" else ARGS
+    steps = [step(name, args, "first")]
+    if case == "mixed":
+        steps.append(step(write, {}, "second"))
+    assignment = new_assignment(
+        objective=OBJECTIVE, employee_id="e", tenant_id="tenant", workspace_id="ws",
+        authorized_actions=actions, steps=steps)
+    with pytest.raises(AssignmentPlanError):
+        validate_proposed_plan(assignment)
+
+
+@pytest.mark.parametrize("case", ["wrong_id", "denied", "unapplied", "external",
+                                  "inconsistent_total", "extra_source_field"])
+def test_read_projection_omits_invalid_source_proof(case):
+    from core.assignment_plan import assignment_projection, new_assignment, new_step
+
+    source = {"kind": "bill", "resource_id": "501", "version": "v1"}
+    review = {"value": "43.00", "unit": "CAD", "sources": [source]}
+    receipt = {"resource_id": "501", "access": "granted", "fields": {
+        "total": "43.00", "currency": "CAD", "sources": [copy.deepcopy(source)]}}
+    step = new_step(step_id="s1", title="Review", adapter="action.registry",
+                    operation_type="retrieve", effect="read_only")
+    plan = new_assignment(objective=OBJECTIVE, steps=[step])
+    item = plan["steps"][0]
+    item.update(status="applied", result={"data": {
+        "status": "success", "review_result": review, "read_receipt": receipt}})
+    assert assignment_projection(plan)["steps"][0]["result_value"] == "43.00"
+    if case == "wrong_id":
+        receipt["resource_id"] = "502"
+    elif case == "denied":
+        receipt["access"] = "denied"
+    elif case == "unapplied":
+        item["status"] = "failed"
+    elif case == "external":
+        item["effect"] = "external"
+    elif case == "inconsistent_total":
+        receipt["fields"]["total"] = "44.00"
+    else:
+        source["content"] = "private detail"
+    shown = assignment_projection(plan)["steps"][0]
+    assert not shown.get("result_sources")
+    assert not shown.get("result_value")

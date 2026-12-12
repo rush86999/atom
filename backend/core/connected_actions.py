@@ -1337,6 +1337,9 @@ async def books_review_supplier_bill(args: Dict[str, Any],
         fields.pop(key, None)
     fields.update(sources=sources, summary=summary)
     return {"status": "success", "data": fields, "provider": "zoho_books",
+            "review_result": {"value": fields["total"],
+                              "unit": fields["currency"],
+                              "sources": sources},
             "read_receipt": _receipt(
                 "zoho_books", "review_supplier_bill", resource_id=bill_id,
                 version=sources[0]["version"], coverage="single",

@@ -3080,3 +3080,59 @@ test("waiting assignment still offers cancellation", async () => {
     "run-1", "cancelled from panel",
   ));
 });
+
+test("employee opts into exactly one connected read and can clear the choice", async () => {
+  const action = "connected.books.review_supplier_bill";
+  (listAssignmentSources as jest.Mock).mockResolvedValue([]);
+  (apiClient.get as jest.Mock).mockImplementation(async (path) =>
+    path === "/api/assignments/connected-reads" ? { data: { actions: [
+      { action, description: "Review a supplier bill", parameters_schema: {
+        required: ["bill_id", "receive_ids"],
+        properties: { bill_id: { type: "string" }, receive_ids: { type: "array" } },
+      } },
+      { action: "connected.inventory.get_purchase_order" },
+    ] } } : { data: { scope: launchScope } });
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  const user = userEvent.setup();
+  render(<AssignmentPanel />);
+  await user.type(screen.getByTestId("assignment-objective-input"), "Review bill 501 for organization 123 against order 601 and receipt 11");
+  await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  expect((apiClient.get as jest.Mock).mock.calls.some(([path]) =>
+    path === "/api/assignments/connected-reads")).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Add a connected read" }));
+  const picker = await screen.findByLabelText("Connected read");
+  expect(picker).toHaveValue("");
+  await user.selectOptions(picker, action);
+  expect(screen.getByText("receive_ids")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Clear" }));
+  expect(picker).toHaveValue("");
+  await user.selectOptions(picker, action);
+  await user.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
+  const [path, body] = (apiClient.post as jest.Mock).mock.calls[0];
+  expect(path).toBe("/api/assignments/from-objective");
+  expect(body.authorized_actions).toEqual(["retrieve", "calculate", action]);
+  expect(body.sources).toEqual([]);
+});
+
+test("read review shows the amount with optional source versions", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  Object.assign(reviewed.assignment.steps[0], {
+    result_value: "43.00", result_unit: "CAD",
+    result_sources: [
+      {kind: "bill", resource_id: "501", version: "v2"},
+      {kind: "purchase_receive", resource_id: "11", version: ""},
+    ],
+  });
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const summary = await screen.findByText("Verify sources (2)");
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  await userEvent.setup().click(summary);
+  expect(screen.getByText(/bill · 501 · v2/)).toBeVisible();
+  expect(screen.getByText(/purchase receive · 11 · Version unavailable/)).toBeVisible();
+});

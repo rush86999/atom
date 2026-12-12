@@ -13,6 +13,7 @@ import {
   Send,
   XCircle,
 } from "lucide-react";
+import { ConnectedReadPicker } from "./ConnectedReadPicker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -475,6 +476,7 @@ export function AssignmentPanel({
   const [measure, setMeasure] = useState("");
   const [customMeasure, setCustomMeasure] = useState("");
   const [businessContext, setBusinessContext] = useState("");
+  const [connectedRead, setConnectedRead] = useState("");
   const [teachingTerms, setTeachingTerms] = useState("");
   const [qualification, setQualification] = useState("");
   const [taskScope, setTaskScope] = useState("");
@@ -845,6 +847,8 @@ export function AssignmentPanel({
         ...(taskScope.trim() ? { task_scope: taskScope.trim() } : {}),
       };
       if (startDraft.employeeDecides) {
+        const authorizedActions = ["retrieve", "calculate"];
+        if (connectedRead) authorizedActions.push(connectedRead);
         const payload = {
           objective: startDraft.objective,
           agent_id: selectedAgentId || agentId || undefined,
@@ -853,7 +857,7 @@ export function AssignmentPanel({
             ? { query: startDraft.scopeQuery }
             : undefined,
           task_context: taskContext,
-          authorized_actions: ["retrieve", "calculate"],
+          authorized_actions: authorizedActions,
           teaching_terms: parsedTeachingTerms,
           requested_output:
             startDraft.deliverableKind === "document" ||
@@ -885,6 +889,7 @@ export function AssignmentPanel({
           scopeQuery: "",
           employeeDecides: false,
         });
+        setConnectedRead("");
         setCorrectsRunId("");
         setRowFilterColumn("");
         setRowFilterValue("");
@@ -1455,7 +1460,14 @@ export function AssignmentPanel({
             )}
           </p>
         ) : null}
-        {startDraft.employeeDecides && !sourcesLoading && !sources.length ? (
+        {startDraft.employeeDecides ? (
+          <ConnectedReadPicker
+            value={connectedRead}
+            onChange={setConnectedRead}
+            disabled={busy || pendingLaunch !== null}
+          />
+        ) : null}
+        {startDraft.employeeDecides && !connectedRead && !sourcesLoading && !sources.length ? (
           <p className="text-[10px] text-muted-foreground">
             You can save the task now. The employee will ask for an authorized
             source before reading data or preparing a result.
@@ -1477,6 +1489,7 @@ export function AssignmentPanel({
                   : d.discover,
               }));
               if (deliverableKind === "document_reply") {
+                setConnectedRead("");
                 setQuoteMode("guided");
               }
               if (deliverableKind === "document_reply"
@@ -1990,6 +2003,7 @@ export function AssignmentPanel({
             type="checkbox"
             checked={startDraft.employeeDecides}
             onChange={(e) => {
+              setConnectedRead("");
               setCorrectsRunId("");
               setStartDraft((d) => ({
                 ...d,
@@ -2739,6 +2753,21 @@ export function AssignmentPanel({
                         <span className="text-muted-foreground">
                           {" "}· {s.result_measure}
                         </span>
+                      ) : null}
+                      {s.result_sources?.length ? (
+                        <details className="text-xs leading-tight">
+                          <summary className="cursor-pointer font-medium text-muted-foreground">
+                            Verify sources ({s.result_sources.length})
+                          </summary>
+                          <ul className="mt-1 space-y-0.5 pl-4 text-muted-foreground">
+                            {s.result_sources.map((source, index) => (
+                              <li key={`${source.kind}:${source.resource_id}:${source.version}:${index}`}>
+                                {source.kind.replace(/_/g, " ")} · {source.resource_id} ·{" "}
+                                {source.version || "Version unavailable"}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
                       ) : null}
                       {s.row_scope ? (
                         <span

@@ -16,6 +16,7 @@ export interface AssignmentStep {
   result_value?: string | null;
   result_unit?: string | null;
   result_measure?: string | null;
+  result_sources?: Array<{ kind: string; resource_id: string; version: string }>;
   row_scope?: { column: string; selected_count: number };
   price_proof?: {
     sheet: string;
