@@ -3192,6 +3192,7 @@ async def list_assignment_sources(
         query=query,
         workspace_id=workspace_id,
         limit=bounded_limit,
+        exhaustive=bool(query),
     )
     rows: List[Dict[str, Any]] = []
     existing_files = {

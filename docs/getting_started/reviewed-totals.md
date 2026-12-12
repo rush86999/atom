@@ -19,10 +19,12 @@ an expense report to reconcile costs, or a price list to prepare a quote.
 If several sheets share a name, include the workbook name and check both
 names before starting. **Refresh data** returns to the recent list.
 
-Sheet search ranks up to 50 results from the latest 500 active catalog
-entries. Use a distinctive word with at least two English letters or digits.
-For uploaded documents, search for part of the filename, including accents.
-An empty result alone does not prove that a file is missing.
+**Find sources** searches active sheets across the workspace, including
+older workbooks. Use the exact sheet or file name to bring it to the top.
+For example, search for `料金表` to find a sheet with that name. The picker
+returns up to 50 matching sheets. For uploaded documents, search for part
+of the filename, including accents. If nothing appears, check the spelling
+and whether the source has finished syncing.
 
 ## Check one item in a report
 
