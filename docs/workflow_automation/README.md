@@ -23,6 +23,17 @@ on each branch. For instance, test a quote-review category with a notification
 to yourself before attaching a connected action. The starter runs manually
 and sends in-app notifications to its caller.
 
+## Create a follow-up goal
+
+1. Open **Visual Builder**. Search for **Atom Goals** and select **Create Goal**.
+2. Open the new step. Enter a title such as “Review workshop attendance” and
+   a target date in `YYYY-MM-DD` format.
+3. Choose **Save Step**, then **Save**. Reopen the workflow in **My Workflows**
+   to check the title and date before running it.
+
+The step creates a goal in your Atom workspace when the workflow runs.
+It needs no external connection. Each new run can create another goal.
+
 ## Check required inputs before enabling a workflow
 
 For example, a school might use a calendar event's subject to decide whether
