@@ -239,6 +239,81 @@ def _aggregate_sources_step(
     )
 
 
+def _reply_from_total_requested(deliverable: Dict[str, Any]) -> bool:
+    """Only an explicit email_draft opt-in enables reply-from-total mode."""
+    return (
+        str(deliverable.get("kind") or "").strip().lower() == "email_draft"
+        and deliverable.get("reply_from_total") is True
+    )
+
+
+def _validate_reply_total_calculation(
+    calculation: Optional[Dict[str, Any]],
+    aggregate: Optional[Dict[str, Any]],
+) -> None:
+    """A reply total must be a real quote line-item or sum calculation."""
+    line_items = (
+        calculation.get("line_items")
+        if isinstance(calculation, dict) else None)
+    if isinstance(line_items, list) and line_items:
+        return
+    if isinstance(aggregate, dict):
+        operation = str(aggregate.get("operation") or "sum").strip().lower()
+        if operation == "sum":
+            return
+        raise AssignmentPlanError(
+            "reply_from_total requires a quote line-item calculation or a sum "
+            f"aggregate; aggregate operation '{operation}' is not a quote total")
+    raise AssignmentPlanError(
+        "reply_from_total requires a validated quote calculation (line items "
+        "or a sum aggregate); no calculation method was supplied")
+
+
+def _validate_reply_total_deliverables(
+    reply_deliverables: Sequence[Dict[str, Any]],
+    *,
+    calculation: Optional[Dict[str, Any]],
+    aggregate: Optional[Dict[str, Any]],
+    calculation_step: Optional[str],
+    document_step: Optional[str],
+    outbound: Optional[Dict[str, Any]],
+    actions: Optional[Sequence[Dict[str, Any]]],
+) -> None:
+    """Reject every mixed or ungrounded reply-from-total plan."""
+    if not reply_deliverables:
+        return
+    if outbound:
+        raise AssignmentPlanError(
+            "reply_from_total cannot be mixed with an outbound send")
+    if actions:
+        raise AssignmentPlanError(
+            "reply_from_total cannot be mixed with registered actions")
+    for deliverable in reply_deliverables:
+        for field in ("to", "cc", "recipient", "recipients"):
+            value = deliverable.get(field)
+            present = (
+                bool(value.strip()) if isinstance(value, str) else bool(value))
+            if present:
+                raise AssignmentPlanError(
+                    "reply_from_total does not accept a recipient; the draft "
+                    "is prepared without choosing one")
+        for field in ("attachments", "attachment_ids", "attachment_hashes"):
+            if deliverable.get(field):
+                raise AssignmentPlanError(
+                    "reply_from_total does not accept attachments")
+        if str(deliverable.get("body") or "").strip():
+            raise AssignmentPlanError(
+                "reply_from_total composes the body; explicit body content is "
+                "not allowed")
+    _validate_reply_total_calculation(calculation, aggregate)
+    if not calculation_step:
+        raise AssignmentPlanError(
+            "reply_from_total requires a real calculation step")
+    if not document_step:
+        raise AssignmentPlanError(
+            "reply_from_total requires one paired document deliverable")
+
+
 def _deliverable_step(
     deliverable: Dict[str, Any],
     *,
@@ -249,6 +324,7 @@ def _deliverable_step(
     calculation_step: Optional[str],
     source_step: Optional[str],
     transport_adapter: Optional[str],
+    reply_document_step: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     kind = str(deliverable.get("kind") or "").strip().lower()
     if kind not in _DELIVERABLE_ADAPTERS:
@@ -259,30 +335,52 @@ def _deliverable_step(
     if kind == "email_draft":
         draft_id = step_id
         body = str(deliverable.get("body") or "").strip()
+        reply_from_total = _reply_from_total_requested(deliverable)
         compose = False
-        if not body and calculation_step:
-            compose = True
-        if not body and not compose:
-            raise AssignmentPlanError(
-                "an email draft requires explicit body content or a "
-                "validated result to compose from")
+        if reply_from_total:
+            if body:
+                raise AssignmentPlanError(
+                    "reply_from_total composes the body; explicit body content "
+                    "is not allowed")
+            if not calculation_step or not reply_document_step:
+                raise AssignmentPlanError(
+                    "reply_from_total requires a validated calculation and a "
+                    "paired document step")
+        else:
+            if not body and calculation_step:
+                compose = True
+            if not body and not compose:
+                raise AssignmentPlanError(
+                    "an email draft requires explicit body content or a "
+                    "validated result to compose from")
+        draft_depends = list(depends_on)
+        inputs = {
+            "to": deliverable.get("to") or [],
+            "cc": deliverable.get("cc") or [],
+            "subject": deliverable.get("subject")
+            or ("Requested total" if reply_from_total
+                else _bounded(objective, 200)),
+            "body": body,
+            "compose_from_results": compose,
+            "deliverable_id": str(
+                deliverable.get("deliverable_id")
+                or f"del-{step_id}"),
+        }
+        if reply_from_total:
+            inputs.update({
+                "reply_from_total": True,
+                "calculation_step": calculation_step,
+                "reply_document_step": reply_document_step,
+            })
+            if reply_document_step not in draft_depends:
+                draft_depends.append(reply_document_step)
         draft = new_step(
             step_id=draft_id,
             title=f"Prepare {deliverable.get('description') or 'email draft'}",
             operation_type="outbound",
             adapter="email.draft",
-            depends_on=list(depends_on),
-            inputs={
-                "to": deliverable.get("to") or [],
-                "cc": deliverable.get("cc") or [],
-                "subject": deliverable.get("subject")
-                or _bounded(objective, 200),
-                "body": body,
-                "compose_from_results": compose,
-                "deliverable_id": str(
-                    deliverable.get("deliverable_id")
-                    or f"del-{step_id}"),
-            },
+            depends_on=draft_depends,
+            inputs=inputs,
             effect="local",
             requires=list(deliverable.get("requires") or []),
         )
@@ -610,6 +708,38 @@ def plan_assignment(
             "a calculation requires an explicit expression, line items or a "
             "validated aggregate; a method gap cannot be invented")
 
+    reply_deliverables = [
+        dict(raw or {}) for raw in (deliverables or [])
+        if _reply_from_total_requested(dict(raw or {}))]
+    reply_document_step: Optional[str] = None
+    if reply_deliverables:
+        document_deliverables = [
+            (index, dict(raw)) for index, raw in enumerate(deliverables or [])
+            if str((raw or {}).get("kind") or "").strip().lower() == "document"
+        ]
+        if len(document_deliverables) > 1:
+            raise AssignmentPlanError(
+                "reply_from_total requires exactly one paired document "
+                "deliverable")
+        if document_deliverables:
+            document_index, document = document_deliverables[0]
+            if str(document.get("content") or "").strip():
+                raise AssignmentPlanError(
+                    "reply_from_total requires the paired document to be "
+                    "composed from the calculation; custom document content is "
+                    "not allowed")
+            reply_document_step = str(
+                document.get("step_id") or f"deliverable-{document_index + 1}")
+        _validate_reply_total_deliverables(
+            reply_deliverables,
+            calculation=calculation,
+            aggregate=aggregate,
+            calculation_step=calc_step,
+            document_step=reply_document_step,
+            outbound=outbound,
+            actions=actions,
+        )
+
     deliverable_steps: List[Dict[str, Any]] = []
     deliverable_records: List[Dict[str, Any]] = []
     base_deps = (source_ids + read_ids
@@ -629,6 +759,9 @@ def plan_assignment(
             calculation_step=calc_step,
             source_step=source_ids[0] if source_ids else None,
             transport_adapter=transport_adapter,
+            reply_document_step=(
+                reply_document_step
+                if _reply_from_total_requested(deliverable) else None),
         )
         deliverable_steps.extend(steps)
         deliverable_records.append(new_deliverable(

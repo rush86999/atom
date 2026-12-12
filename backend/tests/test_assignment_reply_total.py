@@ -1,0 +1,560 @@
+"""Reply-from-total deliverable controls.
+
+These exercise the planner gate and the executor composition boundary. The
+mode is opt-in on one email_draft deliverable and may only quote a validated
+line-item total or a single-currency sum aggregate.
+"""
+from __future__ import annotations
+
+import pytest
+
+from core.assignment_executor import (
+    NeedsContext,
+    _compose_email_draft,
+    _compose_paired_reply_quote_content,
+    _compose_reply_total_body,
+    _paired_reply_quote_step,
+    _validated_reply_total,
+)
+from core.assignment_planner import AssignmentPlanError, plan_assignment
+
+
+def _source(tmp_path):
+    return {
+        "kind": "document",
+        "path": str(tmp_path / "reviewed-quote.docx"),
+        "document_id": "doc-reviewed-quote",
+        "resource_id": "doc-reviewed-quote",
+        "source_version": "v1",
+    }
+
+
+def _line_items():
+    return {
+        "line_items": [{
+            "item_id": "A-1",
+            "description": "Reviewed line",
+            "quantity": 2,
+            "unit": "ea",
+            "pack_size": 1,
+            "unit_price": "55.00",
+            "price_basis": "list",
+            "currency": "USD",
+        }],
+        "currency": "USD",
+        "freight": "0",
+        "tax": {"basis": "none"},
+    }
+
+
+def _plan_kwargs(tmp_path):
+    return {
+        "objective": "Prepare the reviewed quote reply",
+        "workspace_id": "ws-1",
+        "tenant_id": "tenant-1",
+        "sources": [_source(tmp_path)],
+        "authorized_actions": ["retrieve", "calculate", "present", "edit"],
+        "calculation": _line_items(),
+        "deliverables": [
+            {
+                "kind": "document",
+                "description": "Reviewed quote",
+                "path": str(tmp_path / "reviewed-quote.docx"),
+            },
+            {
+                "kind": "email_draft",
+                "description": "Reply draft",
+                "subject": "Reviewed quote",
+                "reply_from_total": True,
+            },
+        ],
+    }
+
+
+def _quote_result(total="110.00", currency="USD", subtotal=None):
+    return {
+        "operation": "line_items",
+        "measure": "quote_total",
+        "unit": currency,
+        "value": total,
+        "subtotals": {
+            currency: {
+                "value": total if subtotal is None else subtotal,
+                "rows": 1,
+            },
+        },
+        "values": [{"currency": currency, "value": total}],
+        "evidence": [{
+            "kind": "calculation_receipt",
+            "currency": currency,
+            "total": total,
+        }],
+    }
+
+
+def _sum_result(total="75.00", currency="USD"):
+    return {
+        "operation": "sum",
+        "measure": "Total",
+        "value": total,
+        "unit": currency,
+        "values": [{"currency": currency, "value": total, "rows": 3}],
+        "subtotals": {currency: {"value": total, "rows": 3}},
+    }
+
+
+def _context(adapter, result, status="applied"):
+    return {
+        "assignment": {
+            "steps": [{
+                "step_id": "calculate",
+                "adapter": adapter,
+                "status": status,
+            }],
+        },
+        "previous_results": {"calculate": result},
+    }
+
+
+def _reply_inputs():
+    return {
+        "reply_from_total": True,
+        "calculation_step": "calculate",
+        "to": [],
+        "cc": [],
+        "attachments": [],
+        "body": "",
+    }
+
+
+def test_reply_plan_binds_draft_to_calculation_and_document(tmp_path):
+    plan = plan_assignment(**_plan_kwargs(tmp_path))
+    steps = {step["step_id"]: step for step in plan["steps"]}
+    document = steps["deliverable-1"]
+    draft = steps["deliverable-2"]
+    assert document["adapter"] == "artifact.document"
+    assert draft["adapter"] == "email.draft"
+    assert draft["inputs"]["reply_from_total"] is True
+    assert draft["inputs"]["calculation_step"] == "calculate"
+    assert draft["inputs"]["body"] == ""
+    assert "deliverable-1" in draft["depends_on"]
+    assert "calculate" in draft["depends_on"]
+    assert not any(step.get("adapter") == "email.send_outlook"
+                   for step in plan["steps"])
+
+
+def test_reply_plan_rejects_mixed_outbound(tmp_path):
+    kwargs = _plan_kwargs(tmp_path)
+    kwargs["outbound"] = {
+        "to": ["customer@example.invalid"],
+        "subject": "Reviewed quote",
+        "body": "Send the reply",
+    }
+    with pytest.raises(AssignmentPlanError, match="outbound send"):
+        plan_assignment(**kwargs)
+
+
+def test_reply_plan_rejects_mixed_actions(tmp_path):
+    kwargs = _plan_kwargs(tmp_path)
+    kwargs["actions"] = [{"action": "crm.update", "arguments": {}}]
+    with pytest.raises(AssignmentPlanError, match="registered actions"):
+        plan_assignment(**kwargs)
+
+
+@pytest.mark.parametrize("field,value,message", [
+    ("to", ["customer@example.invalid"], "recipient"),
+    ("cc", ["reviewer@example.invalid"], "recipient"),
+    ("attachments", ["quote.pdf"], "attachments"),
+    ("attachment_ids", ["quote.pdf"], "attachments"),
+    ("body", "Please see the quote.", "body"),
+])
+def test_reply_plan_rejects_mixed_payload(tmp_path, field, value, message):
+    kwargs = _plan_kwargs(tmp_path)
+    kwargs["deliverables"][1][field] = value
+    with pytest.raises(AssignmentPlanError, match=message):
+        plan_assignment(**kwargs)
+
+
+def test_reply_plan_rejects_custom_document_content(tmp_path):
+    kwargs = _plan_kwargs(tmp_path)
+    kwargs["deliverables"][0]["content"] = "Custom quote narrative"
+    with pytest.raises(AssignmentPlanError, match="custom document content"):
+        plan_assignment(**kwargs)
+
+
+def test_reply_plan_rejects_non_quote_calculation(tmp_path):
+    kwargs = _plan_kwargs(tmp_path)
+    kwargs["calculation"] = {
+        "expression": "2 * 55",
+        "output_unit": "USD",
+    }
+    with pytest.raises(AssignmentPlanError, match="quote calculation"):
+        plan_assignment(**kwargs)
+
+
+def test_reply_plan_rejects_missing_paired_document(tmp_path):
+    kwargs = _plan_kwargs(tmp_path)
+    kwargs["deliverables"] = [kwargs["deliverables"][1]]
+    with pytest.raises(AssignmentPlanError, match="paired document"):
+        plan_assignment(**kwargs)
+
+
+def test_default_email_draft_path_is_unchanged(tmp_path):
+    kwargs = _plan_kwargs(tmp_path)
+    kwargs["deliverables"] = [
+        {
+            "kind": "document",
+            "description": "Reviewed quote",
+            "path": str(tmp_path / "reviewed-quote.docx"),
+            "content": "Approved quote content",
+        },
+        {
+            "kind": "email_draft",
+            "description": "Reply draft",
+            "subject": "Reviewed quote",
+            "body": "Please see the attached summary.",
+        },
+    ]
+    plan = plan_assignment(**kwargs)
+    draft = next(step for step in plan["steps"]
+                 if step["adapter"] == "email.draft")
+    assert draft["inputs"]["body"] == "Please see the attached summary."
+    assert "reply_from_total" not in draft["inputs"]
+    assert "calculation_step" not in draft["inputs"]
+    assert "deliverable-1" not in draft["depends_on"]
+
+
+def test_reply_body_uses_only_confirmed_quote_total():
+    result = _quote_result()
+    body = _compose_reply_total_body(
+        _reply_inputs(), _context("quote.calculate", result))
+    assert "110.00 USD" in body
+    assert "The total for your quote is 110.00 USD." in body
+    assert "confirmed" not in body.lower()
+    assert "reviewed" not in body.lower()
+    assert body.startswith("Hello,")
+    assert "Please let me know if you have any questions." in body
+    assert body.rstrip().endswith("Best regards,")
+    for forbidden in (
+            "reviewed-quote.docx", "quote_total", "A-1", "shipping",
+            "agreement", "Prepare the reviewed quote reply"):
+        assert forbidden not in body
+
+
+def test_reply_body_accepts_quote_whose_subtotal_excludes_tax():
+    total, currency = _validated_reply_total(
+        _reply_inputs(),
+        _context(
+            "quote.calculate",
+            _quote_result(total="788.40", subtotal="688.40"),
+        ),
+    )
+    assert (total, currency) == ("788.40", "USD")
+
+
+def test_reply_body_accepts_one_unambiguous_sum_currency():
+    total, currency = _validated_reply_total(
+        _reply_inputs(), _context("dataset.aggregate", _sum_result()))
+    assert (total, currency) == ("75.00", "USD")
+
+
+def test_reply_body_for_expense_sum_has_no_quote_wording_or_internal_details():
+    body = _compose_reply_total_body(
+        _reply_inputs(), _context("dataset.aggregate", _sum_result()))
+    assert "The requested total is 75.00 USD." in body
+    assert "quote" not in body.lower()
+    for forbidden in (
+            "dataset.aggregate", "calculation", "calculate", "sum",
+            "measure", "source", "step"):
+        assert forbidden not in body.lower()
+
+
+@pytest.mark.parametrize("result", [
+    # Missing currency.
+    {
+        "operation": "line_items",
+        "measure": "quote_total",
+        "unit": "",
+        "value": "110.00",
+        "values": [{"currency": "", "value": "110.00"}],
+        "evidence": [{
+            "kind": "calculation_receipt",
+            "currency": "",
+            "total": "110.00",
+        }],
+    },
+    # Mixed currencies.
+    {
+        "operation": "line_items",
+        "measure": "quote_total",
+        "unit": "USD",
+        "value": "110.00",
+        "values": [
+            {"currency": "USD", "value": "60.00"},
+            {"currency": "CAD", "value": "50.00"},
+        ],
+        "evidence": [{
+            "kind": "calculation_receipt",
+            "currency": "USD",
+            "total": "110.00",
+        }],
+    },
+    # The receipt and result disagree.
+    {
+        "operation": "line_items",
+        "measure": "quote_total",
+        "unit": "USD",
+        "value": "110.00",
+        "values": [{"currency": "USD", "value": "110.00"}],
+        "evidence": [{
+            "kind": "calculation_receipt",
+            "currency": "USD",
+            "total": "100.00",
+        }],
+    },
+    # The calculation receipt evidence is missing.
+    {
+        "operation": "line_items",
+        "measure": "quote_total",
+        "unit": "USD",
+        "value": "110.00",
+        "values": [{"currency": "USD", "value": "110.00"}],
+    },
+])
+def test_reply_rejects_missing_or_ambiguous_quote_values(result):
+    with pytest.raises(NeedsContext):
+        _validated_reply_total(
+            _reply_inputs(), _context("quote.calculate", result))
+
+
+@pytest.mark.parametrize("result", [
+    # Mixed aggregate currencies.
+    {
+        "operation": "sum",
+        "value": None,
+        "unit": "",
+        "values": [
+            {"currency": "USD", "value": "40.00"},
+            {"currency": "CAD", "value": "35.00"},
+        ],
+        "subtotals": {
+            "USD": {"value": "40.00"},
+            "CAD": {"value": "35.00"},
+        },
+    },
+    # Unstated currency.
+    {
+        "operation": "sum",
+        "value": "75.00",
+        "unit": "",
+        "values": [{"currency": "(unstated)", "value": "75.00"}],
+        "subtotals": {"(unstated)": {"value": "75.00"}},
+    },
+    # A count is not a quote total.
+    {
+        "operation": "count",
+        "value": "3",
+        "unit": "rows",
+        "values": [{"currency": "USD", "value": "3"}],
+        "subtotals": {"USD": {"value": "3"}},
+    },
+])
+def test_reply_rejects_mixed_or_non_sum_aggregate(result):
+    with pytest.raises(NeedsContext):
+        _validated_reply_total(
+            _reply_inputs(), _context("dataset.aggregate", result))
+
+
+@pytest.mark.parametrize("adapter,result", [
+    ("quote.calculate", _quote_result()),
+    ("dataset.aggregate", _sum_result()),
+])
+def test_reply_uses_step_status_not_result_status(adapter, result):
+    with pytest.raises(NeedsContext):
+        _validated_reply_total(
+            _reply_inputs(), _context(adapter, result, status="pending"))
+
+
+def test_reply_rejects_non_quote_calculation_step():
+    with pytest.raises(NeedsContext) as exc:
+        _validated_reply_total(
+            _reply_inputs(), _context("formula.calculate", {
+                "value": "110.00",
+                "unit": "USD",
+            }))
+    assert "non-quote" in exc.value.gap["reason"]
+
+
+def test_reply_draft_rejects_recipient_and_attachments_at_execution():
+    inputs = _reply_inputs()
+    inputs["to"] = ["customer@example.invalid"]
+    with pytest.raises(NeedsContext) as exc:
+        _compose_email_draft(
+            inputs, _context("quote.calculate", _quote_result()))
+    assert "recipient" in exc.value.gap["reason"]
+
+
+def test_reply_draft_rejects_attachments_at_execution():
+    inputs = _reply_inputs()
+    inputs["attachments"] = ["quote.pdf"]
+    with pytest.raises(NeedsContext) as exc:
+        _compose_email_draft(
+            inputs, _context("quote.calculate", _quote_result()))
+    assert "attachments" in exc.value.gap["reason"]
+
+
+def _paired_quote_context(receipt=True):
+    calculation_result = {
+        "operation": "line_items",
+        "measure": "quote_total",
+        "value": "788.40",
+        "unit": "USD",
+        "currency": "USD",
+        "rows": [{
+            "item_id": "A-1",
+            "description": "Reviewed widget",
+            "quantity": "2",
+            "unit": "ea",
+            "pack_size": "1",
+            "unit_price": "340.00",
+            "price_basis": "list",
+            "currency": "USD",
+            "gross": "680.00",
+            "discount_rate": "0",
+            "discount_amount": "0.00",
+            "net": "680.00",
+        }],
+        "subtotals": {"USD": {"value": "680.00", "rows": 1}},
+        "values": [{"currency": "USD", "value": "788.40"}],
+        "evidence": [{
+            "kind": "calculation_receipt",
+            "currency": "USD",
+            "total": "788.40",
+        }],
+    }
+    if receipt:
+        calculation_result["calculation_receipt"] = {
+            "currency": "USD",
+            "scale": 2,
+            "subtotal": "680.00",
+            "freight": "8.40",
+            "tax": {"basis": "amount", "amount": "100.00"},
+            "total": "788.40",
+        }
+    assignment = {
+        "steps": [
+            {
+                "step_id": "calculate",
+                "adapter": "quote.calculate",
+                "status": "applied",
+                "inputs": {
+                    "currency": "USD",
+                    "freight": "8.40",
+                    "tax": {"basis": "amount", "amount": "100.00"},
+                },
+                "result": calculation_result,
+            },
+            {
+                "step_id": "deliverable-1",
+                "adapter": "artifact.document",
+                "status": "pending",
+                "depends_on": ["calculate"],
+                "inputs": {
+                    "path": "quote.docx",
+                    "content": "",
+                    "compose_from_results": True,
+                },
+            },
+            {
+                "step_id": "deliverable-2",
+                "adapter": "email.draft",
+                "status": "pending",
+                "depends_on": ["calculate", "deliverable-1"],
+                "inputs": {
+                    "reply_from_total": True,
+                    "calculation_step": "calculate",
+                    "reply_document_step": "deliverable-1",
+                },
+            },
+        ],
+    }
+    return {
+        "assignment": assignment,
+        "step": assignment["steps"][1],
+        "previous_results": {
+            "calculate": calculation_result,
+            "source-1": {
+                "rows": [{
+                    "description": "Unrelated catalog item",
+                    "price_basis": "catalog",
+                    "unit_price": "999.00",
+                }],
+            },
+        },
+    }
+
+
+def test_paired_reply_quote_document_uses_only_calculated_lines():
+    context = _paired_quote_context()
+    content = _compose_paired_reply_quote_content({}, context)
+    assert "# Quote" in content
+    assert "Reviewed widget" not in content
+    assert "A-1" in content
+    assert "| 2 ea |" in content
+    assert "340.00 USD" in content
+    assert "680.00 USD" in content
+    assert "Subtotal | 680.00 USD" in content
+    assert "Freight | 8.40 USD" in content
+    assert "Tax amount | 100.00 USD" in content
+    assert "Total | 788.40 USD" in content
+    assert "Unrelated catalog item" not in content
+    assert "999.00" not in content
+    assert "Price basis" not in content
+    assert "price_basis" not in content
+    assert "Objective" not in content
+
+
+def test_paired_reply_quote_document_refuses_without_receipt():
+    context = _paired_quote_context(receipt=False)
+    with pytest.raises(NeedsContext):
+        _compose_paired_reply_quote_content({}, context)
+
+
+def test_paired_reply_quote_document_refuses_net_subtotal_mismatch():
+    context = _paired_quote_context()
+    context["previous_results"]["calculate"]["rows"][0]["net"] = "681.00"
+    with pytest.raises(NeedsContext):
+        _compose_paired_reply_quote_content({}, context)
+
+
+def test_paired_reply_quote_document_refuses_total_mismatch():
+    context = _paired_quote_context()
+    context["previous_results"]["calculate"]["calculation_receipt"][
+        "total"] = "789.40"
+    with pytest.raises(NeedsContext):
+        _compose_paired_reply_quote_content({}, context)
+
+
+def test_paired_reply_quote_document_refuses_mixed_row_currency():
+    context = _paired_quote_context()
+    context["previous_results"]["calculate"]["rows"][0]["currency"] = "CAD"
+    with pytest.raises(NeedsContext):
+        _compose_paired_reply_quote_content({}, context)
+
+
+def test_paired_reply_quote_document_prefers_structured_receipt():
+    context = _paired_quote_context(receipt=True)
+    context["assignment"]["steps"][0]["inputs"]["freight"] = "999.00"
+    context["assignment"]["steps"][0]["inputs"]["tax"] = {
+        "basis": "amount", "amount": "999.00"}
+    content = _compose_paired_reply_quote_content({}, context)
+    assert "Freight | 8.40 USD" in content
+    assert "Tax amount | 100.00 USD" in content
+    assert "Total | 788.40 USD" in content
+
+
+def test_paired_reply_quote_document_leaves_other_documents_alone():
+    context = _paired_quote_context(receipt=True)
+    context["assignment"]["steps"][2]["inputs"]["reply_from_total"] = False
+    assert _paired_reply_quote_step(context) is None
+    assert _compose_paired_reply_quote_content({}, context) is None

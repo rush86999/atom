@@ -197,6 +197,520 @@ beforeEach(() => {
   (reconcileAssignmentStep as jest.Mock).mockResolvedValue(detail);
 });
 
+test("document + reply draft starts an internal document with a review reply draft", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "quote-lines",
+    sheet: "Lines",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "quote-1",
+    source_version: "v1",
+    numeric_columns: ["Total"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote 20 units for the customer" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "2" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-price-0"), {
+    target: { value: "100.00" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "contract" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
+    target: { value: "0" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
+    target: { value: "0" },
+  });
+  const note = screen.getByTestId("assignment-document-reply-note");
+  expect(note.textContent).toContain("Nothing is sent");
+  expect(note.textContent).toContain("internal");
+  expect(note.textContent).toContain("per single unit");
+  expect(note.textContent).toContain("not looked up");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.deliverables).toEqual([
+    { kind: "document", description: "Quote 20 units for the customer" },
+    {
+      kind: "email_draft",
+      description: "Reply for review",
+      subject: "Your quote",
+      reply_from_total: true,
+    },
+  ]);
+  expect(body.calculation).toEqual({
+    line_items: [{
+      item_id: "WIDGET-1",
+      quantity: "2",
+      unit: "each",
+      pack_size: "1",
+      unit_price: "100.00",
+      price_basis: "contract",
+      currency: "USD",
+    }],
+    currency: "USD",
+    freight: "0",
+    tax: { basis: "amount", amount: "0" },
+  });
+  expect(body).not.toHaveProperty("outbound");
+  expect(body).not.toHaveProperty("wait");
+  expect(body).not.toHaveProperty("standing_authority");
+  expect(body).not.toHaveProperty("transport");
+  expect(body.deliverables[0]).not.toHaveProperty("content");
+});
+
+test("guided document + reply draft requires complete item lines, currency, freight and tax", async () => {
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote without a calculation" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  const start = screen.getByTestId("assignment-start-button");
+  expect(screen.getByTestId("assignment-guided-quote")).toBeInTheDocument();
+  expect(screen.getByTestId("assignment-quote-mode-select"))
+    .toHaveValue("guided");
+  expect(start).toBeDisabled();
+  expect(screen.queryByTestId("assignment-quote-remove-item-0"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "A" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-price-0"), {
+    target: { value: "0" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "contract" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "US" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
+    target: { value: "0" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
+    target: { value: "0" },
+  });
+  expect(start).toBeDisabled();
+
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "USD" },
+  });
+  expect(start).toBeEnabled();
+  fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
+    target: { value: "" },
+  });
+  expect(start).toBeDisabled();
+  fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
+    target: { value: "0" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
+    target: { value: "" },
+  });
+  expect(start).toBeDisabled();
+  fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
+    target: { value: "0" },
+  });
+  expect(start).toBeEnabled();
+
+  fireEvent.click(screen.getByTestId("assignment-quote-add-item"));
+  expect(screen.getByTestId("assignment-quote-remove-item-1"))
+    .toBeInTheDocument();
+  expect(start).toBeDisabled();
+  fireEvent.click(screen.getByTestId("assignment-quote-remove-item-1"));
+  expect(start).toBeEnabled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("guided document + reply draft requires a positive quantity and a valid price basis", async () => {
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote with validated line terms" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  const start = screen.getByTestId("assignment-start-button");
+  const basis = screen.getByTestId("assignment-quote-price-basis-0");
+  expect(basis.tagName).toBe("SELECT");
+  expect(basis).toHaveValue("");
+  expect(within(basis).getAllByRole("option").map((option) => option.textContent))
+    .toEqual(["Select price basis", "list", "contract", "selling", "quoted", "rate"]);
+
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "A" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "0" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-price-0"), {
+    target: { value: "100.00" },
+  });
+  fireEvent.change(basis, { target: { value: "contract" } });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "USD" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
+    target: { value: "0" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
+    target: { value: "0" },
+  });
+  expect(start).toBeDisabled();
+
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "1" },
+  });
+  expect(start).toBeEnabled();
+
+  fireEvent.change(basis, { target: { value: "" } });
+  expect(start).toBeDisabled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("document + reply draft never uses stale send, wait or authority fields", async () => {
+  const originalTransport = process.env.NEXT_PUBLIC_ASSIGNMENT_TRANSPORT;
+  process.env.NEXT_PUBLIC_ASSIGNMENT_TRANSPORT = "smtp";
+  try {
+    (apiClient.post as jest.Mock).mockImplementation(
+      async (_url, request) => launchResult(request));
+    render(<AssignmentPanel />);
+    await screen.findByTestId("assignment-start");
+    fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+      target: { value: "Stale fields quote" },
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+    fireEvent.click(screen.getByText("Advanced (optional)"));
+    fireEvent.change(screen.getByTestId("assignment-recipient-input"), {
+      target: { value: "customer@example.com" },
+    });
+    fireEvent.change(screen.getByTestId("assignment-correlation-input"), {
+      target: { value: "wait-1" },
+    });
+    fireEvent.change(screen.getByTestId("assignment-missing-fact-input"), {
+      target: { value: "delivery_term" },
+    });
+    fireEvent.change(screen.getByTestId("assignment-standing-recipients"), {
+      target: { value: "customer@example.com" },
+    });
+    fireEvent.change(screen.getByTestId("assignment-standing-max"), {
+      target: { value: "2" },
+    });
+    fireEvent.change(screen.getByLabelText("Artifact content"), {
+      target: { value: "Stale body" },
+    });
+    fireEvent.change(screen.getByLabelText("Calculation expression"), {
+      target: { value: "quantity * price" },
+    });
+    fireEvent.change(screen.getByTestId("assignment-line-items-input"), {
+      target: { value: JSON.stringify({
+        line_items: [{
+          item_id: "A",
+          quantity: "2",
+          unit: "each",
+          pack_size: "1",
+          unit_price: "100.00",
+          price_basis: "contract",
+          currency: "USD",
+        }],
+        currency: "USD",
+      }) },
+    });
+    fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+      target: { value: "document_reply" },
+    });
+    expect(screen.getByTestId("assignment-quote-mode-select"))
+      .toHaveValue("guided");
+    fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+      target: { value: "GUIDED" },
+    });
+    fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+      target: { value: "3" },
+    });
+    fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+      target: { value: "box" },
+    });
+    fireEvent.change(screen.getByTestId("assignment-quote-unit-price-0"), {
+      target: { value: "12.50" },
+    });
+    fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+      target: { value: "contract" },
+    });
+    fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+      target: { value: "EUR" },
+    });
+    fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
+      target: { value: "5" },
+    });
+    fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
+      target: { value: "1" },
+    });
+    fireEvent.click(screen.getByTestId("assignment-start-button"));
+    await waitFor(() => expect(
+      (apiClient.post as jest.Mock).mock.calls.some(
+        ([path]) => path === "/api/assignments")).toBe(true));
+    const body = (apiClient.post as jest.Mock).mock.calls.find(
+      ([path]) => path === "/api/assignments")![1];
+    expect(body.deliverables).toEqual([
+      { kind: "document", description: "Stale fields quote" },
+      {
+        kind: "email_draft",
+        description: "Reply for review",
+        subject: "Your quote",
+        reply_from_total: true,
+      },
+    ]);
+    expect(body.calculation).toEqual({
+      line_items: [{
+        item_id: "GUIDED",
+        quantity: "3",
+        unit: "box",
+        pack_size: "1",
+        unit_price: "12.50",
+        price_basis: "contract",
+        currency: "EUR",
+      }],
+      currency: "EUR",
+      freight: "5",
+      tax: { basis: "amount", amount: "1" },
+    });
+    expect(body.calculation.expression).toBeUndefined();
+    expect(body.calculation.aggregate).toBeUndefined();
+    expect(body).not.toHaveProperty("outbound");
+    expect(body).not.toHaveProperty("wait");
+    expect(body).not.toHaveProperty("standing_authority");
+    expect(body).not.toHaveProperty("transport");
+    expect(body.deliverables[0]).not.toHaveProperty("content");
+    expect(body.deliverables[1]).not.toHaveProperty("content");
+    expect(body.deliverables[1]).not.toHaveProperty("body");
+    expect(body.deliverables[1]).not.toHaveProperty("recipient");
+    expect(body.deliverables[1]).not.toHaveProperty("send");
+  } finally {
+    if (originalTransport === undefined) {
+      delete process.env.NEXT_PUBLIC_ASSIGNMENT_TRANSPORT;
+    } else {
+      process.env.NEXT_PUBLIC_ASSIGNMENT_TRANSPORT = originalTransport;
+    }
+  }
+});
+
+test("explicit sum mode warns that the sum covers the whole source", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "quote-lines",
+    sheet: "Lines",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "quote-1",
+    source_version: "v1",
+    numeric_columns: ["Total"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Sum the whole source quote" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-mode-select"), {
+    target: { value: "sum" },
+  });
+  const warning = screen.getByTestId(
+    "assignment-document-reply-sum-warning");
+  expect(warning.textContent).toContain("whole source");
+  expect(warning.textContent).toContain("every selected row");
+  expect(screen.queryByTestId("assignment-guided-quote"))
+    .not.toBeInTheDocument();
+  await screen.findByRole("option", { name: "Sum Total" });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "Total" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual({
+    aggregate: { operation: "sum", value_column: "Total" },
+  });
+  expect(body.calculation.line_items).toBeUndefined();
+  expect(body.calculation.currency).toBeUndefined();
+  expect(body.calculation.freight).toBeUndefined();
+  expect(body.calculation.tax).toBeUndefined();
+});
+
+test("non-sales expense report sum uses the requested total without quote fields or send", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "expense-report",
+    sheet: "Expenses",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "expenses-1",
+    source_version: "v1",
+    numeric_columns: ["Amount"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Total the expense report for finance" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  expect(screen.getByRole("option", { name: "Document + total reply" }))
+    .toBeInTheDocument();
+  const modeSelect = screen.getByLabelText("Total source");
+  expect(within(modeSelect).getAllByRole("option")
+    .map((option) => option.textContent)).toEqual([
+      "Quote line items",
+      "Sum whole source",
+      "Advanced quote JSON",
+    ]);
+  fireEvent.change(modeSelect, { target: { value: "sum" } });
+  await screen.findByRole("option", { name: "Sum Amount" });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "Amount" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.deliverables).toEqual([
+    { kind: "document", description: "Total the expense report for finance" },
+    {
+      kind: "email_draft",
+      description: "Reply for review",
+      subject: "Requested total",
+      reply_from_total: true,
+    },
+  ]);
+  expect(body.calculation).toEqual({
+    aggregate: { operation: "sum", value_column: "Amount" },
+  });
+  expect(body.calculation.line_items).toBeUndefined();
+  expect(body.calculation.currency).toBeUndefined();
+  expect(body.calculation.freight).toBeUndefined();
+  expect(body.calculation.tax).toBeUndefined();
+  expect(body).not.toHaveProperty("outbound");
+  expect(body).not.toHaveProperty("wait");
+  expect(body).not.toHaveProperty("standing_authority");
+  expect(body).not.toHaveProperty("transport");
+  expect(body.deliverables[1]).not.toHaveProperty("content");
+  expect(body.deliverables[1]).not.toHaveProperty("body");
+  expect(body.deliverables[1]).not.toHaveProperty("recipient");
+  expect(body.deliverables[1]).not.toHaveProperty("send");
+});
+
+test("explicit advanced JSON mode sends only the JSON alternative", async () => {
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Advanced JSON quote" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "GBP" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
+    target: { value: "9" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
+    target: { value: "4" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-mode-select"), {
+    target: { value: "json" },
+  });
+  expect(screen.queryByTestId("assignment-guided-quote"))
+    .not.toBeInTheDocument();
+  const jsonCalculation = {
+    line_items: [{
+      item_id: "J",
+      quantity: "1",
+      unit: "each",
+      pack_size: "1",
+      unit_price: "7",
+      price_basis: "contract",
+      currency: "CAD",
+    }],
+    currency: "CAD",
+    freight: "2",
+    tax: { basis: "amount", amount: "1" },
+  };
+  fireEvent.change(screen.getByTestId("assignment-line-items-input"), {
+    target: { value: JSON.stringify(jsonCalculation) },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual(jsonCalculation);
+  expect(body.calculation.line_items[0].item_id).toBe("J");
+  expect(body.calculation.currency).toBe("CAD");
+  expect(body.calculation.freight).toBe("2");
+});
+
 test("shows objective, completed work, gaps, waiting party and approval payload", async () => {
   render(<AssignmentPanel />);
   const detailNode = await screen.findByTestId("assignment-detail");
