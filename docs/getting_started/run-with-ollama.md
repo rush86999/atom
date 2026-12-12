@@ -222,7 +222,11 @@ work it cannot reliably complete.
    or open **Settings → AI**. Use the provider field for the key. During
    onboarding, select **Check provider**. In Settings, select **Test
    Connection**. These checks request the provider’s model list.
-3. **Try one sample.** If models appear, choose one. Select **Run one
+3. **Try one sample.** Check the model name first. If the provider lists
+   other models but cannot confirm your configured model, the selector
+   starts blank. A partial list can omit an available model. Choose a
+   listed model explicitly or check the provider again. Testing another
+   model leaves the default unchanged. Select **Run one
    sample check** during onboarding or **Run sample check** in Settings. This sends a synthetic request and may incur provider
    charges. If the answer fails, try another approved model before using
    business data. You can also [run the bundled quote](../../README.md#try-atom-locally)
