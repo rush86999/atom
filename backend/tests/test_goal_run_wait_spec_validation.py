@@ -17,6 +17,7 @@ Scratch SQLite only; TESTING=1 is set before core imports.
 """
 
 import asyncio
+import json
 import os
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
@@ -34,7 +35,10 @@ import core.models_registration as registration
 from api.goal_run_routes import router as goal_run_router
 from core.auth import get_current_user
 from core.database import get_db as _get_db
-from core.goals.goal_plan_validation import validate_goal_plan
+from core.goals.goal_plan_validation import (
+    normalize_wait_spec,
+    validate_goal_plan,
+)
 from core.goals.goal_run_events import due_timer_runs
 from core.goals.goal_run_router import GoalRunRouter
 from core.goals.goal_run_service import GoalRunService
@@ -154,6 +158,76 @@ def _scripted_router(monkeypatch, raw_output):
 
     monkeypatch.setattr(router, "_structured", _structured)
     return router
+
+
+def test_prompt_wait_spec_example_is_consumable(monkeypatch, backend):
+    svc, _, _ = backend
+    router = GoalRunRouter(tenant_id="t_test", workspace_id="ws_test")
+    monkeypatch.setattr(router, "_role_context", lambda run: "")
+
+    prompt = router._build_prompt(_router_context())
+    marker = prompt.index("<EVENT_NAME_FROM_EVIDENCE>")
+    start = prompt.rindex("{", 0, marker)
+    template, _ = json.JSONDecoder().raw_decode(prompt[start:])
+    assert template["event"] == "<EVENT_NAME_FROM_EVIDENCE>"
+    assert template["match_exact"] == {
+        "<IDENTIFIER_FIELD_FROM_EVIDENCE>": "<IDENTIFIER_VALUE_FROM_EVIDENCE>"}
+
+    def render(event, identifier_field, identifier_value):
+        text = json.dumps(template)
+        text = text.replace("<EVENT_NAME_FROM_EVIDENCE>", event)
+        text = text.replace("<IDENTIFIER_FIELD_FROM_EVIDENCE>",
+                            identifier_field)
+        text = text.replace("<IDENTIFIER_VALUE_FROM_EVIDENCE>",
+                            identifier_value)
+        return json.JSONDecoder().raw_decode(text)[0]
+
+    cases = [
+        ("invoice_paid", "invoice_id", "INV-0042"),
+        ("shipment_delayed", "shipment_id", "SHP-9001"),
+    ]
+    for event, identifier_field, identifier_value in cases:
+        wait_spec = render(event, identifier_field, identifier_value)
+
+        normalized, errors = normalize_wait_spec(wait_spec)
+        assert errors == []
+        assert normalized["event"] == event
+        assert normalized["match_exact"] == {
+            identifier_field: identifier_value}
+
+        decision = router._coerce({
+            "decision": "WAIT",
+            "rationale": "wait for the event named in the evidence",
+            "wait_spec": wait_spec,
+            "confidence": 0.9,
+        })
+        assert decision is not None
+        assert decision["decision"] == "WAIT"
+        assert decision["wait_spec"]["event"] == event
+        assert decision["wait_spec"]["match_exact"] == {
+            identifier_field: identifier_value}
+
+        expected = {
+            "event": event,
+            identifier_field: identifier_value,
+            "payload": {identifier_field: identifier_value},
+        }
+        assert svc._match_wait(decision["wait_spec"], expected)
+
+        suffix_confusable = "OLD-" + identifier_value
+        confusable = {
+            "event": event,
+            identifier_field: suffix_confusable,
+            "payload": {identifier_field: suffix_confusable},
+        }
+        assert not svc._match_wait(decision["wait_spec"], confusable)
+
+        unrelated = {
+            "event": "unrelated_" + event,
+            identifier_field: identifier_value,
+            "payload": {identifier_field: identifier_value},
+        }
+        assert not svc._match_wait(decision["wait_spec"], unrelated)
 
 
 @pytest.mark.parametrize("spec", MALFORMED_WAIT_SPECS)
