@@ -202,25 +202,59 @@ class TestRecordTypeMapping:
 
 
 class FakeFactHandler:
-    """Minimal LanceDB-handler double with real id-idempotency semantics."""
+    """Minimal LanceDB-handler double with id-idempotency and revisions."""
 
     def __init__(self):
         self.rows = {}
         self.calls = []
+        self.deleted = []
+        self.lookup_error = None
+        self.fail_next_add = False
+        self._revision = 0
 
     def get_document_by_id(self, table_name, doc_id):
+        if self.lookup_error is not None:
+            raise self.lookup_error
         return self.rows.get((table_name, doc_id))
+
+    def _next_revision(self):
+        self._revision += 1
+        return f"rev-{self._revision}"
 
     def add_document(self, **kwargs):
         self.calls.append(kwargs)
-        self.rows[(kwargs["table_name"], kwargs["doc_id"])] = {
+        if self.fail_next_add:
+            self.fail_next_add = False
+            return False
+        revision = self._next_revision()
+        result = {
             "id": kwargs["doc_id"],
+            "created_at": revision,
+            "revision": revision,
+        }
+        self.rows[(kwargs["table_name"], kwargs["doc_id"])] = {
+            **result,
             "metadata": kwargs.get("metadata") or {},
         }
+        return result
+
+    def delete_documents_by_id(self, table_name, doc_ids):
+        if isinstance(doc_ids, str):
+            doc_ids = [doc_ids]
+        self.deleted.append((table_name, list(doc_ids)))
+        for doc_id in doc_ids:
+            self.rows.pop((table_name, doc_id), None)
         return True
 
     def fact_calls(self):
         return [c for c in self.calls if c.get("table_name") == "business_facts"]
+
+
+def _fact_field(call, name):
+    """Read a fact audit field wherever the writer supplies it."""
+    if call.get(name) is not None:
+        return call[name]
+    return (call.get("metadata") or {}).get(name)
 
 
 @pytest.fixture()
@@ -268,9 +302,11 @@ class TestFactWriter:
         assert meta["sensitivity"] == "internal"
         assert meta["domain"] == "Person"         # mapped from contacts
         assert meta["content_hash"]               # versioning stamp present
+        assert _fact_field(kw, "fact_action") == "created"
         # Text representation mirrors record_business_fact shape
         assert kw["text"].startswith("Fact: ")
         assert "Status: unverified" in kw["text"]
+        assert handler.deleted == []
 
     async def test_idempotent_on_unchanged_content(self):
         from core.integration_ontology_bridge import write_integration_fact
@@ -286,17 +322,30 @@ class TestFactWriter:
         assert len(handler.fact_calls()) == 1
 
     async def test_changed_content_appends_new_version(self):
-        from core.integration_ontology_bridge import write_integration_fact
+        from core.integration_ontology_bridge import (
+            FACT_SOURCE_ACTOR,
+            write_integration_fact,
+        )
 
         handler = FakeFactHandler()
         base = _record_kwargs(memory_handler=handler)
 
         await write_integration_fact(**base)
+        first_call = handler.fact_calls()[0]
+        first_row = handler.get_document_by_id(
+            first_call["table_name"], first_call["doc_id"])
+
         second = await write_integration_fact(
             **{**base, "text": base["text"] + " dealvalue 5000 stage proposal"})
 
         assert second["written"] == 1
         assert len(handler.fact_calls()) == 2
+        assert handler.deleted == []  # replacement must not pre-delete
+        replacement = handler.fact_calls()[1]
+        assert replacement["replace_existing"] is True
+        assert replacement["expected_revision"] == first_row["created_at"]
+        assert _fact_field(replacement, "fact_action") == "edited"
+        assert _fact_field(replacement, "fact_actor") == FACT_SOURCE_ACTOR
 
     async def test_flag_off_disables_writer(self, monkeypatch):
         from core.integration_ontology_bridge import write_integration_fact
@@ -358,6 +407,78 @@ class TestFactWriter:
         assert replay == {"written": 0, "skipped": "unchanged"}
         stored = handler.fact_calls()[0]["metadata"]
         assert stored["sensitivity"] == "confidential"
+
+    async def test_failed_replacement_keeps_old_row(self):
+        from core.integration_ontology_bridge import write_integration_fact
+
+        handler = FakeFactHandler()
+        base = _record_kwargs(memory_handler=handler)
+        await write_integration_fact(**base)
+
+        first_call = handler.fact_calls()[0]
+        key = (first_call["table_name"], first_call["doc_id"])
+        old_row = handler.rows[key]
+        old_metadata = dict(old_row["metadata"])
+
+        handler.fail_next_add = True
+        stats = await write_integration_fact(
+            **{**base, "text": base["text"] + " dealvalue 5000"})
+
+        assert stats == {"written": 0, "skipped": "write_failed"}
+        assert handler.rows[key]["metadata"] == old_metadata
+        assert len(handler.rows) == 1
+        assert handler.deleted == []
+
+    async def test_lookup_failure_skips_without_writing(self):
+        from core.integration_ontology_bridge import write_integration_fact
+
+        handler = FakeFactHandler()
+        handler.lookup_error = RuntimeError("lookup exploded")
+
+        stats = await write_integration_fact(**_record_kwargs(memory_handler=handler))
+
+        assert stats == {"written": 0, "skipped": "lookup_failed"}
+        assert handler.fact_calls() == []
+        assert handler.deleted == []
+
+    async def test_changed_input_without_stored_revision_skips(self):
+        from core.integration_ontology_bridge import write_integration_fact
+
+        handler = FakeFactHandler()
+        base = _record_kwargs(memory_handler=handler)
+        await write_integration_fact(**base)
+
+        first_call = handler.fact_calls()[0]
+        stored = handler.get_document_by_id(
+            first_call["table_name"], first_call["doc_id"])
+        stored.pop("created_at", None)
+        stored.pop("revision", None)
+
+        stats = await write_integration_fact(
+            **{**base, "text": base["text"] + " dealvalue 5000"})
+
+        assert stats == {"written": 0, "skipped": "missing_revision"}
+        assert len(handler.fact_calls()) == 1
+        assert handler.deleted == []
+
+    async def test_changed_input_for_deleted_fact_skips(self):
+        from core.integration_ontology_bridge import write_integration_fact
+
+        handler = FakeFactHandler()
+        base = _record_kwargs(memory_handler=handler)
+        await write_integration_fact(**base)
+
+        first_call = handler.fact_calls()[0]
+        stored = handler.get_document_by_id(
+            first_call["table_name"], first_call["doc_id"])
+        stored["metadata"]["verification_status"] = "deleted"
+
+        stats = await write_integration_fact(
+            **{**base, "text": base["text"] + " dealvalue 5000"})
+
+        assert stats == {"written": 0, "skipped": "deleted"}
+        assert len(handler.fact_calls()) == 1
+        assert handler.deleted == []
 
 
 # ---------------------------------------------------------------------------

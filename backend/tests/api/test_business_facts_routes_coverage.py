@@ -262,6 +262,22 @@ class TestBusinessFactsRoutesCoverage:
             response = test_client.get("/api/admin/governance/facts/non-existent-id", headers=admin_headers)
             assert response.status_code == 404
 
+    def test_null_domain_for_imported_fact(self, test_client, admin_headers, mock_fact):
+        """Imported facts with no domain default to general in both endpoints"""
+        mock_fact.metadata = {'domain': None}
+        mock_wm = AsyncMock()
+        mock_wm.list_all_facts = AsyncMock(return_value=[mock_fact])
+        mock_wm.get_fact_by_id = AsyncMock(return_value=mock_fact)
+        with patch('api.admin.business_facts_routes.WorldModelService', return_value=mock_wm), \
+             patch('api.admin.business_facts_routes.get_current_user', return_value=admin_headers):
+            list_response = test_client.get("/api/admin/governance/facts", headers=admin_headers)
+            assert list_response.status_code == 200
+            assert list_response.json()[0]["domain"] == "general"
+
+            get_response = test_client.get(f"/api/admin/governance/facts/{mock_fact.id}", headers=admin_headers)
+            assert get_response.status_code == 200
+            assert get_response.json()["domain"] == "general"
+
     def test_get_fact_with_metadata_domain(self, test_client, admin_headers, mock_fact):
         """Cover get_fact extracting domain from metadata (line 119)"""
         mock_wm = AsyncMock()

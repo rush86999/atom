@@ -128,7 +128,7 @@ async def list_facts(
             fact=f.fact,
             citations=f.citations,
             reason=f.reason,
-            domain=f.metadata.get("domain", "general") if f.metadata else "general",
+            domain=(f.metadata or {}).get("domain") or "general",
             verification_status=f.verification_status,
             created_at=f.created_at,
             revision=_fact_revision(f)
@@ -159,7 +159,7 @@ async def get_fact(
         fact=fact.fact,
         citations=fact.citations,
         reason=fact.reason,
-        domain=fact.metadata.get("domain", "general") if fact.metadata else "general",
+        domain=(fact.metadata or {}).get("domain") or "general",
         verification_status=fact.verification_status,
         created_at=fact.created_at,
         revision=_fact_revision(fact)
@@ -199,7 +199,7 @@ async def get_fact_history(
                 revision=str(item.get("revision") or ""),
                 fact=str(item.get("fact") or ""),
                 reason=str(item.get("reason") or ""),
-                domain=str(item.get("domain") or ""),
+                domain=str(item.get("domain") or "general"),
                 verification_status=str(
                     item.get("verification_status") or ""
                 ),
@@ -238,7 +238,7 @@ async def create_fact(
         created_at=datetime.now(),
         last_verified=datetime.now(),
         verification_status="verified",
-        metadata={"domain": request.domain}
+        metadata={"domain": request.domain or "general"}
     )
     
     success = await wm.record_business_fact(
@@ -252,7 +252,7 @@ async def create_fact(
         fact=fact.fact,
         citations=fact.citations,
         reason=fact.reason,
-        domain=request.domain,
+        domain=request.domain or "general",
         verification_status=fact.verification_status,
         created_at=fact.created_at,
         revision=_fact_revision(fact)
@@ -307,7 +307,7 @@ async def update_fact(
             fact=existing.fact,
             citations=existing.citations,
             reason=existing.reason,
-            domain=(existing.metadata or {}).get("domain", "general"),
+            domain=(existing.metadata or {}).get("domain") or "general",
             verification_status=existing.verification_status,
             created_at=existing.created_at,
             revision=_fact_revision(existing),
@@ -317,8 +317,8 @@ async def update_fact(
     domain = (
         request.domain
         if request.domain is not None
-        else existing_metadata.get("domain", "general")
-    )
+        else existing_metadata.get("domain")
+    ) or "general"
 
     # Preserve metadata (e.g. sensitivity) while preventing canonical field
     # names from overriding the explicit BusinessFact fields below.
@@ -378,7 +378,7 @@ async def update_fact(
         fact=updated_fact.fact,
         citations=updated_fact.citations,
         reason=updated_fact.reason,
-        domain=updated_fact.metadata.get("domain", "general"),
+        domain=(updated_fact.metadata or {}).get("domain") or "general",
         verification_status=updated_fact.verification_status,
         created_at=updated_fact.created_at,
         revision=_fact_revision(updated_fact),
@@ -506,7 +506,7 @@ async def upload_and_extract(
                 created_at=datetime.now(),
                 last_verified=datetime.now(),
                 verification_status="verified", # Initial upload is considered valid
-                metadata={"domain": extracted.domain or domain}
+                metadata={"domain": extracted.domain or domain or "general"}
             )
             business_facts.append(fact)
         
@@ -524,7 +524,7 @@ async def upload_and_extract(
                     fact=f.fact,
                     citations=f.citations,
                     reason=f.reason,
-                    domain=f.metadata.get("domain", "general"),
+                    domain=(f.metadata or {}).get("domain") or "general",
                     verification_status=f.verification_status,
                     created_at=f.created_at,
                     revision=_fact_revision(f)

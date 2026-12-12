@@ -807,7 +807,7 @@ class WorldModelService:
                 # Apply filters
                 if status and meta.get("verification_status") != status:
                     continue
-                if domain and meta.get("domain") != domain:
+                if domain and (meta.get("domain") or "general") != domain:
                     continue
                 
                 try:
@@ -821,7 +821,7 @@ class WorldModelService:
                         revision=revision,
                         last_verified=datetime.fromisoformat(meta.get("last_verified")) if meta.get("last_verified") else datetime.now(timezone.utc),
                         verification_status=meta.get("verification_status", "unverified"),
-                        metadata={"domain": meta.get("domain", "general")}
+                        metadata={"domain": meta.get("domain") or "general"}
                     )
                     facts.append(fact)
                 except Exception as e:
@@ -879,7 +879,7 @@ class WorldModelService:
                 revision=revision,
                 last_verified=datetime.fromisoformat(meta.get("last_verified")) if meta.get("last_verified") else datetime.now(timezone.utc),
                 verification_status=meta.get("verification_status", "unverified"),
-                metadata=dict(meta)
+                metadata={**meta, "domain": meta.get("domain") or "general"}
             )
         except Exception as e:
             logger.error(f"Failed to get fact {fact_id}: {e}")

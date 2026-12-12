@@ -1576,6 +1576,29 @@ class LanceDBHandler:
                     # string column so it is filterable and never embedded in
                     # the serialized metadata JSON.
                     if table_name == "business_facts" and fact_action:
+                        # Integration inserts can race with competing creators
+                        # between an earlier existence check and this append.
+                        # Re-check under the write guard so an existing fact is
+                        # never inserted twice, and fail closed on read errors.
+                        if not replace_existing and user_id == "integration_sync":
+                            escaped_id = record["id"].replace("'", "''")
+                            escaped_workspace_id = record["workspace_id"].replace(
+                                "'", "''"
+                            )
+                            try:
+                                existing_count = table.count_rows(
+                                    f"id = '{escaped_id}' AND "
+                                    f"workspace_id = '{escaped_workspace_id}'"
+                                )
+                            except Exception as count_err:
+                                logger.error(
+                                    f"Could not verify integration fact "
+                                    f"uniqueness for '{record['id']}': {count_err}"
+                                )
+                                return False
+                            if existing_count != 0:
+                                return False
+
                         if not self._has_column(table, "fact_history"):
                             try:
                                 table.add_columns({"fact_history": "CAST(NULL AS string)"})
@@ -2704,9 +2727,10 @@ class LanceDBHandler:
                 elif meta.get("verification_status") == "deleted":
                     continue
 
-                if domain is not None and meta.get("domain") != domain:
+                if domain is not None and (meta.get("domain") or "general") != domain:
                     continue
 
+                meta["domain"] = meta.get("domain") or "general"
                 rows.append({"metadata": meta, "created_at": item.get("created_at")})
                 if len(rows) >= limit:
                     return rows

@@ -115,7 +115,9 @@ Outdated and deleted rules are excluded from agent business-fact recall. Expand 
 
 Admins can also read `GET /api/admin/governance/facts/{fact_id}/history`. History starts with the current value for older records, with an unknown actor. It tracks changes through the business fact service, including soft deletion. Repeated automatic checks with unchanged results are grouped. The latest recorded entry can therefore predate the last check.
 
-History lives with the record. It cannot reconstruct earlier edits, survive physical removal, or serve as an independent tamper-proof audit log. Integration imports that write directly to storage may lack this history.
+History lives with the record. It cannot reconstruct earlier edits, survive physical removal, or serve as an independent tamper-proof audit log. The shared integration importer records new and changed facts under its sync identity. If a source record has no mapped domain, look under **general**. A changed source replaces the fact with an unverified version. Check the new wording against the source before relying on it. A refresh that fails or encounters a newer edit leaves the saved rule in place. A later sync can apply the source change.
+
+Deleting a rule in Business Facts suppresses later refreshes while its deleted record remains. Removing a record at the source can physically retract the imported fact and its history. Direct storage writes outside the shared importer and business fact service may lack history.
 
 ---
 
