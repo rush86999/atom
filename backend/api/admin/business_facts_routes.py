@@ -319,6 +319,7 @@ async def update_fact(
 @router.delete("/{fact_id}")
 async def delete_fact(
     fact_id: str,
+    expected_revision: Optional[str] = None,
     current_user = Depends(get_current_user),
     _ = Depends(require_role(UserRole.WORKSPACE_ADMIN))
 ):
@@ -328,12 +329,21 @@ async def delete_fact(
     workspace_id = getattr(current_user, 'workspace_id', None) or "default"
     wm = WorldModelService(workspace_id)
     
-    success = await wm.delete_fact(fact_id)
+    if expected_revision is not None:
+        success = await wm.delete_fact(fact_id, expected_revision=expected_revision)
+    else:
+        success = await wm.delete_fact(fact_id)
     if success:
         return {"status": "deleted", "id": fact_id}
 
-    if await wm.get_fact_by_id(fact_id) is None:
+    current = await wm.get_fact_by_id(fact_id)
+    if current is None:
         raise router.not_found_error("Business fact", fact_id)
+
+    if expected_revision is not None and (
+        _fact_revision(current) != expected_revision or current_deleted
+    ):
+        raise router.conflict_error("This fact changed. Review the latest version before deleting it.")
 
     raise router.internal_error("Failed to save fact deletion")
 

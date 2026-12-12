@@ -542,6 +542,24 @@ class TestBusinessFactsRoutesCoverage:
             response = test_client.delete("/api/admin/governance/facts/non-existent-id", headers=admin_headers)
             assert response.status_code == 404
 
+    def test_delete_fact_stale_revision(self, test_client, admin_headers, mock_fact):
+        """Cover stale expected_revision deletion with 409 (optimistic lock)."""
+        mock_wm = AsyncMock()
+        mock_wm.delete_fact = AsyncMock(return_value=False)
+        mock_fact.revision = "current-revision"
+        mock_wm.get_fact_by_id = AsyncMock(return_value=mock_fact)
+        with patch('api.admin.business_facts_routes.WorldModelService', return_value=mock_wm), \
+             patch('api.admin.business_facts_routes.get_current_user', return_value=admin_headers):
+            response = test_client.delete(
+                f"/api/admin/governance/facts/{mock_fact.id}",
+                params={"expected_revision": "stale-revision"},
+                headers=admin_headers,
+            )
+            assert response.status_code == 409
+            mock_wm.delete_fact.assert_awaited_once_with(
+                mock_fact.id, expected_revision="stale-revision"
+            )
+
     # -------------------------------------------------------------------------
     # Upload and Extract Tests (Lines 231-334)
     # -------------------------------------------------------------------------

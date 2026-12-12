@@ -357,6 +357,27 @@ describe('api-admin', () => {
 
       expect(mockDelete).toHaveBeenCalledWith('/api/admin/governance/facts/fact-123');
     });
+
+    it('should send expected_revision as params when a revision is provided', () => {
+      mockDelete.mockResolvedValue({ data: { deleted: true } });
+
+      businessFactsAPI.deleteFact('fact-123', 'rev-abc');
+
+      expect(mockDelete).toHaveBeenCalledWith(
+        '/api/admin/governance/facts/fact-123',
+        { params: { expected_revision: 'rev-abc' } }
+      );
+    });
+
+    it('should encode the fact ID in the deleteFact URL', () => {
+      mockDelete.mockResolvedValue({ data: { deleted: true } });
+
+      businessFactsAPI.deleteFact('fact/123 with spaces');
+
+      expect(mockDelete).toHaveBeenCalledWith(
+        '/api/admin/governance/facts/fact%2F123%20with%20spaces'
+      );
+    });
   });
 
   describe('AdminPoller', () => {

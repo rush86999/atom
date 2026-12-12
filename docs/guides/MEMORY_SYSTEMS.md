@@ -107,7 +107,9 @@ Workspace admins can open `/admin/business-facts` to review a rule, its sources 
 
 If another reviewer saves first, Atom keeps your draft open. Compare the saved fields with your draft and incorporate any changes you want to keep. Select **I reviewed the saved changes**, then **Update Fact**. Saving replaces the displayed version with your draft. Cancel to leave the saved version alone. A draft in the open editor can be lost if you close the tab.
 
-API clients should copy the opaque `revision` from the fact list or detail response into `expected_revision` on `PUT /api/admin/governance/facts/{fact_id}`. On HTTP 409, fetch the latest version and review it before resubmitting. Clients that omit the revision cannot detect changes made before their request began.
+When deleting a rule, check its wording in the confirmation dialog. If the rule has changed, Atom keeps it and refreshes the list. Review the current rule before deciding whether to delete it. **Last updated** shows when the record changed, including status updates.
+
+API clients should copy the opaque `revision` from the fact list or detail response into `expected_revision` on `PUT /api/admin/governance/facts/{fact_id}`. For deletion, send the same value as the URL-encoded `expected_revision` query parameter on `DELETE /api/admin/governance/facts/{fact_id}`. On HTTP 409, fetch the latest version and review it before resubmitting. Clients that omit the revision cannot detect changes made before their request began.
 
 Outdated and deleted rules are excluded from agent business-fact recall. This comparison covers the latest saved version and the open draft. It does not provide a permanent revision history.
 

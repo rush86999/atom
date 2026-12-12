@@ -881,11 +881,17 @@ class WorldModelService:
             logger.error(f"Failed to get fact {fact_id}: {e}")
             return None
 
-    async def delete_fact(self, fact_id: str) -> bool:
+    async def delete_fact(
+        self, fact_id: str, expected_revision: Optional[str] = None
+    ) -> bool:
         """
         Soft delete a fact by marking it as 'deleted'.
         LanceDB is append-only, so we mark rather than remove.
         """
+        if expected_revision is not None:
+            return await self.update_fact_verification(
+                fact_id, "deleted", expected_revision=expected_revision
+            )
         return await self.update_fact_verification(fact_id, "deleted")
 
 

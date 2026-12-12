@@ -253,11 +253,20 @@ export const businessFactsAPI = {
 
   /**
    * Delete (soft delete) a fact
+   *
+   * When a revision is provided it is sent as `expected_revision` so the
+   * backend can reject stale deletes with a 409 instead of removing a fact
+   * that changed since it was loaded.
    */
-  deleteFact: (factId: string) =>
-    adminApiClient.delete<DeleteBusinessFactResponse>(
-      `/api/admin/governance/facts/${factId}`
-    ),
+  deleteFact: (factId: string, revision?: string) => {
+    const url = `/api/admin/governance/facts/${encodeURIComponent(factId)}`;
+
+    return revision !== undefined
+      ? adminApiClient.delete<DeleteBusinessFactResponse>(url, {
+          params: { expected_revision: revision },
+        })
+      : adminApiClient.delete<DeleteBusinessFactResponse>(url);
+  },
 };
 
 /**
