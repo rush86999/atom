@@ -734,7 +734,7 @@ class TestStarterModelCheck:
     def test_wrong_typed_answer_never_passes(self, client, monkeypatch):
         routes = self._routes()
         wrong = routes._StarterSampleResult(
-            quantity=7, unit_price=8, total=57)
+            quantity=7, unit_price=8, total=57, second_total=None)
         self._install(monkeypatch, result=wrong)
 
         response = self._post(client)
@@ -872,12 +872,14 @@ class TestStarterModelCheck:
     def test_strict_schema_accepts_exact_json_sample(self):
         routes = self._routes()
         result = routes._StarterSampleResult.model_validate_json(
-            '{"quantity": 7, "unit_price": 8, "total": 56}'
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": null}'
         )
 
         assert routes._starter_answer_matches(result) is True
+        assert result.second_total is None
         assert result.model_fields_set == {
-            "quantity", "unit_price", "total"}
+            "quantity", "unit_price", "total", "second_total"}
 
     def test_subclass_instance_matches_but_extra_fields_are_rejected(self):
         routes = self._routes()
@@ -889,25 +891,76 @@ class TestStarterModelCheck:
         assert routes._starter_answer_matches(result) is True
 
         extra = _ServedStarterResult.model_construct(
-            _fields_set={"quantity", "unit_price", "total", "note"},
+            _fields_set={
+                "quantity", "unit_price", "total", "second_total", "note"},
             quantity=7,
             unit_price=8,
             total=56,
+            second_total=None,
         )
         assert routes._starter_answer_matches(extra) is False
+
+    def test_private_raw_response_metadata_is_tolerated_but_other_extras_are_not(
+            self):
+        routes = self._routes()
+        sentinel = object()
+
+        result = routes._StarterSampleResult(**routes._STARTER_SAMPLE_EXPECTED)
+        object.__setattr__(result, "_raw_response", sentinel)
+        object.__setattr__(result, "_total_usage", sentinel)
+        assert routes._starter_answer_matches(result) is True
+
+        other = routes._StarterSampleResult(**routes._STARTER_SAMPLE_EXPECTED)
+        object.__setattr__(other, "_raw_response", sentinel)
+        object.__setattr__(other, "_total_usage", sentinel)
+        object.__setattr__(other, "_unexpected_private", sentinel)
+        assert routes._starter_answer_matches(other) is False
 
     def test_strict_schema_rejects_wrong_json_value_types(self):
         from pydantic import ValidationError
 
         routes = self._routes()
         wrong_types = (
-            '{"quantity": "7", "unit_price": 8, "total": 56}',
-            '{"quantity": 7, "unit_price": "8", "total": 56}',
-            '{"quantity": 7, "unit_price": 8, "total": "56"}',
-            '{"quantity": 7.0, "unit_price": 8, "total": 56}',
-            '{"quantity": 7, "unit_price": 8, "total": 56.0}',
+            '{"quantity": "7", "unit_price": 8, "total": 56, '
+            '"second_total": null}',
+            '{"quantity": 7, "unit_price": "8", "total": 56, '
+            '"second_total": null}',
+            '{"quantity": 7, "unit_price": 8, "total": "56", '
+            '"second_total": null}',
+            '{"quantity": 7.0, "unit_price": 8, "total": 56, '
+            '"second_total": null}',
+            '{"quantity": 7, "unit_price": 8, "total": 56.0, '
+            '"second_total": null}',
         )
         for payload in wrong_types:
+            with pytest.raises(ValidationError):
+                routes._StarterSampleResult.model_validate_json(payload)
+
+    def test_strict_schema_requires_nullable_second_total(self):
+        from pydantic import ValidationError
+
+        routes = self._routes()
+        invalid_second_totals = (
+            # Legacy sample: the required key must not silently default.
+            '{"quantity": 7, "unit_price": 8, "total": 56}',
+            # The string "null" is not the JSON null value.
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": "null"}',
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": true}',
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": false}',
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": 0.0}',
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": 24.0}',
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": {"hours": 3}}',
+            # Malformed JSON must fail validation, not produce a result.
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": ',
+        )
+        for payload in invalid_second_totals:
             with pytest.raises(ValidationError):
                 routes._StarterSampleResult.model_validate_json(payload)
 
@@ -918,7 +971,7 @@ class TestStarterModelCheck:
         with pytest.raises(ValidationError):
             routes._StarterSampleResult.model_validate_json(
                 '{"quantity": 7, "unit_price": 8, "total": 56, '
-                '"note": "unrequested"}'
+                '"second_total": null, "note": "unrequested"}'
             )
 
     def test_strict_schema_rejects_boolean_json_values(self):
@@ -926,9 +979,12 @@ class TestStarterModelCheck:
 
         routes = self._routes()
         boolean_values = (
-            '{"quantity": true, "unit_price": 8, "total": 56}',
-            '{"quantity": 7, "unit_price": false, "total": 56}',
-            '{"quantity": 7, "unit_price": 8, "total": true}',
+            '{"quantity": true, "unit_price": 8, "total": 56, '
+            '"second_total": null}',
+            '{"quantity": 7, "unit_price": false, "total": 56, '
+            '"second_total": null}',
+            '{"quantity": 7, "unit_price": 8, "total": true, '
+            '"second_total": null}',
         )
         for payload in boolean_values:
             with pytest.raises(ValidationError):
@@ -938,7 +994,8 @@ class TestStarterModelCheck:
             self, client, monkeypatch):
         routes = self._routes()
         result = routes._StarterSampleResult.model_validate_json(
-            '{"quantity": 7, "unit_price": 8, "total": 57}'
+            '{"quantity": 7, "unit_price": 8, "total": 57, '
+            '"second_total": null}'
         )
         self._install(monkeypatch, result=result)
 
@@ -949,29 +1006,71 @@ class TestStarterModelCheck:
         assert body["data"]["status"] == "wrong_answer"
         assert body["data"]["passed"] is False
 
+    def test_wrong_second_total_integer_answers_reach_wrong_answer(
+            self, client, monkeypatch):
+        routes = self._routes()
+        for guessed in (0, 24):
+            result = routes._StarterSampleResult.model_validate_json(
+                '{"quantity": 7, "unit_price": 8, "total": 56, '
+                f'"second_total": {guessed}}}'
+            )
+            self._install(monkeypatch, result=result)
+
+            response = self._post(client)
+
+            body = response.json()
+            assert body["success"] is False
+            assert body["data"]["status"] == "wrong_answer"
+            assert body["data"]["passed"] is False
+            assert body["data"]["qualifies_other_work"] is False
+            assert body["data"]["persisted_as_competence"] is False
+
     def test_comparator_rejects_noninteger_model_construct_bypass(self):
         routes = self._routes()
         bypass_values = (
-            {"quantity": "7", "unit_price": 8, "total": 56},
-            {"quantity": 7, "unit_price": "8", "total": 56},
-            {"quantity": 7, "unit_price": 8, "total": "56"},
-            {"quantity": 7.0, "unit_price": 8, "total": 56},
-            {"quantity": 7, "unit_price": 8, "total": 56.0},
-            {"quantity": True, "unit_price": 8, "total": 56},
-            {"quantity": 7, "unit_price": False, "total": 56},
+            {"quantity": "7", "unit_price": 8, "total": 56,
+             "second_total": None},
+            {"quantity": 7, "unit_price": "8", "total": 56,
+             "second_total": None},
+            {"quantity": 7, "unit_price": 8, "total": "56",
+             "second_total": None},
+            {"quantity": 7.0, "unit_price": 8, "total": 56,
+             "second_total": None},
+            {"quantity": 7, "unit_price": 8, "total": 56.0,
+             "second_total": None},
+            {"quantity": True, "unit_price": 8, "total": 56,
+             "second_total": None},
+            {"quantity": 7, "unit_price": False, "total": 56,
+             "second_total": None},
+            {"quantity": 7, "unit_price": 8, "total": 56,
+             "second_total": "null"},
+            {"quantity": 7, "unit_price": 8, "total": 56,
+             "second_total": False},
+            {"quantity": 7, "unit_price": 8, "total": 56,
+             "second_total": 0.0},
+            {"quantity": 7, "unit_price": 8, "total": 56,
+             "second_total": 0},
+            {"quantity": 7, "unit_price": 8, "total": 56,
+             "second_total": 24},
         )
         for values in bypass_values:
             result = routes._StarterSampleResult.model_construct(**values)
             assert routes._starter_answer_matches(result) is False
 
         exact = routes._StarterSampleResult.model_construct(
-            quantity=7, unit_price=8, total=56)
+            quantity=7, unit_price=8, total=56, second_total=None)
         assert routes._starter_answer_matches(exact) is True
 
         extra = routes._StarterSampleResult.model_construct(
-            _fields_set={"quantity", "unit_price", "total", "note"},
+            _fields_set={
+                "quantity", "unit_price", "total", "second_total", "note"},
             quantity=7,
             unit_price=8,
             total=56,
+            second_total=None,
         )
         assert routes._starter_answer_matches(extra) is False
+
+        missing = routes._StarterSampleResult.model_construct(
+            quantity=7, unit_price=8, total=56)
+        assert routes._starter_answer_matches(missing) is False
