@@ -13,6 +13,7 @@
  */
 import React, { useEffect, useRef, useState } from "react";
 import { syncCanvasFromStore } from "@/lib/canvasSync";
+import { extractTextBody, isTextBodyComponent } from "./canvasType";
 
 interface HistoryEntry {
     audit_id?: string;
@@ -102,6 +103,70 @@ function availableId(value: unknown): string | null {
     return null;
 }
 
+const CHECK_HISTORY = "Check version history before trying again.";
+
+interface RestoreAssessment {
+    accepted: boolean;
+    message?: string;
+}
+
+/** A 200 is not success unless it carries a verified restore receipt for THIS
+ *  canvas and source audit. Anything ambiguous gets a visible retry warning. */
+function assessRestore(data: unknown, canvasId: string, auditId: string): RestoreAssessment {
+    const receipt = isRecord(data) ? data : null;
+    const verification = receipt && isRecord(receipt.verification)
+        ? receipt.verification
+        : null;
+
+    if (receipt && (receipt.success === false || receipt.status === "refused")) {
+        const error = typeof receipt.error === "string" && receipt.error.trim() !== ""
+            ? receipt.error.trim()
+            : "Restore was refused.";
+        return { accepted: false, message: `${error} ${CHECK_HISTORY}` };
+    }
+    if (verification?.replay === "do_not_repeat") {
+        return {
+            accepted: false,
+            message: `The restore may already have been applied. ${CHECK_HISTORY}`,
+        };
+    }
+    if (!receipt
+        || !verification
+        || receipt.success !== true
+        || receipt.canvas_id !== canvasId
+        || receipt.restored_from !== auditId
+        || verification.status !== "verified") {
+        return {
+            accepted: false,
+            message: `Restore could not be confirmed. ${CHECK_HISTORY}`,
+        };
+    }
+
+    const newAuditId = availableId(receipt.audit_id);
+    if (receipt.status === "verified") {
+        if (newAuditId === null || verification.no_change === true) {
+            return {
+                accepted: false,
+                message: `Restore receipt was conflicting or incomplete. ${CHECK_HISTORY}`,
+            };
+        }
+        return { accepted: true };
+    }
+    if (receipt.status === "no_change") {
+        if (newAuditId !== null || verification.no_change !== true) {
+            return {
+                accepted: false,
+                message: `Restore receipt was conflicting or incomplete. ${CHECK_HISTORY}`,
+            };
+        }
+        return { accepted: true };
+    }
+    return {
+        accepted: false,
+        message: `Restore could not be confirmed. ${CHECK_HISTORY}`,
+    };
+}
+
 /** Bounded server query: Activity keeps the recent-event window; Versions
  *  asks for restorable content snapshots independently of that window. */
 function historyUrl(canvasId: string, view: HistoryView): string {
@@ -141,6 +206,81 @@ function historyRestorable(entry: HistoryEntry): boolean {
     return true;
 }
 
+/**
+ * Pick the saved body from a restorable text-body audit row. Only the
+ * top-level audit payload is authoritative; `content` wins when the key is
+ * present (even when it is an empty string), otherwise older rows use `data`.
+ */
+function savedTextBody(entry: HistoryEntry): string | null {
+    if (typeof entry.action_type !== "string" || entry.action_type.trim() === "") return null;
+    if (entry.action_type === "capability_edit") return null;
+    if (typeof entry.canvas_type !== "string"
+        || entry.canvas_type.trim() === ""
+        || !isTextBodyComponent(entry.canvas_type)) return null;
+    if (!isRecord(entry.details)) return null;
+    const hasContent = Object.prototype.hasOwnProperty.call(entry.details, "content");
+    const source = hasContent ? entry.details.content : entry.details.data;
+    return extractTextBody(source);
+}
+
+interface SavedTextPreviewProps {
+    previewKey: string;
+    text: string;
+    userId: string | null;
+    auditId: string | null;
+    expanded: boolean;
+    onToggle: (key: string) => void;
+}
+
+/**
+ * Lazily mounted plain-text preview. The body is kept out of the DOM until
+ * the user expands it, and React escapes it — no HTML or Markdown is rendered.
+ */
+function SavedTextPreview({
+    previewKey,
+    text,
+    userId,
+    auditId,
+    expanded,
+    onToggle,
+}: SavedTextPreviewProps) {
+    const contentId = `canvas-saved-text-${previewKey.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+    return (
+        <div className="mb-1">
+            <button
+                type="button"
+                aria-expanded={expanded}
+                aria-controls={contentId}
+                data-testid={`canvas-preview-${previewKey}`}
+                onClick={() => onToggle(previewKey)}
+                className="text-[10px] px-2 py-0.5 rounded border border-zinc-200 dark:border-white/10 text-muted-foreground hover:bg-zinc-50 dark:hover:bg-white/5 transition-colors"
+            >
+                Preview saved text
+            </button>
+            {expanded && (
+                <div
+                    id={contentId}
+                    role="region"
+                    aria-label="Saved text preview"
+                    className="mt-1 rounded border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/5 p-2"
+                >
+                    {text === "" ? (
+                        <p className="text-muted-foreground">No saved text.</p>
+                    ) : (
+                        <div className="whitespace-pre-wrap break-words max-h-48 overflow-auto">{text}</div>
+                    )}
+                    {(userId != null || auditId != null) && (
+                        <div className="mt-1 text-muted-foreground">
+                            {userId != null && <div className="break-all">Edited by: {userId}</div>}
+                            {auditId != null && <div className="break-all">Audit ID: {auditId}</div>}
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
 interface CanvasVersionHistoryProps {
     canvasId: string;
     /** Called after a successful restore so the host can converge immediately. */
@@ -151,12 +291,29 @@ export function CanvasVersionHistory({ canvasId, onRestored }: CanvasVersionHist
     const [view, setView] = useState<HistoryView>("activity");
     const [history, setHistory] = useState<any[]>([]);
     const [loaded, setLoaded] = useState(false);
+    // A single expanded preview, keyed by the stable audit id, is reset when
+    // the canvas or view changes so a body never leaks across records.
+    const [expandedPreview, setExpandedPreview] = useState<string | null>(null);
+
+    useEffect(() => {
+        setExpandedPreview(null);
+    }, [canvasId, view]);
+
+    const togglePreview = (key: string) => {
+        setExpandedPreview((current) => (current === key ? null : key));
+    };
+    const [restorePending, setRestorePending] = useState(false);
+    const [restoreError, setRestoreError] = useState<string | null>(null);
 
     // A response may only land on the view that requested it. Switching views
     // (or starting a restore refresh) supersedes earlier in-flight requests.
     const loadSeqRef = useRef(0);
     const viewRef = useRef<HistoryView>(view);
     viewRef.current = view;
+    const canvasIdRef = useRef(canvasId);
+    canvasIdRef.current = canvasId;
+    const canvasTokenRef = useRef(0);
+    const restorePendingRef = useRef(false);
 
     useEffect(() => {
         let cancelled = false;
@@ -182,32 +339,88 @@ export function CanvasVersionHistory({ canvasId, onRestored }: CanvasVersionHist
         return () => { cancelled = true; };
     }, [canvasId, view]);
 
-    const handleRestore = async (auditId: string) => {
-        if (!confirm("Restore this version? The current version stays in history.")) return;
-        const restoreView = viewRef.current;
+    // A pending restore belongs to the canvas it started on. Changing canvas
+    // invalidates that completion so it cannot touch the new canvas.
+    useEffect(() => {
+        canvasTokenRef.current += 1;
+        restorePendingRef.current = false;
+        setRestorePending(false);
+        setRestoreError(null);
+    }, [canvasId]);
+
+    const refreshHistory = async (targetCanvasId: string, targetView: HistoryView) => {
+        const seq = ++loadSeqRef.current;
         try {
             const { apiClient } = await import("@/lib/api-client");
-            await apiClient.post(`/api/canvas/${canvasId}/restore`, { audit_id: auditId });
-            // Fan the restored content out to every mounted canvas host (this
-            // one and other tabs), then refresh the currently selected view so
-            // the new restore row is visible.
-            await syncCanvasFromStore(canvasId);
-            if (viewRef.current === restoreView) {
-                const seq = ++loadSeqRef.current;
-                try {
-                    const resp = await apiClient.get(historyUrl(canvasId, restoreView));
-                    const data = (resp as any).data || resp;
-                    if (seq === loadSeqRef.current && viewRef.current === restoreView) {
-                        setHistory(data.history || []);
-                        setLoaded(true);
-                    }
-                } catch (e) {
-                    console.error("Failed to refresh history:", e);
-                }
+            const resp = await apiClient.get(historyUrl(targetCanvasId, targetView));
+            const data = (resp as any).data || resp;
+            if (seq === loadSeqRef.current
+                && canvasIdRef.current === targetCanvasId
+                && viewRef.current === targetView) {
+                setHistory(data.history || []);
+                setLoaded(true);
             }
+        } catch (e) {
+            if (canvasIdRef.current === targetCanvasId) {
+                console.error("Failed to refresh history:", e);
+            }
+        }
+    };
+
+    const handleRestore = async (auditId: string) => {
+        if (restorePendingRef.current) return;
+        if (!confirm("Restore this version? The current version stays in history.")) return;
+        const restoreCanvasId = canvasIdRef.current;
+        const restoreToken = canvasTokenRef.current;
+        const restoreView = viewRef.current;
+        const stillCurrent = () => canvasIdRef.current === restoreCanvasId
+            && canvasTokenRef.current === restoreToken;
+        restorePendingRef.current = true;
+        setRestorePending(true);
+        setRestoreError(null);
+        try {
+            const { apiClient } = await import("@/lib/api-client");
+            const resp = await apiClient.post(
+                `/api/canvas/${restoreCanvasId}/restore`,
+                { audit_id: auditId },
+                { retry: false },
+            );
+            if (!stillCurrent()) return;
+            const data = (resp as any)?.data || resp;
+            const outcome = assessRestore(data, restoreCanvasId, auditId);
+            if (!outcome.accepted) {
+                setRestoreError(outcome.message || CHECK_HISTORY);
+                return;
+            }
+            // Only a verified receipt may fan out. A previous failure must not
+            // cause a blind retry: the backend may already have committed it.
+            await syncCanvasFromStore(restoreCanvasId);
+            if (!stillCurrent()) return;
             onRestored?.();
         } catch (e) {
+            if (!stillCurrent()) return;
             console.error("Restore failed:", e);
+            const responseData = (e as any)?.response?.data;
+            const refusal = isRecord(responseData)
+                && typeof responseData.error === "string"
+                && responseData.error.trim() !== ""
+                ? responseData.error.trim()
+                : null;
+            setRestoreError(
+                refusal
+                    ? `${refusal} ${CHECK_HISTORY}`
+                    : `Restore request failed. ${CHECK_HISTORY}`,
+            );
+        } finally {
+            // Refetch even after a refusal/uncertain response: the user needs
+            // the authoritative history before deciding whether to retry.
+            if (stillCurrent()) {
+                await refreshHistory(restoreCanvasId, restoreView);
+                if (stillCurrent()) {
+                    restorePendingRef.current = false;
+                    setRestorePending(false);
+                }
+            }
         }
     };
 
@@ -239,11 +452,20 @@ export function CanvasVersionHistory({ canvasId, onRestored }: CanvasVersionHist
                     Versions
                 </button>
             </div>
+            {restoreError && (
+                <p
+                    role="alert"
+                    className="p-2 text-xs text-red-700 dark:text-red-300 border-b border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10"
+                >
+                    {restoreError}
+                </p>
+            )}
             <div className="divide-y">
                 {history.length === 0 ? (
                     <p className="text-sm text-muted-foreground p-4">{loaded ? "No history available." : "Loading…"}</p>
                 ) : (
                     history.map((h: HistoryEntry, i: number) => {
+                        if (!isRecord(h)) return null;
                         const isCapabilityEdit = h.action_type === "capability_edit";
                         const editDetails = isCapabilityEdit ? capabilityEditDetails(h) : null;
                         const summary = editDetails ? null : historySummary(h);
@@ -251,8 +473,9 @@ export function CanvasVersionHistory({ canvasId, onRestored }: CanvasVersionHist
                         const revision = editDetails ? readableRevision(editDetails.revision) : null;
                         const userId = availableId(h.user_id);
                         const auditId = availableId(h.audit_id);
+                        const savedText = canRestore ? savedTextBody(h) : null;
                         return (
-                            <div key={h.audit_id || i} className="p-3 text-xs">
+                            <div key={auditId ?? `entry-${i}`} className="p-3 text-xs">
                                 <div className="flex justify-between mb-1">
                                     <span className={isCapabilityEdit ? "font-medium" : "font-medium uppercase"}>
                                         {isCapabilityEdit ? "Table edit" : h.action_type}
@@ -263,6 +486,16 @@ export function CanvasVersionHistory({ canvasId, onRestored }: CanvasVersionHist
                                 </div>
                                 {summary && (
                                     <div className="text-muted-foreground mb-1">{summary}</div>
+                                )}
+                                {savedText !== null && auditId != null && (
+                                    <SavedTextPreview
+                                        previewKey={auditId}
+                                        text={savedText}
+                                        userId={userId}
+                                        auditId={auditId}
+                                        expanded={expandedPreview === auditId}
+                                        onToggle={togglePreview}
+                                    />
                                 )}
                                 {editDetails && (
                                     <details className="mb-1">
@@ -293,9 +526,17 @@ export function CanvasVersionHistory({ canvasId, onRestored }: CanvasVersionHist
                                     {canRestore && (
                                         <button
                                             onClick={() => handleRestore(h.audit_id as string)}
-                                            title="Restore this version — appends it as the newest version (current stays in history)"
+                                            disabled={restorePending}
+                                            aria-busy={restorePending || undefined}
+                                            title={restorePending
+                                                ? "Restore is already in progress"
+                                                : "Restore this version — appends it as the newest version (current stays in history)"}
                                             data-testid={`canvas-restore-${h.audit_id}`}
-                                            className="text-[10px] px-2 py-0.5 rounded border border-zinc-200 dark:border-white/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition-colors"
+                                            className={`text-[10px] px-2 py-0.5 rounded border border-zinc-200 dark:border-white/10 text-indigo-600 dark:text-indigo-400 transition-colors ${
+                                                restorePending
+                                                    ? "opacity-50 cursor-not-allowed"
+                                                    : "hover:bg-indigo-50 dark:hover:bg-indigo-500/10"
+                                            }`}
                                         >
                                             Restore
                                         </button>
