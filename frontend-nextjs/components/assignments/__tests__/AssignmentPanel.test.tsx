@@ -2181,6 +2181,170 @@ test("answers an open prerequisite with the selected authorized source", async (
 });
 
 
+test("an open-question source choice stays independent of the new assignment draft", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "price-list-a",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-a",
+      source_version: "v1",
+      columns: ["Item", "Price", "Currency"],
+      numeric_columns: ["Price"],
+    },
+    {
+      dataset_name: "price-list-b",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-b",
+      source_version: "v1",
+      columns: ["Sku", "Amount", "Currency"],
+      numeric_columns: ["Amount"],
+    },
+  ]);
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    employee_job: {
+      ...detail.employee_job,
+      open_obligations: [{
+        question_id: "q-invoice",
+        question: "Which authorized source contains the invoice?",
+        kind: "missing_evidence",
+      }],
+    },
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-answer-source-select");
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Item" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-price-column"),
+    { target: { value: "Price" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-currency-column"),
+    { target: { value: "Currency" } });
+
+  expect(screen.getByTestId("assignment-source-select"))
+    .toHaveValue("price-list-a::Prices");
+  fireEvent.change(screen.getByTestId("assignment-answer-source-select"), {
+    target: { value: "price-list-b::Prices" },
+  });
+
+  expect(screen.getByTestId("assignment-answer-source-select"))
+    .toHaveValue("price-list-b::Prices");
+  expect(screen.getByTestId("assignment-source-select"))
+    .toHaveValue("price-list-a::Prices");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-item-column")).toHaveValue("Item");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-price-column")).toHaveValue("Price");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-currency-column")).toHaveValue("Currency");
+});
+
+
+test("a verified price lookup gap chooses its source for a new quote without launching", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "price-list-a",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-a",
+      source_version: "v1",
+      columns: ["Item", "Price", "Currency"],
+      numeric_columns: ["Price"],
+    },
+    {
+      dataset_name: "price-list-b",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-b",
+      source_version: "v2",
+      columns: ["Sku", "Amount", "Currency"],
+      numeric_columns: ["Amount"],
+    },
+  ]);
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    employee_job: {
+      ...detail.employee_job,
+      open_obligations: [{
+        question_id: "q-price",
+        question: "Which source should the new quote use?",
+        kind: "missing_evidence",
+      }],
+    },
+    open_gaps: [{
+      question_id: "q-price",
+      question: "Which source should the new quote use?",
+      reason: "the quote prices are pinned to the original source version",
+      kind: "missing_evidence",
+      concept: "verified_price_lookup",
+    }],
+  });
+  render(<AssignmentPanel />);
+  const answerSource = await screen.findByTestId(
+    "assignment-answer-source-select");
+  fireEvent.change(answerSource, {
+    target: { value: "price-list-b::Prices" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Item" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-price-column"),
+    { target: { value: "Price" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-currency-column"),
+    { target: { value: "Currency" } });
+
+  const guidance = screen.getByTestId(
+    "assignment-verified-price-lookup-guidance");
+  expect(guidance.textContent).toContain(
+    "This quote uses the original price sheet.");
+  expect(guidance.textContent).toContain(
+    "This resets price mappings, delivery settings and any correction link in the start form.");
+  expect(guidance.textContent).toContain(
+    "Check all items and terms before starting.");
+  expect(guidance.textContent).toContain(
+    "The original quote stays waiting.");
+  expect(screen.queryByTestId("assignment-use-source"))
+    .not.toBeInTheDocument();
+  const choose = screen.getByTestId("assignment-use-source-for-new-quote");
+  expect(choose).toHaveTextContent("Choose this source for a new quote");
+
+  fireEvent.click(choose);
+
+  const newSource = screen.getByTestId("assignment-source-select");
+  expect(newSource).toHaveValue("price-list-b::Prices");
+  expect(newSource).toHaveFocus();
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-item-column")).toHaveValue("");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-price-column")).toHaveValue("");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-currency-column")).toHaveValue("");
+  expect(screen.getByTestId("assignment-answer-source-select"))
+    .toHaveValue("price-list-b::Prices");
+  expect(addAssignmentSource).not.toHaveBeenCalled();
+  expect(cancelAssignment).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+
 test.each([false, true])("explains a durable wait with mailbox bound=%s", async (bound) => {
   const waitingDetail = {
     ...detail,

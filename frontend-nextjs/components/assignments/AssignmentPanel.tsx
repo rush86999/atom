@@ -102,6 +102,14 @@ function sourceKey(source: AssignmentSource): string {
   return `${source.dataset_name || ""}::${source.sheet || ""}`;
 }
 
+function answerSelectionScopeKey(runId: string, questionId: string): string {
+  return `${runId}::${questionId}`;
+}
+
+function isVerifiedPriceLookupGap(gap: any): boolean {
+  return Boolean(gap) && gap.concept === "verified_price_lookup";
+}
+
 function realSourceColumns(source: AssignmentSource | null): string[] {
   return (source?.columns || []).filter(
     (column) => typeof column === "string" && column !== ""
@@ -220,6 +228,11 @@ export function AssignmentPanel({
   const [sourcesLoading, setSourcesLoading] = useState(true);
   const [selectedSourceKey, setSelectedSourceKey] = useState("");
   const [selectedSourceKeys, setSelectedSourceKeys] = useState<string[]>([]);
+  const [answerSourceKeys, setAnswerSourceKeys] = useState<
+    Record<string, string>
+  >({});
+  const newAssignmentSourceRef = useRef<HTMLSelectElement>(null);
+  const focusNewAssignmentSourceRef = useRef(false);
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [measure, setMeasure] = useState("");
   const [customMeasure, setCustomMeasure] = useState("");
@@ -387,6 +400,19 @@ export function AssignmentPanel({
     setQuotePriceCurrencyMode("column");
     setQuotePriceCurrencyConfirmed(false);
   }, [selectedSourceKey]);
+
+  useEffect(() => {
+    if (!focusNewAssignmentSourceRef.current) return;
+    const select = newAssignmentSourceRef.current;
+    if (!select || select.disabled) return;
+    select.focus();
+    focusNewAssignmentSourceRef.current = false;
+  }, [
+    startDraft.employeeDecides,
+    startDraft.discover,
+    sources.length,
+    sourcesLoading,
+  ]);
 
   useEffect(() => {
     setQuotePriceCurrencyConfirmed(false);
@@ -925,6 +951,31 @@ export function AssignmentPanel({
 
   const step = detail ? currentStep(detail) : undefined;
   const openGaps = detail?.open_gaps ?? [];
+  const primaryOpenObligation =
+    detail?.employee_job?.open_obligations?.[0] ?? null;
+  const answerScopeKey = detail && primaryOpenObligation
+    ? answerSelectionScopeKey(
+        detail.run_id,
+        String(primaryOpenObligation.question_id ?? ""),
+      )
+    : "";
+  const storedAnswerSourceKey = answerScopeKey
+    ? answerSourceKeys[answerScopeKey] || ""
+    : "";
+  const answerSourceKey = storedAnswerSourceKey
+    && sources.some((source) => sourceKey(source) === storedAnswerSourceKey)
+    ? storedAnswerSourceKey
+    : (sources[0] ? sourceKey(sources[0]) : "");
+  const answerSource = sources.find(
+    (source) => sourceKey(source) === answerSourceKey
+  ) || null;
+  const primaryOpenGap = primaryOpenObligation
+    ? openGaps.find(
+        (gap) =>
+          String(gap.question_id) === String(primaryOpenObligation.question_id)
+      )
+    : undefined;
+  const pricePinnedGap = isVerifiedPriceLookupGap(primaryOpenGap);
   const waitingParty = (step?.waiting?.party as string) || "";
   const uncertain = detail?.assignment.steps.find(
     (s) => s.status === "uncertain"
@@ -1122,6 +1173,7 @@ export function AssignmentPanel({
           </div>
         ) : (
         <select
+          ref={newAssignmentSourceRef}
           value={selectedSourceKey}
           onChange={(e) => {
             setSelectedSourceKey(e.target.value);
@@ -2062,8 +2114,12 @@ export function AssignmentPanel({
                       {detail.employee_job.open_obligations[0]?.question}
                     </p>
                     <select
-                      value={selectedSourceKey}
-                      onChange={(e) => setSelectedSourceKey(e.target.value)}
+                      value={answerSourceKey}
+                      onChange={(e) =>
+                        setAnswerSourceKeys((current) => ({
+                          ...current,
+                          [answerScopeKey]: e.target.value,
+                        }))}
                       className="w-full rounded border px-1.5 py-1"
                       aria-label="Source that answers the open question"
                       data-testid="assignment-answer-source-select"
@@ -2075,33 +2131,96 @@ export function AssignmentPanel({
                         </option>
                       ))}
                     </select>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      data-testid="assignment-use-source"
-                      disabled={busy || !selectedSource}
-                      onClick={() =>
-                        act(async () => {
-                          const source = selectedSource;
-                          if (!source) return;
-                          await addAssignmentSource(detail.run_id, {
-                            kind: source.kind,
-                            document_id: source.document_id || undefined,
-                            dataset_name: source.dataset_name,
-                            source: source.source,
-                            external_id: source.external_id,
-                            source_version: source.source_version,
-                            sheet: source.sheet,
-                          }, "the user supplied the source named by the open question");
-                          // The authenticated source route owns the
-                          // same-task continuation once it accepts a source
-                          // that settles this question. A second client
-                          // advance would duplicate that consumer call.
-                        }, detail.run_id)
-                      }
-                    >
-                      Use selected source
-                    </Button>
+                    {pricePinnedGap ? (
+                      <>
+                        <p
+                          className="rounded border border-amber-300 bg-amber-50 p-1.5 text-[10px]"
+                          data-testid="assignment-verified-price-lookup-guidance"
+                        >
+                          This quote uses the original price sheet. To use a
+                          different sheet, choose it for a new quote. This resets
+                          price mappings, delivery settings and any correction
+                          link in the start form. Check all items and terms before
+                          starting. The original quote stays waiting.
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          data-testid="assignment-use-source-for-new-quote"
+                          disabled={busy || !answerSource}
+                          onClick={() => {
+                            const source = answerSource;
+                            if (!source) return;
+                            setSelectedSourceKey(sourceKey(source));
+                            setCorrectsRunId("");
+                            setStartDraft((draft) => ({
+                              ...draft,
+                              deliverableKind: "document_reply",
+                              employeeDecides: false,
+                              discover: false,
+                              recipient: "",
+                              correlation: "",
+                            }));
+                            setQuoteMode("guided");
+                            setQuoteUseSourcePrices(true);
+                            setMeasure("");
+                            setCustomMeasure("");
+                            setStandingRecipients("");
+                            setStandingMax("");
+                            setQuotePriceMapping({
+                              item_column: "",
+                              price_column: "",
+                              currency_column: "",
+                            });
+                            setQuotePriceCurrencyMode("column");
+                            setQuotePriceCurrencyConfirmed(false);
+                            setNotice(
+                              "This source is selected for a new quote in the "
+                              + "start form. The original assignment stays "
+                              + "waiting even after you start another quote. "
+                              + "Review the quote items and enter the terms "
+                              + "before starting."
+                            );
+                            focusNewAssignmentSourceRef.current = true;
+                            const select = newAssignmentSourceRef.current;
+                            if (select && !select.disabled) {
+                              select.focus();
+                              focusNewAssignmentSourceRef.current = false;
+                            }
+                          }}
+                        >
+                          Choose this source for a new quote
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        data-testid="assignment-use-source"
+                        disabled={busy || !answerSource}
+                        onClick={() =>
+                          act(async () => {
+                            const source = answerSource;
+                            if (!source) return;
+                            await addAssignmentSource(detail.run_id, {
+                              kind: source.kind,
+                              document_id: source.document_id || undefined,
+                              dataset_name: source.dataset_name,
+                              source: source.source,
+                              external_id: source.external_id,
+                              source_version: source.source_version,
+                              sheet: source.sheet,
+                            }, "the user supplied the source named by the open question");
+                            // The authenticated source route owns the
+                            // same-task continuation once it accepts a source
+                            // that settles this question. A second client
+                            // advance would duplicate that consumer call.
+                          }, detail.run_id)
+                        }
+                      >
+                        Use selected source
+                      </Button>
+                    )}
                   </div>
                 ) : null}
               </div>
