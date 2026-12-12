@@ -996,6 +996,22 @@ export default function GoalRunDetailPage() {
                                         {typeof d.confidence === "number" ? ` · ${Math.round(d.confidence * 100)}%` : ""}
                                     </p>
                                     {d.rationale && <p data-testid="decision-rationale">{d.rationale}</p>}
+                                    {d.reviewer && (
+                                        <p className="text-xs text-muted-foreground break-words"
+                                           data-testid="decision-reviewer">
+                                            reviewer: {d.reviewer}
+                                        </p>
+                                    )}
+                                    {d.kind === "override" &&
+                                        (d.guidance_scope === "goal" || d.guidance_scope === "global") && (
+                                        <p className="text-xs text-muted-foreground"
+                                           data-testid="decision-guidance-scope">
+                                            Requested correction scope:{" "}
+                                            {d.guidance_scope === "goal"
+                                                ? "This goal only"
+                                                : "All of this agent's work"}
+                                        </p>
+                                    )}
                                     {d.parameter_diff && Object.keys(d.parameter_diff).length > 0 && (
                                         <p className="text-xs text-muted-foreground">
                                             parameters: {Object.keys(d.parameter_diff).join(", ")}

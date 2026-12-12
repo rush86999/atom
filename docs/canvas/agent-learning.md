@@ -1060,9 +1060,28 @@ nothing historical changed.
   global guidance only. The goal-run router (`_role_context`) and goal-step
   `GenericAgent` runs pass the goal they are working, so that goal's lessons
   ride along.
-- **Who is already covered**: a supervisor's goal-run override journals a
-  permanent lesson and the router injects it into the next decision — the loop
-  was already closed; scope stops it leaking outside the goal.
+
+### Verify a correction on a held decision
+
+Choose **This goal only** for a rule that applies to one case. For example,
+a grant reviewer can require both the application ID and the round number
+before processing a vote. Use **All of this agent’s work** for standing
+instructions that should also apply to unrelated cases.
+
+After **Override with guidance**, check the decision log for the correction
+and reviewer. To check whether the agent learned it, open the lessons on
+the same run. A saved lesson requires an assigned agent, nonempty guidance
+and a successful journal write. The override can succeed even when the
+journal is unavailable.
+
+To verify the scope, open a different goal assigned to the same agent.
+A lesson marked **This goal only** should be absent there. Atom keeps
+goal-specific overrides out of the agent-wide reflection pool, which
+cannot filter by goal. This affects new overrides only.
+
+API clients should send `guidance_scope` as `goal` or `global`. Omitting
+it or sending `null` retains the global default. An unrecognized value
+is rejected before the decision is consumed.
 
 See `core/student_learning_service.py` (`_lesson_in_scope`,
 `_has_covering_lesson`, `list_agent_lessons`) and
