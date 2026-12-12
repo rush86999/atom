@@ -138,15 +138,20 @@ class _CountingEndpoint:
 @pytest.fixture()
 def scoped_world(monkeypatch, tmp_path):
     """Scratch database + scratch credentials. Repoints core.database at
-    an in-memory engine (the BYOK/local-provider loaders read through
+    a per-test FILE-scoped SQLite engine under ``tmp_path`` (the
+    BYOK/local-provider loaders read through
     ``core.database.get_db_session``, not an injected session) and gives
     the process a FRESH key store, so the only configured providers are
     the ones the test registers — the fresh-install shape the J2 work
-    order targets. Snapshots every process-global the dispatch path
-    touches and restores them after."""
+    order targets. Each session opens its OWN connection via NullPool
+    (``check_same_thread=False``, ``timeout=30``) so concurrent requests
+    do not share one transaction; the file is cleaned up with
+    ``tmp_path`` and the engine is disposed after the test. Snapshots
+    every process-global the dispatch path touches and restores them
+    after."""
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
-    from sqlalchemy.pool import StaticPool
+    from sqlalchemy.pool import NullPool
 
     import core.database as db_module
     import core.byok_endpoints as be
@@ -154,10 +159,11 @@ def scoped_world(monkeypatch, tmp_path):
     from core.database import get_db
     from core.models import Base
 
+    db_file = tmp_path / "scope.sqlite3"
     engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
+        f"sqlite:///{db_file}",
+        connect_args={"check_same_thread": False, "timeout": 30},
+        poolclass=NullPool,
     )
     TestSession = sessionmaker(bind=engine, expire_on_commit=False)
 
@@ -470,6 +476,11 @@ class TestDispatchControls:
             assert sum(c == "pong-B" for c in contents) == 2, (
                 f"endpoint B identity corrupted under concurrency: "
                 f"{contents}")
+            assert contents == ["pong-A", "pong-B", "pong-A", "pong-B"], (
+                "each submitted future must resolve to its own workspace's "
+                f"reply in submission order: {contents}")
+            assert all(o.get("success") is True for o in outs), (
+                f"every concurrent turn must succeed: {outs}")
             assert ep_a.hit_count >= 2 and ep_b.hit_count >= 2
 
     def test_capability_gap_is_truthful_per_workspace(
@@ -593,15 +604,15 @@ class TestDispatchControls:
             svc = LLMService(workspace_id=ws_a["workspace_id"],
                              tenant_id=ws_a["tenant_id"])
             out = _completion(svc, ws_a)
-            content = str(out.get("content") or "")
+            error = str(out.get("error") or "")
+            assert out.get("success") is False
+            assert out.get("content") == "" and out.get("text") == ""
+            assert out.get("provider") is None and out.get("model") is None
+            assert (out.get("failure") or {}).get("reason") == (
+                "no_providers_configured")
+            assert error, "the no-configuration failure must carry error text"
             assert ep_a.hit_count == 0, (
                 "an unconfigured workspace must not dispatch anywhere")
-            assert ("no api key" in content.lower()
-                    or "no provider" in content.lower()
-                    or "no eligible" in content.lower()
-                    or "no dispatchable" in content.lower()), (
-                f"the no-configuration result must be truthful, got "
-                f"{content[:200]!r}")
 
     def test_configuration_without_qualifying_route_is_truthful(
             self, scoped_world, world_app):
@@ -623,16 +634,17 @@ class TestDispatchControls:
             svc = LLMService(workspace_id=ws_a["workspace_id"],
                              tenant_id=ws_a["tenant_id"])
             out = _completion(svc, ws_a)
-            content = str(out.get("content") or "")
+            error = str(out.get("error") or "")
+            assert out.get("success") is False
+            assert out.get("content") == "" and out.get("text") == ""
+            assert out.get("provider") is None and out.get("model") is None
+            assert (out.get("failure") or {}).get("reason") == (
+                "no_dispatchable_candidates")
+            assert error, (
+                "the no-qualifying-route failure must carry error text")
             assert ep_a.hit_count == 0, (
                 "a capability-less registration must not dispatch")
-            assert ("no eligible" in content.lower()
-                    or "no dispatchable" in content.lower()
-                    or "not initialized" in content.lower()
-                    or "no provider" in content.lower()), (
-                f"the no-qualifying-route result must be truthful, got "
-                f"{content[:200]!r}")
-            assert MODEL_NAME not in content, (
+            assert MODEL_NAME not in error, (
                 "no model may be invented into a route")
 
     def test_registration_and_identity_survive_restart(
@@ -943,9 +955,18 @@ class TestScopeResolutionFailures:
             class _SlowStandIn:
                 def __init__(self, workspace_id=None, tenant_id=None,
                              db_session=None):
+                    import core.llm.byok_handler as _byok_handler
+                    import core.llm.provider_policy as _provider_policy
+
                     time.sleep(0.2)
                     self.workspace_id = workspace_id
                     self.tenant_id = tenant_id
+                    self.provider_policy = (
+                        _provider_policy.resolve_provider_policy(
+                            workspace_id=workspace_id,
+                            tenant_id=tenant_id))
+                    self.credential_signature = (
+                        _byok_handler.key_store_signature())
                     self.clients = {}
 
             monkeypatch.setattr(lsm, "BYOKHandler", _SlowStandIn)
@@ -2135,18 +2156,22 @@ class TestRetrievalSourceObservations:
         is unreachable in the test suite — every suite disables
         assembly — so its contract is pinned at the source level).
 
-        Pinned: the gate reads `memory_block and isinstance(session,
-        dict) and execution_id` (the shipped-in-29a941faf defect gated
-        on a nonexistent `_execution_id`, whose NameError also aborted
-        the memory_block append that follows), and the store is the
-        execution-keyed carrier."""
+        Pinned: the gate is the full condition `memory_block and not
+        _lessons_only and isinstance(session, dict) and execution_id`
+        (the shipped-in-29a941faf defect gated on a nonexistent
+        `_execution_id`, whose NameError also aborted the memory_block
+        append that follows), compared against the source with
+        whitespace normalized so line wrapping does not matter, and the
+        store is the execution-keyed carrier."""
         import inspect
 
         import integrations.chat_orchestrator as chat
 
         src = inspect.getsource(chat.ChatOrchestrator._get_qwen_response)
-        assert 'if memory_block and isinstance(session, dict) ' \
-            'and execution_id:' in src
+        normalized = " ".join(src.split())
+        assert ("if (memory_block and not _lessons_only "
+                "and isinstance(session, dict) and execution_id):"
+                ) in normalized
         assert 'session[f"_retrieval_source_observations_' \
             '{execution_id}"]' in src
         # The defect token must not exist as a standalone identifier in
@@ -2186,6 +2211,24 @@ class TestProviderPolicyFallback:
     def test_primary_failure_falls_back_to_secondary_and_denies_policy(
             self, scoped_world, monkeypatch):
         from core.llm_service import LLMService
+        from core.models import Tenant, Workspace
+
+        # Strict accounting requires a resolvable tenant.
+        with scoped_world["Session"]() as db:
+            db.add(Tenant(
+                id="tenant-fallback",
+                name="Synthetic",
+                subdomain="synthetic",
+                edition="personal",
+                is_active=True,
+            ))
+            db.add(Workspace(
+                id="ws-fallback",
+                name="Synthetic",
+                tenant_id="tenant-fallback",
+                status="active",
+            ))
+            db.commit()
 
         with _CountingEndpoint("primary", fail=True) as primary, \
                 _CountingEndpoint("secondary") as secondary, \
