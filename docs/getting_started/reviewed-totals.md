@@ -83,3 +83,16 @@ Start the assignment. Check that the result shows **2 matching rows**.
 Open the document and compare rows **2** and **4** with the source revision.
 The count measures records. If a person has completed two courses, both
 records count. To count people, first use a source with one row per person.
+
+### Verify a zero count
+
+Repeat the training example with **Status** set to `Overdue`. The worksheet
+has three records and none match. Expect **0 matching rows** and a completed
+report. Check the **Audit** section for the match column, count and source
+revision. A missing source or a request for clarification is not evidence
+of zero matches.
+
+The match note omits the filter value. Your objective and the source rows
+can still contain sensitive details. Review the entire document before
+sharing it. If you chose the wrong status, keep the original assignment
+and start a corrected one against the intended revision.

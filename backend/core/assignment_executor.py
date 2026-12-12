@@ -1322,6 +1322,12 @@ def _population_line(population: Dict[str, Any]) -> str:
     return "; ".join(parts)
 
 
+def _audit_plain_text(value: Any) -> str:
+    if value is None:
+        return ""
+    return " ".join(str(value).split()).replace("|", "/")
+
+
 def _compose_evidence_content(
     kind: str,
     inputs: Dict[str, Any],
@@ -1336,6 +1342,11 @@ def _compose_evidence_content(
     sources = evidence["sources"]
     population = evidence["population"]
     population_line = _population_line(population)
+    assignment = context.get("assignment") or {}
+    steps = (
+        assignment.get("steps") or []
+        if isinstance(assignment, dict) else []
+    )
     if not facts and not row_sets:
         return ""
     title = str(inputs.get("title") or context.get("objective")
@@ -1383,7 +1394,8 @@ def _compose_evidence_content(
                 for label in (labels[:8] or ["authorized source"])]
             slide += 1
         audit = _document_audit_lines(
-            facts, row_sets, sources=sources, population=population)
+            facts, row_sets, sources=sources, population=population,
+            steps=steps)
         for start in range(0, len(audit), 6):
             lines += ["", f"Slide {slide}: Audit", *audit[start:start + 6]]
             slide += 1
@@ -1441,7 +1453,8 @@ def _compose_evidence_content(
         lines += [
             f"- {label}" for label in (labels[:12] or ["authorized source"])]
     audit = _document_audit_lines(
-        facts, row_sets, sources=sources, population=population)
+        facts, row_sets, sources=sources, population=population,
+        steps=steps)
     if audit:
         lines += ["", "## Audit"]
         lines += audit
@@ -1454,17 +1467,43 @@ def _document_audit_lines(
     *,
     sources: Sequence[Dict[str, Any]] = (),
     population: Optional[Dict[str, Any]] = None,
+    steps: Sequence[Dict[str, Any]] = (),
 ) -> List[str]:
     """Technical lineage kept out of the human-facing tables.
 
     Every contributing source is named with its identity, revision and counts;
     the row preview is labelled with how many of the selected rows it retains.
     """
+    from core.assignment_plan import _projected_row_scope
+
     lines: List[str] = []
-    for fact in facts[:8]:
+    included_step_ids = set()
+    for index, fact in enumerate(facts):
         step_id = str(fact.get("step_id") or "").strip()
-        if step_id:
+        if not step_id:
+            continue
+        included_step_ids.add(step_id)
+        if index < 8:
             lines.append(f"- Calculation step: {step_id}")
+    matched_step_ids = set()
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        step_id = str(step.get("step_id") or "").strip()
+        if (not step_id or step_id in matched_step_ids
+                or step_id not in included_step_ids):
+            continue
+        row_scope = _projected_row_scope(step)
+        if not row_scope:
+            continue
+        column = _audit_plain_text(row_scope.get("column"))
+        if not column:
+            continue
+        matched_step_ids.add(step_id)
+        count = row_scope["selected_count"]
+        noun = "row" if count == 1 else "rows"
+        lines.append(
+            f"- Exact match on {column} · {count} matching {noun}.")
     population_line = _population_line(population or {})
     if population_line:
         lines.append(f"- Population: {population_line}")

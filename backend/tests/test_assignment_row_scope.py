@@ -281,3 +281,64 @@ def test_numbered_row_is_visible_on_slides():
     ])
 
     assert "row: 7" in text
+
+
+@pytest.mark.parametrize("kind", ["document", "presentation"])
+@pytest.mark.parametrize("n", [0, 1, 3])
+def test_audit_renders_row_scope_count_without_filter_value(kind, n):
+    step = _aggregate_step(
+        filters=[{"column": "Status", "operator": "eq", "value": "PRIVATE"}],
+        selected_count=n,
+        result={"operation": "count", "measure": "rows", "unit": "rows",
+                "value": str(n), "subtotals": {}},
+    )
+    context = {
+        "assignment": {"steps": [step]},
+        "previous_results": {step["step_id"]: step["result"]},
+    }
+
+    text = _compose_evidence_content(kind, {}, context)
+
+    noun = "row" if n == 1 else "rows"
+    assert "- Calculation step: step-aggregate" in text
+    assert f"- Exact match on Status · {n} matching {noun}." in text
+    assert "PRIVATE" not in text
+
+
+@pytest.mark.parametrize("kind", ["document", "presentation"])
+def test_audit_omits_unrelated_steps_and_ignores_malformed_filters(kind):
+    counted = _aggregate_step(
+        filters=[{"column": "Status", "operator": "eq", "value": "PRIVATE"}],
+        selected_count=1,
+        result={"operation": "count", "measure": "rows", "unit": "rows",
+                "value": "1", "subtotals": {}},
+    )
+    unrelated = _aggregate_step(
+        filters=[{"column": "Region", "operator": "eq", "value": "EMEA"}],
+        selected_count=2,
+        result={"operation": "count", "measure": "rows", "unit": "rows",
+                "value": "2", "subtotals": {}},
+    )
+    unrelated["step_id"] = "step-unrelated"
+    malformed = _aggregate_step(
+        filters=[{"column": "Status", "operator": "contains",
+                  "value": "PRIVATE"}],
+        selected_count=1,
+        result={"operation": "count", "measure": "rows", "unit": "rows",
+                "value": "1", "subtotals": {}},
+    )
+    malformed["step_id"] = "step-malformed"
+    context = {
+        "assignment": {"steps": [counted, unrelated, malformed]},
+        "previous_results": {
+            counted["step_id"]: counted["result"],
+            malformed["step_id"]: malformed["result"],
+        },
+    }
+
+    text = _compose_evidence_content(kind, {}, context)
+
+    assert text.count("- Exact match on") == 1
+    assert "- Exact match on Status · 1 matching row." in text
+    assert "Region" not in text
+    assert "PRIVATE" not in text
