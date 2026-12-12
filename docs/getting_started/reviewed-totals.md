@@ -44,6 +44,27 @@ currency differs, verify the source and terms. If the workbook changed,
 select the current version and check the mapping again. Keep the earlier
 assignment as a review record.
 
+### When a price has a status
+
+With **Use prices from selected source** enabled, Atom checks each selected
+row before preparing either download. A **Price Status** or **Price State**
+column must say `Active`, `Current` or `Approved` on that row. A blank,
+missing or unrecognized price status pauses the calculation. If both columns
+exist, both must pass. Capitalization is ignored, and `Price_Status` and
+`Price_State` work too.
+
+A general **Status** column can describe something else, such as fulfillment.
+Atom pauses for `Inactive`, `Expired`, `Retired` or `Superseded` there.
+A sheet without these columns still works. Check the customer terms and
+effective dates yourself, even when the row says approved.
+
+If a rate has expired, confirm the replacement with the source owner and
+select the updated source for a new assignment. Keep the paused assignment
+for comparison. An active and an expired row for the same item still require
+clarification because the item match must be unique.
+
+### Supply a manual price
+
 To supply a price yourself, turn off source pricing and enter the unit price.
 A manually entered price has no verified workbook row. Review both downloads
 before using either outside Atom.

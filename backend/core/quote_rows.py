@@ -18,6 +18,37 @@ from core.assignment_executor import (
 
 MAX_ROWS = 500
 
+_STATUS_FIELDS = frozenset({"status", "price status", "price state"})
+_EXPLICIT_STATUS_FIELDS = frozenset({"price status", "price state"})
+_ACTIVE_STATUSES = frozenset({"active", "current", "approved"})
+_NEGATIVE_STATUSES = frozenset({
+    "inactive", "expired", "retired", "superseded",
+})
+_MISSING = object()
+
+
+def _header_text(key: Any) -> str:
+    return " ".join(str(key).lower().replace("_", " ").split())
+
+
+def _status_field(column: Any) -> str:
+    field = _header_text(column)
+    return field if field in _STATUS_FIELDS else ""
+
+
+def price_status_columns(columns: Sequence[Any]) -> List[str]:
+    """Declared status headers, in source order and without duplicates."""
+    selected: List[str] = []
+    seen = set()
+    for column in columns or []:
+        if not isinstance(column, str) or not _status_field(column):
+            continue
+        if column in seen:
+            continue
+        seen.add(column)
+        selected.append(column)
+    return selected
+
 
 def _text(value: Any) -> str:
     # Preserve zero, False and other falsy executable values as text; only
@@ -84,21 +115,19 @@ def current_quote_rows(
             continue
         suppliers, statuses = set(), set()
         for key, value in row.items():
-            field = " ".join(str(key).lower().replace("_", " ").split())
+            field = _header_text(key)
             text = _text(value)
             if text and field in ("supplier", "supplier id", "vendor", "vendor id"):
                 suppliers.add(text)
-            if text and field in ("status", "price status", "price state"):
+            if text and field in _STATUS_FIELDS:
                 statuses.add(text.casefold())
         if supplier not in suppliers:
             continue
         if suppliers == {supplier}:
-            if statuses and statuses <= {"active", "current", "approved"}:
+            if statuses and statuses <= _ACTIVE_STATUSES:
                 selected.append(row)
                 continue
-            if statuses and statuses <= {
-                "superseded", "inactive", "expired", "retired",
-            }:
+            if statuses and statuses <= _NEGATIVE_STATUSES:
                 continue
         raise NeedsContext({
             "concept": "current_price",
@@ -130,6 +159,93 @@ def _price_lookup_gap(
         "next_retrieval": "re-read the authorized versioned price dataset",
         "next_action": "read the verified price rows and retry",
     })
+
+
+def _require_selected_row_status(
+    row: Mapping[str, Any],
+    *,
+    item_id: str,
+    declared_columns: Sequence[str],
+) -> None:
+    """Refuse a selected price row whose own status says it is not active.
+
+    Status only gates the verified row; it is never proof that a price is
+    approved. Explicit Price Status/Price State fields must say active,
+    current or approved. A generic Status field may describe something else,
+    so only its known negative states block.
+    """
+    entries: List[tuple[str, str, Any]] = []
+    seen = set()
+    for column in declared_columns:
+        if not isinstance(column, str):
+            continue
+        field = _status_field(column)
+        if not field:
+            continue
+        seen.add(column)
+        entries.append((
+            field, column, row[column] if column in row else _MISSING))
+    for key in row:
+        if key in seen:
+            continue
+        field = _status_field(key)
+        if not field:
+            continue
+        entries.append((field, str(key), row.get(key)))
+
+    explicit = [
+        entry for entry in entries if entry[0] in _EXPLICIT_STATUS_FIELDS]
+    if explicit:
+        values: List[tuple[str, str]] = []
+        for field, header, value in explicit:
+            if value is _MISSING:
+                raise _price_lookup_gap(
+                    f"the verified price row for {item_id} is missing its "
+                    f"{field} field",
+                    f"Which verified {field} applies to {item_id}?",
+                    subjects=[item_id],
+                    checked=[header])
+            text = _text(value)
+            if not text:
+                raise _price_lookup_gap(
+                    f"the verified price row for {item_id} has a blank "
+                    f"{field} field",
+                    f"Which active, current or approved {field} applies to "
+                    f"{item_id}?",
+                    subjects=[item_id],
+                    checked=[header])
+            values.append((header, text.casefold()))
+        statuses = {value for _, value in values}
+        if not statuses <= _ACTIVE_STATUSES:
+            if statuses & _ACTIVE_STATUSES:
+                reason = (
+                    f"the verified price row for {item_id} has conflicting "
+                    "price status values")
+            elif statuses <= _NEGATIVE_STATUSES:
+                reason = (
+                    f"the verified price row for {item_id} is not active "
+                    f"(price status {', '.join(sorted(statuses))})")
+            else:
+                reason = (
+                    f"the verified price row for {item_id} has an unknown "
+                    f"price status {', '.join(sorted(statuses))}")
+            raise _price_lookup_gap(
+                reason,
+                f"Which active, current or approved price row applies to "
+                f"{item_id}?",
+                subjects=[item_id],
+                checked=[f"{header}={value}" for header, value in values])
+    for field, header, value in entries:
+        if field != "status" or value is _MISSING:
+            continue
+        status = _text(value).casefold()
+        if status in _NEGATIVE_STATUSES:
+            raise _price_lookup_gap(
+                f"the verified price row for {item_id} has status {status!r}",
+                f"Which active, current or approved price row applies to "
+                f"{item_id}?",
+                subjects=[item_id],
+                checked=[f"{header}={status}"])
 
 
 def resolve_price_lookup_lines(
@@ -232,6 +348,10 @@ def resolve_price_lookup_lines(
                 subjects=[raw_item])
         rows_by_item[raw_item] = row
 
+    declared_status_columns = lookup.get("status_columns") or []
+    if not isinstance(declared_status_columns, (list, tuple)):
+        declared_status_columns = []
+
     resolved: List[Dict[str, Any]] = []
     seen_items = set()
     for raw in line_items:
@@ -269,6 +389,11 @@ def resolve_price_lookup_lines(
                 f"the verified price read has no row for item {item_id!r}",
                 f"Which verified price row applies to {item_id}?",
                 subjects=[item_id])
+        _require_selected_row_status(
+            row,
+            item_id=item_id,
+            declared_columns=declared_status_columns,
+        )
         sheet_row = row.get("__sheet_row")
         if type(sheet_row) is not int or sheet_row < 1:
             raise _price_lookup_gap(

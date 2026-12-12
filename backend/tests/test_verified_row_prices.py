@@ -551,3 +551,163 @@ def test_quote_rejects_mixed_currency_column_and_confirmation():
         inputs=inputs,
         context=_context(_read_result(rows=_confirmation_rows())),
     )
+
+
+def _planned_steps(tmp_path, source=None):
+    plan = plan_assignment(**_plan_kwargs(
+        tmp_path, sources=[source or _source()]))
+    return {step["step_id"]: step for step in plan["steps"]}
+
+
+def _project(rows, source, columns=None):
+    columns = columns or source["inputs"]["columns"]
+    selected = _filter_records(rows, source["inputs"]["filters"])
+    return [
+        {
+            **(
+                {"__sheet_row": row["__sheet_row"]}
+                if "__sheet_row" in row else {}
+            ),
+            **{column: row[column] for column in columns if column in row},
+        }
+        for row in selected
+    ]
+
+
+def test_plan_projects_declared_status_headers_in_order_without_duplicates(
+        tmp_path):
+    source = _source(columns=[
+        "Status", "Item", "Price_Status", "Price", "Currency",
+        "price_state", "Status",
+    ])
+    steps = _planned_steps(tmp_path, source)
+    assert steps["source-1"]["inputs"]["columns"] == [
+        "Item", "Price", "Currency",
+        "Status", "Price_Status", "price_state",
+    ]
+    assert steps["calculate"]["inputs"]["price_lookup"]["status_columns"] == [
+        "Status", "Price_Status", "price_state",
+    ]
+
+
+def test_planned_status_projection_blocks_an_expired_price_row(tmp_path):
+    steps = _planned_steps(
+        tmp_path,
+        _source(columns=["Item", "Price", "Currency", "Price Status"]),
+    )
+    rows = _rows()
+    rows[0]["Price Status"] = "Active"
+    rows[1]["Price Status"] = "Expired"
+    projected = _project(rows, steps["source-1"])
+    with pytest.raises(NeedsContext) as caught:
+        _calculate(
+            steps["calculate"]["inputs"],
+            _context(_read_result(rows=projected)),
+        )
+    reason = caught.value.gap["reason"]
+    assert "expired" in reason.lower()
+    assert "B-2" in reason
+
+
+def test_planned_status_projection_allows_active_rows(tmp_path):
+    steps = _planned_steps(
+        tmp_path,
+        _source(columns=["Item", "Price", "Currency", "Price Status"]),
+    )
+    rows = _rows()
+    for row in rows:
+        row["Price Status"] = "Active"
+    projected = _project(rows, steps["source-1"])
+    result = _calculate(
+        steps["calculate"]["inputs"],
+        _context(_read_result(rows=projected)),
+    )
+    assert result["value"] == "29.00"
+
+
+def test_declared_status_field_missing_from_projected_read_holds(tmp_path):
+    steps = _planned_steps(
+        tmp_path,
+        _source(columns=["Item", "Price", "Currency", "Price Status"]),
+    )
+    # The old projection dropped status; the declared field must still hold.
+    projected = _project(
+        _rows(), steps["source-1"], ["Item", "Price", "Currency"])
+    with pytest.raises(NeedsContext) as caught:
+        _calculate(
+            steps["calculate"]["inputs"],
+            _context(_read_result(rows=projected)),
+        )
+    reason = caught.value.gap["reason"]
+    assert "missing" in reason.lower()
+    assert "price status" in reason.lower()
+
+
+def test_planned_projection_ignores_an_unselected_expired_row(tmp_path):
+    steps = _planned_steps(
+        tmp_path,
+        _source(columns=["Item", "Price", "Currency", "Price Status"]),
+    )
+    rows = _rows()
+    rows[0]["Price Status"] = "Active"
+    rows[1]["Price Status"] = "Active"
+    rows.append({
+        "__sheet_row": 11,
+        "Item": "C-3",
+        "Price": "99.00",
+        "Currency": "USD",
+        "Price Status": "Expired",
+    })
+    projected = _project(rows, steps["source-1"])
+    assert [row["Item"] for row in projected] == ["A-1", "B-2"]
+    result = _calculate(
+        steps["calculate"]["inputs"],
+        _context(_read_result(rows=projected)),
+    )
+    assert result["value"] == "29.00"
+
+
+@pytest.mark.parametrize("status", ["Active", "CURRENT", "approved"])
+def test_direct_price_status_allows_active_vocabulary(status):
+    rows = _rows()
+    for row in rows:
+        row["Price Status"] = status
+    result = _calculate(_inputs(), _context(_read_result(rows=rows)))
+    assert result["value"] == "29.00"
+
+
+@pytest.mark.parametrize("status", [
+    "Expired", "inactive", "retired", "superseded", "pending", "", None,
+])
+def test_direct_price_status_holds_when_not_active(status):
+    rows = _rows()
+    rows[0]["Price Status"] = status
+    rows[1]["Price Status"] = "Active"
+    _run_error(inputs=_inputs(), context=_context(_read_result(rows=rows)))
+
+
+def test_conflicting_direct_price_statuses_hold():
+    rows = _rows()
+    rows[0]["Price Status"] = "Active"
+    rows[0]["Price State"] = "Expired"
+    rows[1]["Price Status"] = "Active"
+    _run_error(inputs=_inputs(), context=_context(_read_result(rows=rows)))
+
+
+@pytest.mark.parametrize("status", [
+    "inactive", "expired", "retired", "superseded",
+])
+def test_generic_status_blocks_known_negative_states(status):
+    rows = _rows()
+    rows[0]["Status"] = status
+    rows[1]["Status"] = "Active"
+    _run_error(inputs=_inputs(), context=_context(_read_result(rows=rows)))
+
+
+@pytest.mark.parametrize("status", ["pending", "draft", "", None, "active"])
+def test_generic_status_does_not_block_other_states(status):
+    rows = _rows()
+    for row in rows:
+        row["Status"] = status
+    result = _calculate(_inputs(), _context(_read_result(rows=rows)))
+    assert result["value"] == "29.00"
