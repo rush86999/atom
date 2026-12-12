@@ -112,6 +112,7 @@ class AssignmentGapResolution(BaseModel):
 
 class AssignmentRetry(BaseModel):
     reason: str = "retry a failed step after the cause was repaired"
+    expected_operation_id: Optional[str] = None
 
 
 class AssignmentBudgetExtension(BaseModel):
@@ -3579,7 +3580,9 @@ async def retry_assignment_step(
     run = _scoped_run(run_id, current_user)
     executor = _executor(run)
     try:
-        executor.retry_step(run_id, step_id, reason=body.reason)
+        executor.retry_step(
+            run_id, step_id, reason=body.reason,
+            expected_operation_id=body.expected_operation_id)
     except Exception as exc:  # noqa: BLE001 — durable state remains
         raise HTTPException(status_code=409, detail=str(exc))
     return await executor.resume(run_id)

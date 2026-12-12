@@ -44,6 +44,7 @@ import {
   reconcileAssignmentStep,
   recordAssignmentResponse,
   resolveAssignmentGap,
+  recheckAssignmentRead,
   resumeAssignment,
   uploadAssignmentSource,
 } from "@/lib/assignment-api";
@@ -2836,6 +2837,45 @@ export function AssignmentPanel({
             );
           })}
 
+          {detail.assignment.steps.map((step) => {
+            if (step.adapter !== 'action.registry' || step.effect !== 'read_only' || step.operation_type !== 'retrieve') {
+              return null;
+            }
+
+            const matchingOperations = (detail.operations || []).filter((operation) => (
+              operation.step_id === step.step_id
+              && operation.type === 'retrieve'
+              && typeof operation.operation_id === 'string'
+              && operation.operation_id.length > 0
+            ));
+
+            const hasFailure = matchingOperations.some((operation) => operation.status === 'failed');
+
+            if (matchingOperations.length < 2 || !hasFailure) {
+              return null;
+            }
+
+            return (
+              <details key={step.step_id} className="text-xs">
+                <summary className="cursor-pointer">
+                  Read history ({matchingOperations.length}) — {step.title}
+                </summary>
+                <ol className="mt-1 list-decimal space-y-1 pl-4">
+                  {matchingOperations.map((operation) => (
+                    <li key={operation.operation_id}>
+                      {operation.status === 'applied'
+                        ? 'Read succeeded'
+                        : operation.status === 'failed'
+                          ? 'Failed'
+                          : 'Pending review'}{' '}
+                      <code className="break-all">{operation.operation_id}</code>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            );
+          })}
+
           <div>
             <p className="mb-1 font-medium">Completed work</p>
             <ul className="space-y-0.5">
@@ -3435,6 +3475,31 @@ export function AssignmentPanel({
               </Button>
             </div>
           ) : null}
+
+          {detail.assignment.status === "failed" && detail.assignment.steps.length === 1 && detail.assignment.steps.map((s) => {
+            if (!(s.status === "failed" && s.effect === "read_only" && s.adapter === "action.registry" && s.operation_type === "retrieve" && s.operation_id)) {
+              return null;
+            }
+            const rawMessage = String(s.failure?.message || "The source records could not be verified.");
+            const cleanedMessage = rawMessage.replace(/^registered action [\s\S]*? did not apply:\s*/i, "");
+            const message = cleanedMessage.length > 240 ? `${cleanedMessage.slice(0, 240)}…` : cleanedMessage;
+            return (
+              <div key={s.step_id} className="mb-2 rounded border border-amber-300 bg-amber-50 p-2">
+                <p className="font-medium text-amber-900">Check source records</p>
+                <p className="text-[10px] text-amber-800">{message}</p>
+                <p className="text-[10px] text-amber-800">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
+                <div className="mt-1">
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => act(() => recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id)), detail.run_id)}
+                  >
+                    Recheck records
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
 
           {uncertain ? (
             <div className="rounded border border-rose-300 bg-rose-50 p-2">

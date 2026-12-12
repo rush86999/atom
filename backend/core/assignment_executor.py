@@ -6478,12 +6478,30 @@ class AssignmentExecutor:
 
     def retry_step(
         self, run_id: str, step_id: str, *, reason: str = "",
+        expected_operation_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Explicitly retry a failed step as a NEW operation attempt."""
         def compute(record, assignment):
             step = step_by_id(assignment, step_id)
             if step is None:
                 raise AssignmentError(f"unknown step {step_id!r}")
+            if expected_operation_id is not None:
+                operation_id = step.get("operation_id")
+                steps = assignment.get("steps") or []
+                if (
+                    not operation_id
+                    or operation_id != expected_operation_id
+                    or assignment.get("status") != "failed"
+                    or step.get("status") != "failed"
+                    or len(steps) != 1
+                    or step.get("effect") != "read_only"
+                    or step.get("adapter") != "action.registry"
+                    or step.get("operation_type") != "retrieve"
+                ):
+                    raise AssignmentError(
+                        "The reviewed operation no longer matches "
+                        "the failed step. Refresh the review before retrying."
+                    )
             failure = step.get("failure") or {}
             # A pre-dispatch budget refusal is not an execution attempt. It
             # must not consume the retry budget or permanently wedge a step

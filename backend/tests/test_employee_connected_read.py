@@ -257,3 +257,54 @@ def test_tax_included_in_review_total_and_bounded_fields():
                     dict(tax_amount="NaN"), dict(freight="5.001"),
                     dict(item_subtotal="-35.00"), dict(tax_treatment="unknown")):
         assert _review_breakdown({**fields, **invalid}, "40.00") is None
+
+
+def test_corrected_bill_rechecks_original_records(route_env, monkeypatch):
+    bill = _bill(total=44)
+    reads = _patch_reads(monkeypatch, bill=bill)
+
+    async def propose(context, **kwargs):
+        return {"proposal": _proposal(ARGS), "source": "controlled_proposal",
+                "technical_fallback": False, "errors": []}
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    start = client.post("/api/assignments/from-objective", json=_request())
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+    plan = start.json()["assignment"]["assignment"]
+    step, = plan["steps"]
+    assert plan["status"] == "failed"
+    assert step["status"] == "failed"
+    assert not step.get("result_value")
+    assert len(reads) == 3
+    path = f"/api/assignments/{run_id}/retry/{step['step_id']}"
+    body = {"reason": "Corrected records in source system",
+            "expected_operation_id": step["operation_id"]}
+    assert "bill total does not reconcile" in step["failure"]["message"]
+    stale = client.post(path, json=dict(body, expected_operation_id="wrong"))
+    assert stale.status_code == 409
+    assert len(reads) == 3
+    bill["total"] = 43
+    retry = client.post(path, json=body)
+    assert retry.status_code == 200, retry.text
+    result = retry.json()["assignment"]
+    updated, = result["steps"]
+    assert result["status"] == "completed"
+    assert updated["result_value"] == "43.00"
+    assert updated["attempts"] == step["attempts"] + 1
+    assert updated["operation_id"] != step["operation_id"]
+    assert client.post(path, json=body).status_code == 409
+    state = route_env["lifecycle"].get_task(run_id)
+    assert state["assignment"]["status"] == "completed"
+    history = {op["operation_id"]: op["status"] for op in state["operations"]}
+    assert history[step["operation_id"]] == "failed", history
+    assert history[updated["operation_id"]] == "applied", history
+    assert reads[:3] == reads[3:] and len(reads) == 6
+    assert route_env["calls"]["send"] == 0
+    latest = client.get(f"/api/assignments/{run_id}")
+    assert latest.status_code == 200
+    shown = [(op["operation_id"], op["status"]) for op in latest.json()["operations"]
+             if op["step_id"] == step["step_id"] and op["type"] == "retrieve"]
+    assert shown == [(step["operation_id"], "failed"), (updated["operation_id"], "applied")]

@@ -28,6 +28,14 @@ Start the assignment. If Atom asks for a missing receipt ID before any lookup, a
 
 For a successful comparison, expand **Verify sources** beside the amount to check the bill, order and receipt IDs. For a new comparison, check **Item subtotal**, **Freight** and **Tax added** or **Tax included**. For example, CAD 35 in items and CAD 5 freight with CAD 3 added tax gives CAD 43. If CAD 3 is already included, the same subtotal and freight give CAD 40. The breakdown uses the stated amounts and does not determine whether a tax rate applies. Older results may show only source IDs and versions. If a version is unavailable, check the current record in Zoho before relying on the result. For an answer-only assignment with one authorized review and calculation, **Completed** means Atom verified the comparison against the returned records. It does not mean anyone approved, posted or paid the bill. A requested document or other required work needs separate verification.
 
+### Correct a mismatch
+
+If a single connected read fails, check the reason under **Check source records**. Compare the original bill, order and receiving records. For example, if the components add to CAD 43 and the bill says CAD 44, investigate the unexplained dollar before accepting a correction.
+
+Once the record owner has corrected the evidence at the source, choose **Recheck records**. Atom reads the same IDs again on the same assignment. If an ID itself was wrong, start a new review with the correct IDs. The recheck does not edit the source or post a bill.
+
+Expand **Read history** to distinguish the earlier failed attempt from the new one. Each has its own operation ID. A successful read confirms access to the record. Check the calculation and sources separately before approving any business action.
+
 ### Calling the action directly
 
 Use the registered read action `connected.books.review_supplier_bill` with one [Books bill](https://www.zoho.com/books/api/v3/bills/), one [Inventory purchase order](https://www.zoho.com/inventory/api/v1/purchaseorders/) and the [receipts](https://www.zoho.com/inventory/api/v1/purchasereceives/) that cover that bill. Use the internal record IDs. The example below uses synthetic IDs.

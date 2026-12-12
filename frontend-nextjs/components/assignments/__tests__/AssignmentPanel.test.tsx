@@ -13,6 +13,7 @@ jest.mock("@/lib/assignment-api", () => ({
   advanceAssignment: jest.fn(),
   getAssignment: jest.fn(),
   resumeAssignment: jest.fn(),
+  recheckAssignmentRead: jest.fn(),
   cancelAssignment: jest.fn(),
   resolveAssignmentGap: jest.fn(),
   recordAssignmentResponse: jest.fn(),
@@ -34,6 +35,7 @@ import {
   recordAssignmentResponse,
   resolveAssignmentGap,
   resumeAssignment,
+  recheckAssignmentRead,
 } from "@/lib/assignment-api";
 import { AssignmentPanel } from "../AssignmentPanel";
 import { apiClient } from "@/lib/api-client";
@@ -3518,4 +3520,49 @@ test.each(["added", "included"])("shows %s tax inside the source review", async 
   expect(screen.getByText("5.00 CAD")).toBeVisible();
   expect(screen.getByText("Tax " + treatment)).toBeVisible();
   expect(screen.getByText("3.00 CAD")).toBeVisible();
+});
+
+test("rechecks the failed read once against the displayed operation", async () => {
+  const failed = JSON.parse(JSON.stringify(detail));
+  failed.assignment.status = "failed";
+  failed.assignment.steps = [{
+    ...failed.assignment.steps[0], step_id: "review", status: "failed",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-one",
+    failure: {message: "registered action connected.example did not apply: bill total does not reconcile"},
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const retry = await screen.findByRole("button", {name: "Recheck records"});
+  expect(screen.getByText("bill total does not reconcile")).toBeVisible();
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
+  await userEvent.setup().click(retry);
+  await waitFor(() => expect(recheckAssignmentRead).toHaveBeenCalledTimes(1));
+  expect(recheckAssignmentRead).toHaveBeenCalledWith("run-1", "review", "attempt-one");
+  expect(resumeAssignment).not.toHaveBeenCalled();
+});
+
+test("review history separates earlier failed reads from the verified record", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.status = "completed";
+  reviewed.assignment.steps = [{
+    ...reviewed.assignment.steps[0], step_id: "review", status: "applied",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-two",
+  }];
+  reviewed.operations = [
+    {step_id: "review", type: "retrieve", operation_id: "attempt-one", status: "failed"},
+    {step_id: "another", type: "retrieve", operation_id: "unrelated", status: "failed"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-two", status: "applied"},
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const summary = await screen.findByText(/Read history \(2\)/);
+  const history = summary.closest("details")!;
+  expect(history).not.toHaveAttribute("open");
+  await userEvent.setup().click(summary);
+  expect(within(history).getByText("attempt-one")).toBeVisible();
+  expect(within(history).getByText("attempt-two")).toBeVisible();
+  expect(within(history).queryByText("unrelated")).toBeNull();
+  expect(screen.queryByRole("button", {name: "Recheck records"})).toBeNull();
 });

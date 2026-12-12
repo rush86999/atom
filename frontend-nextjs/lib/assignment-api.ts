@@ -312,6 +312,22 @@ export async function getAssignment(runId: string): Promise<AssignmentDetail> {
   return data;
 }
 
+export async function recheckAssignmentRead(
+  runId: string,
+  stepId: string,
+  operationId: string
+): Promise<AssignmentDetail> {
+  const { data } = await apiClient.post<AssignmentDetail>(
+    `/api/assignments/${encodeURIComponent(runId)}/retry/${encodeURIComponent(stepId)}`,
+    {
+      expected_operation_id: operationId,
+      reason: 'Reviewer requested a new read after correcting the source records'
+    },
+    { timeout: 300000, retry: false }
+  );
+  return data;
+}
+
 export async function resumeAssignment(runId: string): Promise<AssignmentDetail> {
   const { data } = await apiClient.post<AssignmentDetail>(
     `/api/assignments/${encodeURIComponent(runId)}/resume`
