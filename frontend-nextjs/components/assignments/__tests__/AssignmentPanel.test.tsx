@@ -25,6 +25,7 @@ import {
   advanceAssignment,
   approveAssignmentStep,
   assignQuestionRecipient,
+  cancelAssignment,
   createEmployeeAssignment,
   getAssignment,
   listAssignments,
@@ -194,6 +195,7 @@ beforeEach(() => {
   (approveAssignmentStep as jest.Mock).mockResolvedValue({ status: "approved" });
   (resolveAssignmentGap as jest.Mock).mockResolvedValue(detail);
   (resumeAssignment as jest.Mock).mockResolvedValue(detail);
+  (cancelAssignment as jest.Mock).mockResolvedValue(detail);
   (reconcileAssignmentStep as jest.Mock).mockResolvedValue(detail);
 });
 
@@ -720,4 +722,54 @@ test.each([true, false])("email draft download respects owner access (%s)", asyn
   } else {
     expect(within(artifacts).queryByRole("button", { name: "Download draft" })).not.toBeInTheDocument();
   }
+});
+
+
+test("completed assignment hides unfinished-work controls but keeps the result, downloads, and corrections", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      status: "completed",
+      mappings: [{
+        concept: "amount",
+        column: "Amount",
+        sheet: "Invoices",
+        source: "supplier-invoices",
+        source_version: "v1",
+        required_unit: "USD",
+        source_unit: "USD",
+        unit_authority: "source_evidence",
+        revision: 1,
+        teaching_revision: "teach-r1",
+        correctable: true,
+        available_columns: ["Amount", "Total"],
+        numeric_columns: ["Amount", "Total"],
+      }],
+      steps: detail.assignment.steps.map((step) => step.step_id === "doc"
+        ? { ...step, result_value: "42", result_unit: "USD", result_measure: "total" }
+        : step),
+    },
+  });
+  render(<AssignmentPanel />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  expect(within(panel).queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+  expect(within(panel).queryByRole("button", { name: "Reassess teaching" })).not.toBeInTheDocument();
+  expect(within(panel).queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+  expect(within(panel).getByText(/Result: 42 USD/)).toBeInTheDocument();
+  expect(within(panel).getByTestId("assignment-download-doc-1")).toBeInTheDocument();
+  expect(within(panel).getByTestId("mapping-correct-amount")).toBeInTheDocument();
+});
+
+test("waiting assignment still offers cancellation", async () => {
+  render(<AssignmentPanel />);
+  const panel = await screen.findByTestId("assignment-detail");
+  const cancel = within(panel).getByRole("button", { name: "Cancel" });
+  expect(cancel).toBeEnabled();
+
+  fireEvent.click(cancel);
+  await waitFor(() => expect(cancelAssignment).toHaveBeenCalledWith(
+    "run-1", "cancelled from panel",
+  ));
 });
