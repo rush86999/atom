@@ -574,3 +574,52 @@ def test_promotion_endpoint(supervisor_env):
     out = client.get("/api/goal-runs/promotion/agent-x").json()
     assert out["recommendation"] in ("training", "shadow", "autonomous")
     assert "evidence" in out
+
+
+def test_override_guidance_reaches_prompt_without_reviewer(
+        supervisor_env, monkeypatch):
+    import json
+
+    client = _make_client(supervisor_env, "gr-lead")
+    created = client.post("/api/goal-runs", json={
+        "goal_id": "goal-1", "supervision_mode": "training"}).json()
+    run_id = created["id"]
+    pending = created["run"]["pending_decision"]
+    guidance = "Wait for tray 02 and batch 17"
+    resumed = client.post(
+        f"/api/goal-runs/{run_id}/resume",
+        json={"approved": False, "guidance": guidance,
+              "decision_id": pending["decision_id"],
+              "decision_binding": pending["decision_binding"]})
+    assert resumed.status_code == 200
+
+    run = client.get(f"/api/goal-runs/{run_id}").json()
+    override = next(entry for entry in run["decision_log"]
+                    if entry["kind"] == "override")
+    assert guidance in override["rationale"]
+    assert override["reviewer"] == "gr-lead"
+
+    from core.goals.goal_run_service import GoalRunService
+    from core.goals.goal_run_router import GoalRunRouter
+    captured = {}
+    real_router = GoalRunRouter(llm_service=object())
+
+    class _CapturingRouter:
+        async def decide(self, context):
+            captured["prompt"] = real_router._build_prompt(context)
+            return {"decision": "ASK_HUMAN", "rationale": "stub",
+                    "confidence": 0.9}
+
+    monkeypatch.setattr(GoalRunService, "_default_router",
+                        lambda self: _CapturingRouter())
+    assert client.post(f"/api/goal-runs/{run_id}/advance",
+                       json={}).status_code == 200
+
+    prompt = captured["prompt"]
+    if not isinstance(prompt, str):
+        prompt = json.dumps(prompt)
+    prompt = prompt.replace('\\"', '"')
+    assert '"kind": "override"' in prompt
+    assert guidance in prompt
+    assert "gr-lead" not in prompt
+    assert "gr-lead@example.com" not in prompt

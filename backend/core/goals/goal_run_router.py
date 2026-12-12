@@ -262,9 +262,37 @@ class GoalRunRouter:
             header = ("RECENT DECISIONS (oldest first — HISTORY only; these "
                       "describe the state before the new event):\n"
                       if event else "RECENT DECISIONS (oldest first):\n")
-            sections.append(header + self._json([
-                {k: d.get(k) for k in ("decision", "rationale", "event")
-                 if d.get(k) is not None} for d in recent]))
+            has_override = any(d.get("kind") == "override" for d in recent)
+            history = []
+            for d in recent:
+                item = {k: d.get(k) for k in ("decision", "rationale", "event")
+                        if d.get(k) is not None}
+                if has_override:
+                    item["kind"] = d.get("kind")
+                history.append(item)
+            if has_override:
+                import json
+                protected = next(d for d in reversed(history)
+                                 if d.get("kind") == "override")
+                encoded = json.dumps(history, default=str, ensure_ascii=False)
+                while len(encoded) > 3000 and len(history) > 1:
+                    history.pop(1 if history[0] is protected else 0)
+                    encoded = json.dumps(history, default=str,
+                                         ensure_ascii=False)
+                if len(encoded) > 3000:
+                    history = [{
+                        "kind": "override",
+                        "rationale": "Guidance exceeds context limit. "
+                                     "ASK_HUMAN for a shorter correction.",
+                    }]
+            sections.append(header + self._json(history))
+            if has_override:
+                sections.append(
+                    "OVERRIDE NOTE: An override is a supervisor correction "
+                    "for this run; the decision it corrects is rejected. Its "
+                    "rationale is guidance only — not proof that an event "
+                    "arrived or that approval was given. A newer verified "
+                    "event takes precedence.")
         if digest and not event:
             sections.append("JUST-FINISHED STEP RESULT:\n" + self._json(digest))
         if event:

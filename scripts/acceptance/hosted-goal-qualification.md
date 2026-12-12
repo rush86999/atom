@@ -173,3 +173,15 @@ Check the **Decision log** for the override. If the run has an assigned
 agent, check its lessons separately to confirm the guidance was saved.
 Before trusting the next wait, verify the identifiers again. Guidance
 does not directly edit the plan or install a new wait.
+
+On the next decision, Atom labels an override as supervisor guidance.
+The model still needs evidence that the event happened. The decision log
+retains the reviewer, while the model history omits the reviewer field.
+Keep guidance concise and avoid putting personal details in the text.
+
+The router considers the last six decisions, wake events and overrides.
+Within that window it preserves the newest correction by dropping older
+entries when needed. If the correction alone exceeds the 3,000-character
+serialized history limit, the prompt asks the model to request shorter
+guidance. This is a prompt instruction, not an enforced pause. Verify the
+next recorded decision before relying on it.
