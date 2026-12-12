@@ -732,6 +732,8 @@ test("explicit sum mode warns that the sum covers the whole source", async () =>
     "assignment-document-reply-sum-warning");
   expect(warning.textContent).toContain("whole source");
   expect(warning.textContent).toContain("every selected row");
+  expect(warning.textContent).toContain("one currency across all selected rows");
+  expect(warning.textContent).toContain("without a currency, choose Document.");
   expect(screen.queryByTestId("assignment-guided-quote"))
     .not.toBeInTheDocument();
   await screen.findByRole("option", { name: "Sum Total" });

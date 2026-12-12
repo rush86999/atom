@@ -12344,6 +12344,39 @@ def _validated_reply_total(
     aggregate can establish a reply total. Missing, mixed, non-numeric or
     differently-bound results remain a durable gap; nothing is guessed.
     """
+    _monetary_pattern = re.compile(
+        r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)\Z")
+    _currency_pattern = re.compile(r"[A-Za-z]{3}\Z")
+
+    def _strict_money(value):
+        """Read one fixed-point monetary value without coercion."""
+        if (isinstance(value, bool)
+                or not isinstance(value, (str, float, int, Decimal))):
+            return None
+        text = str(value).strip()
+        if not _monetary_pattern.fullmatch(text):
+            return None
+        try:
+            amount = Decimal(text)
+        except InvalidOperation:
+            return None
+        return amount if amount.is_finite() else None
+
+    def _money_text(value):
+        return str(value).strip()
+
+    def _currency(value):
+        if not isinstance(value, str):
+            return None
+        text = value.strip()
+        if not _currency_pattern.fullmatch(text):
+            return None
+        return text.upper()
+
+    def _positive_count(value):
+        return (isinstance(value, int) and not isinstance(value, bool)
+                and value > 0)
+
     calculation_step = str(inputs.get("calculation_step") or "").strip()
     if not calculation_step:
         raise NeedsContext({
@@ -12397,10 +12430,11 @@ def _validated_reply_total(
                     "Which validated quote total should the reply confirm?"),
                 "kind": "missing_evidence",
             })
-        currency = str(receipt.get("currency") or "").strip().upper()
-        total = str(receipt.get("total") or "").strip()
-        total_value = _decimal_value(total)
-        if not currency or total_value is None:
+        currency = _currency(receipt.get("currency"))
+        total_raw = receipt.get("total")
+        total = _money_text(total_raw)
+        total_value = _strict_money(total_raw)
+        if currency is None or total_value is None:
             raise NeedsContext({
                 "concept": "reply_total",
                 "reason": (
@@ -12411,11 +12445,10 @@ def _validated_reply_total(
                     "reply confirm?"),
                 "kind": "missing_evidence",
             })
-        if (str(result.get("unit") or "").strip().upper() != currency
-                or str(entry.get("currency") or "").strip().upper()
-                != currency
-                or _decimal_value(result.get("value")) != total_value
-                or _decimal_value(entry.get("value")) != total_value):
+        if (_currency(result.get("unit")) != currency
+                or _currency(entry.get("currency")) != currency
+                or _strict_money(result.get("value")) != total_value
+                or _strict_money(entry.get("value")) != total_value):
             raise NeedsContext({
                 "concept": "reply_total",
                 "reason": (
@@ -12430,8 +12463,7 @@ def _validated_reply_total(
         subtotals = result.get("subtotals")
         if subtotals is not None and (
                 not isinstance(subtotals, dict) or not subtotals
-                or any(str(key).strip().upper() != currency
-                       for key in subtotals)):
+                or any(_currency(key) != currency for key in subtotals)):
             raise NeedsContext({
                 "concept": "reply_total",
                 "reason": (
@@ -12448,45 +12480,68 @@ def _validated_reply_total(
             values[0] if isinstance(values, list) and len(values) == 1
             and isinstance(values[0], dict) else None)
         currency = (
-            str(entry.get("currency") or "").strip().upper()
-            if entry is not None else "")
-        total = str(result.get("value") or "").strip()
-        total_value = _decimal_value(total)
+            _currency(entry.get("currency")) if entry is not None else None)
+        total_raw = result.get("value")
+        total = _money_text(total_raw)
+        total_value = _strict_money(total_raw)
         subtotals = result.get("subtotals")
         if (str(result.get("operation") or "").strip().lower() != "sum"
-                or not currency or currency == "(UNSTATED)"
-                or total_value is None or entry is None):
+                or currency is None or total_value is None
+                or entry is None):
             raise NeedsContext({
                 "concept": "reply_total",
                 "reason": (
                     "the bound aggregate is not one unambiguous sum total"),
                 "question": (
-                    "Which validated quote total should the reply confirm?"),
+                    "Which verified sum should the reply confirm?"),
                 "kind": "missing_evidence",
             })
-        if (str(entry.get("currency") or "").strip().upper() != currency
-                or _decimal_value(entry.get("value")) != total_value
-                or str(result.get("unit") or "").strip().upper()
-                != currency):
+        entry_value = _strict_money(entry.get("value"))
+        if (entry_value is None or entry_value != total_value
+                or _currency(result.get("unit")) != currency):
             raise NeedsContext({
                 "concept": "reply_total",
                 "reason": (
                     "the bound sum total, currency and aggregate values "
                     "disagree"),
                 "question": (
-                    "Which validated quote total should the reply confirm?"),
+                    "Which verified sum should the reply confirm?"),
                 "kind": "missing_evidence",
             })
-        if subtotals is not None and (
-                not isinstance(subtotals, dict) or len(subtotals) != 1
-                or str(next(iter(subtotals))).strip().upper() != currency):
+        subtotal_currency = None
+        subtotal = None
+        if isinstance(subtotals, dict) and len(subtotals) == 1:
+            subtotal_currency, subtotal = next(iter(subtotals.items()))
+        subtotal_value = (
+            _strict_money(subtotal.get("value"))
+            if isinstance(subtotal, dict) else None)
+        if (subtotal_currency is None
+                or _currency(subtotal_currency) != currency
+                or subtotal_value is None
+                or subtotal_value != total_value):
             raise NeedsContext({
                 "concept": "reply_total",
                 "reason": (
-                    "the bound aggregate mixes currencies or has no single "
-                    "subtotal"),
+                    "the bound aggregate subtotal amount or currency is "
+                    "invalid"),
                 "question": (
-                    "Which validated quote total should the reply confirm?"),
+                    "Which verified sum should the reply confirm?"),
+                "kind": "missing_evidence",
+            })
+        counts = [
+            source[key]
+            for source, key in ((entry, "rows"), (subtotal, "rows"),
+                                (result, "selected_count"))
+            if isinstance(source, dict) and key in source
+        ]
+        if (not all(_positive_count(count) for count in counts)
+                or len(set(counts)) > 1):
+            raise NeedsContext({
+                "concept": "reply_total",
+                "reason": (
+                    "the bound aggregate counts are invalid or disagree"),
+                "question": (
+                    "Which verified sum should the reply confirm?"),
                 "kind": "missing_evidence",
             })
         return total, currency
