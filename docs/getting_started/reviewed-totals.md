@@ -44,6 +44,49 @@ currency differs, verify the source and terms. If the workbook changed,
 select the current version and check the mapping again. Keep the earlier
 assignment as a review record.
 
+### When a price has a status or validity period
+
+With **Use prices from selected source** enabled, Atom checks each selected
+row before preparing either download. A **Price Status** or **Price State**
+column must say `Active`, `Current` or `Approved` on that row. A blank,
+missing or unrecognized price status pauses the calculation. If both columns
+exist, both must pass. Capitalization is ignored, and headers such as
+`Price_Status`, `Price-Status` and `PriceState` work too.
+
+A general **Status** column can describe something else, such as fulfillment.
+Atom pauses for `Inactive`, `Expired`, `Retired` or `Superseded` there.
+A sheet without these columns still works.
+
+An approved rate can still be out of date. Atom checks these columns against
+the **UTC calendar date when it calculates the quote**. Both endpoints count.
+For example, a rate valid until 30 June is usable on 30 June UTC.
+
+| Date | Recognized headers |
+| --- | --- |
+| First day | Price Valid From, Price Effective From |
+| Last day | Price Valid Until, Price Valid To, Price Effective To, Price Expiry Date, Price Expiration Date |
+
+Use `YYYY-MM-DD` or an Excel date without a time of day. If a recognized
+column exists, fill it in for every selected row. An unreadable or conflicting
+date needs review. For an open-ended price list, omit the end column.
+
+Open **Price source** on the result to review a dated rate. **Checked on**
+shows the UTC day Atom calculated the result. Match each row number to the
+source and check its **From** and **Through** dates where supplied. These
+dates describe the rate. They do not set a deadline for accepting the quote.
+Reopening a saved result shows the original check. It does not refresh prices.
+
+Check customer terms, local cutoffs and any other date fields yourself.
+Atom does not infer what a generic **Date** column means. A downloaded
+quote can go stale. Recheck the source before sending it.
+
+If a rate has expired, confirm the replacement with the source owner and
+select the updated source for a new assignment. Keep the paused assignment
+for comparison. An active and an expired row for the same item still require
+clarification because the item match must be unique.
+
+### Supply a manual price
+
 To supply a price yourself, turn off source pricing and enter the unit price.
 A manually entered price has no verified workbook row. Review both downloads
 before using either outside Atom.

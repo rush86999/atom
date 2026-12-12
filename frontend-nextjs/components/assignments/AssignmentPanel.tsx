@@ -2764,6 +2764,39 @@ export function AssignmentPanel({
                               formulas in the workbook before relying on a new
                               price.
                             </p>
+                            {textValue(s.price_proof.evaluated_date)
+                            || (s.price_proof.row_dates || []).some((rowDate) =>
+                              textValue(rowDate.valid_from)
+                              || textValue(rowDate.valid_to)) ? (
+                              <div
+                                className="space-y-0.5"
+                                data-testid={`assignment-result-price-proof-dates-${s.step_id}`}
+                              >
+                                {textValue(s.price_proof.evaluated_date) ? (
+                                  <p data-testid={`assignment-result-price-proof-checked-${s.step_id}`}>
+                                    {`Checked on ${textValue(s.price_proof.evaluated_date)} UTC`}
+                                  </p>
+                                ) : null}
+                                {(s.price_proof.row_dates || []).map(
+                                  (rowDate, index) => {
+                                    const from = textValue(rowDate.valid_from);
+                                    const to = textValue(rowDate.valid_to);
+                                    if (!from && !to) return null;
+                                    return (
+                                      <p key={`${rowDate.row}:${index}`}>
+                                        {`Row ${rowDate.row}${
+                                          from ? ` · From ${from}` : ""
+                                        }${to ? ` · Through ${to}` : ""}`}
+                                      </p>
+                                    );
+                                  }
+                                )}
+                                <p data-testid={`assignment-result-price-proof-dates-note-${s.step_id}`}>
+                                  These dates apply to the source prices.
+                                  Recheck before using a saved quote.
+                                </p>
+                              </div>
+                            ) : null}
                             <p>Sheet: {s.price_proof.sheet}</p>
                             <p>Price column: {s.price_proof.column}</p>
                             <p>Row numbers: {s.price_proof.rows.join(", ")}</p>

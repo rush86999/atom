@@ -1865,6 +1865,78 @@ test("applied result exposes an expandable price source proof", async () => {
   expect(proof).toHaveTextContent("Row numbers: 2, 5, 11");
   expect(proof).toHaveTextContent(`Version: ${version}`);
   expect(within(proof).getByText(`Version: ${version}`)).toHaveClass("break-all");
+  expect(within(proof).queryByTestId(
+    "assignment-result-price-proof-dates-doc")).not.toBeInTheDocument();
+  expect(proof.textContent).not.toContain("Checked on");
+  expect(proof.textContent).not.toContain(
+    "Recheck before using a saved quote.");
+});
+
+test("applied result shows source price dates with mixed bounds and skips empty dates", async () => {
+  const priced = JSON.parse(JSON.stringify(detail));
+  priced.assignment.steps[0].result_value = "42";
+  priced.assignment.steps[0].result_unit = "USD";
+  priced.assignment.steps[0].result_measure = "Total";
+  priced.assignment.steps[0].price_proof = {
+    sheet: "Prices",
+    version: "source-version-dates",
+    column: "SellingPrice",
+    rows: [2, 5, 11, 14],
+    evaluated_date: "2026-12-12",
+    row_dates: [
+      { row: 2, valid_from: "2026-01-01", valid_to: "2026-06-30" },
+      { row: 5, valid_from: "2026-03-01" },
+      { row: 11, valid_to: "2026-12-31" },
+      { row: 14, valid_from: " ", valid_to: "" },
+    ],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(priced);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-price-proof-doc");
+  fireEvent.click(within(proof).getByText("Price source"));
+  const dates = within(proof).getByTestId(
+    "assignment-result-price-proof-dates-doc");
+  expect(dates.textContent?.match(/Checked on 2026-12-12 UTC/g))
+    .toHaveLength(1);
+  expect(within(dates).getAllByText(/^Row \d/).map((line) => line.textContent))
+    .toEqual([
+      "Row 2 · From 2026-01-01 · Through 2026-06-30",
+      "Row 5 · From 2026-03-01",
+      "Row 11 · Through 2026-12-31",
+    ]);
+  expect(dates.textContent).toContain(
+    "These dates apply to the source prices.");
+  expect(dates.textContent).toContain(
+    "Recheck before using a saved quote.");
+  expect(dates.textContent).not.toMatch(/expir/i);
+});
+
+test("applied result omits source price dates that are empty", async () => {
+  const priced = JSON.parse(JSON.stringify(detail));
+  priced.assignment.steps[0].result_value = "42";
+  priced.assignment.steps[0].result_unit = "USD";
+  priced.assignment.steps[0].result_measure = "Total";
+  priced.assignment.steps[0].price_proof = {
+    sheet: "Prices",
+    version: "source-version-empty-dates",
+    column: "SellingPrice",
+    rows: [2, 5],
+    row_dates: [
+      { row: 2 },
+      { row: 5, valid_from: "", valid_to: " " },
+    ],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(priced);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-price-proof-doc");
+  fireEvent.click(within(proof).getByText("Price source"));
+  expect(within(proof).queryByTestId(
+    "assignment-result-price-proof-dates-doc")).not.toBeInTheDocument();
+  expect(proof.textContent).not.toContain("Checked on");
+  expect(proof.textContent).not.toContain("From ");
+  expect(proof.textContent).not.toContain("Through ");
 });
 
 test("applied result hides price source when the proof is absent", async () => {

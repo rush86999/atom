@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from core.assignment_executor import default_adapter_registry
 import core.assignment_quote  # noqa: F401,E402  (registers quote.calculate)
 import core.quote_rows  # noqa: F401,E402  (registers quote.lines_from_rows)
+from core.quote_rows import price_date_columns, price_status_columns
 from core.assignment_resources import resource_binding
 from core.assignment_plan import (
     ASSIGNMENT_SCHEMA_VERSION,
@@ -785,6 +786,8 @@ def plan_assignment(
     price_lookup_item_ids: List[str] = []
     price_lookup_binding: Optional[Dict[str, Any]] = None
     price_lookup_version = ""
+    price_lookup_status_columns: List[str] = []
+    price_lookup_date_columns: List[str] = []
     if price_lookup is not None:
         price_lookup_item_ids = _price_lookup_line_items(
             line_items, calculation, price_lookup)
@@ -792,6 +795,10 @@ def plan_assignment(
             _price_lookup_source(sources))
         _validate_price_lookup_source_columns(
             price_lookup, price_lookup_source)
+        price_lookup_status_columns = price_status_columns(
+            price_lookup_source.get("columns") or [])
+        price_lookup_date_columns = price_date_columns(
+            price_lookup_source.get("columns") or [])
     aggregate_index = 0
     aggregate_all_sources = False
     if aggregate is not None:
@@ -840,6 +847,12 @@ def plan_assignment(
         ]
         if "confirmed_price_currency" not in price_lookup:
             projected_columns.append(price_lookup["currency_column"])
+        for column in price_lookup_status_columns:
+            if column not in projected_columns:
+                projected_columns.append(column)
+        for column in price_lookup_date_columns:
+            if column not in projected_columns:
+                projected_columns.append(column)
         source_inputs["columns"] = projected_columns
         source_inputs["filters"] = [{
             "column": price_lookup["item_column"],
@@ -931,11 +944,18 @@ def plan_assignment(
             "source_evidence": source_evidence,
         }
         if price_lookup is not None:
-            calculation_inputs["price_lookup"] = {
+            lookup_inputs = {
                 **price_lookup,
                 "resource_id": price_lookup_binding.get("resource_id"),
                 "source_version": price_lookup_version,
             }
+            if price_lookup_status_columns:
+                lookup_inputs["status_columns"] = list(
+                    price_lookup_status_columns)
+            if price_lookup_date_columns:
+                lookup_inputs["date_columns"] = list(
+                    price_lookup_date_columns)
+            calculation_inputs["price_lookup"] = lookup_inputs
             calculation_inputs["source_binding"] = dict(
                 price_lookup_binding or {})
         calc_steps = [new_step(
