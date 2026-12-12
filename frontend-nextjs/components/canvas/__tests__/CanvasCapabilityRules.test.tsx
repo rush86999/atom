@@ -177,6 +177,73 @@ describe("CanvasCapabilityPanel guided decision rules", () => {
     ));
   });
 
+  it("refreshes a generated summary when raw JSON rules change without editing the policy", async () => {
+    const loaded = deterministicState("Rule 1: APPROVE when Score is at least 80.");
+    (apiClient.get as jest.Mock).mockResolvedValue({ data: loaded });
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+
+    const manifest = screen.getByTestId("capability-manifest") as HTMLTextAreaElement;
+    const edited = JSON.parse(manifest.value);
+    edited.decision_rules[0].when[0].value = "90";
+    fireEvent.change(manifest, { target: { value: JSON.stringify(edited, null, 2) } });
+    fireEvent.click(screen.getByTestId("capability-save-manifest"));
+
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1));
+    const [, body] = (apiClient.put as jest.Mock).mock.calls[0];
+    expect(body.manifest.task_policy).toBe("Rule 1: APPROVE when Score is at least 90.");
+  });
+
+  it("generates a summary for a blank deterministic raw JSON manifest with valid rules", async () => {
+    const loaded = deterministicState("Loaded custom policy");
+    (apiClient.get as jest.Mock).mockResolvedValue({ data: loaded });
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+
+    const manifest = screen.getByTestId("capability-manifest") as HTMLTextAreaElement;
+    const edited = JSON.parse(manifest.value);
+    edited.task_policy = "";
+    edited.decision_rules[0].when[0].value = "90";
+    fireEvent.change(manifest, { target: { value: JSON.stringify(edited, null, 2) } });
+    fireEvent.click(screen.getByTestId("capability-save-manifest"));
+
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1));
+    const [, body] = (apiClient.put as jest.Mock).mock.calls[0];
+    expect(body.manifest.task_policy).toBe("Rule 1: APPROVE when Score is at least 90.");
+  });
+
+  it("preserves custom and explicitly changed summaries when raw JSON rules change", async () => {
+    const loaded = deterministicState("Loaded custom policy");
+    const onChanged = jest.fn();
+    (apiClient.get as jest.Mock).mockResolvedValue({ data: loaded });
+    render(<CanvasCapabilityPanel canvasId="canvas-1" onChanged={onChanged} />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+
+    let manifest = screen.getByTestId("capability-manifest") as HTMLTextAreaElement;
+    let edited = JSON.parse(manifest.value);
+    edited.decision_rules[0].when[0].value = "90";
+    fireEvent.change(manifest, { target: { value: JSON.stringify(edited, null, 2) } });
+    fireEvent.click(screen.getByTestId("capability-save-manifest"));
+
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1));
+    const [, firstBody] = (apiClient.put as jest.Mock).mock.calls[0];
+    expect(firstBody.manifest.task_policy).toBe("Loaded custom policy");
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    manifest = screen.getByTestId("capability-manifest") as HTMLTextAreaElement;
+    edited = JSON.parse(manifest.value);
+    edited.task_policy = "Manual review policy";
+    edited.decision_rules[0].when[0].value = "95";
+    fireEvent.change(manifest, { target: { value: JSON.stringify(edited, null, 2) } });
+    fireEvent.click(screen.getByTestId("capability-save-manifest"));
+
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(2));
+    const [, secondBody] = (apiClient.put as jest.Mock).mock.calls[1];
+    expect(secondBody.manifest.task_policy).toBe("Manual review policy");
+  });
+
   it("preserves a manually customized summary when rules change", async () => {
     const loaded = deterministicState("Loaded custom policy");
     (apiClient.get as jest.Mock).mockResolvedValue({ data: loaded });

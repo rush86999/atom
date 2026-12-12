@@ -73,6 +73,26 @@ function guidedPolicyFromManifest(manifest: Record<string, any> | undefined, rul
     };
 }
 
+function advancedManifestWithPolicy(
+    manifest: Record<string, any>,
+    savedManifest: Record<string, any> | undefined,
+): Record<string, any> {
+    if (String(manifest?.assessment_mode || "").toLowerCase() !== "deterministic") return manifest;
+    const submittedPolicy = typeof manifest?.task_policy === "string" ? manifest.task_policy : "";
+    const generatedPolicy = generatedPolicyFromRules(guidedStateFromManifest(manifest).rules);
+    if (!generatedPolicy) return manifest;
+    if (!submittedPolicy.trim()) return { ...manifest, task_policy: generatedPolicy };
+
+    const savedPolicy = String(savedManifest?.task_policy || "");
+    const savedDeterministic = String(savedManifest?.assessment_mode || "").toLowerCase() === "deterministic";
+    const generatedSavedPolicy = generatedPolicyFromRules(guidedStateFromManifest(savedManifest).rules);
+    const savedPolicyWasGenerated = savedDeterministic && savedPolicy.trim() === generatedSavedPolicy;
+    if (savedPolicyWasGenerated && submittedPolicy === savedPolicy) {
+        return { ...manifest, task_policy: generatedPolicy };
+    }
+    return manifest;
+}
+
 function labelsFromText(value: string): string[] {
     const labels = value
         .split(/[\n,]+/)
@@ -237,8 +257,10 @@ export function CanvasCapabilityPanel({
 
     const saveManifest = async (manifest?: any) => {
         let parsed = manifest;
-        if (!parsed) {
+        const fromAdvancedJson = manifest === undefined;
+        if (fromAdvancedJson) {
             try { parsed = JSON.parse(manifestText); } catch { setError("Manifest is not valid JSON"); return; }
+            parsed = advancedManifestWithPolicy(parsed, state?.manifest);
         }
         const data = await call(`/api/canvas/${canvasId}/capability/manifest`, { manifest: parsed }, "put");
         if (data) {
