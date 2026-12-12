@@ -6,9 +6,8 @@ preserves **143 original claim identities**, **18 canonical goals**, the
 historical **111/123 functional result (90.2%)**, and `app_complete: false`.
 No readiness percentage is invented, no claim is re-scored, and no bounded test
 is promoted to whole-goal acceptance. The
-[November 21 evidence checkpoint](#november-21-evidence-checkpoint)
-records the latest dated synthetic observations without changing any of those
-preserved values.
+[December 12 checkpoint](#december-12-controlled-verification-checkpoint)
+separates merged changes from work under review.
 
 When this map was created, the current-tense banner in
 [the November 14 readiness index](CURRENT_READINESS_EVIDENCE_INDEX_2026_11_14.md)
@@ -16,6 +15,81 @@ still named the #972 release cut and described #932/#919 as drafts after both
 had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
+
+## December 12 controlled verification checkpoint
+
+This checkpoint distinguishes what shipped through `9553b31e3` from local
+tests of pending changes. It leaves all 143 claim records and their original
+acceptance criteria intact.
+
+### On main
+
+- **First use and model choice (Goals 1, 2, 7).** [Setup](https://github.com/rush86999/atom/pull/1451)
+  offers a deterministic sample. [Settings](https://github.com/rush86999/atom/pull/1467)
+  lets the user test an answer without changing routing. The
+  [model guide](https://github.com/rush86999/atom/pull/1481) explains how
+  to check an example from the intended job. A correct sample alone
+  cannot establish readiness for unfamiliar work.
+- **Connected data and spreadsheets (Goals 3, 4).** On December 11 a live
+  read-only WorkDrive replay on a local build containing the
+  [caller fix](https://github.com/rush86999/atom/pull/1437) catalogued 46
+  sheets. All 52 applicable Chat checks passed, covering eight sourced
+  outcomes and reuse of the saved answer. The file matched the expected
+  shared copy. The separately registered benchmark file remains missing.
+  This supersedes the December 10 consent status. The private source and
+  replay files stay outside the repository.
+- **Teaching and review (Goals 5, 6, 8, 14).** Reviewers can
+  [reopen approved Canvas decisions](https://github.com/rush86999/atom/pull/1466)
+  and [inspect reasons](https://github.com/rush86999/atom/pull/1478).
+  A [goal-only correction](https://github.com/rush86999/atom/pull/1479)
+  stays scoped to that goal. The decision log identifies the reviewer.
+- **Documents and workflows (Goals 11, 12).** Teams can prepare
+  [a quote and a separate draft](https://github.com/rush86999/atom/pull/1456)
+  and [hold both for an inactive or expired price](https://github.com/rush86999/atom/pull/1470).
+  [The workflow editor](https://github.com/rush86999/atom/pull/1477)
+  supports goals and checks required inputs before execution.
+- **Costs and operations (Goals 9, 16).** [Two PostgreSQL settlement cases](https://github.com/rush86999/atom/pull/1440)
+  used controlled provider usage. Production spend reconciliation, recovery
+  targets and failover under load still need evidence.
+
+### Local candidate evidence
+
+- **Startup.** Three cold Webpack runs with fresh browser contexts and a
+  shared scratch workspace reached the dashboard on the first sign-in
+  after the [development readiness check](https://github.com/rush86999/atom/pull/1473).
+  The check waited for backend readiness, frontend health and the session
+  route. The earlier health-only harness intermittently failed at sign-in.
+  For local use, wait for `make dev` to announce readiness.
+
+- **Review and correction.** Using fictional records in Chromium, the
+  [assignment review changes](https://github.com/rush86999/atom/pull/1496)
+  showed matching article and course labels beside source rows 2 and 4.
+  The editorial case also needed the [header fix](https://github.com/rush86999/atom/pull/1495).
+  A CAD request against USD prices held both downloads. A linked USD
+  correction produced a 788.40 USD quote and a matching reply draft.
+  After process restarts and a fresh sign-in, both files matched their
+  earlier downloads byte for byte. Both links worked. The original remained
+  waiting and could still resume if answered. No customer message was sent.
+- **Scheduling.** With [cron entry](https://github.com/rush86999/atom/pull/1482)
+  and [schedule list recovery](https://github.com/rush86999/atom/pull/1497),
+  a future leap-day job persisted across reload and disappeared after removal.
+  The same next run appeared as 09:30 in Toronto and 06:30 in Vancouver.
+  During simulated outages, the browser warned that schedules might still
+  run and hid stale removal controls. The future job never fired.
+- **Model judgment.** In a local Ollama Llama 3.1 8B run, tool planning
+  passed 5/5 cases, event matching passed 4/5, and goal routing passed
+  0/2. Keep these decisions under review. See the
+  [qualification command](https://github.com/rush86999/atom/pull/1491).
+  A separate CLI answer does not verify the provider path through Atom.
+
+### Still open
+
+The live customer trial needs an approved price sheet and terms. Other
+open checks include live Outlook intake and delivery, independently
+scored Fleet work, hosted model qualification, long-running work with
+real dependencies, whole-app coverage, comparative performance, physical
+mobile testing and production signing. The earlier goal-specific limits
+below remain in force, including those for Goals 10, 13 and 15–18.
 
 ## December 10 controlled verification checkpoint
 
