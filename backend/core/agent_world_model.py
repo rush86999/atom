@@ -502,7 +502,7 @@ class WorldModelService:
             logger.error(f"Failed to get experience statistics: {e}")
             return {"error": str(e)}
 
-    async def record_business_fact(self, fact: BusinessFact, *, replace_existing: bool = False) -> bool:
+    async def record_business_fact(self, fact: BusinessFact, *, replace_existing: bool = False, actor_id: Optional[str] = None) -> bool:
         """
         Save a business fact with citations to the World Model.
         """
@@ -542,12 +542,14 @@ class WorldModelService:
             replace_existing=replace_existing,
             expected_revision=fact.revision if replace_existing else None,
             write_revision=write_revision,
+            fact_actor=actor_id or fact.source_agent_id,
+            fact_action="edited" if replace_existing else "created",
         )
         if saved:
             fact.revision = write_revision
         return saved
 
-    async def update_fact_verification(self, fact_id: str, status: str, expected_revision: str | None = None) -> bool:
+    async def update_fact_verification(self, fact_id: str, status: str, expected_revision: str | None = None, actor_id: Optional[str] = None) -> bool:
         """Update the verification status of a business fact.
 
         B-2 (data-journey trace): aligned replace — the corrected version is
@@ -630,6 +632,8 @@ class WorldModelService:
                 doc_id=fact_id,
                 replace_existing=True,
                 expected_revision=observed_revision,
+                fact_actor=actor_id or "system",
+                fact_action="deleted" if status == "deleted" else "verified",
             )
             if not result:
                 return False
@@ -882,7 +886,10 @@ class WorldModelService:
             return None
 
     async def delete_fact(
-        self, fact_id: str, expected_revision: Optional[str] = None
+        self,
+        fact_id: str,
+        expected_revision: Optional[str] = None,
+        actor_id: Optional[str] = None,
     ) -> bool:
         """
         Soft delete a fact by marking it as 'deleted'.
@@ -890,9 +897,14 @@ class WorldModelService:
         """
         if expected_revision is not None:
             return await self.update_fact_verification(
-                fact_id, "deleted", expected_revision=expected_revision
+                fact_id,
+                "deleted",
+                expected_revision=expected_revision,
+                actor_id=actor_id,
             )
-        return await self.update_fact_verification(fact_id, "deleted")
+        return await self.update_fact_verification(
+            fact_id, "deleted", actor_id=actor_id
+        )
 
 
     async def recall_integration_experiences(

@@ -5,6 +5,7 @@ REST API for managing business facts with JIT citations.
 Supports document upload, fact extraction, and CRUD operations.
 """
 
+import asyncio
 from datetime import datetime
 import logging
 import os
@@ -69,6 +70,17 @@ class FactResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class FactHistoryEntry(BaseModel):
+    action: str
+    actor: str
+    revision: str
+    fact: str
+    reason: str
+    domain: str
+    verification_status: str
+    citations: List[str]
+
+
 class FactCreateRequest(BaseModel):
     fact: str
     citations: List[str] = []
@@ -122,7 +134,7 @@ async def list_facts(
             revision=_fact_revision(f)
         )
         for f in facts
-        if f.verification_status != "deleted"  # Filter out deleted facts
+        if status == "deleted" or f.verification_status != "deleted"
     ]
 
 
@@ -154,6 +166,57 @@ async def get_fact(
     )
 
 
+@router.get("/{fact_id}/history", response_model=List[FactHistoryEntry])
+async def get_fact_history(
+    fact_id: str,
+    current_user = Depends(get_current_user),
+    _ = Depends(require_role(UserRole.WORKSPACE_ADMIN)),
+):
+    """
+    Get the revision history of a specific fact (newest first).
+    """
+    workspace_id = getattr(current_user, 'workspace_id', None) or "default"
+    wm = WorldModelService(workspace_id)
+
+    try:
+        history = await asyncio.to_thread(
+            wm.db.list_fact_history, fact_id
+        )
+    except Exception as e:
+        logger.error(f"Failed to list fact history for {fact_id}: {e}")
+        raise HTTPException(
+            status_code=503, detail="Fact history storage unavailable"
+        )
+
+    if history is None:
+        raise router.not_found_error("Business fact", fact_id)
+
+    try:
+        return [
+            FactHistoryEntry(
+                action=str(item.get("action") or ""),
+                actor=str(item.get("actor") or ""),
+                revision=str(item.get("revision") or ""),
+                fact=str(item.get("fact") or ""),
+                reason=str(item.get("reason") or ""),
+                domain=str(item.get("domain") or ""),
+                verification_status=str(
+                    item.get("verification_status") or ""
+                ),
+                citations=[
+                    str(citation)
+                    for citation in (item.get("citations") or [])
+                ],
+            )
+            for item in reversed(history)
+        ]
+    except Exception as e:
+        logger.error(f"Failed to build fact history for {fact_id}: {e}")
+        raise HTTPException(
+            status_code=503, detail="Fact history storage unavailable"
+        )
+
+
 @router.post("", response_model=FactResponse, status_code=201)
 async def create_fact(
     request: FactCreateRequest,
@@ -178,7 +241,9 @@ async def create_fact(
         metadata={"domain": request.domain}
     )
     
-    success = await wm.record_business_fact(fact)
+    success = await wm.record_business_fact(
+        fact, actor_id=str(current_user.id)
+    )
     if not success:
         raise router.internal_error(message="Failed to create fact")
     
@@ -296,7 +361,11 @@ async def update_fact(
         revision=existing_revision,
     )
 
-    if not await wm.record_business_fact(updated_fact, replace_existing=True):
+    if not await wm.record_business_fact(
+        updated_fact,
+        replace_existing=True,
+        actor_id=str(current_user.id),
+    ):
         latest = await wm.get_fact_by_id(fact_id)
         if latest is None or _fact_revision(latest) != existing_revision:
             raise router.conflict_error(
@@ -330,9 +399,15 @@ async def delete_fact(
     wm = WorldModelService(workspace_id)
     
     if expected_revision is not None:
-        success = await wm.delete_fact(fact_id, expected_revision=expected_revision)
+        success = await wm.delete_fact(
+            fact_id,
+            expected_revision=expected_revision,
+            actor_id=str(current_user.id),
+        )
     else:
-        success = await wm.delete_fact(fact_id)
+        success = await wm.delete_fact(
+            fact_id, actor_id=str(current_user.id)
+        )
     if success:
         return {"status": "deleted", "id": fact_id}
 
@@ -341,7 +416,8 @@ async def delete_fact(
         raise router.not_found_error("Business fact", fact_id)
 
     if expected_revision is not None and (
-        _fact_revision(current) != expected_revision or current_deleted
+        _fact_revision(current) != expected_revision
+        or current.verification_status == "deleted"
     ):
         raise router.conflict_error("This fact changed. Review the latest version before deleting it.")
 
@@ -542,10 +618,15 @@ async def verify_citation(
     revision = _fact_revision(fact)
     if revision is not None:
         updated = await wm.update_fact_verification(
-            fact_id, new_status, expected_revision=revision
+            fact_id,
+            new_status,
+            expected_revision=revision,
+            actor_id=str(current_user.id),
         )
     else:
-        updated = await wm.update_fact_verification(fact_id, new_status)
+        updated = await wm.update_fact_verification(
+            fact_id, new_status, actor_id=str(current_user.id)
+        )
     if updated is False:
         raise router.internal_error("Failed to update fact verification")
     

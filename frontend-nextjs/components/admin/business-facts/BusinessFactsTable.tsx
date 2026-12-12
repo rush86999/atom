@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Edit, Trash2, FileText, Globe, Calendar } from "lucide-react";
 import { CitationViewer } from "./CitationViewer";
+import { FactHistory } from "./FactHistory";
 import { VerificationStatusBadge } from "./VerificationStatusBadge";
 import type { BusinessFact } from "@/types/jit-verification";
 
@@ -124,30 +125,36 @@ export const BusinessFactsTable: React.FC<BusinessFactsTableProps> = ({
                     </div>
                   </TableCell>
                   <TableCell className="text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label="Edit fact"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onEdit(fact);
-                        }}
-                      >
-                        <Edit className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label="Delete fact"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDelete(fact);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
-                    </div>
+                    {fact.verification_status === "deleted" ? (
+                      <span className="px-2 text-xs text-muted-foreground">
+                        Deleted
+                      </span>
+                    ) : (
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label="Edit fact"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEdit(fact);
+                          }}
+                        >
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label="Delete fact"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDelete(fact);
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                      </div>
+                    )}
                   </TableCell>
                 </TableRow>
 
@@ -161,6 +168,11 @@ export const BusinessFactsTable: React.FC<BusinessFactsTableProps> = ({
                           <p className="text-sm text-muted-foreground">{fact.reason}</p>
                         </div>
                         <CitationViewer citations={fact.citations} factId={fact.id} />
+                        <FactHistory
+                          key={`${fact.id}:${fact.revision ?? ""}`}
+                          factId={fact.id}
+                          currentRevision={fact.revision}
+                        />
                       </div>
                     </TableCell>
                   </TableRow>

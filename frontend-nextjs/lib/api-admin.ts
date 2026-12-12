@@ -18,6 +18,7 @@ import type {
   WorkerControlResponse,
   CacheWarmResponse,
   BusinessFact,
+  BusinessFactRevision,
   BusinessFactFilters,
   CreateBusinessFactRequest,
   UpdateBusinessFactRequest,
@@ -231,6 +232,14 @@ export const businessFactsAPI = {
   getFact: (factId: string) =>
     adminApiClient.get<BusinessFact>(
       `/api/admin/governance/facts/${factId}`
+    ),
+
+  /**
+   * Get revision history for a specific fact (newest first)
+   */
+  getFactHistory: (factId: string) =>
+    adminApiClient.get<BusinessFactRevision[]>(
+      `/api/admin/governance/facts/${encodeURIComponent(factId)}/history`
     ),
 
   /**

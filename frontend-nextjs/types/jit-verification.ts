@@ -17,6 +17,22 @@ export interface CitationVerificationResult {
 }
 
 /**
+ * Business fact revision history entry
+ *
+ * Revision is an ISO timestamp. History is returned newest first.
+ */
+export interface BusinessFactRevision {
+  action: string;
+  actor: string;
+  revision: string;
+  fact: string;
+  domain: string;
+  reason: string;
+  verification_status: string;
+  citations: string[];
+}
+
+/**
  * Business fact with verification status
  */
 export interface BusinessFact {

@@ -750,6 +750,7 @@ class TestBusinessFactsDelete:
 
     def test_delete_fact_success(
         self,
+        admin_user,
         authenticated_admin_client: TestClient,
         mock_world_model_service: AsyncMock,
         sample_business_fact: BusinessFact
@@ -767,7 +768,7 @@ class TestBusinessFactsDelete:
 
             # Verify delete_fact was called
             mock_world_model_service.delete_fact.assert_called_once_with(
-                sample_business_fact.id
+                sample_business_fact.id, actor_id=str(admin_user.id)
             )
 
     def test_delete_fact_not_found(
@@ -1018,6 +1019,7 @@ class TestBusinessFactsVerify:
 
     def test_verify_citation_s3_exists(
         self,
+        admin_user,
         authenticated_admin_client: TestClient,
         mock_world_model_service: AsyncMock,
         mock_storage_service: MagicMock,
@@ -1046,7 +1048,7 @@ class TestBusinessFactsVerify:
             # Verify update_fact_verification called
             mock_world_model_service.update_fact_verification.assert_called_once_with(
                 sample_business_fact.id,
-                "verified"
+                "verified", actor_id=str(admin_user.id)
             )
 
     def test_verify_citation_s3_missing(

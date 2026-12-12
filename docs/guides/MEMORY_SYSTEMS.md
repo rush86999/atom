@@ -111,7 +111,11 @@ When deleting a rule, check its wording in the confirmation dialog. If the rule 
 
 API clients should copy the opaque `revision` from the fact list or detail response into `expected_revision` on `PUT /api/admin/governance/facts/{fact_id}`. For deletion, send the same value as the URL-encoded `expected_revision` query parameter on `DELETE /api/admin/governance/facts/{fact_id}`. On HTTP 409, fetch the latest version and review it before resubmitting. Clients that omit the revision cannot detect changes made before their request began.
 
-Outdated and deleted rules are excluded from agent business-fact recall. This comparison covers the latest saved version and the open draft. It does not provide a permanent revision history.
+Outdated and deleted rules are excluded from agent business-fact recall. Expand a rule and select **Show history** to compare the wording, source references, reason, actor and status, newest first. Select **Deleted** in the status filter to review a removed rule. Deleted entries are read-only. To correct an active rule, edit its current version and explain why the change is needed.
+
+Admins can also read `GET /api/admin/governance/facts/{fact_id}/history`. History starts with the current value for older records, with an unknown actor. It tracks changes through the business fact service, including soft deletion. Repeated automatic checks with unchanged results are grouped. The latest recorded entry can therefore predate the last check.
+
+History lives with the record. It cannot reconstruct earlier edits, survive physical removal, or serve as an independent tamper-proof audit log. Integration imports that write directly to storage may lack this history.
 
 ---
 
