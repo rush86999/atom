@@ -1054,7 +1054,7 @@ describe('NodeConfigSidebar', () => {
     expect(screen.getByDisplayValue('hello')).toBeInTheDocument();
   });
 
-  it('closes via the Cancel and Save Step buttons', async () => {
+  it('shows draft guidance and closes via the Close step settings and Done buttons', async () => {
     fetchSpy.mockResolvedValue(jsonResponse(metadata));
     render(
       <NodeConfigSidebar
@@ -1066,11 +1066,18 @@ describe('NodeConfigSidebar', () => {
     );
     await waitForMetadata();
 
-    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    expect(
+      screen.getByText('Edits stay in this draft. Select Save in the workflow toolbar to keep them.')
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /close step settings/i }));
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: /save step/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
     expect(onClose).toHaveBeenCalledTimes(2);
+
+    expect(screen.queryByRole('button', { name: /cancel/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save step/i })).not.toBeInTheDocument();
   });
 
   it('opens the manage connections modal and wires onConnectionsUpdated', async () => {

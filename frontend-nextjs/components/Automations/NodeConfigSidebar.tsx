@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import {
     X,
-    Save,
     Info,
     Zap,
     ChevronDown,
@@ -643,7 +642,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                         <p className="text-[10px] text-gray-500 dark:text-gray-400 font-medium uppercase tracking-wider">{selectedNode.type}</p>
                     </div>
                 </div>
-                <Button variant="ghost" size="icon" onClick={onClose} className="h-8 w-8 rounded-full">
+                <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label="Close step settings" className="h-8 w-8 rounded-full">
                     <X className="h-4 w-4" />
                 </Button>
             </div>
@@ -769,15 +768,12 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
 
             {/* Footer */}
             <div className="p-4 border-t bg-gray-50 dark:bg-gray-800/80 mt-auto">
-                <div className="flex gap-2">
-                    <Button variant="outline" className="flex-1 h-9 text-xs" onClick={onClose}>
-                        Cancel
-                    </Button>
-                    <Button className="flex-1 h-9 text-xs bg-purple-600 hover:bg-purple-700" onClick={onClose}>
-                        <Save className="h-3 w-3 mr-1.5" />
-                        Save Step
-                    </Button>
-                </div>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+                    Edits stay in this draft. Select Save in the workflow toolbar to keep them.
+                </p>
+                <Button type="button" className="w-full h-9 text-xs bg-purple-600 hover:bg-purple-700" onClick={onClose}>
+                    Done
+                </Button>
             </div>
 
             {/* Manage Connections Modal */}
