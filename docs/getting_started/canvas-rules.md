@@ -73,6 +73,16 @@ If the field is read-only, ask the data owner to correct the source and
 bind the corrected file. If the data is correct but no rule covers it,
 keep the record in review unless a policy owner confirms a rule change.
 
+## Check a partial total
+
+For workbook sums and quantity × price calculations, use a period for
+decimals and commas only for groups of three digits. For example,
+`1,234.50` and `1234.50` mean the same amount. If a cell contains
+`12,50`, check the original source before correcting it. Atom flags
+the cell and excludes that row from the subtotal. Recalculate after
+the correction and check that the total is complete. A row count
+can still include a record with a missing or ambiguous amount.
+
 ## Review stock with ordered rules
 
 Use [stock.csv](../../sample-workspace/stock.csv) to classify seven fictional

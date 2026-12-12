@@ -251,8 +251,12 @@ def _blank(value: Any) -> bool:
 def _dec(value: Any) -> Optional[Decimal]:
     if _blank(value):
         return None
+    text = str(value).strip()
+    if "," in text and re.fullmatch(
+            r"[-+]?\d{1,3}(?:,\d{3})*(?:\.\d+)?", text) is None:
+        return None
     try:
-        parsed = Decimal(str(value).replace(",", "").strip())
+        parsed = Decimal(text.replace(",", ""))
     except (InvalidOperation, ValueError):
         return None
     return parsed if parsed.is_finite() else None
