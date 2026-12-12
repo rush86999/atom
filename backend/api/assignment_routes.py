@@ -3390,9 +3390,18 @@ async def download_assignment_deliverable(
         if str(item.get("deliverable_id") or "") == deliverable_id), None)
     if deliverable is None:
         raise HTTPException(status_code=404, detail="Deliverable not found")
-    if deliverable.get("kind") == "email_draft":
-        if run.get("created_by") != current_user.id:
-            raise HTTPException(status_code=404, detail="Deliverable not found")
+    is_email_draft = deliverable.get("kind") == "email_draft"
+    if is_email_draft and run.get("created_by") != current_user.id:
+        raise HTTPException(status_code=404, detail="Deliverable not found")
+    if deliverable.get("status") == "outdated":
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Deliverable is outdated after a source revision; wait for "
+                "reassessment to complete and download it again"
+            ),
+        )
+    if is_email_draft:
         return _saved_email_draft_response(
             executor.lifecycle.get_assignment(run_id) or {}, deliverable_id,
         )
@@ -3725,9 +3734,33 @@ async def add_assignment_source(
                 "add_facts": [],
                 "set_requires": {},
             }
+            # A completed model job that reauthorizes the SAME resource and
+            # sheet at a DIFFERENT nonempty version retires the old applied
+            # read receipt instead of leaving it to fail stale revalidation.
+            revision_source = None
+            provenance = assignment.get("provenance") or {}
+            if (was_completed and str(provenance.get("proposal_source") or "")
+                    in ("model", "model_repaired")):
+                from core.employee_patch import same_source_revision
+
+                revision_prior_step = None
+                for candidate in assignment.get("steps") or []:
+                    if candidate.get("status") != "applied":
+                        continue
+                    if same_source_revision(candidate, raw_step):
+                        revision_prior_step = candidate
+                        break
+                if revision_prior_step is not None:
+                    revision_source = {
+                        "previous_step_id": revision_prior_step.get("step_id"),
+                        "replacement_step_id": step.get("step_id"),
+                        "resolved": dict(resolved),
+                    }
             try:
                 adopted = apply_plan_patch(
-                    executor.lifecycle, run_id, patch, rationale=body.reason)
+                    executor.lifecycle, run_id, patch, rationale=body.reason,
+                    **({"resolved_revision_source": revision_source}
+                       if revision_source is not None else {}))
                 status = await executor.execute(run_id, max_steps=12)
             except Exception as exc:  # noqa: BLE001 — durable state remains
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
