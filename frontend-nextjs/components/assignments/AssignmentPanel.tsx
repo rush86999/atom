@@ -83,6 +83,13 @@ function sourceKey(source: AssignmentSource): string {
   return `${source.dataset_name || ""}::${source.sheet || ""}`;
 }
 
+function realSourceColumns(source: AssignmentSource | null): string[] {
+  return (source?.columns || []).filter(
+    (column) => typeof column === "string" && column !== ""
+      && !column.startsWith("_")
+  );
+}
+
 const STATE_STYLES: Record<string, string> = {
   completed: "bg-emerald-100 text-emerald-800",
   running: "bg-indigo-100 text-indigo-800",
@@ -109,6 +116,52 @@ function testIdPart(value: unknown): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
+}
+
+type QuoteLineDraft = {
+  item_id: string;
+  quantity: string;
+  unit: string;
+  unit_price: string;
+  price_basis: string;
+};
+
+const PRICE_BASIS_OPTIONS = ["list", "contract", "selling", "quoted", "rate"] as const;
+
+function isAllowedPriceBasis(value: string): boolean {
+  return (PRICE_BASIS_OPTIONS as readonly string[]).includes(value);
+}
+
+function emptyQuoteLine(): QuoteLineDraft {
+  return {
+    item_id: "",
+    quantity: "",
+    unit: "",
+    unit_price: "",
+    price_basis: "",
+  };
+}
+
+function isNonNegativeNumber(value: string): boolean {
+  const text = value.trim();
+  if (!text) return false;
+  const parsed = Number(text);
+  return Number.isFinite(parsed) && parsed >= 0;
+}
+
+function isPositiveNumber(value: string): boolean {
+  const text = value.trim();
+  if (!text) return false;
+  const parsed = Number(text);
+  return Number.isFinite(parsed) && parsed > 0;
+}
+
+function isThreeLetterCurrency(value: string): boolean {
+  return /^[A-Za-z]{3}$/.test(value.trim());
+}
+
+function isClearCurrencyColumn(column: string): boolean {
+  return /^currency(?:[\s_]*code)?$/i.test(column.trim());
 }
 
 function authorityLabel(authority: string): string {
@@ -410,6 +463,26 @@ export function AssignmentPanel({
     scopeQuery: "",
     employeeDecides: false,
   });
+  const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum">("guided");
+  const [quoteLines, setQuoteLines] = useState<QuoteLineDraft[]>([
+    emptyQuoteLine(),
+  ]);
+  const [quoteCurrency, setQuoteCurrency] = useState("");
+  const [quoteFreight, setQuoteFreight] = useState("");
+  const [quoteTax, setQuoteTax] = useState("");
+  const [quoteUseSourcePrices, setQuoteUseSourcePrices] = useState(false);
+  const [quotePriceMapping, setQuotePriceMapping] = useState({
+    item_column: "",
+    price_column: "",
+    currency_column: "",
+  });
+  const [quotePriceCurrencyMode, setQuotePriceCurrencyMode] = useState<
+    "column" | "confirmed"
+  >("column");
+  const [quotePriceCurrencyConfirmed, setQuotePriceCurrencyConfirmed] =
+    useState(false);
+  const [rowFilterColumn, setRowFilterColumn] = useState("");
+  const [rowFilterValue, setRowFilterValue] = useState("");
   const [pendingLaunch, setPendingLaunch] = useState<LaunchIntent | null>(null);
   const [launchReady, setLaunchReady] = useState(false);
   const refreshLaunch = useCallback(async () => {
@@ -521,6 +594,34 @@ export function AssignmentPanel({
   }, [linkedRunId]);
 
   useEffect(() => {
+    setRowFilterColumn("");
+    setRowFilterValue("");
+    setQuotePriceMapping({
+      item_column: "",
+      price_column: "",
+      currency_column: "",
+    });
+    setQuotePriceCurrencyMode("column");
+    setQuotePriceCurrencyConfirmed(false);
+  }, [selectedSourceKey]);
+
+  useEffect(() => {
+    setQuotePriceCurrencyConfirmed(false);
+  }, [
+    startDraft.deliverableKind,
+    selectedSourceKey,
+    sources.find((source) => sourceKey(source) === selectedSourceKey)
+      ?.source_version,
+    quotePriceMapping.item_column,
+    quotePriceMapping.price_column,
+    quotePriceMapping.currency_column,
+    quoteCurrency,
+    quoteMode,
+    quoteUseSourcePrices,
+    quotePriceCurrencyMode,
+  ]);
+
+  useEffect(() => {
     if (selected) refreshDetail(selected);
   }, [selected, refreshDetail]);
 
@@ -546,6 +647,98 @@ export function AssignmentPanel({
 
   const selectedSource =
     sources.find((source) => sourceKey(source) === selectedSourceKey) || null;
+  const quoteSourceColumns = realSourceColumns(selectedSource);
+  const quotePriceColumns = (selectedSource?.numeric_columns || []).filter(
+    (column) =>
+      typeof column === "string" && column !== "" && !column.startsWith("_")
+      && (!quoteSourceColumns.length || quoteSourceColumns.includes(column))
+  );
+  const quoteHasClearCurrencyColumn = quoteSourceColumns.some(
+    isClearCurrencyColumn
+  );
+  const quoteConfirmedCurrencyAvailable = !quoteHasClearCurrencyColumn;
+  const quotePriceModeConfirmed =
+    quotePriceCurrencyMode === "confirmed"
+    && quoteConfirmedCurrencyAvailable;
+  const quotePriceConfirmationReady = quotePriceModeConfirmed
+    && isThreeLetterCurrency(quoteCurrency)
+    && Boolean(quotePriceMapping.item_column)
+    && Boolean(quotePriceMapping.price_column)
+    && quotePriceMapping.item_column !== quotePriceMapping.price_column
+    && quoteSourceColumns.includes(quotePriceMapping.item_column)
+    && quotePriceColumns.includes(quotePriceMapping.price_column);
+  const quotePriceMappingValues = [
+    quotePriceMapping.item_column,
+    quotePriceMapping.price_column,
+    quotePriceMapping.currency_column,
+  ];
+  const quotePriceMappingReady = !quoteUseSourcePrices || (
+    Boolean(quotePriceMapping.item_column)
+    && Boolean(quotePriceMapping.price_column)
+    && quotePriceMapping.item_column !== quotePriceMapping.price_column
+    && quoteSourceColumns.includes(quotePriceMapping.item_column)
+    && quotePriceColumns.includes(quotePriceMapping.price_column)
+    && (quotePriceModeConfirmed
+      ? quotePriceCurrencyConfirmed
+      : Boolean(quotePriceMapping.currency_column)
+        && new Set(quotePriceMappingValues).size === 3
+        && quoteSourceColumns.includes(quotePriceMapping.currency_column))
+  );
+  const quotePriceMappingInvalid = quoteUseSourcePrices
+    && Boolean(quotePriceMapping.item_column)
+    && Boolean(quotePriceMapping.price_column)
+    && (quotePriceModeConfirmed || Boolean(quotePriceMapping.currency_column))
+    && !quotePriceMappingReady;
+  const isDocumentReply = startDraft.deliverableKind === "document_reply";
+  const documentReplySum =
+    measure !== "" && measure !== "__count__" && measure !== "__custom__"
+    && !startDraft.discover
+    && Boolean(selectedSource?.numeric_columns?.includes(measure));
+  const documentReplyLineItemsReady = (() => {
+    if (!startDraft.lineItems.trim()) return false;
+    try {
+      const parsed = JSON.parse(startDraft.lineItems);
+      return Boolean(parsed && typeof parsed === "object"
+        && Array.isArray(parsed.line_items));
+    } catch {
+      return false;
+    }
+  })();
+  const quoteGuidedReady =
+    quoteLines.length > 0
+    && quoteLines.every((line) =>
+      Boolean(line.item_id.trim())
+      && isPositiveNumber(line.quantity)
+      && Boolean(line.unit.trim())
+      && (quoteUseSourcePrices || isNonNegativeNumber(line.unit_price))
+      && isAllowedPriceBasis(line.price_basis.trim()))
+    && isThreeLetterCurrency(quoteCurrency)
+    && isNonNegativeNumber(quoteFreight)
+    && isNonNegativeNumber(quoteTax)
+    && quotePriceMappingReady;
+  const documentReplyCalculationReady = quoteMode === "guided"
+    ? quoteGuidedReady
+    : quoteMode === "json"
+      ? documentReplyLineItemsReady
+      : documentReplySum;
+  const documentReplySubject =
+    quoteMode === "sum" ? "Requested total" : "Your quote";
+  const rowScopeColumnOptions = realSourceColumns(selectedSource);
+  const ordinaryAggregatePath = !isDocumentReply
+    && !startDraft.lineItems.trim()
+    && !startDraft.employeeDecides
+    && !startDraft.discover
+    && Boolean(selectedSource)
+    && (measure === "__count__"
+      || (measure !== "" && measure !== "__custom__"
+        && Boolean(selectedSource?.numeric_columns?.includes(measure))));
+  const rowScopeApplies = Boolean(selectedSource)
+    && !startDraft.employeeDecides
+    && !startDraft.discover
+    && ((isDocumentReply && quoteMode === "sum") || ordinaryAggregatePath);
+  const rowScopeIncomplete = rowScopeApplies
+    && (rowFilterColumn !== "" || rowFilterValue !== "")
+    && (!rowFilterColumn || !rowFilterValue.trim());
 
   const start = async () => {
     setBusy(true);
@@ -553,6 +746,11 @@ export function AssignmentPanel({
     try {
       if (!launchReady || pendingLaunch) {
         throw new Error("Check the original submission before starting another task.");
+      }
+      if (rowScopeIncomplete) {
+        setError("Enter an exact row scope value, or choose all rows.");
+        setBusy(false);
+        return;
       }
       const chosenSources = startDraft.employeeDecides
         ? selectedSourceKeys
@@ -636,6 +834,10 @@ export function AssignmentPanel({
           scopeQuery: "",
           employeeDecides: false,
         });
+        setRowFilterColumn("");
+        setRowFilterValue("");
+        setQuotePriceCurrencyMode("column");
+        setQuotePriceCurrencyConfirmed(false);
         setSelected(result.run_id);
         await refreshList();
         await refreshDetail(result.run_id);
@@ -649,17 +851,119 @@ export function AssignmentPanel({
         source_scope: startDraft.discover
           ? { query: startDraft.scopeQuery }
           : undefined,
-        deliverables: [{
-          kind: startDraft.deliverableKind || "document",
-          description: startDraft.objective,
-          content: startDraft.content.trim() || undefined,
-        }],
+        deliverables: isDocumentReply
+          ? [
+              { kind: "document", description: startDraft.objective },
+              {
+                kind: "email_draft",
+                description: "Reply for review",
+                subject: documentReplySubject,
+                reply_from_total: true,
+              },
+            ]
+          : [{
+              kind: startDraft.deliverableKind || "document",
+              description: startDraft.objective,
+              content: startDraft.content.trim() || undefined,
+            }],
         task_context: taskContext,
       };
       const measureValue = measure === "__custom__"
         ? customMeasure.trim()
         : measure;
-      if (startDraft.lineItems.trim()) {
+      const aggregateFilters = rowScopeApplies && rowFilterColumn
+        ? [{ column: rowFilterColumn, operator: "eq", value: rowFilterValue }]
+        : undefined;
+      if (isDocumentReply) {
+        if (quoteMode === "guided") {
+          if (!quoteGuidedReady) {
+            setError(
+              quoteUseSourcePrices && !quotePriceMappingReady
+                ? quotePriceModeConfirmed
+                  ? "Choose an item column and numeric price column, then "
+                    + "confirm the entered quote currency before starting."
+                  : "Choose three different source columns for item, numeric "
+                    + "price and currency before starting."
+                : "Complete every quote item line and enter a three-letter "
+                  + "currency, freight and tax (use 0 when a charge does not apply)."
+            );
+            setBusy(false);
+            return;
+          }
+          const currency = quoteCurrency.trim().toUpperCase();
+          payload.calculation = {
+            line_items: quoteLines.map((line) => ({
+              item_id: line.item_id.trim(),
+              quantity: line.quantity.trim(),
+              unit: line.unit.trim(),
+              pack_size: "1",
+              ...(quoteUseSourcePrices
+                ? {}
+                : { unit_price: line.unit_price.trim() }),
+              price_basis: line.price_basis.trim(),
+              currency,
+            })),
+            ...(quoteUseSourcePrices
+              ? {
+                  price_lookup: quotePriceModeConfirmed
+                    ? {
+                        item_column: quotePriceMapping.item_column,
+                        price_column: quotePriceMapping.price_column,
+                        confirmed_price_currency: currency,
+                      }
+                    : {
+                        item_column: quotePriceMapping.item_column,
+                        price_column: quotePriceMapping.price_column,
+                        currency_column: quotePriceMapping.currency_column,
+                      },
+                }
+              : {}),
+            currency,
+            freight: quoteFreight.trim(),
+            tax: { basis: "amount", amount: quoteTax.trim() },
+          };
+        } else if (quoteMode === "json") {
+          if (!startDraft.lineItems.trim()) {
+            setError(
+              "Enter the advanced quote calculation JSON or switch mode."
+            );
+            setBusy(false);
+            return;
+          }
+          try {
+            const parsed = JSON.parse(startDraft.lineItems);
+            if (!parsed || typeof parsed !== "object" || !Array.isArray(
+              parsed.line_items
+            )) {
+              throw new Error("quote calculation needs a line_items array");
+            }
+            payload.calculation = parsed;
+          } catch (err) {
+            setError(
+              err instanceof Error
+                ? `Quote calculation JSON is invalid: ${err.message}`
+                : "Quote calculation JSON is invalid"
+            );
+            setBusy(false);
+            return;
+          }
+        } else {
+          if (!documentReplySum) {
+            setError(
+              "Choose a numeric source column to sum, or switch to item lines."
+            );
+            setBusy(false);
+            return;
+          }
+          payload.calculation = {
+            aggregate: {
+              operation: "sum",
+              value_column: measure,
+              ...(aggregateFilters ? { filters: aggregateFilters } : {}),
+            },
+          };
+        }
+      } else if (startDraft.lineItems.trim()) {
         try {
           const parsed = JSON.parse(startDraft.lineItems);
           if (!parsed || typeof parsed !== "object" || !Array.isArray(
@@ -680,8 +984,15 @@ export function AssignmentPanel({
       } else if (measureValue) {
         payload.calculation = {
           aggregate: measureValue === "__count__"
-            ? { operation: "count" }
-            : { operation: "sum", value_column: measureValue },
+            ? {
+                operation: "count",
+                ...(aggregateFilters ? { filters: aggregateFilters } : {}),
+              }
+            : {
+                operation: "sum",
+                value_column: measureValue,
+                ...(aggregateFilters ? { filters: aggregateFilters } : {}),
+              },
         };
       } else if (startDraft.expression.trim()) {
         payload.calculation = {
@@ -689,34 +1000,36 @@ export function AssignmentPanel({
           bindings: {},
         };
       }
-      if (startDraft.correlation.trim()) {
-        payload.wait = {
-          correlation_id: startDraft.correlation.trim(),
-          party: "external responder",
-          detail: "authorized external reply",
-          fact: missingFact.trim() || undefined,
-        };
-      }
-      if (startDraft.recipient.trim()) {
-        payload.outbound = {
-          to: [startDraft.recipient.trim()],
-          subject: startDraft.objective,
-        };
-      }
-      if (process.env.NEXT_PUBLIC_ASSIGNMENT_TRANSPORT) {
-        payload.transport = process.env.NEXT_PUBLIC_ASSIGNMENT_TRANSPORT;
-      }
-      const grantMax = Number(standingMax);
-      const grantRecipients = standingRecipients
-        .split(/[,\s]+/)
-        .map((item) => item.trim())
-        .filter(Boolean);
-      if (Number.isInteger(grantMax) && grantMax > 0 && grantRecipients.length) {
-        payload.standing_authority = {
-          actions: ["outbound"],
-          max_effects: grantMax,
-          recipients: grantRecipients,
-        };
+      if (!isDocumentReply) {
+        if (startDraft.correlation.trim()) {
+          payload.wait = {
+            correlation_id: startDraft.correlation.trim(),
+            party: "external responder",
+            detail: "authorized external reply",
+            fact: missingFact.trim() || undefined,
+          };
+        }
+        if (startDraft.recipient.trim()) {
+          payload.outbound = {
+            to: [startDraft.recipient.trim()],
+            subject: startDraft.objective,
+          };
+        }
+        if (process.env.NEXT_PUBLIC_ASSIGNMENT_TRANSPORT) {
+          payload.transport = process.env.NEXT_PUBLIC_ASSIGNMENT_TRANSPORT;
+        }
+        const grantMax = Number(standingMax);
+        const grantRecipients = standingRecipients
+          .split(/[,\s]+/)
+          .map((item) => item.trim())
+          .filter(Boolean);
+        if (Number.isInteger(grantMax) && grantMax > 0 && grantRecipients.length) {
+          payload.standing_authority = {
+            actions: ["outbound"],
+            max_effects: grantMax,
+            recipients: grantRecipients,
+          };
+        }
       }
       if (!launchReady) throw new Error("Confirm current task access before submitting.");
       const scope = await currentLaunchScope();
@@ -741,6 +1054,20 @@ export function AssignmentPanel({
         scopeQuery: "",
         employeeDecides: false,
       });
+      setQuoteMode("guided");
+      setQuoteLines([emptyQuoteLine()]);
+      setQuoteCurrency("");
+      setQuoteFreight("");
+      setQuoteTax("");
+      setQuotePriceMapping({
+        item_column: "",
+        price_column: "",
+        currency_column: "",
+      });
+      setQuotePriceCurrencyMode("column");
+      setQuotePriceCurrencyConfirmed(false);
+      setRowFilterColumn("");
+      setRowFilterValue("");
       setMeasure("");
       setCustomMeasure("");
       setQualification("");
@@ -1015,12 +1342,27 @@ export function AssignmentPanel({
         <div className="flex gap-1">
           <select
             value={startDraft.deliverableKind}
-            onChange={(e) =>
+            onChange={(e) => {
+              const deliverableKind = e.target.value;
               setStartDraft((d) => ({
                 ...d,
-                deliverableKind: e.target.value,
-              }))
-            }
+                deliverableKind,
+                employeeDecides: deliverableKind === "document_reply"
+                  ? false
+                  : d.employeeDecides,
+                discover: deliverableKind === "document_reply"
+                  ? false
+                  : d.discover,
+              }));
+              if (deliverableKind === "document_reply") {
+                setQuoteMode("guided");
+              }
+              if (deliverableKind === "document_reply"
+                  && (measure === "__count__" || measure === "__custom__")) {
+                setMeasure("");
+                setCustomMeasure("");
+              }
+            }}
             className="min-w-0 flex-1 rounded border px-1.5 py-1"
             aria-label="Deliverable kind"
             data-testid="assignment-deliverable-kind"
@@ -1031,25 +1373,72 @@ export function AssignmentPanel({
             <option value="document">Document</option>
             <option value="presentation">Presentation</option>
             <option value="email_draft">Email draft</option>
+            {!startDraft.employeeDecides ? (
+              <option value="document_reply">Document + total reply</option>
+            ) : null}
           </select>
+          {isDocumentReply ? (
+            <>
+              <span className="sr-only">Total source</span>
+              <select
+                value={quoteMode}
+                onChange={(e) =>
+                  setQuoteMode(e.target.value as "guided" | "json" | "sum")
+                }
+                className="min-w-0 flex-1 rounded border px-1.5 py-1"
+                aria-label="Total source"
+                data-testid="assignment-quote-mode-select"
+              >
+                <option value="guided">Quote line items</option>
+                <option value="sum">Sum source rows</option>
+                <option value="json">Advanced quote JSON</option>
+              </select>
+            </>
+          ) : (
+            <select
+              value={measure}
+              onChange={(e) => setMeasure(e.target.value)}
+              className="min-w-0 flex-1 rounded border px-1.5 py-1"
+              aria-label="Calculation"
+              data-testid="assignment-measure-select"
+            >
+              <option value="">No calculation / infer</option>
+              <option value="__count__">Count rows</option>
+              {(selectedSource?.numeric_columns || []).map((column) => (
+                <option key={column} value={column}>
+                  Sum {column}
+                </option>
+              ))}
+              <option value="__custom__">Other business concept…</option>
+            </select>
+          )}
+        </div>
+        {isDocumentReply && quoteMode === "sum" ? (
           <select
             value={measure}
-            onChange={(e) => setMeasure(e.target.value)}
-            className="min-w-0 flex-1 rounded border px-1.5 py-1"
+            onChange={(e) => {
+              const nextMeasure = e.target.value;
+              if (nextMeasure === "__count__"
+                  || nextMeasure === "__custom__") return;
+              setMeasure(nextMeasure);
+            }}
+            className="w-full rounded border px-1.5 py-1"
             aria-label="Calculation"
             data-testid="assignment-measure-select"
           >
-            <option value="">No calculation / infer</option>
-            <option value="__count__">Count rows</option>
+            <option value="">Choose a source column to sum</option>
+            <option value="__count__" disabled>Count rows</option>
             {(selectedSource?.numeric_columns || []).map((column) => (
               <option key={column} value={column}>
                 Sum {column}
               </option>
             ))}
-            <option value="__custom__">Other business concept…</option>
+            <option value="__custom__" disabled>
+              Other business concept…
+            </option>
           </select>
-        </div>
-        {measure === "__custom__" ? (
+        ) : null}
+        {measure === "__custom__" && !isDocumentReply ? (
           <input
             value={customMeasure}
             onChange={(e) => setCustomMeasure(e.target.value)}
@@ -1057,7 +1446,387 @@ export function AssignmentPanel({
             className="w-full rounded border px-1.5 py-1"
             aria-label="Custom measure concept"
             data-testid="assignment-custom-measure-input"
+            disabled={isDocumentReply}
           />
+        ) : null}
+        {rowScopeApplies ? (
+          <div
+            className="space-y-1 rounded border bg-white p-1.5"
+            data-testid="assignment-row-scope"
+          >
+            <div className="flex gap-1">
+              <select
+                value={rowFilterColumn}
+                onChange={(e) => {
+                  setRowFilterColumn(e.target.value);
+                  setRowFilterValue("");
+                }}
+                className="min-w-0 flex-1 rounded border px-1.5 py-1"
+                aria-label="Exact row scope column"
+                data-testid="assignment-row-scope-column"
+              >
+                <option value="">All rows</option>
+                {rowScopeColumnOptions.map((column) => (
+                  <option key={column} value={column}>
+                    {column}
+                  </option>
+                ))}
+              </select>
+              {rowFilterColumn ? (
+                <input
+                  value={rowFilterValue}
+                  onChange={(e) => setRowFilterValue(e.target.value)}
+                  placeholder="Exact value (case-sensitive)"
+                  className="min-w-0 flex-1 rounded border px-1.5 py-1"
+                  aria-label="Exact row scope value"
+                  data-testid="assignment-row-scope-value"
+                />
+              ) : null}
+            </div>
+            <p
+              className="text-[10px] text-muted-foreground"
+              data-testid="assignment-row-scope-note"
+            >
+              {rowFilterColumn
+                ? "Only rows matching this exact value are included."
+                : "All rows in this source are included."}
+            </p>
+            {rowScopeIncomplete ? (
+              <p className="text-[10px] text-rose-700">
+                Enter an exact value or choose all rows.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {isDocumentReply ? (
+          <div
+            className="space-y-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+            data-testid="assignment-document-reply-note"
+          >
+            <p>
+              The document stays separate and internal; the optional paired
+              total reply is prepared for review only. Nothing is sent.
+            </p>
+            {quoteMode === "guided" ? (
+              <div className="space-y-1" data-testid="assignment-guided-quote">
+                <p>
+                  {quoteUseSourcePrices
+                    ? "Complete every item line and the shared three-letter "
+                      + "currency. Prices are read from the selected source; "
+                      + "freight and tax are required: enter 0 when they do "
+                      + "not apply."
+                    : "Complete every item line and the shared three-letter "
+                      + "currency. Enter the price per single unit; these are "
+                      + "manually entered prices, not looked up or inferred. "
+                      + "Freight and tax are required: enter 0 when they do "
+                      + "not apply."}
+                </p>
+                <label className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={quoteUseSourcePrices}
+                    onChange={(e) =>
+                      setQuoteUseSourcePrices(e.target.checked)}
+                    aria-label="Use prices from selected source"
+                    data-testid="assignment-quote-price-lookup-enabled"
+                  />
+                  Use prices from selected source
+                </label>
+                {quoteUseSourcePrices ? (
+                  <div
+                    className="space-y-1 rounded border border-indigo-200 bg-white p-1"
+                    data-testid="assignment-quote-price-lookup"
+                  >
+                    <p>
+                      Choose approved selling prices per single unit. Item
+                      matches are exact and case-sensitive. Duplicate item rows
+                      or currency conflicts stop the quote; nothing is sent.
+                    </p>
+                    <select
+                      required
+                      value={quotePriceMapping.item_column}
+                      onChange={(e) =>
+                        setQuotePriceMapping((mapping) => ({
+                          ...mapping,
+                          item_column: e.target.value,
+                        }))}
+                      className="w-full rounded border px-1.5 py-1"
+                      aria-label="Price lookup item column"
+                      data-testid="assignment-quote-price-lookup-item-column"
+                    >
+                      <option value="">Select item column</option>
+                      {quoteSourceColumns.map((column) => (
+                        <option key={column} value={column}>
+                          {column}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      required
+                      value={quotePriceMapping.price_column}
+                      onChange={(e) =>
+                        setQuotePriceMapping((mapping) => ({
+                          ...mapping,
+                          price_column: e.target.value,
+                        }))}
+                      className="w-full rounded border px-1.5 py-1"
+                      aria-label="Price lookup numeric price column"
+                      data-testid="assignment-quote-price-lookup-price-column"
+                    >
+                      <option value="">Select numeric price column</option>
+                      {quotePriceColumns.map((column) => (
+                        <option key={column} value={column}>
+                          {column}
+                        </option>
+                      ))}
+                    </select>
+                    {quotePriceModeConfirmed ? (
+                      <p data-testid="assignment-quote-price-lookup-confirmed-source-note">
+                        No currency column will be read. The reviewer confirms
+                        the quote currency for every matched price.
+                      </p>
+                    ) : (
+                      <select
+                        required
+                        value={quotePriceMapping.currency_column}
+                        onChange={(e) =>
+                          setQuotePriceMapping((mapping) => ({
+                            ...mapping,
+                            currency_column: e.target.value,
+                          }))}
+                        className="w-full rounded border px-1.5 py-1"
+                        aria-label="Price lookup currency column"
+                        data-testid="assignment-quote-price-lookup-currency-column"
+                      >
+                        <option value="">Select currency column</option>
+                        {quoteSourceColumns.map((column) => (
+                          <option key={column} value={column}>
+                            {column}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {quoteConfirmedCurrencyAvailable ? (
+                      <label className="flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          checked={quotePriceCurrencyMode === "confirmed"}
+                          onChange={(e) => {
+                            const confirmed = e.target.checked;
+                            setQuotePriceCurrencyMode(
+                              confirmed ? "confirmed" : "column"
+                            );
+                            setQuotePriceCurrencyConfirmed(false);
+                            if (confirmed) {
+                              setQuotePriceMapping((mapping) => ({
+                                ...mapping,
+                                currency_column: "",
+                              }));
+                            }
+                          }}
+                          aria-label="No currency column (the price currency is in the header)"
+                          data-testid="assignment-quote-price-lookup-no-currency-column"
+                        />
+                        No currency column — the price currency is in the header
+                      </label>
+                    ) : null}
+                    {quotePriceModeConfirmed ? (
+                      <label className="flex items-start gap-1">
+                        <input
+                          type="checkbox"
+                          checked={quotePriceCurrencyConfirmed}
+                          disabled={!quotePriceConfirmationReady}
+                          onChange={(e) =>
+                            setQuotePriceCurrencyConfirmed(e.target.checked)}
+                          data-testid="assignment-quote-price-lookup-confirmed-currency"
+                        />
+                        <span>
+                          I confirm that{" "}
+                          <strong>
+                            {quotePriceMapping.price_column || "not selected"}
+                          </strong>{" "}
+                          uses{" "}
+                          <strong>
+                            {quoteCurrency.trim().toUpperCase() || "not entered"}
+                          </strong>{" "}
+                          for every selected item.
+                        </span>
+                      </label>
+                    ) : null}
+                    {quotePriceMappingInvalid ? (
+                      <p
+                        className="text-rose-700"
+                        data-testid="assignment-quote-price-lookup-invalid"
+                      >
+                        {quotePriceModeConfirmed
+                          ? "Choose two different source columns and confirm "
+                            + "the quote currency."
+                          : "Choose three different source columns."}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+                {quoteLines.map((line, index) => (
+                  <div
+                    key={index}
+                    className="space-y-1 rounded border border-indigo-200 bg-white p-1"
+                    data-testid={`assignment-quote-line-${index}`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-medium">
+                        Item line {index + 1}
+                      </span>
+                      {quoteLines.length > 1 ? (
+                        <button
+                          type="button"
+                          className="text-[10px] text-rose-700 underline"
+                          onClick={() =>
+                            setQuoteLines((lines) =>
+                              lines.filter(
+                                (_, lineIndex) => lineIndex !== index,
+                              ))}
+                          data-testid={`assignment-quote-remove-item-${index}`}
+                        >
+                          Remove item line
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                      <input
+                        value={line.item_id}
+                        onChange={(e) =>
+                          setQuoteLines((lines) =>
+                            lines.map((entry, lineIndex) =>
+                              lineIndex === index
+                                ? { ...entry, item_id: e.target.value }
+                                : entry))}
+                        placeholder="Item ID"
+                        className="w-full rounded border px-1.5 py-1"
+                        aria-label={`Item ID for line ${index + 1}`}
+                        data-testid={`assignment-quote-item-id-${index}`}
+                      />
+                      <input
+                        value={line.quantity}
+                        onChange={(e) =>
+                          setQuoteLines((lines) =>
+                            lines.map((entry, lineIndex) =>
+                              lineIndex === index
+                                ? { ...entry, quantity: e.target.value }
+                                : entry))}
+                        placeholder="Quantity"
+                        inputMode="decimal"
+                        className="w-full rounded border px-1.5 py-1"
+                        aria-label={`Quantity for line ${index + 1}`}
+                        data-testid={`assignment-quote-quantity-${index}`}
+                      />
+                      <input
+                        value={line.unit}
+                        onChange={(e) =>
+                          setQuoteLines((lines) =>
+                            lines.map((entry, lineIndex) =>
+                              lineIndex === index
+                                ? { ...entry, unit: e.target.value }
+                                : entry))}
+                        placeholder="Unit (for example each)"
+                        className="w-full rounded border px-1.5 py-1"
+                        aria-label={`Unit for line ${index + 1}`}
+                        data-testid={`assignment-quote-unit-${index}`}
+                      />
+                      {quoteUseSourcePrices ? null : (
+                        <input
+                          value={line.unit_price}
+                          onChange={(e) =>
+                            setQuoteLines((lines) =>
+                              lines.map((entry, lineIndex) =>
+                                lineIndex === index
+                                  ? { ...entry, unit_price: e.target.value }
+                                  : entry))}
+                          placeholder="Unit price per single unit"
+                          inputMode="decimal"
+                          className="w-full rounded border px-1.5 py-1"
+                          aria-label={`Unit price for line ${index + 1}`}
+                          data-testid={`assignment-quote-unit-price-${index}`}
+                        />
+                      )}
+                      <select
+                        value={line.price_basis}
+                        onChange={(e) =>
+                          setQuoteLines((lines) =>
+                            lines.map((entry, lineIndex) =>
+                              lineIndex === index
+                                ? { ...entry, price_basis: e.target.value }
+                                : entry))}
+                        className="w-full rounded border px-1.5 py-1"
+                        aria-label={`Price basis for line ${index + 1}`}
+                        data-testid={`assignment-quote-price-basis-${index}`}
+                        required
+                      >
+                        <option value="">Select price basis</option>
+                        {PRICE_BASIS_OPTIONS.map((basis) => (
+                          <option key={basis} value={basis}>
+                            {basis}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                ))}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setQuoteLines((lines) => [...lines, emptyQuoteLine()])}
+                  data-testid="assignment-quote-add-item"
+                >
+                  Add item line
+                </Button>
+                <div className="grid grid-cols-1 gap-1 sm:grid-cols-3">
+                  <input
+                    value={quoteCurrency}
+                    onChange={(e) => setQuoteCurrency(e.target.value)}
+                    placeholder="Currency (3 letters)"
+                    maxLength={3}
+                    className="w-full rounded border px-1.5 py-1"
+                    aria-label="Quote currency"
+                    data-testid="assignment-quote-currency"
+                  />
+                  <input
+                    value={quoteFreight}
+                    onChange={(e) => setQuoteFreight(e.target.value)}
+                    placeholder="Freight (required, 0 if none)"
+                    inputMode="decimal"
+                    className="w-full rounded border px-1.5 py-1"
+                    aria-label="Quote freight amount"
+                    data-testid="assignment-quote-freight"
+                  />
+                  <input
+                    value={quoteTax}
+                    onChange={(e) => setQuoteTax(e.target.value)}
+                    placeholder="Tax (required, 0 if none)"
+                    inputMode="decimal"
+                    className="w-full rounded border px-1.5 py-1"
+                    aria-label="Quote tax amount"
+                    data-testid="assignment-quote-tax"
+                  />
+                </div>
+              </div>
+            ) : null}
+            {quoteMode === "sum" ? (
+              <p data-testid="assignment-document-reply-sum-warning">
+                {rowFilterColumn
+                  ? "Check the selected rows before using the total. "
+                  : "Sum covers the whole source: every selected row is included. "}
+                This mode is not combined with item lines or advanced JSON.
+              </p>
+            ) : null}
+            {quoteMode === "json" ? (
+              <p data-testid="assignment-document-reply-json-warning">
+                Advanced JSON replaces the guided item lines. Only the JSON is
+                used; guided currency, freight and tax are not combined with it.
+              </p>
+            ) : null}
+          </div>
         ) : null}
         <input
           value={businessContext}
@@ -1103,10 +1872,15 @@ export function AssignmentPanel({
                 ...d,
                 employeeDecides: e.target.checked,
                 discover: e.target.checked ? false : d.discover,
+                deliverableKind:
+                  e.target.checked && d.deliverableKind === "document_reply"
+                    ? ""
+                    : d.deliverableKind,
               }))
             }
             aria-label="Let the employee decide the next work"
             data-testid="assignment-employee-decides-checkbox"
+            disabled={isDocumentReply}
           />
           Let the employee decide the next supported work
         </label>
@@ -1119,6 +1893,7 @@ export function AssignmentPanel({
             }
             aria-label="Discover resource from scope"
             data-testid="assignment-discover-checkbox"
+            disabled={isDocumentReply}
           />
           Let Atom choose from a permitted scope instead of the selected data
         </label>
@@ -1148,6 +1923,7 @@ export function AssignmentPanel({
               rows={2}
               className="w-full rounded border px-1.5 py-1"
               aria-label="Artifact content"
+              disabled={isDocumentReply}
             />
             <input
               value={startDraft.expression}
@@ -1157,24 +1933,27 @@ export function AssignmentPanel({
               placeholder="Formula expression (advanced; ignored when a measure is selected)"
               className="w-full rounded border px-1.5 py-1"
               aria-label="Calculation expression"
+              disabled={isDocumentReply}
             />
-            <textarea
-              value={startDraft.lineItems}
-              onChange={(e) =>
-                setStartDraft((d) => ({ ...d, lineItems: e.target.value }))
-              }
-              placeholder={
-                'Quote calculation JSON, e.g. {"line_items":[{"item_id":"A",'
-                + '"quantity":"2","unit":"each","pack_size":"1",'
-                + '"unit_price":"100.00","price_basis":"contract",'
-                + '"currency":"USD","category":"A"}],"currency":"USD",'
-                + '"freight":"20.00","tax":{"basis":"none"}}'
-              }
-              rows={3}
-              className="w-full rounded border px-1.5 py-1 font-mono text-[10px]"
-              aria-label="Quote calculation JSON"
-              data-testid="assignment-line-items-input"
-            />
+            {!isDocumentReply || quoteMode === "json" ? (
+              <textarea
+                value={startDraft.lineItems}
+                onChange={(e) =>
+                  setStartDraft((d) => ({ ...d, lineItems: e.target.value }))
+                }
+                placeholder={
+                  'Quote calculation JSON, e.g. {"line_items":[{"item_id":"A",'
+                  + '"quantity":"2","unit":"each","pack_size":"1",'
+                  + '"unit_price":"100.00","price_basis":"contract",'
+                  + '"currency":"USD"}],"currency":"USD",'
+                  + '"freight":"20.00","tax":{"basis":"amount","amount":"0"}}'
+                }
+                rows={3}
+                className="w-full rounded border px-1.5 py-1 font-mono text-[10px]"
+                aria-label="Quote calculation JSON"
+                data-testid="assignment-line-items-input"
+              />
+            ) : null}
             <input
               value={startDraft.recipient}
               onChange={(e) =>
@@ -1184,6 +1963,7 @@ export function AssignmentPanel({
               className="w-full rounded border px-1.5 py-1"
               aria-label="Send recipient"
               data-testid="assignment-recipient-input"
+              disabled={isDocumentReply}
             />
             <input
               value={startDraft.correlation}
@@ -1194,6 +1974,7 @@ export function AssignmentPanel({
               className="w-full rounded border px-1.5 py-1"
               aria-label="Correlation id"
               data-testid="assignment-correlation-input"
+              disabled={isDocumentReply}
             />
             <input
               value={missingFact}
@@ -1202,6 +1983,7 @@ export function AssignmentPanel({
               className="w-full rounded border px-1.5 py-1"
               aria-label="Missing fact"
               data-testid="assignment-missing-fact-input"
+              disabled={isDocumentReply}
             />
             <div className="grid grid-cols-2 gap-1">
               <input
@@ -1211,6 +1993,7 @@ export function AssignmentPanel({
                 className="w-full rounded border px-1.5 py-1"
                 aria-label="Standing authority recipients"
                 data-testid="assignment-standing-recipients"
+                disabled={isDocumentReply}
               />
               <input
                 value={standingMax}
@@ -1220,6 +2003,7 @@ export function AssignmentPanel({
                 className="w-full rounded border px-1.5 py-1"
                 aria-label="Standing authority max sends"
                 data-testid="assignment-standing-max"
+                disabled={isDocumentReply}
               />
             </div>
             <p className="text-[10px] text-muted-foreground">
@@ -1241,7 +2025,9 @@ export function AssignmentPanel({
             !startDraft.objective.trim() ||
             (!startDraft.discover && !startDraft.employeeDecides
               && !selectedSource) ||
-            (startDraft.discover && !startDraft.scopeQuery.trim())
+            (startDraft.discover && !startDraft.scopeQuery.trim()) ||
+            (isDocumentReply && !documentReplyCalculationReady) ||
+            rowScopeIncomplete
           }
           onClick={start}
           data-testid="assignment-start-button"
@@ -1710,6 +2496,47 @@ export function AssignmentPanel({
                         <span className="text-muted-foreground">
                           {" "}· {s.result_measure}
                         </span>
+                      ) : null}
+                      {s.row_scope ? (
+                        <span
+                          className="text-muted-foreground"
+                          data-testid={`assignment-result-row-scope-${s.step_id}`}
+                        >
+                          {" "}· Exact match on {s.row_scope.column} ·{" "}
+                          {s.row_scope.selected_count} matching{" "}
+                          {s.row_scope.selected_count === 1 ? "row" : "rows"}.
+                        </span>
+                      ) : null}
+                      {s.price_proof ? (
+                        <details
+                          className="mt-0.5 text-[10px] text-muted-foreground"
+                          data-testid={`assignment-result-price-proof-${s.step_id}`}
+                        >
+                          <summary className="cursor-pointer font-medium">
+                            Price source
+                          </summary>
+                          <div className="mt-0.5 space-y-0.5">
+                            <p data-testid={`assignment-result-price-proof-reminder-${s.step_id}`}>
+                              Prices use the saved workbook values. Recalculate
+                              formulas in the workbook before relying on a new
+                              price.
+                            </p>
+                            <p>Sheet: {s.price_proof.sheet}</p>
+                            <p>Price column: {s.price_proof.column}</p>
+                            <p>Row numbers: {s.price_proof.rows.join(", ")}</p>
+                            <p className="break-all">
+                              Version: {s.price_proof.version}
+                            </p>
+                            {s.price_proof.confirmed_price_currency ? (
+                              <p
+                                data-testid={`assignment-result-price-proof-confirmed-currency-${s.step_id}`}
+                              >
+                                Reviewer confirmed currency:{" "}
+                                {s.price_proof.confirmed_price_currency}
+                              </p>
+                            ) : null}
+                          </div>
+                        </details>
                       ) : null}
                     </li>
                   ))}

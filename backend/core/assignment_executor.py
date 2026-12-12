@@ -30,7 +30,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import (
     Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple,
@@ -11868,6 +11868,188 @@ def _refuse_unresolved_business_results(context: Dict[str, Any]) -> None:
     })
 
 
+def _paired_reply_quote_step(
+    context: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """The line-item calculation paired with this reply-from-total document.
+
+    The email draft is the opt-in authority. A document is only in paired
+    quote mode when the draft names this exact document and a real
+    ``quote.calculate`` step. Older assignments may not carry the explicit
+    document step id, so the single document deliverable is accepted when
+    there is no ambiguity. Every other document keeps its normal renderer.
+    """
+    assignment = context.get("assignment")
+    if not isinstance(assignment, dict):
+        return None
+    steps = [
+        step for step in assignment.get("steps") or []
+        if isinstance(step, dict)
+    ]
+    by_id = {
+        str(step.get("step_id") or ""): step for step in steps
+    }
+    current = context.get("step")
+    current = current if isinstance(current, dict) else {}
+    current_id = str(current.get("step_id") or "")
+    current_adapter = str(current.get("adapter") or "")
+    document_ids = [
+        str(step.get("step_id") or "") for step in steps
+        if str(step.get("adapter") or "") == "artifact.document"
+    ]
+    for draft in steps:
+        if str(draft.get("adapter") or "") != "email.draft":
+            continue
+        draft_inputs = draft.get("inputs")
+        draft_inputs = draft_inputs if isinstance(
+            draft_inputs, dict) else {}
+        if draft_inputs.get("reply_from_total") is not True:
+            continue
+        calculation_id = str(
+            draft_inputs.get("calculation_step") or "").strip()
+        calculation = by_id.get(calculation_id)
+        if calculation is None or str(
+                calculation.get("adapter") or "") != "quote.calculate":
+            continue
+        paired_id = str(
+            draft_inputs.get("reply_document_step") or "").strip()
+        if paired_id:
+            if paired_id != current_id:
+                continue
+        else:
+            if current_adapter != "artifact.document":
+                continue
+            dependencies = {
+                str(item) for item in draft.get("depends_on") or []
+            }
+            unambiguous = (
+                len(document_ids) == 1 and current_id == document_ids[0])
+            if current_id not in dependencies and not unambiguous:
+                continue
+        return calculation
+    return None
+
+
+def _quote_money_text(value: Any, scale: int) -> Optional[str]:
+    """Format one exact quote amount at the calculation's own scale."""
+    amount = _decimal_value(value)
+    if amount is None:
+        return None
+    try:
+        quantum = Decimal(1).scaleb(-scale)
+        return format(
+            amount.quantize(quantum, rounding=ROUND_HALF_UP), "f")
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _quote_cell(value: Any) -> str:
+    return str(value if value is not None else "").replace(
+        "|", "/").replace("\n", " ").strip()
+
+
+def _compose_paired_reply_quote_content(
+    inputs: Dict[str, Any], context: Dict[str, Any],
+) -> Optional[str]:
+    """Render the exact calculated receipt for a paired quote reply."""
+    calculation = _paired_reply_quote_step(context)
+    if calculation is None:
+        return None
+
+    def refuse(reason: str) -> None:
+        raise NeedsContext({
+            "concept": "quote_document",
+            "reason": reason,
+            "question": (
+                "Which exact calculated quote should the document contain?"),
+            "kind": "missing_evidence",
+        })
+
+    calculation_id = str(calculation.get("step_id") or "")
+    result = (context.get("previous_results") or {}).get(calculation_id)
+    if not isinstance(result, dict):
+        refuse("the paired quote calculation has no result")
+    receipt = result.get("calculation_receipt")
+    rows = result.get("rows")
+    if not isinstance(receipt, dict):
+        refuse("the paired quote calculation has no calculation receipt")
+    if not isinstance(rows, list) or not rows:
+        refuse("the paired quote calculation has no calculated line items")
+    tax = receipt.get("tax")
+    if (any(receipt.get(key) in (None, "")
+            for key in ("scale", "subtotal", "freight", "total", "currency"))
+            or not isinstance(tax, dict)
+            or tax.get("amount") in (None, "")):
+        refuse("the paired quote calculation receipt is incomplete")
+    try:
+        scale = int(receipt["scale"])
+    except (TypeError, ValueError):
+        refuse("the paired quote calculation has no valid scale")
+    if not 0 <= scale <= 6:
+        refuse("the paired quote calculation has no valid scale")
+
+    validated_total, validated_currency = _validated_reply_total(
+        {"calculation_step": calculation_id}, context)
+    currency = str(receipt["currency"]).strip().upper()
+    subtotal = _decimal_value(receipt["subtotal"])
+    freight = _decimal_value(receipt["freight"])
+    tax_amount = _decimal_value(tax["amount"])
+    total = _decimal_value(receipt["total"])
+    if (not currency or currency != validated_currency.strip().upper()
+            or None in (subtotal, freight, tax_amount, total)
+            or _decimal_value(validated_total) != total):
+        refuse("the paired quote calculation has contradictory totals")
+
+    rendered_rows: List[str] = []
+    net_sum = Decimal("0")
+    for row in rows:
+        if not isinstance(row, dict) or any(
+                row.get(key) in (None, "")
+                for key in ("item_id", "quantity", "unit", "unit_price",
+                            "currency", "net")):
+            refuse("a calculated quote line is incomplete")
+        if str(row["currency"]).strip().upper() != currency:
+            refuse("the paired quote calculation mixes currencies")
+        unit_price = _decimal_value(row["unit_price"])
+        net = _decimal_value(row["net"])
+        unit_price_text = _quote_money_text(unit_price, scale)
+        net_text = _quote_money_text(net, scale)
+        if unit_price_text is None or net_text is None:
+            refuse("a calculated quote line has no finite amount")
+        net_sum += net
+        rendered_rows.append(
+            f"| {_quote_cell(row['item_id'])} | "
+            f"{_quote_cell(row['quantity'])} {_quote_cell(row['unit'])} | "
+            f"{unit_price_text} {currency} | {net_text} {currency} |")
+    if net_sum != subtotal:
+        refuse("the calculated line totals do not sum to the subtotal")
+    if subtotal + freight + tax_amount != total:
+        refuse("the subtotal, freight, tax and total disagree")
+
+    subtotal_text = _quote_money_text(subtotal, scale)
+    freight_text = _quote_money_text(freight, scale)
+    tax_text = _quote_money_text(tax_amount, scale)
+    total_text = _quote_money_text(total, scale)
+    if None in (subtotal_text, freight_text, tax_text, total_text):
+        refuse("the paired quote calculation has a non-finite amount")
+
+    lines = [
+        "# Quote",
+        "",
+        "| Item | Quantity | Unit price | Line total |",
+        "|---|---|---|---|",
+        *rendered_rows,
+        "",
+        "| Summary | Amount |",
+        "|---|---|",
+        f"| Subtotal | {subtotal_text} {currency} |",
+        f"| Freight | {freight_text} {currency} |",
+        f"| Tax amount | {tax_text} {currency} |",
+        f"| Total | {total_text} {currency} |",
+    ]
+    return "\n".join(lines)
+
+
 @register_assignment_adapter(
     "artifact.document", description="Render a DOCX",
     metadata={"effect": "local", "required_actions": ["present"],
@@ -11878,7 +12060,11 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
 
     path = str(inputs.get("path") or "").strip()
     content = str(inputs.get("content") or "")
-    if not content.strip() and inputs.get("compose_from_results"):
+    paired_quote_step = _paired_reply_quote_step(context)
+    paired_quote = paired_quote_step is not None
+    if paired_quote:
+        content = _compose_paired_reply_quote_content(inputs, context) or ""
+    elif not content.strip() and inputs.get("compose_from_results"):
         content = _compose_evidence_content("document", inputs, context)
     if not path or not content.strip():
         raise NeedsContext({
@@ -11891,8 +12077,9 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
     service = OfficeService()
     result = await asyncio.to_thread(
         service.word.create_from_markdown,
-        path, content, title=str(inputs.get("title") or ""),
-        sources=list(inputs.get("sources") or []),
+        path, content, title=("Quote" if paired_quote
+                              else str(inputs.get("title") or "")),
+        sources=[] if paired_quote else list(inputs.get("sources") or []),
         format_spec=spec,
     )
     if not result.get("success"):
@@ -11902,7 +12089,22 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
             "message": str(result.get("error") or "document render failed"),
             "evidence": findings,
         }
-    checks = _verify_artifact_substance("document", path, inputs, context)
+    if paired_quote:
+        verify_context = dict(context)
+        verify_context["sources"] = []
+        previous = dict(context.get("previous_results") or {})
+        calculation_id = str(paired_quote_step.get("step_id") or "")
+        if (calculation_id not in previous
+                and isinstance(paired_quote_step.get("result"), dict)):
+            previous[calculation_id] = paired_quote_step["result"]
+        verify_context["previous_results"] = previous
+        verify_inputs = dict(inputs)
+        verify_inputs["result_step_ids"] = [calculation_id]
+        checks = _verify_artifact_substance(
+            "document", path, verify_inputs, verify_context)
+    else:
+        checks = _verify_artifact_substance(
+            "document", path, inputs, context)
     digest = _sha256_file(path)
     return {
         "status": "applied",
@@ -12070,12 +12272,213 @@ def _email_draft_prepare(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
     }
 
 
+def _validated_reply_total(
+    inputs: Dict[str, Any], context: Dict[str, Any],
+) -> Tuple[str, str]:
+    """Read the one unambiguous calculated total for a reply draft.
+
+    Only the existing quote line-item calculation or a single-currency sum
+    aggregate can establish a reply total. Missing, mixed, non-numeric or
+    differently-bound results remain a durable gap; nothing is guessed.
+    """
+    calculation_step = str(inputs.get("calculation_step") or "").strip()
+    if not calculation_step:
+        raise NeedsContext({
+            "concept": "reply_total",
+            "reason": "the reply draft is not bound to a calculation step",
+            "question": "Which validated quote calculation should the reply confirm?",
+            "kind": "missing_evidence",
+        })
+    assignment = context.get("assignment") or {}
+    step = next((
+        item for item in assignment.get("steps") or []
+        if isinstance(item, dict)
+        and str(item.get("step_id") or "") == calculation_step), None)
+    result = (context.get("previous_results") or {}).get(calculation_step)
+    # The durable step status is the applied authority. A previous result is
+    # a projection of that result and carries no lifecycle status of its own.
+    if (not isinstance(step, dict) or not isinstance(result, dict)
+            or str(step.get("status") or "") != "applied"):
+        raise NeedsContext({
+            "concept": "reply_total",
+            "reason": "the bound quote calculation has no applied result",
+            "question": (
+                "Which validated quote total should the reply confirm?"),
+            "next_retrieval": (
+                "complete the paired quote calculation, then retry the draft"),
+            "kind": "missing_evidence",
+        })
+    adapter = str(step.get("adapter") or "").strip()
+    if adapter == "quote.calculate":
+        evidence = result.get("evidence")
+        receipt = (
+            evidence[0] if isinstance(evidence, list) and len(evidence) == 1
+            and isinstance(evidence[0], dict) else None)
+        values = result.get("values")
+        entry = (
+            values[0] if isinstance(values, list) and len(values) == 1
+            and isinstance(values[0], dict) else None)
+        if (str(result.get("operation") or "").strip().lower()
+                != "line_items"
+                or str(result.get("measure") or "").strip().lower()
+                != "quote_total"
+                or receipt is None
+                or str(receipt.get("kind") or "").strip()
+                != "calculation_receipt"
+                or entry is None):
+            raise NeedsContext({
+                "concept": "reply_total",
+                "reason": (
+                    "the bound quote calculation has no readable total"),
+                "question": (
+                    "Which validated quote total should the reply confirm?"),
+                "kind": "missing_evidence",
+            })
+        currency = str(receipt.get("currency") or "").strip().upper()
+        total = str(receipt.get("total") or "").strip()
+        total_value = _decimal_value(total)
+        if not currency or total_value is None:
+            raise NeedsContext({
+                "concept": "reply_total",
+                "reason": (
+                    "the bound quote total has no unambiguous currency or "
+                    "finite value"),
+                "question": (
+                    "Which validated quote total and currency should the "
+                    "reply confirm?"),
+                "kind": "missing_evidence",
+            })
+        if (str(result.get("unit") or "").strip().upper() != currency
+                or str(entry.get("currency") or "").strip().upper()
+                != currency
+                or _decimal_value(result.get("value")) != total_value
+                or _decimal_value(entry.get("value")) != total_value):
+            raise NeedsContext({
+                "concept": "reply_total",
+                "reason": (
+                    "the bound quote total, currency and calculation values "
+                    "disagree"),
+                "question": (
+                    "Which validated quote total should the reply confirm?"),
+                "kind": "missing_evidence",
+            })
+        # The quote subtotal excludes tax, so it deliberately does not equal
+        # the final total. Only a single-currency bucket is required here.
+        subtotals = result.get("subtotals")
+        if subtotals is not None and (
+                not isinstance(subtotals, dict) or not subtotals
+                or any(str(key).strip().upper() != currency
+                       for key in subtotals)):
+            raise NeedsContext({
+                "concept": "reply_total",
+                "reason": (
+                    "the bound quote subtotals mix currencies or have no "
+                    "single subtotal"),
+                "question": (
+                    "Which validated quote total should the reply confirm?"),
+                "kind": "missing_evidence",
+            })
+        return total, currency
+    if adapter == "dataset.aggregate":
+        values = result.get("values")
+        entry = (
+            values[0] if isinstance(values, list) and len(values) == 1
+            and isinstance(values[0], dict) else None)
+        currency = (
+            str(entry.get("currency") or "").strip().upper()
+            if entry is not None else "")
+        total = str(result.get("value") or "").strip()
+        total_value = _decimal_value(total)
+        subtotals = result.get("subtotals")
+        if (str(result.get("operation") or "").strip().lower() != "sum"
+                or not currency or currency == "(UNSTATED)"
+                or total_value is None or entry is None):
+            raise NeedsContext({
+                "concept": "reply_total",
+                "reason": (
+                    "the bound aggregate is not one unambiguous sum total"),
+                "question": (
+                    "Which validated quote total should the reply confirm?"),
+                "kind": "missing_evidence",
+            })
+        if (str(entry.get("currency") or "").strip().upper() != currency
+                or _decimal_value(entry.get("value")) != total_value
+                or str(result.get("unit") or "").strip().upper()
+                != currency):
+            raise NeedsContext({
+                "concept": "reply_total",
+                "reason": (
+                    "the bound sum total, currency and aggregate values "
+                    "disagree"),
+                "question": (
+                    "Which validated quote total should the reply confirm?"),
+                "kind": "missing_evidence",
+            })
+        if subtotals is not None and (
+                not isinstance(subtotals, dict) or len(subtotals) != 1
+                or str(next(iter(subtotals))).strip().upper() != currency):
+            raise NeedsContext({
+                "concept": "reply_total",
+                "reason": (
+                    "the bound aggregate mixes currencies or has no single "
+                    "subtotal"),
+                "question": (
+                    "Which validated quote total should the reply confirm?"),
+                "kind": "missing_evidence",
+            })
+        return total, currency
+    raise NeedsContext({
+        "concept": "reply_total",
+        "reason": (
+            "the reply draft is bound to a non-quote calculation"),
+        "question": (
+            "Which validated quote total should the reply confirm?"),
+        "kind": "missing_evidence",
+    })
+
+
+def _compose_reply_total_body(
+    inputs: Dict[str, Any], context: Dict[str, Any],
+) -> str:
+    total, currency = _validated_reply_total(inputs, context)
+    calculation_step = str(inputs.get("calculation_step") or "").strip()
+    adapter = next((
+        str(item.get("adapter") or "")
+        for item in (context.get("assignment") or {}).get("steps") or []
+        if isinstance(item, dict)
+        and str(item.get("step_id") or "") == calculation_step), "")
+    total_line = (
+        f"The total for your quote is {total} {currency}."
+        if adapter == "quote.calculate"
+        else f"The requested total is {total} {currency}.")
+    return (
+        "Hello,\n\n"
+        f"{total_line}\n\n"
+        "Please let me know if you have any questions.\n\n"
+        "Best regards,"
+    )
+
+
 def _compose_email_draft(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     from core.artifact_teaching import apply_email_teaching
 
     spec = _office_format_spec(inputs, context)
     body = str(inputs.get("body") or "")
-    if not body.strip() and inputs.get("compose_from_results"):
+    reply_from_total = inputs.get("reply_from_total") is True
+    if reply_from_total:
+        if (body.strip() or inputs.get("to") or inputs.get("cc")
+                or inputs.get("attachments")):
+            raise NeedsContext({
+                "concept": "reply_total",
+                "reason": (
+                    "a reply-from-total draft cannot carry a recipient, "
+                    "attachments or an explicit body"),
+                "question": (
+                    "Which validated quote total should the reply confirm?"),
+                "kind": "missing_evidence",
+            })
+        body = _compose_reply_total_body(inputs, context)
+    elif not body.strip() and inputs.get("compose_from_results"):
         body = _compose_evidence_text(inputs, context)
     if not body.strip():
         raise NeedsContext({
@@ -12089,7 +12492,9 @@ def _compose_email_draft(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
         "cc": inputs.get("cc") or [],
         "subject": str(inputs.get("subject") or ""),
         "body": body,
-        "attachments": list(inputs.get("attachments") or []),
+        "attachments": (
+            [] if reply_from_total
+            else list(inputs.get("attachments") or [])),
     }
     if isinstance(content["to"], str):
         content["to"] = [content["to"]]
