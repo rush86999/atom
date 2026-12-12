@@ -83,6 +83,10 @@ services:
       # files that resolve against ATOM_DATA_DIR.
       - ATOM_DATA_DIR=/app/backend/data
       - LOG_LEVEL=INFO
+      # Optional public HTTPS base for workflow event delivery.
+      - ATOM_PUBLIC_WEBHOOK_BASE_URL=${ATOM_PUBLIC_WEBHOOK_BASE_URL:-}
+      # Product profile defaults to core; full must be set explicitly.
+      - ATOM_PRODUCT_PROFILE=${ATOM_PRODUCT_PROFILE:-core}
       - NODE_ENGINE_URL=http://atom-piece-engine:3003
       - SCHEDULER_JOB_STORE_URL=${SCHEDULER_JOB_STORE_URL:-sqlite:////app/backend/scheduler-data/jobs.sqlite}
       - SCHEDULER_SQLITE_OWNERSHIP_LOCK=${SCHEDULER_SQLITE_OWNERSHIP_LOCK:-true}
