@@ -87,6 +87,144 @@ def test_override_without_agent_or_guidance_is_safe(backend):
                              guidance=None, approved=False)  # no raise
 
 
+def _capture_override_writes(monkeypatch):
+    journaled = []
+    reflected = []
+
+    def fake_journal(db, agent_id, lesson, **kwargs):
+        journaled.append({"agent_id": agent_id, "lesson": lesson, **kwargs})
+        return True
+
+    monkeypatch.setattr(
+        "core.student_learning_service.journal_standing_lesson", fake_journal)
+    monkeypatch.setattr(
+        "core.goals.goal_run_learning._reflect_critique",
+        lambda **kwargs: reflected.append(kwargs))
+    return journaled, reflected
+
+
+def test_goal_scoped_override_journals_goal_and_skips_reflection(
+    backend, monkeypatch
+):
+    """Goal-only guidance must never enter the agent-wide reflection pool:
+    ReflectionService has no goal scope, so that write would leak the lesson
+    into every other goal the agent works."""
+    svc, _, make_run = backend
+    rid = make_run()
+    journaled, reflected = _capture_override_writes(monkeypatch)
+
+    record_decision_override(
+        svc, svc.get_run(rid),
+        {"decision": "REPLAN", "rationale": "pivot"},
+        guidance="only for this goal", approved=False, scope="goal")
+
+    assert len(journaled) == 1
+    assert journaled[0]["scope"] == "goal"
+    assert journaled[0]["goal_id"] == "goal-1"
+    assert reflected == []
+
+
+@pytest.mark.parametrize("scope_kwargs", [{}, {"scope": "global"}])
+def test_global_or_omitted_override_journals_and_reflects(
+    backend, monkeypatch, scope_kwargs
+):
+    """Explicit global (and the omitted/default case) keeps the historical
+    agent-wide lesson and reflection behaviour."""
+    svc, _, make_run = backend
+    rid = make_run()
+    journaled, reflected = _capture_override_writes(monkeypatch)
+
+    record_decision_override(
+        svc, svc.get_run(rid),
+        {"decision": "REPLAN", "rationale": "pivot"},
+        guidance="applies to all work", approved=False, **scope_kwargs)
+
+    assert len(journaled) == 1
+    assert journaled[0]["scope"] == "global"
+    assert len(reflected) == 1
+    assert "applies to all work" in reflected[0]["critique_text"]
+
+
+def test_goal_scope_without_goal_id_does_not_fall_back_to_global(
+    backend, monkeypatch
+):
+    """A goal-scoped correction with no goal_id cannot be scoped; it must not
+    become a global journal entry or an agent-wide reflection."""
+    svc, _, make_run = backend
+    rid = make_run()
+    run = svc.get_run(rid)
+    run["goal_id"] = None
+    journaled, reflected = _capture_override_writes(monkeypatch)
+
+    record_decision_override(
+        svc, run, {"decision": "REPLAN", "rationale": "pivot"},
+        guidance="only for this (missing) goal", approved=False, scope="goal")
+
+    assert journaled == []
+    assert reflected == []
+
+
+def test_goal_scope_journal_failure_still_skips_reflection(
+    backend, monkeypatch
+):
+    """Journaling is fault-isolated, but its failure must not cause goal-only
+    guidance to be written to the agent-wide reflection pool instead."""
+    svc, _, make_run = backend
+    rid = make_run()
+    attempts = []
+    reflected = []
+
+    def failing_journal(db, agent_id, lesson, **kwargs):
+        attempts.append(kwargs)
+        raise RuntimeError("journal unavailable")
+
+    monkeypatch.setattr(
+        "core.student_learning_service.journal_standing_lesson",
+        failing_journal)
+    monkeypatch.setattr(
+        "core.goals.goal_run_learning._reflect_critique",
+        lambda **kwargs: reflected.append(kwargs))
+
+    record_decision_override(
+        svc, svc.get_run(rid),
+        {"decision": "REPLAN", "rationale": "pivot"},
+        guidance="only for this goal", approved=False, scope="goal")
+
+    assert len(attempts) == 1
+    assert attempts[0]["scope"] == "goal"
+    assert reflected == []
+
+
+def test_invalid_guidance_scope_is_rejected(backend, monkeypatch):
+    """A typo in guidance_scope must fail validation (route) and be refused
+    by the service/learning layer, never silently broadening goal guidance to
+    global."""
+    from pydantic import ValidationError
+
+    from api.goal_run_routes import ResumeBody
+
+    with pytest.raises(ValidationError):
+        ResumeBody(approved=False, guidance_scope="goall")
+    assert ResumeBody(approved=False).guidance_scope is None
+    assert ResumeBody(approved=False, guidance_scope=None).guidance_scope is None
+    assert ResumeBody(
+        approved=False, guidance_scope="goal").guidance_scope == "goal"
+    assert ResumeBody(
+        approved=False, guidance_scope="global").guidance_scope == "global"
+
+    svc, _, make_run = backend
+    with pytest.raises(ValueError):
+        asyncio.run(svc.resume(
+            "missing-run", approved=False, guidance_scope="goall"))
+
+    journaled, reflected = _capture_override_writes(monkeypatch)
+    record_decision_override(
+        svc, svc.get_run(make_run()), {"decision": "REPLAN"},
+        guidance="typo should not broaden", approved=False, scope="goall")
+    assert journaled == []
+    assert reflected == []
+
+
 def test_distill_creates_deduped_playbook_draft(backend, monkeypatch):
     svc, factory, make_run = backend
     monkeypatch.setattr("core.database.get_db_session", lambda: factory())
@@ -231,8 +369,9 @@ def test_goal_override_lesson_and_chat_lesson_land_in_the_same_journal(
     from core.models import AgentRegistry
     from core.student_learning_service import get_agent_lessons
 
+    agent_id = f"goal-both-{_uuid.uuid4().hex[:8]}"
     agent = AgentRegistry(
-        id=f"goal-both-{_uuid.uuid4().hex[:8]}",
+        id=agent_id,
         name="Goal Runner", category="sales", description="t",
         module_path="core.generic_agent", class_name="GenericAgent",
         status="intern", confidence_score=0.5, configuration={},
@@ -241,7 +380,7 @@ def test_goal_override_lesson_and_chat_lesson_land_in_the_same_journal(
     db_session.add(agent)
     db_session.commit()
 
-    teach_from_chat(db_session, agent_id=agent.id,
+    teach_from_chat(db_session, agent_id=agent_id,
                     lesson="Quote in the client's currency")
 
     class _Svc:
@@ -253,15 +392,17 @@ def test_goal_override_lesson_and_chat_lesson_land_in_the_same_journal(
     )
     record_decision_override(
         _Svc(),
-        {"id": "run-1", "goal_id": "goal-1", "agent_id": agent.id,
+        {"id": "run-1", "goal_id": "goal-1", "agent_id": agent_id,
          "tenant_id": "default"},
         {"decision": "ASK_HUMAN", "rationale": "unclear pricing"},
         guidance="check the FX rate before asking me",
     )
 
-    db_session.refresh(agent)
+    db_session.expire_all()
+    reloaded_agent = db_session.get(AgentRegistry, agent_id)
+    assert reloaded_agent is not None
     lessons = [l.get("lesson") or l.get("summary")
-               for l in get_agent_lessons(db_session, agent.id, limit=20)]
+               for l in get_agent_lessons(db_session, agent_id, limit=20)]
 
     assert "Quote in the client's currency" in lessons           # chat channel
     assert any("check the FX rate before asking me" in (t or "")

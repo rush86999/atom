@@ -85,13 +85,35 @@ jest.mock("@/hooks/useCanvasStateRegistration", () => ({
 }));
 
 const mockPanelFlush = jest.fn();
+let mockInitialStarterSaved: any;
 jest.mock("@/components/canvas/CanvasPanel", () => ({
-  CanvasPanel: ({ lastMessage, registerFlushBeforeSend }: any) => {
+  CanvasPanel: ({ lastMessage, registerFlushBeforeSend, emptyTextStarter, onEmptyStarterSaved }: any) => {
     const ReactRuntime = jest.requireActual("react") as typeof import("react");
+    if (onEmptyStarterSaved && !mockInitialStarterSaved) mockInitialStarterSaved = onEmptyStarterSaved;
     ReactRuntime.useEffect(() => {
       registerFlushBeforeSend?.(() => mockPanelFlush());
     }, [registerFlushBeforeSend]);
-    return <div data-testid="canvas-panel" data-last-type={(lastMessage?.data as any)?.component} data-revision={(lastMessage?.data as any)?.revision_audit_id}>Panel</div>;
+    return (
+      <div
+        data-testid="canvas-panel"
+        data-last-type={(lastMessage?.data as any)?.component}
+        data-last-content={JSON.stringify((lastMessage?.data as any)?.data)}
+        data-revision={(lastMessage?.data as any)?.revision_audit_id}
+        data-empty-starter={emptyTextStarter ? "true" : "false"}
+      >
+        Panel
+        <button
+          data-testid="emit-empty-starter-saved"
+          aria-label="emit starter save"
+          onClick={() => (onEmptyStarterSaved ?? mockInitialStarterSaved)?.({ canvasId: "cv1", content: "saved body", revision: "rev-saved" })}
+        />
+        <button
+          data-testid="emit-empty-starter-saved-other"
+          aria-label="emit other canvas starter save"
+          onClick={() => (onEmptyStarterSaved ?? mockInitialStarterSaved)?.({ canvasId: "other", content: "other body", revision: "rev-other" })}
+        />
+      </div>
+    );
   },
 }));
 
@@ -198,6 +220,7 @@ describe("CanvasDetailPage", () => {
     sessionStorage.clear();
     Object.defineProperty(globalThis.crypto, 'randomUUID', { configurable: true, value: () => 'synthetic-canvas-clear' });
     mockPanelFlush.mockResolvedValue(undefined);
+    mockInitialStarterSaved = undefined;
     mockSessionState = authenticatedSession();
     wsState = { lastMessage: null, isConnected: true };
     mockRouterState = {
@@ -299,6 +322,21 @@ describe("CanvasDetailPage", () => {
     expect(screen.getByText("Q3 Sales Chart")).toBeInTheDocument();
   });
 
+  test("renders long unbroken canvas title and matching header action names", async () => {
+    const title = "Q3SalesChartWithAnExtremelyLongUnbrokenTitleThatMustNotOverflowTheHeader";
+    mockGet.mockImplementation(async () => ({ data: { ...CANVAS, title } }));
+    render(<CanvasDetailPage />);
+
+    const heading = await screen.findByRole("heading", { name: title, level: 1 });
+    expect(heading).toHaveTextContent(title);
+    expect(heading).toHaveAttribute("title", title);
+
+    expect(screen.getByTestId("canvas-training-button")).toHaveAccessibleName("Agent training — teach, score, graduate");
+    expect(screen.getByTitle("Version history")).toHaveAccessibleName("Version history");
+    expect(screen.getByTitle("Refresh")).toHaveAccessibleName("Refresh");
+    expect(screen.getByTitle("Delete")).toHaveAccessibleName("Delete");
+  });
+
   test("shows not-found state when canvas load fails", async () => {
     mockGet.mockRejectedValue(new Error("404"));
     render(<CanvasDetailPage />);
@@ -313,6 +351,111 @@ describe("CanvasDetailPage", () => {
     render(<CanvasDetailPage />);
     await waitFor(() => expect(screen.getByTestId("canvas-panel")).toBeInTheDocument());
     expect(screen.getByText(/Canvas cv1/)).toBeInTheDocument();
+  });
+
+  test.each(["markdown", "document"])(
+    "marker-only goal %s opens as a blank editable starter with the directive still visible",
+    async (canvasType) => {
+      const brief = "Draft the launch brief";
+      mockGet.mockImplementation(async (url: string) => {
+        if (url.endsWith("/history")) return {data:{count:1}};
+        return {data:{
+          canvas_id: "cv1",
+          title: brief,
+          canvas_type: canvasType,
+          content: { goal_run_directive: brief },
+        }};
+      });
+
+      render(<CanvasDetailPage />);
+      const panel = await screen.findByTestId("canvas-panel");
+
+      expect(panel).toHaveAttribute("data-empty-starter", "true");
+      // The editor receives an empty text envelope, never the marker JSON.
+      expect(panel).toHaveAttribute("data-last-content", JSON.stringify({content:""}));
+      expect(panel.getAttribute("data-last-content")).not.toContain("goal_run_directive");
+      // Task directive stays visible as the title and reviewer status.
+      expect(screen.getByText(brief)).toBeInTheDocument();
+      expect(screen.getByTestId("canvas-goal-starter-status")).toBeInTheDocument();
+      expect(screen.getByText("No draft saved yet")).toBeInTheDocument();
+    },
+  );
+
+  test("a confirmed starter save for this binding replaces the marker and carries the revision", async () => {
+    const brief = "Draft the launch brief";
+    mockGet.mockImplementation(async (url: string) => {
+      if (url.endsWith("/history")) return {data:{count:1}};
+      return {data:{
+        canvas_id: "cv1",
+        title: brief,
+        canvas_type: "markdown",
+        content: { goal_run_directive: brief },
+      }};
+    });
+    render(<CanvasDetailPage />);
+    await screen.findByTestId("canvas-panel");
+
+    fireEvent.click(screen.getByTestId("emit-empty-starter-saved"));
+
+    await waitFor(() => {
+      const panel = screen.getByTestId("canvas-panel");
+      expect(panel).toHaveAttribute("data-empty-starter", "false");
+      expect(panel).toHaveAttribute("data-last-content", JSON.stringify({content:"saved body"}));
+      expect(panel).toHaveAttribute("data-revision", "rev-saved");
+    });
+    expect(screen.queryByTestId("canvas-goal-starter-status")).not.toBeInTheDocument();
+    // The directive remains the title.
+    expect(screen.getByText(brief)).toBeInTheDocument();
+  });
+
+  test("stale starter results cannot replace another canvas or a newer update", async () => {
+    const brief = "Draft the launch brief";
+    mockGet.mockImplementation(async (url: string) => {
+      if (url.endsWith("/history")) return {data:{count:1}};
+      return {data:{
+        canvas_id: "cv1",
+        title: brief,
+        canvas_type: "markdown",
+        content: { goal_run_directive: brief },
+      }};
+    });
+    const { rerender } = render(<CanvasDetailPage />);
+    await screen.findByTestId("canvas-panel");
+
+    // A save result for a different canvas is ignored.
+    fireEvent.click(screen.getByTestId("emit-empty-starter-saved-other"));
+    expect(screen.getByTestId("canvas-panel")).toHaveAttribute("data-empty-starter", "true");
+    expect(screen.getByTestId("canvas-panel")).toHaveAttribute("data-last-content", JSON.stringify({content:""}));
+
+    // A newer real canvas payload supersedes the marker before the old save
+    // result arrives; the stale result must not replace that newer content.
+    wsState = {
+      lastMessage: {
+        type: "canvas:update",
+        data: {
+          canvas_id: "cv1",
+          action: "present",
+          component: "markdown",
+          data: "newer agent draft",
+          title: brief,
+        },
+      },
+      isConnected: true,
+    };
+    rerender(<CanvasDetailPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("canvas-panel")).toHaveAttribute(
+        "data-last-content",
+        JSON.stringify("newer agent draft"),
+      ),
+    );
+
+    fireEvent.click(screen.getByTestId("emit-empty-starter-saved"));
+    expect(screen.getByTestId("canvas-panel")).toHaveAttribute(
+      "data-last-content",
+      JSON.stringify("newer agent draft"),
+    );
+    expect(screen.getByTestId("canvas-panel")).toHaveAttribute("data-empty-starter", "false");
   });
 
   test("derives email metadata for email canvases", async () => {
@@ -375,13 +518,28 @@ describe("CanvasDetailPage", () => {
     await waitFor(() => expect(screen.getByTestId("canvas-restore-audit-9")).toBeInTheDocument(), { timeout: 3000 });
 
     jest.spyOn(window, "confirm").mockReturnValue(true);
+    mockPost.mockResolvedValueOnce({
+      data: {
+        success: true,
+        status: "verified",
+        canvas_id: "cv1",
+        restored_from: "audit-9",
+        audit_id: "audit-10",
+        verification: { status: "verified", effect: "committed", no_change: false },
+      },
+    });
+    const refetchesBeforeClick = mockGet.mock.calls.filter(([u]) => u === "/api/canvas/cv1").length;
     fireEvent.click(screen.getByTestId("canvas-restore-audit-9"));
     await waitFor(() =>
-      expect(mockPost).toHaveBeenCalledWith("/api/canvas/cv1/restore", { audit_id: "audit-9" }),
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/canvas/cv1/restore",
+        { audit_id: "audit-9" },
+        { retry: false },
+      ),
     );
     // The canvas is re-fetched so content and version badge converge.
     await waitFor(() =>
-      expect(mockGet.mock.calls.filter(([u]) => u === "/api/canvas/cv1").length).toBeGreaterThan(1),
+      expect(mockGet.mock.calls.filter(([u]) => u === "/api/canvas/cv1").length).toBeGreaterThan(refetchesBeforeClick),
     );
   });
 
@@ -1641,6 +1799,64 @@ describe("canvas chat reasoning steps (training parity)", () => {
     expect(panel.style.width).toBe("320px"); // back to the default
   });
 
+  // ── Responsive narrow layout ───────────────────────────────────────────
+  // At phone widths the canvas and chat stack vertically and the page
+  // scrolls; the desktop split (and its resizer) stays intact from md up.
+  test("narrow layout stacks canvas and chat, hides the divider, and keeps history onscreen", async () => {
+    mockGet.mockImplementation(async (url: string) => {
+      if (url.endsWith("/history")) return { data: { history: [] } };
+      return { data: CANVAS };
+    });
+    render(<CanvasDetailPage />);
+    await waitFor(() => expect(screen.getByTestId("canvas-panel")).toBeInTheDocument());
+
+    expect(screen.getByTestId("canvas-main-content")).toHaveClass(
+      "flex-col",
+      "md:flex-row",
+      "overflow-y-auto",
+      "md:overflow-hidden",
+    );
+    expect(screen.getByTestId("canvas-workspace")).toHaveClass(
+      "w-full",
+      "flex-none",
+      "md:flex-1",
+      "md:overflow-hidden",
+    );
+    expect(screen.getByTestId("canvas-editor")).toHaveClass(
+      "min-h-[420px]",
+      "md:min-h-0",
+    );
+    expect(screen.getByTestId("canvas-side-panel")).toHaveClass(
+      "max-md:!w-full",
+      "min-h-[420px]",
+      "md:min-h-0",
+    );
+    // Desktop width remains the controlled inline value.
+    expect(screen.getByTestId("canvas-side-panel").style.width).toBe("320px");
+
+    // The divider wrapper is hidden below md; the separator stays in the DOM
+    // so keyboard resizing and the desktop drag tests keep working.
+    expect(screen.getByTestId("canvas-resizer-container")).toHaveClass(
+      "hidden",
+      "md:flex",
+    );
+    expect(screen.getByTestId("canvas-panel-resizer")).toHaveAttribute(
+      "role",
+      "separator",
+    );
+
+    fireEvent.click(screen.getByTitle("Version history"));
+    await waitFor(() =>
+      expect(screen.getByTestId("canvas-history-panel")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("canvas-history-panel")).toHaveClass(
+      "w-64",
+      "max-md:!w-full",
+      "max-md:!right-0",
+    );
+    expect(screen.getByTestId("canvas-history-panel").style.right).toBe("320px");
+  });
+
   // ── Train-from-chat (the canvas co-editor panel) ────────────────────────
   // The panel had no way to teach: /teach was reachable only from the
   // Training tab's form. A teaching turn now renders its outcome inline.
@@ -1711,4 +1927,160 @@ describe("canvas chat reasoning steps (training parity)", () => {
     expect(screen.getByRole("button", {name: /send/i})).not.toBeDisabled();
   });
 
+});
+
+describe("canvas goal starter reviewer status", () => {
+  const GOAL_BRIEF = "Prepare the Q3 board update.\nCover revenue, churn, and the two largest risks.";
+
+  function loadCanvas(content: any, title = "Q3 Goal", canvasType = "document") {
+    mockGet.mockImplementation(async (url: string) => {
+      if (url.endsWith("/history")) return { data: { history: [] } };
+      if (url.endsWith("/context")) return { data: { current_state: {} } };
+      return { data: { canvas_id: "cv1", title, canvas_type: canvasType, content } };
+    });
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    sessionStorage.clear();
+    Object.defineProperty(globalThis.crypto, "randomUUID", {
+      configurable: true,
+      value: () => "synthetic-goal-starter",
+    });
+    mockSessionState = authenticatedSession();
+    wsState = { lastMessage: null, isConnected: true };
+    mockRouterState = {
+      push: mockRouterPush,
+      replace: jest.fn(),
+      prefetch: jest.fn(),
+      back: jest.fn(),
+      reload: jest.fn(),
+      pathname: "/canvas/cv1",
+      query: { id: "cv1" },
+      asPath: "/canvas/cv1",
+      events: { on: jest.fn(), off: jest.fn(), emit: jest.fn() },
+    };
+    mockGet.mockReset();
+    mockPost.mockReset();
+    mockDelete.mockReset();
+    mockPost.mockResolvedValue({ data: { success: true, message: "OK" } });
+    mockDelete.mockResolvedValue({});
+    mockPanelFlush.mockResolvedValue(undefined);
+  });
+
+  test("shows the compact status, plain-text brief, and opens Journey activity", async () => {
+    loadCanvas({ goal_run_directive: GOAL_BRIEF }, "Q3 Goal Tracker");
+    render(<CanvasDetailPage />);
+
+    const status = await screen.findByTestId("canvas-goal-starter-status");
+    expect(screen.getByText("Q3 Goal Tracker")).toBeInTheDocument();
+    expect(status).toHaveTextContent("No draft saved yet");
+    expect(status).toHaveTextContent(
+      "This is the task brief. Check the activity before retrying."
+    );
+    // The brief is rendered as readable text, not just raw marker JSON.
+    expect(screen.getByTestId("canvas-goal-starter-brief")).toHaveTextContent(
+      /Prepare the Q3 board update/
+    );
+
+    // The status is informational only — editing and chat stay available.
+    expect(screen.getByPlaceholderText("Ask the agent to edit…")).not.toBeDisabled();
+    expect(screen.getByTestId("canvas-panel")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "View activity" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("journey-panel")).toBeInTheDocument()
+    );
+    expect(screen.getByTestId("canvas-side-tab-journey")).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+  });
+
+  test("does not show when authored content accompanies a surviving marker", async () => {
+    loadCanvas({
+      goal_run_directive: GOAL_BRIEF,
+      body: "My authored draft is here.",
+    });
+    render(<CanvasDetailPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("canvas-panel")).toBeInTheDocument()
+    );
+
+    expect(screen.queryByTestId("canvas-goal-starter-status")).not.toBeInTheDocument();
+    expect(screen.queryByText("No draft saved yet")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("canvas-goal-starter-brief")).not.toBeInTheDocument();
+  });
+
+  test("does not show for a blank goal directive", async () => {
+    loadCanvas({ goal_run_directive: "   \n  " });
+    render(<CanvasDetailPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("canvas-panel")).toBeInTheDocument()
+    );
+
+    expect(screen.queryByTestId("canvas-goal-starter-status")).not.toBeInTheDocument();
+  });
+
+  test("keeps the no-draft status for metadata-only frames, then clears on authored replacement", async () => {
+    loadCanvas({ goal_run_directive: GOAL_BRIEF }, "Q3 Goal Tracker");
+    const { rerender } = render(<CanvasDetailPage />);
+    await screen.findByTestId("canvas-goal-starter-status");
+
+    // An event/metadata frame carries no authored content — it is not
+    // evidence of a draft, so the no-draft status stays.
+    wsState = {
+      lastMessage: {
+        type: "canvas:update",
+        data: {
+          canvas_id: "cv1",
+          action: "email_send_status",
+          metadata: { status: "sent" },
+        },
+      },
+      isConnected: true,
+    };
+    rerender(<CanvasDetailPage />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("canvas-goal-starter-status")).toBeInTheDocument()
+    );
+    expect(screen.getByTestId("canvas-goal-starter-brief")).toHaveTextContent(
+      /Prepare the Q3 board update/
+    );
+
+    // A real content replacement is authored evidence — the status clears.
+    wsState = {
+      lastMessage: {
+        type: "canvas:update",
+        data: {
+          canvas_id: "cv1",
+          action: "present",
+          component: "document",
+          data: { body: "The authored draft now exists." },
+          title: "Q3 Goal — Drafted",
+        },
+      },
+      isConnected: true,
+    };
+    rerender(<CanvasDetailPage />);
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("canvas-goal-starter-status")).not.toBeInTheDocument()
+    );
+    expect(screen.getByText("Q3 Goal — Drafted")).toBeInTheDocument();
+  });
+
+  test("clears when a reload replaces the marker with authored content", async () => {
+    loadCanvas({ goal_run_directive: GOAL_BRIEF });
+    render(<CanvasDetailPage />);
+    await screen.findByTestId("canvas-goal-starter-status");
+
+    loadCanvas({ goal_run_directive: GOAL_BRIEF, body: "Authored after reload." });
+    fireEvent.click(screen.getByTitle("Refresh"));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("canvas-goal-starter-status")).not.toBeInTheDocument()
+    );
+  });
 });

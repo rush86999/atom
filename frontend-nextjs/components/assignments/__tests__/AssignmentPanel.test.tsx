@@ -195,6 +195,7 @@ beforeEach(() => {
   (approveAssignmentStep as jest.Mock).mockResolvedValue({ status: "approved" });
   (resolveAssignmentGap as jest.Mock).mockResolvedValue(detail);
   (resumeAssignment as jest.Mock).mockResolvedValue(detail);
+  (cancelAssignment as jest.Mock).mockResolvedValue(detail);
   (reconcileAssignmentStep as jest.Mock).mockResolvedValue(detail);
 });
 
@@ -731,6 +732,8 @@ test("explicit sum mode warns that the sum covers the whole source", async () =>
     "assignment-document-reply-sum-warning");
   expect(warning.textContent).toContain("whole source");
   expect(warning.textContent).toContain("every selected row");
+  expect(warning.textContent).toContain("one currency across all selected rows");
+  expect(warning.textContent).toContain("without a currency, choose Document.");
   expect(screen.queryByTestId("assignment-guided-quote"))
     .not.toBeInTheDocument();
   await screen.findByRole("option", { name: "Sum Total" });
@@ -1864,6 +1867,78 @@ test("applied result exposes an expandable price source proof", async () => {
   expect(proof).toHaveTextContent("Row numbers: 2, 5, 11");
   expect(proof).toHaveTextContent(`Version: ${version}`);
   expect(within(proof).getByText(`Version: ${version}`)).toHaveClass("break-all");
+  expect(within(proof).queryByTestId(
+    "assignment-result-price-proof-dates-doc")).not.toBeInTheDocument();
+  expect(proof.textContent).not.toContain("Checked on");
+  expect(proof.textContent).not.toContain(
+    "Recheck before using a saved quote.");
+});
+
+test("applied result shows source price dates with mixed bounds and skips empty dates", async () => {
+  const priced = JSON.parse(JSON.stringify(detail));
+  priced.assignment.steps[0].result_value = "42";
+  priced.assignment.steps[0].result_unit = "USD";
+  priced.assignment.steps[0].result_measure = "Total";
+  priced.assignment.steps[0].price_proof = {
+    sheet: "Prices",
+    version: "source-version-dates",
+    column: "SellingPrice",
+    rows: [2, 5, 11, 14],
+    evaluated_date: "2026-12-12",
+    row_dates: [
+      { row: 2, valid_from: "2026-01-01", valid_to: "2026-06-30" },
+      { row: 5, valid_from: "2026-03-01" },
+      { row: 11, valid_to: "2026-12-31" },
+      { row: 14, valid_from: " ", valid_to: "" },
+    ],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(priced);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-price-proof-doc");
+  fireEvent.click(within(proof).getByText("Price source"));
+  const dates = within(proof).getByTestId(
+    "assignment-result-price-proof-dates-doc");
+  expect(dates.textContent?.match(/Checked on 2026-12-12 UTC/g))
+    .toHaveLength(1);
+  expect(within(dates).getAllByText(/^Row \d/).map((line) => line.textContent))
+    .toEqual([
+      "Row 2 · From 2026-01-01 · Through 2026-06-30",
+      "Row 5 · From 2026-03-01",
+      "Row 11 · Through 2026-12-31",
+    ]);
+  expect(dates.textContent).toContain(
+    "These dates apply to the source prices.");
+  expect(dates.textContent).toContain(
+    "Recheck before using a saved quote.");
+  expect(dates.textContent).not.toMatch(/expir/i);
+});
+
+test("applied result omits source price dates that are empty", async () => {
+  const priced = JSON.parse(JSON.stringify(detail));
+  priced.assignment.steps[0].result_value = "42";
+  priced.assignment.steps[0].result_unit = "USD";
+  priced.assignment.steps[0].result_measure = "Total";
+  priced.assignment.steps[0].price_proof = {
+    sheet: "Prices",
+    version: "source-version-empty-dates",
+    column: "SellingPrice",
+    rows: [2, 5],
+    row_dates: [
+      { row: 2 },
+      { row: 5, valid_from: "", valid_to: " " },
+    ],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(priced);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-price-proof-doc");
+  fireEvent.click(within(proof).getByText("Price source"));
+  expect(within(proof).queryByTestId(
+    "assignment-result-price-proof-dates-doc")).not.toBeInTheDocument();
+  expect(proof.textContent).not.toContain("Checked on");
+  expect(proof.textContent).not.toContain("From ");
+  expect(proof.textContent).not.toContain("Through ");
 });
 
 test("applied result hides price source when the proof is absent", async () => {
@@ -3415,6 +3490,194 @@ test("the task owner routes an open question by workspace account email", async 
   expect(await screen.findByText("Question routed to the member’s inbox.")).toBeInTheDocument();
 });
 
+test("review evidence shows full current identifiers without sensitive extras", async () => {
+  const evidenceDetail = JSON.parse(JSON.stringify(detail));
+  evidenceDetail.run_id = "run-evidence";
+  evidenceDetail.assignment.teaching_revision = "teach-revision-2026-07-14";
+  evidenceDetail.assignment.teaching_fingerprint =
+    "fingerprint-0123456789abcdef0123456789abcdef";
+  evidenceDetail.assignment.effective_lesson_ids = [
+    { id: "lesson-alpha", revision: 3 },
+    { id: "lesson-beta", revision: 12 },
+  ];
+  evidenceDetail.assignment.sources = [
+    {
+      kind: "workbook",
+      binding: {
+        original_file_name: "supplier-prices.xlsx",
+        dataset_name: "supplier-prices",
+        sheet: "Prices",
+        source_version: "source-version-2026-07-14-full",
+        row_count: 412,
+      },
+      ignored_path: "/tmp/secret-source.xlsx",
+    },
+    {
+      kind: "table",
+      original_file_name: "direct.csv",
+      dataset_name: "direct-data",
+      sheet: "Rows",
+      source_version: "direct-version-full-value",
+      row_count: 7,
+    },
+  ];
+  evidenceDetail.assignment.deliverables = [
+    {
+      deliverable_id: "artifact-1234567890",
+      kind: "document",
+      description: "Main output",
+      required: true,
+      step_id: "doc",
+      status: "applied",
+      artifact_revision: "artifact-revision-full-2026-07-14",
+      artifact_path: "/tmp/secret-artifact.docx",
+      sha256:
+        "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+    },
+    {
+      deliverable_id: "email-secret-1",
+      kind: "email_draft",
+      description: "Private email body",
+      required: false,
+      step_id: null,
+      status: "applied",
+      artifact_revision: "email-revision",
+      artifact_path: null,
+      sha256: "email-sha",
+      recipient: "secret@example.com",
+    },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(evidenceDetail);
+
+  render(<AssignmentPanel linkedRunId="run-evidence" />);
+  const review = await screen.findByTestId("assignment-review-evidence");
+  const content = within(review);
+
+  expect(review).not.toHaveAttribute("open");
+  expect(content.getByText("run-evidence")).toBeInTheDocument();
+  expect(content.getByText("teach-revision-2026-07-14")).toBeInTheDocument();
+  expect(content.getByText(
+    "fingerprint-0123456789abcdef0123456789abcdef")).toBeInTheDocument();
+  expect(content.getByText(/lesson-alpha/)).toHaveTextContent("revision 3");
+  expect(content.getByText(/lesson-beta/)).toHaveTextContent("revision 12");
+  expect(content.getByText("supplier-prices.xlsx")).toBeInTheDocument();
+  expect(content.getByText("supplier-prices")).toBeInTheDocument();
+  expect(content.getByText("source-version-2026-07-14-full"))
+    .toBeInTheDocument();
+  expect(content.getByText("direct-version-full-value"))
+    .toBeInTheDocument();
+  expect(content.getByText("artifact-1234567890")).toBeInTheDocument();
+  expect(content.getByText("artifact-revision-full-2026-07-14"))
+    .toBeInTheDocument();
+  expect(content.getByText(
+    "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"))
+    .toBeInTheDocument();
+
+  expect(content.queryByText("email-secret-1")).not.toBeInTheDocument();
+  expect(content.queryByText("Private email body")).not.toBeInTheDocument();
+  expect(content.queryByText("secret@example.com")).not.toBeInTheDocument();
+  expect(content.queryByText(/\/tmp\/secret/)).not.toBeInTheDocument();
+  expect(content.queryByText("ignored_path")).not.toBeInTheDocument();
+  expect(content.queryByText("artifact_path")).not.toBeInTheDocument();
+});
+
+test("review evidence starts collapsed and resets when the run changes", async () => {
+  const first = JSON.parse(JSON.stringify(detail));
+  first.run_id = "run-a";
+  first.assignment.teaching_revision = "revision-a";
+  (getAssignment as jest.Mock).mockResolvedValue(first);
+
+  const view = render(<AssignmentPanel linkedRunId="run-a" />);
+  const firstReview = await screen.findByTestId(
+    "assignment-review-evidence") as HTMLDetailsElement;
+  expect(firstReview.open).toBe(false);
+  firstReview.open = true;
+  expect(firstReview.open).toBe(true);
+
+  const second = JSON.parse(JSON.stringify(detail));
+  second.run_id = "run-b";
+  second.assignment.teaching_revision = "revision-b";
+  (getAssignment as jest.Mock).mockResolvedValue(second);
+  view.rerender(<AssignmentPanel linkedRunId="run-b" />);
+
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-review-evidence").textContent,
+  ).toContain("revision-b"));
+  const secondReview = screen.getByTestId(
+    "assignment-review-evidence") as HTMLDetailsElement;
+  expect(secondReview).not.toBe(firstReview);
+  expect(secondReview.open).toBe(false);
+});
+
+test("review evidence skips malformed values and states what is missing", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    run_id: "run-malformed",
+    assignment: {
+      ...detail.assignment,
+      teaching_revision: null,
+      teaching_fingerprint: { raw: "not text" },
+      effective_lesson_ids: [
+        null,
+        {},
+        { id: "", revision: 1 },
+        { id: 7, revision: 1 },
+        { id: "string-revision", revision: "2" },
+        { id: "negative-revision", revision: -1 },
+      ],
+      sources: [
+        null,
+        {},
+        {
+          kind: 7,
+          binding: {
+            original_file_name: "  ",
+            dataset_name: null,
+            sheet: 0,
+            source_version: {},
+            row_count: "not numeric",
+          },
+        },
+      ],
+      deliverables: [
+        {
+          deliverable_id: "keep-doc",
+          kind: "document",
+          artifact_revision: undefined,
+          sha256: 42,
+        },
+        {
+          deliverable_id: "",
+          kind: "document",
+          artifact_revision: "rev",
+          sha256: "sha",
+        },
+        {
+          deliverable_id: "email-1",
+          kind: "email_draft",
+          artifact_revision: "email-rev",
+          sha256: "email-sha",
+        },
+      ],
+    },
+  });
+
+  render(<AssignmentPanel linkedRunId="run-malformed" />);
+  const review = await screen.findByTestId("assignment-review-evidence");
+  const content = within(review);
+
+  expect(content.getByText("No effective lessons recorded."))
+    .toBeInTheDocument();
+  expect(content.getByText("No sources recorded.")).toBeInTheDocument();
+  expect(content.getByText("keep-doc")).toBeInTheDocument();
+  expect(content.getAllByText("Not recorded").length)
+    .toBeGreaterThanOrEqual(2);
+  expect(content.queryByText("[object Object]")).not.toBeInTheDocument();
+  expect(content.queryByText("string-revision")).not.toBeInTheDocument();
+  expect(content.queryByText("negative-revision")).not.toBeInTheDocument();
+  expect(content.queryByText("email-1")).not.toBeInTheDocument();
+});
+
 test.each([true, false])("email draft download respects owner access (%s)", async (owner) => {
   (getAssignment as jest.Mock).mockResolvedValue({
     ...detail,
@@ -3438,4 +3701,54 @@ test.each([true, false])("email draft download respects owner access (%s)", asyn
   } else {
     expect(within(artifacts).queryByRole("button", { name: "Download draft" })).not.toBeInTheDocument();
   }
+});
+
+
+test("completed assignment hides unfinished-work controls but keeps the result, downloads, and corrections", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      status: "completed",
+      mappings: [{
+        concept: "amount",
+        column: "Amount",
+        sheet: "Invoices",
+        source: "supplier-invoices",
+        source_version: "v1",
+        required_unit: "USD",
+        source_unit: "USD",
+        unit_authority: "source_evidence",
+        revision: 1,
+        teaching_revision: "teach-r1",
+        correctable: true,
+        available_columns: ["Amount", "Total"],
+        numeric_columns: ["Amount", "Total"],
+      }],
+      steps: detail.assignment.steps.map((step) => step.step_id === "doc"
+        ? { ...step, result_value: "42", result_unit: "USD", result_measure: "total" }
+        : step),
+    },
+  });
+  render(<AssignmentPanel />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  expect(within(panel).queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+  expect(within(panel).queryByRole("button", { name: "Reassess teaching" })).not.toBeInTheDocument();
+  expect(within(panel).queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+  expect(within(panel).getByText(/Result: 42 USD/)).toBeInTheDocument();
+  expect(within(panel).getByTestId("assignment-download-doc-1")).toBeInTheDocument();
+  expect(within(panel).getByTestId("mapping-correct-amount")).toBeInTheDocument();
+});
+
+test("waiting assignment still offers cancellation", async () => {
+  render(<AssignmentPanel />);
+  const panel = await screen.findByTestId("assignment-detail");
+  const cancel = within(panel).getByRole("button", { name: "Cancel" });
+  expect(cancel).toBeEnabled();
+
+  fireEvent.click(cancel);
+  await waitFor(() => expect(cancelAssignment).toHaveBeenCalledWith(
+    "run-1", "cancelled from panel",
+  ));
 });

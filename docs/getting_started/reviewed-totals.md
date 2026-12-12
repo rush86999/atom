@@ -19,10 +19,12 @@ an expense report to reconcile costs, or a price list to prepare a quote.
 If several sheets share a name, include the workbook name and check both
 names before starting. **Refresh data** returns to the recent list.
 
-Sheet search ranks up to 50 results from the latest 500 active catalog
-entries. Use a distinctive word with at least two English letters or digits.
-For uploaded documents, search for part of the filename, including accents.
-An empty result alone does not prove that a file is missing.
+**Find sources** searches active sheets across the workspace, including
+older workbooks. Use the exact sheet or file name to bring it to the top.
+For example, search for `料金表` to find a sheet with that name. The picker
+returns up to 50 matching sheets. For uploaded documents, search for part
+of the filename, including accents. If nothing appears, check the spelling
+and whether the source has finished syncing.
 
 ## Check one item in a report
 
@@ -37,8 +39,14 @@ which rows count. Capitalization matters. A sum includes every matching row,
 including duplicates. An unmatched sum waits for clarification. Selecting
 **All rows** on this sample gives **232,990.00 USD**.
 
-Use the same approach for a department expense report or a project total.
-For a record count, choose a regular document and **Count rows**.
+For a department expense report, select rows in one currency. Compare the
+reported sum with the subtotal for that currency. If they disagree, Atom
+holds the reply for clarification. A quote can have a different pre-tax
+subtotal because its final amount includes tax.
+
+For measurements such as energy use, choose **Document** and sum a column
+whose values all use the same unit. For a record count, choose **Document**
+and **Count rows**. The paired reply requires a monetary total.
 
 ## Prepare a quote from a price sheet
 
@@ -62,6 +70,49 @@ matches, confirm which entry applies before preparing another quote. If the
 currency differs, verify the source and terms. If the workbook changed,
 select the current version and check the mapping again. Keep the earlier
 assignment as a review record.
+
+### When a price has a status or validity period
+
+With **Use prices from selected source** enabled, Atom checks each selected
+row before preparing either download. A **Price Status** or **Price State**
+column must say `Active`, `Current` or `Approved` on that row. A blank,
+missing or unrecognized price status pauses the calculation. If both columns
+exist, both must pass. Capitalization is ignored, and headers such as
+`Price_Status`, `Price-Status` and `PriceState` work too.
+
+A general **Status** column can describe something else, such as fulfillment.
+Atom pauses for `Inactive`, `Expired`, `Retired` or `Superseded` there.
+A sheet without these columns still works.
+
+An approved rate can still be out of date. Atom checks these columns against
+the **UTC calendar date when it calculates the quote**. Both endpoints count.
+For example, a rate valid until 30 June is usable on 30 June UTC.
+
+| Date | Recognized headers |
+| --- | --- |
+| First day | Price Valid From, Price Effective From |
+| Last day | Price Valid Until, Price Valid To, Price Effective To, Price Expiry Date, Price Expiration Date |
+
+Use `YYYY-MM-DD` or an Excel date without a time of day. If a recognized
+column exists, fill it in for every selected row. An unreadable or conflicting
+date needs review. For an open-ended price list, omit the end column.
+
+Open **Price source** on the result to review a dated rate. **Checked on**
+shows the UTC day Atom calculated the result. Match each row number to the
+source and check its **From** and **Through** dates where supplied. These
+dates describe the rate. They do not set a deadline for accepting the quote.
+Reopening a saved result shows the original check. It does not refresh prices.
+
+Check customer terms, local cutoffs and any other date fields yourself.
+Atom does not infer what a generic **Date** column means. A downloaded
+quote can go stale. Recheck the source before sending it.
+
+If a rate has expired, confirm the replacement with the source owner and
+select the updated source for a new assignment. Keep the paused assignment
+for comparison. An active and an expired row for the same item still require
+clarification because the item match must be unique.
+
+### Supply a manual price
 
 To supply a price yourself, turn off source pricing and enter the unit price.
 A manually entered price has no verified workbook row. Review both downloads

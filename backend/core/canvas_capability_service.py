@@ -615,6 +615,12 @@ def policy_revision(manifest: Dict[str, Any]) -> str:
         # their old hash.
         "teaching_context": manifest.get("teaching_context") or {},
     }
+    # Deterministic manifests are executed by their ordered taught rules, so
+    # the full rule set is part of the effective policy. Model and legacy
+    # manifests intentionally keep the prior hash.
+    if manifest.get("assessment_mode") == "deterministic":
+        policy["assessment_mode"] = "deterministic"
+        policy["decision_rules"] = manifest.get("decision_rules") or []
     return _sha256_json(policy)[:16]
 
 

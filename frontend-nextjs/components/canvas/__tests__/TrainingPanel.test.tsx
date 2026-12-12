@@ -634,6 +634,247 @@ describe('TrainingPanel teaching point editing', () => {
     expect(screen.getAllByTestId('teaching-point-edit')).toHaveLength(2);
     expect(screen.queryAllByTestId('teaching-point-delete')).toHaveLength(0);
   });
+
+  it('saves only changed format keys and lets the backend keep unknown settings', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [{
+        id: 'log:0',
+        source: 'teacher',
+        topic: 'document style',
+        text: 'Use Arial 11 for documents.',
+        format_spec: {
+          font_name: 'Arial',
+          font_size: 11,
+          heading_order: ['Summary', 'Details'],
+          table_columns: ['Item', 'Amount'],
+          greeting: 'Dear customer',
+          signature: 'The team',
+          subject_prefix: '[Invoice]',
+          line_spacing: 1.5,
+        },
+      }],
+    }));
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    expect(screen.getByTestId('teaching-point-font_name')).toHaveValue('Arial');
+    expect(screen.getByTestId('teaching-point-font_size')).toHaveValue('11');
+    expect(screen.getByTestId('teaching-point-heading_order')).toHaveValue('Summary, Details');
+
+    fireEvent.change(screen.getByTestId('teaching-point-text-input'), {
+      target: { value: 'Use Georgia 14 for documents.' },
+    });
+    fireEvent.change(screen.getByTestId('teaching-point-font_name'), {
+      target: { value: 'Georgia' },
+    });
+    fireEvent.change(screen.getByTestId('teaching-point-font_size'), {
+      target: { value: '14' },
+    });
+    fireEvent.change(screen.getByTestId('teaching-point-heading_order'), {
+      target: { value: 'Details, Summary' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-save'));
+
+    await waitFor(() =>
+      expect(mockApi.updateTeachingPoint).toHaveBeenCalledWith('agent-1', 'log:0', {
+        text: 'Use Georgia 14 for documents.',
+        topic: 'document style',
+        format_spec: {
+          font_name: 'Georgia',
+          font_size: 14,
+          heading_order: ['Details', 'Summary'],
+        },
+      })
+    );
+    // Unknown and untouched keys are not rewritten by the panel.
+    const patch = mockApi.updateTeachingPoint.mock.calls[0][2];
+    expect(patch.format_spec).not.toHaveProperty('line_spacing');
+    expect(patch.format_spec).not.toHaveProperty('greeting');
+    expect(patch.format_spec).not.toHaveProperty('table_columns');
+  });
+
+  it('document font-only points show only the fields they actually have', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [{
+        id: 'log:0',
+        source: 'teacher',
+        topic: 'document style',
+        text: 'Use Georgia 14 for documents.',
+        format_spec: { font_name: 'Georgia', font_size: 14 },
+      }],
+    }));
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    expect(screen.getByTestId('teaching-point-format-editor')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-point-font_name')).toHaveValue('Georgia');
+    expect(screen.getByTestId('teaching-point-font_size')).toHaveValue('14');
+    // Email keys belong to a different output type and were never taught here.
+    expect(screen.queryByTestId('teaching-point-greeting')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-point-signature')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-point-subject_prefix')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-point-heading_order')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-point-table_columns')).not.toBeInTheDocument();
+  });
+
+  it('context-only points have no format editor', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [{
+        id: 'log:0',
+        source: 'teacher',
+        topic: 'sales context',
+        text: 'Only apply this to sales work.',
+        context: { business_category: 'sales' },
+      }],
+    }));
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    expect(screen.queryByTestId('teaching-point-format-editor')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-point-font_name')).not.toBeInTheDocument();
+  });
+
+  it('rejects a comma-only list change instead of saving an empty array', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [{
+        id: 'log:0',
+        source: 'teacher',
+        topic: 'document style',
+        text: 'Order the summary before details.',
+        format_spec: { heading_order: ['Summary', 'Details'] },
+      }],
+    }));
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    fireEvent.change(screen.getByTestId('teaching-point-heading_order'), {
+      target: { value: ',' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-save'));
+
+    expect(mockApi.updateTeachingPoint).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/cannot be blank/);
+  });
+
+  it('rejects noninteger and out-of-range font sizes without saving', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [{
+        id: 'log:0',
+        source: 'teacher',
+        topic: 'document style',
+        text: 'Use Arial 11 for documents.',
+        format_spec: { font_name: 'Arial', font_size: 11 },
+      }],
+    }));
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    const size = screen.getByTestId('teaching-point-font_size');
+    for (const invalid of ['7', '33', '11.5', 'abc']) {
+      fireEvent.change(size, { target: { value: invalid } });
+      fireEvent.click(screen.getByTestId('teaching-point-save'));
+      expect(mockApi.updateTeachingPoint).not.toHaveBeenCalled();
+    }
+    expect(screen.getByRole('alert')).toHaveTextContent(/between 8 and 32/);
+  });
+
+  it('accepts the inclusive font-size bounds', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [{
+        id: 'log:0',
+        source: 'teacher',
+        topic: 'document style',
+        text: 'Use Arial 11 for documents.',
+        format_spec: { font_name: 'Arial', font_size: 11 },
+      }],
+    }));
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    fireEvent.change(screen.getByTestId('teaching-point-font_size'), {
+      target: { value: '8' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-save'));
+
+    await waitFor(() =>
+      expect(mockApi.updateTeachingPoint).toHaveBeenCalledWith('agent-1', 'log:0', {
+        text: 'Use Arial 11 for documents.',
+        topic: 'document style',
+        format_spec: { font_size: 8 },
+      })
+    );
+  });
+
+  it('keeps the ordinary text-only payload when the format is untouched', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [{
+        id: 'log:0',
+        source: 'teacher',
+        topic: 'email tone',
+        text: 'Keep refund emails short.',
+        format_spec: {
+          font_name: 'Arial',
+          font_size: 11,
+          heading_order: ['Summary', 'Details'],
+        },
+      }],
+    }));
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    fireEvent.change(screen.getByTestId('teaching-point-text-input'), {
+      target: { value: 'Keep refund emails short and clear.' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-save'));
+
+    await waitFor(() =>
+      expect(mockApi.updateTeachingPoint).toHaveBeenCalledWith('agent-1', 'log:0', {
+        text: 'Keep refund emails short and clear.',
+        topic: 'email tone',
+      })
+    );
+  });
+
+  it('does not leak format drafts across cancel or point switching', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [
+        { id: 'log:1', source: 'teacher', topic: 'doc a', text: 'Doc A', format_spec: { font_name: 'Arial', font_size: 11 } },
+        { id: 'log:0', source: 'teacher', topic: 'doc b', text: 'Doc B', format_spec: { font_name: 'Georgia', font_size: 14 } },
+      ],
+    }));
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(2));
+
+    fireEvent.click(screen.getAllByTestId('teaching-point-edit')[0]);
+    fireEvent.change(screen.getByTestId('teaching-point-font_name'), {
+      target: { value: 'Leaked font' },
+    });
+    fireEvent.change(screen.getByTestId('teaching-point-font_size'), {
+      target: { value: '20' },
+    });
+
+    // Cancel clears the draft; reopening shows the stored values again.
+    fireEvent.click(screen.getByTestId('teaching-point-cancel'));
+    fireEvent.click(screen.getAllByTestId('teaching-point-edit')[0]);
+    expect(screen.getByTestId('teaching-point-font_name')).toHaveValue('Arial');
+    expect(screen.getByTestId('teaching-point-font_size')).toHaveValue('11');
+
+    // Switching directly to another point rebuilds from that point, not the draft.
+    fireEvent.change(screen.getByTestId('teaching-point-font_name'), {
+      target: { value: 'Leaked again' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    expect(screen.getByTestId('teaching-point-font_name')).toHaveValue('Georgia');
+    expect(screen.getByTestId('teaching-point-font_size')).toHaveValue('14');
+    expect(mockApi.updateTeachingPoint).not.toHaveBeenCalled();
+  });
 });
 
 

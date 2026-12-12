@@ -24,19 +24,27 @@ extension was never captured, so no switch is declared or sent there.
 
 Ollama local route
 ------------------
-The exact local route ``ollama``/``llama3.1:8b`` on loopback
-``http://127.0.0.1:11434/v1`` (and the documented-equivalent
-``http://localhost:11434/v1`` spelling, Atom's existing local default) is
-declared JSON-only from local runtime evidence on 2026-11-18: the same Chat
-turn interpretation call produced no tool call under Instructor's forced
-``tools`` protocol and exhausted its retries, while the same call with
+The exact local route ``ollama``/``llama3.1:8b`` is declared JSON-only for
+three exact loopback ``/v1`` endpoints. The original 2026-11-18 evidence is on
+``http://127.0.0.1:11434/v1`` and its documented-equivalent
+``http://localhost:11434/v1`` spelling (Atom's existing local default): the
+same Chat turn interpretation call produced no tool call under Instructor's
+forced ``tools`` protocol and exhausted its retries, while the same call with
 Instructor JSON returned a valid Pydantic interpretation (one action, no
-error) in 12.08s. Ollama documents local structured outputs/JSON
+error) in 12.08s. A separate 2026-12-11 observation adds only the exact Atom
+isolated local qualification server ``http://127.0.0.1:11436/v1``: a real
+signed Chat interpretation TOOLS request failed with no tool calls and a 95s
+interrupted turn; on the same endpoint JSON interpretation worked, and two
+synthetic handoff memo requests after an output-source fix completed in 22.5s
+and 24.4s with the draft persisted and reopened. Ollama documents local
+structured outputs/JSON
 (<https://docs.ollama.com/capabilities/structured-outputs>) and the local
 OpenAI-compatible ``/v1`` surface
 (<https://docs.ollama.com/api/openai-compatibility>); cloud endpoints lack
-structured outputs and are not attested here. No other Ollama model, cloud
-host, port, path, or thinking/logprobs extension inherits this declaration.
+structured outputs and are not attested here. ``localhost:11436`` is NOT
+attested, and no other Ollama model, cloud host, port, path, or
+thinking/logprobs extension inherits this declaration. This records wire
+observations only, not model quality.
 
 Scope rule: EXACT ROUTES AND ENDPOINTS ONLY
 ==========================================
@@ -64,9 +72,11 @@ the attested route. Therefore:
 * a declared label sent to an OVERRIDDEN, missing, or look-alike endpoint is
   NOT declared — the endpoint identity is part of the route, so the caller
   keeps the historical payload and reactive recovery;
-* ``ollama``/``llama3.1:8b`` is declared JSON-only for the two exact loopback
-  ``/v1`` endpoints; an Ollama cloud host, another model/port/path, or the
-  native ``/api`` surface inherits nothing;
+* ``ollama``/``llama3.1:8b`` is declared JSON-only for the three exact
+  loopback ``/v1`` endpoints — the two 11434 spellings plus
+  ``http://127.0.0.1:11436/v1`` — and nothing else; ``localhost:11436``, an
+  Ollama cloud host, another model/port/path, or the native ``/api`` surface
+  inherits nothing;
 * ``opencode``, ``zen``, ``openrouter`` and every other gateway are NOT
   declared for DeepSeek models — no source establishes their translation, so
   Go evidence is never transplanted to them.
@@ -225,13 +235,17 @@ _GO_OPENCODE_ENDPOINTS = (
     "https://opencode.ai/inference/go/openai/v1",
 )
 
-#: The two loopback spellings of Ollama's local OpenAI-compatible base path.
-#: ``localhost`` and ``127.0.0.1`` are the same documented local service, and
-#: ``localhost:11434/v1`` is Atom's existing local default. The native ``/api``
-#: path, another port/scheme/host, and every cloud endpoint are NOT attested.
+#: The exact loopback endpoints of Ollama's local OpenAI-compatible base path.
+#: ``localhost:11434`` and ``127.0.0.1:11434`` are the same documented local
+#: service, and ``localhost:11434/v1`` is Atom's existing local default;
+#: ``http://127.0.0.1:11436/v1`` is Atom's isolated local qualification
+#: server, attested separately on 2026-12-11. Its ``localhost:11436`` spelling
+#: is NOT attested. The native ``/api`` path, another port/scheme/host, and
+#: every cloud endpoint are NOT attested; there is no generic port match.
 _OLLAMA_LOCAL_ENDPOINTS = (
     "http://127.0.0.1:11434/v1",
     "http://localhost:11434/v1",
+    "http://127.0.0.1:11436/v1",
 )
 
 #: The verifier-facing capability catalogue. EXACT route keys only.
@@ -239,9 +253,10 @@ _OLLAMA_LOCAL_ENDPOINTS = (
 #: Native identifiers are limited to the two the first-party endpoint itself
 #: reported as supported (2026-09-16). Go is limited to the single route with
 #: served evidence (2026-10-18). Ollama is limited to the one local route with
-#: runtime evidence (2026-11-18) and its two loopback ``/v1`` spellings.
-#: Everything else resolves to ``None`` and keeps the historical payload plus
-#: reactive recovery.
+#: runtime evidence (2026-11-18) plus the separate 2026-12-11 observation at
+#: the isolated qualification endpoint, and to those three exact loopback
+#: ``/v1`` spellings. Everything else resolves to ``None`` and keeps the
+#: historical payload plus reactive recovery.
 _DECLARATIONS: Tuple[RouteWireDeclaration, ...] = (
     RouteWireDeclaration(
         provider_id="deepseek",
@@ -340,19 +355,28 @@ _DECLARATIONS: Tuple[RouteWireDeclaration, ...] = (
             "at https://docs.ollama.com/capabilities/structured-outputs and "
             "the local OpenAI-compatible /v1 surface at "
             "https://docs.ollama.com/api/openai-compatibility (retrieved "
-            "2026-11-18). No cloud endpoint, other model, other port/path, "
-            "or thinking switch is attested"),
+            "2026-11-18). No cloud endpoint, other model, or thinking switch "
+            "is attested. Separate 2026-12-11 observation at the Atom isolated "
+            "local qualification server http://127.0.0.1:11436/v1: a real "
+            "signed Chat interpretation TOOLS request failed with no tool "
+            "calls and a 95s interrupted turn; on the same endpoint the JSON "
+            "interpretation worked, and two synthetic handoff memo requests "
+            "after an output-source fix completed in 22.5s and 24.4s with the "
+            "draft persisted and reopened. This adds only that endpoint's "
+            "runtime JSON evidence; no other port/path (including "
+            "localhost:11436) and no model-quality claim is made"),
         attested_endpoints=_OLLAMA_LOCAL_ENDPOINTS,
         # JSON mode needs no vendor thinking switch, and none was captured on
-        # this local route.
+        # these local routes.
         requires_thinking_disabled=False,
         supports_logprobs=False,
         logprobs_note=(
             "CONSERVATIVE REQUEST POLICY, not a model-family claim: neither "
-            "the local JSON runtime evidence nor the cited Ollama "
+            "the 2026-11-18 local JSON runtime evidence, the 2026-12-11 "
+            "qualification-endpoint observation, nor the cited Ollama "
             "OpenAI-compatibility/structured-output documentation attests "
-            "logprobs on this exact route, so the optional soft-SC weighting "
-            "is skipped"),
+            "logprobs on these exact routes, so the optional soft-SC "
+            "weighting is skipped"),
     ),
 )
 

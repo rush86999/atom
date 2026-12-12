@@ -181,3 +181,130 @@ class TestProbeHelper:
             side_effect=OSError("refused"),
         ):
             assert or_._probe_ollama("localhost", 11434) is False
+
+
+class _FakeProbeResponse:
+    def __init__(self, status_code=200, payload=None, json_exc=None):
+        self.status_code = status_code
+        self._payload = payload
+        self._json_exc = json_exc
+
+    def json(self):
+        if self._json_exc is not None:
+            raise self._json_exc
+        return self._payload
+
+
+def _fake_async_client(response):
+    class FakeAsyncClient:
+        instances = []
+
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.calls = []
+            FakeAsyncClient.instances.append(self)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc_info):
+            return False
+
+        async def get(self, url, **kwargs):
+            self.calls.append((url, kwargs))
+            return response
+
+    return FakeAsyncClient
+
+
+class TestProbeModels:
+    def _get(self, client, response, base_url="http://localhost:11434"):
+        FakeAsyncClient = _fake_async_client(response)
+        with patch.dict(os.environ, {"OLLAMA_BASE_URL": base_url}), \
+             patch.object(or_, "_probe_ollama", return_value=True), \
+             patch.object(or_.httpx, "AsyncClient", FakeAsyncClient):
+            resp = client.get("/api/onboarding/probe-ollama?include_models=true")
+        return resp, FakeAsyncClient
+
+    def test_models_available_uses_tags_path_and_no_redirects(self, client):
+        resp, FakeAsyncClient = self._get(
+            client,
+            _FakeProbeResponse(payload={"models": [{"name": "llama3:latest"}]}),
+            base_url="http://10.0.0.5:1234/v1/",
+        )
+        assert resp.status_code == 200
+        assert resp.json()["data"]["model_status"] == "available"
+        seen = FakeAsyncClient.instances[0]
+        assert seen.calls == [("http://10.0.0.5:1234/api/tags", {})]
+        assert seen.kwargs["follow_redirects"] is False
+        assert seen.kwargs["timeout"] == 1.5
+
+    def test_models_empty(self, client):
+        resp, _ = self._get(client, _FakeProbeResponse(payload={"models": []}))
+        assert resp.json()["data"]["model_status"] == "empty"
+
+    def test_models_http_error_is_unreadable(self, client):
+        resp, _ = self._get(client, _FakeProbeResponse(status_code=500))
+        assert resp.json()["data"]["model_status"] == "unreadable"
+
+    def test_models_invalid_json_is_unreadable(self, client):
+        resp, _ = self._get(
+            client,
+            _FakeProbeResponse(json_exc=ValueError("not json")),
+        )
+        assert resp.json()["data"]["model_status"] == "unreadable"
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {},
+            [],
+            {"models": None},
+            {"models": "not-a-list"},
+            {"models": [{}]},
+            {"models": [{"name": ""}]},
+            {"models": [{"name": "   "}]},
+            {"models": [{"name": 123}]},
+        ],
+    )
+    def test_malformed_payload_is_unreadable(self, client, payload):
+        resp, _ = self._get(client, _FakeProbeResponse(payload=payload))
+        assert resp.json()["data"]["model_status"] == "unreadable"
+
+    def test_models_available_if_any_named_model(self, client):
+        resp, _ = self._get(
+            client,
+            _FakeProbeResponse(
+                payload={"models": [{"name": ""}, {"name": "llama3"}]}
+            ),
+        )
+        assert resp.json()["data"]["model_status"] == "available"
+
+    def test_unreachable_skips_http_and_reports_unavailable(self, client):
+        FakeAsyncClient = _fake_async_client(None)
+        with patch.object(or_, "_probe_ollama", return_value=False), \
+             patch.object(or_.httpx, "AsyncClient", FakeAsyncClient):
+            resp = client.get("/api/onboarding/probe-ollama?include_models=true")
+        data = resp.json()["data"]
+        assert data["reachable"] is False
+        assert data["model_status"] == "unavailable"
+        assert FakeAsyncClient.instances == []
+        assert resp.json()["message"] == "Ollama not detected"
+
+    @pytest.mark.parametrize("query", ["", "?include_models=false"])
+    def test_old_callers_get_original_response_and_no_http(self, client, query):
+        with patch.object(or_, "_probe_ollama", return_value=True), \
+             patch.object(
+                 or_.httpx,
+                 "AsyncClient",
+                 side_effect=AssertionError("old callers must not fetch models"),
+             ):
+            resp = client.get(f"/api/onboarding/probe-ollama{query}")
+        assert resp.status_code == 200
+        assert resp.json()["data"] == {
+            "reachable": True,
+            "host": "localhost",
+            "port": 11434,
+            "install_url": "https://ollama.com/download",
+        }
+        assert resp.json()["message"] == "Ollama reachable"

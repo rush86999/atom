@@ -639,6 +639,104 @@ def test_cancellation_prevents_unstarted_effect(env, monkeypatch):
     assert not outbox.exists() or not outbox.read_text().strip()
 
 
+def test_cancel_on_completed_assignment_is_status_read_and_keeps_evidence(env):
+    async def prepare_quote(inputs, context):
+        return {
+            "status": "applied",
+            "summary": "quote prepared",
+            "value": "42.00",
+            "unit": "USD",
+            "evidence": [{"kind": "calculation", "ref": "quote-evidence"}],
+        }
+
+    env["registry"].register("test.completed.quote", prepare_quote)
+    steps = [new_step(
+        step_id="quote", title="Prepare the quote",
+        operation_type="calculate", adapter="test.completed.quote",
+        effect="local")]
+    run_id, _ = _create(
+        env, objective="Completed quote", steps=steps, teaching=_teaching())
+    completed = _run(env["executor"].execute(run_id))
+    assert completed["assignment"]["status"] == "completed", completed
+
+    before = env["lifecycle"].get_task(run_id)
+    before_assignment = copy.deepcopy(before["assignment"])
+    before_evidence = copy.deepcopy(
+        step_by_id(before_assignment, "quote")["result"]["evidence"])
+    run_before = env["runs"].get_run(run_id) or {}
+
+    result = env["executor"].cancel(
+        run_id, reason="owner cancelled", cancelled_by="owner")
+
+    after = env["lifecycle"].get_task(run_id)
+    run_after = env["runs"].get_run(run_id) or {}
+    assert result["assignment"]["status"] == "completed"
+    assert after["task_version"] == before["task_version"]
+    assert after["task_revision"] == before["task_revision"]
+    assert after["assignment"] == before_assignment
+    assert step_by_id(after["assignment"], "quote")["result"]["evidence"] == (
+        before_evidence)
+    assert run_after.get("status") == run_before.get("status")
+    assert run_after.get("waiting_on") == run_before.get("waiting_on")
+
+
+def test_cancel_completion_race_at_fresh_cas_writes_no_cancel(env, monkeypatch):
+    async def prepare_quote(inputs, context):
+        return {"status": "applied", "summary": "quote prepared"}
+
+    env["registry"].register("test.race.quote", prepare_quote)
+    steps = [new_step(
+        step_id="quote", title="Prepare the quote",
+        operation_type="calculate", adapter="test.race.quote",
+        effect="local")]
+    run_id, _ = _create(
+        env, objective="Racing quote", steps=steps, teaching=_teaching())
+
+    def seed_evidence(record, assignment):
+        step = step_by_id(assignment, "quote")
+        step["status"] = "applied"
+        step["result"] = {
+            "summary": "quote in progress",
+            "evidence": [{"kind": "calculation", "ref": "race-evidence"}],
+        }
+        return assignment, {}
+
+    env["lifecycle"].mutate_assignment(
+        run_id, seed_evidence, rationale="seed race evidence")
+    seeded = step_by_id(env["lifecycle"].get_assignment(run_id), "quote")
+    evidence_before = copy.deepcopy(seeded["result"]["evidence"])
+
+    original = env["lifecycle"].mutate_assignment_and_task
+    race = {}
+
+    def complete_before_cancel(race_run_id, compute, **kwargs):
+        def mark_completed(record, assignment):
+            completed = copy.deepcopy(assignment)
+            completed["status"] = "completed"
+            completed["completed_at"] = datetime.now(timezone.utc).isoformat()
+            return completed, {"status": "completed"}
+
+        env["lifecycle"].mutate_assignment(
+            race_run_id, mark_completed, rationale="race completion")
+        race["record"] = env["lifecycle"].get_task(race_run_id)
+        return original(race_run_id, compute, **kwargs)
+
+    monkeypatch.setattr(
+        env["lifecycle"], "mutate_assignment_and_task", complete_before_cancel)
+
+    result = env["executor"].cancel(
+        run_id, reason="owner cancelled", cancelled_by="owner")
+
+    after = env["lifecycle"].get_task(run_id)
+    assert result["assignment"]["status"] == "completed"
+    assert after == race["record"]
+    assert after["assignment"]["status"] == "completed"
+    assert after["task_revision"].get("authorization") != "cancelled"
+    assert step_by_id(
+        after["assignment"], "quote")["result"]["evidence"] == evidence_before
+    assert (env["runs"].get_run(run_id) or {}).get("status") != "cancelled"
+
+
 @pytest.mark.parametrize(
     "incomplete_first,interrupt_resume,replace_before_settlement",
     [(False, False, False), (True, False, False), (True, True, False),

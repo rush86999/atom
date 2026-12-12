@@ -39,10 +39,12 @@ from __future__ import annotations
 from tests.extraction_fixtures import current_extraction_prefix
 
 import contextlib
+import io
 import json
 import uuid
 
 import pytest
+from openpyxl import Workbook
 
 import api.document_routes as routes
 import core.database as database_module
@@ -59,6 +61,31 @@ def _post_upload(ctx, text: str, name: str = "mirror-probe.txt"):
     return ctx.client.post(
         "/api/documents/upload",
         files={"file": (name, text.encode("utf-8"), "text/plain")},
+    )
+
+
+_XLSX_MEDIA_TYPE = (
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+)
+
+
+def _xlsx_bytes() -> bytes:
+    """Real XLSX bytes, generated in memory rather than a synthetic text body."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Upload"
+    sheet.append(["name", "amount"])
+    sheet.append(["alpha", 1])
+    sheet.append(["beta", 2])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def _post_upload_bytes(ctx, payload: bytes, name: str, content_type: str):
+    return ctx.client.post(
+        "/api/documents/upload",
+        files={"file": (name, payload, content_type)},
     )
 
 
@@ -267,6 +294,53 @@ def test_offline_csv_upload_reads_back_stored_embedding_status(
     assert vector_row is not None, (
         "the upload did not persist an indexed row for its returned id")
     assert vector_row["vector"] is None
+
+
+def test_offline_xlsx_upload_reads_back_stored_embedding_status(
+        exported, monkeypatch, tmp_path):
+    """Real XLSX bytes join offline TXT/CSV without fabricating a vector."""
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setattr(
+        exported.handler, "embed_text", lambda *args, **kwargs: None)
+
+    response = _post_upload_bytes(
+        exported, _xlsx_bytes(), "offline-control.xlsx", _XLSX_MEDIA_TYPE)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["metadata"]["embedding_status"] == "unavailable"
+
+    doc_id = body["id"]
+    vector_row = _vector_state(exported.handler).get(str(doc_id))
+    assert vector_row is not None, (
+        "the upload did not persist an indexed row for its returned id")
+    assert vector_row["vector"] is None
+    assert "alpha" in vector_row["text"], (
+        "the indexed row must carry the real extracted XLSX text, not a "
+        "fabricated placeholder")
+
+
+def test_online_xlsx_upload_does_not_store_a_fake_vector(
+        exported, monkeypatch, tmp_path):
+    """Online XLSX remains embedding-required: no unembedded row is admitted."""
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        exported.handler, "embed_text", lambda *args, **kwargs: None)
+
+    import core.embedding_service as embedding_service
+
+    monkeypatch.setattr(
+        embedding_service, "local_embedding_files_only", lambda: False)
+
+    vector_before = _vector_state(exported.handler)
+    response = _post_upload_bytes(
+        exported, _xlsx_bytes(), "online-control.xlsx", _XLSX_MEDIA_TYPE)
+
+    assert response.status_code >= 400, (
+        "online XLSX must not succeed without a real embedding: "
+        f"{response.text!r}")
+    assert _vector_state(exported.handler) == vector_before, (
+        "online XLSX wrote a vector row despite the missing embedding")
 
 
 def test_sql_mirror_commit_failure_is_not_acknowledged_as_success(

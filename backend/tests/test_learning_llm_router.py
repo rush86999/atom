@@ -3,6 +3,9 @@ Tests for Learning-Based LLM Router
 
 Tests RouteLLM-style routing with preference data collection.
 """
+import asyncio
+import threading
+
 import pytest
 from unittest.mock import Mock, patch, AsyncMock
 from datetime import datetime, timezone, timedelta
@@ -15,6 +18,24 @@ from core.learning_llm_router import (
     RoutingResult,
     RoutingFeedback,
 )
+
+
+class _TrackingLock:
+    """Wrap a lock to record acquire attempts made by test threads/tasks."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self.attempted = threading.Event()
+        self.attempts = []
+
+    def acquire(self, blocking=True):
+        acquired = self._inner.acquire(blocking=blocking)
+        self.attempts.append((threading.current_thread().name, acquired))
+        self.attempted.set()
+        return acquired
+
+    def release(self):
+        self._inner.release()
 
 
 class TestModelSpec:
@@ -378,6 +399,149 @@ class TestLearningBasedRouter:
         # Should have triggered retraining
         key = "tenant-1:code_generation"
         assert len(router._preference_data[key]) == 10
+
+    def test_record_feedback_serializes_across_threads_and_loops(self, router):
+        """Two threads with separate loops serialize without losing feedback."""
+        router._persist_feedback = Mock(return_value="inserted")
+        # Trigger the awaited retrain on the first feedback.
+        router._min_samples_per_model = 1
+
+        tracking = _TrackingLock(router._state_lock)
+        router._state_lock = tracking
+
+        retrain_entered = threading.Event()
+        retrain_release = threading.Event()
+        results = {}
+        errors = []
+
+        async def blocking_retrain(tenant_id, task_type):
+            retrain_entered.set()
+            while not retrain_release.is_set():
+                await asyncio.sleep(0.001)
+
+        router._retrain_router = blocking_retrain
+
+        def run_feedback(name):
+            async def _run():
+                feedback = RoutingFeedback(
+                    routing_result_id=f"result-{name}",
+                    tenant_id="tenant-concurrent",
+                    model_id=f"model-{name}",
+                    task_type="code_generation",
+                    success=True,
+                    quality_satisfied=True,
+                    cost_within_budget=True,
+                )
+                return await router.record_feedback(feedback)
+
+            try:
+                results[name] = asyncio.run(_run())
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append((name, exc))
+
+        first = threading.Thread(
+            target=run_feedback,
+            args=("first",),
+            name="feedback-first",
+            daemon=True,
+        )
+        second = threading.Thread(
+            target=run_feedback,
+            args=("second",),
+            name="feedback-second",
+            daemon=True,
+        )
+
+        first.start()
+        second_started = False
+        try:
+            assert retrain_entered.wait(timeout=5), "first never reached retrain"
+            # Ignore the first thread's successful acquire. Any later attempt
+            # must come from the second thread while the first holds the lock.
+            tracking.attempted.clear()
+            second.start()
+            second_started = True
+            assert tracking.attempted.wait(timeout=5), (
+                "second never attempted to acquire the state lock"
+            )
+            assert ("feedback-second", False) in tracking.attempts
+            assert "second" not in results
+            assert second.is_alive()
+        finally:
+            retrain_release.set()
+            first.join(timeout=5)
+            if second_started:
+                second.join(timeout=5)
+
+        assert not first.is_alive()
+        assert not second.is_alive()
+        assert errors == []
+        assert results == {"first": "inserted", "second": "inserted"}
+
+        key = "tenant-concurrent:code_generation"
+        assert [
+            fb.routing_result_id for fb in router._preference_data[key]
+        ] == ["result-first", "result-second"]
+        assert router._persist_feedback.call_count == 2
+
+    @pytest.mark.asyncio
+    async def test_cancelled_waiting_record_feedback_allows_later_acquisition(
+        self, router
+    ):
+        """Cancelling a task waiting for the state lock must not leak the lock."""
+        router._persist_feedback = Mock(return_value="inserted")
+        router._min_samples_per_model = 1000
+
+        tracking = _TrackingLock(router._state_lock)
+        router._state_lock = tracking
+
+        feedback = RoutingFeedback(
+            routing_result_id="result-cancelled",
+            tenant_id="tenant-cancel",
+            model_id="gpt-4o",
+            task_type="code_generation",
+            success=True,
+            quality_satisfied=True,
+            cost_within_budget=True,
+        )
+        key = "tenant-cancel:code_generation"
+
+        assert tracking.acquire(blocking=False)
+        tracking.attempted.clear()
+        task = None
+        try:
+            task = asyncio.create_task(router.record_feedback(feedback))
+            # Let the task run up to its first contention await.
+            await asyncio.sleep(0)
+            assert tracking.attempted.is_set(), (
+                "waiting task never attempted the contended lock"
+            )
+            assert tracking.attempts[-1][1] is False
+            assert not task.done()
+
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+            assert key not in router._preference_data
+            assert router._persist_feedback.call_count == 0
+        finally:
+            if task is not None and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+            tracking.release()
+
+        # The cancelled waiter never owned the lock; a fresh call must acquire
+        # it promptly and record exactly one feedback event.
+        result = await asyncio.wait_for(
+            router.record_feedback(feedback), timeout=2
+        )
+        assert result == "inserted"
+        assert len(router._preference_data[key]) == 1
+        assert router._persist_feedback.call_count == 1
 
     @pytest.mark.asyncio
     async def test_get_routing_statistics(self, router):

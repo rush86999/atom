@@ -18,6 +18,7 @@ from core.turn_decision import (
     AUTH_GRANTED,
     AUTH_NEEDS_CONFIRMATION,
     AUTH_NEEDS_GRANT,
+    _requested_sources,
     _user_grounded_edit_instruction,
     _source_family_key,
     apply_degraded_continuation_references,
@@ -581,3 +582,90 @@ def test_cross_source_and_compound_actions_keep_interpretation():
     assert deterministic_source_read_ready(
         follow_up, follow_session, follow_decision) is None, (
         "a follow-up search must retain the interpretation path")
+
+
+# ---------------------------------------------------------------------------
+# Output roles are not requested sources
+# ---------------------------------------------------------------------------
+
+def test_newly_authored_output_roles_are_not_requested_sources():
+    """A noun immediately preceded by an authoring command names what is
+    being CREATED, not a source to consult. The same noun still counts
+    when it names an input."""
+    for message in (
+            "draft a message",
+            "compose a note",
+            "write a memo from the attached memo",
+            "draft an email using my emails",
+            "consult my notes and write a document",
+            "write a summary of a memo"):
+        sources = _requested_sources(message)
+        if message in ("write a memo from the attached memo",
+                       "write a summary of a memo"):
+            assert sources == ["memo"], (message, sources)
+        elif message == "draft an email using my emails":
+            assert sources == ["emails"], (message, sources)
+        elif message == "consult my notes and write a document":
+            assert sources == ["notes"], (message, sources)
+        else:
+            assert sources == [], (message, sources)
+
+    for message in (
+            "search sent emails",
+            "find the shared document",
+            "forward the memo",
+            "prepare the existing file"):
+        assert _requested_sources(message), message
+
+
+def test_authored_memo_regression_has_no_required_source_lookup():
+    """An authored memo names no source to consult: the output-role nouns
+    ("memo", "draft text") are what is being CREATED, so references.sources
+    stays empty. Evidence is still required because extract_request_assignments
+    records the writing instruction itself as an additional_action. An
+    additional action is distinct from a source lookup: it keeps the turn
+    from being treated as evidence-free without asking the planner to read.
+    """
+    from core.chat_tool_planner import _required_read_authority
+
+    message = (
+        "Write a short internal handoff memo titled Cedar Dispatch. Include "
+        "both facts exactly: 24 cartons are ready and pickup is Friday. "
+        "Return only the draft text here.")
+    decision = build_turn_decision(
+        message, {"id": "s-output"}, session_id="s-output")
+    assert decision["references"]["sources"] == [], decision["references"]
+    assert turn_evidence_required(decision) is True, (
+        "the writing instruction is an additional action, not a source "
+        "lookup: evidence is required but no read is")
+    authority = _required_read_authority(
+        {"required": turn_evidence_required(decision),
+         "sources": decision["references"]["sources"]},
+        message)
+    assert authority["fires"] is False
+    assert authority["kinds"] == []
+
+    # Positive counterpart: an actual requested source must still fire the
+    # planner read, even beside an authored output.
+    lookup_message = "Search my documents and write a memo"
+    lookup_decision = build_turn_decision(
+        lookup_message, {"id": "s-output"}, session_id="s-output")
+    lookup_authority = _required_read_authority(
+        {"required": turn_evidence_required(lookup_decision),
+         "sources": lookup_decision["references"]["sources"]},
+        lookup_message)
+    assert lookup_authority["fires"] is True
+    assert lookup_authority["kinds"]
+
+
+def test_return_only_draft_text_does_not_hide_following_source_nouns():
+    """The "return only the draft" output role is limited to the literal
+    noun "text"; a following noun still names a source to consult."""
+    assert _requested_sources(
+        "Return only the draft emails from my inbox") == ["emails", "inbox"]
+    assert _requested_sources(
+        "Return only the draft and documents") == ["documents"]
+    assert _requested_sources("Return only the draft, emails") == ["emails"]
+    assert _requested_sources("Return only the draft text here") == []
+    assert _requested_sources(
+        "Return only the draft text and emails") == ["emails"]

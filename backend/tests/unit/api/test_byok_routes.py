@@ -274,6 +274,163 @@ def _probe_with_payload(client, manager, configured_model, payload,
     return response
 
 
+@pytest.fixture
+def real_usage_client(app, monkeypatch, tmp_path):
+    """Bind provider tests to a REAL manager, with no disk or network I/O."""
+    from api import byok_routes
+    from api.byok_routes import AIProviderConfig, BYOKManager
+
+    monkeypatch.setattr(
+        byok_routes, "BYOK_KEYS_FILE", str(tmp_path / "byok_keys.json"))
+    manager = BYOKManager.__new__(BYOKManager)
+    manager.providers = {
+        "openai": AIProviderConfig(
+            id="openai",
+            name="OpenAI",
+            description="",
+            api_key_env_var="OPENAI_API_KEY",
+            model="model-1",
+        )
+    }
+    manager.usage_stats = {}
+    manager.api_keys = {}
+    manager._keys_file_signature = None
+    app.dependency_overrides[byok_routes.get_byok_manager] = lambda: manager
+    return TestClient(app), manager
+
+
+class TestRealManagerProviderCheckStatus:
+    @staticmethod
+    def _run_check(client, error=None, payload=None):
+        with patch("core.llm.byok_handler.BYOKHandler") as handler_cls:
+            model_client = Mock()
+            if error is None:
+                if payload is None:
+                    payload = _complete_payload([_model_entry("model-1")])
+                model_client.models.list.return_value = payload
+            else:
+                model_client.models.list.side_effect = error
+            handler_cls.return_value.clients = {"openai": model_client}
+            return client.post("/api/ai/providers/openai/test")
+
+    @staticmethod
+    def _listed_usage(client):
+        response = client.get("/api/ai/providers")
+        assert response.status_code == 200
+        providers = response.json()["data"]["providers"]
+        return next(
+            p["usage"] for p in providers
+            if p["provider"]["id"] == "openai"
+        )
+
+    @staticmethod
+    def _assert_other_tenant_unaffected(manager):
+        other = manager.get_tenant_provider_status("t-2", "openai")
+        assert other["usage"]["last_check_ok"] is None
+        assert manager.get_tenant_usage("t-2") == {}
+        assert "t-2" not in manager.usage_stats
+
+    def test_first_success_attaches_usage_for_later_status_read(
+            self, real_usage_client):
+        client, manager = real_usage_client
+
+        response = self._run_check(client)
+        assert response.status_code == 200
+        assert response.json()["success"] is True
+
+        attached = manager.get_tenant_usage("t-1")["openai"]
+        assert attached.last_check_ok is True
+        assert attached.last_check_status == "ready"
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_ok"] is True
+        assert usage["last_check_status"] == "ready"
+
+        self._assert_other_tenant_unaffected(manager)
+
+    def test_first_failure_attaches_usage_for_later_status_read(
+            self, real_usage_client):
+        client, manager = real_usage_client
+
+        response = self._run_check(
+            client, RuntimeError("401 Unauthorized"))
+        assert response.status_code == 200
+        assert response.json()["success"] is False
+
+        attached = manager.get_tenant_usage("t-1")["openai"]
+        assert attached.last_check_ok is False
+        assert attached.last_check_status == "authentication_failed"
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_ok"] is False
+        assert usage["last_check_status"] == "authentication_failed"
+
+        self._assert_other_tenant_unaffected(manager)
+
+    def test_listed_usage_keeps_missing_configured_model_false(
+            self, real_usage_client):
+        client, _manager = real_usage_client
+
+        response = self._run_check(
+            client, payload=_complete_payload([_model_entry("other-model")]))
+        assert response.json()["data"]["configured_model_available"] is False
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_configured_model_available"] is False
+
+    def test_listed_usage_keeps_confirmed_present_model_true(
+            self, real_usage_client):
+        client, _manager = real_usage_client
+
+        response = self._run_check(
+            client, payload=_complete_payload([_model_entry("model-1")]))
+        assert response.json()["data"]["configured_model_available"] is True
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_configured_model_available"] is True
+
+    def test_listed_usage_keeps_unknown_catalogue_verdict_none(
+            self, real_usage_client):
+        client, _manager = real_usage_client
+        payload = _complete_payload(
+            [_model_entry("other-model")], has_more=True,
+            next_page="cursor-2")
+
+        response = self._run_check(client, payload=payload)
+        assert response.json()["data"]["configured_model_available"] is None
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_configured_model_available"] is None
+
+    def test_subsequent_failure_resets_configured_model_availability(
+            self, real_usage_client):
+        client, _manager = real_usage_client
+        self._run_check(client)
+        assert self._listed_usage(client)[
+            "last_check_configured_model_available"] is True
+
+        self._run_check(client, error=RuntimeError("401 Unauthorized"))
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_ok"] is False
+        assert usage["last_check_configured_model_available"] is None
+
+    def test_key_reset_clears_configured_model_availability(
+            self, real_usage_client):
+        from api.byok_routes import _clear_provider_check
+
+        client, manager = real_usage_client
+        self._run_check(client)
+        assert self._listed_usage(client)[
+            "last_check_configured_model_available"] is True
+
+        _clear_provider_check(manager, "t-1", "openai")
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_ok"] is None
+        assert usage["last_check_configured_model_available"] is None
+
+
 class TestProviderCatalogueProbe:
     def test_reports_configured_model_beyond_first_five(self, catalogue_client):
         """A configured model past the five-entry sample is still detected."""
@@ -577,7 +734,7 @@ class TestStarterModelCheck:
     def test_wrong_typed_answer_never_passes(self, client, monkeypatch):
         routes = self._routes()
         wrong = routes._StarterSampleResult(
-            quantity=7, unit_price=8, total=57)
+            quantity=7, unit_price=8, total=57, second_total=None)
         self._install(monkeypatch, result=wrong)
 
         response = self._post(client)
@@ -711,3 +868,209 @@ class TestStarterModelCheck:
         assert body["success"] is False
         assert body["data"]["status"] == "unavailable"
         assert body["data"]["passed"] is False
+
+    def test_strict_schema_accepts_exact_json_sample(self):
+        routes = self._routes()
+        result = routes._StarterSampleResult.model_validate_json(
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": null}'
+        )
+
+        assert routes._starter_answer_matches(result) is True
+        assert result.second_total is None
+        assert result.model_fields_set == {
+            "quantity", "unit_price", "total", "second_total"}
+
+    def test_subclass_instance_matches_but_extra_fields_are_rejected(self):
+        routes = self._routes()
+
+        class _ServedStarterResult(routes._StarterSampleResult):
+            pass
+
+        result = _ServedStarterResult(**routes._STARTER_SAMPLE_EXPECTED)
+        assert routes._starter_answer_matches(result) is True
+
+        extra = _ServedStarterResult.model_construct(
+            _fields_set={
+                "quantity", "unit_price", "total", "second_total", "note"},
+            quantity=7,
+            unit_price=8,
+            total=56,
+            second_total=None,
+        )
+        assert routes._starter_answer_matches(extra) is False
+
+    def test_private_raw_response_metadata_is_tolerated_but_other_extras_are_not(
+            self):
+        routes = self._routes()
+        sentinel = object()
+
+        result = routes._StarterSampleResult(**routes._STARTER_SAMPLE_EXPECTED)
+        object.__setattr__(result, "_raw_response", sentinel)
+        object.__setattr__(result, "_total_usage", sentinel)
+        assert routes._starter_answer_matches(result) is True
+
+        other = routes._StarterSampleResult(**routes._STARTER_SAMPLE_EXPECTED)
+        object.__setattr__(other, "_raw_response", sentinel)
+        object.__setattr__(other, "_total_usage", sentinel)
+        object.__setattr__(other, "_unexpected_private", sentinel)
+        assert routes._starter_answer_matches(other) is False
+
+    def test_strict_schema_rejects_wrong_json_value_types(self):
+        from pydantic import ValidationError
+
+        routes = self._routes()
+        wrong_types = (
+            '{"quantity": "7", "unit_price": 8, "total": 56, '
+            '"second_total": null}',
+            '{"quantity": 7, "unit_price": "8", "total": 56, '
+            '"second_total": null}',
+            '{"quantity": 7, "unit_price": 8, "total": "56", '
+            '"second_total": null}',
+            '{"quantity": 7.0, "unit_price": 8, "total": 56, '
+            '"second_total": null}',
+            '{"quantity": 7, "unit_price": 8, "total": 56.0, '
+            '"second_total": null}',
+        )
+        for payload in wrong_types:
+            with pytest.raises(ValidationError):
+                routes._StarterSampleResult.model_validate_json(payload)
+
+    def test_strict_schema_requires_nullable_second_total(self):
+        from pydantic import ValidationError
+
+        routes = self._routes()
+        invalid_second_totals = (
+            # Legacy sample: the required key must not silently default.
+            '{"quantity": 7, "unit_price": 8, "total": 56}',
+            # The string "null" is not the JSON null value.
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": "null"}',
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": true}',
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": false}',
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": 0.0}',
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": 24.0}',
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": {"hours": 3}}',
+            # Malformed JSON must fail validation, not produce a result.
+            '{"quantity": 7, "unit_price": 8, "total": 56, '
+            '"second_total": ',
+        )
+        for payload in invalid_second_totals:
+            with pytest.raises(ValidationError):
+                routes._StarterSampleResult.model_validate_json(payload)
+
+    def test_strict_schema_rejects_extra_json_fields(self):
+        from pydantic import ValidationError
+
+        routes = self._routes()
+        with pytest.raises(ValidationError):
+            routes._StarterSampleResult.model_validate_json(
+                '{"quantity": 7, "unit_price": 8, "total": 56, '
+                '"second_total": null, "note": "unrequested"}'
+            )
+
+    def test_strict_schema_rejects_boolean_json_values(self):
+        from pydantic import ValidationError
+
+        routes = self._routes()
+        boolean_values = (
+            '{"quantity": true, "unit_price": 8, "total": 56, '
+            '"second_total": null}',
+            '{"quantity": 7, "unit_price": false, "total": 56, '
+            '"second_total": null}',
+            '{"quantity": 7, "unit_price": 8, "total": true, '
+            '"second_total": null}',
+        )
+        for payload in boolean_values:
+            with pytest.raises(ValidationError):
+                routes._StarterSampleResult.model_validate_json(payload)
+
+    def test_wrong_integer_json_answer_keeps_wrong_answer_status(
+            self, client, monkeypatch):
+        routes = self._routes()
+        result = routes._StarterSampleResult.model_validate_json(
+            '{"quantity": 7, "unit_price": 8, "total": 57, '
+            '"second_total": null}'
+        )
+        self._install(monkeypatch, result=result)
+
+        response = self._post(client)
+
+        body = response.json()
+        assert body["success"] is False
+        assert body["data"]["status"] == "wrong_answer"
+        assert body["data"]["passed"] is False
+
+    def test_wrong_second_total_integer_answers_reach_wrong_answer(
+            self, client, monkeypatch):
+        routes = self._routes()
+        for guessed in (0, 24):
+            result = routes._StarterSampleResult.model_validate_json(
+                '{"quantity": 7, "unit_price": 8, "total": 56, '
+                f'"second_total": {guessed}}}'
+            )
+            self._install(monkeypatch, result=result)
+
+            response = self._post(client)
+
+            body = response.json()
+            assert body["success"] is False
+            assert body["data"]["status"] == "wrong_answer"
+            assert body["data"]["passed"] is False
+            assert body["data"]["qualifies_other_work"] is False
+            assert body["data"]["persisted_as_competence"] is False
+
+    def test_comparator_rejects_noninteger_model_construct_bypass(self):
+        routes = self._routes()
+        bypass_values = (
+            {"quantity": "7", "unit_price": 8, "total": 56,
+             "second_total": None},
+            {"quantity": 7, "unit_price": "8", "total": 56,
+             "second_total": None},
+            {"quantity": 7, "unit_price": 8, "total": "56",
+             "second_total": None},
+            {"quantity": 7.0, "unit_price": 8, "total": 56,
+             "second_total": None},
+            {"quantity": 7, "unit_price": 8, "total": 56.0,
+             "second_total": None},
+            {"quantity": True, "unit_price": 8, "total": 56,
+             "second_total": None},
+            {"quantity": 7, "unit_price": False, "total": 56,
+             "second_total": None},
+            {"quantity": 7, "unit_price": 8, "total": 56,
+             "second_total": "null"},
+            {"quantity": 7, "unit_price": 8, "total": 56,
+             "second_total": False},
+            {"quantity": 7, "unit_price": 8, "total": 56,
+             "second_total": 0.0},
+            {"quantity": 7, "unit_price": 8, "total": 56,
+             "second_total": 0},
+            {"quantity": 7, "unit_price": 8, "total": 56,
+             "second_total": 24},
+        )
+        for values in bypass_values:
+            result = routes._StarterSampleResult.model_construct(**values)
+            assert routes._starter_answer_matches(result) is False
+
+        exact = routes._StarterSampleResult.model_construct(
+            quantity=7, unit_price=8, total=56, second_total=None)
+        assert routes._starter_answer_matches(exact) is True
+
+        extra = routes._StarterSampleResult.model_construct(
+            _fields_set={
+                "quantity", "unit_price", "total", "second_total", "note"},
+            quantity=7,
+            unit_price=8,
+            total=56,
+            second_total=None,
+        )
+        assert routes._starter_answer_matches(extra) is False
+
+        missing = routes._StarterSampleResult.model_construct(
+            quantity=7, unit_price=8, total=56)
+        assert routes._starter_answer_matches(missing) is False

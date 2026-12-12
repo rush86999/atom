@@ -8,6 +8,7 @@ Handles the execution of workflows with support for:
 - Automatic retries and error handling
 """
 
+import ast
 import asyncio
 import copy
 from core.asyncio_compat import get_event_loop, iscoroutinefunction
@@ -771,7 +772,33 @@ def _manual_graph_plan_for_state(
     return plan
 
 
+def parse_goal_target_date(value: Any) -> datetime:
+    """Parse a goal target date from an ISO string or date/datetime value.
+
+    Valid ISO timestamps, including offsets, are preserved. Invalid literals
+    fail with guidance to use a YYYY-MM-DD date without echoing the input.
+    """
+    if isinstance(value, datetime):
+        return value
+    if not isinstance(value, str):
+        try:
+            return datetime.combine(value, datetime.min.time())
+        except TypeError:
+            raise ValueError(
+                "target_date must be an ISO date string in YYYY-MM-DD format."
+            ) from None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(
+            "target_date must be a valid date in YYYY-MM-DD format."
+        ) from None
+
+
 class WorkflowEngine:
+    # Regex for finding variable references like ${step_id.output_key}
+    var_pattern = re.compile(r'\${([^}]+)}')
+
     #: Canonical service registry names. The bound executor methods are
     #: resolved lazily in ``_service_registry`` so tests can still replace a
     #: handler on an instance. Catalog-template admission reads
@@ -820,8 +847,6 @@ class WorkflowEngine:
 
     def __init__(self, max_concurrent_steps: int = 5):
         self.state_manager = get_state_manager()
-        # Regex for finding variable references like ${step_id.output_key}
-        self.var_pattern = re.compile(r'\${([^}]+)}')
         self.max_concurrent_steps = max_concurrent_steps
         self.semaphore = asyncio.Semaphore(max_concurrent_steps)
         self.cancellation_requests = set()
@@ -3027,6 +3052,47 @@ class WorkflowEngine:
             is ConditionOutcome.MATCHED
         )
 
+    @staticmethod
+    def _is_single_nullable_string_equality(
+        condition: str, var_path: str,
+    ) -> bool:
+        """Recognize only a single reference compared with ``==`` to a string.
+
+        An explicit null leaf has no value to compare, but equality with a
+        string literal is still false rather than unknown. This is a purely
+        structural check: replace the one reference with a sentinel and require
+        a single ``==`` comparison whose other operand is a string literal. It
+        never evaluates the expression, so absent values and every other
+        condition shape keep their existing UNAVAILABLE outcome.
+        """
+        placeholder = f"${{{var_path}}}"
+        if condition.count(placeholder) != 1:
+            return False
+        sentinel = "__atom_null_leaf_reference__"
+        try:
+            expression = ast.parse(
+                condition.replace(placeholder, sentinel), mode="eval")
+        except (SyntaxError, TypeError, ValueError):
+            return False
+        body = expression.body
+        if not isinstance(body, ast.Compare):
+            return False
+        if len(body.ops) != 1 or len(body.comparators) != 1:
+            return False
+        if not isinstance(body.ops[0], ast.Eq):
+            return False
+        if isinstance(body.left, ast.Name) and body.left.id == sentinel:
+            other = body.comparators[0]
+        elif (isinstance(body.comparators[0], ast.Name)
+                and body.comparators[0].id == sentinel):
+            other = body.left
+        else:
+            return False
+        return (
+            isinstance(other, ast.Constant)
+            and isinstance(other.value, str)
+        )
+
     def _evaluate_condition_result(
         self, condition: str, state: Dict[str, Any],
     ) -> ConditionOutcome:
@@ -3049,6 +3115,17 @@ class WorkflowEngine:
             for var_path in matches:
                 value = self._get_value_from_path(var_path, state)
                 if value is None:
+                    # A single existing explicit null leaf compared with == to
+                    # a string literal is false, not unknown. Absent fields,
+                    # unavailable parents, and every other expression shape
+                    # retain the original UNAVAILABLE outcome.
+                    if (
+                        len(matches) == 1
+                        and self._path_exists(var_path, state)
+                        and self._is_single_nullable_string_equality(
+                            condition, var_path)
+                    ):
+                        return ConditionOutcome.NOT_MATCHED
                     # Variable not found, condition evaluates to False
                     logger.warning(f"Variable {var_path} not found in condition: {condition}")
                     return ConditionOutcome.UNAVAILABLE
@@ -5506,9 +5583,7 @@ Return your response in a clear, structured format."""
             if not title or not target_date_str:
                 raise ValueError("Missing title or target_date for create_goal")
 
-            from datetime import datetime
-            target_date = datetime.fromisoformat(
-                str(target_date_str).replace('Z', '+00:00'))
+            target_date = parse_goal_target_date(target_date_str)
 
             # Only the single authoritative step context is trusted. Never use
             # params, template metadata, definition scope, or a legacy step

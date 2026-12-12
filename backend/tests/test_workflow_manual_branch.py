@@ -14,16 +14,18 @@ from tests.test_workflow_event_source_registration import source_world
 
 
 @pytest.mark.parametrize(
-    "category,expected,review_condition,expected_status,expected_steps",
+    "category,expected,match_condition,review_condition,expected_status,expected_steps",
     [
-        ("billing", "Matched", "not ${classify.result.result.matched}", "completed", {"classify", "match"}),
-        (None, "Review", "not ${classify.result.result.matched}", "completed", {"classify", "review"}),
-        (None, None, "${classify.result.result.matched}", "partial", {"classify"}),
-        ("billing", "Matched", "${classify.result.result.undeclared_field}", "partial", {"classify", "match"}),
+        ("billing", "Matched", "${classify.result.result.matched}", "not ${classify.result.result.matched}", "completed", {"classify", "match"}),
+        (None, "Review", "${classify.result.result.matched}", "not ${classify.result.result.matched}", "completed", {"classify", "review"}),
+        (None, None, "${classify.result.result.matched}", "${classify.result.result.matched}", "partial", {"classify"}),
+        ("billing", "Matched", "${classify.result.result.matched}", "${classify.result.result.undeclared_field}", "partial", {"classify", "match"}),
+        ("billing", "Matched", '${classify.result.result.category} == "billing"', "not ${classify.result.result.matched}", "completed", {"classify", "match"}),
+        (None, "Review", '${classify.result.result.category} == "billing"', "not ${classify.result.result.matched}", "completed", {"classify", "review"}),
     ],
 )
 def test_manual_topic_routing(
-    http_world, monkeypatch, category, expected, review_condition, expected_status, expected_steps
+    http_world, monkeypatch, category, expected, match_condition, review_condition, expected_status, expected_steps
 ):
     client, factory, provider, _, _ = http_world
     calls_before = list(provider["calls"])
@@ -61,7 +63,7 @@ def test_manual_topic_routing(
         ],
         "connections": [
             {"id": "matched", "source": "classify", "target": "match",
-             "condition": "${classify.result.result.matched}"},
+             "condition": match_condition},
             {"id": "unmatched", "source": "classify", "target": "review",
              "condition": review_condition},
         ],
@@ -122,3 +124,35 @@ def test_manual_topic_routing(
     with factory() as db:
         assert db.query(Notification).count() == int(expected is not None)
 
+
+def test_manual_draft_create_goal_requires_target_date(http_world):
+    client, factory, provider, _, _ = http_world
+    payload = {
+        "id": "manual-goal-draft", "name": "Goal draft", "description": "Synthetic test",
+        "version": "1", "enabled": False, "triggers": [],
+        "nodes": [
+            {
+                "id": "notify", "type": "action", "title": "notify", "description": "Synthetic notification",
+                "position": {"x": 0, "y": 0}, "connections": [],
+                "config": {"service": "workflow_notification", "action": "notify_caller",
+                           "parameters": {"title": "Notify", "message": "Synthetic notification"}},
+            },
+            {
+                "id": "create-goal", "type": "action", "title": "create-goal", "description": "Synthetic goal",
+                "position": {"x": 200, "y": 0}, "connections": [],
+                "config": {"service": "goal_management", "action": "create_goal",
+                           "parameters": {"title": "Synthetic goal"}},
+            },
+        ],
+        "connections": [{"id": "notify-to-goal", "source": "notify", "target": "create-goal"}],
+    }
+    saved = client.post("/api/v1/workflows/workflows", json=payload)
+    assert saved.is_success, saved.text
+    run = client.post("/api/v1/workflows/workflows/manual-goal-draft/execute", json={})
+    assert run.status_code == 400, run.text
+    detail = str(run.json()["detail"])
+    assert "create-goal" in detail
+    assert "target_date" in detail
+    with factory() as db:
+        assert db.query(WorkflowExecution).count() == 0
+        assert db.query(Notification).count() == 0

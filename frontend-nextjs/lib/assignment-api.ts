@@ -23,6 +23,12 @@ export interface AssignmentStep {
     column: string;
     rows: number[];
     confirmed_price_currency?: string | null;
+    evaluated_date?: string;
+    row_dates?: Array<{
+      row: number;
+      valid_from?: string;
+      valid_to?: string;
+    }>;
   };
   prior_result_count?: number;
   artifact_revision: string | null;
@@ -83,6 +89,7 @@ export interface AssignmentDetail {
     status: string;
     teaching_revision: string | null;
     teaching_fingerprint: string | null;
+    effective_lesson_ids?: Array<{ id: string; revision: number }>;
     mappings: AssignmentMapping[];
     mapping_history: Record<string, unknown>[];
     deliverables: AssignmentDeliverable[];

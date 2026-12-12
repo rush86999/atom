@@ -62,11 +62,35 @@ interface CanvasHostProps {
      *  the pre-edit snapshot and clobbered the user's work (observed live
      *  2026-09-02). */
     registerFlushBeforeSend?: (flush: () => Promise<void>) => void;
+
+    /** True only when the opened canvas is a marker-only goal starter shown
+     *  as an empty text draft. No "Saved" status or Office export exists
+     *  until a guarded receipt confirms the first draft. */
+    emptyTextStarter?: boolean;
+
+    /** Reports the first confirmed starter draft back to the host so it can
+     *  drop the marker and resume normal canvas behavior without waiting for
+     *  a WebSocket echo. */
+    onEmptyStarterSaved?: (saved: {
+        canvasId: string;
+        content: string;
+        revision?: string;
+    }) => void;
 }
 
-export function CanvasPanel({ lastMessage, onSocketMessage, registerFlushBeforeSend }: CanvasHostProps) {
+export function CanvasPanel({
+    lastMessage,
+    onSocketMessage,
+    registerFlushBeforeSend,
+    emptyTextStarter = false,
+    onEmptyStarterSaved,
+}: CanvasHostProps) {
     const [state, setState] = useState<CanvasState | null>(null);
     const [isSaving, setIsSaving] = useState(false);
+    // A marker-only starter becomes an ordinary canvas only after its first
+    // guarded save is confirmed. Reset when a different starter is opened.
+    const [starterConfirmed, setStarterConfirmed] = useState(false);
+    const starterPending = emptyTextStarter && !starterConfirmed;
     const typeSwitchInFlightRef = useRef(false);
     const typeSelectionRef = useRef(false);
     const activePayloadEpochRef = useRef(0);
@@ -106,6 +130,12 @@ export function CanvasPanel({ lastMessage, onSocketMessage, registerFlushBeforeS
     const signatureFetchedRef = useRef(false);
     const [sheetData, setSheetData] = useState<any[][]>([]);
     const [showPreview, setShowPreview] = useState(false);
+
+    useEffect(() => {
+        // A new starter canvas starts unconfirmed; normal canvases never
+        // carry pending starter UI.
+        setStarterConfirmed(false);
+    }, [emptyTextStarter, state?.id]);
 
     // A trailing sign-off (agent-typed or integration default) means the
     // body already carries a signature — never double-append.
@@ -248,6 +278,10 @@ export function CanvasPanel({ lastMessage, onSocketMessage, registerFlushBeforeS
         if (typeSwitchInFlightRef.current) return false;
         if (!state) return false;
         setIsSaving(true);
+        const saveEpoch = activePayloadEpochRef.current;
+        // Set only for a guarded starter save whose receipt still belongs to
+        // this exact canvas binding (no newer payload or canvas in between).
+        let starterSave: { canvasId: string; content: string; revision?: string } | null = null;
 
         // Canvas-audit persistence for every canvas whose content THIS panel
         // owns end-to-end (email dict, sheet rows, string bodies) — not just
@@ -271,7 +305,19 @@ export function CanvasPanel({ lastMessage, onSocketMessage, registerFlushBeforeS
                             ...(state.component === "sheet" ? { recoverUnconfirmed: true } : {}),
                         });
                         if (!receipt) throw new CanvasAuditSaveError({status:404});
-                        if (auditBindingRef.current === binding) auditBindingRef.current = {...binding, auditId:receipt.auditId};
+                        const bindingStillCurrent = auditBindingRef.current === binding;
+                        if (bindingStillCurrent) auditBindingRef.current = {...binding, auditId:receipt.auditId};
+                        // Only the starter this panel opened may claim the
+                        // receipt. A newer payload/canvas changes the epoch
+                        // or binding, and its content must win.
+                        if (emptyTextStarter && bindingStillCurrent
+                            && activePayloadEpochRef.current === saveEpoch) {
+                            starterSave = {
+                                canvasId: state.id,
+                                content: audit.echo,
+                                revision: receipt.auditId,
+                            };
+                        }
                         ok = true;
                     } else {
                         // Legacy unversioned frames keep their existing contract;
@@ -285,6 +331,12 @@ export function CanvasPanel({ lastMessage, onSocketMessage, registerFlushBeforeS
                     setHasUnsavedChanges(false);
                     lastSavedSigRef.current = `${state.component}|${audit.echo}`;
                     setIsSaving(false);
+                    if (starterSave) {
+                        // The first confirmed starter draft is an ordinary
+                        // canvas from here on, even if no WS echo arrives.
+                        setStarterConfirmed(true);
+                        onEmptyStarterSaved?.(starterSave);
+                    }
                     return true;
                 }
                 // Email owns its native dict; a document/markdown/code map
@@ -476,9 +528,23 @@ export function CanvasPanel({ lastMessage, onSocketMessage, registerFlushBeforeS
                 // below. The empty string is a valid body, so it must not fall
                 // through the old truthy check into JSON.stringify.
                 const textBody = isTextBodyComponent(component) ? extractTextBody(data) : null;
+                // A marker-only goal starter is not a draft. Only the exact
+                // raw marker shape may open blank — a broad text-component
+                // check also blanked unrelated maps arriving on the socket
+                // before the parent refresh, silently discarding their content.
+                const directive = data !== null && typeof data === "object" && !Array.isArray(data)
+                    && Object.keys(data).length === 1
+                    && Object.prototype.hasOwnProperty.call(data, "goal_run_directive")
+                    ? (data as Record<string, unknown>).goal_run_directive
+                    : null;
+                const isBlankStarter = emptyTextStarter
+                    && (component === "document" || component === "markdown")
+                    && typeof directive === "string" && directive.trim().length > 0;
                 const content = textBody !== null
                     ? textBody
-                    : typeof data === 'string'
+                    : isBlankStarter
+                        ? ""
+                        : typeof data === 'string'
                         ? data
                         // Email canvases carry the composer body under data.body;
                         // stringifying the {to, subject, body} object made Send
@@ -486,6 +552,9 @@ export function CanvasPanel({ lastMessage, onSocketMessage, registerFlushBeforeS
                         : (component === 'email' && typeof data?.body === 'string'
                             ? data.body
                             : ((data?.content as string) || JSON.stringify(data ?? {}, null, 2)));
+                // Keep the starter's stored payload in the same empty-envelope
+                // shape the renderer and next save expect.
+                const adoptedData = isBlankStarter ? { content: "" } : data;
 
                 const payloadKey = `${canvas_id || id || ""}|${component || ""}|${version ?? ""}|${content}`;
                 if (payloadKey === lastPayloadKeyRef.current) return;
@@ -532,7 +601,7 @@ export function CanvasPanel({ lastMessage, onSocketMessage, registerFlushBeforeS
                     visible: true,
                     component: (component === 'eval' ? 'code' : normalizeCanvasComponent(component)) as CanvasState["component"],
                     title,
-                    data,
+                    data: adoptedData,
                     version
                 });
 
@@ -595,7 +664,7 @@ export function CanvasPanel({ lastMessage, onSocketMessage, registerFlushBeforeS
             }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [emailSignature, resetAutosave, flushAutosave]);
+    }, [emailSignature, resetAutosave, flushAutosave, emptyTextStarter]);
 
     // Live frames, losslessly. The listener sees EVERY message in arrival
     // order, where the `lastMessage` state slot collapses a burst into one
@@ -1023,7 +1092,7 @@ export function CanvasPanel({ lastMessage, onSocketMessage, registerFlushBeforeS
                     {(state.component === "document" || state.component === "markdown") && (
                         <button
                             onClick={() => void handleOfficeExport()}
-                            disabled={exportingOffice || isSaving || autosaveBlocked
+                            disabled={starterPending || exportingOffice || isSaving || autosaveBlocked
                                 || autosaveStatus === "saving"}
                             data-testid="canvas-office-export"
                             className="text-[10px] flex items-center gap-1 transition-colors disabled:opacity-50 text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300"
@@ -1058,7 +1127,7 @@ export function CanvasPanel({ lastMessage, onSocketMessage, registerFlushBeforeS
                         <span data-testid="canvas-autosave-status" className="text-[10px] text-zinc-500 flex items-center gap-1 font-medium">
                             Unsaved changes — auto-saving…
                         </span>
-                    ) : (
+                    ) : starterPending ? null : (
                         <span className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
                             <Check className="h-3 w-3" /> Saved
                         </span>

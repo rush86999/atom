@@ -50,6 +50,152 @@ const TIER_BADGE_CLASS: Record<string, string> = {
 
 const TEACHING_PREVIEW_COUNT = 5;
 
+// Only the structured format keys the lesson form can write. The journal editor
+// exposes just the supported keys actually present on a point's format_spec,
+// so a document lesson never shows email fields and a context-only point has
+// no format editor. Anything else is left untouched (the backend merges the
+// partial patch) and is never exposed as raw JSON here.
+const POINT_FORMAT_KEYS = [
+  "font_name",
+  "font_size",
+  "heading_order",
+  "table_columns",
+  "greeting",
+  "signature",
+  "subject_prefix",
+] as const;
+
+type PointFormatKey = (typeof POINT_FORMAT_KEYS)[number];
+type PointFormatDraft = Record<PointFormatKey, string>;
+
+const EMPTY_POINT_FORMAT_DRAFT: PointFormatDraft = {
+  font_name: "",
+  font_size: "",
+  heading_order: "",
+  table_columns: "",
+  greeting: "",
+  signature: "",
+  subject_prefix: "",
+};
+
+const POINT_FORMAT_LABELS: Record<PointFormatKey, string> = {
+  font_name: "Font name",
+  font_size: "Font size (8–32)",
+  heading_order: "Heading order (comma separated)",
+  table_columns: "Table columns (comma separated)",
+  greeting: "Email greeting",
+  signature: "Email signature",
+  subject_prefix: "Email subject prefix",
+};
+
+const POINT_FORMAT_ARIA_LABELS: Record<PointFormatKey, string> = {
+  font_name: "Font name",
+  font_size: "Font size",
+  heading_order: "Heading order",
+  table_columns: "Table columns",
+  greeting: "Email greeting",
+  signature: "Email signature",
+  subject_prefix: "Email subject prefix",
+};
+
+const POINT_FORMAT_PLACEHOLDERS: Record<PointFormatKey, string> = {
+  font_name: "e.g. Georgia",
+  font_size: "8–32",
+  heading_order: "e.g. Summary, Details",
+  table_columns: "e.g. Item, Amount",
+  greeting: "e.g. Dear customer",
+  signature: "e.g. The team",
+  subject_prefix: "e.g. [Invoice]",
+};
+
+const FONT_SIZE_ERROR = "Font size must be a whole number between 8 and 32.";
+
+function pointFormatDraftValue(value: unknown): string {
+  if (Array.isArray(value)) return value.map((item) => String(item)).join(", ");
+  if (value === null || value === undefined) return "";
+  return String(value);
+}
+
+function pointFormatDraftFromSpec(spec: unknown): PointFormatDraft {
+  const record =
+    spec && typeof spec === "object" && !Array.isArray(spec)
+      ? (spec as Record<string, unknown>)
+      : {};
+  const draft = { ...EMPTY_POINT_FORMAT_DRAFT };
+  for (const key of POINT_FORMAT_KEYS) {
+    draft[key] = pointFormatDraftValue(record[key]);
+  }
+  return draft;
+}
+
+function pointFormatList(value: string): string[] {
+  return value.split(",").map((item) => item.trim()).filter(Boolean);
+}
+
+function pointFormatKeys(point: TeachingPoint): PointFormatKey[] {
+  const spec =
+    point.format_spec && typeof point.format_spec === "object"
+    && !Array.isArray(point.format_spec)
+      ? point.format_spec
+      : {};
+  return POINT_FORMAT_KEYS.filter((key) =>
+    Object.prototype.hasOwnProperty.call(spec, key)
+  );
+}
+
+function pointFormatValueUnchanged(
+  key: PointFormatKey,
+  current: string,
+  original: unknown
+): boolean {
+  const displayed = pointFormatDraftValue(original);
+  // Compare the text as shown first: an untouched list is never split, so a
+  // value that legitimately contains a comma cannot be rewritten by accident.
+  if (current === displayed || current.trim() === displayed.trim()) return true;
+  if (key === "heading_order" || key === "table_columns") {
+    const originalList = Array.isArray(original)
+      ? original.map((item) => String(item))
+      : pointFormatList(displayed);
+    return JSON.stringify(pointFormatList(current)) === JSON.stringify(originalList);
+  }
+  return false;
+}
+
+/** Build a partial format_spec containing ONLY values the human changed. */
+function pointFormatPatch(
+  draft: PointFormatDraft,
+  originalSpec: unknown
+): { spec?: Record<string, unknown>; error?: string } {
+  const record =
+    originalSpec && typeof originalSpec === "object" && !Array.isArray(originalSpec)
+      ? (originalSpec as Record<string, unknown>)
+      : {};
+  const spec: Record<string, unknown> = {};
+  for (const key of POINT_FORMAT_KEYS) {
+    // The editor only exposes keys this point already has. Never add a new
+    // format key (or a field belonging to another output type) through it.
+    if (!Object.prototype.hasOwnProperty.call(record, key)) continue;
+    if (pointFormatValueUnchanged(key, draft[key], record[key])) continue;
+    const value = draft[key].trim();
+    if (!value) {
+      return { error: key === "font_size" ? FONT_SIZE_ERROR : "Format values cannot be blank." };
+    }
+    if (key === "font_size") {
+      if (!/^\d+$/.test(value)) return { error: FONT_SIZE_ERROR };
+      const size = Number(value);
+      if (size < 8 || size > 32) return { error: FONT_SIZE_ERROR };
+      spec.font_size = size;
+    } else if (key === "heading_order" || key === "table_columns") {
+      const list = pointFormatList(value);
+      if (!list.length) return { error: "Format values cannot be blank." };
+      spec[key] = list;
+    } else {
+      spec[key] = value;
+    }
+  }
+  return { spec: Object.keys(spec).length ? spec : undefined };
+}
+
 function formatPointDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
@@ -160,6 +306,9 @@ export function TrainingPanel({
   // fixable in place rather than re-taught around.
   const [editingPointId, setEditingPointId] = useState<string | null>(null);
   const [pointDraft, setPointDraft] = useState({ text: "", topic: "" });
+  const [pointFormatDraft, setPointFormatDraft] = useState<PointFormatDraft>({
+    ...EMPTY_POINT_FORMAT_DRAFT,
+  });
   const [pointBusy, setPointBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -333,6 +482,9 @@ export function TrainingPanel({
       // "general" is the absence of a topic, not a topic to retype.
       topic: point.topic === "general" ? "" : point.topic,
     });
+    // Always rebuild from THIS point so switching editors cannot leak the
+    // previous draft's format values.
+    setPointFormatDraft(pointFormatDraftFromSpec(point.format_spec));
     setError(null);
     setNotice(null);
   };
@@ -340,6 +492,7 @@ export function TrainingPanel({
   const cancelPointEdit = () => {
     setEditingPointId(null);
     setPointDraft({ text: "", topic: "" });
+    setPointFormatDraft({ ...EMPTY_POINT_FORMAT_DRAFT });
   };
 
   const handleSavePointEdit = async () => {
@@ -350,6 +503,14 @@ export function TrainingPanel({
     // An observation's "topic" is its classification (human_correction IS
     // standing guidance) — text is the only editable field there.
     const topic = point && point.source !== "observation" ? pointDraft.topic.trim() : "";
+    const format: { spec?: Record<string, unknown>; error?: string } =
+      point && point.source !== "observation"
+        ? pointFormatPatch(pointFormatDraft, point.format_spec)
+        : {};
+    if (format.error) {
+      setError(format.error);
+      return;
+    }
     setPointBusy(true);
     setError(null);
     setNotice(null);
@@ -357,6 +518,9 @@ export function TrainingPanel({
       await updateTeachingPoint(agent.id, editingPointId, {
         text,
         ...(topic ? { topic } : {}),
+        // Only changed keys: the backend merges this partial spec, so unknown
+        // and untouched settings keep their existing values.
+        ...(format.spec ? { format_spec: format.spec } : {}),
       });
       setNotice("Teaching point corrected — the hire uses this version from now on.");
       cancelPointEdit();
@@ -1111,6 +1275,52 @@ export function TrainingPanel({
                           aria-label="Teaching point topic"
                           data-testid="teaching-point-topic-input"
                         />
+                      )}
+                      {tp.source !== "observation" && pointFormatKeys(tp).length > 0 && (
+                        <div
+                          className="space-y-1 rounded border bg-muted/20 p-1.5"
+                          data-testid="teaching-point-format-editor"
+                        >
+                          <p className="text-[10px] font-medium">Applied format</p>
+                          <div className="grid grid-cols-2 gap-1">
+                            {pointFormatKeys(tp).map((key) => (
+                              <label
+                                key={key}
+                                htmlFor={`teaching-point-${key}`}
+                                className="text-[10px] text-muted-foreground"
+                              >
+                                {POINT_FORMAT_LABELS[key]}
+                                <Input
+                                  id={`teaching-point-${key}`}
+                                  value={pointFormatDraft[key]}
+                                  onChange={(e) =>
+                                    setPointFormatDraft((draft) => {
+                                      const next: PointFormatDraft = { ...draft };
+                                      next[key] = e.target.value;
+                                      return next;
+                                    })
+                                  }
+                                  placeholder={POINT_FORMAT_PLACEHOLDERS[key]}
+                                  inputMode={key === "font_size" ? "numeric" : undefined}
+                                  className="mt-0.5 h-7 text-xs"
+                                  aria-label={POINT_FORMAT_ARIA_LABELS[key]}
+                                  aria-invalid={
+                                    key === "font_size"
+                                    && !!pointFormatDraft.font_size.trim()
+                                    && (!/^\d+$/.test(pointFormatDraft.font_size.trim())
+                                      || Number(pointFormatDraft.font_size.trim()) < 8
+                                      || Number(pointFormatDraft.font_size.trim()) > 32)
+                                  }
+                                  data-testid={`teaching-point-${key}`}
+                                />
+                              </label>
+                            ))}
+                          </div>
+                          <p className="text-[10px] text-muted-foreground">
+                            Editing the text alone does not change the applied format. Format
+                            changes apply to future work.
+                          </p>
+                        </div>
                       )}
                       <div className="flex gap-1.5">
                         <Button
