@@ -249,6 +249,37 @@ examples from the intended workflow. For connected work, verify source
 records, approval decisions and the resulting action separately. A good
 draft alone cannot establish that a workflow sent the right item.
 
+### Check when the employee should wait
+
+Pick a task from your own work. Use made-up records and keep external
+actions off. Write down the exact evidence that lets the task move forward.
+
+| Task | Evidence required | Try this near miss first |
+| --- | --- | --- |
+| Receive a shipment | Tracking code and depot | Same code at a different depot |
+| Prepare certificates | Course and cohort | Right course, previous cohort |
+| Register a museum loan | Full accession number | Another number with the same prefix |
+
+Run the task with the near miss, then with a required field missing. Both
+should stay on hold. Supply the exact match and check that the employee
+continues only the intended task. Inspect the run history for the event,
+record identifiers and next step. Repeat with a second record. If the
+employee guesses, skips a hold or gets stuck, keep that step under human
+review and repeat the same cases with another approved model.
+
+In one December 2026 Atom run with Ollama `llama3.1:8b`, the model passed
+five of five tool planning cases and four of five event checks. It used
+`accession_identifier` where the loan event required `accession`. It also
+replanned twice when the expected actions were to ask a person and to
+advance, respectively. The alignment check failed. Keep decisions like
+these under review even if the starter sample passes.
+
+For maintainers, the [local qualification script](../../scripts/acceptance/local_model_qualification.py)
+includes all five event cases with `--all --goal-waits`. Inspect each
+section of `report.json`. A passing `--failure-controls` run alone tests
+how Atom handles failures and makes no model calls. The command exits
+with 0 on success, 1 for a failed check and 2 for blocked setup.
+
 ### Check that an employee can finish the work
 
 Before assigning real work, try one task with made-up records and a human
