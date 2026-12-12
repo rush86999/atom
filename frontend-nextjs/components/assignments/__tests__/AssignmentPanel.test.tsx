@@ -3018,12 +3018,77 @@ test("guided assignment can opt in to linking a completed correction and resets 
   expect(nextBody).not.toHaveProperty("corrects_run_id");
 });
 
-test("correction picker only lists completed summaries explicitly eligible for linking", async () => {
+test("guided assignment can opt in to linking an eligible waiting correction and resets after launch", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "run-original-waiting",
+      created_at: null,
+      status: "waiting",
+      can_link_correction: true,
+      assignment: {
+        assignment_id: "asg-original-waiting",
+        objective: "Awaiting evidence for the earlier quote",
+        state: "waiting",
+        plan_revision: 1,
+        current_action: "Waiting for owner evidence",
+      },
+    },
+    {
+      run_id: "run-active",
+      status: "waiting",
+      assignment: {
+        assignment_id: "asg-active",
+        objective: "Current guided work",
+        state: "waiting",
+        plan_revision: 1,
+        current_action: "Review",
+      },
+    },
+  ]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  const select = await screen.findByTestId("assignment-correction-select");
+  expect(select).toHaveValue("");
+  expect(within(select).getByRole("option", {
+    name: "Awaiting evidence for the earlier quote · run-original-waiting · waiting for evidence",
+  })).toHaveValue("run-original-waiting");
+  expect(screen.queryByTestId("assignment-correction-reminder"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Correct the earlier waiting result" },
+  });
+  fireEvent.change(select, { target: { value: "run-original-waiting" } });
+  const reminder = screen.getByTestId("assignment-correction-reminder");
+  expect(reminder.textContent).toContain("run-original-waiting");
+  expect(reminder.textContent).toContain("original stays waiting");
+  expect(reminder.textContent).toContain("can still resume");
+  expect(reminder.textContent).toContain("nothing is copied or cancelled");
+
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.filter(
+      ([path]) => path === "/api/assignments").length).toBe(1));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.corrects_run_id).toBe("run-original-waiting");
+
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-correction-select")).toHaveValue(""));
+  expect(screen.queryByTestId("assignment-correction-reminder"))
+    .not.toBeInTheDocument();
+});
+
+test("correction picker lists completed and eligible waiting summaries but not ineligible or running ones", async () => {
   const summary = (
     runId: string,
     state: string,
     canLink: boolean | undefined,
-    status = "completed",
+    status = state,
   ) => ({
     run_id: runId,
     created_at: null,
@@ -3038,28 +3103,38 @@ test("correction picker only lists completed summaries explicitly eligible for l
     },
   });
   (listAssignments as jest.Mock).mockResolvedValue([
-    summary("run-1", "waiting", true, "waiting"),
-    summary("eligible-one", "completed", true, "waiting"),
-    summary("eligible-two", "completed", true),
+    summary("eligible-waiting", "waiting", true),
+    summary("eligible-completed-one", "completed", true),
+    summary("eligible-completed-two", "completed", true),
+    summary("ineligible-waiting-flag-false", "waiting", false),
+    summary("ineligible-waiting-flag-missing", "waiting", undefined),
+    summary("running-eligible-flag", "running", true),
     summary("flag-false", "completed", false),
     summary("flag-missing", "completed", undefined),
-    summary("state-waiting", "waiting", true),
   ]);
   render(<AssignmentPanel />);
   const select = await screen.findByTestId("assignment-correction-select");
 
   expect(within(select).getAllByRole("option").map(
     (option) => (option as HTMLOptionElement).value,
-  )).toEqual(["", "eligible-one", "eligible-two"]);
+  )).toEqual([
+    "",
+    "eligible-waiting",
+    "eligible-completed-one",
+    "eligible-completed-two",
+  ]);
   expect(within(select).getByRole("option", {
-    name: "Objective eligible-one · eligible-one",
-  })).toHaveValue("eligible-one");
+    name: "Objective eligible-waiting · eligible-waiting · waiting for evidence",
+  })).toHaveValue("eligible-waiting");
+  expect(within(select).getByRole("option", {
+    name: "Objective eligible-completed-one · eligible-completed-one",
+  })).toHaveValue("eligible-completed-one");
   expect(within(select).queryByRole("option", {
-    name: /flag-false|flag-missing|state-waiting/,
+    name: /ineligible-waiting|running-eligible|flag-false|flag-missing/,
   })).not.toBeInTheDocument();
 });
 
-test("a successful refresh clears an ineligible correction and never submits it", async () => {
+test("a successful refresh clears an ineligible waiting correction and never submits it", async () => {
   const summary = (
     runId: string,
     state: string,
@@ -3079,8 +3154,8 @@ test("a successful refresh clears an ineligible correction and never submits it"
     },
   });
   const active = summary("run-1", "waiting", true);
-  const firstCorrection = summary("correction-one", "completed", true);
-  const secondCorrection = summary("correction-two", "completed", true);
+  const firstCorrection = summary("correction-waiting", "waiting", true);
+  const secondCorrection = summary("correction-completed", "completed", true);
   (listAssignments as jest.Mock)
     .mockResolvedValueOnce([active, firstCorrection, secondCorrection])
     .mockResolvedValue([
@@ -3093,9 +3168,9 @@ test("a successful refresh clears an ineligible correction and never submits it"
 
   render(<AssignmentPanel />);
   const select = await screen.findByTestId("assignment-correction-select");
-  fireEvent.change(select, { target: { value: "correction-one" } });
+  fireEvent.change(select, { target: { value: "correction-waiting" } });
   expect(screen.getByTestId("assignment-correction-reminder").textContent)
-    .toContain("correction-one");
+    .toContain("correction-waiting");
 
   fireEvent.click(screen.getByRole("button", {
     name: "Refresh assignments",
@@ -3106,8 +3181,13 @@ test("a successful refresh clears an ineligible correction and never submits it"
   expect(screen.queryByTestId("assignment-correction-reminder"))
     .not.toBeInTheDocument();
   expect(within(screen.getByTestId("assignment-correction-select"))
-    .getByRole("option", { name: "Objective correction-two · correction-two" }))
-    .toHaveValue("correction-two");
+    .getByRole("option", {
+      name: "Objective correction-completed · correction-completed",
+    }))
+    .toHaveValue("correction-completed");
+  expect(within(screen.getByTestId("assignment-correction-select"))
+    .queryByRole("option", { name: /correction-waiting/ }))
+    .not.toBeInTheDocument();
 
   fireEvent.change(screen.getByTestId("assignment-objective-input"), {
     target: { value: "Start without the stale correction" },

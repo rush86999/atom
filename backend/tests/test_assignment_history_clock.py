@@ -81,6 +81,64 @@ def _add_run(
     return run
 
 
+def _add_hold_run(
+    run_id="run-1",
+    *,
+    assignment_status="waiting",
+    question_status="open",
+    question_kind="missing_evidence",
+    question_step_id="step-1",
+    step_id="step-1",
+    waiting_state="waiting_for_person",
+    waiting_party="owner",
+    waiting_resume_on="answer",
+    gap_ids=None,
+    steps=_MISSING,
+    created_by="user-1",
+    tenant_id="tenant-1",
+    workspace_id="workspace-1",
+    status="waiting",
+):
+    run = {
+        "id": run_id,
+        "status": status,
+        "created_by": created_by,
+        "tenant_id": tenant_id,
+        "workspace_id": workspace_id,
+    }
+    FakeGoalRunService.runs.append(run)
+    hold_step = {
+        "step_id": step_id,
+        "title": "Await owner's answer",
+        "status": "waiting",
+        "required": True,
+        "waiting": {
+            "state": waiting_state,
+            "party": waiting_party,
+            "resume_on": waiting_resume_on,
+        },
+        "gap_ids": ["question-1"] if gap_ids is None else gap_ids,
+    }
+    FakeTaskLifecycle.records[run_id] = {
+        "assignment": {
+            "assignment_id": f"assignment-{run_id}",
+            "objective": "Ship the change",
+            "status": assignment_status,
+            "plan_revision": 7,
+            "steps": [hold_step] if steps is _MISSING else steps,
+        },
+        "task_revision": {
+            "unresolved": [{
+                "question_id": "question-1",
+                "step_id": question_step_id,
+                "kind": question_kind,
+                "status": question_status,
+            }],
+        },
+    }
+    return run
+
+
 def _list_assignments(include_terminal=False, current_user=None):
     return asyncio.run(
         assignment_routes.list_assignments(
@@ -306,3 +364,81 @@ def test_completed_run_with_waiting_assignment_is_not_correctable():
 
     assert "can_link_correction" not in item
     assert item["corrects_run_id"] == "prior-run"
+
+
+@pytest.mark.parametrize(
+    "question_kind", ["missing_evidence", "missing_prerequisite"])
+def test_waiting_missing_evidence_hold_can_link_correction(question_kind):
+    _add_hold_run(question_kind=question_kind)
+
+    item = _list_assignments()[0]
+
+    assert item["can_link_correction"] is True
+
+
+@pytest.mark.parametrize(
+    "hold_kwargs",
+    [
+        {"question_status": "resolved"},
+        {"question_step_id": "step-2"},
+        {"waiting_state": "waiting_for_event"},
+        {"waiting_party": "external"},
+        {"waiting_resume_on": "event"},
+        {"question_kind": "business_decision"},
+        {"gap_ids": ["different-question"]},
+        {"gap_ids": "question-1"},
+        {"assignment_status": "running"},
+    ],
+)
+def test_waiting_hold_requires_open_owner_answer_on_same_step(hold_kwargs):
+    _add_hold_run(**hold_kwargs)
+
+    item = _list_assignments()[0]
+
+    assert "can_link_correction" not in item
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        None,
+        [{
+            "step_id": "step-1",
+            "status": "waiting",
+            "waiting": {
+                "state": "waiting_for_person",
+                "party": "owner",
+                "resume_on": "answer",
+            },
+            "gap_ids": {"question-1": True},
+        }],
+        [{
+            "step_id": "step-1",
+            "status": "waiting",
+            "waiting": "waiting_for_person",
+            "gap_ids": ["question-1"],
+        }],
+    ],
+)
+def test_waiting_hold_rejects_malformed_shapes(steps):
+    _add_hold_run(steps=steps)
+
+    item = _list_assignments()[0]
+
+    assert "can_link_correction" not in item
+
+
+@pytest.mark.parametrize(
+    "run_kwargs",
+    [
+        {"created_by": "different-user"},
+        {"tenant_id": "tenant-2"},
+        {"workspace_id": "workspace-2"},
+    ],
+)
+def test_waiting_hold_still_requires_owned_scope(run_kwargs):
+    _add_hold_run(**run_kwargs)
+
+    item = _list_assignments()[0]
+
+    assert "can_link_correction" not in item

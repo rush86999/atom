@@ -98,7 +98,8 @@ function summaryTimestamp(
 }
 
 function canLinkCorrection(summary: AssignmentSummary): boolean {
-  return summary.assignment.state === "completed"
+  return (summary.assignment.state === "completed"
+    || summary.assignment.state === "waiting")
     && summary.can_link_correction === true;
 }
 
@@ -532,6 +533,9 @@ export function AssignmentPanel({
   const selectedCorrectsRunId = correctionSummaries.some(
     (item) => item.run_id === correctsRunId
   ) ? correctsRunId : "";
+  const selectedCorrection = correctionSummaries.find(
+    (item) => item.run_id === selectedCorrectsRunId
+  ) || null;
   const quoteSourceColumns = realSourceColumns(selectedSource);
   const quotePriceColumns = (selectedSource?.numeric_columns || []).filter(
     (column) =>
@@ -1214,6 +1218,9 @@ export function AssignmentPanel({
                       {item.assignment.objective || "Untitled assignment"}
                       {" · "}
                       {item.run_id}
+                      {item.assignment.state === "waiting"
+                        ? " · waiting for evidence"
+                        : ""}
                     </option>
                   ))}
                 </select>
@@ -1231,7 +1238,10 @@ export function AssignmentPanel({
                 <span className="break-all font-mono">
                   {selectedCorrectsRunId}
                 </span>.
-                The original stays unchanged and no settings are copied.
+                {selectedCorrection?.assignment.state === "waiting"
+                  ? " The original stays waiting and can still resume; "
+                    + "nothing is copied or cancelled."
+                  : " The original stays unchanged and no settings are copied."}
               </p>
             ) : null}
           </>
