@@ -256,6 +256,7 @@ function datedPriceRows(steps: AssignmentStep[]): DatedPriceRow[] {
   const rows: DatedPriceRow[] = [];
   const seen = new Set<string>();
   for (const step of steps) {
+    if ("historical_result" in step && step.historical_result === true) continue;
     if (step.status !== "applied" || !step.price_proof) continue;
     const proof = step.price_proof;
     const proofRows = new Set(Array.isArray(proof.rows) ? proof.rows : []);

@@ -2653,6 +2653,68 @@ describe("assignment saved price warning", () => {
     expect(warning.textContent).not.toContain("2020-03-01");
   });
 
+
+  test("historical expired proof does not warn for a current unexpired price", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(Date.UTC(2026, 11, 12, 12, 0, 0, 0));
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].historical_result = true;
+      value.assignment.steps[0].price_proof = {
+        sheet: "Historical prices",
+        version: "source-version-historical",
+        column: "SellingPrice",
+        rows: [2],
+        row_dates: [{ row: 2, valid_to: "2020-01-01" }],
+      };
+      value.assignment.steps[1].status = "applied";
+      value.assignment.steps[1].result_value = "7";
+      value.assignment.steps[1].price_proof = {
+        sheet: "Current prices",
+        version: "source-version-current",
+        column: "SellingPrice",
+        rows: [3],
+        row_dates: [{ row: 3, valid_to: "2026-12-20" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+    await screen.findByTestId("assignment-deliverables");
+
+    expect(screen.queryByTestId("assignment-saved-price-warning"))
+      .not.toBeInTheDocument();
+  });
+
+  test("current expired price warns with its own date despite an earlier historical proof", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(Date.UTC(2026, 11, 12, 12, 0, 0, 0));
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].historical_result = true;
+      value.assignment.steps[0].price_proof = {
+        sheet: "Historical prices",
+        version: "source-version-historical",
+        column: "SellingPrice",
+        rows: [2],
+        row_dates: [{ row: 2, valid_to: "2020-01-01" }],
+      };
+      value.assignment.steps[1].status = "applied";
+      value.assignment.steps[1].result_value = "7";
+      value.assignment.steps[1].price_proof = {
+        sheet: "Current prices",
+        version: "source-version-current",
+        column: "SellingPrice",
+        rows: [3],
+        row_dates: [{ row: 3, valid_to: "2026-12-11" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const warning = await screen.findByTestId("assignment-saved-price-warning");
+    expect(warning).toHaveTextContent("Earliest lapsed date: 2026-12-11");
+    expect(warning).toHaveTextContent("Sheet: Current prices");
+    expect(warning).toHaveTextContent("Row 3");
+    expect(warning.textContent).not.toContain("2020-01-01");
+  });
   test("saved price warning caps a large list at the first three rows", async () => {
     const priced = completedSavedPriceDetail((value) => {
       value.assignment.steps[0].price_proof = {
