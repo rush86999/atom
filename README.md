@@ -74,6 +74,9 @@ and [first-use test record](docs/demo/FIRST_USE_TEST_2026-11-01.md).
 - **Decide when an agent needs approval.** Use permissions, policies, and human
   checkpoints on supported actions. Review what the agent used, what completed,
   and what still needs a decision.
+- **Teach a rule with your own data.** [Try the seven-row inventory example](docs/getting_started/canvas-rules.md#review-stock-with-ordered-rules).
+  See why a hold takes priority over low stock, correct two missing values
+  and review the result in Canvas. This example runs without a model key.
 - **Build a small tool for repeat work.** [Canvas mini-apps](docs/architecture/MINI_APPS.md)
   combine an interface, logic, and state for tasks such as data entry or
   calculations. Running them requires a [supported host setup](docs/deployment/FIRECRACKER_HOST_SETUP.md)

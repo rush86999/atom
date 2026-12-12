@@ -37,7 +37,8 @@ you change a rule. If an older summary shows the wrong threshold, clear
 the summary and save to generate it again. Atom treats text matching the
 generated summary as automatic when it reloads the rules.
 
-Rules run in order. The first complete match wins. Check a record just
+Rules run in order. A match can decide only if missing information in an
+earlier rule could not change the outcome. Check a record just
 below the threshold, one exactly at it and one with a missing score
 before applying a policy to real work.
 
@@ -64,3 +65,52 @@ The edit changes the Canvas snapshot. The original file stays unchanged.
 If the field is read-only, ask the data owner to correct the source and
 bind the corrected file. If the data is correct but no rule covers it,
 keep the record in review unless a policy owner confirms a rule change.
+
+## Review stock with ordered rules
+
+Use [stock.csv](../../sample-workspace/stock.csv) to classify seven fictional
+items. The exercise ends with a reviewed list. It creates no orders and
+changes no inventory system.
+
+1. Open a new blank Canvas and attach an agent. You can reuse the agent
+   from [the sample workspace](quick-start.md). In **Data operations**,
+   enable table operations if prompted and use **Bind CSV/XLSX** to load
+   the file.
+2. Set **Row ID / subject** to **SKU**, **Measure / amount** to **Units**
+   and **Status** to **Status**. Under **Editable fields**, select **Units**
+   and **Status**. Enter `HOLD, LOW, OK, REVIEW` for **Decision labels**.
+3. Use **Add rule** three times in the order below. Leave the policy
+   summary automatic. Choose **Save decision rules**, reopen the Canvas
+   and check the order before assessing.
+
+| Decision | Field | Condition | Value | Reason |
+| --- | --- | --- | --- | --- |
+| HOLD | Status | is | Hold | A hold overrides stock level |
+| LOW | Units | is at most | 5 | At or below the reorder threshold |
+| OK | Units | is greater than | 5 | Above the reorder threshold |
+
+Enter `all rows` and choose **Assess**. Expect a partial result with no
+approval button. D has no unit count. E has zero units, but its blank
+status leaves open the possibility of a hold. Check that Canvas asks
+you to confirm **Units** for D and **Status** for E.
+
+For this exercise, a stock check confirms that D has seven units and E
+is on hold. In a real workflow, verify both facts with the source owner.
+
+| Row (header is 1) | Column | Value |
+| --- | --- | --- |
+| 5 | Units | 7 |
+| 6 | Status | Hold |
+
+Use **Apply edit** for each change. Reopen the Canvas and assess all rows
+again. Compare the draft with the expected groups before selecting
+**Approve this assessment** and **Use decisions**.
+
+| Decision | Items | What to verify |
+| --- | --- | --- |
+| HOLD | A, E, G | The hold applies at both zero and twenty units. |
+| LOW | B, F | Five is included. Zero is a real count. |
+| OK | C, D | Six and seven are above the threshold. |
+
+Only D and E should change after the edits. The original CSV still has
+two blanks. The corrections belong to the Canvas snapshot.
