@@ -3299,11 +3299,28 @@ def _saved_email_draft_response(
         or not isinstance(draft.get("subject"), str)
         or not isinstance(draft.get("body"), str)):
         raise HTTPException(status_code=409, detail="Saved email draft could not be verified")
+    inputs = step.get("inputs") or {}
+    reply_from_total = inputs.get("reply_from_total") is True
+    reply_document_step = inputs.get("reply_document_step")
+    filename = "email-draft.txt"
+    if (reply_from_total and isinstance(reply_document_step, str)
+            and reply_document_step):
+        import re
+        matches = [
+            item for item in assignment.get("deliverables") or []
+            if item.get("step_id") == reply_document_step
+            and item.get("kind") == "document"
+            and item.get("status") == "applied"
+        ]
+        if len(matches) == 1:
+            name = Path(str(matches[0].get("artifact_path") or "")).name
+            if re.fullmatch(r"[a-z0-9_-]+-[0-9a-f]{8}\.docx", name):
+                filename = f"{Path(name).stem}-reply.txt"
     return Response(
         content=f"Subject: {draft['subject']}\n\n{draft['body']}",
         media_type="text/plain",
         headers={"Cache-Control": "no-store",
-                 "Content-Disposition": 'attachment; filename="email-draft.txt"'},
+                 "Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
