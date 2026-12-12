@@ -241,10 +241,13 @@ admin user was created on, OR the password file was regenerated.
 
 ### Agents return errors or "no provider configured"
 
-**Cause**: No LLM provider key is set in `backend/.env`.
+The [sample assignment](quick-start.md#4-load-the-sample) runs without
+a provider. If it fails, check the output of `make sample` before adding a key.
 
-**Fix**: Set at least one (see [First Steps](./FIRST_STEPS.md) § 2).
-Restart the server after editing `.env`.
+For Chat or another model-backed task, open **Settings → AI** and
+[check the provider and model](FIRST_STEPS.md#2-pick-an-llm-provider).
+For local inference, verify that Atom can reach the model server and that
+the model is installed. Restart Atom if you change its environment settings.
 
 ### Ollama agent returns `ConnectionRefusedError`
 
