@@ -25,6 +25,7 @@ import {
   advanceAssignment,
   approveAssignmentStep,
   assignQuestionRecipient,
+  cancelAssignment,
   createEmployeeAssignment,
   getAssignment,
   listAssignments,
