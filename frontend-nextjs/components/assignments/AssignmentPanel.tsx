@@ -160,6 +160,10 @@ function isThreeLetterCurrency(value: string): boolean {
   return /^[A-Za-z]{3}$/.test(value.trim());
 }
 
+function isClearCurrencyColumn(column: string): boolean {
+  return /^currency(?:[\s_]*code)?$/i.test(column.trim());
+}
+
 function authorityLabel(authority: string): string {
   if (authority === "user_confirmed") return "user-confirmed";
   if (authority === "source_evidence") return "source-established";
@@ -234,6 +238,11 @@ export function AssignmentPanel({
     price_column: "",
     currency_column: "",
   });
+  const [quotePriceCurrencyMode, setQuotePriceCurrencyMode] = useState<
+    "column" | "confirmed"
+  >("column");
+  const [quotePriceCurrencyConfirmed, setQuotePriceCurrencyConfirmed] =
+    useState(false);
   const [rowFilterColumn, setRowFilterColumn] = useState("");
   const [rowFilterValue, setRowFilterValue] = useState("");
   const [pendingLaunch, setPendingLaunch] = useState<LaunchIntent | null>(null);
@@ -354,7 +363,25 @@ export function AssignmentPanel({
       price_column: "",
       currency_column: "",
     });
+    setQuotePriceCurrencyMode("column");
+    setQuotePriceCurrencyConfirmed(false);
   }, [selectedSourceKey]);
+
+  useEffect(() => {
+    setQuotePriceCurrencyConfirmed(false);
+  }, [
+    startDraft.deliverableKind,
+    selectedSourceKey,
+    sources.find((source) => sourceKey(source) === selectedSourceKey)
+      ?.source_version,
+    quotePriceMapping.item_column,
+    quotePriceMapping.price_column,
+    quotePriceMapping.currency_column,
+    quoteCurrency,
+    quoteMode,
+    quoteUseSourcePrices,
+    quotePriceCurrencyMode,
+  ]);
 
   useEffect(() => {
     if (selected) refreshDetail(selected);
@@ -388,18 +415,42 @@ export function AssignmentPanel({
       typeof column === "string" && column !== "" && !column.startsWith("_")
       && (!quoteSourceColumns.length || quoteSourceColumns.includes(column))
   );
+  const quoteHasClearCurrencyColumn = quoteSourceColumns.some(
+    isClearCurrencyColumn
+  );
+  const quoteConfirmedCurrencyAvailable = !quoteHasClearCurrencyColumn;
+  const quotePriceModeConfirmed =
+    quotePriceCurrencyMode === "confirmed"
+    && quoteConfirmedCurrencyAvailable;
+  const quotePriceConfirmationReady = quotePriceModeConfirmed
+    && isThreeLetterCurrency(quoteCurrency)
+    && Boolean(quotePriceMapping.item_column)
+    && Boolean(quotePriceMapping.price_column)
+    && quotePriceMapping.item_column !== quotePriceMapping.price_column
+    && quoteSourceColumns.includes(quotePriceMapping.item_column)
+    && quotePriceColumns.includes(quotePriceMapping.price_column);
   const quotePriceMappingValues = [
     quotePriceMapping.item_column,
     quotePriceMapping.price_column,
     quotePriceMapping.currency_column,
   ];
   const quotePriceMappingReady = !quoteUseSourcePrices || (
-    quotePriceMappingValues.every(Boolean)
-    && new Set(quotePriceMappingValues).size === 3
+    Boolean(quotePriceMapping.item_column)
+    && Boolean(quotePriceMapping.price_column)
+    && quotePriceMapping.item_column !== quotePriceMapping.price_column
     && quoteSourceColumns.includes(quotePriceMapping.item_column)
-    && quoteSourceColumns.includes(quotePriceMapping.currency_column)
     && quotePriceColumns.includes(quotePriceMapping.price_column)
+    && (quotePriceModeConfirmed
+      ? quotePriceCurrencyConfirmed
+      : Boolean(quotePriceMapping.currency_column)
+        && new Set(quotePriceMappingValues).size === 3
+        && quoteSourceColumns.includes(quotePriceMapping.currency_column))
   );
+  const quotePriceMappingInvalid = quoteUseSourcePrices
+    && Boolean(quotePriceMapping.item_column)
+    && Boolean(quotePriceMapping.price_column)
+    && (quotePriceModeConfirmed || Boolean(quotePriceMapping.currency_column))
+    && !quotePriceMappingReady;
   const isDocumentReply = startDraft.deliverableKind === "document_reply";
   const documentReplySum =
     measure !== "" && measure !== "__count__" && measure !== "__custom__"
@@ -547,6 +598,8 @@ export function AssignmentPanel({
         });
         setRowFilterColumn("");
         setRowFilterValue("");
+        setQuotePriceCurrencyMode("column");
+        setQuotePriceCurrencyConfirmed(false);
         setSelected(result.run_id);
         await refreshList();
         await refreshDetail(result.run_id);
@@ -588,8 +641,11 @@ export function AssignmentPanel({
           if (!quoteGuidedReady) {
             setError(
               quoteUseSourcePrices && !quotePriceMappingReady
-                ? "Choose three different source columns for item, numeric price "
-                  + "and currency before starting."
+                ? quotePriceModeConfirmed
+                  ? "Choose an item column and numeric price column, then "
+                    + "confirm the entered quote currency before starting."
+                  : "Choose three different source columns for item, numeric "
+                    + "price and currency before starting."
                 : "Complete every quote item line and enter a three-letter "
                   + "currency, freight and tax (use 0 when a charge does not apply)."
             );
@@ -611,11 +667,17 @@ export function AssignmentPanel({
             })),
             ...(quoteUseSourcePrices
               ? {
-                  price_lookup: {
-                    item_column: quotePriceMapping.item_column,
-                    price_column: quotePriceMapping.price_column,
-                    currency_column: quotePriceMapping.currency_column,
-                  },
+                  price_lookup: quotePriceModeConfirmed
+                    ? {
+                        item_column: quotePriceMapping.item_column,
+                        price_column: quotePriceMapping.price_column,
+                        confirmed_price_currency: currency,
+                      }
+                    : {
+                        item_column: quotePriceMapping.item_column,
+                        price_column: quotePriceMapping.price_column,
+                        currency_column: quotePriceMapping.currency_column,
+                      },
                 }
               : {}),
             currency,
@@ -764,6 +826,8 @@ export function AssignmentPanel({
         price_column: "",
         currency_column: "",
       });
+      setQuotePriceCurrencyMode("column");
+      setQuotePriceCurrencyConfirmed(false);
       setRowFilterColumn("");
       setRowFilterValue("");
       setMeasure("");
@@ -1278,32 +1342,88 @@ export function AssignmentPanel({
                         </option>
                       ))}
                     </select>
-                    <select
-                      required
-                      value={quotePriceMapping.currency_column}
-                      onChange={(e) =>
-                        setQuotePriceMapping((mapping) => ({
-                          ...mapping,
-                          currency_column: e.target.value,
-                        }))}
-                      className="w-full rounded border px-1.5 py-1"
-                      aria-label="Price lookup currency column"
-                      data-testid="assignment-quote-price-lookup-currency-column"
-                    >
-                      <option value="">Select currency column</option>
-                      {quoteSourceColumns.map((column) => (
-                        <option key={column} value={column}>
-                          {column}
-                        </option>
-                      ))}
-                    </select>
-                    {quotePriceMappingValues.every(Boolean)
-                    && !quotePriceMappingReady ? (
+                    {quotePriceModeConfirmed ? (
+                      <p data-testid="assignment-quote-price-lookup-confirmed-source-note">
+                        No currency column will be read. The reviewer confirms
+                        the quote currency for every matched price.
+                      </p>
+                    ) : (
+                      <select
+                        required
+                        value={quotePriceMapping.currency_column}
+                        onChange={(e) =>
+                          setQuotePriceMapping((mapping) => ({
+                            ...mapping,
+                            currency_column: e.target.value,
+                          }))}
+                        className="w-full rounded border px-1.5 py-1"
+                        aria-label="Price lookup currency column"
+                        data-testid="assignment-quote-price-lookup-currency-column"
+                      >
+                        <option value="">Select currency column</option>
+                        {quoteSourceColumns.map((column) => (
+                          <option key={column} value={column}>
+                            {column}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {quoteConfirmedCurrencyAvailable ? (
+                      <label className="flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          checked={quotePriceCurrencyMode === "confirmed"}
+                          onChange={(e) => {
+                            const confirmed = e.target.checked;
+                            setQuotePriceCurrencyMode(
+                              confirmed ? "confirmed" : "column"
+                            );
+                            setQuotePriceCurrencyConfirmed(false);
+                            if (confirmed) {
+                              setQuotePriceMapping((mapping) => ({
+                                ...mapping,
+                                currency_column: "",
+                              }));
+                            }
+                          }}
+                          aria-label="No currency column (the price currency is in the header)"
+                          data-testid="assignment-quote-price-lookup-no-currency-column"
+                        />
+                        No currency column — the price currency is in the header
+                      </label>
+                    ) : null}
+                    {quotePriceModeConfirmed ? (
+                      <label className="flex items-start gap-1">
+                        <input
+                          type="checkbox"
+                          checked={quotePriceCurrencyConfirmed}
+                          disabled={!quotePriceConfirmationReady}
+                          onChange={(e) =>
+                            setQuotePriceCurrencyConfirmed(e.target.checked)}
+                          data-testid="assignment-quote-price-lookup-confirmed-currency"
+                        />
+                        <span>
+                          I confirm that{" "}
+                          <strong>
+                            {quotePriceMapping.price_column || "not selected"}
+                          </strong>{" "}
+                          uses{" "}
+                          <strong>
+                            {quoteCurrency.trim().toUpperCase() || "not entered"}
+                          </strong>{" "}
+                          for every selected item.
+                        </span>
+                      </label>
+                    ) : null}
+                    {quotePriceMappingInvalid ? (
                       <p
                         className="text-rose-700"
                         data-testid="assignment-quote-price-lookup-invalid"
                       >
-                        Choose three different source columns.
+                        {quotePriceModeConfirmed
+                          ? "Choose two different source columns and confirm "
+                            + "the quote currency."
+                          : "Choose three different source columns."}
                       </p>
                     ) : null}
                   </div>
@@ -2157,12 +2277,25 @@ export function AssignmentPanel({
                             Price source
                           </summary>
                           <div className="mt-0.5 space-y-0.5">
+                            <p data-testid={`assignment-result-price-proof-reminder-${s.step_id}`}>
+                              Prices use the saved workbook values. Recalculate
+                              formulas in the workbook before relying on a new
+                              price.
+                            </p>
                             <p>Sheet: {s.price_proof.sheet}</p>
                             <p>Price column: {s.price_proof.column}</p>
                             <p>Row numbers: {s.price_proof.rows.join(", ")}</p>
                             <p className="break-all">
                               Version: {s.price_proof.version}
                             </p>
+                            {s.price_proof.confirmed_price_currency ? (
+                              <p
+                                data-testid={`assignment-result-price-proof-confirmed-currency-${s.step_id}`}
+                              >
+                                Reviewer confirmed currency:{" "}
+                                {s.price_proof.confirmed_price_currency}
+                              </p>
+                            ) : null}
                           </div>
                         </details>
                       ) : null}

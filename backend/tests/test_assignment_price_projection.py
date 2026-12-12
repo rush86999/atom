@@ -84,6 +84,33 @@ def _valid_step(**overrides):
     return _price_step(**defaults)
 
 
+def _confirmed_step(*, currency="EUR", refs=None, lookup=None, receipt=_MISSING):
+    refs = list(refs or [
+        _source_ref(confirmed_price_currency=currency)])
+    if lookup is None:
+        lookup = {
+            "item_column": "Item",
+            "price_column": _PRICE_COLUMN,
+            "confirmed_price_currency": currency,
+            "resource_id": _RESOURCE,
+            "source_version": _VERSION,
+        }
+    if receipt is _MISSING:
+        receipt = {
+            "currency": currency,
+            "line_evidence": _line_evidence(*refs),
+        }
+    return _price_step(
+        receipt=receipt,
+        price_lookup=lookup,
+        source_binding={
+            "sheet": _SHEET,
+            "source_version": _VERSION,
+            "resource_id": _RESOURCE,
+        },
+    )
+
+
 def _projected_step(step):
     projection = assignment_projection({"steps": [step]})
     return projection["steps"][0]
@@ -123,6 +150,66 @@ def test_rows_follow_line_evidence_order():
     )
 
     assert _projected_step(step)["price_proof"]["rows"] == [9, 2, 7]
+
+
+def test_confirmed_currency_price_proof_is_projected_only_in_confirmation_mode():
+    price_proof = _projected_step(_confirmed_step())["price_proof"]
+
+    assert price_proof == {
+        "sheet": _SHEET,
+        "version": _VERSION,
+        "column": _PRICE_COLUMN,
+        "rows": [4],
+        "confirmed_price_currency": "EUR",
+    }
+    assert "currency_column" not in price_proof
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        _confirmed_step(refs=[
+            _source_ref(confirmed_price_currency="EUR"),
+            _source_ref(row=5, sheet_row=5),
+        ]),
+        _confirmed_step(refs=[
+            _source_ref(confirmed_price_currency="EUR"),
+            _source_ref(
+                row=5, sheet_row=5, confirmed_price_currency="USD"),
+        ]),
+        _confirmed_step(refs=[
+            _source_ref(
+                confirmed_price_currency="EUR",
+                currency_column="Currency"),
+        ]),
+        _confirmed_step(receipt={
+            "currency": "USD",
+            "line_evidence": _line_evidence(
+                _source_ref(confirmed_price_currency="EUR")),
+        }),
+        _confirmed_step(receipt={
+            "line_evidence": _line_evidence(
+                _source_ref(confirmed_price_currency="EUR")),
+        }),
+        _confirmed_step(lookup={
+            "item_column": "Item",
+            "price_column": _PRICE_COLUMN,
+            "confirmed_price_currency": "eur",
+            "resource_id": _RESOURCE,
+            "source_version": _VERSION,
+        }),
+        _confirmed_step(lookup={
+            "item_column": "Item",
+            "price_column": _PRICE_COLUMN,
+            "currency_column": "Currency",
+            "confirmed_price_currency": "EUR",
+            "resource_id": _RESOURCE,
+            "source_version": _VERSION,
+        }),
+    ],
+)
+def test_mixed_or_conflicting_confirmation_proof_is_omitted(step):
+    assert "price_proof" not in _projected_step(step)
 
 
 @pytest.mark.parametrize(

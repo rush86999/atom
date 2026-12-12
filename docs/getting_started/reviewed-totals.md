@@ -47,3 +47,19 @@ assignment as a review record.
 To supply a price yourself, turn off source pricing and enter the unit price.
 A manually entered price has no verified workbook row. Review both downloads
 before using either outside Atom.
+
+### When a price column names the currency
+
+A service catalog might have **Code** and **EUR hourly rate** with no
+separate currency field. Select those two columns, choose the option for
+no currency column, enter **EUR**, and confirm it applies to every selected
+service. For two hours at 28.50 EUR per hour, check for 57.00 EUR before
+tax or additional charges. Atom does not convert currencies.
+
+Use the row currency when the sheet provides one. If the header or selling
+terms are ambiguous, check with the source owner before confirming.
+**Price source** records the confirmed currency alongside the row and
+revision. For formulas, Atom reads the saved result. Recalculate and save
+the workbook first if the inputs may have changed. To correct a quote,
+start a new assignment against the intended revision and retain the old
+one for comparison.

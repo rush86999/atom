@@ -1223,6 +1223,418 @@ test("source price mapping resets on source change and successful launch", async
   expect(screen.getByTestId(
     "assignment-quote-price-lookup-currency-column")).toHaveValue("");
 });
+test("header currency price lookup requires explicit confirmation and resets on changes", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "price-list-a",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-a",
+      source_version: "v1",
+      columns: ["Item", "Sku", "SellingPrice"],
+      numeric_columns: ["SellingPrice"],
+    },
+    {
+      dataset_name: "price-list-b",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-b",
+      source_version: "v1",
+      columns: ["Item", "SellingPrice"],
+      numeric_columns: ["SellingPrice"],
+    },
+  ]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote header currency prices" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  await screen.findByRole("option", { name: /price-list-a/ });
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "selling" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
+    target: { value: "0" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
+    target: { value: "0" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  const start = screen.getByTestId("assignment-start-button");
+  const noCurrency = screen.getByTestId(
+    "assignment-quote-price-lookup-no-currency-column");
+  expect(screen.getByTestId("assignment-quote-price-lookup-currency-column"))
+    .toBeInTheDocument();
+  expect(screen.queryByTestId(
+    "assignment-quote-price-lookup-confirmed-currency"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Item" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-price-column"),
+    { target: { value: "SellingPrice" } });
+  fireEvent.click(noCurrency);
+
+  expect(screen.queryByTestId("assignment-quote-price-lookup-currency-column"))
+    .not.toBeInTheDocument();
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-confirmed-source-note")).toBeInTheDocument();
+  const confirmed = screen.getByTestId(
+    "assignment-quote-price-lookup-confirmed-currency");
+  expect(confirmed).not.toBeChecked();
+  expect(start).toBeDisabled();
+  const confirmLabel = confirmed.closest("label");
+  expect(confirmLabel?.textContent).toContain("I confirm that");
+  expect(confirmLabel?.textContent).toContain("SellingPrice");
+  expect(confirmLabel?.textContent).toContain("USD");
+  expect(confirmLabel?.textContent).toContain("for every selected item");
+  expect(confirmLabel?.textContent).not.toContain("no currency column is read");
+
+  fireEvent.click(confirmed);
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "eur" },
+  });
+  await waitFor(() => expect(screen.getByTestId(
+    "assignment-quote-price-lookup-confirmed-currency")).not.toBeChecked());
+  expect(start).toBeDisabled();
+
+  fireEvent.click(screen.getByTestId(
+    "assignment-quote-price-lookup-confirmed-currency"));
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Sku" } });
+  await waitFor(() => expect(screen.getByTestId(
+    "assignment-quote-price-lookup-confirmed-currency")).not.toBeChecked());
+  expect(start).toBeDisabled();
+
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Item" } });
+  fireEvent.click(screen.getByTestId(
+    "assignment-quote-price-lookup-confirmed-currency"));
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.change(screen.getByTestId("assignment-quote-mode-select"), {
+    target: { value: "sum" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-mode-select"), {
+    target: { value: "guided" },
+  });
+  await waitFor(() => expect(screen.getByTestId(
+    "assignment-quote-price-lookup-confirmed-currency")).not.toBeChecked());
+
+  fireEvent.click(screen.getByTestId(
+    "assignment-quote-price-lookup-confirmed-currency"));
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  await waitFor(() => expect(screen.getByTestId(
+    "assignment-quote-price-lookup-confirmed-currency")).not.toBeChecked());
+  expect(start).toBeDisabled();
+  fireEvent.click(screen.getByTestId(
+    "assignment-quote-price-lookup-confirmed-currency"));
+  await waitFor(() => expect(start).toBeEnabled());
+
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "price-list-a",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-a",
+      source_version: "v2",
+      columns: ["Item", "Sku", "SellingPrice"],
+      numeric_columns: ["SellingPrice"],
+    },
+    {
+      dataset_name: "price-list-b",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-b",
+      source_version: "v1",
+      columns: ["Item", "SellingPrice"],
+      numeric_columns: ["SellingPrice"],
+    },
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh data" }));
+  await waitFor(() => expect(screen.getByTestId(
+    "assignment-quote-price-lookup-confirmed-currency")).not.toBeChecked());
+  expect(start).toBeDisabled();
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toBeEnabled());
+  fireEvent.change(screen.getByTestId("assignment-source-select"), {
+    target: { value: "price-list-b::Prices" },
+  });
+  await waitFor(() => expect(screen.getByTestId(
+    "assignment-quote-price-lookup-item-column")).toHaveValue(""));
+  expect(screen.getByTestId("assignment-quote-price-lookup-currency-column"))
+    .toBeInTheDocument();
+  expect(screen.queryByTestId(
+    "assignment-quote-price-lookup-confirmed-currency"))
+    .not.toBeInTheDocument();
+});
+
+test("header currency confirmation stays disabled until valid currency, item and price columns are selected", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "header-price-list",
+    sheet: "Prices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "header-price-1",
+    source_version: "v1",
+    columns: ["Item", "SellingPrice"],
+    numeric_columns: ["SellingPrice"],
+  }]);
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  await screen.findByRole("option", { name: /header-price-list/ });
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  fireEvent.click(screen.getByTestId(
+    "assignment-quote-price-lookup-no-currency-column"));
+  const confirmed = screen.getByTestId(
+    "assignment-quote-price-lookup-confirmed-currency");
+  expect(screen.getByTestId("assignment-quote-currency")).toHaveValue("");
+  expect(confirmed).toBeDisabled();
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Item" } });
+  expect(confirmed).toBeDisabled();
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-price-column"),
+    { target: { value: "SellingPrice" } });
+  expect(confirmed).toBeDisabled();
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "USD" },
+  });
+  expect(confirmed).toBeEnabled();
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "US" },
+  });
+  expect(confirmed).toBeDisabled();
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "USD" },
+  });
+  expect(confirmed).toBeEnabled();
+});
+
+test("confirmed header currency sends only item, price and the uppercase currency", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "header-price-list",
+    sheet: "Prices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "header-price-1",
+    source_version: "v1",
+    columns: ["Item", "SellingPrice"],
+    numeric_columns: ["SellingPrice"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote with header currency" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  await screen.findByRole("option", { name: /header-price-list/ });
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "2" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "selling" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
+    target: { value: "0" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
+    target: { value: "0" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Item" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-price-column"),
+    { target: { value: "SellingPrice" } });
+  fireEvent.click(screen.getByTestId(
+    "assignment-quote-price-lookup-no-currency-column"));
+  fireEvent.click(screen.getByTestId(
+    "assignment-quote-price-lookup-confirmed-currency"));
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation.price_lookup).toEqual({
+    item_column: "Item",
+    price_column: "SellingPrice",
+    confirmed_price_currency: "USD",
+  });
+  expect(body.calculation.price_lookup)
+    .not.toHaveProperty("currency_column");
+  expect(body.calculation.price_lookup).not.toHaveProperty("unit_price");
+  expect(body.calculation.line_items[0]).not.toHaveProperty("unit_price");
+});
+
+test("header currency alternative stays hidden when a currency column is clear", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "clear-currency-list",
+    sheet: "Prices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "clear-currency-1",
+    source_version: "v1",
+    columns: ["Item", "SellingPrice", "CURRENCY_CODE"],
+    numeric_columns: ["SellingPrice"],
+  }]);
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  await screen.findByRole("option", { name: /clear-currency-list/ });
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  expect(screen.queryByTestId(
+    "assignment-quote-price-lookup-no-currency-column"))
+    .not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-quote-price-lookup-currency-column"))
+    .toBeInTheDocument();
+});
+
+test("confirmed header currency stays out of advanced JSON mode", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "header-price-list",
+    sheet: "Prices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "header-price-1",
+    source_version: "v1",
+    columns: ["Item", "SellingPrice"],
+    numeric_columns: ["SellingPrice"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Keep confirmed header currency out of JSON" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  await screen.findByRole("option", { name: /header-price-list/ });
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Item" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-price-column"),
+    { target: { value: "SellingPrice" } });
+  fireEvent.click(screen.getByTestId(
+    "assignment-quote-price-lookup-no-currency-column"));
+  fireEvent.change(screen.getByTestId("assignment-quote-mode-select"), {
+    target: { value: "json" },
+  });
+  expect(screen.queryByTestId("assignment-quote-price-lookup"))
+    .not.toBeInTheDocument();
+  const jsonCalculation = {
+    line_items: [{
+      item_id: "J",
+      quantity: "1",
+      unit: "each",
+      pack_size: "1",
+      unit_price: "7",
+      price_basis: "contract",
+      currency: "CAD",
+    }],
+    currency: "CAD",
+    freight: "2",
+    tax: { basis: "amount", amount: "1" },
+  };
+  fireEvent.change(screen.getByTestId("assignment-line-items-input"), {
+    target: { value: JSON.stringify(jsonCalculation) },
+  });
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual(jsonCalculation);
+  expect(body.calculation.price_lookup).toBeUndefined();
+});
+
+test("applied result renders a reviewer confirmed price currency from proof", async () => {
+  const priced = JSON.parse(JSON.stringify(detail));
+  priced.assignment.steps[0].result_value = "42";
+  priced.assignment.steps[0].result_unit = "USD";
+  priced.assignment.steps[0].result_measure = "Total";
+  priced.assignment.steps[0].price_proof = {
+    sheet: "Prices",
+    version: "source-version-confirmed",
+    column: "SellingPrice",
+    rows: [1, 4],
+    confirmed_price_currency: "EUR",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(priced);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-price-proof-doc");
+  fireEvent.click(within(proof).getByText("Price source"));
+  expect(proof).toHaveTextContent("Price column: SellingPrice");
+  expect(proof).toHaveTextContent("Row numbers: 1, 4");
+  expect(proof).toHaveTextContent("Reviewer confirmed currency: EUR");
+  expect(within(proof).getByTestId(
+    "assignment-result-price-proof-confirmed-currency-doc").textContent)
+    .toContain("EUR");
+});
+
 test("applied result exposes an expandable price source proof", async () => {
   const priced = JSON.parse(JSON.stringify(detail));
   const version = "source-version-2026-12-11-abcdefghijklmnopqrstuvwxyz";
@@ -1243,6 +1655,12 @@ test("applied result exposes an expandable price source proof", async () => {
   expect(proof).toHaveTextContent("Price source");
   fireEvent.click(within(proof).getByText("Price source"));
   expect(proof).toHaveAttribute("open");
+  expect(within(proof).getByTestId(
+    "assignment-result-price-proof-reminder-doc").textContent)
+    .toContain("Prices use the saved workbook values.");
+  expect(within(proof).getByTestId(
+    "assignment-result-price-proof-reminder-doc").textContent)
+    .toContain("Recalculate formulas in the workbook before relying on a new price.");
   expect(proof).toHaveTextContent("Sheet: Prices");
   expect(proof).toHaveTextContent("Price column: Unit price");
   expect(proof).toHaveTextContent("Row numbers: 2, 5, 11");

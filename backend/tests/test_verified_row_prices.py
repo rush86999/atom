@@ -426,3 +426,128 @@ def test_quote_rejects_user_pricing_overrides(override):
     inputs = _inputs()
     inputs["line_items"][0].update(override)
     _run_error(inputs=inputs)
+
+
+def _confirmation_source(**overrides):
+    return _source(columns=["Item", "Price"], numeric_columns=["Price"],
+                   **overrides)
+
+
+def _confirmation_calculation(**overrides):
+    return _calculation(price_lookup={
+        "item_column": "Item",
+        "price_column": "Price",
+        "confirmed_price_currency": "USD",
+    }, **overrides)
+
+
+def _confirmation_inputs():
+    inputs = _inputs()
+    inputs["price_lookup"] = {
+        "item_column": "Item",
+        "price_column": "Price",
+        "confirmed_price_currency": "USD",
+        "resource_id": "res-prices",
+        "source_version": "v7",
+    }
+    return inputs
+
+
+def _confirmation_rows():
+    return [
+        {"__sheet_row": 7, "Item": "A-1", "Price": "12.50"},
+        {"__sheet_row": 9, "Item": "B-2", "Price": 4},
+    ]
+
+
+def test_plan_projects_only_item_and_price_for_confirmed_currency(tmp_path):
+    plan = plan_assignment(**_plan_kwargs(
+        tmp_path,
+        sources=[_confirmation_source()],
+        calculation=_confirmation_calculation(),
+    ))
+    steps = {step["step_id"]: step for step in plan["steps"]}
+
+    source = steps["source-1"]
+    assert source["adapter"] == "dataset.read"
+    assert source["inputs"]["columns"] == ["Item", "Price"]
+    assert "Currency" not in source["inputs"]["columns"]
+    assert source["inputs"]["filters"] == [{
+        "column": "Item",
+        "operator": "in",
+        "value": ["A-1", "B-2"],
+    }]
+
+    lookup = steps["calculate"]["inputs"]["price_lookup"]
+    assert lookup["item_column"] == "Item"
+    assert lookup["price_column"] == "Price"
+    assert lookup["confirmed_price_currency"] == "USD"
+    assert "currency_column" not in lookup
+    assert all("unit_price" not in line
+               for line in steps["calculate"]["inputs"]["line_items"])
+
+
+@pytest.mark.parametrize("overrides,match", [
+    ({"sources": [_source(columns=["Item", "Price", "Currency"])],
+      "calculation": _confirmation_calculation()},
+     "Currency or Currency Code"),
+    ({"sources": [_source(columns=["Item", "Price", "Currency Code"])],
+      "calculation": _confirmation_calculation()},
+     "Currency or Currency Code"),
+    ({"sources": [_confirmation_source()],
+      "calculation": _calculation(price_lookup={
+          "item_column": "Item",
+          "price_column": "Price",
+          "currency_column": "Currency",
+          "confirmed_price_currency": "USD",
+      })}, "must contain exactly"),
+    ({"sources": [_confirmation_source()],
+      "calculation": _calculation(price_lookup={
+          "item_column": "Item",
+          "price_column": "Price",
+          "confirmed_price_currency": "usd",
+      })}, "uppercase ASCII"),
+    ({"sources": [_confirmation_source()],
+      "calculation": _calculation(price_lookup={
+          "item_column": "Item",
+          "price_column": "Price",
+          "confirmed_price_currency": "EUR",
+      })}, "match the document currency"),
+])
+def test_plan_rejects_mixed_or_invalid_confirmed_currency(tmp_path,
+                                                          overrides, match):
+    with pytest.raises(AssignmentPlanError, match=match):
+        plan_assignment(**_plan_kwargs(tmp_path, **overrides))
+
+
+def test_quote_uses_confirmed_currency_without_a_currency_column():
+    result = _calculate(
+        _confirmation_inputs(),
+        _context(_read_result(rows=_confirmation_rows())),
+    )
+    first, second = result["rows"]
+    first_ref = {
+        "resource_id": "res-prices",
+        "version": "v7",
+        "sheet_row": 7,
+        "row": 7,
+        "price_column": "Price",
+        "confirmed_price_currency": "USD",
+    }
+    assert first["source_ref"] == first_ref
+    assert first["evidence"] == [first_ref]
+    assert "currency_column" not in first["source_ref"]
+    assert second["source_ref"]["sheet_row"] == 9
+    assert second["source_ref"]["confirmed_price_currency"] == "USD"
+    assert result["value"] == "29.00"
+    assert result["currency"] == "USD"
+    assert result["calculation_receipt"]["currency"] == "USD"
+
+
+def test_quote_rejects_mixed_currency_column_and_confirmation():
+    inputs = _confirmation_inputs()
+    inputs["price_lookup"]["currency_column"] = "Currency"
+    _run_error(
+        inputs=inputs,
+        context=_context(_read_result(rows=_confirmation_rows())),
+    )

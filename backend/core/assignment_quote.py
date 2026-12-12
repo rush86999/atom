@@ -1324,6 +1324,15 @@ def _price_lookup_gap(reason: str, question: str) -> NeedsContext:
     })
 
 
+def _exact_currency_code(value: Any) -> bool:
+    """An explicitly confirmed three-letter uppercase ASCII currency code."""
+    return (
+        isinstance(value, str)
+        and len(value) == 3
+        and all("A" <= character <= "Z" for character in value)
+    )
+
+
 def _price_lookup_coverage_complete(coverage: Any) -> bool:
     """Only an explicit complete coverage proof establishes full coverage.
 
@@ -1420,6 +1429,21 @@ def _apply_verified_price_lookup(
         key: _text(raw_lookup.get(key))
         for key in ("item_column", "price_column", "currency_column")
     }
+    if "confirmed_price_currency" in raw_lookup:
+        confirmed_value = raw_lookup.get("confirmed_price_currency")
+        confirmed_currency = _text(confirmed_value)
+        if "currency_column" in raw_lookup:
+            raise _price_lookup_gap(
+                "the verified price lookup cannot combine a currency column "
+                "with a confirmed price currency",
+                "Which one currency authority applies to the price rows?")
+        if not _exact_currency_code(confirmed_value):
+            raise _price_lookup_gap(
+                "the confirmed price currency must be exactly three uppercase "
+                "ASCII letters",
+                "Which explicit price currency applies to these rows?")
+        lookup["confirmed_price_currency"] = confirmed_currency
+        lookup.pop("currency_column", None)
     resource_id = _text(
         raw_lookup.get("resource_id") or source_binding.get("resource_id"))
     version = _text(

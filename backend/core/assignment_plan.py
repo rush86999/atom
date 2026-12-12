@@ -843,6 +843,15 @@ def _price_proof_text(value: Any) -> Optional[str]:
     return value
 
 
+def _exact_currency_code(value: Any) -> bool:
+    """An explicitly confirmed three-letter uppercase ASCII currency code."""
+    return (
+        isinstance(value, str)
+        and len(value) == 3
+        and all("A" <= character <= "Z" for character in value)
+    )
+
+
 def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Bounded price provenance for one applied quote calculation.
 
@@ -883,9 +892,18 @@ def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     binding = inputs.get("source_binding")
     if not isinstance(lookup, dict) or not isinstance(binding, dict):
         return None
+    confirmed_mode = "confirmed_price_currency" in lookup
+    if confirmed_mode and "currency_column" in lookup:
+        return None
     item_column = _price_proof_text(lookup.get("item_column"))
     price_column = _price_proof_text(lookup.get("price_column"))
-    currency_column = _price_proof_text(lookup.get("currency_column"))
+    confirmed_currency = (
+        lookup.get("confirmed_price_currency") if confirmed_mode else None)
+    currency_column = (
+        None if confirmed_mode
+        else _price_proof_text(lookup.get("currency_column")))
+    if confirmed_mode and not _exact_currency_code(confirmed_currency):
+        return None
     lookup_resource = _price_proof_text(lookup.get("resource_id"))
     lookup_version = _price_proof_text(lookup.get("source_version"))
     binding_sheet = _price_proof_text(binding.get("sheet"))
@@ -894,7 +912,7 @@ def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if (
         item_column is None
         or price_column is None
-        or currency_column is None
+        or (not confirmed_mode and currency_column is None)
         or lookup_resource is None
         or lookup_version is None
         or binding_sheet is None
@@ -903,6 +921,9 @@ def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     ):
         return None
     if lookup_resource != binding_resource or lookup_version != binding_version:
+        return None
+    if (confirmed_mode
+            and _price_proof_text(receipt.get("currency")) != confirmed_currency):
         return None
     sheet = _bounded(binding_sheet.strip(), _PRICE_PROOF_LABEL_LIMIT)
     column = _bounded(price_column.strip(), _PRICE_PROOF_LABEL_LIMIT)
@@ -922,7 +943,14 @@ def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             return None
         if _price_proof_text(source_ref.get("sheet")) != binding_sheet:
             return None
+        if confirmed_mode and "currency_column" in source_ref:
+            return None
         if _price_proof_text(source_ref.get("price_column")) != price_column:
+            return None
+        if (confirmed_mode
+                and _price_proof_text(
+                    source_ref.get("confirmed_price_currency"))
+                != confirmed_currency):
             return None
         row = source_ref.get("row")
         if isinstance(row, bool) or not isinstance(row, int) or row < 1:
@@ -937,12 +965,15 @@ def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             return None
         seen_rows.add(row)
         rows.append(row)
-    return {
+    proof = {
         "sheet": sheet,
         "version": binding_version,
         "column": column,
         "rows": rows,
     }
+    if confirmed_mode:
+        proof["confirmed_price_currency"] = confirmed_currency
+    return proof
 
 
 def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:

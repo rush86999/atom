@@ -51,6 +51,9 @@ _SOURCE_ADAPTERS = {
 _PRICE_LOOKUP_KEYS = frozenset({
     "item_column", "price_column", "currency_column",
 })
+_PRICE_LOOKUP_CONFIRMED_KEYS = frozenset({
+    "item_column", "price_column", "confirmed_price_currency",
+})
 _PRICE_LOOKUP_LINE_FIELDS = frozenset({
     "item_id", "quantity", "unit", "price_basis", "pack_size", "currency",
 })
@@ -279,23 +282,47 @@ def _validate_reply_total_calculation(
         "or a sum aggregate); no calculation method was supplied")
 
 
+def _exact_currency_code(value: Any) -> bool:
+    """An explicitly confirmed ISO-style code, never inferred or normalised."""
+    return (
+        isinstance(value, str)
+        and len(value) == 3
+        and all("A" <= character <= "Z" for character in value)
+    )
+
+
+def _obvious_currency_header(column: Any) -> bool:
+    """Whether a source header is an obvious Currency/Currency Code field."""
+    if not isinstance(column, str):
+        return False
+    normalized = "".join(
+        character for character in column.lower() if character.isalnum())
+    return normalized in ("currency", "currencycode")
+
+
 def _price_lookup_mapping(
     calculation: Optional[Dict[str, Any]],
 ) -> Optional[Dict[str, str]]:
-    """Return the opt-in verified price-lookup column mapping, if supplied."""
+    """Return one opt-in verified price-lookup mapping, if supplied."""
     if not isinstance(calculation, dict) or "price_lookup" not in calculation:
         return None
     raw = calculation.get("price_lookup")
     if not isinstance(raw, dict):
         raise AssignmentPlanError("calculation.price_lookup must be an object")
-    missing = sorted(_PRICE_LOOKUP_KEYS - set(raw))
-    unknown = sorted(set(raw) - _PRICE_LOOKUP_KEYS)
-    if missing or unknown:
+    keys = set(raw)
+    if keys == _PRICE_LOOKUP_KEYS:
+        column_keys = ("item_column", "price_column", "currency_column")
+        confirmed = False
+    elif keys == _PRICE_LOOKUP_CONFIRMED_KEYS:
+        column_keys = ("item_column", "price_column")
+        confirmed = True
+    else:
         raise AssignmentPlanError(
             "calculation.price_lookup must contain exactly "
-            f"{sorted(_PRICE_LOOKUP_KEYS)}; missing={missing}, unknown={unknown}")
+            f"{sorted(_PRICE_LOOKUP_KEYS)} or "
+            f"{sorted(_PRICE_LOOKUP_CONFIRMED_KEYS)}; got {sorted(keys)}")
     mapping: Dict[str, str] = {}
-    for key in _PRICE_LOOKUP_KEYS:
+    for key in column_keys:
         value = raw.get(key)
         if not isinstance(value, str) or not value.strip():
             raise AssignmentPlanError(
@@ -308,6 +335,13 @@ def _price_lookup_mapping(
     if len(set(mapping.values())) != len(mapping):
         raise AssignmentPlanError(
             "calculation.price_lookup columns must be distinct real columns")
+    if confirmed:
+        currency = raw.get("confirmed_price_currency")
+        if not _exact_currency_code(currency):
+            raise AssignmentPlanError(
+                "calculation.price_lookup.confirmed_price_currency must be "
+                "exactly three uppercase ASCII letters")
+        mapping["confirmed_price_currency"] = currency
     return mapping
 
 
@@ -324,7 +358,16 @@ def _validate_price_lookup_source_columns(
         column for column in (source.get("numeric_columns") or [])
         if isinstance(column, str)
     }
-    for key in _PRICE_LOOKUP_KEYS:
+    confirmed = "confirmed_price_currency" in mapping
+    if confirmed and any(_obvious_currency_header(column) for column in columns):
+        raise AssignmentPlanError(
+            "calculation.price_lookup.confirmed_price_currency is not allowed "
+            "when the source has an obvious Currency or Currency Code header; "
+            "use the existing currency_column row method")
+    column_keys = (
+        ("item_column", "price_column") if confirmed
+        else ("item_column", "price_column", "currency_column"))
+    for key in column_keys:
         column = mapping[key]
         if column not in columns:
             raise AssignmentPlanError(
@@ -340,6 +383,7 @@ def _validate_price_lookup_source_columns(
 def _price_lookup_line_items(
     line_items: Sequence[Dict[str, Any]],
     calculation: Dict[str, Any],
+    mapping: Optional[Dict[str, str]] = None,
 ) -> List[str]:
     """Validate the literal quote lines that will receive looked-up prices."""
     if not isinstance(line_items, list) or not line_items:
@@ -352,6 +396,17 @@ def _price_lookup_line_items(
     if not currency:
         raise AssignmentPlanError(
             "a price_lookup calculation requires an explicit document currency")
+    confirmed_currency = (
+        mapping or {}).get("confirmed_price_currency")
+    if confirmed_currency is not None:
+        if not _exact_currency_code(confirmed_currency):
+            raise AssignmentPlanError(
+                "calculation.price_lookup.confirmed_price_currency must be "
+                "exactly three uppercase ASCII letters")
+        if confirmed_currency != currency:
+            raise AssignmentPlanError(
+                "calculation.price_lookup.confirmed_price_currency must match "
+                f"the document currency {currency}")
     seen: set[str] = set()
     item_ids: List[str] = []
     for index, raw in enumerate(line_items):
@@ -400,6 +455,12 @@ def _price_lookup_line_items(
             raise AssignmentPlanError(
                 f"price_lookup line {item_id} currency {line_currency!r} does "
                 f"not match document currency {currency}")
+        if (confirmed_currency is not None
+                and line_currency.strip().upper() != confirmed_currency):
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} currency {line_currency!r} does "
+                "not match the confirmed price currency "
+                f"{confirmed_currency}")
     return item_ids
 
 
@@ -725,7 +786,8 @@ def plan_assignment(
     price_lookup_binding: Optional[Dict[str, Any]] = None
     price_lookup_version = ""
     if price_lookup is not None:
-        price_lookup_item_ids = _price_lookup_line_items(line_items, calculation)
+        price_lookup_item_ids = _price_lookup_line_items(
+            line_items, calculation, price_lookup)
         price_lookup_source, price_lookup_binding, price_lookup_version = (
             _price_lookup_source(sources))
         _validate_price_lookup_source_columns(
@@ -768,13 +830,17 @@ def plan_assignment(
     source_ids = [step["step_id"] for step in source_steps]
     if price_lookup is not None:
         # source-1 reads only the verified lookup columns for the exact quote
-        # items; the quote step never receives a caller-supplied price.
+        # items; the quote step never receives a caller-supplied price. In
+        # confirmation mode the price column is the only currency authority,
+        # so no fabricated currency column is projected.
         source_inputs = source_steps[0]["inputs"]
-        source_inputs["columns"] = [
+        projected_columns = [
             price_lookup["item_column"],
             price_lookup["price_column"],
-            price_lookup["currency_column"],
         ]
+        if "confirmed_price_currency" not in price_lookup:
+            projected_columns.append(price_lookup["currency_column"])
+        source_inputs["columns"] = projected_columns
         source_inputs["filters"] = [{
             "column": price_lookup["item_column"],
             "operator": "in",

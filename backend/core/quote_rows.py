@@ -25,6 +25,24 @@ def _text(value: Any) -> str:
     return "" if value is None else str(value).strip()
 
 
+def _exact_currency_code(value: Any) -> bool:
+    """An explicitly confirmed three-letter uppercase ASCII currency code."""
+    return (
+        isinstance(value, str)
+        and len(value) == 3
+        and all("A" <= character <= "Z" for character in value)
+    )
+
+
+def _obvious_currency_header(column: Any) -> bool:
+    """Whether a source header is an obvious Currency/Currency Code field."""
+    if not isinstance(column, str):
+        return False
+    normalized = "".join(
+        character for character in column.lower() if character.isalnum())
+    return normalized in ("currency", "currencycode")
+
+
 def _decimal(value: Any, field: str, row_number: int) -> Decimal:
     text = _text(value)
     if not text:
@@ -133,12 +151,40 @@ def resolve_price_lookup_lines(
         raise _price_lookup_gap(
             "the verified price lookup has no column mapping",
             "Which columns identify the item, price and currency?")
-    mapping = {key: _text(lookup.get(key)) for key in _PRICE_LOOKUP_COLUMNS}
-    columns = [mapping[key] for key in _PRICE_LOOKUP_COLUMNS]
-    if not all(columns) or len(set(columns)) != len(columns):
-        raise _price_lookup_gap(
-            "the verified price lookup needs three distinct real columns",
-            "Which distinct item, price and currency columns apply?")
+    confirmed_mode = "confirmed_price_currency" in lookup
+    confirmed_value = lookup.get("confirmed_price_currency")
+    confirmed_currency = _text(confirmed_value)
+    currency_column = _text(lookup.get("currency_column"))
+    if confirmed_mode:
+        if "currency_column" in lookup:
+            raise _price_lookup_gap(
+                "the verified price lookup cannot combine a currency column "
+                "with a confirmed price currency",
+                "Which one currency authority applies to the price rows?")
+        if not _exact_currency_code(confirmed_value):
+            raise _price_lookup_gap(
+                "the confirmed price currency must be exactly three uppercase "
+                "ASCII letters",
+                "Which explicit price currency applies to these rows?")
+        item_column = _text(lookup.get("item_column"))
+        price_column = _text(lookup.get("price_column"))
+        columns = [item_column, price_column]
+        if not item_column or not price_column or item_column == price_column:
+            raise _price_lookup_gap(
+                "the confirmed price lookup needs distinct item and price "
+                "columns",
+                "Which distinct item and price columns apply?")
+    else:
+        mapping = {
+            key: _text(lookup.get(key)) for key in _PRICE_LOOKUP_COLUMNS}
+        item_column = mapping["item_column"]
+        price_column = mapping["price_column"]
+        currency_column = mapping["currency_column"]
+        columns = [item_column, price_column, currency_column]
+        if not all(columns) or len(set(columns)) != len(columns):
+            raise _price_lookup_gap(
+                "the verified price lookup needs three distinct real columns",
+                "Which distinct item, price and currency columns apply?")
     if not isinstance(line_items, list) or not line_items:
         raise _price_lookup_gap(
             "the verified price lookup has no explicit line items",
@@ -156,6 +202,14 @@ def resolve_price_lookup_lines(
                 "the verified price read returned a non-row value",
                 "Can the authorized price dataset be read again?")
     missing_columns = [column for column in columns if column not in real_columns]
+    if confirmed_mode and any(
+            _obvious_currency_header(column) for column in real_columns):
+        raise _price_lookup_gap(
+            "the confirmed price currency cannot be used when the verified "
+            "rows have an obvious Currency or Currency Code header; use the "
+            "existing currency_column row method",
+            "Which currency column governs these price rows?",
+            checked=sorted(real_columns))
     if missing_columns:
         raise _price_lookup_gap(
             "the verified price lookup columns are not present in the read: "
@@ -163,7 +217,7 @@ def resolve_price_lookup_lines(
             "Which real columns identify the item, price and currency?",
             checked=missing_columns)
 
-    item_column, price_column, currency_column = columns
+    item_column, price_column = columns[0], columns[1]
     rows_by_item: Dict[str, Mapping[str, Any]] = {}
     for row in rows:
         raw_item = row.get(item_column)
@@ -222,25 +276,38 @@ def resolve_price_lookup_lines(
                 "__sheet_row",
                 f"Can the original sheet row for {item_id} be read again?",
                 subjects=[item_id])
-        row_currency = _text(row.get(currency_column)).upper()
-        line_currency = _text(line.get("currency")).upper()
-        if not row_currency:
-            raise _price_lookup_gap(
-                f"the verified price row for {item_id} has no currency",
-                f"Which currency applies to {item_id}?",
-                subjects=[item_id])
+        line_currency = _text(line.get("currency"))
         if not line_currency:
             raise _price_lookup_gap(
                 f"quote line {item_id} has no currency",
                 f"Which currency applies to {item_id}?",
                 subjects=[item_id])
-        if row_currency != line_currency:
-            raise _price_lookup_gap(
-                f"item {item_id} currency {line_currency} conflicts with the "
-                f"verified price row currency {row_currency}",
-                f"Which currency governs {item_id}?",
-                subjects=[item_id],
-                checked=[f"line={line_currency}", f"row={row_currency}"])
+        line_currency = line_currency.upper()
+        if confirmed_mode:
+            if line_currency != confirmed_currency:
+                raise _price_lookup_gap(
+                    f"item {item_id} currency {line_currency} conflicts with "
+                    f"the confirmed price currency {confirmed_currency}",
+                    f"Which currency governs {item_id}?",
+                    subjects=[item_id],
+                    checked=[
+                        f"line={line_currency}",
+                        f"confirmed={confirmed_currency}",
+                    ])
+        else:
+            row_currency = _text(row.get(currency_column)).upper()
+            if not row_currency:
+                raise _price_lookup_gap(
+                    f"the verified price row for {item_id} has no currency",
+                    f"Which currency applies to {item_id}?",
+                    subjects=[item_id])
+            if row_currency != line_currency:
+                raise _price_lookup_gap(
+                    f"item {item_id} currency {line_currency} conflicts with "
+                    f"the verified price row currency {row_currency}",
+                    f"Which currency governs {item_id}?",
+                    subjects=[item_id],
+                    checked=[f"line={line_currency}", f"row={row_currency}"])
         price = _decimal(
             row.get(price_column), f"verified {price_column}", sheet_row)
         if price < 0:
@@ -255,6 +322,8 @@ def resolve_price_lookup_lines(
             "row": sheet_row,
             "price_column": price_column,
         }
+        if confirmed_mode:
+            binding["confirmed_price_currency"] = confirmed_currency
         sheet_name = _text(sheet)
         if sheet_name:
             binding["sheet"] = sheet_name
