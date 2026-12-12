@@ -18,8 +18,14 @@ which rows count. Capitalization matters. A sum includes every matching row,
 including duplicates. An unmatched sum waits for clarification. Selecting
 **All rows** on this sample gives **232,990.00 USD**.
 
-Use the same approach for a department expense report or a project total.
-For a record count, choose a regular document and **Count rows**.
+For a department expense report, select rows in one currency. Compare the
+reported sum with the subtotal for that currency. If they disagree, Atom
+holds the reply for clarification. A quote can have a different pre-tax
+subtotal because its final amount includes tax.
+
+For measurements such as energy use, choose **Document** and sum a column
+whose values all use the same unit. For a record count, choose **Document**
+and **Count rows**. The paired reply requires a monetary total.
 
 ## Prepare a quote from a price sheet
 

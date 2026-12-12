@@ -1939,7 +1939,7 @@ export function AssignmentPanel({
                 {rowFilterColumn
                   ? "Check the selected rows before using the total. "
                   : "Sum covers the whole source: every selected row is included. "}
-                This mode is not combined with item lines or advanced JSON.
+                A reply needs one currency across all selected rows. For measurements without a currency, choose Document.
               </p>
             ) : null}
             {quoteMode === "json" ? (
