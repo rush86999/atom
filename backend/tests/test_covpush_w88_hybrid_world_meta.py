@@ -1801,7 +1801,7 @@ async def test_meta_react_step_memory_sections(meta_agent):
     assert "CANVAS EPISODES" in prompt
     assert "RELEVANT KNOWLEDGE" in prompt
     assert "AVAILABLE FORMULAS" in prompt
-    assert "TRUSTED BUSINESS FACTS" in prompt
+    assert "BUSINESS FACTS FOR REVIEW" in prompt
     sysp = meta_agent.llm.generate_structured_response.call_args.kwargs["system_instruction"]
     assert "CURRENT CANVAS STATE" in sysp
 

@@ -55,8 +55,8 @@ class AgentExperience(BaseModel):
 
 class BusinessFact(BaseModel):
     """
-    Represents a verified piece of business knowledge with citations.
-    Distinct from experiential learning. Use for "Trusted Memory".
+    Represents business knowledge with citations and a verification status.
+    Distinct from experiential learning.
     """
     id: str
     fact: str             # "Invoices > $500 need VP approval"
@@ -68,6 +68,50 @@ class BusinessFact(BaseModel):
     last_verified: datetime
     verification_status: str = "unverified" # unverified, verified, outdated
     metadata: Dict[str, Any] = {}
+
+
+def format_business_facts_block(facts) -> str:
+    def value(item, name):
+        if item is None:
+            return None
+        if isinstance(item, dict):
+            return item.get(name)
+        return getattr(item, name, None)
+
+    lines = []
+    for fact in facts or []:
+        text = value(fact, "fact")
+        if text is None or not str(text).strip():
+            continue
+
+        status = value(fact, "verification_status")
+        status = str(status).strip() if status is not None else ""
+        status = status or "unknown"
+        if status.lower() in {"deleted", "outdated"}:
+            continue
+
+        citations = value(fact, "citations")
+        if isinstance(citations, str):
+            citations = [citations]
+        elif not isinstance(citations, (list, tuple)):
+            citations = []
+        citations = [c.strip() for c in citations if isinstance(c, str) and c.strip()][:3]
+        if not citations:
+            source = value(value(fact, "metadata"), "source")
+            citations = [source.strip() if isinstance(source, str) and source.strip() else "unknown"]
+
+        lines.append(f"- [Status: {status}] {str(text).strip()} (Source: {', '.join(citations)})")
+        if len(lines) == 3:
+            break
+
+    if not lines:
+        return ""
+
+    return (
+        "BUSINESS FACTS FOR REVIEW\n"
+        "Confirm unverified items before relying on them. A verified status alone does not establish source support or authorize action.\n"
+        + "\n".join(lines)
+    )
 
 
 # ---------------------------------------------------------------------------

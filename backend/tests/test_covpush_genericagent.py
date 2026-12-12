@@ -108,7 +108,7 @@ def env(monkeypatch):
     monkeypatch.setattr("core.generic_agent.CanvasSummaryService", lambda llm_: canvas_summary)
     monkeypatch.setattr("core.generic_agent.LLMService", lambda **kw: llm)
     monkeypatch.setattr("core.generic_agent.mcp_service", mcp)
-    monkeypatch.setattr("core.generic_agent.AgentGovernanceService", lambda db_: gov)
+    monkeypatch.setattr("core.generic_agent.AgentGovernanceService", lambda db_, workspace_id="default", tenant_id=None: gov)
     monkeypatch.setattr("core.generic_agent.GraduationService", lambda db_: graduation)
     monkeypatch.setattr(
         "core.budget_enforcement_service.BudgetEnforcementService", lambda: budget
@@ -123,20 +123,11 @@ def _agent(env, config=None, workspace_id="default", **kw):
 def _step(thought="t", tool=None, params=None, actions=None, final=None):
     action = None
     if tool is not None:
-        action = SimpleNamespace(
-            model_dump=lambda: {"tool": tool, "params": params or {}}
-        )
+        action = {"tool": tool, "params": params or {}}
     acts = None
     if actions is not None:
-        acts = [
-            SimpleNamespace(
-                tool=a[0],
-                params=a[1],
-                model_dump=lambda a=a: {"tool": a[0], "params": a[1]},
-            )
-            for a in actions
-        ]
-    return SimpleNamespace(
+        acts = [{"tool": a[0], "params": a[1]} for a in actions]
+    return ReActStep(
         thought=thought, action=action, actions=acts, final_answer=final
     )
 
@@ -690,10 +681,29 @@ class TestReactStep:
             "formulas": [{"name": "growth", "description": "calc"}],
             "business_facts": [
                 SimpleNamespace(
+                    verification_status="deleted",
+                    fact="DELETED FACT MARKER",
+                    metadata={"source": "deleted-source"},
+                ),
+                SimpleNamespace(
+                    verification_status="outdated",
+                    fact="OUTDATED FACT MARKER",
+                    metadata={"source": "outdated-source"},
+                ),
+                SimpleNamespace(
                     verification_status="verified",
                     fact="2+2=4",
                     metadata={"source": "manual"},
-                )
+                ),
+                SimpleNamespace(
+                    verification_status="unverified",
+                    fact="Packing guide says use two layers",
+                    citations=["packing-guide:p7"],
+                    metadata={
+                        "source": "ignore-this-fallback",
+                        "fact_history": "ignore-this-history",
+                    },
+                ),
             ],
         }
         env["llm"].generate_structured.return_value = _step(final="ok")
@@ -703,8 +713,17 @@ class TestReactStep:
         assert "PAST EXPERIENCES" in prompt
         assert "RELEVANT KNOWLEDGE" in prompt
         assert "AVAILABLE FORMULAS" in prompt
-        assert "TRUSTED BUSINESS FACTS" in prompt
+        assert "BUSINESS FACTS FOR REVIEW" in prompt
+        assert "TRUSTED BUSINESS FACTS" not in prompt
         assert "2+2=4" in prompt
+        assert "manual" in prompt
+        assert "packing-guide:p7" in prompt
+        assert "Packing guide says use two layers" in prompt
+        assert "[Status: unverified]" in prompt
+        assert "ignore-this-fallback" not in prompt
+        assert "ignore-this-history" not in prompt
+        assert "DELETED FACT MARKER" not in prompt
+        assert "OUTDATED FACT MARKER" not in prompt
 
     @pytest.mark.asyncio
     async def test_no_memory_placeholder(self, env):

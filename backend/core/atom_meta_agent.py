@@ -23,7 +23,7 @@ from core.models import (
 from core.database import SessionLocal
 from core.llm.completion_outcome import completion_text_outcome
 import traceback
-from core.agent_world_model import WorldModelService, AgentExperience
+from core.agent_world_model import WorldModelService, AgentExperience, format_business_facts_block
 from core.agent_governance_service import AgentGovernanceService
 from core.agent_fleet_service import AgentFleetService
 from analytics.fleet_optimization_service import FleetOptimizationService
@@ -3086,9 +3086,9 @@ You are the Admiral of the Atom Fleet. For complex, multi-domain tasks, do NOT a
         if formulas:
             formula_summaries = [f"- {f.get('name', 'Formula')}: {f.get('description', '')[:60]}" for f in formulas[:3]]
             memory_sections.append(f"AVAILABLE FORMULAS:\n" + "\n".join(formula_summaries))
-        if facts:
-            fact_summaries = [f"- [Status: {f.verification_status}] {f.fact} (Source: {f.metadata.get('source', 'unknown')})" for f in facts[:3]]
-            memory_sections.append(f"TRUSTED BUSINESS FACTS:\n" + "\n".join(fact_summaries))
+        facts_block = format_business_facts_block(facts)
+        if facts_block:
+            memory_sections.append(facts_block)
 
         # Tier-1 durable facts — pure SQL recall (sub-ms to ~3ms).
         # These survive context compression because they're fetched fresh each turn.

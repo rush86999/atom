@@ -695,7 +695,7 @@ class TestReactStep:
         prompt = agent.llm.generate_structured_response.call_args.kwargs["prompt"]
         assert "PAST EXPERIENCES" in prompt
         assert "CANVAS EPISODES" in prompt
-        assert "TRUSTED BUSINESS FACTS" in prompt
+        assert "BUSINESS FACTS FOR REVIEW" in prompt
         assert "DURABLE FACTS" in prompt
         assert "FIELD GUIDE TEXT" in prompt
         assert "SEMANTICALLY RELATED FACTS" in prompt
