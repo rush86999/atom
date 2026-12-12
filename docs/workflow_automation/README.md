@@ -17,6 +17,24 @@ Only connected event triggers need an incoming event source.
 4. Inspect the execution and choose **Download run receipt** to keep a record
    of which branch ran.
 
+### Check both branches before connecting actions
+
+Keep the starter unchanged for the first run. The invoice request should
+produce **Topic matched**. Under **Step Results**, check the classifier output for `billing` too.
+A match alone cannot tell you whether the model chose the right category.
+
+Return to **Classic View**, expand **Check topic routing before automating**,
+and select **Open review example**. Save this separate draft under another
+name and run it manually. The lost scarf message mentions the billing office
+as a location. Expect **Review unmatched topic**. Neither draft contacts a
+customer.
+
+If either check fails, keep the workflow manual. Try more specific categories
+or a different model and repeat both checks. Replace the examples with a
+clear request and an unrelated message from your own domain before adding
+connected actions. For example, a room booking and a report of a lost bag
+near the booking desk should take different paths.
+
 The two notification steps are editable. To adapt the workflow, keep the
 matching and unmatched conditions and choose the supported action you want
 on each branch. For instance, test a quote-review category with a notification
