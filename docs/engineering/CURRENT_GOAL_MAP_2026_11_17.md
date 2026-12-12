@@ -80,7 +80,17 @@ acceptance criteria intact.
   passed 5/5 cases, event matching passed 4/5, and goal routing passed
   0/2. Keep these decisions under review. See the
   [qualification command](https://github.com/rush86999/atom/pull/1491).
-  A separate CLI answer does not verify the provider path through Atom.
+- **Inventory decisions.** In the [three-turn example](https://github.com/rush86999/atom/pull/1494)
+  on the local candidate, Llama 3.1 8B through Chat produced no usable
+  decisions. The initial request and missing-threshold question hit
+  provider contention. On correction the model said 12 was below 10.
+  Chat marked all three turns as errors, including after a process restart
+  and fresh sign-in. A failure label alone does not prove arithmetic checking.
+  DeepSeek Flash answered all three correctly in one combined CLI prompt.
+  It still needs a separate multi-turn test through Atom before use.
+  Repeat the check with a known decision, a correction that changes it,
+  and a missing prerequisite from your own domain. Keep actions under
+  human review during testing.
 
 ### Still open
 
