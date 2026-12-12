@@ -44,3 +44,23 @@ before applying a policy to real work.
 **After upgrading** existing rule-based assessments may need a fresh
 review. The policy revision now includes the ordered rules, even when a
 custom summary stays the same.
+
+## Correct a missing score
+
+Try this on a fresh copy of the sample. Leave B’s score empty in the CSV
+before binding it. Select **Score** under **Editable fields** when saving
+the rule. Assess all rows. B should need review. A blank score means the
+value is unknown. A score of zero is a value.
+
+1. Check the score against an authoritative record. For this example, B
+   scored 95. Verify that B is on spreadsheet row 3, counting the header.
+2. Enter `3` in **Row**, `Score` in **Column** and `95` in **Value**.
+   Choose **Apply edit** and check that the saved value is 95.
+3. Reopen the Canvas and **Assess** all rows again. Check that B is now
+   ready and the other decisions are unchanged. Review the fresh assessment
+   before approving it.
+
+The edit changes the Canvas snapshot. The original file stays unchanged.
+If the field is read-only, ask the data owner to correct the source and
+bind the corrected file. If the data is correct but no rule covers it,
+keep the record in review unless a policy owner confirms a rule change.
