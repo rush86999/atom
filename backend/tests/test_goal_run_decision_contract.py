@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 
 import core.goal_run_decision_service as service
 from api.goal_run_routes import router as goal_router
+from core.goals.goal_run_router import GoalRunRouter
 from core.auth import get_current_user
 from core.database import Base, get_db
 from core.models import (
@@ -468,3 +469,75 @@ def test_authority_change_before_claim_refuses(env, monkeypatch):
     assert response.json()["detail"]["verification"]["effect"] == "none"
     assert _run(env, "run-1").supervision_mode == "shadow"
     assert _audits(env) == []
+
+
+def _router_context(*, event=None, decision_log=None):
+    return {
+        "run": {
+            "role": "operator",
+            "goal_id": "goal-1",
+            "agent_id": None,
+            "plan": [
+                {"id": "step-1", "kind": "canvas_work"},
+                {"id": "step-2", "kind": "canvas_work"},
+            ],
+            "cursor": "step-1",
+            "parameters": {"stage": "draft"},
+            "decision_log": decision_log or [],
+        },
+        "goal": {"status": "active", "satisfied": 0, "total": 2},
+        "step_digest": {},
+        "event": event or {},
+        "maturity_tier": "operational",
+    }
+
+
+def _router_prompt(**context):
+    return GoalRunRouter(llm_service=SimpleNamespace())._build_prompt(context)
+
+
+def test_wake_prompt_puts_new_event_after_prior_decisions_as_current_facts():
+    prompt = _router_prompt(**_router_context(
+        event={"event": "confirmation_received",
+               "match_exact": {"reference": "ref-1"}},
+        decision_log=[{
+            "kind": "decision",
+            "decision": "WAIT",
+            "rationale": "waiting for confirmation reference ref-1",
+            "event": {"event": "confirmation_received"},
+        }],
+    ))
+
+    history = prompt.index("RECENT DECISIONS")
+    event = prompt.index("NEW EVENT THAT WOKE THIS RUN")
+    assert history < event
+    assert prompt.index("waiting for confirmation reference ref-1") < event
+    assert "HISTORY only" in prompt[history:event]
+    assert "CURRENT FACTS" in prompt[event:]
+    assert "already arrived" in prompt[event:]
+    assert "Never WAIT for the same confirmation" in prompt
+
+
+def test_wake_prompt_tells_advance_to_leave_target_step_null():
+    prompt = _router_prompt(**_router_context(
+        event={"event": "confirmation_received",
+               "match_exact": {"reference": "ref-1"}},
+    ))
+
+    wake_rules = prompt[prompt.index("WAKE-TURN RULES"):]
+    assert (
+        "For ADVANCE of the current work, leave target_step null"
+        in wake_rules
+    )
+    assert "executes that step instead" in wake_rules
+    assert "skip the current work" in wake_rules
+
+
+def test_no_event_prompt_keeps_normal_wait_guidance_without_wake_block():
+    prompt = _router_prompt(**_router_context())
+
+    assert "NEW EVENT THAT WOKE THIS RUN" not in prompt
+    assert "WAKE-TURN RULES" not in prompt
+    assert "CURRENT FACTS" not in prompt
+    assert "WAIT only for a concrete expected event" in prompt
+    assert "Include every stated correlation field together" in prompt

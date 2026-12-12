@@ -86,3 +86,25 @@ intended event resumed the task in the matcher and five unrelated or
 incomplete variants did not. This is an MLX server option. The Ollama
 command above uses a different server. These observations cover synthetic
 decisions only and grant no permission to act.
+
+## Verify the next step after an event
+
+Before turning on a workflow, use a disposable task with a known next step
+and a human review checkpoint. Record the task ID and the current step.
+Use synthetic data and keep external actions off for this test.
+
+1. Check that the saved wait includes every identifier the task requires.
+   If two branches share an order number, for example, include the branch ID.
+2. Change one identifier at a time. Each incorrect event must leave the
+   task waiting. Deliver the matching event and check the resulting work,
+   including the step that created it. A wake notification alone only
+   confirms receipt.
+3. Deliver the same event again. Verify that there is still one work
+   product and that the task has reached the intended review step.
+
+If a model immediately asks to wait for the external event it just received
+with matching exact identifiers, Atom pauses for guidance. Review the
+event and identify any genuinely missing information. Approving the hold
+does not reinstall the rejected wait. A new event or a different identifier
+can still be required. Timers and broad keyword filters have different
+semantics and need their own replay checks.

@@ -565,10 +565,13 @@ def route_world(tmp_path):
 
 
 def _script_default_router(monkeypatch, *decisions):
+    """Script the default router, recording the wake events it sees."""
+    calls = []
     queue = list(decisions)
 
     class _Scripted:
         async def decide(self, context):
+            calls.append(context.get("event") or {})
             if queue:
                 return queue.pop(0)
             return {"decision": "ASK_HUMAN", "rationale": "done",
@@ -576,6 +579,7 @@ def _script_default_router(monkeypatch, *decisions):
 
     monkeypatch.setattr(GoalRunService, "_default_router",
                         lambda self: _Scripted())
+    return calls
 
 
 def _create_dormant(client):
@@ -750,3 +754,157 @@ def test_public_event_inbox_numeric_zero_exact_id_wakes_once(
     resp = client.post("/api/goal-runs/events", json=good_event)
     assert resp.status_code == 200, resp.text
     assert run_id not in resp.json().get("woke", [])
+
+
+def test_public_event_inbox_duplicate_rearm_is_held_not_rewoken(
+        route_world, monkeypatch):
+    """A model WAIT re-arming the event that just woke the run is refused.
+
+    The first delivery wakes once and the router's identical WAIT becomes an
+    invalid ASK_HUMAN hold instead of a fresh wait. A duplicate delivery can
+    then neither wake the run nor spend another model call, and approving the
+    hold cannot replay the refused WAIT.
+    """
+    wait_spec = {"event": "crm_sync_done",
+                 "match_exact": {"record_id": "R-1"}}
+    event = {"event": "crm_sync_done", "payload": {"record_id": "R-1"}}
+    bogus_updates = {"budget": "unreviewed", "injected": True}
+    calls = _script_default_router(
+        monkeypatch,
+        {"decision": "WAIT", "rationale": "wait for the CRM sync",
+         "wait_spec": wait_spec, "confidence": 0.9},
+        {"decision": "WAIT", "rationale": "wait for the same CRM sync",
+         "wait_spec": wait_spec, "parameter_updates": bogus_updates,
+         "confidence": 0.9},
+        {"decision": "ASK_HUMAN", "rationale": "should not be reached",
+         "confidence": 0.9},
+    )
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+
+    resp = client.post(f"/api/goal-runs/{run_id}/advance")
+    assert resp.status_code == 200, resp.text
+    waiting = client.get(f"/api/goal-runs/{run_id}").json()
+    before_parameters = waiting["parameters"]
+    assert waiting["status"] == "waiting"
+    assert len(calls) == 1
+
+    resp = client.post("/api/goal-runs/events", json=event)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["woke"] == [run_id]
+    assert len(calls) == 2
+
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "paused_hitl"
+    assert detail["waiting_on"] is None
+    pending = detail["pending_decision"]
+    assert pending["decision"] == "ASK_HUMAN"
+    assert pending["invalid_decision"]["decision"] == "WAIT"
+    assert pending["invalid_decision"]["wait_spec"] == wait_spec
+    assert pending["invalid_decision"]["parameter_updates"] == bogus_updates
+    assert "parameter_updates" not in pending
+    assert detail["parameters"] == before_parameters
+    assert pending["validation_errors"]
+    assert "original_decision" not in pending
+    log_len = len(detail["decision_log"])
+
+    # Duplicate delivery of the same concrete event has no effect now.
+    resp = client.post("/api/goal-runs/events", json=event)
+    assert resp.status_code == 200, resp.text
+    assert run_id not in resp.json().get("woke", [])
+    assert len(calls) == 2
+    unchanged = client.get(f"/api/goal-runs/{run_id}").json()
+    assert unchanged["status"] == "paused_hitl"
+    assert len(unchanged["decision_log"]) == log_len
+
+    resumed = client.post(f"/api/goal-runs/{run_id}/resume", json={
+        "approved": True, "guidance": "Proceed without that wait.",
+        "decision_id": pending["decision_id"],
+        "decision_binding": pending["decision_binding"]})
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["resumed"] is True
+    after = client.get(f"/api/goal-runs/{run_id}").json()
+    assert after["status"] != "waiting"
+    assert after["waiting_on"] is None
+    assert after["pending_decision"] is None
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("next_spec", [
+    {"event": "crm_sync_done", "match_exact": {"record_id": "R-2"}},
+    {"event": "invoice_paid", "match_exact": {"record_id": "R-1"}},
+], ids=["changed-id", "changed-event"])
+def test_public_event_inbox_changed_event_or_id_rearm_is_accepted(
+        route_world, monkeypatch, next_spec):
+    original_spec = {"event": "crm_sync_done",
+                     "match_exact": {"record_id": "R-1"}}
+    original_event = {"event": "crm_sync_done",
+                      "payload": {"record_id": "R-1"}}
+    calls = _script_default_router(
+        monkeypatch,
+        {"decision": "WAIT", "rationale": "wait for the CRM sync",
+         "wait_spec": original_spec, "confidence": 0.9},
+        {"decision": "WAIT", "rationale": "wait for a different event/id",
+         "wait_spec": next_spec, "confidence": 0.9},
+        {"decision": "ASK_HUMAN", "rationale": "woke", "confidence": 0.9},
+    )
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+
+    resp = client.post(f"/api/goal-runs/{run_id}/advance")
+    assert resp.status_code == 200, resp.text
+    resp = client.post("/api/goal-runs/events", json=original_event)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["woke"] == [run_id]
+    assert len(calls) == 2
+
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "waiting"
+    assert detail["waiting_on"]["event"] == next_spec["event"]
+    assert detail["waiting_on"]["match_exact"] == next_spec["match_exact"]
+
+    # The old concrete event no longer matches the changed wait.
+    resp = client.post("/api/goal-runs/events", json=original_event)
+    assert resp.status_code == 200, resp.text
+    assert run_id not in resp.json().get("woke", [])
+    assert len(calls) == 2
+
+    # The newly declared event/id is a genuine wait and wakes exactly once.
+    new_event = {"event": next_spec["event"],
+                 "payload": dict(next_spec["match_exact"])}
+    resp = client.post("/api/goal-runs/events", json=new_event)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["woke"] == [run_id]
+    assert len(calls) == 3
+
+
+def test_public_event_inbox_timer_rearm_is_not_blocked(
+        route_world, monkeypatch):
+    deadline = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    timer_spec = {"event": "timer", "deadline": deadline}
+    event = {"event": "crm_sync_done", "payload": {"record_id": "R-1"}}
+    calls = _script_default_router(
+        monkeypatch,
+        {"decision": "WAIT", "rationale": "wait for the CRM sync",
+         "wait_spec": {"event": "crm_sync_done",
+                       "match_exact": {"record_id": "R-1"}},
+         "confidence": 0.9},
+        {"decision": "WAIT", "rationale": "follow up later",
+         "wait_spec": timer_spec, "confidence": 0.9},
+        {"decision": "ASK_HUMAN", "rationale": "should not be reached",
+         "confidence": 0.9},
+    )
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+
+    resp = client.post(f"/api/goal-runs/{run_id}/advance")
+    assert resp.status_code == 200, resp.text
+    resp = client.post("/api/goal-runs/events", json=event)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["woke"] == [run_id]
+    assert len(calls) == 2
+
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "waiting"
+    assert detail["waiting_on"]["event"] == "timer"
+    assert detail["waiting_on"]["deadline"] == deadline

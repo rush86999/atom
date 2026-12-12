@@ -983,6 +983,7 @@ class GoalRunService:
                 "wait_spec": strip_model_wait_scheduling(
                     decision.get("wait_spec")),
             }
+            decision = self._apply_wait_rearm_guard(decision, event)
 
         # 3. Guardrails (§3.5) may override the decision BEFORE it lands.
         decision = self._apply_guardrails(run, decision)
@@ -1427,6 +1428,66 @@ class GoalRunService:
                                  f"'{run.get('supervision_mode')}' mode — "
                                  f"human sign-off required"}
         return decision
+
+    def _apply_wait_rearm_guard(
+        self, decision: Dict[str, Any], event: Optional[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Refuse a model WAIT that re-arms the exact external event that just
+        woke the run.
+
+        Without this, duplicate delivery of the same concrete event matches
+        the freshly armed wait and spends another model call. Only waits with
+        exact identification participate: the existing matcher decides
+        whether the event is genuinely the same one, so changed
+        correlation/event values do not match and broad/keyword waits remain
+        allowed. Timer waits and timer wakes are untouched. The synthesized
+        hold follows the invalid-WAIT convention (``invalid_decision``, never
+        ``original_decision``) so approval cannot replay the refused wait.
+        """
+        if decision.get("decision") != "WAIT":
+            return decision
+        if not isinstance(event, dict) or not event:
+            return decision
+        spec = decision.get("wait_spec")
+        if not isinstance(spec, dict):
+            return decision
+        # Only exact identification can tell a duplicate delivery apart from
+        # a genuinely new occurrence; a broad/keyword wait stays allowed.
+        exact = spec.get("match_exact")
+        if not isinstance(exact, dict) or not exact:
+            return decision
+        # The matcher is normally only called on a normalized spec; this runs
+        # before validation, so malformed constraint containers must fall
+        # through to the existing invalid-WAIT hold instead of raising here.
+        constraints = spec.get("match")
+        if constraints is not None and not isinstance(constraints, dict):
+            return decision
+        event_name = str(spec.get("event") or "").strip().lower()
+        delivered_name = str(event.get("event") or "").strip().lower()
+        if (not event_name or event_name == "timer"
+                or delivered_name == "timer"):
+            return decision
+        if not self._match_wait(spec, event):
+            return decision
+        wait_errors = [
+            "wait would immediately re-match the event delivered on this "
+            "wake"
+        ]
+        invalid_hold = {
+            key: value for key, value in decision.items()
+            if key not in ("original_decision", "held",
+                           "parameter_updates", "target_step")}
+        invalid_hold.update({
+            "decision": "ASK_HUMAN",
+            "rationale": (
+                f"The '{delivered_name}' event this wait targets was already "
+                "received on this wake, so waiting for it again would stall "
+                "the run. Review the received event and provide guidance on "
+                "how to proceed."),
+            "invalid_decision": decision,
+            "validation_errors": wait_errors,
+        })
+        return invalid_hold
 
     def _replan_is_major(self, run: Dict[str, Any],
                          new_plan: List[Dict[str, Any]]) -> bool:
