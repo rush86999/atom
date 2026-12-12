@@ -64,6 +64,7 @@ def test_no_file_employee_read_preserves_sources_and_retry(route_env, monkeypatc
     assert set(views[0]["parameters_schema"]["required"]) == set(ARGS)
     step = response.json()["assignment"]["assignment"]["steps"][0]
     assert step["status"] == "applied", step
+    assert response.json()["assignment"]["assignment"]["status"] == "completed"
     assert step["result_value"] == "43.00"
     assert step["result_unit"] == "CAD"
     assert "result" not in step
@@ -187,6 +188,25 @@ def test_connected_answer_resumes_original_read_once(route_env, monkeypatch):
     assert step["result_unit"] == "CAD"
     assert [s["resource_id"] for s in step["result_sources"]] == ["501", "601", "11"]
     assert not open_unresolved_questions(state)
+    assert result["assignment"]["status"] == "completed"
+    assert state["assignment"]["outcome_summary"]["delivery"]["calculation_verified"] is True
+    from core.task_outcome_contract import build_assignment_outcome
+    for case in ("plain", "tampered", "artifact", "unauthorized", "extra_step"):
+        plan = copy.deepcopy(state["assignment"])
+        payload = plan["steps"][0]["result"]["data"]
+        if case == "plain":
+            del payload["review_result"]
+        elif case == "tampered":
+            payload["review_result"]["value"] = "999.99"
+        elif case == "artifact":
+            plan["provenance"]["requested_output"] = "pdf"
+        elif case == "unauthorized":
+            plan["authorized_actions"].remove(ACTION)
+        else:
+            plan["steps"].append(copy.deepcopy(plan["steps"][0]))
+        outcome = build_assignment_outcome(plan, state)
+        assert outcome["verdict"] is not True, case
+        assert not outcome["outcome"]["delivery"].get("calculation_verified"), case
     again = client.post(path, json=answer)
     assert again.status_code == 200
     assert len(contexts) == 2 and len(reads) == 3
@@ -204,7 +224,8 @@ def test_answer_grounding_requires_exact_settled_value(resolution, qid, valid):
                "action_views": _employee_action_views([ACTION]),
                "connected_read_answer": {"question_id": "q"},
                "resolved_obligations": [{"question_id": qid, "question": "Is it 11?",
-                                         "resolution": resolution}]}
+                                         "resolution": "Unclear [by 11]",
+                                         "resolution_value": resolution}]}
     assert validate_employee_proposal(_proposal(ARGS), context)["valid"] is valid
     del context["connected_read_answer"]
     assert not validate_employee_proposal(_proposal(ARGS), context)["valid"]

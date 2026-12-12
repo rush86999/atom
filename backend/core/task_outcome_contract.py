@@ -1341,6 +1341,27 @@ def build_assignment_outcome(
             sent_record = sent_record_confirmed_evidence(step, result)
             if sent_record is not None:
                 delivery["sent_record_confirmed"] = sent_record
+        provenance = assignment.get("provenance") or {}
+        authorized = assignment.get("authorized_actions") or []
+        action = (step.get("inputs") or {}).get("action")
+        if (len(steps) == 1 and applied and step.get("required", True)
+                and provenance.get("started_from") == "employee_objective"
+                and not (assignment.get("sources") or assignment.get("deliverables")
+                         or assignment.get("business_requirements"))
+                and not (provenance.get("requested_output")
+                         or provenance.get("registered_employee_work"))
+                and "retrieve" in authorized and "calculate" in authorized
+                and action in authorized):
+            from core.assignment_plan import _projected_read_review
+            projected = _projected_read_review(step)
+            if isinstance(projected, dict):
+                calculation = {
+                    "computed": projected.get("result_value"),
+                    "unit": projected.get("result_unit"),
+                    "verified": applied,
+                    "step_id": step.get("step_id"),
+                    "adapter": step.get("adapter"),
+                }
         if result.get("value") is not None:
             calculation = {
                 "computed": result.get("value"),

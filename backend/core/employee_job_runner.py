@@ -205,7 +205,7 @@ def _connected_read_answer_observation(record):
         or answer.get("kind") != "business_decision"
     ):
         return None
-    question_id, resolution = answer.get("question_id"), answer.get("resolution")
+    question_id, resolution = answer.get("question_id"), answer.get("resolution_value")
     if (
         answer.get("status") != "resolved"
         or not question_id

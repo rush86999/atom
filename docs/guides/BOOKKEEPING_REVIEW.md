@@ -24,7 +24,7 @@ Include the exact record IDs in your objective. For example, try this wording wi
 
 Start the assignment. If Atom asks for a missing receipt ID before any lookup, answer in the same assignment. For example, enter “Use receipt 11” with the correct internal ID. Atom can then use that answer to look up the records you authorized. The answer identifies a record. Only the retrieved records support the comparison.
 
-For a successful comparison, expand **Verify sources** beside the amount to check the bill, order and receipt IDs. If a version is unavailable, check the current record in Zoho before relying on the result. The amount is evidence for review. Further work on the assignment can still be outstanding.
+For a successful comparison, expand **Verify sources** beside the amount to check the bill, order and receipt IDs. If a version is unavailable, check the current record in Zoho before relying on the result. For an answer-only assignment with one authorized review and calculation, **Completed** means Atom verified the comparison against the returned records. It does not mean anyone approved, posted or paid the bill. A requested document or other required work needs separate verification.
 
 ### Calling the action directly
 

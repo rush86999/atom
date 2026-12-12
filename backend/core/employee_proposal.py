@@ -1284,32 +1284,19 @@ def validate_employee_proposal(
                                 r"\.[A-Za-z0-9_:/-])"
                             )
                             match_texts = [objective]
-                            connected_read_answer = context.get(
-                                "connected_read_answer")
+                            connected_read_answer = context.get("connected_read_answer")
                             if isinstance(connected_read_answer, dict):
-                                question_id = connected_read_answer.get(
-                                    "question_id")
+                                question_id = connected_read_answer.get("question_id")
                                 if question_id:
-                                    for obligation in (
-                                        context.get(
-                                            "resolved_obligations") or []
-                                    ):
+                                    for obligation in context.get("resolved_obligations") or []:
                                         if (
                                             isinstance(obligation, dict)
-                                            and obligation.get("question_id")
-                                            == question_id
+                                            and obligation.get("question_id") == question_id
                                         ):
-                                            resolution = obligation.get(
-                                                "resolution")
-                                            if (
-                                                isinstance(resolution, str)
-                                                and resolution.strip()
-                                            ):
-                                                match_texts.append(resolution)
-                            if all(
-                                re.search(token_pattern, text) is None
-                                for text in match_texts
-                            ):
+                                            resolution_value = obligation.get("resolution_value")
+                                            if isinstance(resolution_value, str) and resolution_value.strip():
+                                                match_texts.append(resolution_value)
+                            if all(re.search(token_pattern, text) is None for text in match_texts):
                                 errors.append(
                                     f"{where} argument {key!r} value "
                                     f"{item!r} does not appear verbatim in "
@@ -1384,10 +1371,10 @@ def _proposal_prompt(context: Mapping[str, Any]) -> str:
         "only a question_id, never a resolution. When that question_id is "
         "truthy and matches an entry in resolved_obligations, a required "
         "argument may also match verbatim in that entry's nonempty "
-        "resolution string, alongside the objective. Read the resolution "
+        "resolution_value string, alongside the objective. Read resolution_value "
         "only from the matching resolved_obligations entry, never from "
         "connected_read_answer itself, and do not join the objective and "
-        "resolution or use question text. If the resolution is sufficient, "
+        "resolution_value or use annotated resolution or question text. If the resolution is sufficient, "
         "request exactly one read.\n"
         "- Ask a question only when the missing fact materially changes the "
         "result or allowed action and cannot be read from an authorized "

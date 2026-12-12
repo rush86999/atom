@@ -7122,8 +7122,18 @@ class AssignmentExecutor:
         objective_met = None
         if assignment.get("completion_criteria"):
             from core.task_outcome_contract import build_assignment_outcome
-            objective_met = build_assignment_outcome(
-                assignment, record, state=state).get("verdict")
+            business_outcome = build_assignment_outcome(
+                assignment, record, state=state)
+            objective_met = business_outcome.get("verdict")
+            verified = business_outcome.get("outcome") or {}
+            outcome_calculation = verified.get("calculation") or {}
+            outcome_delivery = verified.get("delivery") or {}
+            if (not calculation
+                    and outcome_calculation.get("adapter") == "action.registry"
+                    and outcome_delivery.get("calculation_verified") is True):
+                calculation = outcome_calculation
+                delivery["calculation_verified"] = outcome_delivery.get("calculation_verified")
+                delivery["calculated_value"] = outcome_delivery.get("calculated_value")
         else:
             objective_met = state == "completed"
         outcome = build_task_outcome(
