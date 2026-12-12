@@ -1,0 +1,514 @@
+"""Pure Zoho supplier-evidence mapper for the generic adapter.
+
+No I/O, no mutation of the supplied records.  ValueError means the evidence
+cannot be reviewed safely and should be routed to review_required.
+"""
+
+from decimal import Decimal, InvalidOperation
+
+_MISSING = object()
+
+_DIRECT_PO_KEYS = ("purchaseorder_id", "purchase_order_id", "po_id")
+_LIST_PO_KEYS = ("purchaseorders", "purchase_orders")
+_RATE_KEYS = ("rate", "unit_price", "unitprice", "unit_price_amount")
+
+
+def _present(value):
+    return value is not None and value != ""
+
+
+def _as_dict(value, what):
+    if not isinstance(value, dict):
+        raise ValueError("%s must be an object" % what)
+    return value
+
+
+_ENVELOPE_KEYS = (
+    "data", "result", "bill", "invoice", "receipt", "order", "purchaseorder",
+)
+
+
+def _reject_envelopes(obj, context):
+    for key in _ENVELOPE_KEYS:
+        if isinstance(obj.get(key), dict):
+            raise ValueError("nested envelope %s in %s" % (key, context))
+
+
+def _text(value, field):
+    if isinstance(value, bool) or value is None:
+        raise ValueError("missing or malformed %s" % field)
+    if isinstance(value, str):
+        value = value.strip()
+        if not value:
+            raise ValueError("missing or malformed %s" % field)
+        return value
+    if isinstance(value, (int, float, Decimal)):
+        return str(value)
+    raise ValueError("missing or malformed %s" % field)
+
+
+def _alias_text(obj, names, field, required=True):
+    found = []
+    for name in names:
+        if _present(obj.get(name)):
+            found.append((name, _text(obj.get(name), field)))
+    if not found:
+        if required:
+            raise ValueError("missing %s" % field)
+        return _MISSING
+    first = found[0][1]
+    for name, value in found[1:]:
+        if value != first:
+            raise ValueError("conflicting %s aliases (%s)" % (field, name))
+    return first
+
+
+def _decimal(value, field):
+    if isinstance(value, bool) or value is None or value == "":
+        raise ValueError("missing or malformed %s" % field)
+    try:
+        number = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError):
+        raise ValueError("malformed %s" % field)
+    if not number.is_finite():
+        raise ValueError("non-finite %s" % field)
+    if number < 0:
+        raise ValueError("negative %s" % field)
+    return number
+
+
+def _quantity(value, field):
+    number = _decimal(value, field)
+    if number <= 0:
+        raise ValueError("nonpositive %s" % field)
+    return number
+
+
+def _decimal_alias(obj, names, field, required=True):
+    found = []
+    for name in names:
+        if _present(obj.get(name)):
+            found.append((name, _decimal(obj.get(name), field)))
+    if not found:
+        if required:
+            raise ValueError("missing %s" % field)
+        return _MISSING
+    first = found[0][1]
+    for name, value in found[1:]:
+        if value != first:
+            raise ValueError("conflicting %s aliases (%s)" % (field, name))
+    return first
+
+
+def _first_raw(obj, names):
+    for name in names:
+        if _present(obj.get(name)):
+            return obj.get(name)
+    return _MISSING
+
+
+def _format_money(number):
+    text = format(number, "f")
+    if "." not in text:
+        return text + ".00"
+    whole, fraction = text.split(".", 1)
+    fraction = fraction.rstrip("0")
+    if len(fraction) < 2:
+        fraction = fraction.ljust(2, "0")
+    return whole + "." + fraction
+
+
+def _require_cents(number, field):
+    scaled = number * 100
+    if scaled != scaled.to_integral_value():
+        raise ValueError("%s not representable in cents" % field)
+
+
+def _preserve(value):
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    return value
+
+
+def _is_zeroish(value):
+    if value is None or value is False or value == "":
+        return True
+    if isinstance(value, (list, tuple, dict)) and not value:
+        return True
+    try:
+        return Decimal(str(value).strip()) == 0
+    except (InvalidOperation, ValueError):
+        return False
+
+
+def _reject_unexpected(obj, context, allowed_tax=()):
+    allowed_tax = set(allowed_tax)
+    for key, value in obj.items():
+        lowered = key.lower()
+        if "tax" in lowered and lowered not in allowed_tax:
+            if not _is_zeroish(value):
+                raise ValueError("unexpected %s in %s" % (key, context))
+        if any(part in lowered for part in (
+            "discount", "adjustment", "withholding", "surcharge",
+            "roundoff", "round_off", "tds", "tcs", "withheld",
+        )):
+            if _is_zeroish(value):
+                continue
+            if "discount" in lowered and lowered.endswith(
+                ("_type", "_reason", "_note", "_description", "_name")
+            ):
+                continue
+            raise ValueError("unexpected %s in %s" % (key, context))
+
+
+def _check_org(obj, organization_id, context):
+    found = []
+    for key in ("organization_id", "org_id"):
+        if _present(obj.get(key)):
+            found.append(_text(obj.get(key), key))
+    organization = obj.get("organization")
+    if isinstance(organization, dict) and _present(organization.get("organization_id")):
+        found.append(_text(organization.get("organization_id"), "organization_id"))
+    for value in found:
+        if value != organization_id:
+            raise ValueError("organization conflict in %s" % context)
+
+
+def _reject_void(obj, context):
+    for key in ("status", "bill_status", "order_status"):
+        if _present(obj.get(key)):
+            status = _text(obj.get(key), context + " status").strip().lower()
+            if status in ("void", "voided", "canceled", "cancelled"):
+                raise ValueError("void %s" % context)
+    for key in ("is_void", "is_voided", "void", "voided", "is_deleted", "deleted"):
+        value = obj.get(key)
+        if value is not None and _bool(value, context + " " + key):
+            raise ValueError("void %s" % context)
+
+
+def _currency(obj, context):
+    return _alias_text(obj, ("currency_code", "currency"), context + " currency")
+
+
+def _bool(value, field):
+    if value is None or value == "":
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float, Decimal)) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in ("true", "1", "yes"):
+            return True
+        if lowered in ("false", "0", "no"):
+            return False
+    raise ValueError("malformed %s" % field)
+
+
+def _get_lines(obj, context):
+    present = [(key, obj.get(key)) for key in ("line_items", "lines") if _present(obj.get(key))]
+    if not present:
+        raise ValueError("missing %s line_items" % context)
+    if len(present) > 1:
+        raise ValueError("ambiguous %s line_items" % context)
+    lines = present[0][1]
+    if not isinstance(lines, (list, tuple)) or not lines:
+        raise ValueError("missing %s line_items" % context)
+    return list(lines)
+
+
+def _line_total(item, quantity, rate, context):
+    found = []
+    for key in ("item_total", "line_total", "amount", "total"):
+        if _present(item.get(key)):
+            found.append((key, _decimal(item.get(key), context + " " + key)))
+    if not found:
+        return
+    first = found[0][1]
+    for key, value in found[1:]:
+        if value != first:
+            raise ValueError("conflicting %s item total aliases" % context)
+    if first != (quantity * rate):
+        raise ValueError("inconsistent %s item_total" % context)
+
+
+def _map_lines(obj, context):
+    mapped = []
+    for index, item in enumerate(_get_lines(obj, context)):
+        item = _as_dict(item, "%s line %d" % (context, index + 1))
+        line_context = "%s line %d" % (context, index + 1)
+        _reject_unexpected(item, line_context)
+
+        item_id = _text(item.get("item_id"), line_context + " item_id")
+        unit = _text(item.get("unit"), line_context + " unit")
+        quantity_raw = item.get("quantity")
+        rate_raw = _first_raw(item, _RATE_KEYS)
+        quantity = _quantity(quantity_raw, line_context + " quantity")
+        rate = _decimal_alias(item, _RATE_KEYS, line_context + " rate")
+        _line_total(item, quantity, rate, line_context)
+
+        line = {
+            "item_id": item_id,
+            "unit": unit,
+            "quantity": _preserve(quantity_raw),
+            "unit_price": _preserve(rate_raw),
+        }
+        if _present(item.get("sku")):
+            line["sku"] = _preserve(item.get("sku"))
+        mapped.append(line)
+    return mapped
+
+
+def _map_receipts(
+    receipts, order_po_id, organization_id, order_vendor_id, order_currency,
+    order_lines,
+):
+    order_by_item = {line["item_id"]: line for line in order_lines}
+    mapped = []
+    seen = set()
+    for index, raw in enumerate(receipts):
+        context = "receipt %d" % (index + 1)
+        receipt = _as_dict(raw, context)
+        _reject_envelopes(receipt, context)
+        _check_org(receipt, organization_id, context)
+        _reject_unexpected(receipt, context)
+
+        receipt_vendor = _alias_text(
+            receipt, ("vendor_id",), context + " vendor_id", required=False
+        )
+        if receipt_vendor is not _MISSING and receipt_vendor != order_vendor_id:
+            raise ValueError("vendor conflict in %s" % context)
+        receipt_currency = _alias_text(
+            receipt, ("currency_code", "currency"), context + " currency",
+            required=False,
+        )
+        if receipt_currency is not _MISSING and receipt_currency != order_currency:
+            raise ValueError("currency conflict in %s" % context)
+
+        receive_id = _alias_text(
+            receipt, ("receive_id", "receipt_id"), context + " receive_id"
+        )
+        if receive_id in seen:
+            raise ValueError("duplicate receipt id")
+        seen.add(receive_id)
+
+        receipt_po_id = _alias_text(
+            receipt, _DIRECT_PO_KEYS, context + " purchaseorder_id"
+        )
+        if receipt_po_id != order_po_id:
+            raise ValueError("wrong purchase order link in %s" % context)
+
+        statuses = []
+        for key in ("status", "received_status"):
+            if _present(receipt.get(key)):
+                status = _text(
+                    receipt.get(key), context + " status"
+                ).strip().lower()
+                if status != "received":
+                    raise ValueError("bad receipt status in %s" % context)
+                statuses.append(status)
+        if not statuses:
+            raise ValueError("bad receipt status in %s" % context)
+
+        lines = []
+        for line_index, item in enumerate(_get_lines(receipt, context)):
+            line_context = "%s line %d" % (context, line_index + 1)
+            item = _as_dict(item, line_context)
+            _reject_unexpected(item, line_context)
+
+            item_id = _text(item.get("item_id"), line_context + " item_id")
+            unit = _text(item.get("unit"), line_context + " unit")
+            quantity_raw = item.get("quantity")
+            received_raw = item.get("received_quantity")
+            if _present(quantity_raw):
+                quantity = _quantity(quantity_raw, line_context + " quantity")
+            else:
+                quantity = _MISSING
+            if _present(received_raw):
+                received = _quantity(
+                    received_raw, line_context + " received_quantity"
+                )
+            else:
+                received = _MISSING
+            if quantity is _MISSING and received is _MISSING:
+                raise ValueError("missing %s quantity" % line_context)
+            if (
+                quantity is not _MISSING
+                and received is not _MISSING
+                and quantity != received
+            ):
+                raise ValueError("quantity conflict in %s" % line_context)
+            effective = received if received is not _MISSING else quantity
+            effective_raw = (
+                received_raw if received is not _MISSING else quantity_raw
+            )
+
+            rate = _decimal_alias(
+                item, _RATE_KEYS, line_context + " rate", required=False
+            )
+            order_line = order_by_item.get(item_id)
+            order_rate = None
+            if order_line is not None:
+                order_rate = _decimal(
+                    order_line.get("unit_price"), line_context + " order rate"
+                )
+            if rate is not _MISSING:
+                if order_rate is not None and rate != order_rate:
+                    raise ValueError("rate conflict in %s" % line_context)
+                check_rate = rate
+            else:
+                check_rate = order_rate
+            if check_rate is not None:
+                _line_total(item, effective, check_rate, line_context)
+
+            line = {"item_id": item_id, "unit": unit}
+            if _present(item.get("sku")):
+                line["sku"] = _preserve(item.get("sku"))
+            line["received_quantity"] = _preserve(effective_raw)
+            lines.append(line)
+
+        mapped.append({
+            "receive_id": receive_id,
+            "po_id": receipt_po_id,
+            "status": "received",
+            "version": receipt.get("last_modified_time"),
+            "line_items": lines,
+        })
+    if not mapped:
+        raise ValueError("no receipts")
+    return mapped
+
+
+def _bill_po_id(bill):
+    direct = [
+        (key, _text(bill.get(key), "purchaseorder_id"))
+        for key in _DIRECT_PO_KEYS
+        if _present(bill.get(key))
+    ]
+    listed = [key for key in _LIST_PO_KEYS if _present(bill.get(key))]
+
+    direct_ids = set(value for _, value in direct)
+    if len(direct_ids) > 1:
+        raise ValueError("conflicting purchaseorder_id aliases")
+    if direct and listed:
+        raise ValueError("ambiguous purchaseorder links")
+    if listed:
+        if len(listed) > 1:
+            raise ValueError("ambiguous purchaseorder links")
+        entries = bill.get(listed[0])
+        if isinstance(entries, (str, dict)):
+            entries = [entries]
+        if not isinstance(entries, (list, tuple)) or len(entries) != 1:
+            raise ValueError("ambiguous purchaseorder links")
+        entry = entries[0]
+        if isinstance(entry, dict):
+            return _alias_text(entry, _DIRECT_PO_KEYS, "purchaseorder_id")
+        return _text(entry, "purchaseorder_id")
+    if direct:
+        return direct[0][1]
+    raise ValueError("missing purchaseorder link")
+
+
+def normalize_supplier_evidence(bill, order, receipts, organization_id):
+    """Map raw bill/order/receipts to the generic adapter's evidence shape."""
+    organization_id = _text(organization_id, "organization_id")
+    bill = _as_dict(bill, "bill")
+    order = _as_dict(order, "order")
+    _reject_envelopes(bill, "bill")
+    _reject_envelopes(order, "order")
+
+    _check_org(bill, organization_id, "bill")
+    _check_org(order, organization_id, "order")
+    _reject_void(bill, "bill")
+    _reject_void(order, "order")
+    allowed_tax = ("tax_total", "tax_amount", "is_inclusive_tax")
+    _reject_unexpected(bill, "bill", allowed_tax=allowed_tax)
+    _reject_unexpected(order, "order", allowed_tax=allowed_tax)
+
+    bill_id = _text(bill.get("bill_id"), "bill_id")
+    order_po_id = _alias_text(order, _DIRECT_PO_KEYS, "purchaseorder_id")
+    bill_po_id = _bill_po_id(bill)
+    if bill_po_id != order_po_id:
+        raise ValueError("wrong purchase order link on bill")
+
+    vendor_id = _text(bill.get("vendor_id"), "vendor_id")
+    order_vendor_id = _text(order.get("vendor_id"), "vendor_id")
+    if vendor_id != order_vendor_id:
+        raise ValueError("vendor conflict")
+
+    currency = _currency(bill, "bill")
+    if currency != _currency(order, "order"):
+        raise ValueError("currency conflict")
+
+    invoice_lines = _map_lines(bill, "bill")
+    order_lines = _map_lines(order, "order")
+
+    tax_total = _decimal_alias(
+        bill, ("tax_total", "tax_amount"), "tax_total"
+    )
+    total = _decimal_alias(bill, ("total", "total_amount"), "total")
+    inclusive = _bool(bill.get("is_inclusive_tax"), "is_inclusive_tax")
+
+    subtotal = sum(
+        _decimal(line.get("quantity"), "line quantity")
+        * _decimal(line.get("unit_price"), "line rate")
+        for line in invoice_lines
+    )
+    net = subtotal if inclusive else subtotal + tax_total
+
+    shipping = _decimal_alias(
+        bill, ("shipping_charge", "freight"), "shipping_charge", required=False
+    )
+    if shipping is _MISSING:
+        residual = total - net
+        if residual != 0:
+            raise ValueError("missing shipping_charge with non-zero residual")
+        shipping = Decimal("0")
+
+    if total != (net + shipping):
+        raise ValueError("bill total does not reconcile")
+
+    _require_cents(total, "total")
+    _require_cents(tax_total, "tax_total")
+    _require_cents(shipping, "shipping")
+
+    receiving = _map_receipts(
+        receipts, order_po_id, organization_id, order_vendor_id, currency,
+        order_lines,
+    )
+
+    result = {
+        "invoice": {
+            "po_id": bill_po_id,
+            "invoice_id": bill_id,
+            "vendor_id": vendor_id,
+            "currency": currency,
+            "freight": _format_money(shipping),
+            "total": _format_money(total),
+            "tax_total": _format_money(tax_total),
+            "is_inclusive_tax": inclusive,
+            "version": bill.get("last_modified_time"),
+            "line_items": invoice_lines,
+        },
+        "purchase_order": {
+            "po_id": order_po_id,
+            "vendor_id": order_vendor_id,
+            "currency": currency,
+            "version": order.get("last_modified_time"),
+            "line_items": order_lines,
+        },
+        "receiving": receiving[0],
+    }
+    if len(receiving) > 1:
+        result["additional_receiving"] = receiving[1:]
+    return result
+
+
+# Adapter-facing entry point for the pure mapping operation.
+map_supplier_evidence = normalize_supplier_evidence
+
+__all__ = [
+    "normalize_supplier_evidence",
+    "map_supplier_evidence",
+]

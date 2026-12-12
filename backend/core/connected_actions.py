@@ -20,7 +20,7 @@ import logging
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Mapping, Optional
 
 from core.action_registry import action_registry, register_action
 from core.commercial_readback import (
@@ -1190,6 +1190,157 @@ async def books_get_bill(args: Dict[str, Any], context: Dict[str, Any]):
                 account_id=args["organization_id"],
                 kind="bill",
                 fields=data if isinstance(data, dict) else [])}
+
+
+def _supplier_ctx(context: Any, key: str) -> Any:
+    return (context.get(key) if isinstance(context, Mapping)
+            else getattr(context, key, None))
+
+
+def _supplier_is_id(value: Any) -> bool:
+    return (isinstance(value, str) and value.isascii()
+            and value.isdigit() and bool(value))
+
+
+def _supplier_review(message: str) -> Dict[str, Any]:
+    return _error("zoho_books", "review_supplier_bill", "review_required",
+                  message)
+
+
+def _supplier_version(record: Mapping[str, Any]) -> str:
+    receipt = record.get("read_receipt")
+    version = receipt.get("version") if isinstance(receipt, Mapping) else None
+    return str(record.get("last_modified_time") or version or "")
+
+
+@register_action(
+    "connected.books.review_supplier_bill",
+    description=("Review a Zoho Books supplier bill against its purchase order "
+                 "and purchase receives without writing to Zoho."),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "organization_id": {"type": "string"},
+            "bill_id": {"type": "string"},
+            "purchaseorder_id": {"type": "string"},
+            "receive_ids": {"type": "array", "items": {"type": "string",
+                "pattern": "^[0-9]+$"}, "minItems": 1, "maxItems": 33,
+                "uniqueItems": True},
+        },
+        "required": ["organization_id", "bill_id", "purchaseorder_id",
+                     "receive_ids"],
+    },
+    effects=[{"effect": "read"}],
+)
+async def books_review_supplier_bill(args: Dict[str, Any],
+                                     context: Any) -> Dict[str, Any]:
+    from core.assignment_executor import NeedsContext
+
+    org = args.get("organization_id")
+    bill_id = args.get("bill_id")
+    po_id = args.get("purchaseorder_id")
+    receive_ids = args.get("receive_ids")
+    if not all(_supplier_is_id(value) for value in (org, bill_id, po_id)):
+        return _supplier_review("IDs must be strict ASCII digit strings.")
+    if (not isinstance(receive_ids, list) or not 1 <= len(receive_ids) <= 33
+            or not all(_supplier_is_id(value) for value in receive_ids)
+            or len(set(receive_ids)) != len(receive_ids)):
+        return _supplier_review(
+            "receive_ids must be 1 to 33 unique digit strings.")
+    if not (_supplier_ctx(context, "user_id")
+            or _supplier_ctx(context, "employee_id")):
+        return _supplier_review("A user_id or employee_id is required.")
+    context_org = _supplier_ctx(context, "organization_id")
+    if context_org not in (None, "") and context_org != org:
+        return _supplier_review(
+            "Context organization_id conflicts with the request.")
+
+    calls = [(books_get_bill, {"organization_id": org, "bill_id": bill_id}),
+             (inventory_get_purchase_order,
+              {"organization_id": org, "purchaseorder_id": po_id})]
+    calls += [(inventory_get_purchase_receive,
+               {"organization_id": org, "receive_id": receive_id})
+              for receive_id in receive_ids]
+    records = []
+    for function, payload in calls:
+        try:
+            result = await function(payload, context)
+        except Exception:
+            return _error("zoho_books", "review_supplier_bill",
+                          "provider_error",
+                          "Supplier bill evidence could not be read.")
+        if not isinstance(result, dict):
+            return _supplier_review(
+                "Supplier bill evidence could not be read.")
+        if result.get("status") != "success":
+            return result
+        data = result.get("data")
+        if not isinstance(data, dict):
+            return _supplier_review("Supplier bill evidence is incomplete.")
+        record = dict(data)
+        record["read_receipt"] = result.get("read_receipt")
+        records.append(record)
+
+    bill, order, receipts = records[0], records[1], records[2:]
+    checks = [("bill_id", bill_id, bill), ("purchaseorder_id", po_id, order)]
+    checks += [("receive_id", rid, rec)
+               for rid, rec in zip(receive_ids, receipts)]
+    for key, resource_id, record in checks:
+        if str(record.get(key)) != resource_id:
+            return _supplier_review(
+                "Returned resource id does not match the request.")
+        read_receipt = record.get("read_receipt")
+        if (record.get("organization_id") not in (None, "", org)
+                or not isinstance(read_receipt, Mapping)
+                or str(read_receipt.get("account_id")) != org
+                or str(read_receipt.get("resource_id")) != resource_id):
+            return _supplier_review(
+                "Returned organization or read receipt does not match.")
+
+    sources = [
+        {"kind": "bill", "resource_id": bill_id,
+         "version": _supplier_version(bill)},
+        {"kind": "purchase_order", "resource_id": po_id,
+         "version": _supplier_version(order)},
+    ] + [
+        {"kind": "purchase_receive", "resource_id": rid,
+         "version": _supplier_version(rec)}
+        for rid, rec in zip(receive_ids, receipts)
+    ]
+
+    try:
+        from core.zoho_supplier_review import normalize_supplier_evidence
+        from core import assignment_invoice
+        inputs = normalize_supplier_evidence(bill, order, receipts, org)
+        reconciled = await assignment_invoice._invoice_reconcile(inputs, context)
+    except NeedsContext as exc:
+        gap = getattr(exc, "gap", None)
+        question = getattr(gap, "question", None)
+        if question is None and isinstance(gap, Mapping):
+            question = gap.get("question")
+        return _supplier_review(str(question or gap or exc
+                                     or "Additional context is required."))
+    except ValueError as exc:
+        return _supplier_review(str(exc) or "Supplier evidence requires review.")
+    except Exception:
+        return _supplier_review(
+            "Supplier bill could not be reconciled for review.")
+    if (not isinstance(reconciled, dict)
+            or reconciled.get("status") != "applied"
+            or not isinstance(reconciled.get("data"), dict)):
+        return _supplier_review("Supplier bill reconciliation requires review.")
+
+    summary = reconciled.get("summary")
+    fields = {key: value for key, value in reconciled["data"].items()
+              if key != "bill"}
+    for key in ("raw_bill", "raw_order", "raw_receipts", "records"):
+        fields.pop(key, None)
+    fields.update(sources=sources, summary=summary)
+    return {"status": "success", "data": fields, "provider": "zoho_books",
+            "read_receipt": _receipt(
+                "zoho_books", "review_supplier_bill", resource_id=bill_id,
+                version=sources[0]["version"], coverage="single",
+                fields=fields, account_id=org, kind="supplier_bill_review")}
 
 
 @register_action(

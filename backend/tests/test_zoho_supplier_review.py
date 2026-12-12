@@ -1,0 +1,527 @@
+"""Contract tests for connected.books.review_supplier_bill."""
+
+import copy
+
+import pytest
+
+import core.connected_actions as connected_actions  # registers the connected actions
+from core.action_registry import action_registry
+
+ACTION = "connected.books.review_supplier_bill"
+ORG_ID = "123"
+BILL_ID = "501"
+PURCHASEORDER_ID = "601"
+VENDOR_ID = "vendor-1"
+ITEM_ID = "item-1"
+RECEIVE_ID = "11"
+ACCOUNT_ID = ORG_ID
+
+pytestmark = pytest.mark.asyncio
+
+
+def _context(*, organization_id=ORG_ID):
+    return {
+        "tenant_id": "tenant-123",
+        "user_id": "user-456",
+        "workspace_id": "workspace-789",
+        "organization_id": organization_id,
+    }
+
+
+def _args(
+    *,
+    organization_id=ORG_ID,
+    bill_id=BILL_ID,
+    purchaseorder_id=PURCHASEORDER_ID,
+    receive_ids=(RECEIVE_ID,),
+):
+    return {
+        "organization_id": organization_id,
+        "bill_id": bill_id,
+        "purchaseorder_id": purchaseorder_id,
+        "receive_ids": list(receive_ids),
+    }
+
+
+def _bill(**overrides):
+    record = {
+        "bill_id": BILL_ID,
+        "organization_id": ORG_ID,
+        "vendor_id": VENDOR_ID,
+        "currency_code": "CAD",
+        "purchaseorders": [{"purchaseorder_id": PURCHASEORDER_ID}],
+        "shipping_charge": 5,
+        "tax_total": 3,
+        "total": 43,
+        "is_inclusive_tax": False,
+        "line_items": [
+            {
+                "item_id": ITEM_ID,
+                "unit": "pcs",
+                "quantity": 10,
+                "rate": 3.5,
+            }
+        ],
+    }
+    record.update(overrides)
+    return record
+
+
+def _order(**overrides):
+    record = {
+        "purchaseorder_id": PURCHASEORDER_ID,
+        "organization_id": ORG_ID,
+        "vendor_id": VENDOR_ID,
+        "currency_code": "CAD",
+        "status": "open",
+        "line_items": [
+            {
+                "item_id": ITEM_ID,
+                "unit": "pcs",
+                "quantity": 10,
+                "rate": 3.5,
+            }
+        ],
+    }
+    record.update(overrides)
+    return record
+
+
+def _receipt(receive_id=RECEIVE_ID, quantity=10, **overrides):
+    record = {
+        "receive_id": receive_id,
+        "purchaseorder_id": PURCHASEORDER_ID,
+        "organization_id": ORG_ID,
+        "status": "received",
+        "line_items": [
+            {
+                "item_id": ITEM_ID,
+                "unit": "pcs",
+                "quantity": quantity,
+            }
+        ],
+    }
+    record.update(overrides)
+    return record
+
+
+def _read_result(record, resource_id, version):
+    return {
+        "status": "success",
+        "data": copy.deepcopy(record),
+        "read_receipt": {
+            "account_id": ACCOUNT_ID,
+            "resource_id": resource_id,
+            "version": version,
+        },
+    }
+
+
+def _patch_reads(monkeypatch, *, bill=None, order=None, receipts=None, calls=None):
+    bill_record = _bill() if bill is None else bill
+    order_record = _order() if order is None else order
+    receipt_records = (
+        {RECEIVE_ID: _receipt(RECEIVE_ID)}
+        if receipts is None
+        else receipts
+    )
+    recorded_calls = [] if calls is None else calls
+
+    async def books_get_bill(args, context):
+        recorded_calls.append(("bill", copy.deepcopy(args)))
+        return _read_result(
+            bill_record,
+            bill_record["bill_id"],
+            "bill-v1",
+        )
+
+    async def inventory_get_purchase_order(args, context):
+        recorded_calls.append(("order", copy.deepcopy(args)))
+        return _read_result(
+            order_record,
+            order_record["purchaseorder_id"],
+            "order-v1",
+        )
+
+    async def inventory_get_purchase_receive(args, context):
+        receive_id = args.get("receive_id", args.get("purchase_receive_id"))
+        recorded_calls.append(("receipt", receive_id, copy.deepcopy(args)))
+        record = receipt_records.get(receive_id)
+        if record is None:
+            raise AssertionError(f"unexpected receive read: {args!r}")
+        return _read_result(
+            record,
+            record["receive_id"],
+            f"receipt-v1-{receive_id}",
+        )
+
+    monkeypatch.setattr(connected_actions, "books_get_bill", books_get_bill)
+    monkeypatch.setattr(
+        connected_actions,
+        "inventory_get_purchase_order",
+        inventory_get_purchase_order,
+    )
+    monkeypatch.setattr(
+        connected_actions,
+        "inventory_get_purchase_receive",
+        inventory_get_purchase_receive,
+    )
+    return recorded_calls
+
+
+async def _execute(args, context):
+    return await action_registry.execute_action(ACTION, args, context)
+
+
+def _assert_success(result, receive_ids):
+    assert result["status"] == "success"
+
+    data = result["data"]
+    assert data["total"] == "43.00"
+    if "currency" in data:
+        assert data["currency"] == "CAD"
+    else:
+        assert data["currency_code"] == "CAD"
+    assert "bill" not in data
+
+    assert isinstance(data["line_items"], list)
+    assert data["line_items"]
+    assert any(item.get("item_id") == ITEM_ID for item in data["line_items"])
+
+    assert isinstance(data["sources"], list)
+    assert data["sources"]
+    for source in data["sources"]:
+        assert {"kind", "resource_id", "version"} <= set(source)
+        assert isinstance(source["kind"], str) and source["kind"]
+        assert source["resource_id"]
+
+    source_ids = {source["resource_id"] for source in data["sources"]}
+    assert {BILL_ID, PURCHASEORDER_ID} | set(receive_ids) <= source_ids
+
+
+def _assert_review(result):
+    assert result["status"] == "error"
+    assert result["error_kind"] == "review_required"
+    assert "read_receipt" not in result
+
+
+def _assert_read_calls(calls, receive_ids):
+    kinds = [call[0] for call in calls]
+    assert kinds.count("bill") == 1
+    assert kinds.count("order") == 1
+    read_receive_ids = [call[1] for call in calls if call[0] == "receipt"]
+    assert set(read_receive_ids) == set(receive_ids)
+
+
+async def test_match_with_single_receipt(monkeypatch):
+    calls = _patch_reads(
+        monkeypatch,
+        receipts={RECEIVE_ID: _receipt(RECEIVE_ID, 10)},
+    )
+
+    result = await _execute(
+        _args(receive_ids=(RECEIVE_ID,)),
+        _context(),
+    )
+
+    _assert_success(result, [RECEIVE_ID])
+    _assert_read_calls(calls, [RECEIVE_ID])
+
+
+async def test_match_with_split_receipts(monkeypatch):
+    receive_ids = ("11", "12", "13")
+    receipts = {
+        "11": _receipt("11", 3),
+        "12": _receipt("12", 3),
+        "13": _receipt("13", 4),
+    }
+    calls = _patch_reads(monkeypatch, receipts=receipts)
+
+    result = await _execute(
+        _args(receive_ids=receive_ids),
+        _context(),
+    )
+
+    _assert_success(result, receive_ids)
+    _assert_read_calls(calls, receive_ids)
+
+
+@pytest.mark.parametrize("target", ["bill", "order", "receipt"])
+async def test_wrong_returned_id_requires_review(monkeypatch, target):
+    bill = _bill()
+    order = _order()
+    receipts = {RECEIVE_ID: _receipt(RECEIVE_ID, 10)}
+
+    if target == "bill":
+        bill["bill_id"] = "999"
+    elif target == "order":
+        order["purchaseorder_id"] = "999"
+    else:
+        receipts = {RECEIVE_ID: _receipt("999", 10)}
+
+    calls = _patch_reads(
+        monkeypatch,
+        bill=bill,
+        order=order,
+        receipts=receipts,
+    )
+
+    result = await _execute(
+        _args(receive_ids=(RECEIVE_ID,)),
+        _context(),
+    )
+
+    _assert_review(result)
+    assert calls
+
+
+async def test_multiple_purchase_order_links_require_review(monkeypatch):
+    bill = _bill(
+        purchaseorders=[
+            {"purchaseorder_id": PURCHASEORDER_ID},
+            {"purchaseorder_id": "602"},
+        ]
+    )
+    calls = _patch_reads(monkeypatch, bill=bill)
+
+    result = await _execute(
+        _args(receive_ids=(RECEIVE_ID,)),
+        _context(),
+    )
+
+    _assert_review(result)
+    assert calls
+
+
+@pytest.mark.parametrize("target", ["organization", "vendor"])
+async def test_organization_or_vendor_conflict_requires_review(monkeypatch, target):
+    bill = _bill()
+    order = _order()
+    receipt = _receipt(RECEIVE_ID, 10)
+
+    if target == "organization":
+        bill["organization_id"] = "999"
+        order["organization_id"] = "999"
+        receipt["organization_id"] = "999"
+    else:
+        order["vendor_id"] = "vendor-2"
+
+    calls = _patch_reads(
+        monkeypatch,
+        bill=bill,
+        order=order,
+        receipts={RECEIVE_ID: receipt},
+    )
+
+    result = await _execute(
+        _args(receive_ids=(RECEIVE_ID,)),
+        _context(),
+    )
+
+    _assert_review(result)
+    assert calls
+
+
+async def test_purchase_order_currency_conflict_requires_review(monkeypatch):
+    order = _order(currency_code="USD")
+    calls = _patch_reads(monkeypatch, order=order)
+
+    result = await _execute(
+        _args(receive_ids=(RECEIVE_ID,)),
+        _context(),
+    )
+
+    _assert_review(result)
+    assert calls
+
+
+@pytest.mark.parametrize("quantity", [9, 11])
+async def test_quantity_mismatch_requires_review(monkeypatch, quantity):
+    receipts = {RECEIVE_ID: _receipt(RECEIVE_ID, quantity)}
+    calls = _patch_reads(monkeypatch, receipts=receipts)
+
+    result = await _execute(
+        _args(receive_ids=(RECEIVE_ID,)),
+        _context(),
+    )
+
+    _assert_review(result)
+    assert calls
+
+
+@pytest.mark.parametrize(
+    "line_fields",
+    [
+        {
+            "tax_id": "tax-1",
+            "tax_name": "GST",
+            "tax_percentage": 5,
+            "tax_amount": 1,
+            "taxes": [{"tax_id": "tax-1", "tax_amount": 1}],
+        },
+        {
+            "discount": 1,
+            "discount_amount": 1,
+            "discount_percentage": 1,
+        },
+    ],
+    ids=["tax", "discount"],
+)
+async def test_nonzero_line_tax_or_discount_requires_review(
+    monkeypatch,
+    line_fields,
+):
+    bill = _bill()
+    order = _order()
+    receipt = _receipt(RECEIVE_ID, 10)
+
+    for record in (bill, order, receipt):
+        for line_item in record["line_items"]:
+            line_item.update(line_fields)
+
+    calls = _patch_reads(
+        monkeypatch,
+        bill=bill,
+        order=order,
+        receipts={RECEIVE_ID: receipt},
+    )
+
+    result = await _execute(
+        _args(receive_ids=(RECEIVE_ID,)),
+        _context(),
+    )
+
+    _assert_review(result)
+    assert calls
+
+
+async def test_wrong_total_requires_review(monkeypatch):
+    bill = _bill(total=44)
+    calls = _patch_reads(monkeypatch, bill=bill)
+
+    result = await _execute(
+        _args(receive_ids=(RECEIVE_ID,)),
+        _context(),
+    )
+
+    _assert_review(result)
+    assert calls
+
+
+async def test_transit_receipt_requires_review(monkeypatch):
+    receipts = {
+        RECEIVE_ID: _receipt(RECEIVE_ID, 10, status="transit"),
+    }
+    calls = _patch_reads(monkeypatch, receipts=receipts)
+
+    result = await _execute(
+        _args(receive_ids=(RECEIVE_ID,)),
+        _context(),
+    )
+
+    _assert_review(result)
+    assert calls
+
+
+async def test_duplicate_receive_ids_are_rejected_without_reads(monkeypatch):
+    calls = _patch_reads(monkeypatch)
+    args = _args(receive_ids=(RECEIVE_ID, RECEIVE_ID))
+
+    result = await _execute(args, _context())
+    assert result["status"] == "error"
+    assert not result.get("read_receipt")
+    assert calls == []
+
+
+@pytest.mark.parametrize("case", [
+    "wrong_receipt_vendor", "conflicting_status", "receipt_rate",
+    "receipt_units", "fractional_cent", "void_bill", "receipt_currency",
+    "unit_price_conflict", "wrong_line_total", "nonfinite_rate",
+])
+async def test_conflicting_evidence_cannot_be_discarded(monkeypatch, case):
+    bill, order, receipt = _bill(), _order(), _receipt()
+    if case == "wrong_receipt_vendor":
+        receipt["vendor_id"] = "other"
+    elif case == "conflicting_status":
+        receipt["received_status"] = "in_transit"
+    elif case == "receipt_rate":
+        receipt["line_items"][0]["rate"] = "5"
+    elif case == "receipt_units":
+        receipt["line_items"][0]["received_quantity"] = 9
+    elif case == "fractional_cent":
+        bill["total"] = "43.001"
+    elif case == "void_bill":
+        bill["status"] = "void"
+    elif case == "receipt_currency":
+        receipt["currency_code"] = "USD"
+    elif case == "unit_price_conflict":
+        order["line_items"][0]["unit_price"] = 9
+    elif case == "wrong_line_total":
+        bill["line_items"][0]["item_total"] = "35.001"
+    elif case == "nonfinite_rate":
+        order["line_items"][0]["rate"] = "NaN"
+    _patch_reads(monkeypatch, bill=bill, order=order, receipts={RECEIVE_ID: receipt})
+    _assert_review(await _execute(_args(receive_ids=(RECEIVE_ID,)), _context()))
+
+
+@pytest.mark.parametrize("key", ["account_id", "resource_id"])
+async def test_mismatched_read_proof_is_held(monkeypatch, key):
+    _patch_reads(monkeypatch)
+    read = connected_actions.books_get_bill
+
+    async def conflicting_proof(args, context):
+        result = await read(args, context)
+        result["read_receipt"][key] = "9999"
+        return result
+
+    monkeypatch.setattr(connected_actions, "books_get_bill", conflicting_proof)
+    _assert_review(await _execute(_args(), _context()))
+
+
+async def test_review_keeps_source_versions_and_splits(monkeypatch):
+    _patch_reads(monkeypatch, receipts={"11": _receipt("11", 4), "12": _receipt("12", 6)})
+    result = await _execute(_args(receive_ids=("11", "12")), _context())
+    assert result["read_receipt"]["kind"] == "supplier_bill_review"
+    assert result["read_receipt"]["account_id"] == ORG_ID
+    data = result["data"]
+    assert [s["version"] for s in data["sources"]] == [
+        "bill-v1", "order-v1", "receipt-v1-11", "receipt-v1-12"]
+    assert [s["receive_id"] for s in data["receipt_contributions"]] == ["11", "12"]
+
+
+async def test_review_cannot_read_across_context_or_without_user(monkeypatch):
+    calls = _patch_reads(monkeypatch)
+    for context in [_context(organization_id="999"), dict(_context(), user_id="")]:
+        result = await _execute(_args(), context)
+        assert result["status"] == "error"
+        assert not result.get("read_receipt")
+    assert not calls
+
+
+@pytest.mark.parametrize("case", ["nested_bill", "nested_order", "nested_receipt", "cancelled"])
+async def test_review_only_compares_the_records_that_were_read(monkeypatch, case):
+    bill, order, receipt = _bill(), _order(), _receipt()
+    if case == "nested_bill":
+        bill["data"] = _bill(bill_id="900")
+    elif case == "nested_order":
+        order["order"] = _order()
+    elif case == "nested_receipt":
+        receipt["result"] = _receipt("901")
+    else:
+        order["status"] = "cancelled"
+    _patch_reads(monkeypatch, bill=bill, order=order, receipts={RECEIVE_ID: receipt})
+    _assert_review(await _execute(_args(), _context()))
+
+
+async def test_mapper_preserves_originals_and_holds_subcent_freight():
+    from core.zoho_supplier_review import normalize_supplier_evidence
+
+    records = [_bill(), _order(), [_receipt()]]
+    original = copy.deepcopy(records)
+    mapped = normalize_supplier_evidence(*records, ORG_ID)
+    assert records == original
+    assert mapped["invoice"]["invoice_id"] == BILL_ID
+    assert mapped["receiving"]["po_id"] == PURCHASEORDER_ID
+    records[0].update(shipping_charge="5.001", tax_total="2.999")
+    with pytest.raises(ValueError):
+        normalize_supplier_evidence(*records, ORG_ID)

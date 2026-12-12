@@ -1,0 +1,67 @@
+"""Verify supplier review from registered action down to both HTTP clients."""
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+
+import core.connected_actions  # noqa: F401
+from core.action_registry import action_registry
+from integrations import zoho_books_service as books
+from integrations.zoho_inventory_service import zoho_inventory_service as inventory
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("second_quantity", [1.25, 1])
+async def test_supplier_review_reads_both_services(monkeypatch, second_quantity):
+    shared = {"vendor_id": "42", "currency_code": "CAD"}
+    product = {"item_id": "21", "unit": "kg"}
+    lines = [dict(product, quantity=2, rate=17.50, item_total=35)]
+    bill = dict(shared, bill_id="11", purchaseorders=[{"purchaseorder_id": "22"}],
+                line_items=lines, tax_total=3, total=38, is_inclusive_tax=False)
+    order = dict(shared, purchaseorder_id=22, line_items=lines)
+    records = {
+        "/books/v3/bills/11": {"bill": bill},
+        "/inventory/v1/purchaseorders/22": {"purchaseorder": order},
+    }
+    for rid, qty in [("33", 0.75), ("44", second_quantity)]:
+        records[f"/inventory/v1/purchasereceives/{rid}"] = {
+            "purchase_receive": dict(
+                receive_id=rid, purchaseorder_id="22", status="received",
+                vendor_id="42", line_items=[dict(product, quantity=qty, rate=17.5)])}
+    seen = []
+
+    def respond(request):
+        assert request.method == "GET"
+        assert request.url.host == "www.zohoapis.ca"
+        assert request.url.params["organization_id"] == "99"
+        seen.append(request.url.path)
+        return httpx.Response(200, json=dict(code=0, **records[request.url.path]))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        service = object.__new__(books.ZohoBooksService)
+        service.base_url = "https://www.zohoapis.ca/books/v3"
+        service.client = client
+        monkeypatch.setattr(service, "_get_active_token", AsyncMock(return_value="synthetic"))
+        monkeypatch.setattr(books, "ZohoBooksService", lambda *a: service)
+        monkeypatch.setattr(inventory, "_get_active_token", AsyncMock(return_value="synthetic"))
+        monkeypatch.setattr(inventory, "_inventory_base", AsyncMock(
+            return_value="https://www.zohoapis.ca/inventory/v1"))
+        monkeypatch.setattr(inventory, "client", client)
+        result = await action_registry.execute_action(
+            "connected.books.review_supplier_bill",
+            dict(organization_id="99", bill_id="11", purchaseorder_id="22",
+                 receive_ids=["33", "44"]),
+            dict(user_id="user", tenant_id="tenant", workspace_id="workspace",
+                 organization_id="99"))
+    assert sorted(seen) == sorted(records)
+    if second_quantity == 1:
+        assert result["status"] == "error"
+        assert result["error_kind"] == "review_required"
+        assert not result.get("read_receipt")
+    else:
+        assert result["status"] == "success", result
+        assert result["data"]["total"] == "38.00"
+        assert result["data"]["currency"] == "CAD"
+        assert "bill" not in result["data"]
+        assert {str(r["resource_id"]) for r in result["data"]["sources"]} == {
+            "11", "22", "33", "44"}

@@ -14,6 +14,23 @@ A supplier billed two units at CAD 50 each, with no freight. The warehouse recei
 | The invoice says “tax 13” with no indication of amount or rate | Ask what the field represents |
 | The invoice states CAD 114 but the components add to CAD 113 | Hold for review and identify the unexplained difference |
 
+## Review a Zoho supplier bill in one action
+
+Use the registered read action `connected.books.review_supplier_bill` with one [Books bill](https://www.zoho.com/books/api/v3/bills/), one [Inventory purchase order](https://www.zoho.com/inventory/api/v1/purchaseorders/) and the [receipts](https://www.zoho.com/inventory/api/v1/purchasereceives/) that cover that bill. Use the internal record IDs. The example below uses synthetic IDs.
+
+```json
+{
+  "organization_id": "99",
+  "bill_id": "11",
+  "purchaseorder_id": "22",
+  "receive_ids": ["33", "44"]
+}
+```
+
+Review the amount, currency and item quantities alongside the source IDs and available versions. If the order shows 2 kg and the receipts show 0.75 kg and 1.25 kg, the quantities agree. If the second receipt shows only 1 kg, investigate the outstanding 0.25 kg. Check for a missing delivery before changing a record.
+
+A review request means Atom could not establish a match. Check the cited discrepancy, correct the selected IDs or source records and run a new review. A match applies only to the supplied records. It does not establish that the supplier was paid, determine tax eligibility or authorize a payment.
+
 ## Preparing evidence from accounting and inventory systems
 
 For a Zoho pilot, compare the [Books bill](https://www.zoho.com/books/api/v3/bills/) with the [Inventory purchase receive](https://www.zoho.com/inventory/api/v1/purchasereceives/) and the original order. Check the organization, vendor, order, item, unit and currency before comparing quantities. Stock on hand can reflect unrelated transactions. Use the receipt for this order.
@@ -45,11 +62,11 @@ For example, if two receipts show 0.75 kg and 1.25 kg of the same item, check th
 
 ### Preparing the records
 
-The Zoho lookups return source records. Preparing them for the calculation still requires a review step. Match the organization's ID and the order's `purchaseorder_id` to the receipt before using that ID as `po_id`. For each item, use the order's `quantity` and `rate` as ordered quantity and unit price. Use the individual receipt's `quantity` as `received_quantity` only after confirming delivery. Check that the item, unit and price agree across sources. Preserve the original records and flag discrepancies or adjustments for review.
+For individual lookups or manual review, use the original records to verify the mapping. Match the organization's ID and the order's `purchaseorder_id` to the receipt before using that ID as `po_id`. For each item, use the order's `quantity` and `rate` as ordered quantity and unit price. Use the individual receipt's `quantity` as `received_quantity` only after confirming delivery. Check that the item, unit and price agree across sources. Preserve the original records and flag discrepancies or adjustments for review.
 
 The input format uses `line_items` with `item_id` and `unit` on every line. Invoice and order lines require `quantity` and `unit_price`. Receipt lines require `received_quantity` and the receipt must be marked received. Include freight, currency and the stated total on the invoice. Keep line-level discounts, adjustments or tax allocations for separate review.
 
-This workflow compares supplied records. A live end-to-end run that retrieves and normalizes both Zoho records still needs verification.
+The combined action has been tested with simulated provider responses. Live verification with both Zoho services is outstanding.
 
 ## Preparing questions for the accountant
 
