@@ -208,6 +208,68 @@ def _price_lookup_gap(
     })
 
 
+def _price_term_kind(key: Any) -> str:
+    """Return the price-term concept for a header, or an empty string."""
+    key = _field_key(key)
+    if key in {"unit", "uom", "unitofmeasure", "priceunit", "sellingunit"}:
+        return "unit"
+    if key == "pricebasis":
+        return "price_basis"
+    if key in {"packsize", "unitsperpack"}:
+        return "pack_size"
+    return ""
+
+
+def price_term_columns(columns: Sequence[Any]) -> List[str]:
+    """Declared price-term headers, in source order and without duplicates."""
+    selected = [
+        column
+        for column in columns or []
+        if isinstance(column, str) and _price_term_kind(column)
+    ]
+    return list(dict.fromkeys(selected))
+
+
+def _require_selected_row_terms(
+    row: Mapping[Any, Any],
+    *,
+    line: Mapping[str, Any],
+    item_id: str,
+    declared_columns: Sequence[Any],
+) -> None:
+    """Require one consistent, usable value for every selected price term."""
+    labels = {"unit": "unit", "price_basis": "price basis", "pack_size": "pack size"}
+
+    def gap(column: Any, kind: str, detail: str) -> None:
+        reason = f"The selected row has {detail} {labels[kind]} in column {column!r} for item {item_id!r}."
+        question = f"What is the verified {labels[kind]} in column {column!r} for item {item_id!r}?"
+        raise _price_lookup_gap(reason, question, subjects=[item_id])
+
+    def normalized(kind: str, column: Any, value: Any) -> Any:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            gap(column, kind, "a blank")
+        if kind in ("unit", "price_basis"):
+            if not isinstance(value, str):
+                gap(column, kind, "a non-text")
+            return value.strip() if kind == "unit" else value.strip().casefold()
+        if isinstance(value, bool):
+            gap(column, kind, "an invalid")
+        if isinstance(value, (int, float, Decimal)) and value == 1:
+            return 1
+        if isinstance(value, str) and re.fullmatch(r"1(?:\.0+)?", value):
+            return 1
+        gap(column, kind, "an invalid")
+
+    for column in price_term_columns([*declared_columns, *row.keys()]):
+        kind = _price_term_kind(column)
+        if column not in row:
+            gap(column, kind, "a missing")
+        if normalized(kind, column, row[column]) != normalized(
+            kind, column, line.get(kind)
+        ):
+            gap(column, kind, "a mismatched")
+
+
 def _require_selected_row_status(
     row: Mapping[str, Any],
     *,
@@ -591,6 +653,12 @@ def resolve_price_lookup_lines(
                 f"the verified price read has no row for item {item_id!r}",
                 f"Which verified price row applies to {item_id}?",
                 subjects=[item_id])
+        _require_selected_row_terms(
+            row,
+            line=line,
+            item_id=item_id,
+            declared_columns=lookup.get('term_columns') or [],
+        )
         _require_selected_row_status(
             row,
             item_id=item_id,

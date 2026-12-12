@@ -1462,6 +1462,15 @@ def _apply_verified_price_lookup(
                 "the verified price lookup date columns are invalid",
                 "Which explicit price-date columns apply to these rows?")
         lookup["date_columns"] = list(date_columns)
+    term_columns = raw_lookup.get("term_columns")
+    if term_columns is not None:
+        if (not isinstance(term_columns, (list, tuple))
+                or any(not isinstance(column, str)
+                       for column in term_columns)):
+            raise _price_lookup_gap(
+                "the verified price lookup term columns for unit, pack size and price basis are invalid",
+                "Which explicit term columns for unit, pack size and price basis apply to these rows?")
+        lookup["term_columns"] = list(term_columns)
     resource_id = _text(
         raw_lookup.get("resource_id") or source_binding.get("resource_id"))
     version = _text(

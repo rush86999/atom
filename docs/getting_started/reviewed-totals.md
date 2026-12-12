@@ -71,6 +71,16 @@ currency differs, verify the source and terms. If the workbook changed,
 select the current version and check the mapping again. Keep the earlier
 assignment as a review record.
 
+### Check units and selling terms
+
+When the sheet lists a selling unit, pack size or price basis, compare those fields with the requested quote. A price for a case of 12 cannot be used as the price for one item. Atom does not divide a case price or convert units for you.
+
+- **Unit**, **UOM**, **Unit of Measure**, **Selling Unit** and **Price Unit** must match the quoted unit, including capitalization. Use the same spelling on both sides.
+- **Pack Size** and **Units per Pack** must be one for this single-unit lookup.
+- **Price Basis** must match the requested basis, such as `contract` or `list`. Capitalization is ignored for the basis.
+
+If a recognized field is blank, absent from a selected row or contradictory, the quote and draft wait for clarification. Check the approved source and correct the selection before starting a new quote. If the sheet has none of these columns, confirm the terms yourself before sharing the quote.
+
 ### When a price has a status or validity period
 
 With **Use prices from selected source** enabled, Atom checks each selected
