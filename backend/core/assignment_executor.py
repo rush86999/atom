@@ -11250,10 +11250,12 @@ async def _aggregate_across_sources(
             key = f"{sheet}!{cell}" if sheet else str(cell)
             formulas.setdefault(key, str(formula))
 
+    from core.dataset_aggregation import format_measure_total
+
     subtotals = {
         bucket: {
             "rows": item["rows"],
-            "value": str(item["value"].quantize(Decimal("0.01"))),
+            "value": format_measure_total(item["value"], operation, bucket),
         }
         for bucket, item in combined.items()
     }
