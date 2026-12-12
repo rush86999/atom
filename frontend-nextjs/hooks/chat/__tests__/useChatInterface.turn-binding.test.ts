@@ -589,6 +589,173 @@ describe('useChatInterface — turn binding', () => {
     });
   });
 
+  describe('structured failure after a streamed draft', () => {
+    const failedResponse = (overrides: Record<string, any> = {}) => ({
+      data: {
+        success: false,
+        message: 'The model returned no content; this turn failed.',
+        session_id: SESSION,
+        error_code: 'outcome_unconfirmed',
+        failure_reason: 'outcome_unconfirmed',
+        ...overrides,
+      },
+    });
+
+    /** Start a turn whose POST stays in flight; return its resolver. */
+    const startPendingTurn = async (result: { current: any }) => {
+      await act(async () => { result.current.setInput('question'); });
+      let resolvePost!: (v: any) => void;
+      const pendingPost = new Promise<any>((res) => { resolvePost = res; });
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return pendingPost;
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+      act(() => { void result.current.handleSend(); });
+      // handleSend loads api-client with a dynamic import, so the POST is not
+      // issued synchronously. Wait until the mock has actually been reached
+      // before handing the resolver to the test; otherwise it resolves the
+      // no-op and the real request hangs until the test times out.
+      await waitFor(() =>
+        expect(mockPost).toHaveBeenCalledWith('/api/chat/message', expect.anything(), expect.anything()),
+      );
+      return (data: any) => resolvePost(data);
+    };
+
+    it('removes only this turn’s streamed draft, keeps one truthful error and an earlier draft', async () => {
+      const { result } = mountChat();
+      // An earlier, unrelated streamed assistant draft in the same session.
+      emitBurst([token('exec-earlier', 'earlier draft')]);
+      emit(tokenDone('exec-earlier', 'earlier draft'));
+
+      const resolvePost = await startPendingTurn(result);
+      emitBurst([
+        token('exec-draft', 'partial draft'),
+        tokenDone('exec-draft', 'partial draft'),
+      ]);
+      expect(findByExecution(result, 'exec-draft')?.content).toBe('partial draft');
+
+      await act(async () => {
+        resolvePost(failedResponse({ execution_id: 'exec-draft' }));
+      });
+
+      await waitFor(() => expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'error' && m.errorCode === 'outcome_unconfirmed',
+        ),
+      ).toBe(true));
+
+      expect(findByExecution(result, 'exec-draft')).toBeUndefined();
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'assistant' && m.content === 'partial draft',
+        ),
+      ).toBe(false);
+      // The earlier draft is not swept up by text/type matching.
+      expect(findByExecution(result, 'exec-earlier')?.content).toBe('earlier draft');
+
+      const failures = result.current.messages.filter((m: any) => m.type === 'error');
+      expect(failures).toHaveLength(1);
+      expect(failures[0].content).toBe('The model returned no content; this turn failed.');
+      expect(failures[0].errorCode).toBe('outcome_unconfirmed');
+      expect(result.current.isProcessing).toBe(false);
+    });
+
+    it.each([
+      ['omits the execution id', undefined],
+      ['names a different execution id', 'exec-http-failure'],
+    ])('still removes the bound draft when the failure response %s', async (_label: string | undefined, httpExecutionId: string | undefined) => {
+      const { result } = mountChat();
+      if (httpExecutionId) {
+        // Another turn's completed draft already occupies the id this failure
+        // response mentions. It is not this turn's bubble and must survive.
+        emitBurst([token(httpExecutionId, 'other turn draft')]);
+        emit(tokenDone(httpExecutionId, 'other turn draft'));
+      }
+      const resolvePost = await startPendingTurn(result);
+      emitBurst([
+        token('exec-bound-draft', 'bound draft'),
+        tokenDone('exec-bound-draft', 'bound draft'),
+      ]);
+      expect(findByExecution(result, 'exec-bound-draft')?.content).toBe('bound draft');
+
+      await act(async () => {
+        resolvePost(failedResponse({
+          ...(httpExecutionId ? { execution_id: httpExecutionId } : {}),
+        }));
+      });
+
+      await waitFor(() => expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'error' && m.errorCode === 'outcome_unconfirmed',
+        ),
+      ).toBe(true));
+
+      expect(findByExecution(result, 'exec-bound-draft')).toBeUndefined();
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'assistant' && m.content === 'bound draft',
+        ),
+      ).toBe(false);
+      if (httpExecutionId) {
+        // A response id that differs from the bound id must not delete the
+        // unrelated turn that actually owns that id.
+        expect(findByExecution(result, httpExecutionId)?.content).toBe('other turn draft');
+      }
+    });
+
+    it('removes a draft whose token update was still queued when the failure lands', async () => {
+      const { result } = mountChat();
+      const resolvePost = await startPendingTurn(result);
+
+      // Token and failure land in the same React batch: the removal must see
+      // the queued draft (functional update), not the previous render's list.
+      await act(async () => {
+        bridge.listeners.forEach((h) => h(token('exec-queued', 'queued draft')));
+        resolvePost(failedResponse({ execution_id: 'exec-queued' }));
+      });
+
+      await waitFor(() => expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'error' && m.errorCode === 'outcome_unconfirmed',
+        ),
+      ).toBe(true));
+      expect(findByExecution(result, 'exec-queued')).toBeUndefined();
+      expect(
+        result.current.messages.filter(
+          (m: any) => m.type === 'error' && m.errorCode === 'outcome_unconfirmed',
+        ),
+      ).toHaveLength(1);
+    });
+
+    it('a late done frame cannot resurrect the discarded draft', async () => {
+      const { result } = mountChat();
+      const resolvePost = await startPendingTurn(result);
+      emitBurst([token('exec-late', 'stale draft')]);
+
+      await act(async () => {
+        resolvePost(failedResponse({ execution_id: 'exec-late' }));
+      });
+      await waitFor(() => expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'error' && m.errorCode === 'outcome_unconfirmed',
+        ),
+      ).toBe(true));
+      expect(findByExecution(result, 'exec-late')).toBeUndefined();
+
+      // The socket flushes a completion it buffered before the POST returned.
+      emit(tokenDone('exec-late', 'stale draft'));
+
+      expect(findByExecution(result, 'exec-late')).toBeUndefined();
+      expect(
+        result.current.messages.filter(
+          (m: any) => m.type === 'error' && m.errorCode === 'outcome_unconfirmed',
+        ),
+      ).toHaveLength(1);
+    });
+  });
+
   describe('legacy streaming:* compatibility', () => {
     it('still surfaces currentStreamId and streamingContent for the legacy stream', () => {
       const { result } = mountChat();
