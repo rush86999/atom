@@ -1641,6 +1641,64 @@ describe("canvas chat reasoning steps (training parity)", () => {
     expect(panel.style.width).toBe("320px"); // back to the default
   });
 
+  // ── Responsive narrow layout ───────────────────────────────────────────
+  // At phone widths the canvas and chat stack vertically and the page
+  // scrolls; the desktop split (and its resizer) stays intact from md up.
+  test("narrow layout stacks canvas and chat, hides the divider, and keeps history onscreen", async () => {
+    mockGet.mockImplementation(async (url: string) => {
+      if (url.endsWith("/history")) return { data: { history: [] } };
+      return { data: CANVAS };
+    });
+    render(<CanvasDetailPage />);
+    await waitFor(() => expect(screen.getByTestId("canvas-panel")).toBeInTheDocument());
+
+    expect(screen.getByTestId("canvas-main-content")).toHaveClass(
+      "flex-col",
+      "md:flex-row",
+      "overflow-y-auto",
+      "md:overflow-hidden",
+    );
+    expect(screen.getByTestId("canvas-workspace")).toHaveClass(
+      "w-full",
+      "flex-none",
+      "md:flex-1",
+      "md:overflow-hidden",
+    );
+    expect(screen.getByTestId("canvas-editor")).toHaveClass(
+      "min-h-[420px]",
+      "md:min-h-0",
+    );
+    expect(screen.getByTestId("canvas-side-panel")).toHaveClass(
+      "max-md:!w-full",
+      "min-h-[420px]",
+      "md:min-h-0",
+    );
+    // Desktop width remains the controlled inline value.
+    expect(screen.getByTestId("canvas-side-panel").style.width).toBe("320px");
+
+    // The divider wrapper is hidden below md; the separator stays in the DOM
+    // so keyboard resizing and the desktop drag tests keep working.
+    expect(screen.getByTestId("canvas-resizer-container")).toHaveClass(
+      "hidden",
+      "md:flex",
+    );
+    expect(screen.getByTestId("canvas-panel-resizer")).toHaveAttribute(
+      "role",
+      "separator",
+    );
+
+    fireEvent.click(screen.getByTitle("Version history"));
+    await waitFor(() =>
+      expect(screen.getByTestId("canvas-history-panel")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("canvas-history-panel")).toHaveClass(
+      "w-64",
+      "max-md:!w-full",
+      "max-md:!right-0",
+    );
+    expect(screen.getByTestId("canvas-history-panel").style.right).toBe("320px");
+  });
+
   // ── Train-from-chat (the canvas co-editor panel) ────────────────────────
   // The panel had no way to teach: /teach was reachable only from the
   // Training tab's form. A teaching turn now renders its outcome inline.

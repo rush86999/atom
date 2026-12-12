@@ -35,6 +35,23 @@ const STATE = {
   dataset: { columns: ["Ref", "Amount", "Status"], row_count: 3 },
 };
 
+function deterministicState(taskPolicy: string) {
+  return {
+    ...STATE,
+    manifest: {
+      ...STATE.manifest,
+      assessment_mode: "deterministic",
+      task_policy: taskPolicy,
+      decision_rules: [{
+        decision: "APPROVE",
+        basis: "Score threshold",
+        when: [{ field: "Score", op: "gte", value: "80" }],
+      }],
+    },
+    dataset: { columns: ["Ref", "Score", "Status"], row_count: 3 },
+  };
+}
+
 describe("CanvasCapabilityPanel guided decision rules", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -125,5 +142,87 @@ describe("CanvasCapabilityPanel guided decision rules", () => {
     expect(body.manifest.decision_rules[0].when).toEqual([
       { field: "Status", op: "eq", value: "Closed" },
     ]);
+  });
+
+  it("regenerates a previously generated summary when the rule threshold changes", async () => {
+    const loaded = deterministicState("Rule 1: APPROVE when Score is at least 80.");
+    (apiClient.get as jest.Mock).mockResolvedValue({ data: loaded });
+    const { unmount } = render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+
+    const policy = screen.getByTestId("capability-guided-policy") as HTMLTextAreaElement;
+    expect(policy.value).toBe("Rule 1: APPROVE when Score is at least 80.");
+
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-value"), {
+      target: { value: "90" },
+    });
+    await waitFor(() => expect(policy.value).toBe("Rule 1: APPROVE when Score is at least 90."));
+
+    fireEvent.click(screen.getByTestId("capability-guided-save"));
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1));
+    const [, body] = (apiClient.put as jest.Mock).mock.calls[0];
+    expect(body.manifest.task_policy).toBe("Rule 1: APPROVE when Score is at least 90.");
+    await waitFor(() => expect(policy.value).toBe("Rule 1: APPROVE when Score is at least 90."));
+
+    unmount();
+    (apiClient.get as jest.Mock).mockResolvedValue({
+      data: { ...loaded, manifest: body.manifest, revision: 3 },
+    });
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    await waitFor(() => expect(screen.getByTestId("capability-guided-policy")).toHaveValue(
+      "Rule 1: APPROVE when Score is at least 90.",
+    ));
+  });
+
+  it("preserves a manually customized summary when rules change", async () => {
+    const loaded = deterministicState("Loaded custom policy");
+    (apiClient.get as jest.Mock).mockResolvedValue({ data: loaded });
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+
+    const policy = screen.getByTestId("capability-guided-policy") as HTMLTextAreaElement;
+    expect(policy.value).toBe("Loaded custom policy");
+
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-value"), {
+      target: { value: "90" },
+    });
+    expect(policy.value).toBe("Loaded custom policy");
+
+    fireEvent.change(policy, { target: { value: "Manual review policy" } });
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-value"), {
+      target: { value: "95" },
+    });
+    expect(policy.value).toBe("Manual review policy");
+
+    fireEvent.click(screen.getByTestId("capability-guided-save"));
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1));
+    const [, body] = (apiClient.put as jest.Mock).mock.calls[0];
+    expect(body.manifest.task_policy).toBe("Manual review policy");
+  });
+
+  it("treats clearing the summary as automatic and regenerates it from the rules", async () => {
+    const loaded = deterministicState("Manual review policy");
+    (apiClient.get as jest.Mock).mockResolvedValue({ data: loaded });
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+
+    const policy = screen.getByTestId("capability-guided-policy") as HTMLTextAreaElement;
+    fireEvent.change(policy, { target: { value: "" } });
+    await waitFor(() => expect(policy.value).toBe("Rule 1: APPROVE when Score is at least 80."));
+
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-value"), {
+      target: { value: "90" },
+    });
+    await waitFor(() => expect(policy.value).toBe("Rule 1: APPROVE when Score is at least 90."));
+
+    fireEvent.click(screen.getByTestId("capability-guided-save"));
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1));
+    const [, body] = (apiClient.put as jest.Mock).mock.calls[0];
+    expect(body.manifest.task_policy).toBe("Rule 1: APPROVE when Score is at least 90.");
   });
 });

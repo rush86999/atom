@@ -50,6 +50,29 @@ const GUIDED_OPS = [
     ["not_blank", "is not blank"],
 ] as const;
 
+function generatedPolicyFromRules(rules: GuidedRule[]): string {
+    const opLabels = Object.fromEntries(GUIDED_OPS) as Record<string, string>;
+    return rules.map((rule, index) => {
+        const conditions = rule.when.map((condition) => {
+            const suffix = condition.op === "blank" || condition.op === "not_blank"
+                ? ""
+                : ` ${condition.value}`;
+            return `${condition.field} ${opLabels[condition.op] || condition.op}${suffix}`;
+        }).join(" and ");
+        return `Rule ${index + 1}: ${rule.decision} when ${conditions}.`;
+    }).join(" ");
+}
+
+function guidedPolicyFromManifest(manifest: Record<string, any> | undefined, rules: GuidedRule[]) {
+    const savedPolicy = String(manifest?.task_policy || "");
+    const generatedPolicy = generatedPolicyFromRules(rules);
+    const automatic = !savedPolicy.trim() || savedPolicy.trim() === generatedPolicy;
+    return {
+        text: automatic ? generatedPolicy : savedPolicy,
+        automatic,
+    };
+}
+
 function labelsFromText(value: string): string[] {
     const labels = value
         .split(/[\n,]+/)
@@ -108,10 +131,12 @@ export function CanvasCapabilityPanel({
         JSON.stringify(initial?.manifest || DEFAULT_MANIFEST, null, 2),
     );
     const initialGuided = guidedStateFromManifest(initial?.manifest || DEFAULT_MANIFEST);
+    const initialGuidedPolicy = guidedPolicyFromManifest(initial?.manifest || DEFAULT_MANIFEST, initialGuided.rules);
     const [guidedMode, setGuidedMode] = useState(initialGuided.mode);
     const [guidedDecisions, setGuidedDecisions] = useState(initialGuided.decisionsText);
     const [guidedBinding, setGuidedBinding] = useState(initialGuided.binding);
-    const [guidedPolicy, setGuidedPolicy] = useState(String(initial?.manifest?.task_policy || ""));
+    const [guidedPolicy, setGuidedPolicy] = useState(initialGuidedPolicy.text);
+    const [guidedPolicyAuto, setGuidedPolicyAuto] = useState(initialGuidedPolicy.automatic);
     const [guidedEditable, setGuidedEditable] = useState<string[]>(
         Array.isArray(initial?.manifest?.editable_fields) ? initial.manifest.editable_fields : [],
     );
@@ -130,6 +155,11 @@ export function CanvasCapabilityPanel({
     const fileRef = useRef<HTMLInputElement | null>(null);
 
     const effective = useMemo(() => new Set(state?.operations?.effective || []), [state]);
+    const generatedPolicy = useMemo(() => generatedPolicyFromRules(guidedRules), [guidedRules]);
+
+    useEffect(() => {
+        if (guidedPolicyAuto) setGuidedPolicy(generatedPolicy);
+    }, [generatedPolicy, guidedPolicyAuto]);
 
     useEffect(() => {
         let cancelled = false;
@@ -140,10 +170,12 @@ export function CanvasCapabilityPanel({
                 setState(res.data);
                 setManifestText(JSON.stringify(res.data.manifest || DEFAULT_MANIFEST, null, 2));
                 const guided = guidedStateFromManifest(res.data.manifest || DEFAULT_MANIFEST);
+                const policy = guidedPolicyFromManifest(res.data.manifest || DEFAULT_MANIFEST, guided.rules);
                 setGuidedMode(guided.mode);
                 setGuidedDecisions(guided.decisionsText);
                 setGuidedBinding(guided.binding);
-                setGuidedPolicy(String(res.data.manifest?.task_policy || ""));
+                setGuidedPolicy(policy.text);
+                setGuidedPolicyAuto(policy.automatic);
                 setGuidedEditable(Array.isArray(res.data.manifest?.editable_fields) ? res.data.manifest.editable_fields : []);
                 setGuidedRules(guided.rules);
             } catch {
@@ -213,10 +245,12 @@ export function CanvasCapabilityPanel({
             setManifestText(JSON.stringify(data.manifest, null, 2));
             setState((prev) => ({ ...(prev || {}), manifest: data.manifest, operations: data.operations || prev?.operations, revision: data.revision, policy_revision: data.policy_revision }));
             const guided = guidedStateFromManifest(data.manifest);
+            const policy = guidedPolicyFromManifest(data.manifest, guided.rules);
             setGuidedMode(guided.mode);
             setGuidedDecisions(guided.decisionsText);
             setGuidedBinding(guided.binding);
-            setGuidedPolicy(String(data.manifest?.task_policy || ""));
+            setGuidedPolicy(policy.text);
+            setGuidedPolicyAuto(policy.automatic);
             setGuidedEditable(Array.isArray(data.manifest?.editable_fields) ? data.manifest.editable_fields : []);
             setGuidedRules(guided.rules);
             onChanged?.();
@@ -290,16 +324,7 @@ export function CanvasCapabilityPanel({
                 return clean;
             }),
         }));
-        const opLabels = Object.fromEntries(GUIDED_OPS) as Record<string, string>;
-        const generatedPolicy = guidedRules.map((rule, index) => {
-            const conditions = rule.when.map((condition) => {
-                const suffix = condition.op === "blank" || condition.op === "not_blank"
-                    ? ""
-                    : ` ${condition.value}`;
-                return `${condition.field} ${opLabels[condition.op] || condition.op}${suffix}`;
-            }).join(" and ");
-            return `Rule ${index + 1}: ${rule.decision} when ${conditions}.`;
-        }).join(" ");
+        const generatedPolicy = generatedPolicyFromRules(guidedRules);
         const data = await saveManifest({
             ...parsed,
             data_binding: {
@@ -312,7 +337,7 @@ export function CanvasCapabilityPanel({
             assessment_mode: "deterministic",
             decision_options: decisions,
             decision_rules: rules,
-            task_policy: guidedPolicy.trim() || generatedPolicy || "Apply the decision rules; otherwise REVIEW.",
+            task_policy: (guidedPolicyAuto ? generatedPolicy : guidedPolicy.trim()) || generatedPolicy || "Apply the decision rules; otherwise REVIEW.",
         });
         if (data) {
             setResult({
@@ -568,7 +593,11 @@ export function CanvasCapabilityPanel({
                                     Policy summary (shown to reviewers; generated from the rules if left blank)
                                     <textarea
                                         value={guidedPolicy}
-                                        onChange={(e) => setGuidedPolicy(e.target.value)}
+                                        onChange={(e) => {
+                                            const value = e.target.value;
+                                            setGuidedPolicy(value);
+                                            setGuidedPolicyAuto(!value.trim());
+                                        }}
                                         rows={2}
                                         aria-label="Policy summary"
                                         data-testid="capability-guided-policy"
