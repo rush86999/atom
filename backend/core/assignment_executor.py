@@ -954,7 +954,7 @@ def _collect_evidence(
                 })
             else:
                 for currency, item in (result.get("subtotals") or {}).items():
-                    unit = "" if currency == "(unstated)" else str(currency)
+                    unit = str(result.get("unit") or "") if currency == "(unstated)" else str(currency)
                     facts.append({
                         "step_id": step_id,
                         "label": (
@@ -10920,6 +10920,94 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
     }
 
 
+def _validated_measurement_reply(
+    inputs: Dict[str, Any], result: Dict[str, Any]
+) -> Tuple[str, str]:
+    def missing_context() -> None:
+        raise NeedsContext(
+            {
+                "concept": "reply_total",
+                "kind": "missing_evidence",
+                "question": "Which measured total should the reply use?",
+                "reason": "The measurement evidence does not agree.",
+            }
+        )
+
+    if not valid_measurement_spec(inputs):
+        missing_context()
+
+    value = result.get("value")
+    unit = result.get("unit")
+    selected_count = result.get("selected_count")
+
+    if (
+        result.get("operation") != "sum"
+        or result.get("measure") != inputs.get("value_column")
+        or unit != inputs.get("measurement_unit")
+        or type(selected_count) is not int
+        or selected_count <= 0
+        or not isinstance(value, str)
+        or not re.fullmatch(r"[+-]?[0-9]+(?:\.[0-9]+)?", value)
+    ):
+        missing_context()
+
+    population_count = result.get("population_count")
+    if population_count is not None and (
+        type(population_count) is not int or population_count != selected_count
+    ):
+        missing_context()
+
+    def check_evidence(entry: Any) -> None:
+        if (
+            not isinstance(entry, dict)
+            or entry.get("value") != value
+            or type(entry.get("rows")) is not int
+            or entry.get("rows") != selected_count
+        ):
+            missing_context()
+
+    values = result.get("values")
+    if not isinstance(values, list) or len(values) != 1:
+        missing_context()
+    value_entry = values[0]
+    if (
+        not isinstance(value_entry, dict)
+        or value_entry.get("currency") != "(unstated)"
+    ):
+        missing_context()
+    check_evidence(value_entry)
+
+    subtotals = result.get("subtotals")
+    if (
+        not isinstance(subtotals, dict)
+        or len(subtotals) != 1
+        or "(unstated)" not in subtotals
+    ):
+        missing_context()
+    check_evidence(subtotals["(unstated)"])
+
+    return value, unit
+
+
+def valid_measurement_spec(inputs: Dict[str, Any]) -> bool:
+    if inputs.get("operation") != "sum":
+        return False
+    value_column = inputs.get("value_column")
+    unit_column = inputs.get("unit_column")
+    if not isinstance(value_column, str) or not value_column.strip():
+        return False
+    if not isinstance(unit_column, str) or not unit_column.strip():
+        return False
+    value_column = value_column.strip()
+    unit_column = unit_column.strip()
+    if value_column == unit_column:
+        return False
+    unit = inputs.get("measurement_unit")
+    if not isinstance(unit, str) or unit.lower() == "rows":
+        return False
+    return bool(re.fullmatch(r"[A-Za-zµ°][A-Za-z0-9µ°²³/]{0,23}", unit))
+
+
 @register_assignment_adapter(
     "dataset.aggregate",
     description="Aggregate rows from a materialized Parquet dataset",
@@ -11016,6 +11104,26 @@ async def _dataset_aggregate(
             "inputs": {"mapping": proposal},
         })
     roles = _infer_roles({"value_column": value_column}, columns)
+    if "unit_column" in inputs or "measurement_unit" in inputs:
+        if not (
+            valid_measurement_spec(inputs)
+            and inputs["unit_column"] in columns
+            and not roles.get("currency_column")
+            and all(
+                isinstance(record.get(inputs["unit_column"]), str)
+                and record.get(inputs["unit_column"]) == inputs["measurement_unit"]
+                for record in records
+            )
+        ):
+            raise NeedsContext({
+                "concept": "measurement_unit",
+                "reason": "The selected rows do not establish a single matching unit.",
+                "question": (
+                    "Which unit applies to every selected row? Check for blank or "
+                    "mixed units and currency columns."
+                ),
+                "kind": "missing_evidence",
+            })
     source = _connected_source_block(resolved, binding)
     source_label = _source_label(source)
     coverage = dict(source.get("coverage") or {})
@@ -11084,7 +11192,7 @@ async def _dataset_aggregate(
     elif len(values) == 1:
         unit = values[0]["currency"]
         value = str(values[0]["value"])
-        unit = "" if unit == "(unstated)" else unit
+        unit = (inputs.get("measurement_unit") or "") if unit == "(unstated)" else unit
     else:
         value = None
         unit = ""
@@ -11270,10 +11378,21 @@ async def _aggregate_across_sources(
     elif len(values) == 1:
         unit = values[0]["currency"]
         value = str(values[0]["value"])
-        unit = "" if unit == "(unstated)" else unit
+        unit = (inputs.get("measurement_unit") or "") if unit == "(unstated)" else unit
     else:
         value = None
         unit = ""
+    if "measurement_unit" in inputs and any(
+        part.get("unit") != inputs["measurement_unit"] for part in parts
+    ):
+        raise NeedsContext(
+            {
+                "concept": "measurement_unit",
+                "question": "Which unit applies to all sheets?",
+                "reason": "Units disagree across sheets.",
+                "kind": "missing_evidence",
+            }
+        )
     measure = str(inputs.get("value_column") or "") or (
         "rows" if operation == "count" else str(
             parts[0].get("measure") or "rows"))
@@ -12478,6 +12597,10 @@ def _validated_reply_total(
         return total, currency
     if adapter == "dataset.aggregate":
         step_inputs = step.get("inputs")
+        if (isinstance(step_inputs, dict)
+                and ("unit_column" in step_inputs
+                     or "measurement_unit" in step_inputs)):
+            return _validated_measurement_reply(step_inputs, result)
         if (isinstance(step_inputs, dict)
                 and str(step_inputs.get("operation") or "").strip().lower()
                 == "count"):

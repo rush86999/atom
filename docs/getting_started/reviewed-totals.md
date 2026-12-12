@@ -23,8 +23,23 @@ reported sum with the subtotal for that currency. If they disagree, Atom
 holds the reply for clarification. A quote can have a different pre-tax
 subtotal because its final amount includes tax.
 
-For measurements such as energy use, choose **Document** and sum a column
-whose values all use the same unit.
+## Report a measurement
+
+Use **Document + total reply** and **Sum measurements** when the sheet
+records a unit next to each reading. For example, a facilities team can
+total energy use for active meters.
+
+1. Choose **Sum Reading** and select **Unit** as the unit column.
+2. Enter `kWh` as the expected unit. Choose **Status** and enter `Active`
+   to include only active meters.
+3. Check the selected rows and compare both downloads. Two readings of
+   0.004 kWh should give **0.008 kWh** in the report and in the draft.
+
+Atom checks the exact unit on every matching row. A blank unit or a
+different label such as `MWh` holds the calculation for review. Atom
+doesn't convert units. Use a sheet without a currency column for this
+mode. Only add values that make sense to total, such as energy consumed
+during separate intervals.
 
 ## Report how many records match
 
