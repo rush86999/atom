@@ -2711,8 +2711,21 @@ export function AssignmentPanel({
                 .filter((s) => s.status === "applied")
                 .map((s) => (
                   <li key={s.step_id} className="flex items-center gap-1">
-                    <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                    <span>{s.title}</span>
+                    {s.historical_result ? (
+                      <CheckCircle2 className="h-3 w-3 text-muted-foreground" />
+                    ) : (
+                      <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                    )}
+                    <span
+                      className={s.historical_result ? "text-muted-foreground" : undefined}
+                    >
+                      {s.title}
+                    </span>
+                    {s.historical_result ? (
+                      <span className="text-[9px] text-muted-foreground">
+                        Previous
+                      </span>
+                    ) : null}
                   </li>
                 ))}
               {detail.assignment.steps.every((s) => s.status !== "applied") ? (
@@ -2732,7 +2745,8 @@ export function AssignmentPanel({
                       className="text-xs"
                     >
                       <span className="font-medium">
-                        Result: {s.result_value} {s.result_unit || ""}
+                        {s.historical_result ? "Previous result" : "Result"}:{" "}
+                        {s.result_value} {s.result_unit || ""}
                       </span>
                       {s.result_measure
                       && s.result_measure.trim() !== (s.result_unit || "").trim() ? (
@@ -2798,7 +2812,8 @@ export function AssignmentPanel({
                     <Badge variant="outline" className="text-[9px]">
                       {d.status}
                     </Badge>
-                    {(d.kind === "email_draft"
+                    {d.status !== "outdated"
+                    && (d.kind === "email_draft"
                       ? detail.can_download_email_drafts && d.status === "applied"
                       : d.artifact_path) ? (
                       <button
@@ -2810,6 +2825,14 @@ export function AssignmentPanel({
                       >
                         <Download className="h-3 w-3" /> {d.kind === "email_draft" ? "Download draft" : "Download"}
                       </button>
+                    ) : null}
+                    {d.status === "outdated" ? (
+                      <span
+                        className="ml-auto text-[10px] text-muted-foreground"
+                        data-testid={`assignment-outdated-guidance-${testIdPart(d.deliverable_id)}`}
+                      >
+                        Source changed. Review the updated result before downloading.
+                      </span>
                     ) : null}
                   </li>
                 ))}
