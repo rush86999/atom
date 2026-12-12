@@ -244,6 +244,7 @@ export function AssignmentPanel({
     scopeQuery: "",
     employeeDecides: false,
   });
+  const [correctsRunId, setCorrectsRunId] = useState("");
   const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum">("guided");
   const [quoteLines, setQuoteLines] = useState<QuoteLineDraft[]>([
     emptyQuoteLine(),
@@ -272,6 +273,7 @@ export function AssignmentPanel({
     try {
       const scope = await currentLaunchScope();
       setPendingLaunch(readLaunchIntent(scope));
+      setCorrectsRunId("");
       setLaunchReady(true);
     } catch (err) {
       setError(userFacingError(err, "Original task submission could not be inspected."));
@@ -428,6 +430,10 @@ export function AssignmentPanel({
 
   const selectedSource =
     sources.find((source) => sourceKey(source) === selectedSourceKey) || null;
+  const completedSummaries = summaries.filter(
+    (item) =>
+      item.assignment.state === "completed" || item.status === "completed"
+  );
   const quoteSourceColumns = realSourceColumns(selectedSource);
   const quotePriceColumns = (selectedSource?.numeric_columns || []).filter(
     (column) =>
@@ -615,6 +621,7 @@ export function AssignmentPanel({
           scopeQuery: "",
           employeeDecides: false,
         });
+        setCorrectsRunId("");
         setRowFilterColumn("");
         setRowFilterValue("");
         setQuotePriceCurrencyMode("column");
@@ -648,6 +655,7 @@ export function AssignmentPanel({
               content: startDraft.content.trim() || undefined,
             }],
         task_context: taskContext,
+        ...(correctsRunId ? { corrects_run_id: correctsRunId } : {}),
       };
       const measureValue = measure === "__custom__"
         ? customMeasure.trim()
@@ -835,6 +843,7 @@ export function AssignmentPanel({
         scopeQuery: "",
         employeeDecides: false,
       });
+      setCorrectsRunId("");
       setQuoteMode("guided");
       setQuoteLines([emptyQuoteLine()]);
       setQuoteCurrency("");
@@ -878,6 +887,7 @@ export function AssignmentPanel({
       }
       const result = await runLaunchIntent(current, action);
       finishLaunchIntent(current); setPendingLaunch(null);
+      setCorrectsRunId("");
       if (result.cancelled === true) {
         setNotice("The original submission was discarded. No task was started.");
       } else {
@@ -998,6 +1008,47 @@ export function AssignmentPanel({
           aria-label="Assignment objective"
           data-testid="assignment-objective-input"
         />
+        {!startDraft.employeeDecides && completedSummaries.length ? (
+          <>
+            <details className="rounded border bg-white p-1.5">
+              <summary className="cursor-pointer text-[10px] font-medium">
+                Link a correction
+              </summary>
+              <div className="mt-1 space-y-1">
+                <select
+                  value={correctsRunId}
+                  onChange={(e) => setCorrectsRunId(e.target.value)}
+                  className="w-full rounded border px-1.5 py-1"
+                  aria-label="Corrects assignment"
+                  data-testid="assignment-correction-select"
+                  disabled={busy || pendingLaunch !== null}
+                >
+                  <option value="">None</option>
+                  {completedSummaries.map((item) => (
+                    <option key={item.run_id} value={item.run_id}>
+                      {item.assignment.objective || "Untitled assignment"}
+                      {" · "}
+                      {item.run_id}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-muted-foreground">
+                  The original stays unchanged and no settings are copied.
+                </p>
+              </div>
+            </details>
+            {correctsRunId ? (
+              <p
+                className="rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+                data-testid="assignment-correction-reminder"
+              >
+                This correction will link to run{" "}
+                <span className="break-all font-mono">{correctsRunId}</span>.
+                The original stays unchanged and no settings are copied.
+              </p>
+            ) : null}
+          </>
+        ) : null}
         <select
           value={selectedAgentId}
           onChange={(e) => setSelectedAgentId(e.target.value)}
@@ -1648,7 +1699,8 @@ export function AssignmentPanel({
           <input
             type="checkbox"
             checked={startDraft.employeeDecides}
-            onChange={(e) =>
+            onChange={(e) => {
+              setCorrectsRunId("");
               setStartDraft((d) => ({
                 ...d,
                 employeeDecides: e.target.checked,
@@ -1657,8 +1709,8 @@ export function AssignmentPanel({
                   e.target.checked && d.deliverableKind === "document_reply"
                     ? ""
                     : d.deliverableKind,
-              }))
-            }
+              }));
+            }}
             aria-label="Let the employee decide the next work"
             data-testid="assignment-employee-decides-checkbox"
             disabled={isDocumentReply}
@@ -1921,6 +1973,23 @@ export function AssignmentPanel({
                 ? ` · teaching ${detail.assignment.teaching_revision}`
                 : ""}
             </p>
+            {detail.corrects_run_id ? (
+              <p className="text-[10px] text-indigo-700">
+                <a
+                  className="underline"
+                  data-testid="assignment-original-link"
+                  href={`/assignments?run=${encodeURIComponent(
+                    detail.corrects_run_id
+                  )}`}
+                >
+                  Open original assignment
+                </a>
+                {" · Run "}
+                <span className="break-all font-mono">
+                  {detail.corrects_run_id}
+                </span>
+              </p>
+            ) : null}
             {detail.employee_job ? (
               <div
                 className="mt-1 rounded bg-slate-50 px-2 py-1 text-[10px]"

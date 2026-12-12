@@ -103,5 +103,14 @@ If two assignments share a title, the history list shows the local creation
 time when available and a run ID. Open **Review evidence** to compare the
 full ID with the one you recorded. Download the report from each run to
 check the counts and source revisions. A new assignment keeps a separate
-record. It does not mark the earlier report as withdrawn or automatically
-link the two runs.
+record. It does not withdraw the earlier report.
+
+To record a correction, open **Link a correction** under the objective
+in a guided assignment. Select a completed run you created. Check the
+run ID against **Review evidence** on the original, then enter the new
+settings and source selection. No settings or actions are copied from
+the original. Leave **None** selected for unrelated work.
+
+After the new run starts, use **Open original assignment** to compare
+the two reports. The reference is visible to the requester on the new
+assignment. It does not change the original or cancel any past action.

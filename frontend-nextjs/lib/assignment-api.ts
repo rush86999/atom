@@ -70,6 +70,7 @@ export interface AssignmentDeliverable {
 
 export interface AssignmentDetail {
   run_id: string;
+  corrects_run_id?: string | null;
   task_version?: number | null;
   can_assign_question_recipient?: boolean;
   can_download_email_drafts?: boolean;
@@ -254,6 +255,7 @@ export async function createAssignment(payload: {
   task_context?: Record<string, unknown>;
   transport?: string;
   standing_authority?: Record<string, unknown>;
+  corrects_run_id?: string;
 }): Promise<Record<string, any>> {
   // Creation is not idempotent on the server. The shared client retries
   // timeouts, and a cold first request can exceed the default 10s while the
