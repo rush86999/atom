@@ -1224,3 +1224,197 @@ def test_advance_with_empty_wait_spec_still_advances(monkeypatch, wait_spec):
     out = asyncio.run(router.decide(_router_context()))
 
     assert out["decision"] == "ADVANCE", out
+
+
+def test_public_inbox_wakes_exact_declared_wait_once_then_parks_at_checkpoint(
+        route_world, monkeypatch):
+    _script_default_router(
+        monkeypatch,
+        {"decision": "WAIT", "rationale": "wait for the exact invoice",
+         "wait_spec": {"event": DECLARED_WAIT_EVENT,
+                       "match_exact": dict(DECLARED_WAIT_EXACT)},
+         "confidence": 0.9},
+        {"decision": "ADVANCE", "rationale": "payment received",
+         "confidence": 0.9},
+    )
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+    plan = list(_declared_wait_plan())
+    plan[1] = {"id": "s2", "kind": "human_checkpoint",
+               "title": "Review receipt"}
+    _install_plan(route_world, run_id, plan)
+
+    resp = client.post(f"/api/goal-runs/{run_id}/advance")
+    assert resp.status_code == 200, resp.text
+    assert client.get(f"/api/goal-runs/{run_id}").json()[
+        "waiting_on"]["event"] == DECLARED_WAIT_EVENT
+
+    wrong_payload = dict(DECLARED_WAIT_EXACT)
+    wrong_payload["invoice_id"] = "INV-9999"
+    wrong = client.post("/api/goal-runs/events", json={
+        "event": DECLARED_WAIT_EVENT, "payload": wrong_payload})
+    assert wrong.status_code == 200, wrong.text
+    assert wrong.json()["woke"] == []
+
+    woken = client.post("/api/goal-runs/events", json={
+        "event": DECLARED_WAIT_EVENT, "payload": dict(DECLARED_WAIT_EXACT)})
+    assert woken.status_code == 200, woken.text
+    assert woken.json()["woke"] == [run_id]
+
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "waiting"
+    assert detail["waiting_on"]["event"] == "human_checkpoint"
+
+    duplicate = client.post("/api/goal-runs/events", json={
+        "event": DECLARED_WAIT_EVENT, "payload": dict(DECLARED_WAIT_EXACT)})
+    assert duplicate.status_code == 200, duplicate.text
+    assert duplicate.json()["woke"] == []
+
+
+def test_service_event_consume_does_not_skip_second_identical_wait(backend):
+    svc, _, make = backend
+    wait_spec = {"event": DECLARED_WAIT_EVENT,
+                 "match_exact": dict(DECLARED_WAIT_EXACT)}
+    plan = [
+        {"id": "wait-1", "kind": "wait_for", "title": "Wait for invoice",
+         "wait_spec": dict(wait_spec)},
+        {"id": "wait-2", "kind": "wait_for", "title": "Wait for invoice again",
+         "wait_spec": dict(wait_spec)},
+        {"id": "s2", "kind": "canvas_work", "title": "Record the payment"},
+    ]
+    run_id = make(plan)
+    advance(svc, run_id, {
+        "decision": "WAIT", "rationale": "wait for the exact invoice",
+        "wait_spec": dict(wait_spec), "confidence": 0.9})
+
+    consumed = svc.consume_wake(
+        run_id, {"event": DECLARED_WAIT_EVENT, **DECLARED_WAIT_EXACT})
+    assert consumed["consumed"] is True
+
+    run = svc.get_run(run_id)
+    assert run["cursor"] == "wait-2"
+    assert run["status"] == "active"
+
+
+@pytest.mark.parametrize("direct", [False, True])
+@pytest.mark.parametrize("kind,target_step", [
+    ("ADVANCE", "s2"),
+    ("REVISE_CURRENT", "s2"),
+    ("SKIP", None),
+    ("BRANCH_NEW_CANVAS", None),
+])
+def test_redirect_from_declared_wait_is_held_without_replay(
+        backend, direct, kind, target_step):
+    svc, factory, make = backend
+    plan = _declared_wait_plan()
+    wait_cursor = plan[0]["id"]
+    rid = make(plan=plan)
+    updates = {"invoice_state": "unreviewed", "injected": True}
+    decision = {
+        "decision": kind,
+        "rationale": f"test {kind.strip()}",
+        "parameter_updates": dict(updates),
+        "confidence": 0.9,
+    }
+    if target_step is not None:
+        decision["target_step"] = target_step
+
+    out = (asyncio.run(svc.execute_decision(rid, decision))
+           if direct else advance(svc, rid, decision))
+
+    assert out["decision"] == "ASK_HUMAN", out
+    assert out["held"] is True
+
+    run = svc.get_run(rid)
+    assert run["status"] == "paused_hitl"
+    assert run["cursor"] == wait_cursor
+    assert run["waiting_on"] is None
+    assert run["parameters"] == {}
+    assert run["steps_executed"] == 0
+
+    pending = run["pending_decision"]
+    assert pending["decision"] == "ASK_HUMAN"
+    assert "original_decision" not in pending
+    assert "parameter_updates" not in pending
+    assert "target_step" not in pending
+    assert pending["validation_errors"]
+
+    invalid = pending["invalid_decision"]
+    assert invalid["decision"].strip().upper() == kind.strip().upper()
+    assert invalid.get("target_step") == target_step
+    assert invalid["parameter_updates"] == updates
+
+    _reviewed_resume(
+        svc, rid, approved=True, reviewer="sup",
+        guidance="Keep waiting for the declared event.")
+    run = svc.get_run(rid)
+    assert run["status"] == "active"
+    assert not run.get("pending_decision")
+    assert run["cursor"] == wait_cursor
+    assert run["parameters"] == {}
+    assert run["steps_executed"] == 0
+
+
+def test_model_wait_without_declared_match_is_held(backend):
+    svc, factory, make = backend
+    plan = _declared_wait_plan()
+    wait_cursor = plan[0]["id"]
+    declared = plan[0]["wait_spec"]
+    declared["match"] = {"subject": "receipt"}
+    rid = make(plan=plan)
+    spec = {key: value for key, value in declared.items() if key != "match"}
+    decision = {
+        "decision": "WAIT",
+        "target_step": wait_cursor,
+        "rationale": "Wait for the declared receipt event.",
+        "confidence": 0.9,
+        "wait_spec": spec,
+    }
+
+    out = advance(svc, rid, decision)
+
+    assert out["decision"] == "ASK_HUMAN", out
+    assert out["held"] is True
+
+    run = svc.get_run(rid)
+    assert run["status"] == "paused_hitl"
+    assert run["cursor"] == wait_cursor
+    assert run["waiting_on"] is None
+    assert run["parameters"] == {}
+    invalid = run["pending_decision"]["invalid_decision"]
+    assert invalid["decision"] == "WAIT"
+
+
+def test_advance_targeting_current_wait_advances_normally(backend):
+    svc, _factory, make = backend
+    run_id = make(_declared_wait_plan())
+
+    advance(svc, run_id, {
+        "decision": "ADVANCE",
+        "target_step": "wait-1",
+    })
+
+    run = svc.get_run(run_id)
+    assert run["cursor"] == "s2"
+    assert run.get("pending_decision") is None
+
+
+def test_revise_current_without_target_is_held_without_updates(backend):
+    svc, _factory, make = backend
+    run_id = make(_declared_wait_plan())
+    decision = {
+        "decision": "REVISE_CURRENT",
+        "parameter_updates": {"invoice_id": "CHANGED"},
+    }
+
+    advance(svc, run_id, decision)
+
+    run = svc.get_run(run_id)
+    held = run["pending_decision"]
+    assert held["decision"] == "ASK_HUMAN"
+    assert held["invalid_decision"] == decision
+    assert held["validation_errors"]
+    assert "use ADVANCE or WAIT instead" in held["rationale"]
+    assert "parameter_updates" not in held
+    assert "target_step" not in held
+    assert run["cursor"] == "wait-1"

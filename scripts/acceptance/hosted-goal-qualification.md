@@ -204,3 +204,24 @@ with a populated wait condition after inspection, so Atom requested
 review. The other tasks covered shipping, education, loans and volunteer
 scheduling. These were independent router inputs, not live deliveries.
 Keep human review enabled. No hosted model was scored in this comparison.
+
+### Verify the handoff after a planned event
+
+Put a named `wait_for` step with exact identifiers immediately before a
+human checkpoint. Use an isolated workflow. Try both a model WAIT that
+matches the plan and an ADVANCE that starts the planned wait. While the
+run is waiting, the cursor can point to the next step. Check the active
+wait and run status to see what still needs to happen.
+
+1. Deliver a different record. Confirm that the run still waits for the
+   original event and that no review has opened.
+2. Deliver the exact record. With an ordinary ADVANCE on receipt, verify
+   that the active wait now names the human checkpoint. Seeing the run
+   in the list of woken runs alone is insufficient.
+3. Deliver the original record again. Confirm that the same review remains
+   pending and no second review appears.
+
+A proposal to skip the required wait, branch away, revise it or redirect
+execution to a different step needs review. Inspect the proposed action
+and the plan before continuing. Approving this hold does not perform
+the rejected action. Choose a normal advance or a matching wait instead.
