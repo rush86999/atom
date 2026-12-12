@@ -55,7 +55,7 @@ describe("SchedulePage", () => {
     });
 
     expect(mockFetch).toHaveBeenCalledWith(
-      `${API_BASE}/scheduler/jobs`,
+      `${API_BASE}/api/v1/workflows/scheduler/jobs`,
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: "Bearer test-token" }),
       })
@@ -140,7 +140,7 @@ describe("SchedulePage", () => {
 
     await waitFor(() => {
       expect(mockFetch).toHaveBeenCalledWith(
-        `${API_BASE}/workflows/wf_welcome_email/schedule`,
+        `${API_BASE}/api/v1/workflows/workflows/wf_welcome_email/schedule`,
         expect.objectContaining({
           method: "POST",
           body: JSON.stringify({
@@ -196,6 +196,9 @@ describe("SchedulePage", () => {
     fireEvent.click(await screen.findByRole("option", { name: "Cron expression" }));
 
     expect(screen.getByLabelText(/cron expression/i)).toBeInTheDocument();
+    expect(screen.getByText(/APScheduler 5-field cron/)).toBeInTheDocument();
+    expect(screen.getByText(/Monday=0 through Sunday=6/)).toBeInTheDocument();
+    expect(screen.getByText(/both must match/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/workflow id/i), {
       target: { value: "wf_cron_job" },
     });
@@ -203,7 +206,7 @@ describe("SchedulePage", () => {
 
     await waitFor(() => {
       expect(mockFetch).toHaveBeenCalledWith(
-        `${API_BASE}/workflows/wf_cron_job/schedule`,
+        `${API_BASE}/api/v1/workflows/workflows/wf_cron_job/schedule`,
         expect.objectContaining({
           body: JSON.stringify({
             trigger_type: "cron",
@@ -253,7 +256,7 @@ describe("SchedulePage", () => {
 
     await waitFor(() => {
       expect(mockFetch).toHaveBeenCalledWith(
-        `${API_BASE}/workflows/wf_welcome_email/schedule/job-1`,
+        `${API_BASE}/api/v1/workflows/workflows/wf_welcome_email/schedule/job-1`,
         expect.objectContaining({ method: "DELETE" })
       );
     });
