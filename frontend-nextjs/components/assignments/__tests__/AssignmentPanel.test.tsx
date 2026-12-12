@@ -2008,6 +2008,53 @@ test("explicit advanced JSON mode sends only the JSON alternative", async () => 
   expect(body.calculation.freight).toBe("2");
 });
 
+test("shows the first 40 reviewed cells and a truncation note", async () => {
+  const items = Array.from({ length: 60 }, (_, index) => `Cell ${index + 1}`);
+  const scoped = JSON.parse(JSON.stringify(detail));
+  scoped.open_gaps[0].inputs = {
+    cell_review: {
+      total: 60,
+      items,
+      sheet: "Sheet1",
+      file_name: "workbook.xlsx",
+      version: "v1",
+    },
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const summary = await screen.findByText("Review 60 source cells");
+  fireEvent.click(summary);
+
+  expect(screen.getByText("Cell 40")).toBeInTheDocument();
+  expect(screen.queryByText("Cell 41")).not.toBeInTheDocument();
+  expect(screen.getByText(/Showing 40 of 60 cells/)).toBeInTheDocument();
+  expect(screen.getByText("Sheet1")).toBeInTheDocument();
+  expect(screen.getByText("workbook.xlsx")).toBeInTheDocument();
+  expect(screen.getByText("v1")).toBeInTheDocument();
+});
+
+test("ignores invalid cell review data", async () => {
+  const scoped = JSON.parse(JSON.stringify(detail));
+  scoped.open_gaps[0].inputs = {
+    cell_review: {
+      total: 0,
+      items: "not-an-array",
+      sheet: null,
+      file_name: null,
+      version: null,
+    },
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  await screen.findByTestId("assignment-detail");
+  expect(screen.queryByText("Review 0 source cells")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Showing 0 of 0 cells/)).not.toBeInTheDocument();
+});
+
 test("shows objective, completed work, gaps, waiting party and approval payload", async () => {
   render(<AssignmentPanel />);
   const detailNode = await screen.findByTestId("assignment-detail");

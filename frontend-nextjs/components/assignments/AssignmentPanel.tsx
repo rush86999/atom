@@ -3045,6 +3045,39 @@ export function AssignmentPanel({
                       : ""}
                     {gap.resolver ? ` · Resolver: ${gap.resolver}` : ""}
                   </p>
+                  {(() => {
+                    const review = gap?.inputs?.cell_review as
+                      | { total?: unknown; items?: unknown; sheet?: unknown; file_name?: unknown; version?: unknown }
+                      | undefined
+                    if (!review || typeof review.total !== "number" || !Number.isInteger(review.total) || review.total <= 0) return null
+                    const total: number = review.total
+                    const raw: unknown[] = Array.isArray(review.items) ? review.items : []
+                    const items: string[] = raw
+                      .filter((item: unknown): item is string => typeof item === "string")
+                      .slice(0, Math.min(40, total))
+                    if (!items.length) return null
+                    const asText = (value: unknown, fallback: string): string =>
+                      typeof value === "string" && value.trim() ? value : fallback
+                    const sheet: string = asText(review.sheet, "Unknown sheet")
+                    const fileName: string = asText(review.file_name, "Unknown file")
+                    const version: string = asText(review.version, "Unknown version")
+                    return (
+                      <details className="mt-2 text-xs text-muted-foreground">
+                        <summary className="cursor-pointer select-none">Review {total} source cells</summary>
+                        <p className="mt-1 break-words [overflow-wrap:anywhere]">
+                          <span>{sheet}</span> · <span>{fileName}</span> · <span className="break-words [overflow-wrap:anywhere]">{version}</span>
+                        </p>
+                        <ol className="mt-1 max-h-32 list-decimal overflow-y-auto pl-5">
+                          {items.map((item: string, index: number) => (
+                            <li key={index} className="break-words [overflow-wrap:anywhere]">{item}</li>
+                          ))}
+                        </ol>
+                        {items.length < total ? (
+                          <p className="mt-1">Showing {items.length} of {total} cells</p>
+                        ) : null}
+                      </details>
+                    )
+                  })()}
                   {gap.recipient_binding ? (
                     <p className="mt-2 text-xs">Routed to a workspace member</p>
                   ) : detail.can_assign_question_recipient && detail.task_version ? (
