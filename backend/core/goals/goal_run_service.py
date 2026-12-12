@@ -782,7 +782,40 @@ class GoalRunService:
 
     # ------------------------------------------------------------ waits
 
-    def set_wait(self, run_id: str, spec: Dict[str, Any]) -> Dict[str, Any]:
+    @staticmethod
+    def _planned_wait_index(run, planned_wait_id, spec):
+        if not planned_wait_id:
+            return None
+        plan = run.plan or []
+        index = next((i for i, s in enumerate(plan) if isinstance(s, dict)
+                      and s.get("id") == planned_wait_id), None)
+        if planned_wait_id != run.cursor or index is None:
+            return None
+        declared = plan[index].get("wait_spec")
+        if not isinstance(declared, dict):
+            return None
+        event = str(declared.get("event") or "").strip().lower()
+        required = declared.get("match_exact")
+        if (str(plan[index].get("kind") or "").strip().lower() != "wait_for"
+                or not event or event in ("timer", "any", "*", "human_checkpoint")
+                or declared.get("watchdog") or declared.get("assignment_wait")
+                or spec.get("watchdog") or spec.get("assignment_wait")
+                or not isinstance(required, dict) or not required
+                or str(spec.get("event") or "").strip().lower() != event):
+            return None
+        for name in ("match_exact", "match"):
+            required, proposed = declared.get(name), spec.get(name)
+            if not required:
+                continue
+            if not isinstance(required, dict) or not isinstance(proposed, dict):
+                return None
+            for key, value in required.items():
+                if key not in proposed or str(proposed[key]) != str(value):
+                    return None
+        return index
+
+    def set_wait(self, run_id: str, spec: Dict[str, Any], *,
+                 planned_wait_id: Optional[str] = None) -> Dict[str, Any]:
         """Suspend the run until an event (§3.3): email reply, integration
         event, timer, or human input. The spec is consumed exactly once —
         by consume_wake()."""
@@ -802,7 +835,22 @@ class GoalRunService:
                 raise ValueError(
                     "invalid wait spec: " + "; ".join(wait_errors))
             spec = normalized
-            run.waiting_on = {**spec, "created_at": _iso()}
+            spec.pop("_terminal_wait_id", None)
+
+            plan = run.plan or []
+            wait_index = self._planned_wait_index(
+                run, planned_wait_id, spec)
+            terminal_wait = (wait_index is not None
+                             and wait_index == len(plan) - 1)
+            if wait_index is not None and not terminal_wait:
+                successor = plan[wait_index + 1]
+                sid = successor.get("id") if isinstance(successor, dict) else None
+                if sid not in (None, ""):
+                    run.cursor = sid
+            waiting_on = {**spec, "created_at": _iso()}
+            if terminal_wait:
+                waiting_on["_terminal_wait_id"] = planned_wait_id
+            run.waiting_on = waiting_on
             run.status = "waiting"
             self._bump_material(run)
             session.commit()
@@ -841,16 +889,35 @@ class GoalRunService:
             matched_by = self._match_wait(spec, event or {})
             if not matched_by:
                 return {"consumed": False, "reason": "event does not match wait spec"}
+            plan = run.plan or []
+            terminal_id = str(spec.get("_terminal_wait_id") or "") or None
+            wait_index = self._planned_wait_index(run, terminal_id, spec)
+            terminal_match = (terminal_id is not None
+                              and wait_index is not None
+                              and wait_index == len(plan) - 1)
+            wake_entry = {
+                "ts": _iso(), "kind": "wake",
+                "event_id": str((event or {}).get("event_id") or ""),
+                "event": {k: v for k, v in (event or {}).items()
+                          if k in ("event", "from", "subject", "summary", "source",
+                                   "correlation_id", "message_id", "thread_id")},
+                "matched_by": matched_by}
+            plan_update = None
+            if terminal_match:
+                wake_entry["step_id"] = terminal_id
+                plan_update = [
+                    dict(s) if isinstance(s, dict) else s for s in plan]
+                plan_update[-1]["done"] = True
             log = list(run.decision_log or [])
-            log.append({"ts": _iso(), "kind": "wake",
-                        "event_id": str((event or {}).get("event_id") or ""),
-                        "event": {k: v for k, v in (event or {}).items()
-                                  if k in ("event", "from", "subject", "summary", "source",
-                                           "correlation_id", "message_id", "thread_id")},
-                        "matched_by": matched_by})
+            log.append(wake_entry)
             # Replacing a wait increments its material revision. Claim only
             # the revision matched above, including when both versions are
             # still waiting. A concurrent consumer or replacement wins.
+            updates = {"waiting_on": None, "status": "active",
+                       "decision_log": log,
+                       "material_revision": GoalRun.material_revision + 1}
+            if plan_update is not None:
+                updates["plan"] = plan_update
             updated = session.query(GoalRun).filter(
                 GoalRun.id == run_id,
                 GoalRun.workspace_id == run.workspace_id,
@@ -859,9 +926,7 @@ class GoalRunService:
                 GoalRun.material_revision == run.material_revision,
                 GoalRun.waiting_on.isnot(None),
             ).update(
-                {"waiting_on": None, "status": "active",
-                 "decision_log": log,
-                 "material_revision": GoalRun.material_revision + 1},
+                updates,
                 synchronize_session=False,
             )
             if updated != 1:
@@ -1005,8 +1070,8 @@ class GoalRunService:
                     decision.get("wait_spec")),
             }
             decision = self._apply_wait_rearm_guard(decision, event)
-            decision = self._apply_declared_wait_contract_guard(
-                run, decision)
+        decision = self._apply_declared_wait_contract_guard(
+            run, decision)
 
         # 3. Guardrails (§3.5) may override the decision BEFORE it lands.
         decision = self._apply_guardrails(run, decision)
@@ -1087,12 +1152,12 @@ class GoalRunService:
                 "wait_spec": strip_model_wait_scheduling(
                     decision.get("wait_spec")),
             }
-            decision = self._apply_declared_wait_contract_guard(
-                run, decision)
-            if decision.get("decision") == "ASK_HUMAN":
-                return self._hold_for_approval(
-                    run_id, decision,
-                    reason="declared wait contract violation")
+        decision = self._apply_declared_wait_contract_guard(
+            run, decision)
+        if kind != "ASK_HUMAN" and decision.get("decision") == "ASK_HUMAN":
+            return self._hold_for_approval(
+                run_id, decision,
+                reason="declared wait contract violation")
 
         if kind == "ASK_HUMAN":
             original = decision.get("original_decision")
@@ -1134,7 +1199,8 @@ class GoalRunService:
                 })
                 return self._hold_for_approval(
                     run_id, invalid_hold, reason="invalid wait spec")
-            updated = self.set_wait(run_id, spec)
+            updated = self.set_wait(
+                run_id, spec, planned_wait_id=run.get("cursor"))
             return {"advanced": True, "decision": "WAIT", "run": updated}
 
         if kind == "REPLAN":
@@ -1537,26 +1603,38 @@ class GoalRunService:
     def _apply_declared_wait_contract_guard(
         self, run: Dict[str, Any], decision: Dict[str, Any],
     ) -> Dict[str, Any]:
-        """Refuse a model WAIT that weakens the cursor's declared wait_for.
+        """Refuse a model decision that weakens or leaves the declared wait.
 
         An explicit plan step may declare a named external event together
         with ``match_exact`` correlation keys. That is a material contract,
         not a suggestion: a later model WAIT may repeat it, but must not
-        substitute a different event or drop/change a required key. Model
+        substitute a different event or drop/change a required key. Also,
+        an ADVANCE/REVISE_CURRENT with a nonempty ``target_step`` that
+        differs from the persisted cursor, or a SKIP/BRANCH_NEW_CANVAS,
+        would leave that declared wait before it is satisfied. Model
         identifiers are never inferred from text here — only the keys and
         values declared by the plan are compared.
 
         The guard is deliberately narrow: timer waits, wait_for steps
-        without ``match_exact`` keys, and every non-wait_for cursor keep
-        their existing behavior. A violation is held through the existing
-        ASK_HUMAN path with ``invalid_decision``/``validation_errors`` and
-        no replayable ``original_decision``; parameter updates and
-        ``target_step`` are removed from the synthesized hold so neither
-        lands before the human reviews it. The contract step is selected by
-        the persisted cursor only, so a model-supplied ``target_step``
-        cannot redirect or evade the comparison.
+        without ``match_exact`` keys, ADVANCE without a redirect target,
+        and every other decision kind keep their existing behavior. An
+        ADVANCE that targets the persisted cursor is normalized to a
+        no-target ADVANCE so it advances normally instead of resetting the
+        cursor and re-arming the same wait. A REVISE_CURRENT cannot revise
+        a required external event, so no-target and same-step revisions are
+        held with guidance to use ADVANCE or WAIT instead. A violation is
+        held through the existing ASK_HUMAN path
+        with ``invalid_decision``/``validation_errors`` and no replayable
+        ``original_decision``; parameter updates and ``target_step`` are
+        removed from the synthesized hold so neither lands before the human
+        reviews it. The contract step is selected by the persisted cursor
+        only, so a model-supplied ``target_step`` cannot redirect or evade
+        the comparison.
         """
-        if decision.get("decision") != "WAIT":
+        kind = decision.get("decision")
+        if kind not in (
+                "WAIT", "ADVANCE", "REVISE_CURRENT",
+                "SKIP", "BRANCH_NEW_CANVAS"):
             return decision
         plan = run.get("plan") or []
         cursor = run.get("cursor")
@@ -1578,38 +1656,100 @@ class GoalRunService:
                 or not isinstance(required_exact, dict) or not required_exact):
             return decision
 
-        proposed = decision.get("wait_spec")
-        if not isinstance(proposed, dict):
-            # An explicit contract is still explicit when the model supplied
-            # a non-mapping spec: fall through to the invalid hold below so
-            # parameter updates/target_step cannot land before review.
-            proposed = {}
-        proposed_event_value = proposed.get("event")
-        if (isinstance(proposed_event_value, str)
-                and proposed_event_value.strip()):
-            proposed_event = proposed_event_value.strip()
-        elif proposed.get("timer_seconds") is not None:
-            proposed_event = "timer"
-        else:
-            proposed_event = ""
-        proposed_exact = proposed.get("match_exact")
-        if not isinstance(proposed_exact, dict):
-            proposed_exact = {}
+        final_step = plan[-1] if plan and isinstance(plan[-1], dict) else None
+        if (kind in ("ADVANCE", "WAIT") and final_step is step
+                and step.get("done") is True):
+            return {
+                "decision": "ASK_HUMAN",
+                "rationale": "The event for the final exact wait_for step "
+                             "has already arrived. Verify the outcome before "
+                             "completing the goal; advancing or waiting would "
+                             "re-arm it.",
+                "validation_errors": [
+                    "final exact wait_for step is already marked done"],
+                "invalid_decision": decision,
+            }
 
-        problems: List[str] = []
-        if proposed_event.lower() != declared_event.lower():
-            problems.append(
-                f"event {proposed_event or '<missing>'!r} does not match "
-                f"the declared event {declared_event!r}")
-        for key, value in required_exact.items():
-            if key not in proposed_exact:
+        target_step = decision.get("target_step")
+        target_is_set = bool(target_step)
+
+        if kind == "WAIT":
+            proposed = decision.get("wait_spec")
+            if not isinstance(proposed, dict):
+                # An explicit contract is still explicit when the model
+                # supplied a non-mapping spec: fall through to the invalid
+                # hold below so parameter updates/target_step cannot land
+                # before review.
+                proposed = {}
+            proposed_event_value = proposed.get("event")
+            if (isinstance(proposed_event_value, str)
+                    and proposed_event_value.strip()):
+                proposed_event = proposed_event_value.strip()
+            elif proposed.get("timer_seconds") is not None:
+                proposed_event = "timer"
+            else:
+                proposed_event = ""
+            problems: List[str] = []
+            if proposed_event.lower() != declared_event.lower():
                 problems.append(
-                    f"missing required match_exact field {key!r}")
-            elif str(proposed_exact[key]) != str(value):
-                problems.append(
-                    f"match_exact field {key!r} must remain {value!r}")
-        if not problems:
-            return decision
+                    f"event {proposed_event or '<missing>'!r} does not match "
+                    f"the declared event {declared_event!r}")
+            for field_name in ("match_exact", "match"):
+                required_fields = declared.get(field_name)
+                if not isinstance(required_fields, dict) or not required_fields:
+                    continue
+                proposed_fields = proposed.get(field_name)
+                if not isinstance(proposed_fields, dict):
+                    proposed_fields = {}
+                for key, value in required_fields.items():
+                    if key not in proposed_fields:
+                        problems.append(
+                            f"missing required {field_name} field {key!r}")
+                    elif str(proposed_fields[key]) != str(value):
+                        problems.append(
+                            f"{field_name} field {key!r} must remain "
+                            f"{value!r}")
+            if not problems:
+                return decision
+            rationale_prefix = (
+                "The model WAIT would weaken the current wait_for step's "
+                "declared event/correlation contract: ")
+        else:
+            if kind == "ADVANCE":
+                if not target_is_set:
+                    return decision
+                if target_step == cursor:
+                    # The target names the wait already at the cursor. This
+                    # must behave like an ordinary no-target ADVANCE rather
+                    # than re-entering and re-arming the same wait.
+                    normalized = dict(decision)
+                    normalized["target_step"] = None
+                    return normalized
+                problems = [
+                    f"ADVANCE with target_step {target_step!r} would leave "
+                    f"the persisted wait_for step {cursor!r} before its "
+                    f"declared event {declared_event!r} is observed"]
+            elif kind == "REVISE_CURRENT":
+                if not target_is_set or target_step == cursor:
+                    problems = [
+                        f"REVISE_CURRENT cannot revise the persisted "
+                        f"wait_for step {cursor!r} before its declared "
+                        f"event {declared_event!r} is observed; use ADVANCE "
+                        f"or WAIT instead"]
+                else:
+                    problems = [
+                        f"REVISE_CURRENT with target_step {target_step!r} "
+                        f"would leave the persisted wait_for step {cursor!r} "
+                        f"before its declared event {declared_event!r} is "
+                        f"observed"]
+            else:
+                problems = [
+                    f"{kind} would leave the persisted wait_for step "
+                    f"{cursor!r} before its declared event "
+                    f"{declared_event!r} is observed"]
+            rationale_prefix = (
+                "The model decision would bypass the current wait_for "
+                "step's declared event/correlation contract: ")
 
         invalid_hold = {
             key: value for key, value in decision.items()
@@ -1618,9 +1758,7 @@ class GoalRunService:
         invalid_hold.update({
             "decision": "ASK_HUMAN",
             "rationale": (
-                "The model WAIT would weaken the current wait_for step's "
-                "declared event/correlation contract: "
-                + "; ".join(problems)
+                rationale_prefix + "; ".join(problems)
                 + ". Review the plan and provide guidance on how to proceed."),
             "invalid_decision": decision,
             "validation_errors": problems,
