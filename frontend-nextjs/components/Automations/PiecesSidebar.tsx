@@ -95,6 +95,36 @@ const PIECES: Piece[] = [
             description: 'Start when an enrolled connection delivers a supported event' }],
     },
     {
+        id: 'goal_management',
+        name: 'Atom Goals',
+        icon: CheckCircle,
+        color: '#22C55E',
+        category: 'core',
+        requiresConnection: false,
+        actions: [
+            {
+                id: 'create_goal',
+                name: 'Create Goal',
+                description: 'Creates a goal in the workspace',
+                props: {
+                    title: {
+                        type: 'SHORT_TEXT',
+                        displayName: 'Goal title',
+                        description: 'Enter a goal title',
+                        required: true,
+                    },
+                    target_date: {
+                        type: 'SHORT_TEXT',
+                        displayName: 'Target date',
+                        description: 'YYYY-MM-DD',
+                        required: true,
+                    },
+                },
+            },
+        ],
+        triggers: [],
+    },
+    {
         id: 'workflow_notification',
         name: 'Workflow Notification',
         icon: MessageSquare,

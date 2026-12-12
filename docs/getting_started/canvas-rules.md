@@ -21,11 +21,18 @@ C,60,Open
    For **READY**, choose **Score**, **is at least**, and `80`. Give the rule
    a reason such as “Meets training threshold.” Leave the policy summary
    to Atom and choose **Save decision rules**.
-4. Enter `all rows` and select **Assess**. Check each decision against
-   the roster. A and B should be ready. C needs review because no rule matches.
+4. Enter `all rows` and select **Assess**. In the **Evidence** column,
+   expand **Why?** beside A. Check that row 2 shows A’s score of 85 and
+   that **Decision basis** explains why A is ready. B should also be
+   ready. C needs review because no rule matches.
 5. Only after checking the draft, select **Approve this assessment** and
    **Use decisions**. Approval applies to this assessment. It does not
    enroll anyone in a course.
+
+Opening evidence does not approve or change a record. Check **Still needed**
+for unresolved questions. If the evidence is missing or conflicts with the
+source, verify the record and assess again before approving. When reporting
+a discrepancy, include the subject, row and evidence ID.
 
 ## Correct the threshold
 
@@ -133,3 +140,20 @@ operations** before trying again. **Use decisions** reads the current
 authorized assessment. Check its execution reference against the assessment
 you reviewed. If the source, rules or assessment changed, review the new
 result before using it.
+
+## Trace a correction after reopening the Canvas
+
+Open **Version history** and select **Activity**. Expand the changed cells
+under **Table edit** to see who changed which value. If the edit includes
+a **Saved assessment**, check its source revision. Several edits can carry
+the same earlier assessment until someone assesses the records again.
+
+In the stock example, both edits can show D and E as **REVIEW**. Expand
+**Approved assessment** on the approval entry to check that D became
+**OK** and E became **HOLD**. Compare the execution IDs and digests, and
+keep the approver and audit ID with your review notes.
+
+Opening these details leaves the Canvas unchanged. A history entry shows
+what was recorded at the time. Use **Data operations** and **Use decisions**
+to check what is authorized now. If an entry lacks assessment details,
+check the original evidence before relying on it.

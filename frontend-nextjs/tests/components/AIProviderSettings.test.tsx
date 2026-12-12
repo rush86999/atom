@@ -680,12 +680,23 @@ describe("AIProviderSettings", () => {
     expect(testCall[1]?.method).toBe("POST");
     expect(within(select).getByRole("option", { name: "alpha" })).toBeInTheDocument();
     expect(within(select).getByRole("option", { name: "beta" })).toBeInTheDocument();
+    // A normally available configured model still gets the default-model
+    // disclaimer, and it is rendered only once.
+    expect(
+      screen.getAllByText(/Testing another model does not change your default model/i)
+    ).toHaveLength(1);
 
     await chooseWhenReady(select, "alpha");
     expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
 
     await clickWhenReady(run);
     await expectTitle("Sample passed");
+    expect(
+      screen.getByText(/run the same synthetic task twice with actions off/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/expect the model to ask rather than guess/i)
+    ).toBeInTheDocument();
     expect(callsTo(fetchMock, "/starter-check")).toHaveLength(1);
   });
 

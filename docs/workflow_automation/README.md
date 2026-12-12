@@ -23,6 +23,49 @@ on each branch. For instance, test a quote-review category with a notification
 to yourself before attaching a connected action. The starter runs manually
 and sends in-app notifications to its caller.
 
+## Create a follow-up goal
+
+1. Open **Visual Builder**. Search for **Atom Goals** and select **Create Goal**.
+2. Open the new step. Enter a title such as “Review workshop attendance” and
+   a target date in `YYYY-MM-DD` format.
+3. Choose **Save Step**, then **Save**. Reopen the workflow in **My Workflows**
+   to check the title and date before running it.
+
+The step creates a goal in your Atom workspace when the workflow runs.
+It needs no external connection. Each new run can create another goal.
+
+Atom checks fixed target dates when you save an enabled workflow or start
+a manual run. If you enter a date that does not exist, reopen the step,
+correct the date and save again. The title stays in the draft.
+
+If a step supplies the date, Atom checks the value when it reaches the
+goal step. For example, a second goal can reuse the first goal's deadline
+with `${first.result.goal.target_date}` when the first step's ID is
+`first`. Test with representative inputs before enabling automatic runs.
+
+## Check required inputs before enabling a workflow
+
+For example, a school might use a calendar event's subject to decide whether
+to create an enrollment follow-up or ask a coordinator to review the event.
+Creating the follow-up requires a target date, even when its title comes
+from the calendar.
+
+| Action | Required inputs |
+| --- | --- |
+| Classify text | Text and at least one category |
+| Create a goal | Title and target date |
+| Notify the caller | Title and message |
+
+When saving an enabled workflow or starting a manual run, Atom identifies
+the step and any missing inputs for these actions. Supply the missing
+fields and try again. The workflow API also accepts disabled drafts while
+you gather the details.
+
+An expression such as `${input.event.payload.subject}` counts as a supplied
+value. Test with representative events to confirm that it resolves to usable
+text. Check both branches and download the run receipt before relying on the
+workflow.
+
 ## 📚 Quick Navigation
 
 - **[Enhanced Workflow Guide](ENHANCED_WORKFLOW_GUIDE.md)** - Complete workflow guide

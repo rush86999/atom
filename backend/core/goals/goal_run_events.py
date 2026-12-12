@@ -20,6 +20,7 @@ fail because a goal run hiccuped).
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -62,9 +63,68 @@ def _stale_active_minutes() -> float:
     return DEFAULT_STALE_ACTIVE_MINUTES
 
 
+# Bound for the ephemeral wake projection handed to the employee agent.
+# The size is the compact JSON encoding of the whole projection, keys
+# included. An oversized projection is omitted whole — identity is never
+# truncated or partially forwarded.
+_WAKE_DATA_LIMIT_BYTES = 4096
+
+
+def _matched_wake_data(spec: Dict[str, Any],
+                       event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Bounded data view of the event that consumed an ordinary exact wait.
+
+    The wait spec decides WHICH values are relevant: the delivered event
+    name plus ALL of its ``match_exact`` scalars. Values are copied verbatim
+    (no truthiness coercion), so numeric zero, Unicode and leading zeros
+    survive. Nothing is persisted; this only travels on the current loop
+    turn as untrusted data for the agent task.
+
+    Only ordinary exact waits participate (not timer/watchdog waits and not
+    assignment replies, which settle through their own durable path). The
+    whole projection is omitted when any declared identity piece is missing
+    or invalid, or when its compact JSON encoding (keys included) exceeds
+    the 4 KiB bound. Partial identity is never silently forwarded.
+    """
+    if not isinstance(spec, dict) or not isinstance(event, dict):
+        return None
+    if spec.get("assignment_wait") or spec.get("watchdog") is True:
+        return None
+    if str(spec.get("event") or "").strip().lower() == "timer":
+        return None
+    exact = spec.get("match_exact")
+    if not isinstance(exact, dict) or not exact:
+        return None
+    name = event.get("event")
+    if name is None or name == "":
+        name = spec.get("event")
+    if not isinstance(name, str) or not name:
+        return None
+    data: Dict[str, Any] = {"event": name, "match_exact": {}}
+    for key, _needle in exact.items():
+        # Identity keys are exact and must all be present: never drop one
+        # and forward the remaining subset as if it were complete.
+        if not isinstance(key, str) or not key or key not in event:
+            return None
+        value = event.get(key)
+        # JSON scalars only; containers/None are not exact identifiers.
+        if value is None or not isinstance(value, (str, int, float, bool)):
+            return None
+        data["match_exact"][key] = value
+    try:
+        payload = json.dumps(data, ensure_ascii=False, sort_keys=True,
+                             separators=(",", ":"), allow_nan=False)
+        if len(payload.encode("utf-8")) > _WAKE_DATA_LIMIT_BYTES:
+            return None
+    except (TypeError, ValueError, UnicodeError):
+        return None
+    return data
+
+
 async def _resume_woken_run(
     svc, run_id: str, event: Dict[str, Any], *, assignment_reply: bool = False,
     expected_wait_revision: Optional[int] = None,
+    wake_data: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Resume the durable work a wake event unblocked.
 
@@ -127,7 +187,7 @@ async def _resume_woken_run(
         if accepted_reply:
             result["assignment_reply_accepted"] = True
         return result
-    return await svc.advance(run_id, event=event)
+    return await svc.advance(run_id, event=event, wake_data=wake_data)
 
 
 async def ingest_event(event: Dict[str, Any],
@@ -172,7 +232,13 @@ async def ingest_event(event: Dict[str, Any],
                 skipped += 1
                 continue
             woke.append(run["id"])
-            await _resume_woken_run(svc, run["id"], event)
+            # consume_wake builds the bounded projection from the spec that
+            # actually won its CAS, so a stale list_runs snapshot can never
+            # mislabel or partially forward an identity. Assignment waits
+            # settle through their own durable reply path, and
+            # timer/watchdog wakes produce no wake_data.
+            await _resume_woken_run(svc, run["id"], event,
+                                    wake_data=result.get("wake_data"))
         except Exception as exc:
             skipped += 1
             logger.warning(f"goal run {run['id']}: event advance failed: {exc}")
