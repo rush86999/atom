@@ -7,9 +7,11 @@ No customer, SKU, price or business rule is embedded here.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.assignment_executor import (
     NeedsContext,
@@ -24,6 +26,21 @@ _ACTIVE_STATUSES = frozenset({"active", "current", "approved"})
 _NEGATIVE_STATUSES = frozenset({
     "inactive", "expired", "retired", "superseded",
 })
+_PRICE_DATE_FIELDS = {
+    # Header spelling is normalized by removing spaces, underscores, hyphens
+    # or nothing at all, so Price Valid Until/PriceValidUntil both match.
+    "pricevalidfrom": "from",
+    "priceeffectivefrom": "from",
+    "pricevaliduntil": "to",
+    "pricevalidto": "to",
+    "priceeffectiveto": "to",
+    "priceexpirydate": "to",
+    "priceexpirationdate": "to",
+}
+_ISO_PRICE_DATE = re.compile(
+    r"^(\d{4})-(\d{2})-(\d{2})"
+    r"(?:[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?"
+    r"(Z|[+-]\d{2}:\d{2})?)?$")
 _MISSING = object()
 
 
@@ -31,9 +48,25 @@ def _header_text(key: Any) -> str:
     return " ".join(str(key).lower().replace("_", " ").split())
 
 
+def _field_key(key: Any) -> str:
+    """Header identity without separator spelling or case."""
+    return "".join(
+        character for character in str(key).lower() if character.isalnum())
+
+
 def _status_field(column: Any) -> str:
-    field = _header_text(column)
-    return field if field in _STATUS_FIELDS else ""
+    key = _field_key(column)
+    if key == "status":
+        return "status"
+    if key == "pricestatus":
+        return "price status"
+    if key == "pricestate":
+        return "price state"
+    return ""
+
+
+def _price_date_bound(column: Any) -> str:
+    return _PRICE_DATE_FIELDS.get(_field_key(column), "")
 
 
 def price_status_columns(columns: Sequence[Any]) -> List[str]:
@@ -42,6 +75,20 @@ def price_status_columns(columns: Sequence[Any]) -> List[str]:
     seen = set()
     for column in columns or []:
         if not isinstance(column, str) or not _status_field(column):
+            continue
+        if column in seen:
+            continue
+        seen.add(column)
+        selected.append(column)
+    return selected
+
+
+def price_date_columns(columns: Sequence[Any]) -> List[str]:
+    """Declared explicit price-date headers, in source order, deduplicated."""
+    selected: List[str] = []
+    seen = set()
+    for column in columns or []:
+        if not isinstance(column, str) or not _price_date_bound(column):
             continue
         if column in seen:
             continue
@@ -248,6 +295,157 @@ def _require_selected_row_status(
                 checked=[f"{header}={status}"])
 
 
+def _utc_today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def _parse_price_date(value: Any) -> date:
+    """Strict YYYY-MM-DD or an ISO datetime whose UTC time is midnight."""
+    text = _text(value)
+    match = _ISO_PRICE_DATE.fullmatch(text)
+    if not match:
+        raise ValueError(text)
+    year, month, day = match.group(1), match.group(2), match.group(3)
+    try:
+        parsed = date.fromisoformat(f"{year}-{month}-{day}")
+    except ValueError as exc:
+        raise ValueError(text) from exc
+    if match.group(4) is not None:
+        hour, minute, second = (
+            int(match.group(4)), int(match.group(5)), int(match.group(6)))
+        fraction = match.group(7) or ""
+        offset = match.group(8) or ""
+        if (hour, minute, second) != (0, 0, 0):
+            raise ValueError(text)
+        if fraction and any(character != "0" for character in fraction):
+            raise ValueError(text)
+        if offset and offset not in ("Z", "+00:00", "-00:00"):
+            raise ValueError(text)
+    return parsed
+
+
+def _require_selected_row_dates(
+    row: Mapping[str, Any],
+    *,
+    item_id: str,
+    declared_columns: Sequence[str],
+    today: Optional[date] = None,
+) -> Optional[Dict[str, str]]:
+    """Validate a selected row's explicit price dates against the UTC day.
+
+    Only recognized Price Valid/Effective/Expiry headers participate. Dates
+    are validated only for a row that is actually selected, and the day is the
+    current UTC calendar day, never a caller-supplied discount ``as_of``.
+    """
+    reference_day = today or _utc_today()
+    entries: List[Tuple[str, str, Any]] = []
+    seen = set()
+    for column in declared_columns:
+        if not isinstance(column, str):
+            continue
+        bound = _price_date_bound(column)
+        if not bound:
+            continue
+        seen.add(column)
+        entries.append((
+            bound, column, row[column] if column in row else _MISSING))
+    for key in row:
+        if key in seen:
+            continue
+        bound = _price_date_bound(key)
+        if not bound:
+            continue
+        entries.append((bound, str(key), row.get(key)))
+    if not entries:
+        return None
+
+    parsed: Dict[str, List[Tuple[str, date, str]]] = {
+        "from": [], "to": []}
+    for bound, header, value in entries:
+        if value is _MISSING:
+            raise _price_lookup_gap(
+                f"the verified price row for {item_id} is missing its "
+                f"{header} date (UTC reference day "
+                f"{reference_day.isoformat()})",
+                f"Which verified {header} date applies to {item_id} on "
+                f"{reference_day.isoformat()} (UTC)?",
+                subjects=[item_id],
+                checked=[f"{header}=<missing>"])
+        text = _text(value)
+        if not text:
+            raise _price_lookup_gap(
+                f"the verified price row for {item_id} has a blank "
+                f"{header} date (UTC reference day "
+                f"{reference_day.isoformat()})",
+                f"Which verified {header} date applies to {item_id} on "
+                f"{reference_day.isoformat()} (UTC)?",
+                subjects=[item_id],
+                checked=[f"{header}=<blank>"])
+        try:
+            parsed_date = _parse_price_date(value)
+        except ValueError:
+            raise _price_lookup_gap(
+                f"the verified price row for {item_id} has a malformed "
+                f"{header} date {text!r}; expected YYYY-MM-DD or a midnight "
+                f"ISO datetime (UTC reference day "
+                f"{reference_day.isoformat()})",
+                f"Which verified {header} date applies to {item_id} on "
+                f"{reference_day.isoformat()} (UTC)?",
+                subjects=[item_id],
+                checked=[f"{header}={text}"])
+        parsed[bound].append((header, parsed_date, text))
+
+    bounds: Dict[str, date] = {}
+    for bound in ("from", "to"):
+        values = parsed[bound]
+        if not values:
+            continue
+        distinct = {item[1] for item in values}
+        if len(distinct) > 1:
+            evidence = ", ".join(
+                f"{header}={text}" for header, _, text in values)
+            raise _price_lookup_gap(
+                f"the verified price row for {item_id} has conflicting "
+                f"same-bound price dates: {evidence} (UTC reference day "
+                f"{reference_day.isoformat()})",
+                f"Which verified price date applies to {item_id} on "
+                f"{reference_day.isoformat()} (UTC)?",
+                subjects=[item_id],
+                checked=[
+                    f"{header}={text}" for header, _, text in values])
+        bounds[bound] = values[0][1]
+
+    if "from" in bounds and reference_day < bounds["from"]:
+        header, _, text = next(
+            item for item in parsed["from"] if item[1] == bounds["from"])
+        raise _price_lookup_gap(
+            f"the verified price row for {item_id} is not yet effective "
+            f"(future): {header}={text} is after the UTC reference day "
+            f"{reference_day.isoformat()}",
+            f"Which verified price row applies to {item_id} on "
+            f"{reference_day.isoformat()} (UTC)?",
+            subjects=[item_id],
+            checked=[f"{header}={text}"])
+    if "to" in bounds and reference_day > bounds["to"]:
+        header, _, text = next(
+            item for item in parsed["to"] if item[1] == bounds["to"])
+        raise _price_lookup_gap(
+            f"the verified price row for {item_id} is expired: "
+            f"{header}={text} is before the UTC reference day "
+            f"{reference_day.isoformat()}",
+            f"Which active, current or approved price row applies to "
+            f"{item_id} on {reference_day.isoformat()} (UTC)?",
+            subjects=[item_id],
+            checked=[f"{header}={text}"])
+
+    provenance = {"evaluated_date": reference_day.isoformat()}
+    if "from" in bounds:
+        provenance["valid_from"] = bounds["from"].isoformat()
+    if "to" in bounds:
+        provenance["valid_to"] = bounds["to"].isoformat()
+    return provenance
+
+
 def resolve_price_lookup_lines(
     *,
     line_items: Sequence[Dict[str, Any]],
@@ -351,6 +549,10 @@ def resolve_price_lookup_lines(
     declared_status_columns = lookup.get("status_columns") or []
     if not isinstance(declared_status_columns, (list, tuple)):
         declared_status_columns = []
+    declared_date_columns = lookup.get("date_columns") or []
+    if not isinstance(declared_date_columns, (list, tuple)):
+        declared_date_columns = []
+    reference_day = _utc_today()
 
     resolved: List[Dict[str, Any]] = []
     seen_items = set()
@@ -393,6 +595,12 @@ def resolve_price_lookup_lines(
             row,
             item_id=item_id,
             declared_columns=declared_status_columns,
+        )
+        date_provenance = _require_selected_row_dates(
+            row,
+            item_id=item_id,
+            declared_columns=declared_date_columns,
+            today=reference_day,
         )
         sheet_row = row.get("__sheet_row")
         if type(sheet_row) is not int or sheet_row < 1:
@@ -449,6 +657,8 @@ def resolve_price_lookup_lines(
         }
         if confirmed_mode:
             binding["confirmed_price_currency"] = confirmed_currency
+        if date_provenance:
+            binding.update(date_provenance)
         sheet_name = _text(sheet)
         if sheet_name:
             binding["sheet"] = sheet_name

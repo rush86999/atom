@@ -7,12 +7,18 @@ untruncated dataset.read result.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from core.assignment_executor import NeedsContext, _filter_records
 from core.assignment_planner import AssignmentPlanError, plan_assignment
 from core.assignment_quote import _quote_calculate
+
+
+def _utc_day(offset_days=0):
+    day = datetime.now(timezone.utc).date() + timedelta(days=offset_days)
+    return day.isoformat()
 
 
 def _source(**overrides):
@@ -710,4 +716,245 @@ def test_generic_status_does_not_block_other_states(status):
     for row in rows:
         row["Status"] = status
     result = _calculate(_inputs(), _context(_read_result(rows=rows)))
+    assert result["value"] == "29.00"
+
+
+@pytest.mark.parametrize("header", [
+    "PriceStatus", "Price_Status", "Price-Status",
+    "PriceState", "Price_State", "Price-State",
+])
+def test_price_status_header_separator_variants_are_recognized(header):
+    rows = _rows()
+    rows[0][header] = "Expired"
+    rows[1][header] = "Active"
+    _run_error(inputs=_inputs(), context=_context(_read_result(rows=rows)))
+
+
+def test_plan_projects_price_status_and_explicit_price_date_headers(tmp_path):
+    source = _source(columns=[
+        "Item", "Price", "Currency", "PriceStatus", "price_state",
+        "Price-Valid-Until", "PriceValidFrom", "Ship Date",
+    ])
+    steps = _planned_steps(tmp_path, source)
+    assert steps["source-1"]["inputs"]["columns"] == [
+        "Item", "Price", "Currency", "PriceStatus", "price_state",
+        "Price-Valid-Until", "PriceValidFrom",
+    ]
+    assert steps["calculate"]["inputs"]["price_lookup"]["status_columns"] == [
+        "PriceStatus", "price_state",
+    ]
+    assert steps["calculate"]["inputs"]["price_lookup"]["date_columns"] == [
+        "Price-Valid-Until", "PriceValidFrom",
+    ]
+
+
+def test_planned_active_row_with_expired_date_holds_with_utc_evidence(tmp_path):
+    steps = _planned_steps(
+        tmp_path,
+        _source(columns=[
+            "Item", "Price", "Currency", "PriceStatus", "Price Valid Until",
+        ]),
+    )
+    rows = _rows()
+    rows[0].update({"PriceStatus": "Active", "Price Valid Until": "2001-01-01"})
+    rows[1].update({"PriceStatus": "Active", "Price Valid Until": _utc_day(1)})
+    projected = _project(rows, steps["source-1"])
+    with pytest.raises(NeedsContext) as caught:
+        _calculate(
+            steps["calculate"]["inputs"],
+            _context(_read_result(rows=projected)),
+        )
+    gap = caught.value.gap
+    assert gap["concept"] == "verified_price_lookup"
+    assert "A-1" in gap["reason"]
+    assert "Price Valid Until" in gap["reason"]
+    assert "2001-01-01" in gap["reason"]
+    assert _utc_day() in gap["reason"]
+
+
+def test_planned_price_dates_are_inclusive_of_the_utc_day(tmp_path):
+    steps = _planned_steps(
+        tmp_path,
+        _source(columns=[
+            "Item", "Price", "Currency",
+            "Price Effective From", "Price Valid Until",
+        ]),
+    )
+    rows = _rows()
+    for row in rows:
+        row["Price Effective From"] = _utc_day()
+        row["Price Valid Until"] = _utc_day()
+    projected = _project(rows, steps["source-1"])
+    result = _calculate(
+        steps["calculate"]["inputs"],
+        _context(_read_result(rows=projected)),
+    )
+    assert result["value"] == "29.00"
+    for row in result["rows"]:
+        assert row["source_ref"]["evaluated_date"] == _utc_day()
+        assert row["source_ref"]["valid_from"] == _utc_day()
+        assert row["source_ref"]["valid_to"] == _utc_day()
+
+
+def test_planned_excel_midnight_iso_dates_are_accepted(tmp_path):
+    steps = _planned_steps(
+        tmp_path,
+        _source(columns=[
+            "Item", "Price", "Currency", "Price Expiration Date",
+        ]),
+    )
+    rows = _rows()
+    rows[0]["Price Expiration Date"] = f"{_utc_day(1)}T00:00:00.000Z"
+    rows[1]["Price Expiration Date"] = f"{_utc_day(1)}T00:00:00"
+    projected = _project(rows, steps["source-1"])
+    result = _calculate(
+        steps["calculate"]["inputs"],
+        _context(_read_result(rows=projected)),
+    )
+    assert result["value"] == "29.00"
+    assert result["rows"][0]["source_ref"]["valid_to"] == _utc_day(1)
+
+
+def test_planned_non_midnight_iso_datetime_is_malformed(tmp_path):
+    steps = _planned_steps(
+        tmp_path,
+        _source(columns=[
+            "Item", "Price", "Currency", "Price Expiration Date",
+        ]),
+    )
+    rows = _rows()
+    rows[0]["Price Expiration Date"] = f"{_utc_day(1)}T12:00:00"
+    rows[1]["Price Expiration Date"] = _utc_day(1)
+    projected = _project(rows, steps["source-1"])
+    with pytest.raises(NeedsContext) as caught:
+        _calculate(
+            steps["calculate"]["inputs"],
+            _context(_read_result(rows=projected)),
+        )
+    assert "malformed" in caught.value.gap["reason"].lower()
+
+
+def test_planned_future_price_date_holds(tmp_path):
+    steps = _planned_steps(
+        tmp_path,
+        _source(columns=[
+            "Item", "Price", "Currency", "Price Effective From",
+        ]),
+    )
+    rows = _rows()
+    rows[0]["Price Effective From"] = _utc_day(1)
+    rows[1]["Price Effective From"] = _utc_day(-1)
+    projected = _project(rows, steps["source-1"])
+    with pytest.raises(NeedsContext) as caught:
+        _calculate(
+            steps["calculate"]["inputs"],
+            _context(_read_result(rows=projected)),
+        )
+    assert "future" in caught.value.gap["reason"]
+    assert _utc_day(1) in caught.value.gap["reason"]
+
+
+@pytest.mark.parametrize("value,match", [
+    ("2001/01/01", "malformed"),
+    ("", "blank"),
+])
+def test_planned_malformed_or_blank_price_date_holds(tmp_path, value, match):
+    steps = _planned_steps(
+        tmp_path,
+        _source(columns=[
+            "Item", "Price", "Currency", "Price Expiry Date",
+        ]),
+    )
+    rows = _rows()
+    rows[0]["Price Expiry Date"] = value
+    rows[1]["Price Expiry Date"] = _utc_day()
+    projected = _project(rows, steps["source-1"])
+    with pytest.raises(NeedsContext) as caught:
+        _calculate(
+            steps["calculate"]["inputs"],
+            _context(_read_result(rows=projected)),
+        )
+    assert match in caught.value.gap["reason"].lower()
+
+
+def test_planned_declared_price_date_missing_from_read_holds(tmp_path):
+    steps = _planned_steps(
+        tmp_path,
+        _source(columns=[
+            "Item", "Price", "Currency", "Price Valid From",
+        ]),
+    )
+    projected = _project(
+        _rows(), steps["source-1"], ["Item", "Price", "Currency"])
+    with pytest.raises(NeedsContext) as caught:
+        _calculate(
+            steps["calculate"]["inputs"],
+            _context(_read_result(rows=projected)),
+        )
+    assert "missing" in caught.value.gap["reason"].lower()
+    assert "Price Valid From" in caught.value.gap["reason"]
+
+
+def test_planned_projection_ignores_an_unselected_expired_dated_row(tmp_path):
+    steps = _planned_steps(
+        tmp_path,
+        _source(columns=[
+            "Item", "Price", "Currency", "Price Valid Until",
+        ]),
+    )
+    rows = _rows()
+    for row in rows:
+        row["Price Valid Until"] = _utc_day(1)
+    rows.append({
+        "__sheet_row": 11,
+        "Item": "C-3",
+        "Price": "99.00",
+        "Currency": "USD",
+        "Price Valid Until": "2001-01-01",
+    })
+    projected = _project(rows, steps["source-1"])
+    assert [row["Item"] for row in projected] == ["A-1", "B-2"]
+    result = _calculate(
+        steps["calculate"]["inputs"],
+        _context(_read_result(rows=projected)),
+    )
+    assert result["value"] == "29.00"
+
+
+def test_conflicting_same_bound_price_dates_hold(tmp_path):
+    steps = _planned_steps(
+        tmp_path,
+        _source(columns=[
+            "Item", "Price", "Currency",
+            "Price Valid From", "Price Effective From",
+        ]),
+    )
+    rows = _rows()
+    rows[0].update({
+        "Price Valid From": "2001-01-01",
+        "Price Effective From": "2002-01-01",
+    })
+    rows[1].update({
+        "Price Valid From": "2001-01-01",
+        "Price Effective From": "2001-01-01",
+    })
+    projected = _project(rows, steps["source-1"])
+    with pytest.raises(NeedsContext) as caught:
+        _calculate(
+            steps["calculate"]["inputs"],
+            _context(_read_result(rows=projected)),
+        )
+    reason = caught.value.gap["reason"]
+    assert "conflicting" in reason.lower()
+    assert "2001-01-01" in reason and "2002-01-01" in reason
+
+
+def test_unrelated_dates_and_undated_rows_are_unchanged():
+    rows = _rows()
+    rows[0]["Ship Date"] = "2001-01-01"
+    rows[0]["Price Valid Until"] = "2099-01-01"
+    result = _calculate(_inputs(), _context(_read_result(rows=rows)))
+    assert result["rows"][0]["source_ref"].get("valid_to") == "2099-01-01"
+    assert "valid_to" not in result["rows"][1]["source_ref"]
+    assert "evaluated_date" not in result["rows"][1]["source_ref"]
     assert result["value"] == "29.00"
