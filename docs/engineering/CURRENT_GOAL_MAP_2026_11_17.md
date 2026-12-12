@@ -18,7 +18,7 @@ layer over them.
 
 ## December 12 controlled verification checkpoint
 
-This checkpoint distinguishes what shipped through `9553b31e3` from local
+This checkpoint distinguishes what shipped through `93be5171e` from local
 tests of pending changes. It leaves all 143 claim records and their original
 acceptance criteria intact.
 
@@ -38,16 +38,26 @@ acceptance criteria intact.
   shared copy. The separately registered benchmark file remains missing.
   This supersedes the December 10 consent status. The private source and
   replay files stay outside the repository.
+  [Partial spreadsheet searches](https://github.com/rush86999/atom/pull/1484)
+  cannot establish that a record is absent.
 - **Teaching and review (Goals 5, 6, 8, 14).** Reviewers can
   [reopen approved Canvas decisions](https://github.com/rush86999/atom/pull/1466)
   and [inspect reasons](https://github.com/rush86999/atom/pull/1478).
   A [goal-only correction](https://github.com/rush86999/atom/pull/1479)
   stays scoped to that goal. The decision log identifies the reviewer.
+  [Canvas history](https://github.com/rush86999/atom/pull/1483) connects earlier
+  decisions to corrections and approvals.
 - **Documents and workflows (Goals 11, 12).** Teams can prepare
   [a quote and a separate draft](https://github.com/rush86999/atom/pull/1456)
   and [hold both for an inactive or expired price](https://github.com/rush86999/atom/pull/1470).
   [The workflow editor](https://github.com/rush86999/atom/pull/1477)
   supports goals and checks required inputs before execution.
+  An isolated replay of [topic routing](../workflow_automation/README.md)
+  used synthetic classifier outputs for course enrollment, library access
+  and no match. Each event produced one internal notification, one matching
+  branch in the receipt and no second execution on duplicate delivery.
+  This checks routing after classification. Live intake and model accuracy
+  still need separate evidence.
 - **Costs and operations (Goals 9, 16).** [Two PostgreSQL settlement cases](https://github.com/rush86999/atom/pull/1440)
   used controlled provider usage. Production spend reconciliation, recovery
   targets and failover under load still need evidence.
