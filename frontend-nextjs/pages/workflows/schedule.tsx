@@ -15,7 +15,7 @@
  * Interval trigger_config: { minutes: N } (also accepts seconds/hours/days).
  * Cron trigger_config: { cron_expr: "* * * * *" } OR APScheduler-style fields.
  */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Head from "next/head";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,14 +38,43 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || "";
 const WORKFLOW_API = `${API_BASE}/api/v1/workflows`;
 
 type TriggerType = "interval" | "cron";
+type JobsStatus = "loading" | "ready" | "error";
 
 interface ScheduledJob {
   id: string;
-  workflow_id?: string;
-  name?: string;
+  workflow_id?: string | null;
+  name?: string | null;
   next_run_time?: string | null;
-  trigger?: string;
+  trigger?: string | null;
 }
+
+const isOptionalString = (value: unknown) =>
+  value === undefined ||
+  value === null ||
+  (typeof value === "string" && !Array.isArray(value));
+
+const isScheduledJob = (job: unknown): job is ScheduledJob => {
+  if (!job || typeof job !== "object" || Array.isArray(job)) return false;
+  const candidate = job as Record<string, unknown>;
+  return (
+    typeof candidate.id === "string" &&
+    candidate.id.trim().length > 0 &&
+    isOptionalString(candidate.workflow_id) &&
+    isOptionalString(candidate.name) &&
+    isOptionalString(candidate.trigger) &&
+    isOptionalString(candidate.next_run_time)
+  );
+};
+
+const parseJobs = (data: unknown): ScheduledJob[] | null => {
+  const list = Array.isArray(data)
+    ? data
+    : data && typeof data === "object" && Array.isArray((data as { jobs?: unknown }).jobs)
+      ? (data as { jobs: unknown[] }).jobs
+      : null;
+  if (!list) return null;
+  return list.every(isScheduledJob) ? list : null;
+};
 
 const SchedulePage: React.FC = () => {
   const { toast } = useToast();
@@ -54,7 +83,9 @@ const SchedulePage: React.FC = () => {
   const [intervalMinutes, setIntervalMinutes] = useState("30");
   const [cronExpr, setCronExpr] = useState("*/5 * * * *");
   const [jobs, setJobs] = useState<ScheduledJob[]>([]);
+  const [jobsStatus, setJobsStatus] = useState<JobsStatus>("loading");
   const [submitting, setSubmitting] = useState(false);
+  const latestListRequest = useRef(0);
 
   const token = typeof window !== "undefined"
     ? (localStorage.getItem("auth_token") || localStorage.getItem("token"))
@@ -65,15 +96,24 @@ const SchedulePage: React.FC = () => {
   };
 
   const loadJobs = async () => {
+    const requestId = latestListRequest.current + 1;
+    latestListRequest.current = requestId;
+    setJobsStatus("loading");
     try {
       const res = await fetch(`${WORKFLOW_API}/scheduler/jobs`, { headers: authHeaders });
-      if (!res.ok) return;
+      if (requestId !== latestListRequest.current) return;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      if (requestId !== latestListRequest.current) return;
       // Endpoint returns a list or {jobs: [...]}; handle both.
-      const list = Array.isArray(data) ? data : (data?.jobs ?? []);
+      const list = parseJobs(data);
+      if (!list) throw new Error("Malformed jobs payload");
       setJobs(list);
+      setJobsStatus("ready");
     } catch {
-      // Silent — list just stays empty.
+      if (requestId !== latestListRequest.current) return;
+      setJobs([]);
+      setJobsStatus("error");
     }
   };
 
@@ -130,7 +170,7 @@ const SchedulePage: React.FC = () => {
     }
   };
 
-  const handleRemove = async (jobId: string, wfid?: string) => {
+  const handleRemove = async (jobId: string, wfid?: string | null) => {
     if (!wfid) {
       toast({ title: "Cannot remove", description: "Workflow ID missing on this job.", variant: "error" });
       return;
@@ -227,7 +267,13 @@ const SchedulePage: React.FC = () => {
             <h2 className="text-lg font-semibold">My scheduled workflows</h2>
             <Button variant="ghost" size="sm" onClick={loadJobs}>Refresh</Button>
           </div>
-          {jobs.length === 0 ? (
+          {jobsStatus === "loading" ? (
+            <p className="text-sm text-muted-foreground">Loading scheduled jobs…</p>
+          ) : jobsStatus === "error" ? (
+            <p role="alert" className="text-sm text-destructive">
+              Schedules could not be loaded, but scheduled jobs may still run. Refresh before scheduling again.
+            </p>
+          ) : jobs.length === 0 ? (
             <p className="text-sm text-muted-foreground">No scheduled jobs yet. Schedule one above.</p>
           ) : (
             <ul className="divide-y rounded-lg border">

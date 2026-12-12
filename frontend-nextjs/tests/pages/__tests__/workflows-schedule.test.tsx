@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import SchedulePage from "@/pages/workflows/schedule";
 import { useToast } from "@/components/ui/use-toast";
 
@@ -310,5 +310,190 @@ describe("SchedulePage", () => {
         expect.objectContaining({ title: "Failed", variant: "error" })
       );
     });
+  });
+
+  it("shows an accessible error after the initial load fails and recovers on refresh", async () => {
+    let failing = true;
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/scheduler/jobs")) {
+        return Promise.resolve(failing ? errResponse(500, {}) : okResponse(JOBS));
+      }
+      return Promise.resolve(okResponse({}));
+    });
+
+    render(<SchedulePage />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/may still run/i);
+    expect(alert).toHaveTextContent(/refresh before scheduling again/i);
+    expect(screen.queryByText("Daily report")).not.toBeInTheDocument();
+
+    failing = false;
+    fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Daily report")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("hides stale jobs and remove actions when a refresh fails", async () => {
+    let failing = false;
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/scheduler/jobs")) {
+        return Promise.resolve(failing ? errResponse(503, {}) : okResponse(JOBS));
+      }
+      return Promise.resolve(okResponse({}));
+    });
+
+    render(<SchedulePage />);
+    await waitFor(() => expect(screen.getByText("Daily report")).toBeInTheDocument());
+    expect(screen.getAllByRole("button", { name: /remove/i }).length).toBeGreaterThan(0);
+
+    failing = true;
+    fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Daily report")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /remove/i })).not.toBeInTheDocument();
+  });
+
+  it("treats a malformed jobs payload as unavailable", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/scheduler/jobs")) {
+        return Promise.resolve(okResponse({ jobs: "not-a-list" }));
+      }
+      return Promise.resolve(okResponse({}));
+    });
+
+    render(<SchedulePage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("No scheduled jobs yet. Schedule one above.")).not.toBeInTheDocument();
+  });
+
+  it("rejects the whole jobs list when any entry is invalid", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/scheduler/jobs")) {
+        return Promise.resolve(
+          okResponse({
+            jobs: [JOBS.jobs[0], { id: "job-invalid", name: 123 }],
+          })
+        );
+      }
+      return Promise.resolve(okResponse({}));
+    });
+
+    render(<SchedulePage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Daily report")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /remove/i })).not.toBeInTheDocument();
+  });
+
+  it("rejects a single job with an empty id", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/scheduler/jobs")) {
+        return Promise.resolve(okResponse({ jobs: [{ id: "   ", name: "Blank id" }] }));
+      }
+      return Promise.resolve(okResponse({}));
+    });
+
+    render(<SchedulePage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Blank id")).not.toBeInTheDocument();
+  });
+
+  it("rejects a job whose name is not a string", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/scheduler/jobs")) {
+        return Promise.resolve(okResponse({ jobs: [{ id: "job-bad-name", name: 42 }] }));
+      }
+      return Promise.resolve(okResponse({}));
+    });
+
+    render(<SchedulePage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("job-bad-name")).not.toBeInTheDocument();
+  });
+
+  it("accepts jobs whose optional fields are null or undefined", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/scheduler/jobs")) {
+        return Promise.resolve(
+          okResponse({
+            jobs: [
+              {
+                id: "job-null-fields",
+                workflow_id: null,
+                name: null,
+                trigger: null,
+                next_run_time: null,
+              },
+              { id: "job-undefined-fields" },
+            ],
+          })
+        );
+      }
+      return Promise.resolve(okResponse({}));
+    });
+
+    render(<SchedulePage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("job-null-fields")).toBeInTheDocument();
+    });
+    expect(screen.getByText("job-undefined-fields")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("ignores a late jobs response that arrives after a newer one", async () => {
+    const deferredResponse = () => {
+      let resolve!: (value: any) => void;
+      const promise = new Promise<any>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    };
+    const first = deferredResponse();
+    const second = deferredResponse();
+    let listCalls = 0;
+
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/scheduler/jobs")) {
+        listCalls += 1;
+        return listCalls === 1 ? first.promise : second.promise;
+      }
+      return Promise.resolve(okResponse({}));
+    });
+
+    render(<SchedulePage />);
+
+    // Start a newer request before the initial one resolves.
+    fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
+
+    second.resolve(okResponse({ jobs: [{ id: "job-new", name: "Newest job" }] }));
+    await waitFor(() => expect(screen.getByText("Newest job")).toBeInTheDocument());
+
+    await act(async () => {
+      first.resolve(okResponse(JOBS));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("Daily report")).not.toBeInTheDocument();
+    expect(screen.getByText("Newest job")).toBeInTheDocument();
   });
 });
