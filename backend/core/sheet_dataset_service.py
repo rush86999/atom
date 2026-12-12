@@ -2257,6 +2257,29 @@ def _cell_str(v: Any) -> str:
     return str(v)
 
 
+def _catalog_has_more_entries(workspace_id: Optional[str] = None) -> bool:
+    """Whether active rows exist beyond find_entries_sync's 500-row window.
+
+    The probe intentionally queries raw active rows (not the stale-filtered
+    set): a stale row inside the window can displace a live row past it.
+    An unavailable probe is treated as capped so a partial catalog scan can
+    never be reported as complete.
+    """
+    from core.models import DatasetEntry
+
+    try:
+        with _catalog_session() as db:
+            q = db.query(DatasetEntry.id).filter(
+                DatasetEntry.status == "active")
+            if workspace_id:
+                q = q.filter(DatasetEntry.workspace_id == workspace_id)
+            return q.order_by(
+                DatasetEntry.ingested_at.desc()).offset(500).first() is not None
+    except Exception as exc:  # noqa: BLE001 — coverage hint is additive
+        logger.debug("dataset catalog cap probe skipped: %s", exc)
+        return True
+
+
 def find_all_occurrences_sync(
     value: str,
     user_id: Optional[str] = None,
@@ -2294,6 +2317,8 @@ def find_all_occurrences_sync(
         "truncated": False,
         "incomplete": False,
         "authority_withheld": 0,
+        "files_unreadable": 0,
+        "incomplete_reasons": [],
         "error": "",
     }
     if not variants:
@@ -2303,7 +2328,16 @@ def find_all_occurrences_sync(
     def _out_of_time() -> bool:
         return deadline is not None and time.monotonic() > deadline
 
+    def _mark_incomplete(reason: str = "") -> None:
+        result["incomplete"] = True
+        if reason and reason not in result["incomplete_reasons"]:
+            result["incomplete_reasons"].append(reason)
+
     entries = find_entries_sync("", user_id, workspace_id, 500)
+    # find_entries_sync stops at 500 raw rows; live rows beyond that window
+    # (or displaced by stale rows inside it) were never considered.
+    if _catalog_has_more_entries(workspace_id):
+        _mark_incomplete("catalog exceeds 500-entry scan window")
     # A linked row withheld for unreadable source authority was NOT scanned;
     # a zero-match result must not claim complete coverage over it.
     result["authority_withheld"] = _authority_withheld_count(
@@ -2321,7 +2355,11 @@ def find_all_occurrences_sync(
         order = [k for k in order
                  if needle in str((files[k][0] or {}).get("file_name")
                                   or "").lower()]
-    order = order[:max_files]
+    if len(order) > max_files:
+        _mark_incomplete(f"file cap {max_files} reached")
+        order = order[:max_files]
+    if not order:
+        _mark_incomplete("no catalog files available to scan")
 
     try:
         import duckdb as _duckdb
@@ -2341,28 +2379,41 @@ def find_all_occurrences_sync(
     try:
         for key in order:
             if _out_of_time():
-                result["incomplete"] = True
+                _mark_incomplete("time budget hit")
                 break
             sheet_entries = files[key]
             fname = str((sheet_entries[0] or {}).get("file_name") or "")
             file_hit = 0
+            file_readable = False
+            file_unreadable = False
             for e in sheet_entries:
                 if _out_of_time():
-                    result["incomplete"] = True
+                    _mark_incomplete("time budget hit")
                     break
-                result["sheets_scanned"] += 1
-                sheet_rows = _find_all_rows(
+                if (e.get("coverage") or {}).get("truncated"):
+                    _mark_incomplete("source coverage truncated")
+                found = _find_all_rows(
                     con, e, lowered,
                     row_limit=max_matches - len(matches))
-                if not sheet_rows:
+                if found is None:
+                    file_unreadable = True
+                    _mark_incomplete(
+                        "unreadable parquet or no usable columns")
                     continue
-                n_rows, rows = sheet_rows
+                n_rows, rows = found
+                result["sheets_scanned"] += 1
+                file_readable = True
+                if not n_rows:
+                    continue
                 total += n_rows
                 file_hit += n_rows
                 if len(matches) < max_matches and rows is not None:
                     _append_cells(matches, e, rows, lowered,
                                   max_matches - len(matches))
-            result["files_scanned"] += 1
+            if file_readable:
+                result["files_scanned"] += 1
+            if file_unreadable:
+                result["files_unreadable"] += 1
             if file_hit:
                 per_file[fname] = per_file.get(fname, 0) + file_hit
             # READ RECEIPT IDENTITY (owner correction 2026-10-10): the
@@ -2400,28 +2451,34 @@ def _find_all_rows(con, entry: Dict[str, Any],
     """(exact_match_count, rows_or_None) for one sheet. ``rows`` is fetched
     only while ``row_limit`` (the caller's remaining display budget) is
     positive — counting is exact via COUNT(*), so truncation never lies."""
-    columns = [str(c) for c in (entry.get("columns") or [])]
-    columns = [c for c in columns if c != SHEET_ROW_COL]
-    if not columns:
-        return None
     path = str(entry.get("parquet_path", "")).replace("'", "''")
-    cols_sql = ", ".join(
-        f'CAST("{c.replace(chr(34), chr(34) * 2)}" AS VARCHAR)' for c in columns
-    )
-    predicate = " OR ".join(
-        f"concat_ws('|', {cols_sql}) ILIKE ?" for _ in lowered_variants)
-    params = [f"%{v}%" for v in lowered_variants]
+    source = f"read_parquet('{path}')"
     if con is not None:
         try:
+            description = con.execute(
+                f"SELECT * FROM {source} LIMIT 0").description or []
+            actual = [str(d[0]) for d in description
+                      if str(d[0]) != SHEET_ROW_COL]
+            if not actual:
+                return None
+            predicates: List[str] = []
+            params: List[str] = []
+            for column in actual:
+                ident = '"' + column.replace('"', '""') + '"'
+                expr = f"lower(CAST({ident} AS VARCHAR))"
+                for variant in lowered_variants:
+                    predicates.append(f"contains({expr}, ?)")
+                    params.append(variant)
+            predicate = " OR ".join(predicates) or "FALSE"
             n = con.execute(
-                f"SELECT COUNT(*) FROM read_parquet('{path}') "
+                f"SELECT COUNT(*) FROM {source} "
                 f"WHERE {predicate}", params).fetchone()[0]
             if not n:
-                return None
+                return 0, None
             if row_limit <= 0:
                 return int(n), None
             rows = con.execute(
-                f"SELECT * FROM read_parquet('{path}') "
+                f"SELECT * FROM {source} "
                 f"WHERE {predicate} LIMIT {int(row_limit)}",
                 params).df()
             return int(n), rows
@@ -2444,7 +2501,7 @@ def _find_all_rows(con, entry: Dict[str, Any],
     hit_mask = mask.any(axis=1)
     n = int(hit_mask.sum())
     if not n:
-        return None
+        return 0, None
     return n, df[hit_mask]
 
 
@@ -2503,9 +2560,10 @@ def render_find_all_result(result: Dict[str, Any]) -> str:
              f"{result.get('sheets_scanned', 0)} sheet(s)")
     if result.get("incomplete"):
         withheld = int(result.get("authority_withheld") or 0)
+        reasons = [r for r in (result.get("incomplete_reasons") or []) if r]
         cause = ("source authority unavailable for "
                  f"{withheld} catalog file(s)" if withheld
-                 else "time budget hit")
+                 else ("; ".join(reasons) or "time budget hit"))
         scope = (f"INCOMPLETE scan ({cause}): "
                  f"{result.get('files_scanned', 0)} file(s), "
                  f"{result.get('sheets_scanned', 0)} sheet(s) of the catalog "
@@ -2513,10 +2571,16 @@ def render_find_all_result(result: Dict[str, Any]) -> str:
     lines.append(f"  {scope}")
     total = result.get("total_matches", 0)
     if not total:
-        lines.append(
-            "  0 cell matches — the value appears in no cell of the "
-            "spreadsheet(s) scanned above."
-        )
+        if result.get("incomplete"):
+            lines.append(
+                "  0 cell matches in the portion scanned — this is not "
+                "evidence of absence."
+            )
+        else:
+            lines.append(
+                "  0 cell matches — the value appears in no cell of the "
+                "spreadsheet(s) scanned above."
+            )
         return "\n".join(lines)
     per_file = result.get("per_file") or {}
     files_summary = ", ".join(f"'{f}': {n}" for f, n in
