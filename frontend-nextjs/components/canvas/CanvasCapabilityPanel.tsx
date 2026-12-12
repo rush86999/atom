@@ -34,6 +34,36 @@ const DEFAULT_MANIFEST: Record<string, any> = {
     required_approvals: [],
 };
 
+function authoritativeStateFrom(data: any) {
+    const payload = data?.result && typeof data.result === "object" ? data.result : data;
+    const revision = data?.revision ?? payload?.revision;
+    const sourceVersion = data?.source_version
+        ?? payload?.source?.source_version
+        ?? payload?.input_receipt?.source?.source_version;
+    return {
+        revision,
+        sourceVersion,
+        hasSource: sourceVersion !== undefined && sourceVersion !== null && String(sourceVersion) !== "",
+    };
+}
+
+function withAuthoritativeState(previous: CapabilityState, data: any): CapabilityState {
+    const { revision, sourceVersion } = authoritativeStateFrom(data);
+    if (revision == null && !sourceVersion) return previous;
+    return {
+        ...previous,
+        ...(revision != null ? { revision } : {}),
+        ...(sourceVersion
+            ? {
+                dataset: {
+                    ...(previous.dataset || {}),
+                    source: { ...(previous.dataset?.source || {}), source_version: sourceVersion },
+                },
+            }
+            : {}),
+    };
+}
+
 type GuidedCondition = { field: string; op: string; value: string };
 type GuidedRule = { decision: string; when: GuidedCondition[]; basis: string };
 
@@ -307,6 +337,7 @@ export function CanvasCapabilityPanel({
         activeCanvasRef.current = canvasId;
         if (canvasChanged) {
             decisionsSeqRef.current += 1;
+            requestSeqRef.current += 1;
             setState(null);
             setManifestText(JSON.stringify(DEFAULT_MANIFEST, null, 2));
             const guided = guidedStateFromManifest(DEFAULT_MANIFEST);
@@ -703,6 +734,7 @@ export function CanvasCapabilityPanel({
         }
         const canvasAtStart = canvasId;
         const expectedRevision = state?.revision;
+        const requestId = ++requestSeqRef.current;
         workVersionRef.current += 1;
         setBusy("derive-answer");
         setError(null);
@@ -711,21 +743,27 @@ export function CanvasCapabilityPanel({
                 `/api/canvas/${canvasAtStart}/capability/derive/${encodeURIComponent(clarification.id)}/answer`,
                 { expected_revision: expectedRevision, answers },
             );
-            if (canvasAtStart !== activeCanvasRef.current) return;
+            if (canvasAtStart !== activeCanvasRef.current || requestId !== requestSeqRef.current) return;
             if (res.data?.success === false) {
                 throw new Error(res.data?.error?.message || "Clarification refused");
             }
-            if (res.data?.result) {
-                setResult(res.data.result);
-            } else {
-                setResult(res.data);
-            }
+            const nextResult = res.data?.result || res.data;
+            setResult(nextResult);
+            setState((prev) => prev ? withAuthoritativeState(prev, res.data) : prev);
             setDeriveAnswers({});
+            const authoritative = authoritativeStateFrom(res.data);
+            const status = res.data?.status ?? res.data?.result?.status;
+            if (status === "already_resolved" && authoritative.revision != null && !authoritative.hasSource) {
+                const fresh = await apiClient.get(`/api/canvas/${canvasAtStart}/capability`);
+                if (canvasAtStart !== activeCanvasRef.current || requestId !== requestSeqRef.current) return;
+                if (fresh.data?.success === false) return;
+                setState(fresh.data);
+            }
         } catch (e: any) {
-            if (canvasAtStart !== activeCanvasRef.current) return;
+            if (canvasAtStart !== activeCanvasRef.current || requestId !== requestSeqRef.current) return;
             setError(e?.response?.data?.error?.message || e?.message || "Clarification failed");
         } finally {
-            if (canvasAtStart === activeCanvasRef.current) setBusy(null);
+            if (canvasAtStart === activeCanvasRef.current && requestId === requestSeqRef.current) setBusy(null);
         }
     };
 
