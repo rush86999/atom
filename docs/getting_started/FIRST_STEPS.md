@@ -58,10 +58,17 @@ model, check that it is installed. After correcting the configuration,
 choose **Test Connection** again. You can also choose a different model
 for the sample. Testing it leaves your default unchanged.
 
-A pass verifies one structured answer. Before using the model for work,
-try a representative example where you know the correct result and another
-with a missing fact. Check whether the draft preserves the facts and asks
-for the missing information. Keep external actions off during comparison.
+The sample checks two things in one response. Can the model calculate a
+total from a quantity and a price? Can it leave a second total unknown
+when a rate is missing? A pass verifies only that response.
+
+Before using the model for work, try a pair of examples from your field.
+For scheduling, give it a meeting time with a time zone, then omit the
+zone. For inventory, give it a stock count and a reorder threshold, then
+omit the threshold. Check that it uses the supplied facts and asks for
+what is missing. Keep external actions off. If the model guesses, repeat
+the same examples with another approved local or
+[API model](run-with-ollama.md#when-to-use-an-api-model).
 
 See the [LLM Providers Guide](../guides/LLM_PROVIDERS.md) for configuration options.
 
