@@ -572,6 +572,62 @@ def _load_template_definition(
         return None
 
 
+_REQUIRED_ACTION_INPUTS = {
+    ("goal_management", "create_goal"): ("title", "target_date"),
+    ("workflow_notification", "notify_caller"): ("title", "message"),
+    ("ai", "classify_text"): ("text", "categories"),
+}
+
+
+def _validate_required_action_inputs(workflow: Dict[str, Any]) -> None:
+    """Reject known actions whose steps omit required parameter fields.
+
+    Dispatch reads only the string ``service`` and ``action`` fields, after
+    stripping surrounding whitespace, and reads ``parameters`` only. Unknown
+    actions, non-string bindings, and trigger steps are ignored. Missing,
+    null, or non-dict ``parameters`` values are treated as an empty mapping
+    for known actions, so the error names every required field without
+    exposing parameter values.
+    """
+    steps = _resolve_workflow_steps(copy.deepcopy(workflow))
+    if not isinstance(steps, list):
+        return
+    for index, step in enumerate(steps):
+        if not isinstance(step, dict):
+            continue
+        if step.get("type") == "trigger":
+            continue
+        service = step.get("service")
+        action = step.get("action")
+        if not isinstance(service, str) or not isinstance(action, str):
+            continue
+        service = service.strip()
+        action = action.strip()
+        required = _REQUIRED_ACTION_INPUTS.get((service, action))
+        if not required:
+            continue
+        parameters = step.get("parameters")
+        if not isinstance(parameters, dict):
+            parameters = {}
+        missing = [
+            field
+            for field in required
+            if (value := parameters.get(field)) is None
+            or (isinstance(value, str) and not value.strip())
+            or (isinstance(value, list) and not value)
+        ]
+        if missing:
+            step_id = (
+                step.get("id") or step.get("step_id") or f"index {index}")
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Step {step_id} ({service}.{action}) needs these fields "
+                    f"before it can run: {', '.join(missing)}."
+                ),
+            )
+
+
 def _validate_workflow_dag(workflow: Dict[str, Any]) -> None:
     """Reject cyclic node graphs using the engine's authoritative linearization.
 
@@ -1555,6 +1611,8 @@ async def create_workflow(workflow: WorkflowDefinition, user: User = Depends(req
     workflow.updatedAt = datetime.now().isoformat()
 
     workflow_dict = workflow.dict()
+    if workflow_dict.get("enabled"):
+        _validate_required_action_inputs(workflow_dict)
     # GET-only derived hint; never trust a caller-supplied value even if a
     # request model config ever admits extra fields.
     workflow_dict.pop("can_edit", None)
@@ -1869,6 +1927,9 @@ async def save_structured_workflow(
             modified.pop("steps_count", None)
     if "steps" in provided:
         modified.pop("steps_count", None)
+
+    if modified.get("enabled"):
+        _validate_required_action_inputs(modified)
 
     result = _commit_structured_workflow_save(
         workflow_id, baseline, modified,
@@ -2884,6 +2945,7 @@ async def execute_workflow(
     # R81: reject cyclic graphs at execution time (read-path linearization
     # falls back to insertion order, so cycles used to execute anyway).
     _validate_workflow_dag(workflow)
+    _validate_required_action_inputs(workflow)
 
     # R67: critical MCP steps (terminal, browser, messaging) execute local
     # machine actions — the same tool set agent governance gates. Members
