@@ -64,6 +64,7 @@ class BusinessFact(BaseModel):
     reason: str           # Context/Why this is important
     source_agent_id: str
     created_at: datetime
+    revision: Optional[str] = None
     last_verified: datetime
     verification_status: str = "unverified" # unverified, verified, outdated
     metadata: Dict[str, Any] = {}
@@ -511,6 +512,7 @@ class WorldModelService:
             f"Reason: {fact.reason}\n"
             f"Status: {fact.verification_status}"
         )
+        write_revision = datetime.now(timezone.utc).isoformat()
         
         metadata = {
             "id": fact.id,
@@ -525,7 +527,7 @@ class WorldModelService:
             **fact.metadata
         }
         
-        return await asyncio.to_thread(
+        saved = await asyncio.to_thread(
             self.db.add_document,
             table_name=self.facts_table_name,
             text=text_representation,
@@ -538,9 +540,14 @@ class WorldModelService:
             # tool-saved fact unfindable by its own handle.
             doc_id=fact.id,
             replace_existing=replace_existing,
+            expected_revision=fact.revision if replace_existing else None,
+            write_revision=write_revision,
         )
+        if saved:
+            fact.revision = write_revision
+        return saved
 
-    async def update_fact_verification(self, fact_id: str, status: str) -> bool:
+    async def update_fact_verification(self, fact_id: str, status: str, expected_revision: str | None = None) -> bool:
         """Update the verification status of a business fact.
 
         B-2 (data-journey trace): aligned replace — the corrected version is
@@ -587,6 +594,10 @@ class WorldModelService:
             if row_workspace is not None and row_workspace != self.workspace_id:
                 return False
 
+            observed_revision = res.get("created_at")
+            if expected_revision is not None and expected_revision != observed_revision:
+                return False
+
             old_status = meta.get("verification_status", "unverified")
             if str(old_status).strip().lower() == "deleted":
                 return False
@@ -618,6 +629,7 @@ class WorldModelService:
                 user_id="fact_system",
                 doc_id=fact_id,
                 replace_existing=True,
+                expected_revision=observed_revision,
             )
             if not result:
                 return False
@@ -786,6 +798,7 @@ class WorldModelService:
             facts = []
             for res in results:
                 meta = res.get("metadata", {})
+                revision = res.get("created_at")
                 
                 # Apply filters
                 if status and meta.get("verification_status") != status:
@@ -801,6 +814,7 @@ class WorldModelService:
                         reason=meta.get("reason", ""),
                         source_agent_id=meta.get("source_agent_id", "system"),
                         created_at=datetime.fromisoformat(meta.get("created_at")) if meta.get("created_at") else datetime.now(timezone.utc),
+                        revision=revision,
                         last_verified=datetime.fromisoformat(meta.get("last_verified")) if meta.get("last_verified") else datetime.now(timezone.utc),
                         verification_status=meta.get("verification_status", "unverified"),
                         metadata={"domain": meta.get("domain", "general")}
@@ -825,12 +839,14 @@ class WorldModelService:
                 self.db.get_document_by_id, self.facts_table_name, fact_id
             )
             meta = None
+            revision = None
             candidate = raw.get("metadata") if isinstance(raw, dict) else None
             if isinstance(candidate, dict) and candidate.get("id") == fact_id:
                 workspace = self.workspace_id
                 candidate_workspace = raw.get("workspace_id")
                 if not (candidate_workspace and workspace and candidate_workspace != workspace):
                     meta = candidate
+                    revision = raw.get("created_at")
 
             if meta is None:
                 results = await asyncio.to_thread(
@@ -843,6 +859,7 @@ class WorldModelService:
                     res_meta = res.get("metadata", {})
                     if res_meta.get("id") == fact_id:
                         meta = res_meta
+                        revision = res.get("created_at")
                         break
 
             if meta is None:
@@ -855,6 +872,7 @@ class WorldModelService:
                 reason=meta.get("reason", ""),
                 source_agent_id=meta.get("source_agent_id", "system"),
                 created_at=datetime.fromisoformat(meta.get("created_at")) if meta.get("created_at") else datetime.now(timezone.utc),
+                revision=revision,
                 last_verified=datetime.fromisoformat(meta.get("last_verified")) if meta.get("last_verified") else datetime.now(timezone.utc),
                 verification_status=meta.get("verification_status", "unverified"),
                 metadata=dict(meta)

@@ -356,6 +356,60 @@ class TestBusinessFactsRoutesCoverage:
     # Update Fact Tests (Lines 164-209)
     # -------------------------------------------------------------------------
 
+    def test_update_fact_verification_stale_revision(self, test_client, admin_headers, mock_fact):
+        """Cover stale expected_revision returning 409 without recording the fact"""
+        mock_fact.revision = "new"
+        mock_wm = AsyncMock()
+        mock_wm.get_fact_by_id = AsyncMock(return_value=mock_fact)
+        mock_wm.update_fact_verification = AsyncMock()
+        mock_wm.record_business_fact = AsyncMock()
+        with patch('api.admin.business_facts_routes.WorldModelService', return_value=mock_wm), \
+             patch('api.admin.business_facts_routes.get_current_user', return_value=admin_headers):
+            response = test_client.put(
+                f"/api/admin/governance/facts/{mock_fact.id}",
+                json={
+                    "fact": "Updated fact",
+                    "citations": ["updated.pdf:p1"],
+                    "reason": "Updated reason",
+                    "expected_revision": "old"
+                },
+                headers=admin_headers
+            )
+
+        assert response.status_code == 409
+        mock_wm.record_business_fact.assert_not_awaited()
+
+    def test_update_fact_verification_revision_race(self, test_client, admin_headers, mock_fact):
+        """Cover a revision change racing with record_business_fact returning False"""
+        import copy
+
+        old_fact = copy.deepcopy(mock_fact)
+        old_fact.revision = "old"
+        new_fact = copy.deepcopy(mock_fact)
+        new_fact.revision = "new"
+
+        mock_wm = AsyncMock()
+        mock_wm.get_fact_by_id = AsyncMock(side_effect=[old_fact, new_fact])
+        mock_wm.update_fact_verification = AsyncMock()
+        mock_wm.record_business_fact = AsyncMock(return_value=False)
+        with patch('api.admin.business_facts_routes.WorldModelService', return_value=mock_wm), \
+             patch('api.admin.business_facts_routes.get_current_user', return_value=admin_headers):
+            response = test_client.put(
+                f"/api/admin/governance/facts/{mock_fact.id}",
+                json={
+                    "fact": "Updated fact",
+                    "citations": ["updated.pdf:p1"],
+                    "reason": "Updated reason",
+                    "expected_revision": "old"
+                },
+                headers=admin_headers
+            )
+
+        assert response.status_code == 409
+        mock_wm.record_business_fact.assert_awaited_once()
+        attempted = mock_wm.record_business_fact.await_args
+        assert attempted.args[0].revision == "old"
+
     def test_update_fact_not_found(self, test_client, admin_headers):
         """Cover update_fact with 404 error (lines 177-179)"""
         mock_wm = AsyncMock()

@@ -1431,6 +1431,8 @@ class LanceDBHandler:
         extra_columns: Union[dict[str, Any], None] = None,
         allow_unembedded: bool = False,
         replace_existing: bool = False,
+        expected_revision: Union[str, None] = None,
+        write_revision: Union[str, None] = None,
     ) -> bool:
         """
         Add a single document to memory
@@ -1524,7 +1526,11 @@ class LanceDBHandler:
                 "text": text,
                 "source": source,
                 "metadata": serialized_metadata,
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": (
+                    write_revision
+                    if table_name == "business_facts" and write_revision is not None
+                    else datetime.now(timezone.utc).isoformat()
+                ),
                 "vector": vector,
             }
             # Top-level filterable columns (outcome, agent_id, …). These must
@@ -1579,11 +1585,18 @@ class LanceDBHandler:
                         )
                         if existing_count != 1:
                             return False
-                        result = (
-                            table.merge_insert(["workspace_id", "id"])
-                            .when_matched_update_all()
-                            .execute(records)
-                        )
+                        merge = table.merge_insert(["workspace_id", "id"])
+                        if expected_revision is not None:
+                            escaped_expected_revision = expected_revision.replace("'", "''")
+                            merge = merge.when_matched_update_all(
+                                where=(
+                                    "target.created_at = "
+                                    f"'{escaped_expected_revision}'"
+                                )
+                            )
+                        else:
+                            merge = merge.when_matched_update_all()
+                        result = merge.execute(records)
                         return result.num_updated_rows == 1
                     else:
                         self._add_with_retry(table, records)
@@ -2441,7 +2454,7 @@ class LanceDBHandler:
 
         escaped_workspace_id = str(self.workspace_id).replace("'", "''")
         scanner = table.to_lance().scanner(
-            columns=["metadata"],
+            columns=["metadata", "created_at"],
             filter=f"workspace_id = '{escaped_workspace_id}'",
             batch_size=256,
         )
@@ -2467,7 +2480,7 @@ class LanceDBHandler:
                 if domain is not None and meta.get("domain") != domain:
                     continue
 
-                rows.append({"metadata": meta})
+                rows.append({"metadata": meta, "created_at": item.get("created_at")})
                 if len(rows) >= limit:
                     return rows
 

@@ -316,7 +316,13 @@ class JITVerificationWorker:
                                 new_status = "outdated"
                                 break
 
-                persisted = await wm.update_fact_verification(fact.id, new_status)
+                revision = fact.revision
+                if revision is not None:
+                    persisted = await wm.update_fact_verification(
+                        fact.id, new_status, expected_revision=revision
+                    )
+                else:
+                    persisted = await wm.update_fact_verification(fact.id, new_status)
                 if persisted is False:
                     if not update_failed:
                         self._metrics.failed_count += 1
@@ -369,7 +375,13 @@ class JITVerificationWorker:
             )
 
         if any(not verification.exists for verification in results.values()):
-            persisted = await wm.update_fact_verification(fact_id, "outdated")
+            revision = fact.revision
+            if revision is not None:
+                persisted = await wm.update_fact_verification(
+                    fact_id, "outdated", expected_revision=revision
+                )
+            else:
+                persisted = await wm.update_fact_verification(fact_id, "outdated")
             if persisted is False:
                 raise RuntimeError(
                     f"Failed to persist outdated status for fact {fact_id}"

@@ -101,6 +101,18 @@ TURN_FACT_QUEUE_MAXSIZE=100             # Backpressure buffer
 
 ---
 
+### Correcting a business fact
+
+Workspace admins can open `/admin/business-facts` to review a rule, its sources and the reason for it. Check the cited passage before marking a rule verified. Automatic citation checks establish whether a source is available. A person still needs to confirm that the source supports the rule.
+
+If another reviewer saves first, Atom keeps your draft open. Compare the saved fields with your draft and incorporate any changes you want to keep. Select **I reviewed the saved changes**, then **Update Fact**. Saving replaces the displayed version with your draft. Cancel to leave the saved version alone. A draft in the open editor can be lost if you close the tab.
+
+API clients should copy the opaque `revision` from the fact list or detail response into `expected_revision` on `PUT /api/admin/governance/facts/{fact_id}`. On HTTP 409, fetch the latest version and review it before resubmitting. Clients that omit the revision cannot detect changes made before their request began.
+
+Outdated and deleted rules are excluded from agent business-fact recall. This comparison covers the latest saved version and the open draft. It does not provide a permanent revision history.
+
+---
+
 ## Tier 3: GraphRAG (Knowledge Graph)
 
 **What**: Entities + relationships extracted from documents + episodes  

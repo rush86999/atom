@@ -28,6 +28,7 @@ export interface BusinessFact {
   verification_status: "verified" | "unverified" | "outdated" | "deleted";
   created_at: string; // ISO datetime
   last_verified: string; // ISO datetime
+  revision?: string;
 }
 
 /**
@@ -178,6 +179,7 @@ export interface UpdateBusinessFactRequest {
   reason?: string;
   domain?: string;
   verification_status?: "verified" | "unverified" | "outdated";
+  expected_revision?: string;
 }
 
 /**

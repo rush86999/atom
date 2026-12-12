@@ -42,6 +42,13 @@ def _sanitize_filename(filename: Optional[str]) -> str:
 
 logger = logging.getLogger(__name__)
 
+
+def _fact_revision(fact: Any) -> Optional[str]:
+    """Return a fact's revision when it is a string, else None."""
+    revision = getattr(fact, "revision", None)
+    return revision if isinstance(revision, str) else None
+
+
 # 2026-10-27 whole-app pass: these are workspace-scoped governance
 # surfaces. The sidebar exposes them at workspace_admin+ and a
 # workspace_admin is the admin a workspace actually has; gate at
@@ -57,6 +64,7 @@ class FactResponse(BaseModel):
     domain: str
     verification_status: str
     created_at: datetime
+    revision: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -74,6 +82,7 @@ class FactUpdateRequest(BaseModel):
     reason: Optional[str] = None
     domain: Optional[str] = None
     verification_status: Optional[str] = None
+    expected_revision: Optional[str] = None
 
 
 class ExtractionResponse(BaseModel):
@@ -109,7 +118,8 @@ async def list_facts(
             reason=f.reason,
             domain=f.metadata.get("domain", "general") if f.metadata else "general",
             verification_status=f.verification_status,
-            created_at=f.created_at
+            created_at=f.created_at,
+            revision=_fact_revision(f)
         )
         for f in facts
         if f.verification_status != "deleted"  # Filter out deleted facts
@@ -139,7 +149,8 @@ async def get_fact(
         reason=fact.reason,
         domain=fact.metadata.get("domain", "general") if fact.metadata else "general",
         verification_status=fact.verification_status,
-        created_at=fact.created_at
+        created_at=fact.created_at,
+        revision=_fact_revision(fact)
     )
 
 
@@ -178,7 +189,8 @@ async def create_fact(
         reason=fact.reason,
         domain=request.domain,
         verification_status=fact.verification_status,
-        created_at=fact.created_at
+        created_at=fact.created_at,
+        revision=_fact_revision(fact)
     )
 
 
@@ -198,7 +210,20 @@ async def update_fact(
     existing = await wm.get_fact_by_id(fact_id)
     if not existing:
         raise router.not_found_error("Business fact", fact_id)
-    
+
+    existing_revision = _fact_revision(existing)
+    if existing.verification_status == "deleted":
+        raise router.conflict_error(
+            "This fact changed. Review the latest version before saving."
+        )
+    if (
+        request.expected_revision is not None
+        and request.expected_revision != existing_revision
+    ):
+        raise router.conflict_error(
+            "This fact changed. Review the latest version before saving."
+        )
+
     from datetime import datetime, timezone
 
     has_updates = any(
@@ -220,6 +245,7 @@ async def update_fact(
             domain=(existing.metadata or {}).get("domain", "general"),
             verification_status=existing.verification_status,
             created_at=existing.created_at,
+            revision=_fact_revision(existing),
         )
 
     existing_metadata = dict(existing.metadata or {})
@@ -267,9 +293,15 @@ async def update_fact(
             else existing.verification_status
         ),
         metadata=metadata,
+        revision=existing_revision,
     )
 
     if not await wm.record_business_fact(updated_fact, replace_existing=True):
+        latest = await wm.get_fact_by_id(fact_id)
+        if latest is None or _fact_revision(latest) != existing_revision:
+            raise router.conflict_error(
+                "This fact changed. Review the latest version before saving."
+            )
         raise router.internal_error("Failed to update business fact")
 
     return FactResponse(
@@ -280,6 +312,7 @@ async def update_fact(
         domain=updated_fact.metadata.get("domain", "general"),
         verification_status=updated_fact.verification_status,
         created_at=updated_fact.created_at,
+        revision=_fact_revision(updated_fact),
     )
 
 
@@ -407,7 +440,8 @@ async def upload_and_extract(
                     reason=f.reason,
                     domain=f.metadata.get("domain", "general"),
                     verification_status=f.verification_status,
-                    created_at=f.created_at
+                    created_at=f.created_at,
+                    revision=_fact_revision(f)
                 )
                 for f in business_facts
             ],
@@ -495,7 +529,13 @@ async def verify_citation(
     
     # Update verification status
     new_status = "verified" if all_valid else "outdated"
-    updated = await wm.update_fact_verification(fact_id, new_status)
+    revision = _fact_revision(fact)
+    if revision is not None:
+        updated = await wm.update_fact_verification(
+            fact_id, new_status, expected_revision=revision
+        )
+    else:
+        updated = await wm.update_fact_verification(fact_id, new_status)
     if updated is False:
         raise router.internal_error("Failed to update fact verification")
     
