@@ -189,3 +189,50 @@ def test_malformed_measure_is_not_summed():
     assert result["known_count"] == 1
     assert result["gaps"][0]["cell"] == "B2"
     assert result["subtotals"]["(unstated)"]["value"] == "4.00"
+
+
+def test_reading_without_currency_keeps_gap_and_neutral_subtotal():
+    from core.dataset_aggregation import aggregate_selected_rows
+
+    result = aggregate_selected_rows(
+        [
+            {"__sheet_row": 2, "Ref": "A", "Reading": "1,2,3"},
+            {"__sheet_row": 3, "Ref": "B", "Reading": "4"},
+        ],
+        ["Ref", "Reading"],
+        {"identity_column": "Ref"},
+        sheet="Data",
+        file_name="data.csv",
+        version="v1",
+        operation="sum",
+        value_column="Reading",
+    )
+
+    assert result["status"] == "partial"
+    assert result["gaps"][0]["cell"] == "B2"
+    assert "| Currency |" not in result["block"]
+    assert "| Rows | Value |" in result["block"]
+    assert "Known subtotal (complete rows only): 4.00" in result["block"]
+    assert "(unstated)" not in result["block"]
+
+
+def test_explicit_currency_column_keeps_currency_table_for_usd_and_blank():
+    from core.dataset_aggregation import aggregate_selected_rows
+
+    for currency, label in (("USD", "USD"), ("", "(unstated)")):
+        result = aggregate_selected_rows(
+            [
+                {"__sheet_row": 2, "Ref": "A", "Reading": "4",
+                 "Currency": currency},
+            ],
+            ["Ref", "Reading", "Currency"],
+            {"identity_column": "Ref", "currency_column": "Currency"},
+            sheet="Data",
+            file_name="data.csv",
+            version="v1",
+            operation="sum",
+            value_column="Reading",
+        )
+
+        assert "| Currency | Rows | Value |" in result["block"]
+        assert f"| {label} | 1 | 4.00 |" in result["block"]
