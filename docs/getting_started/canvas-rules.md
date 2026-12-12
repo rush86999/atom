@@ -133,3 +133,20 @@ operations** before trying again. **Use decisions** reads the current
 authorized assessment. Check its execution reference against the assessment
 you reviewed. If the source, rules or assessment changed, review the new
 result before using it.
+
+## Trace a correction after reopening the Canvas
+
+Open **Version history** and select **Activity**. Expand the changed cells
+under **Table edit** to see who changed which value. If the edit includes
+a **Saved assessment**, check its source revision. Several edits can carry
+the same earlier assessment until someone assesses the records again.
+
+In the stock example, both edits can show D and E as **REVIEW**. Expand
+**Approved assessment** on the approval entry to check that D became
+**OK** and E became **HOLD**. Compare the execution IDs and digests, and
+keep the approver and audit ID with your review notes.
+
+Opening these details leaves the Canvas unchanged. A history entry shows
+what was recorded at the time. Use **Data operations** and **Use decisions**
+to check what is authorized now. If an entry lacks assessment details,
+check the original evidence before relying on it.
