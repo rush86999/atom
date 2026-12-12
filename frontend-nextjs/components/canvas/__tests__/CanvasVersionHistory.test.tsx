@@ -11,11 +11,15 @@ import { CanvasVersionHistory } from "../CanvasVersionHistory";
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
+const mockSync = jest.fn();
 jest.mock("@/lib/api-client", () => ({
     apiClient: {
         get: (...args: unknown[]) => mockGet(...args),
         post: (...args: unknown[]) => mockPost(...args),
     },
+}));
+jest.mock("@/lib/canvasSync", () => ({
+    syncCanvasFromStore: (...args: unknown[]) => mockSync(...args),
 }));
 
 const HISTORY = [
@@ -23,11 +27,27 @@ const HISTORY = [
     { audit_id: "a-1", action_type: "create", canvas_type: "sheet", created_at: "2026-08-01T09:00:00Z" },
 ];
 
+const VERIFIED_RESTORE = {
+    success: true,
+    canvas_id: "c-1",
+    restored_from: "a-2",
+    status: "verified",
+    audit_id: "a-3",
+    operation_id: "restore-1",
+    verification: {
+        status: "verified",
+        effect: "committed",
+        no_change: false,
+    },
+};
+
 describe("CanvasVersionHistory", () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        jest.spyOn(window, "confirm").mockReturnValue(true);
         mockGet.mockResolvedValue({ data: { success: true, history: HISTORY, count: HISTORY.length } });
-        mockPost.mockResolvedValue({ data: { success: true, restored_from: "a-2" } });
+        mockPost.mockResolvedValue({ data: VERIFIED_RESTORE });
+        mockSync.mockResolvedValue(undefined);
     });
 
     it("renders entries with restore buttons", async () => {
@@ -42,15 +62,20 @@ describe("CanvasVersionHistory", () => {
         render(<CanvasVersionHistory canvasId="c-1" onRestored={onRestored} />);
         await waitFor(() => expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(2));
 
-        jest.spyOn(window, "confirm").mockReturnValue(true);
         fireEvent.click(screen.getByTestId("canvas-restore-a-2"));
 
         await waitFor(() =>
-            expect(mockPost).toHaveBeenCalledWith("/api/canvas/c-1/restore", { audit_id: "a-2" }),
+            expect(mockPost).toHaveBeenCalledWith(
+                "/api/canvas/c-1/restore",
+                { audit_id: "a-2" },
+                { retry: false },
+            ),
         );
         await waitFor(() => expect(onRestored).toHaveBeenCalled());
+        expect(mockSync).toHaveBeenCalledWith("c-1");
         // history refetched after the restore (initial load + refresh)
         expect(mockGet.mock.calls.filter(([u]) => String(u).endsWith("/history")).length).toBeGreaterThanOrEqual(2);
+        await waitFor(() => expect(screen.getByTestId("canvas-restore-a-2")).not.toBeDisabled());
     });
 
     it("declined confirm never posts", async () => {
@@ -59,6 +84,173 @@ describe("CanvasVersionHistory", () => {
         jest.spyOn(window, "confirm").mockReturnValue(false);
         fireEvent.click(screen.getByTestId("canvas-restore-a-2"));
         expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("rejects an uncertain 200 without syncing or firing onRestored", async () => {
+        mockPost.mockResolvedValue({
+            data: {
+                success: true,
+                canvas_id: "c-1",
+                restored_from: "a-2",
+                status: "committed_unverified",
+                audit_id: "a-3",
+                verification: {
+                    status: "unavailable",
+                    effect: "committed",
+                    replay: "do_not_repeat",
+                },
+            },
+        });
+        const onRestored = jest.fn();
+        render(<CanvasVersionHistory canvasId="c-1" onRestored={onRestored} />);
+        await waitFor(() => expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(2));
+        fireEvent.click(screen.getByTestId("canvas-restore-a-2"));
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+            /check version history before trying again/i,
+        );
+        expect(onRestored).not.toHaveBeenCalled();
+        expect(mockSync).not.toHaveBeenCalled();
+        await waitFor(() =>
+            expect(mockGet.mock.calls.filter(([u]) => String(u).endsWith("/history")).length)
+                .toBeGreaterThanOrEqual(2),
+        );
+        await waitFor(() => expect(screen.getByTestId("canvas-restore-a-2")).not.toBeDisabled());
+    });
+
+    it("accepts a verified no_change receipt with no new audit id", async () => {
+        mockPost.mockResolvedValue({
+            data: {
+                success: true,
+                canvas_id: "c-1",
+                restored_from: "a-2",
+                status: "no_change",
+                audit_id: null,
+                verification: {
+                    status: "verified",
+                    effect: "none",
+                    no_change: true,
+                },
+            },
+        });
+        const onRestored = jest.fn();
+        render(<CanvasVersionHistory canvasId="c-1" onRestored={onRestored} />);
+        await waitFor(() => expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(2));
+        fireEvent.click(screen.getByTestId("canvas-restore-a-2"));
+
+        await waitFor(() => expect(onRestored).toHaveBeenCalled());
+        expect(mockSync).toHaveBeenCalledWith("c-1");
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+        await waitFor(() => expect(screen.getByTestId("canvas-restore-a-2")).not.toBeDisabled());
+    });
+
+    it("rejects a verified receipt for a different canvas", async () => {
+        mockPost.mockResolvedValue({ data: { ...VERIFIED_RESTORE, canvas_id: "c-2" } });
+        const onRestored = jest.fn();
+        render(<CanvasVersionHistory canvasId="c-1" onRestored={onRestored} />);
+        await waitFor(() => expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(2));
+        fireEvent.click(screen.getByTestId("canvas-restore-a-2"));
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(/could not be confirmed/i);
+        expect(onRestored).not.toHaveBeenCalled();
+        expect(mockSync).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.getByTestId("canvas-restore-a-2")).not.toBeDisabled());
+    });
+
+    it("rejects a verified receipt restored from a different audit", async () => {
+        mockPost.mockResolvedValue({ data: { ...VERIFIED_RESTORE, restored_from: "a-1" } });
+        const onRestored = jest.fn();
+        render(<CanvasVersionHistory canvasId="c-1" onRestored={onRestored} />);
+        await waitFor(() => expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(2));
+        fireEvent.click(screen.getByTestId("canvas-restore-a-2"));
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(/could not be confirmed/i);
+        expect(onRestored).not.toHaveBeenCalled();
+        expect(mockSync).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.getByTestId("canvas-restore-a-2")).not.toBeDisabled());
+    });
+
+    it("shows the server's refusal reason", async () => {
+        mockPost.mockResolvedValue({
+            data: {
+                success: false,
+                status: "refused",
+                canvas_id: "c-1",
+                restored_from: "a-2",
+                audit_id: null,
+                error: "Restore source was deleted",
+                verification: { status: "not_attempted", effect: "none" },
+            },
+        });
+        const onRestored = jest.fn();
+        render(<CanvasVersionHistory canvasId="c-1" onRestored={onRestored} />);
+        await waitFor(() => expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(2));
+        fireEvent.click(screen.getByTestId("canvas-restore-a-2"));
+
+        expect(await screen.findByRole("alert")).toHaveTextContent("Restore source was deleted");
+        expect(onRestored).not.toHaveBeenCalled();
+        expect(mockSync).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.getByTestId("canvas-restore-a-2")).not.toBeDisabled());
+    });
+
+    it("shows transport-error guidance and refetches history", async () => {
+        mockPost.mockRejectedValue(new Error("network down"));
+        const errSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+        const onRestored = jest.fn();
+        render(<CanvasVersionHistory canvasId="c-1" onRestored={onRestored} />);
+        await waitFor(() => expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(2));
+        fireEvent.click(screen.getByTestId("canvas-restore-a-2"));
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+            /check version history before trying again/i,
+        );
+        expect(onRestored).not.toHaveBeenCalled();
+        expect(mockSync).not.toHaveBeenCalled();
+        await waitFor(() =>
+            expect(mockGet.mock.calls.filter(([u]) => String(u).endsWith("/history")).length)
+                .toBeGreaterThanOrEqual(2),
+        );
+        await waitFor(() => expect(screen.getByTestId("canvas-restore-a-2")).not.toBeDisabled());
+        errSpy.mockRestore();
+    });
+
+    it("prevents a second restore POST while the first is pending", async () => {
+        let resolvePost!: (value: any) => void;
+        mockPost.mockImplementation(() => new Promise((resolve) => { resolvePost = resolve; }));
+        const onRestored = jest.fn();
+        render(<CanvasVersionHistory canvasId="c-1" onRestored={onRestored} />);
+        await waitFor(() => expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(2));
+
+        fireEvent.click(screen.getByTestId("canvas-restore-a-2"));
+        await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+        expect(screen.getByTestId("canvas-restore-a-2")).toBeDisabled();
+
+        fireEvent.click(screen.getByTestId("canvas-restore-a-2"));
+        expect(mockPost).toHaveBeenCalledTimes(1);
+
+        await act(async () => { resolvePost({ data: VERIFIED_RESTORE }); });
+        await waitFor(() => expect(onRestored).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(screen.getByTestId("canvas-restore-a-2")).not.toBeDisabled());
+        expect(mockPost).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores a restore completion after the canvas changes", async () => {
+        let resolvePost!: (value: any) => void;
+        mockPost.mockImplementation(() => new Promise((resolve) => { resolvePost = resolve; }));
+        const onRestored = jest.fn();
+        const { rerender } = render(<CanvasVersionHistory canvasId="c-1" onRestored={onRestored} />);
+        await waitFor(() => expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(2));
+
+        fireEvent.click(screen.getByTestId("canvas-restore-a-2"));
+        await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+
+        rerender(<CanvasVersionHistory canvasId="c-2" onRestored={onRestored} />);
+        await waitFor(() => expect(mockGet).toHaveBeenCalledWith("/api/canvas/c-2/history"));
+
+        await act(async () => { resolvePost({ data: VERIFIED_RESTORE }); });
+        expect(onRestored).not.toHaveBeenCalled();
+        expect(mockSync).not.toHaveBeenCalled();
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 
     it("delete markers offer no restore button", async () => {
@@ -447,6 +639,256 @@ describe("CanvasVersionHistory", () => {
         expect(summary.closest("details")).not.toHaveAttribute("open");
         fireEvent.click(summary);
         expect(screen.getByText("Row 1")).toBeInTheDocument();
+        expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("previews saved plain text lazily in Activity with top-level IDs only", async () => {
+        const body = "# Heading\n\n<b>not bold</b>\n  indented";
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                history: [{
+                    audit_id: "text-1",
+                    user_id: "user-top",
+                    action_type: "update",
+                    canvas_type: "document",
+                    summary: "Canvas content updated",
+                    restorable: true,
+                    details: {
+                        user_id: "spoof-user",
+                        audit_id: "spoof-audit",
+                        content: body,
+                    },
+                }],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        const toggle = await screen.findByTestId("canvas-preview-text-1");
+        expect(toggle).toHaveAttribute("aria-expanded", "false");
+        expect(screen.queryByText(/not bold/)).not.toBeInTheDocument();
+        expect(screen.queryByText("No saved text.")).not.toBeInTheDocument();
+        expect(screen.getByTestId("canvas-restore-text-1")).toBeInTheDocument();
+
+        fireEvent.click(toggle);
+
+        expect(toggle).toHaveAttribute("aria-expanded", "true");
+        const previewBody = document.querySelector(".whitespace-pre-wrap");
+        expect(previewBody).not.toBeNull();
+        expect(previewBody?.textContent).toBe(body);
+        expect(previewBody?.querySelector("b")).toBeNull();
+        expect(previewBody).toHaveClass("whitespace-pre-wrap", "break-words", "max-h-48", "overflow-auto");
+        expect(screen.getByText("Edited by: user-top")).toBeInTheDocument();
+        expect(screen.getByText("Audit ID: text-1")).toBeInTheDocument();
+        expect(screen.queryByText(/spoof/)).not.toBeInTheDocument();
+        expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("previews data fallbacks and envelopes in Versions and switches records", async () => {
+        mockGet.mockImplementation((url: string) => Promise.resolve({
+            data: String(url).includes("versions_only")
+                ? {
+                    success: true,
+                    history: [
+                        {
+                            audit_id: "v-data",
+                            action_type: "update",
+                            canvas_type: "markdown",
+                            restorable: true,
+                            details: { data: "older data body" },
+                        },
+                        {
+                            audit_id: "v-envelope",
+                            action_type: "create",
+                            canvas_type: "docs",
+                            restorable: true,
+                            details: { data: { content: "nested envelope body" } },
+                        },
+                        {
+                            audit_id: "v-content-envelope",
+                            action_type: "update",
+                            canvas_type: "code",
+                            restorable: true,
+                            details: { content: { content: "content envelope body" } },
+                        },
+                    ],
+                }
+                : { success: true, history: [] },
+        }));
+        render(<CanvasVersionHistory canvasId="c-1" />);
+        fireEvent.click(screen.getByRole("button", { name: "Versions" }));
+
+        await waitFor(() => expect(screen.getByTestId("canvas-preview-v-data")).toBeInTheDocument());
+        expect(screen.getAllByRole("button", { name: "Preview saved text" })).toHaveLength(3);
+
+        fireEvent.click(screen.getByTestId("canvas-preview-v-data"));
+        expect(screen.getByText("older data body")).toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId("canvas-preview-v-envelope"));
+        expect(screen.getByText("nested envelope body")).toBeInTheDocument();
+        expect(screen.queryByText("older data body")).not.toBeInTheDocument();
+        expect(screen.getByTestId("canvas-preview-v-data")).toHaveAttribute("aria-expanded", "false");
+
+        fireEvent.click(screen.getByTestId("canvas-preview-v-content-envelope"));
+        expect(screen.getByText("content envelope body")).toBeInTheDocument();
+        expect(screen.queryByText("nested envelope body")).not.toBeInTheDocument();
+        expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("renders an explicit empty state and resets expansion when switching views", async () => {
+        mockGet.mockImplementation((url: string) => Promise.resolve({
+            data: String(url).includes("versions_only")
+                ? {
+                    success: true,
+                    history: [{
+                        audit_id: "text-v",
+                        action_type: "update",
+                        canvas_type: "markdown",
+                        restorable: true,
+                        details: { content: "versions body" },
+                    }],
+                }
+                : {
+                    success: true,
+                    history: [{
+                        audit_id: "text-empty",
+                        action_type: "create",
+                        canvas_type: "document",
+                        restorable: true,
+                        details: { content: "" },
+                    }],
+                },
+        }));
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        const activityToggle = await screen.findByTestId("canvas-preview-text-empty");
+        expect(screen.queryByText("No saved text.")).not.toBeInTheDocument();
+        fireEvent.click(activityToggle);
+        expect(screen.getByText("No saved text.")).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Versions" }));
+        await waitFor(() => expect(screen.getByTestId("canvas-preview-text-v")).toBeInTheDocument());
+        expect(screen.queryByText("No saved text.")).not.toBeInTheDocument();
+        expect(screen.queryByText("versions body")).not.toBeInTheDocument();
+        expect(screen.getByTestId("canvas-preview-text-v")).toHaveAttribute("aria-expanded", "false");
+
+        fireEvent.click(screen.getByTestId("canvas-preview-text-v"));
+        expect(screen.getByText("versions body")).toBeInTheDocument();
+        expect(screen.queryByText("No saved text.")).not.toBeInTheDocument();
+    });
+
+    it("skips nontext, capability edits, malformed bodies, and bad types", async () => {
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                history: [
+                    {
+                        audit_id: "sheet-body",
+                        action_type: "update",
+                        canvas_type: "sheet",
+                        restorable: true,
+                        details: { content: "sheet secret" },
+                    },
+                    {
+                        audit_id: "cap-body",
+                        action_type: "capability_edit",
+                        canvas_type: "document",
+                        restorable: true,
+                        details: { content: "capability secret" },
+                    },
+                    {
+                        audit_id: "bad-type",
+                        action_type: "update",
+                        canvas_type: 123,
+                        restorable: true,
+                        details: { content: "bad type body" },
+                    },
+                    {
+                        audit_id: "blank-type",
+                        action_type: "update",
+                        canvas_type: "   ",
+                        restorable: true,
+                        details: { content: "blank type body" },
+                    },
+                    {
+                        audit_id: "missing-type",
+                        action_type: "update",
+                        restorable: true,
+                        details: { content: "missing type body" },
+                    },
+                    {
+                        audit_id: "bad-content",
+                        action_type: "update",
+                        canvas_type: "document",
+                        restorable: true,
+                        details: { content: 42 },
+                    },
+                    {
+                        audit_id: "bad-data",
+                        action_type: "update",
+                        canvas_type: "document",
+                        restorable: true,
+                        details: { data: { nested: "value" } },
+                    },
+                    {
+                        audit_id: "missing-body",
+                        action_type: "update",
+                        canvas_type: "document",
+                        restorable: true,
+                        details: {},
+                    },
+                    {
+                        audit_id: "content-null",
+                        action_type: "update",
+                        canvas_type: "document",
+                        restorable: true,
+                        details: { content: null, data: "fallback should not appear" },
+                    },
+                    {
+                        audit_id: "bad-details",
+                        action_type: "update",
+                        canvas_type: "document",
+                        restorable: true,
+                        details: "details secret",
+                    },
+                    {
+                        audit_id: "not-restorable",
+                        action_type: "update",
+                        canvas_type: "document",
+                        restorable: false,
+                        details: { content: "not restorable body" },
+                    },
+                    {
+                        audit_id: "no-action",
+                        canvas_type: "document",
+                        restorable: true,
+                        details: { content: "missing action body" },
+                    },
+                    {
+                        audit_id: "valid-alias",
+                        action_type: "update",
+                        canvas_type: "generic",
+                        restorable: true,
+                        details: { data: "alias body" },
+                    },
+                    null,
+                ],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        await waitFor(() => expect(screen.getByTestId("canvas-preview-valid-alias")).toBeInTheDocument());
+        expect(screen.getAllByRole("button", { name: "Preview saved text" })).toHaveLength(1);
+        expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/fallback should not appear/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/not restorable body/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/missing action body/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/blank type body/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/missing type body/)).not.toBeInTheDocument();
+        expect(screen.getByTestId("canvas-restore-valid-alias")).toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId("canvas-preview-valid-alias"));
+        expect(screen.getByText("alias body")).toBeInTheDocument();
         expect(mockPost).not.toHaveBeenCalled();
     });
 
