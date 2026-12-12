@@ -436,10 +436,16 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 nextCheck.models.includes(nextCheck.configuredModel)
                     ? nextCheck.configuredModel
                     : null;
+            // When the configured model is unavailable, don't silently pick a
+            // different default for the optional sample. Require an explicit
+            // choice so testing another model is clearly separate from the
+            // saved default.
             setStarterModel(
-                nextCheck.models.length > 0
-                    ? confirmedConfigured ?? nextCheck.models[0]
-                    : ""
+                nextCheck.kind === "configured_unavailable"
+                    ? ""
+                    : nextCheck.models.length > 0
+                        ? confirmedConfigured ?? nextCheck.models[0]
+                        : ""
             );
         } catch {
             if (providerCheckRequestRef.current !== requestId) return;
@@ -937,6 +943,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                 }
                                                 disabled={starterChecking}
                                             >
+                                                {providerCheck?.kind ===
+                                                    "configured_unavailable" && (
+                                                    <option value="" disabled>
+                                                        Choose a model to test
+                                                    </option>
+                                                )}
                                                 {starterModels.map((modelId) => (
                                                     <option key={modelId} value={modelId}>
                                                         {modelId}
@@ -949,6 +961,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                 and may incur provider usage. It needs no
                                                 user data.
                                             </p>
+                                            {providerCheck?.kind ===
+                                                "configured_unavailable" && (
+                                                <p className="text-xs text-muted-foreground">
+                                                    Testing another model here does not
+                                                    change your default.
+                                                </p>
+                                            )}
                                             <Button
                                                 type="button"
                                                 size="sm"

@@ -301,12 +301,13 @@ def real_usage_client(app, monkeypatch, tmp_path):
 
 class TestRealManagerProviderCheckStatus:
     @staticmethod
-    def _run_check(client, error=None):
+    def _run_check(client, error=None, payload=None):
         with patch("core.llm.byok_handler.BYOKHandler") as handler_cls:
             model_client = Mock()
             if error is None:
-                model_client.models.list.return_value = _complete_payload(
-                    [_model_entry("model-1")])
+                if payload is None:
+                    payload = _complete_payload([_model_entry("model-1")])
+                model_client.models.list.return_value = payload
             else:
                 model_client.models.list.side_effect = error
             handler_cls.return_value.clients = {"openai": model_client}
@@ -365,6 +366,69 @@ class TestRealManagerProviderCheckStatus:
         assert usage["last_check_status"] == "authentication_failed"
 
         self._assert_other_tenant_unaffected(manager)
+
+    def test_listed_usage_keeps_missing_configured_model_false(
+            self, real_usage_client):
+        client, _manager = real_usage_client
+
+        response = self._run_check(
+            client, payload=_complete_payload([_model_entry("other-model")]))
+        assert response.json()["data"]["configured_model_available"] is False
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_configured_model_available"] is False
+
+    def test_listed_usage_keeps_confirmed_present_model_true(
+            self, real_usage_client):
+        client, _manager = real_usage_client
+
+        response = self._run_check(
+            client, payload=_complete_payload([_model_entry("model-1")]))
+        assert response.json()["data"]["configured_model_available"] is True
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_configured_model_available"] is True
+
+    def test_listed_usage_keeps_unknown_catalogue_verdict_none(
+            self, real_usage_client):
+        client, _manager = real_usage_client
+        payload = _complete_payload(
+            [_model_entry("other-model")], has_more=True,
+            next_page="cursor-2")
+
+        response = self._run_check(client, payload=payload)
+        assert response.json()["data"]["configured_model_available"] is None
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_configured_model_available"] is None
+
+    def test_subsequent_failure_resets_configured_model_availability(
+            self, real_usage_client):
+        client, _manager = real_usage_client
+        self._run_check(client)
+        assert self._listed_usage(client)[
+            "last_check_configured_model_available"] is True
+
+        self._run_check(client, error=RuntimeError("401 Unauthorized"))
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_ok"] is False
+        assert usage["last_check_configured_model_available"] is None
+
+    def test_key_reset_clears_configured_model_availability(
+            self, real_usage_client):
+        from api.byok_routes import _clear_provider_check
+
+        client, manager = real_usage_client
+        self._run_check(client)
+        assert self._listed_usage(client)[
+            "last_check_configured_model_available"] is True
+
+        _clear_provider_check(manager, "t-1", "openai")
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_ok"] is None
+        assert usage["last_check_configured_model_available"] is None
 
 
 class TestProviderCatalogueProbe:

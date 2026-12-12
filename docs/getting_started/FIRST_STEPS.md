@@ -52,6 +52,12 @@ This asks for a list of models. If a sample model selector appears, pick
 the model you intend to use and choose **Run sample check**. This sends a
 synthetic request and may incur charges. The choice is for this check only.
 
+If the provider responds but **Configured model unavailable** appears,
+check that your account has access to the selected model. For a local
+model, check that it is installed. After correcting the configuration,
+choose **Test Connection** again. You can also choose a different model
+for the sample. Testing it leaves your default unchanged.
+
 A pass verifies one structured answer. Before using the model for work,
 try a representative example where you know the correct result and another
 with a missing fact. Check whether the draft preserves the facts and asks

@@ -18,8 +18,10 @@ import {
 import "@testing-library/jest-dom";
 import AIProviderSettings from "@/src/components/AIProviders/AIProviderSettings";
 
+const mockToast = jest.fn();
+
 jest.mock("@/components/ui/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn(), dismiss: jest.fn(), toasts: [] }),
+  useToast: () => ({ toast: mockToast, dismiss: jest.fn(), toasts: [] }),
 }));
 
 const WRAPPED = {
@@ -540,6 +542,94 @@ describe("AIProviderSettings", () => {
     expect(screen.queryByText(/Ready — checked/i)).not.toBeInTheDocument();
   });
 
+  test("warns when an explicit check confirms the matching configured model is unavailable", async () => {
+    setupFetch({
+      providers: providersWith(openAIProvider({
+        last_check_at: "2026-10-24T12:00:00Z",
+        last_check_ok: true,
+        last_check_status: "ready",
+        last_check_message: "Provider answered.",
+        last_check_model: "gpt-5.3",
+        last_check_configured_model_available: false,
+      })),
+    });
+
+    renderSettings();
+
+    expect(
+      await screen.findByText("Configured model unavailable")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Update the model or provider/i)
+    ).toHaveTextContent(/recheck/i);
+    expect(
+      screen.getByText(/Testing another model does not change/i)
+    ).toBeInTheDocument();
+  });
+
+  test.each([
+    [
+      "availability is unknown",
+      { last_check_configured_model_available: null },
+    ],
+    [
+      "availability is still available",
+      { last_check_configured_model_available: true },
+    ],
+    ["the checked model differs", { last_check_model: "gpt-4.1" }],
+    ["the checked model is empty", { last_check_model: "" }],
+    [
+      "the explicit check failed",
+      {
+        last_check_ok: false,
+        last_check_status: "authentication_failed",
+      },
+    ],
+  ])("does not warn when %s", async (_label, usageOverrides) => {
+    setupFetch({
+      providers: providersWith(openAIProvider({
+        last_check_at: "2026-10-24T12:00:00Z",
+        last_check_ok: true,
+        last_check_status: "ready",
+        last_check_message: "Provider answered.",
+        last_check_model: "gpt-5.3",
+        last_check_configured_model_available: false,
+        ...usageOverrides,
+      })),
+    });
+
+    renderSettings();
+
+    await screen.findByText("Where Atom may send requests");
+    expect(
+      screen.queryByText("Configured model unavailable")
+    ).not.toBeInTheDocument();
+  });
+
+  test("does not warn when configured availability is omitted or the key is gone", async () => {
+    const staleUsage: Record<string, any> = {
+      last_check_at: "2026-10-24T12:00:00Z",
+      last_check_ok: true,
+      last_check_status: "ready",
+      last_check_message: "Provider answered.",
+      last_check_model: "gpt-5.3",
+    };
+    setupFetch({
+      providers: providersWith({
+        ...openAIProvider(staleUsage),
+        has_api_keys: false,
+        status: "inactive",
+      }),
+    });
+
+    renderSettings();
+
+    await screen.findByRole("heading", { name: "OpenAI" });
+    expect(
+      screen.queryByText("Configured model unavailable")
+    ).not.toBeInTheDocument();
+  });
+
   test("environment-managed policy disables conflicting controls", async () => {
     const managed = {
       success: true,
@@ -597,6 +687,56 @@ describe("AIProviderSettings", () => {
     await clickWhenReady(run);
     await expectTitle("Sample passed");
     expect(callsTo(fetchMock, "/starter-check")).toHaveLength(1);
+  });
+
+  test("requires an explicit alternative when the configured model is unavailable", async () => {
+    const fetchMock = setupFetch({
+      test: providerTestResult({
+        configured_model_available: false,
+        sample_models: ["alpha", "beta"],
+      }),
+    });
+
+    renderSettings();
+    const card = await findProviderCard();
+    await clickWhenReady(testButton(card));
+
+    const select = await screen.findByLabelText("Sample model for openai");
+    const run = screen.getByRole("button", { name: "Run sample check" });
+    expect(select).toHaveValue("");
+    expect(run).toBeDisabled();
+    expect(
+      within(select).getByRole("option", { name: /Select a model to test/i })
+    ).toBeInTheDocument();
+    expect(
+      within(select).getByRole("option", { name: "alpha" })
+    ).toBeInTheDocument();
+    expect(
+      within(select).getByRole("option", { name: "beta" })
+    ).toBeInTheDocument();
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+
+    await chooseWhenReady(select, "alpha");
+    await waitFor(() => expect(run).toBeEnabled());
+    await clickWhenReady(run);
+    await expectTitle("Sample passed");
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(1);
+  });
+
+  test("keeps the connection toast honest when the configured model is unavailable", async () => {
+    setupFetch({
+      test: providerTestResult({ configured_model_available: false }),
+    });
+
+    renderSettings();
+    const card = await findProviderCard();
+    await clickWhenReady(testButton(card));
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Connection checked",
+      description: expect.stringMatching(/Configured model unavailable/i),
+    }));
   });
 
   test("posts the selected model to starter-check with auth and JSON", async () => {

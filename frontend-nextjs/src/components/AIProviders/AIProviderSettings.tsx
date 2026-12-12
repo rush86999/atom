@@ -30,9 +30,31 @@ export interface AIProviderStatus {
     message: string;
     status: string;
     at: string;
+    model?: string | null;
+    configured_model_available?: boolean | null;
   } | null;
+  // The model currently configured for this provider, as reported by the
+  // providers endpoint (p.provider.model). Historical check data is only
+  // actionable when it refers to this same model.
+  configured_model?: string | null;
   provider_info: AIProvider;
 }
+
+const isConfiguredModelUnavailable = (status: AIProviderStatus): boolean => {
+  const check = status.check;
+  const checkedModel =
+    typeof check?.model === "string" ? check.model.trim() : "";
+  const configuredModel =
+    typeof status.configured_model === "string"
+      ? status.configured_model.trim()
+      : "";
+  return status.configured
+    && check?.success === true
+    && check.configured_model_available === false
+    && checkedModel.length > 0
+    && configuredModel.length > 0
+    && checkedModel === configuredModel;
+};
 
 export interface UserAPIKeyStatus {
   user_id: string;
@@ -231,12 +253,24 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
         let workingCount = 0;
 
         payload.providers.forEach((p: any) => {
+          const configuredModel =
+            typeof p.provider.model === "string" && p.provider.model.trim()
+              ? p.provider.model.trim()
+              : null;
           const check = p.has_api_keys && p.usage?.last_check_at
             ? {
                 success: p.usage.last_check_ok === true,
                 message: p.usage.last_check_message || "",
                 status: p.usage.last_check_status || "unavailable",
                 at: p.usage.last_check_at,
+                model: typeof p.usage.last_check_model === "string"
+                  ? p.usage.last_check_model
+                  : null,
+                configured_model_available:
+                  p.usage.last_check_configured_model_available === true
+                  || p.usage.last_check_configured_model_available === false
+                    ? p.usage.last_check_configured_model_available
+                    : null,
               }
             : null;
           statusMap[p.provider.id] = {
@@ -253,13 +287,14 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                   : "Not configured",
             },
             check,
+            configured_model: configuredModel,
             provider_info: {
               name: p.provider.name,
               description: p.provider.description,
               acquisition_url: p.provider.base_url || "", // Backend might not have this, default to empty
               expected_format: "Provider-specific key",
               capabilities: p.provider.supported_tasks,
-              models: [p.provider.model || "default"]
+              models: [configuredModel || "default"]
             }
           };
           if (p.has_api_keys) configuredCount++;
@@ -489,6 +524,8 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
         || testData?.error || testData?.detail;
 
       if (strictSuccess) {
+        const configuredUnavailable =
+          parsed.kind === "configured_unavailable";
         const models = Array.from(new Set(
           (parsed.models || [])
             .filter((model): model is string =>
@@ -496,10 +533,15 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
             .map((model) => model.trim())
         ));
         if (models.length > 0) {
-          const selectedModel = parsed.configuredModel
-            && models.includes(parsed.configuredModel)
-            ? parsed.configuredModel
-            : models[0];
+          // A confirmed unavailable configured model must not silently fall
+          // through to an alternative. Keep valid alternatives available for
+          // an explicit manual sample check, but start unselected.
+          const selectedModel = configuredUnavailable
+            ? ""
+            : parsed.configuredModel
+              && models.includes(parsed.configuredModel)
+              ? parsed.configuredModel
+              : models[0];
           setSampleOffers((prev) => ({
             ...prev,
             [provider]: {
@@ -515,7 +557,9 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
           : "just now";
         toast({
           title: "Connection checked",
-          description: `${provider} answered a bounded models-list check at ${checkedAt}.`,
+          description: configuredUnavailable
+            ? `Configured model unavailable for ${provider}. Update the model or provider, then recheck. Testing another model does not change your default.`
+            : `${provider} answered a bounded models-list check at ${checkedAt}.`,
         });
       } else {
         toast({
@@ -974,6 +1018,8 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
               {providersInCategory.map(([provider, status]) => {
                 const providerExcluded = policy?.mode === "selected"
                   && !policy.allowed_providers.includes(provider);
+                const configuredModelUnavailable =
+                  isConfiguredModelUnavailable(status);
                 const offer = sampleOffers[provider];
                 const result = sampleResults[provider];
                 const resultCopy = result
@@ -1038,6 +1084,20 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                   {status.check && !status.check.success && (
                     <div className="error-message">
                       {status.check.message}
+                    </div>
+                  )}
+
+                  {configuredModelUnavailable && (
+                    <div
+                      className="error-message configured-model-warning"
+                      role="alert"
+                    >
+                      <strong>Configured model unavailable</strong>
+                      <p className="detail">
+                        Update the model or provider, then Test Connection
+                        again to recheck. Testing another model does not change
+                        your default.
+                      </p>
                     </div>
                   )}
 
@@ -1116,8 +1176,8 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                       <div className="sample-check">
                         <div className="detail">
                           <strong>Synthetic sample check</strong>: This sends
-                          one synthetic request and may incur charges. It does
-                          not change your default model.
+                          one synthetic request and may incur charges. Testing
+                          another model does not change your default model.
                         </div>
                         <select
                           aria-label={`Sample model for ${provider}`}
@@ -1128,6 +1188,11 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                           }
                           disabled={sampleRunning !== null}
                         >
+                          {!offer.selectedModel && (
+                            <option value="" disabled>
+                              Select a model to test
+                            </option>
+                          )}
                           {offer.models.map((model) => (
                             <option key={model} value={model}>
                               {model}
@@ -1505,6 +1570,10 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
           border-radius: 4px;
           font-size: 0.9rem;
           margin-bottom: 10px;
+        }
+
+        .configured-model-warning p {
+          margin: 4px 0 0;
         }
 
         .loading {
