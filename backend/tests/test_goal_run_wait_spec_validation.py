@@ -336,6 +336,44 @@ def test_nested_match_values_keep_existing_stringified_semantics(backend):
     assert wake["consumed"] is True
 
 
+_MISSING = object()
+
+
+@pytest.mark.parametrize("wait_key", ["match", "match_exact"])
+@pytest.mark.parametrize("needle,event_value", [
+    pytest.param(0, 0, id="int-zero"),
+    pytest.param(0, "0", id="int-zero-vs-string"),
+    pytest.param(0.0, 0.0, id="float-zero"),
+    pytest.param(0.0, "0.0", id="float-zero-vs-string"),
+])
+def test_numeric_zero_event_field_stringifies_like_other_values(
+        wait_key, needle, event_value):
+    spec = {"event": "partition_ready", wait_key: {"partition": needle}}
+    event = {"event": "partition_ready", "partition": event_value}
+
+    assert GoalRunService._match_wait(spec, event) == "match:partition"
+
+
+@pytest.mark.parametrize("wait_key", ["match", "match_exact"])
+@pytest.mark.parametrize("event_value", [
+    pytest.param(_MISSING, id="missing"),
+    pytest.param(None, id="none"),
+    pytest.param(False, id="false"),
+    pytest.param("", id="empty-string"),
+    pytest.param([], id="empty-list"),
+    pytest.param({}, id="empty-dict"),
+    pytest.param((), id="empty-tuple"),
+])
+def test_non_value_event_fields_do_not_match_numeric_zero(
+        wait_key, event_value):
+    spec = {"event": "partition_ready", wait_key: {"partition": 0}}
+    event = {"event": "partition_ready"}
+    if event_value is not _MISSING:
+        event["partition"] = event_value
+
+    assert GoalRunService._match_wait(spec, event) is None
+
+
 @pytest.mark.parametrize("spec", [
     {"event": "email_reply", "match": {"from": "acme@x.com"}},
     {"event": "crm_sync_done", "match_exact": {"record_id": "R-1"}},
@@ -588,3 +626,53 @@ def test_public_valid_custom_wait_survives_and_inbox_wakes(
         "event": "crm_sync_done", "payload": {"record_id": "R-1"}})
     assert woken.status_code == 200, woken.text
     assert woken.json()["woke"] == [run_id]
+
+
+def test_public_event_inbox_numeric_zero_exact_id_wakes_once(
+        route_world, monkeypatch):
+    _script_default_router(
+        monkeypatch,
+        {"decision": "WAIT", "rationale": "wait for partition zero",
+         "wait_spec": {"event": "partition_ready",
+                       "match_exact": {"partition": 0,
+                                       "record_id": "R-1"}},
+         "confidence": 0.9},
+        {"decision": "ASK_HUMAN", "rationale": "woke", "confidence": 0.9},
+    )
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+
+    resp = client.post(f"/api/goal-runs/{run_id}/advance")
+    assert resp.status_code == 200, resp.text
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "waiting"
+    assert detail["waiting_on"]["match_exact"] == {
+        "partition": 0, "record_id": "R-1"}
+
+    bad_events = [
+        {"event": "partition_ready",
+         "payload": {"partition": 1, "record_id": "R-1"}},
+        {"event": "partition_ready",
+         "payload": {"record_id": "R-1"}},
+        {"event": "partition_ready",
+         "payload": {"partition": False, "record_id": "R-1"}},
+        {"event": "other_event",
+         "payload": {"partition": 0, "record_id": "R-1"}},
+    ]
+    for bad_event in bad_events:
+        resp = client.post("/api/goal-runs/events", json=bad_event)
+        assert resp.status_code == 200, resp.text
+        assert run_id not in resp.json().get("woke", [])
+        assert client.get(
+            f"/api/goal-runs/{run_id}").json()["status"] == "waiting"
+
+    good_event = {"event": "partition_ready",
+                  "payload": {"partition": 0, "record_id": "R-1"}}
+    resp = client.post("/api/goal-runs/events", json=good_event)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["woke"] == [run_id]
+
+    # Consumed once: replaying the same correct event cannot wake it again.
+    resp = client.post("/api/goal-runs/events", json=good_event)
+    assert resp.status_code == 200, resp.text
+    assert run_id not in resp.json().get("woke", [])

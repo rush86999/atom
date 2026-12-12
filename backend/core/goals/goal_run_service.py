@@ -871,6 +871,21 @@ class GoalRunService:
                     "run": self._to_dict(run)}
 
     @staticmethod
+    def _wait_field_text(value: Any) -> str:
+        """Stringify an event field without discarding numeric zero.
+
+        Missing, None, False, empty strings and empty containers stay
+        non-values. Non-boolean numbers (including 0 and 0.0) keep the
+        existing ``str()`` representation; every other value keeps the
+        historical ``value or ""`` treatment.
+        """
+        if isinstance(value, bool):
+            return str(value) if value else ""
+        if isinstance(value, (int, float)):
+            return str(value)
+        return str(value or "")
+
+    @staticmethod
     def _match_wait(spec: Dict[str, Any], event: Dict[str, Any]) -> Optional[str]:
         """Wait-spec matching (§3.4): event type must match; ``match`` fields
         (from/thread_id/keyword) are contained in the event payload.
@@ -893,12 +908,12 @@ class GoalRunService:
             return None
         constraints = spec.get("match") or {}
         for key, needle in constraints.items():
-            hay = str(event.get(key) or "")
+            hay = GoalRunService._wait_field_text(event.get(key))
             if not hay or str(needle).lower() not in hay.lower():
                 return None
         exact = spec.get("match_exact") or {}
         for key, needle in exact.items():
-            hay = str(event.get(key) or "")
+            hay = GoalRunService._wait_field_text(event.get(key))
             if not hay or hay != str(needle):
                 return None
         if not constraints and not exact:
