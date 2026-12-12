@@ -500,3 +500,294 @@ def test_labels_are_bounded_and_version_is_exact():
     assert price_proof["sheet"] == "S" * 200
     assert price_proof["column"] == "C" * 200
     assert price_proof["version"] == "release-2026.12.11-exact"
+
+
+def _base_price_proof(rows):
+    return {
+        "sheet": _SHEET,
+        "version": _VERSION,
+        "column": _PRICE_COLUMN,
+        "rows": rows,
+    }
+
+
+def test_dated_evidence_adds_evaluation_date_and_ordered_row_dates():
+    step = _valid_step(
+        line_evidence=_line_evidence(
+            _source_ref(
+                row=9,
+                sheet_row=9,
+                evaluated_date="2024-02-29",
+                valid_from="2024-02-01",
+                valid_to="2024-02-29",
+            ),
+            _source_ref(
+                row=2,
+                sheet_row=2,
+                evaluated_date="2024-02-29",
+                valid_from="2024-02-29",
+            ),
+            _source_ref(
+                row=7,
+                sheet_row=7,
+                evaluated_date="2024-02-29",
+                valid_to="2024-02-29",
+            ),
+        ),
+    )
+
+    assert _projected_step(step)["price_proof"] == {
+        **_base_price_proof([9, 2, 7]),
+        "evaluated_date": "2024-02-29",
+        "row_dates": [
+            {
+                "row": 9,
+                "valid_from": "2024-02-01",
+                "valid_to": "2024-02-29",
+            },
+            {"row": 2, "valid_from": "2024-02-29"},
+            {"row": 7, "valid_to": "2024-02-29"},
+        ],
+    }
+
+
+def test_legacy_undated_evidence_keeps_the_existing_price_proof():
+    price_proof = _projected_step(_valid_step())["price_proof"]
+
+    assert price_proof == _base_price_proof([4])
+    assert set(price_proof) == {"sheet", "version", "column", "rows"}
+    assert "evaluated_date" not in price_proof
+    assert "row_dates" not in price_proof
+
+
+@pytest.mark.parametrize(
+    "line_evidence",
+    [
+        _line_evidence(
+            _source_ref(
+                row=4,
+                sheet_row=4,
+                evaluated_date="2026-01-15",
+                valid_from="2026-01-01",
+            ),
+            _source_ref(row=5, sheet_row=5),
+        ),
+        _line_evidence(
+            _source_ref(
+                row=4,
+                sheet_row=4,
+                valid_from="2026-01-01",
+            ),
+        ),
+        _line_evidence(
+            _source_ref(
+                row=4,
+                sheet_row=4,
+                evaluated_date="2026-01-15",
+            ),
+        ),
+        _line_evidence(
+            _source_ref(
+                row=4,
+                sheet_row=4,
+                evaluated_date="2026-01-15",
+                valid_from="2026-01-01",
+            ),
+            _source_ref(
+                row=5,
+                sheet_row=5,
+                evaluated_date="2026-01-16",
+                valid_from="2026-01-01",
+            ),
+        ),
+        _line_evidence(
+            _source_ref(
+                row=4,
+                sheet_row=4,
+                evaluated_date="2026-01-15",
+                valid_from="2026-01-01",
+            ),
+            _source_ref(
+                row=5,
+                sheet_row=5,
+                valid_to="2026-01-31",
+            ),
+        ),
+    ],
+)
+def test_partial_or_inconsistent_date_evidence_omits_whole_proof(line_evidence):
+    step = _valid_step(line_evidence=line_evidence)
+
+    assert "price_proof" not in _projected_step(step)
+
+
+@pytest.mark.parametrize(
+    "date_override",
+    [
+        {"evaluated_date": None},
+        {"evaluated_date": ""},
+        {"evaluated_date": "2026-1-01"},
+        {"evaluated_date": "2026-01-1"},
+        {"evaluated_date": "2026-13-01"},
+        {"evaluated_date": "2026-02-29"},
+        {"evaluated_date": "2026-02-30"},
+        {"evaluated_date": "2026-00-01"},
+        {"evaluated_date": "0000-01-01"},
+        {"evaluated_date": "2026-01-01T00:00:00Z"},
+        {"evaluated_date": "\uff12\uff10\uff12\uff16-01-01"},
+        {"evaluated_date": 20260101},
+        {"evaluated_date": True},
+        {"valid_from": None},
+        {"valid_from": "2026-1-01"},
+        {"valid_from": "2026-02-30"},
+        {"valid_from": "2026-01-01T00:00:00Z"},
+        {"valid_to": None},
+        {"valid_to": "2026-01-01T00:00:00Z"},
+        {"valid_to": "not-a-date"},
+    ],
+)
+def test_malformed_date_evidence_omits_whole_proof(date_override):
+    second_ref = {
+        "row": 5,
+        "sheet_row": 5,
+        "evaluated_date": "2026-01-15",
+        "valid_from": "2026-01-01",
+    }
+    second_ref.update(date_override)
+    step = _valid_step(
+        line_evidence=_line_evidence(
+            _source_ref(
+                evaluated_date="2026-01-15",
+                valid_from="2026-01-01",
+            ),
+            _source_ref(**second_ref),
+        ),
+    )
+
+    assert "price_proof" not in _projected_step(step)
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        {
+            "evaluated_date": "2026-01-01",
+            "valid_from": "2026-01-02",
+        },
+        {
+            "evaluated_date": "2026-01-01",
+            "valid_to": "2025-12-31",
+        },
+        {
+            "evaluated_date": "2026-01-15",
+            "valid_from": "2026-02-01",
+            "valid_to": "2026-01-01",
+        },
+    ],
+)
+def test_evaluated_date_outside_inclusive_bounds_omits_whole_proof(bounds):
+    evaluated_date = bounds["evaluated_date"]
+    step = _valid_step(
+        line_evidence=_line_evidence(
+            _source_ref(
+                evaluated_date=evaluated_date,
+                valid_from=evaluated_date,
+            ),
+            _source_ref(row=5, sheet_row=5, **bounds),
+        ),
+    )
+
+    assert "price_proof" not in _projected_step(step)
+
+
+def test_dated_proof_does_not_leak_injected_or_private_fields():
+    step = _valid_step(
+        line_evidence=_line_evidence(
+            _source_ref(
+                row=9,
+                sheet_row=9,
+                evaluated_date="2026-05-05",
+                valid_from="2026-05-01",
+                valid_to="2026-05-09",
+                secret="private-secret",
+                raw_dates={"value": "private-raw"},
+                date_note="private-note",
+            ),
+        ),
+    )
+    evidence = step["result"]["calculation_receipt"]["line_evidence"][0]
+    evidence["evaluated_date"] = "2026-05-06"
+    evidence["evidence"] = [{
+        "valid_from": "2020-01-01",
+        "raw": "private-evidence",
+    }]
+    step["inputs"]["filters"] = [
+        {"column": "region", "operator": "eq", "value": "private-EMEA"},
+    ]
+
+    price_proof = _projected_step(step)["price_proof"]
+
+    assert price_proof == {
+        **_base_price_proof([9]),
+        "evaluated_date": "2026-05-05",
+        "row_dates": [{
+            "row": 9,
+            "valid_from": "2026-05-01",
+            "valid_to": "2026-05-09",
+        }],
+    }
+    assert set(price_proof) == {
+        "sheet",
+        "version",
+        "column",
+        "rows",
+        "evaluated_date",
+        "row_dates",
+    }
+    assert set(price_proof["row_dates"][0]) == {
+        "row", "valid_from", "valid_to",
+    }
+    rendered = repr(price_proof)
+    assert "private-secret" not in rendered
+    assert "private-raw" not in rendered
+    assert "private-note" not in rendered
+    assert "private-evidence" not in rendered
+    assert "private-EMEA" not in rendered
+    assert "2020-01-01" not in rendered
+
+
+def test_injected_date_fields_outside_source_ref_are_ignored():
+    step = _valid_step()
+    receipt = step["result"]["calculation_receipt"]
+    receipt["evaluated_date"] = "2026-01-15"
+    receipt["line_evidence"][0]["evaluated_date"] = "2026-01-15"
+    receipt["line_evidence"][0]["valid_from"] = "2026-01-01"
+    step["inputs"]["price_lookup"]["evaluated_date"] = "2026-01-15"
+
+    price_proof = _projected_step(step)["price_proof"]
+
+    assert price_proof == _base_price_proof([4])
+    assert "evaluated_date" not in price_proof
+    assert "row_dates" not in price_proof
+
+
+def test_confirmed_currency_dated_proof_includes_date_evidence():
+    step = _confirmed_step(refs=[
+        _source_ref(
+            confirmed_price_currency="EUR",
+            evaluated_date="2026-06-15",
+            valid_from="2026-06-01",
+            valid_to="2026-06-30",
+        ),
+    ])
+
+    assert _projected_step(step)["price_proof"] == {
+        **_base_price_proof([4]),
+        "confirmed_price_currency": "EUR",
+        "evaluated_date": "2026-06-15",
+        "row_dates": [{
+            "row": 4,
+            "valid_from": "2026-06-01",
+            "valid_to": "2026-06-30",
+        }],
+    }

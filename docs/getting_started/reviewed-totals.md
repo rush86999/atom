@@ -70,6 +70,12 @@ Use `YYYY-MM-DD` or an Excel date without a time of day. If a recognized
 column exists, fill it in for every selected row. An unreadable or conflicting
 date needs review. For an open-ended price list, omit the end column.
 
+Open **Price source** on the result to review a dated rate. **Checked on**
+shows the UTC day Atom calculated the result. Match each row number to the
+source and check its **From** and **Through** dates where supplied. These
+dates describe the rate. They do not set a deadline for accepting the quote.
+Reopening a saved result shows the original check. It does not refresh prices.
+
 Check customer terms, local cutoffs and any other date fields yourself.
 Atom does not infer what a generic **Date** column means. A downloaded
 quote can go stale. Recheck the source before sending it.

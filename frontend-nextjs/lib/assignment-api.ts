@@ -23,6 +23,12 @@ export interface AssignmentStep {
     column: string;
     rows: number[];
     confirmed_price_currency?: string | null;
+    evaluated_date?: string;
+    row_dates?: Array<{
+      row: number;
+      valid_from?: string;
+      valid_to?: string;
+    }>;
   };
   prior_result_count?: number;
   artifact_revision: string | null;
