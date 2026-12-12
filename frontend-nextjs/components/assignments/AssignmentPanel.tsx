@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback, useEffect, useMemo, useRef, useState,
+} from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -240,6 +242,162 @@ function rowCountValue(value: unknown): number | null {
     return Number.isSafeInteger(parsed) ? parsed : null;
   }
   return null;
+}
+
+const CANONICAL_UTC_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function canonicalUtcDate(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const match = CANONICAL_UTC_DATE.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [
+    31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
+  ];
+  if (
+    year < 1 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInMonth[month - 1]
+  ) {
+    return null;
+  }
+  return value;
+}
+
+function utcDateKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+type DatedPriceRow = {
+  validTo: string;
+  sheet: string;
+  row: number;
+};
+
+function datedPriceRows(steps: AssignmentStep[]): DatedPriceRow[] {
+  const rows: DatedPriceRow[] = [];
+  const seen = new Set<string>();
+  for (const step of steps) {
+    if ("historical_result" in step && step.historical_result === true) continue;
+    if (step.status !== "applied" || !step.price_proof) continue;
+    const proof = step.price_proof;
+    const proofRows = new Set(Array.isArray(proof.rows) ? proof.rows : []);
+    const rowDates = Array.isArray(proof.row_dates) ? proof.row_dates : [];
+    for (const rowDate of rowDates) {
+      if (!rowDate || !Number.isInteger(rowDate.row) || rowDate.row < 1) {
+        continue;
+      }
+      const validTo = canonicalUtcDate(rowDate.valid_to);
+      if (!validTo) continue;
+      if (!proofRows.has(rowDate.row)) continue;
+      const sheet = textValue(proof.sheet) || "Unknown sheet";
+      const key = `${validTo}:${sheet}:${rowDate.row}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push({ validTo, sheet, row: rowDate.row });
+    }
+  }
+  return rows;
+}
+
+function SavedPriceWarning({ steps }: { steps: AssignmentStep[] }) {
+  const [todayUtc, setTodayUtc] = useState(() => utcDateKey(new Date()));
+  const datedRows = useMemo(() => datedPriceRows(steps), [steps]);
+  const hasDatedRows = datedRows.length > 0;
+  const lapsedRows = useMemo(
+    () => datedRows.filter((row) => row.validTo < todayUtc),
+    [datedRows, todayUtc],
+  );
+
+  useEffect(() => {
+    if (!hasDatedRows) return;
+    const refreshDate = () => {
+      const next = utcDateKey(new Date());
+      setTodayUtc((current) => current === next ? current : next);
+    };
+    let midnightTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleMidnight = () => {
+      if (midnightTimer) clearTimeout(midnightTimer);
+      const now = new Date();
+      const nextMidnight = Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate() + 1,
+      );
+      midnightTimer = setTimeout(() => {
+        refreshDate();
+        scheduleMidnight();
+      }, Math.max(0, nextMidnight - now.getTime()));
+    };
+    const handleClockChange = () => {
+      refreshDate();
+      scheduleMidnight();
+    };
+    refreshDate();
+    scheduleMidnight();
+    window.addEventListener("focus", handleClockChange);
+    document.addEventListener("visibilitychange", handleClockChange);
+    return () => {
+      if (midnightTimer) clearTimeout(midnightTimer);
+      window.removeEventListener("focus", handleClockChange);
+      document.removeEventListener("visibilitychange", handleClockChange);
+    };
+  }, [hasDatedRows]);
+
+  if (!lapsedRows.length) return null;
+  const earliestDate = lapsedRows.reduce(
+    (earliest, row) => row.validTo < earliest ? row.validTo : earliest,
+    lapsedRows[0].validTo,
+  );
+  const earliestRows = lapsedRows
+    .filter((row) => row.validTo === earliestDate)
+    .sort((left, right) =>
+      left.sheet.localeCompare(right.sheet) || left.row - right.row);
+  const visibleEarliestRows = earliestRows.slice(0, 3);
+  const remainingEarliestRows =
+    earliestRows.length - visibleEarliestRows.length;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      aria-label="Saved price warning"
+      className="mb-1 space-y-0.5 rounded border border-amber-300 bg-amber-50 p-2 text-[10px] text-amber-800"
+      data-testid="assignment-saved-price-warning"
+    >
+      <p className="flex items-center gap-1 font-medium">
+        <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+        Saved price date needs review
+      </p>
+      <p>
+        Earliest lapsed date:{" "}
+        <span className="font-semibold">{earliestDate}</span> UTC
+      </p>
+      <ul className="space-y-0.5">
+        {visibleEarliestRows.map((row) => (
+          <li key={`${row.sheet}:${row.row}`} className="break-words">
+            Sheet: {row.sheet} · Row {row.row}
+          </li>
+        ))}
+      </ul>
+      {remainingEarliestRows > 0 && (
+        <p>
+          and {remainingEarliestRows} more distinct sheet/row reference
+          {remainingEarliestRows === 1 ? "" : "s"} remaining on this date.
+        </p>
+      )}
+      <p>
+        Recheck the source and prepare a new quote before using the quote or
+        draft.
+      </p>
+    </div>
+  );
 }
 
 function reviewLessons(value: unknown): ReviewLesson[] {
@@ -2823,6 +2981,10 @@ export function AssignmentPanel({
           {detail.assignment.deliverables.length ? (
             <div data-testid="assignment-deliverables">
               <p className="mb-1 font-medium">Artifacts</p>
+              <SavedPriceWarning
+                key={detail.run_id}
+                steps={detail.assignment.steps}
+              />
               <ul className="space-y-0.5">
                 {detail.assignment.deliverables.map((d) => (
                   <li key={d.deliverable_id} className="flex items-center gap-1">
