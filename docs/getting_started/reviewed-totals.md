@@ -23,6 +23,18 @@ reported sum with the subtotal for that currency. If they disagree, Atom
 holds the reply for clarification. A quote can have a different pre-tax
 subtotal because its final amount includes tax.
 
+## Check the source of a sum or count
+
+Expand **Calculation sources** beside the result. Compare each sheet's
+revision and matching row count with the source you intended to use.
+For a measurement, check the unit column too. A revision identifies the
+saved input used for that run. The workbook may have changed since then.
+
+After a correction, open the original and corrected assignments and
+compare their revisions and downloads. If source details are missing,
+check the workbook directly before using the result. Atom omits the
+section when it cannot match the saved evidence to the selected sources.
+
 ## Report a measurement
 
 Use **Document + total reply** and **Sum measurements** when the sheet

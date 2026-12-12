@@ -266,6 +266,16 @@ def test_multi_source_aggregate_executes_the_full_population(
     result = aggregate["result"]
     assert float(result["value"]) == expected, result
     assert result["selected_count"] == 5
+    proof = next(
+        step["aggregate_proof"]
+        for step in status["assignment"]["steps"]
+        if step["adapter"] == "dataset.aggregate"
+        and step["status"] == "applied")
+    assert proof["operation"] == "sum"
+    assert proof["sources"] == [
+        {"sheet": sheet, "version": WORKBOOK_HASH,
+         "selected_count": len(values)}
+        for sheet, values in sheets.items()]
     assert [item["sheet"] for item in result["per_source"]] == list(sheets)
     assert [float(item["value"]) for item in result["per_source"]] == [
         round(sum(values), 2) for values in sheets.values()]

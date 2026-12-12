@@ -1195,6 +1195,63 @@ test("row scope resets on source change and successful launch", async () => {
     .not.toBeInTheDocument();
 });
 
+test("applied aggregate shows calculation sources without exposing raw data", async () => {
+  const scoped = JSON.parse(JSON.stringify(detail));
+  const step = scoped.assignment.steps[0];
+  step.step_id = "step-aggregate";
+  step.result_value = "1";
+  step.status = "applied";
+  step.aggregate_proof = {
+    operation: "sum",
+    unit_column: "Unit",
+    sources: [
+      {
+        sheet: "Usage",
+        version: "usage-2026-12-12T00:00:00.000Z-full",
+        selected_count: 0,
+      },
+      {
+        sheet: "Charges",
+        version: "charges-2026-12-12T00:00:00.000Z-full",
+        selected_count: 1,
+      },
+    ],
+    filter_values: ["secret-filter"],
+    raw_rows: [{ secret: "secret-row" }],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const proof = await screen.findByTestId(
+    "assignment-aggregate-proof-step-aggregate",
+  );
+
+  expect(proof.hasAttribute("open")).toBe(false);
+  expect(proof.textContent).toContain("Calculation sources");
+  expect(proof.textContent).toContain("sum");
+  expect(proof.textContent).toContain("Unit column: Unit");
+  expect(proof.textContent).toContain("Usage");
+  expect(proof.textContent).toContain("0 rows");
+  expect(proof.textContent).toContain("Charges");
+  expect(proof.textContent).toContain("1 row");
+  expect(proof.textContent).toContain(
+    "usage-2026-12-12T00:00:00.000Z-full",
+  );
+  expect(proof.textContent).toContain(
+    "charges-2026-12-12T00:00:00.000Z-full",
+  );
+  expect(proof.textContent).not.toContain("secret-filter");
+  expect(proof.textContent).not.toContain("secret-row");
+  expect(
+    Array.from(proof.querySelectorAll(".break-all")).map(
+      (node) => node.textContent,
+    ),
+  ).toEqual([
+    "usage-2026-12-12T00:00:00.000Z-full",
+    "charges-2026-12-12T00:00:00.000Z-full",
+  ]);
+});
+
 test("applied result shows an exact row scope match without exposing the value", async () => {
   const scoped = JSON.parse(JSON.stringify(detail));
   scoped.assignment.steps[0].result_value = "0";

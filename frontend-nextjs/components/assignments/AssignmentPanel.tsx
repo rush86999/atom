@@ -2834,6 +2834,37 @@ export function AssignmentPanel({
                           {s.row_scope.selected_count === 1 ? "row" : "rows"}.
                         </span>
                       ) : null}
+                      {s.aggregate_proof ? (
+                        <details
+                          className="mt-0.5 text-[10px] text-muted-foreground"
+                          data-testid={`assignment-aggregate-proof-${s.step_id}`}
+                        >
+                          <summary className="cursor-pointer font-medium">
+                            Calculation sources
+                          </summary>{" "}
+                          <span>{s.aggregate_proof.operation}</span>
+                          {s.aggregate_proof.unit_column ? (
+                            <>
+                              {" "}· Unit column:{" "}
+                              {s.aggregate_proof.unit_column}
+                            </>
+                          ) : null}
+                          {s.aggregate_proof.sources.map((source, index) => (
+                            <span
+                              key={`${source.sheet}-${source.version}-${index}`}
+                              className="block"
+                            >
+                              {" "}· {source.sheet} ·{" "}
+                              {source.selected_count}{" "}
+                              {source.selected_count === 1 ? "row" : "rows"} ·{" "}
+                              Revision:{" "}
+                              <span className="break-all">
+                                {source.version}
+                              </span>
+                            </span>
+                          ))}
+                        </details>
+                      ) : null}
                       {s.price_proof ? (
                         <details
                           className="mt-0.5 text-[10px] text-muted-foreground"
