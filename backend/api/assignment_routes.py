@@ -3187,10 +3187,12 @@ async def list_assignment_sources(
     from core.sheet_dataset_service import find_entries_sync
 
     workspace_id = current_user.workspace_id or "default"
+    bounded_limit = max(1, min(int(limit or 50), 100))
     entries = find_entries_sync(
         query=query,
         workspace_id=workspace_id,
-        limit=max(1, min(int(limit or 50), 100)),
+        limit=bounded_limit,
+        exhaustive=bool(query),
     )
     rows: List[Dict[str, Any]] = []
     existing_files = {
@@ -3228,17 +3230,61 @@ async def list_assignment_sources(
         })
     # Ordinary uploaded documents are authorized sources too. They are
     # selected by durable document_id, never by a caller-supplied path.
+    import itertools
+
     from core.models import IngestedDocument
 
-    documents = db.query(IngestedDocument).filter(
+    stale_statuses = ("removed", "superseded", "outdated", "stale")
+    # Project only the metadata needed to build a source row; the catalog may
+    # hold much larger document payloads.
+    documents_query = db.query(
+        IngestedDocument.id,
+        IngestedDocument.file_name,
+        IngestedDocument.integration_id,
+        IngestedDocument.external_id,
+        IngestedDocument.source_content_hash,
+        IngestedDocument.freshness_status,
+        IngestedDocument.ingested_at,
+    ).filter(
         IngestedDocument.workspace_id == workspace_id,
-    ).order_by(IngestedDocument.ingested_at.desc()).limit(
-        max(1, min(int(limit or 50), 100))).all()
+    )
+    # SQLite's lower() only folds ASCII, so a non-ASCII search is matched in
+    # Python to keep Unicode case-insensitive substring behavior intact.
+    unicode_search = bool(query) and not query.isascii()
+    if query:
+        # During search, discard stale rows before applying the bounded limit
+        # so stale matches cannot crowd fresh ones out of the result.
+        documents_query = documents_query.filter(
+            func.lower(func.coalesce(
+                IngestedDocument.freshness_status, "fresh")).notin_(
+                    stale_statuses),
+        )
+    if query and not unicode_search:
+        escaped_query = (
+            query.lower()
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        documents_query = documents_query.filter(
+            func.lower(IngestedDocument.file_name).like(
+                f"%{escaped_query}%", escape="\\"))
+    documents = documents_query.order_by(
+        IngestedDocument.ingested_at.desc())
+    if unicode_search:
+        folded_query = query.lower()
+        documents = itertools.islice(
+            (
+                row for row in documents.yield_per(100)
+                if folded_query in str(row.file_name or "").lower()
+            ),
+            bounded_limit,
+        )
+    else:
+        documents = documents.limit(bounded_limit).all()
     for row in documents:
         freshness = str(row.freshness_status or "fresh").lower()
-        if freshness in ("removed", "superseded", "outdated", "stale"):
-            continue
-        if query and query.lower() not in str(row.file_name or "").lower():
+        if freshness in stale_statuses:
             continue
         if str(row.file_name or "").lower() in existing_files:
             # A workbook upload also materializes a sheet dataset; expose the
