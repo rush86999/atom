@@ -51,6 +51,66 @@ def _mapped(payload: Mapping[str, Any], fields: Mapping[str, str],
     return payload.get(canonical)
 
 
+def _field_keys(fields: Mapping[str, str], canonical: str,
+                *aliases: str) -> list:
+    keys = []
+    for name in (canonical,) + aliases:
+        mapped = str((fields or {}).get(name) or name)
+        for key in (mapped, name):
+            if key not in keys:
+                keys.append(key)
+    return keys
+
+
+def _present(payload: Mapping[str, Any], fields: Mapping[str, str],
+             canonical: str, *aliases: str) -> list:
+    return [
+        (key, payload.get(key))
+        for key in _field_keys(fields, canonical, *aliases)
+        if key in payload
+    ]
+
+
+def _declared(
+    payload: Mapping[str, Any], fields: Mapping[str, str], canonical: str,
+    aliases: tuple, label: str, concept: str,
+) -> Optional[Decimal]:
+    entries = _present(payload, fields, canonical, *aliases)
+    if not entries:
+        return None
+    values = [(key, _decimal(value, label)) for key, value in entries]
+    value = values[0][1]
+    if any(other != value for _, other in values[1:]):
+        raise NeedsContext({
+            "concept": concept,
+            "reason": f"conflicting {label} aliases",
+            "question": f"What is the authoritative {label}?",
+            "checked_evidence": [
+                f"{key}={number}" for key, number in values],
+            "kind": "missing_evidence",
+        })
+    return value
+
+
+def _require_cent(value: Decimal, label: str, concept: str) -> None:
+    try:
+        cents = value.quantize(Decimal("0.01"))
+    except InvalidOperation as exc:
+        raise NeedsContext({
+            "concept": concept,
+            "reason": f"the {label} cannot be expressed in cents",
+            "question": f"What is the authoritative {label}?",
+            "kind": "missing_evidence",
+        }) from exc
+    if value != cents:
+        raise NeedsContext({
+            "concept": concept,
+            "reason": f"the {label} has fractional cents",
+            "question": f"What is the authoritative {label}?",
+            "kind": "missing_evidence",
+        })
+
+
 def _decimal(value: Any, field: str) -> Decimal:
     text = _text(value)
     if not text:
@@ -151,13 +211,175 @@ async def _invoice_reconcile(
                     f"{_text(_mapped(invoice, fields['invoice'], 'invoice_id')) or po_id}"),
             },
         })
-    total = (invoice_qty * unit_price + freight).quantize(Decimal("0.01"))
+    invoice_fields = fields["invoice"]
+    tax_keys = _field_keys(invoice_fields, "tax_amount", "tax_total")
+    tax = _declared(
+        invoice, invoice_fields, "tax_amount", ("tax_total",),
+        "invoice tax amount", "invoice_tax")
+    if "tax" in invoice and "tax" not in tax_keys:
+        raise NeedsContext({
+            "concept": "invoice_tax",
+            "reason": (
+                "the invoice states a bare tax that is ambiguous between a "
+                "monetary amount and a rate"),
+            "question": (
+                "Is the stated tax a monetary amount or a rate? Provide the "
+                "authoritative monetary tax amount."),
+            "next_retrieval": "read the authoritative invoice tax amount",
+            "kind": "missing_evidence",
+        })
+    stated_total = _declared(
+        invoice, invoice_fields, "total", ("invoice_total", "declared_total"),
+        "invoice total", "invoice_total")
+
+    for canonical, aliases, label in (
+        ("adjustments",
+         ("adjustment", "adjustment_amount", "adjustment_total"),
+         "invoice adjustments"),
+        ("discount",
+         ("discounts", "discount_amount", "discount_total"),
+         "invoice discount"),
+    ):
+        amount = _declared(
+            invoice, invoice_fields, canonical, aliases, label,
+            "invoice_adjustment")
+        if amount:
+            raise NeedsContext({
+                "concept": "invoice_adjustment",
+                "reason": f"the {label} is nonzero ({amount})",
+                "question": (
+                    "How should the stated invoice adjustment or discount be "
+                    "reconciled?"),
+                "kind": "business_decision",
+            })
+
+    if _present(invoice, invoice_fields, "tax_rate",
+                "tax_percent", "tax_percentage") and tax is None:
+        raise NeedsContext({
+            "concept": "invoice_tax",
+            "reason": (
+                "the evidence states only a tax rate, not a monetary tax "
+                "amount"),
+            "question": "What is the authoritative monetary tax amount?",
+            "kind": "missing_evidence",
+        })
+
+    inclusive = False
+    inclusive_entries = _present(
+        invoice, invoice_fields, "is_inclusive_tax")
+    if inclusive_entries:
+        flags = []
+        for key, raw in inclusive_entries:
+            if not isinstance(raw, bool):
+                raise NeedsContext({
+                    "concept": "invoice_tax",
+                    "reason": f"the {key} flag is not an explicit boolean",
+                    "question": (
+                        "Is the monetary tax amount included in or added to "
+                        "the stated total?"),
+                    "kind": "missing_evidence",
+                })
+            flags.append(raw)
+        if any(flag != flags[0] for flag in flags[1:]):
+            raise NeedsContext({
+                "concept": "invoice_tax",
+                "reason": "conflicting inclusive-tax aliases",
+                "question": (
+                    "Is the monetary tax amount included in or added to the "
+                    "stated total?"),
+                "kind": "missing_evidence",
+            })
+        inclusive = flags[0]
+
+    if tax is not None:
+        _require_cent(tax, "invoice tax amount", "invoice_tax")
+        tax = tax.quantize(Decimal("0.01"))
+    if stated_total is not None:
+        _require_cent(stated_total, "invoice total", "invoice_total")
+
+    if inclusive and tax is None:
+        raise NeedsContext({
+            "concept": "invoice_tax",
+            "reason": "inclusive tax requires an explicit tax amount",
+            "question": "What is the authoritative invoice tax amount?",
+            "kind": "missing_evidence",
+        })
+
+    base = invoice_qty * unit_price + freight
+    tax_for_total = tax if tax is not None else Decimal("0")
+
+    def _raise_total_context(reason, question, checked_evidence=None):
+        context = {
+            "concept": "invoice_total",
+            "reason": reason,
+            "question": question,
+            "kind": "missing_evidence",
+        }
+        if checked_evidence is not None:
+            context["checked_evidence"] = checked_evidence
+        raise NeedsContext(context)
+
+    if inclusive:
+        if stated_total is None:
+            _raise_total_context(
+                "inclusive tax requires a stated invoice total",
+                "What is the authoritative stated invoice total?",
+            )
+        if base != stated_total:
+            _raise_total_context(
+                (f"inclusive tax requires base {base} to equal stated "
+                 f"total {stated_total}"),
+                ("Can a reviewer check the difference between the taxable "
+                 "base and the stated invoice total?"),
+                [f"base={base}", f"total={stated_total}"],
+            )
+        if tax_for_total > base:
+            raise NeedsContext({
+                "concept": "invoice_tax",
+                "reason": (
+                    f"included tax {tax_for_total} exceeds base {base}"),
+                "question": "What is the authoritative invoice tax amount?",
+                "kind": "missing_evidence",
+            })
+        total = stated_total.quantize(Decimal("0.01"))
+    elif stated_total is None:
+        if tax_for_total != 0:
+            _raise_total_context(
+                "a nonzero tax requires a stated invoice total",
+                "What is the authoritative stated invoice total?",
+            )
+        total = base.quantize(Decimal("0.01"))
+    else:
+        expected = base + tax_for_total
+        if expected != stated_total:
+            _raise_total_context(
+                (f"base {base} plus tax {tax_for_total} does not equal "
+                 f"stated total {stated_total}"),
+                ("Can a reviewer check the difference between the computed "
+                 "total and the stated invoice total?"),
+                [
+                    f"base={base}",
+                    f"tax={tax_for_total}",
+                    f"total={stated_total}",
+                ],
+            )
+        total = stated_total.quantize(Decimal("0.01"))
+
     actual_invoice_id = _text(
         _mapped(invoice, fields["invoice"], "invoice_id"))
     invoice_id = actual_invoice_id or po_id
     vendor_id = _text(_mapped(purchase, fields["purchase"], "vendor_id"))
     account = _text(_mapped(invoice, fields["invoice"], "account"))
     period = _text(_mapped(invoice, fields["invoice"], "period"))
+    treatment = "included" if inclusive else "added"
+    tax_data = {}
+    if tax is not None:
+        tax_data = {
+            "tax_amount": str(tax),
+            "tax_included": inclusive,
+            "is_inclusive_tax": inclusive,
+            "tax_treatment": treatment,
+        }
     bill = {
         "vendor_id": vendor_id,
         "po_id": po_id,
@@ -168,6 +390,7 @@ async def _invoice_reconcile(
         "currency": currency,
         "total": str(total),
     }
+    bill.update(tax_data)
     if account:
         bill["account"] = account
     if period:
@@ -177,9 +400,11 @@ async def _invoice_reconcile(
     invoice_label = (
         f"Invoice {_compact_id(actual_invoice_id)}"
         if actual_invoice_id else "Invoice")
+    tax_label = (
+        f", tax {tax} {treatment}" if tax is not None else "")
     result_label = _label(
         f"{invoice_label}{po_label}: quantity {invoice_qty}, "
-        f"unit price {unit_price}, freight {freight}, total")
+        f"unit price {unit_price}, freight {freight}{tax_label}, total")
     return {
         "status": "applied",
         "result_label": result_label,
@@ -214,6 +439,7 @@ async def _invoice_reconcile(
             "receiving_version": _text(
                 _mapped(receiving, fields["receiving"], "version")),
             "bill": bill,
+            **tax_data,
         },
         "evidence_refs": [
             {"kind": "bookkeeping_reconciliation",

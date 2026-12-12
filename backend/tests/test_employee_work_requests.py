@@ -395,13 +395,21 @@ def _invoice_request():
         reason="reconcile the corrected invoice against receiving")
 
 
+@pytest.mark.parametrize(
+    "invoice_tax,expected_value",
+    [
+        ({}, "270.00"),
+        ({"tax_total": "35.10", "total": "305.10"}, "305.10"),
+    ],
+)
 def test_invoice_request_compiles_and_reconciles_full_evidence(
-        env, source_authority):
+        env, source_authority, invoice_tax, expected_value):
     po, invoice, receiving = _verified_invoice_evidence(sources={
         "po": (source_authority, "po.json"),
         "invoice": (source_authority, "invoice.json"),
         "receiving": (source_authority, "receiving.json"),
     })
+    invoice["result"]["data"].update(invoice_tax)
     plan = new_assignment(
         objective="Prepare the supported bill",
         employee_id="employee-1", workspace_id="ws_assign",
@@ -424,7 +432,7 @@ def test_invoice_request_compiles_and_reconciles_full_evidence(
         step for step in assignment["steps"]
         if step["adapter"] == "invoice.reconcile")
     assert reconcile["status"] == "applied"
-    assert Decimal(str(reconcile["result"]["value"])) == Decimal("270.00")
+    assert Decimal(str(reconcile["result"]["value"])) == Decimal(expected_value)
     assert status["assignment"]["status"] == "completed"
 
 

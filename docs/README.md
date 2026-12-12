@@ -110,6 +110,8 @@ Its coverage and the status of linked material are part of the reference audit a
 
 ## Connected business-workflow implementation
 
+Use the [supplier bill review guide](guides/BOOKKEEPING_REVIEW.md) to compare an invoice with a purchase order and receiving record, then prepare questions for an accountant.
+
 [Two-agent Brennan work orders](engineering/brennan/README.md) cover WorkDrive/OneDrive
 knowledge, Zoho/Microsoft integration, quote preparation, bookkeeping and complex
 durable work. They are implementation requirements, not additional acceptance claims.
