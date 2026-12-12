@@ -15,6 +15,14 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { useToast } from "../ui/use-toast";
 import { cn } from "../../lib/utils";
+import {
+    parseProviderCheckResponse,
+    parseStarterCheckResponse,
+    STARTER_CHECK_COPY,
+    PROVIDER_CHECK_COPY,
+    StarterCheckResult,
+    ProviderCheckState,
+} from "@/lib/provider-checks";
 
 interface OnboardingWizardProps {
     isOpen: boolean;
@@ -50,15 +58,6 @@ const API_KEY_PROVIDERS = [
 const FIRST_USE_GUIDE_URL =
     "https://github.com/rush86999/atom#try-atom-locally";
 
-type ProviderCheckKind =
-    | "success"
-    | "empty"
-    | "unavailable"
-    | "auth"
-    | "quota"
-    | "malformed"
-    | "configured_unavailable";
-
 interface SavedProvider {
     id: string;
     label: string;
@@ -69,350 +68,6 @@ type OllamaProbeKind =
     | "empty"
     | "unreadable"
     | "unavailable";
-
-interface ProviderCheckState {
-    kind: ProviderCheckKind;
-    models: string[];
-    modelCount: number | null;
-    configuredModel: string | null;
-}
-
-const PROVIDER_CHECK_COPY: Record<
-    ProviderCheckKind,
-    { title: string; description: string; className: string }
-> = {
-    success: {
-        title: "Model catalogue available",
-        description:
-            "The catalogue lists models the provider offers. This does not measure task quality or confirm the configured model will run. No task or inference was run.",
-        className:
-            "border-green-200 bg-green-50 text-green-900 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200",
-    },
-    empty: {
-        title: "No models in catalogue",
-        description:
-            "Pull a model for Ollama or confirm model access, then check again. You can continue without a model and configure it later in Settings → AI.",
-        className:
-            "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
-    },
-    unavailable: {
-        title: "Provider unavailable",
-        description:
-            "Confirm it is running, check your network, and try again. You can continue without a model and configure it later in Settings → AI.",
-        className:
-            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
-    },
-    auth: {
-        title: "Provider authentication failed",
-        description:
-            "Re-enter a valid API key in Settings → AI, then check again. You can continue without a model.",
-        className:
-            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
-    },
-    quota: {
-        title: "Provider quota or rate limit reached",
-        description:
-            "Review the provider plan or wait and try again. You can continue without a model.",
-        className:
-            "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
-    },
-    malformed: {
-        title: "Unexpected provider response",
-        description:
-            "The provider check returned an unexpected response. Try again. If it persists, re-save the provider in Settings → AI.",
-        className:
-            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
-    },
-    configured_unavailable: {
-        title: "Configured model not available",
-        description:
-            "The returned catalogue does not include the configured model. Update the model or provider in Settings → AI.",
-        className:
-            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
-    },
-};
-
-// Backend statuses are the source of truth. Fall back to transport/HTTP
-// classification only when the payload does not carry one of these.
-const PROVIDER_STATUS_KIND: Record<string, ProviderCheckKind> = {
-    authentication_failed: "auth",
-    usage_limit: "quota",
-    unavailable: "unavailable",
-    // Older backends used these aliases.
-    auth_error: "auth",
-    quota_exceeded: "quota",
-};
-
-const classifyProviderCheckFailure = (
-    httpStatus: number,
-    status: string,
-    message: string
-): ProviderCheckKind => {
-    const text = `${status} ${message}`.toLowerCase();
-    if (
-        httpStatus === 401 ||
-        httpStatus === 403 ||
-        /auth|unauthor|(invalid|incorrect|expired|rejected)[_\s-]*(api[_\s-]*)?key|api[_\s-]*key[_\s-]*(invalid|incorrect|expired|rejected)|forbidden|permission|credential/.test(text)
-    ) {
-        return "auth";
-    }
-    if (
-        httpStatus === 402 ||
-        httpStatus === 429 ||
-        /quota|rate[_\s-]*limit|billing|credit|too many/.test(text)
-    ) {
-        return "quota";
-    }
-    if (
-        status === "empty" ||
-        /no[_\s-]*models?|empty([_\s-]+model)?[_\s-]*catalogue|empty catalogue|model[_\s-]*not[_\s-]*found/.test(text)
-    ) {
-        return "empty";
-    }
-    if (
-        httpStatus >= 500 ||
-        /unavailable|unreachable|refused|timeout|timed out|time out|network|offline|connect/.test(text)
-    ) {
-        return "unavailable";
-    }
-    return "unavailable";
-};
-
-// POST /api/ai/providers/{id}/test returns
-// {success, data: {ok, status, message, model?, model_count?, configured_model_available?, sample_models?}}.
-// model_count and configured_model_available are optional on older APIs.
-// Only a nonempty sample_models catalogue confirms that models are available;
-// it never proves that the configured model itself can run.
-const readModelMetadata = (data: any) => {
-    const rawCount = data?.model_count;
-    const modelCount =
-        typeof rawCount === "number" && Number.isFinite(rawCount) && rawCount >= 0
-            ? Math.floor(rawCount)
-            : null;
-    const configuredModel =
-        typeof data?.model === "string" && data.model.trim().length > 0
-            ? data.model.trim()
-            : null;
-    const configuredModelAvailable =
-        typeof data?.configured_model_available === "boolean"
-            ? data.configured_model_available
-            : null;
-    return { modelCount, configuredModel, configuredModelAvailable };
-};
-
-const parseProviderCheckResponse = (
-    httpOk: boolean,
-    httpStatus: number,
-    body: any
-): ProviderCheckState => {
-    const envelope = body && typeof body === "object" ? body : null;
-    const data =
-        envelope?.data && typeof envelope.data === "object" && !Array.isArray(envelope.data)
-            ? envelope.data
-            : null;
-    const { modelCount, configuredModel, configuredModelAvailable } = readModelMetadata(data);
-    const status = typeof data?.status === "string" ? data.status.toLowerCase() : "";
-    // Structured backend failure categories are authoritative even if the
-    // envelope did not also set ok/success to false.
-    const failed =
-        !httpOk ||
-        envelope?.success === false ||
-        data?.ok === false ||
-        Boolean(PROVIDER_STATUS_KIND[status]);
-
-    if (failed) {
-        const message =
-            typeof data?.message === "string"
-                ? data.message
-                : typeof envelope?.message === "string"
-                    ? envelope.message
-                    : typeof body?.detail === "string"
-                        ? body.detail
-                        : "";
-        return {
-            kind:
-                PROVIDER_STATUS_KIND[status] ??
-                classifyProviderCheckFailure(httpStatus, status, message),
-            models: [],
-            modelCount,
-            configuredModel,
-        };
-    }
-
-    if (!data) {
-        return { kind: "malformed", models: [], modelCount: null, configuredModel: null };
-    }
-
-    const catalogue = data.sample_models;
-    const models = Array.isArray(catalogue)
-        ? (catalogue as unknown[])
-              .filter((model): model is string => typeof model === "string")
-              .map((model) => model.trim())
-              .filter((model) => model.length > 0)
-        : [];
-    const metadata = { modelCount, configuredModel };
-
-    // The backend explicitly says the configured model is not in the catalogue.
-    if (configuredModelAvailable === false) {
-        return { kind: "configured_unavailable", models, ...metadata };
-    }
-
-    // A confirmed configured model is a vetted selector option even when the
-    // short catalogue sample omits it. Unknown availability never adds it.
-    const vettedModels =
-        configuredModelAvailable === true &&
-        configuredModel &&
-        !models.includes(configuredModel)
-            ? [...models, configuredModel]
-            : models;
-
-    if (catalogue === undefined || catalogue === null) {
-        // Older APIs may omit sample_models; a positive model_count still
-        // confirms catalogue availability without proving the configured model.
-        if (vettedModels.length > 0 || (modelCount !== null && modelCount > 0)) {
-            return { kind: "success", models: vettedModels, ...metadata };
-        }
-        return { kind: "empty", models: [], ...metadata };
-    }
-    if (!Array.isArray(catalogue)) {
-        return { kind: "malformed", models: [], ...metadata };
-    }
-    if (!catalogue.every((model: unknown) => typeof model === "string")) {
-        return { kind: "malformed", models: [], ...metadata };
-    }
-
-    if (vettedModels.length === 0) return { kind: "empty", models: [], ...metadata };
-    return { kind: "success", models: vettedModels, ...metadata };
-};
-
-type StarterCheckKind =
-    | "passed"
-    | "wrong_answer"
-    | "route_mismatch"
-    | "unavailable"
-    | "refused"
-    | "timeout"
-    | "malformed";
-
-interface StarterCheckResult {
-    kind: StarterCheckKind;
-    provider: string | null;
-    model: string | null;
-}
-
-const STARTER_CHECK_COPY: Record<
-    StarterCheckKind,
-    { title: string; description: string; className: string }
-> = {
-    passed: {
-        title: "Sample passed",
-        description:
-            "One synthetic sample passed. This does not qualify a task or verify other settings. Before sending a draft, review each fact against its source.",
-        className:
-            "border-green-200 bg-green-50 text-green-900 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200",
-    },
-    wrong_answer: {
-        title: "Sample did not pass",
-        description:
-            "The model replied but the answer did not match the sample.",
-        className:
-            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
-    },
-    route_mismatch: {
-        title: "Sample routed elsewhere",
-        description:
-            "The response did not come from the selected provider and model. Try again, or re-save the provider in Settings → AI.",
-        className:
-            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
-    },
-    unavailable: {
-        title: "Sample check unavailable",
-        description:
-            "The provider could not be reached. Confirm it is running, check your network, and try again.",
-        className:
-            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
-    },
-    refused: {
-        title: "Sample check refused",
-        description:
-            "The provider declined the sample request. Check provider access or quota in Settings → AI, then try again.",
-        className:
-            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
-    },
-    timeout: {
-        title: "Sample check timed out",
-        description:
-            "Model did not answer in time. If it is warming up, try again when ready.",
-        className:
-            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
-    },
-    malformed: {
-        title: "Unexpected sample response",
-        description:
-            "The provider answered, but this model did not return the requested structured sample. Choose a different model, or review the provider in Settings → AI.",
-        className:
-            "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
-    },
-};
-
-const STARTER_FAILURE_STATUS: Record<string, StarterCheckKind> = {
-    wrong_answer: "wrong_answer",
-    route_mismatch: "route_mismatch",
-    unavailable: "unavailable",
-    refused: "refused",
-    timeout: "timeout",
-    // A successful wire response whose structured sample was unusable.
-    malformed_response: "malformed",
-    malformed: "malformed",
-};
-
-// POST /api/ai/providers/{id}/starter-check returns
-// {success, data: {status, passed, provider, model}, message}.
-// A pass is shown only when the complete envelope is positive and the
-// returned provider/model exactly match what was requested. Backend message
-// text is never surfaced; failures map to fixed, actionable recovery copy.
-const parseStarterCheckResponse = (
-    httpOk: boolean,
-    providerId: string,
-    modelId: string,
-    body: any
-): StarterCheckResult => {
-    const envelope = body && typeof body === "object" ? body : null;
-    const data =
-        envelope?.data && typeof envelope.data === "object" && !Array.isArray(envelope.data)
-            ? envelope.data
-            : null;
-    const status = typeof data?.status === "string" ? data.status.trim().toLowerCase() : "";
-    const provider = typeof data?.provider === "string" ? data.provider.trim() : null;
-    const model = typeof data?.model === "string" ? data.model.trim() : null;
-    const passed = data?.passed === true;
-
-    if (
-        httpOk &&
-        envelope?.success === true &&
-        passed &&
-        status === "passed" &&
-        provider === providerId &&
-        model === modelId
-    ) {
-        return { kind: "passed", provider, model };
-    }
-
-    if (
-        data &&
-        envelope?.success === true &&
-        passed &&
-        (provider !== providerId || model !== modelId)
-    ) {
-        return { kind: "route_mismatch", provider, model };
-    }
-
-    const statusKind = STARTER_FAILURE_STATUS[status];
-    if (statusKind) return { kind: statusKind, provider, model };
-    if (!httpOk) return { kind: "unavailable", provider, model };
-    // Anything else that is not a complete, exact pass gets generic recovery.
-    return { kind: "malformed", provider, model };
-};
 
 export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     isOpen,
@@ -781,10 +436,16 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 nextCheck.models.includes(nextCheck.configuredModel)
                     ? nextCheck.configuredModel
                     : null;
+            // When the configured model is unavailable, don't silently pick a
+            // different default for the optional sample. Require an explicit
+            // choice so testing another model is clearly separate from the
+            // saved default.
             setStarterModel(
-                nextCheck.models.length > 0
-                    ? confirmedConfigured ?? nextCheck.models[0]
-                    : ""
+                nextCheck.kind === "configured_unavailable"
+                    ? ""
+                    : nextCheck.models.length > 0
+                        ? confirmedConfigured ?? nextCheck.models[0]
+                        : ""
             );
         } catch {
             if (providerCheckRequestRef.current !== requestId) return;
@@ -1282,6 +943,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                 }
                                                 disabled={starterChecking}
                                             >
+                                                {providerCheck?.kind ===
+                                                    "configured_unavailable" && (
+                                                    <option value="" disabled>
+                                                        Choose a model to test
+                                                    </option>
+                                                )}
                                                 {starterModels.map((modelId) => (
                                                     <option key={modelId} value={modelId}>
                                                         {modelId}
@@ -1294,6 +961,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                 and may incur provider usage. It needs no
                                                 user data.
                                             </p>
+                                            {providerCheck?.kind ===
+                                                "configured_unavailable" && (
+                                                <p className="text-xs text-muted-foreground">
+                                                    Testing another model here does not
+                                                    change your default.
+                                                </p>
+                                            )}
                                             <Button
                                                 type="button"
                                                 size="sm"

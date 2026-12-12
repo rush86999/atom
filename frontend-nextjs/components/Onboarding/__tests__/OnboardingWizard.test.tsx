@@ -692,6 +692,32 @@ describe('OnboardingWizard', () => {
     expect(
       screen.getByRole('link', { name: /Open Settings → AI/i })
     ).toHaveAttribute('href', '/settings/ai');
+
+    // No alternative is preselected: the sample starts empty and Run stays
+    // disabled until the user explicitly picks a model.
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    expect(modelSelect.value).toBe('');
+    const placeholder = modelSelect.querySelector(
+      'option[value=""]'
+    ) as HTMLOptionElement;
+    expect(placeholder).toHaveTextContent('Choose a model to test');
+    expect(placeholder).toBeDisabled();
+
+    const run = screen.getByRole('button', { name: /Run one sample check/i });
+    expect(run).toBeDisabled();
+
+    const fetchMock = global.fetch as jest.Mock;
+    const starterCalls = () =>
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes('/starter-check')
+      );
+    expect(starterCalls()).toHaveLength(0);
+
+    fireEvent.change(modelSelect, { target: { value: 'gpt-4o-mini' } });
+    expect(run).toBeEnabled();
+    expect(starterCalls()).toHaveLength(0);
   });
 
   it('offers a confirmed configured model even when the catalogue sample omits it', async () => {
@@ -873,7 +899,7 @@ describe('OnboardingWizard', () => {
   it.each([
     ['wrong_answer', /did not match the sample/i],
     ['route_mismatch', /did not come from the selected provider and model/i],
-    ['unavailable', /could not be reached/i],
+    ['unavailable', /selected model was unavailable for this request/i],
     ['refused', /declined the sample request/i],
     ['timeout', /Model did not answer in time\. If it is warming up, try again when ready\./],
     ['malformed_response', /Choose a different model/i],
