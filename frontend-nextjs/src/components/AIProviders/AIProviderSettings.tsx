@@ -1279,11 +1279,12 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
 
         .providers-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+          grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
           gap: 20px;
         }
 
         .provider-card {
+          min-width: 0;
           border: 1px solid #e9ecef;
           border-radius: 8px;
           padding: 20px;
@@ -1300,17 +1301,26 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
 
         .provider-header {
           display: flex;
+          flex-wrap: wrap;
           justify-content: space-between;
           align-items: flex-start;
+          gap: 8px;
           margin-bottom: 10px;
+        }
+
+        .provider-header > * {
+          min-width: 0;
         }
 
         .provider-header h3 {
           margin: 0;
           color: #333;
+          overflow-wrap: anywhere;
         }
 
         .status-badge {
+          max-width: 100%;
+          overflow-wrap: anywhere;
           padding: 4px 8px;
           border-radius: 4px;
           font-size: 0.8rem;
@@ -1336,6 +1346,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
           color: #666;
           margin-bottom: 15px;
           line-height: 1.4;
+          overflow-wrap: anywhere;
         }
 
         .provider-details {
@@ -1345,12 +1356,20 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
         .detail {
           margin-bottom: 5px;
           font-size: 0.9rem;
+          overflow-wrap: anywhere;
         }
 
         .provider-actions {
           display: flex;
           flex-direction: column;
           gap: 10px;
+          min-width: 0;
+        }
+
+        .provider-actions button,
+        .provider-actions .key-input {
+          max-width: 100%;
+          box-sizing: border-box;
         }
 
         .key-input-section {
@@ -1360,6 +1379,9 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
         }
 
         .key-input {
+          min-width: 0;
+          max-width: 100%;
+          box-sizing: border-box;
           padding: 8px 12px;
           border: 1px solid #ddd;
           border-radius: 4px;
@@ -1492,7 +1514,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
 
         @media (max-width: 768px) {
           .providers-grid {
-            grid-template-columns: 1fr;
+            grid-template-columns: minmax(0, 1fr);
           }
 
           .summary-stats {

@@ -265,7 +265,7 @@ export const STARTER_CHECK_COPY: Record<
     unavailable: {
         title: "Sample check unavailable",
         description:
-            "The provider could not be reached. Confirm it is running, check your network, and try again.",
+            "The selected model was unavailable for this request. Check that its runtime is running and that you can access the model, then retry or choose another model.",
         className:
             "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
     },

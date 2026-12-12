@@ -873,7 +873,7 @@ describe('OnboardingWizard', () => {
   it.each([
     ['wrong_answer', /did not match the sample/i],
     ['route_mismatch', /did not come from the selected provider and model/i],
-    ['unavailable', /could not be reached/i],
+    ['unavailable', /selected model was unavailable for this request/i],
     ['refused', /declined the sample request/i],
     ['timeout', /Model did not answer in time\. If it is warming up, try again when ready\./],
     ['malformed_response', /Choose a different model/i],
