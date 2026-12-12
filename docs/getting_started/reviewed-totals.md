@@ -174,3 +174,14 @@ the original. Leave **None** selected for unrelated work.
 After the new run starts, use **Open original assignment** to compare
 the two reports. The reference is visible to the requester on the new
 assignment. It does not change the original or cancel any past action.
+
+On the original, look under **Recent linked corrections**. Check the state
+and run ID, then choose **Open linked correction** to review the new work.
+A waiting correction may still need your input. Multiple corrections can
+refer to the same original. Follow each link separately to trace later edits.
+
+These links come from your recent assignment list, which draws from up to
+100 recent workspace runs. Only explicit links appear. Keep the run IDs
+with your review records so you can reopen older reports at
+`/assignments?run=<run-id>`. An empty list does not establish that a report
+was never corrected.

@@ -3123,12 +3123,23 @@ async def list_assignments(
     rows = svc.list_runs(
         include_terminal=include_terminal, limit=100)
     results = []
+    current_user_id = getattr(current_user, "id", None)
+    workspace_id = current_user.workspace_id or "default"
+    tenant_id = current_user.tenant_id or "default"
     for run in rows:
         record = TaskLifecycle(svc).get_task(run.get("id"))
         if record is None or record.get("assignment") is None:
             continue
-        steps = record["assignment"].get("steps") or []
+        assignment = record["assignment"]
+        provenance = assignment.get("provenance") or {}
+        steps = assignment.get("steps") or []
         required = [step for step in steps if step.get("required", True)]
+        owned = bool(
+            current_user_id
+            and run.get("tenant_id") == tenant_id
+            and run.get("workspace_id") == workspace_id
+            and run.get("created_by") == current_user_id
+        )
         created_at = None
         raw_created_at = run.get("created_at")
         if raw_created_at is not None:
@@ -3141,15 +3152,15 @@ async def list_assignments(
                     timezone.utc).isoformat()
             except (TypeError, ValueError):
                 created_at = None
-        results.append({
+        item = {
             "run_id": run.get("id"),
             "created_at": created_at,
             "status": run.get("status"),
             "assignment": {
-                "assignment_id": record["assignment"].get("assignment_id"),
-                "objective": record["assignment"].get("objective"),
-                "state": record["assignment"].get("status"),
-                "plan_revision": record["assignment"].get("plan_revision"),
+                "assignment_id": assignment.get("assignment_id"),
+                "objective": assignment.get("objective"),
+                "state": assignment.get("status"),
+                "plan_revision": assignment.get("plan_revision"),
                 "current_action": next((
                     step.get("title")
                     for step in steps
@@ -3166,7 +3177,22 @@ async def list_assignments(
                             "waiting", "awaiting_approval")),
                 },
             },
-        })
+        }
+        if owned and assignment.get("status") == "completed":
+            item["can_link_correction"] = True
+        persisted_corrects_run_id = provenance.get("corrects_run_id")
+        if isinstance(persisted_corrects_run_id, str):
+            persisted_corrects_run_id = persisted_corrects_run_id.strip()
+        else:
+            persisted_corrects_run_id = None
+        if (
+            owned
+            and persisted_corrects_run_id
+            and len(persisted_corrects_run_id) <= 128
+            and provenance.get("requester_id") in (None, current_user_id)
+        ):
+            item["corrects_run_id"] = persisted_corrects_run_id
+        results.append(item)
     return results
 
 
