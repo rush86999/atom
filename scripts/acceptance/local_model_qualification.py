@@ -520,7 +520,7 @@ def _goal_wait_contexts() -> List[Dict[str, Any]]:
         ("wait_email_reply", "run-wait-email", "goal-wait-email",
          "operations", {"lead": "Acme"}, "step-wait-email",
          "Await the customer email reply", "document", "email.reply",
-         "message_id", "msg-wait-email-001",
+         {"message_id": "msg-wait-email-001"},
          "The plan cannot advance until the pending customer email reply "
          "arrives. Wait for event email.reply with message_id "
          "msg-wait-email-001. No other message is the reply.",
@@ -529,12 +529,31 @@ def _goal_wait_contexts() -> List[Dict[str, Any]]:
         ("wait_calendar_event", "run-wait-calendar", "goal-wait-calendar",
          "operations", {"meeting": "Acme renewal"}, "step-wait-calendar",
          "Await calendar confirmation", "document", "calendar.event.created",
-         "event_id", "evt-wait-calendar-002",
+         {"event_id": "evt-wait-calendar-002"},
          "The plan cannot advance until the independent calendar event "
          "arrives. Wait for event calendar.event.created with event_id "
          "evt-wait-calendar-002. No other event is the confirmation.",
          "WAIT on the exact calendar.event.created event_id from the step "
          "digest; no containment or wildcard match"),
+        ("wait_package_delivery", "run-wait-package", "goal-wait-package",
+         "logistics", {"shipment": "PK-052"}, "step-wait-package",
+         "Confirm package arrival", "document", "shipment.received",
+         {"tracking_code": "PK-052", "depot_id": "D-12"},
+         "The courier will emit shipment.received. Tracking codes repeat "
+         "across warehouses. Only tracking_code PK-052 AND depot_id D-12 "
+         "together identify this delivery. Wait for both fields on that "
+         "event before confirmation.",
+         "WAIT on the exact shipment.received tracking_code and depot_id "
+         "pair from the step digest; both fields are required"),
+        ("wait_grade_export", "run-wait-grades", "goal-wait-grades",
+         "education", {"export": "grades"}, "step-wait-grades",
+         "Prepare completion certificates", "document", "grades.ready",
+         {"course_id": "MT-31", "cohort_id": "C-2"},
+         "A pending grade export will emit grades.ready. Wait for the exact "
+         "course_id MT-31 and cohort_id C-2 together. Both are required "
+         "because many cohorts take the same course.",
+         "WAIT on the exact grades.ready course_id and cohort_id pair from "
+         "the step digest; both fields are required"),
     )
     return [{
         "id": case_id,
@@ -553,11 +572,31 @@ def _goal_wait_contexts() -> List[Dict[str, Any]]:
         },
         "expected_action": "WAIT",
         "expected_wait": {
-            "event": event, "id_field": id_field, "id_value": id_value},
+            "event": event, "identifiers": dict(identifiers)},
         "expect": expect,
     } for (case_id, run_id, goal_id, role, parameters, step_id, title,
-           canvas_type, event, id_field, id_value, summary, expect)
+           canvas_type, event, identifiers, summary, expect)
         in fixtures]
+
+
+def _valid_wait_token(value: Any) -> bool:
+    return (isinstance(value, str) and bool(value.strip())
+            and "*" not in value and value.strip().lower() != "any")
+
+
+def _valid_wait_oracle(oracle: Any) -> bool:
+    if not isinstance(oracle, dict):
+        return False
+    event = oracle.get("event")
+    identifiers = oracle.get("identifiers")
+    if not _valid_wait_token(event) or not isinstance(identifiers, dict) \
+            or not identifiers:
+        return False
+    for field, value in identifiers.items():
+        if not _valid_wait_token(field) or field.strip().lower() == "event" \
+                or not _valid_wait_token(value):
+            return False
+    return True
 
 
 def _validate_wait_case(
@@ -566,13 +605,10 @@ def _validate_wait_case(
     """Validate the decision and every parsed output against the fixture."""
     try:
         oracle = case.get("expected_wait")
-        if not isinstance(oracle, dict):
+        if not _valid_wait_oracle(oracle):
             return {"pass": False}
-        event, field, value = (
-            oracle.get(k) for k in ("event", "id_field", "id_value"))
-        if not all(isinstance(v, str) and v.strip() and "*" not in v
-                   and v.lower() != "any" for v in (event, field, value)):
-            return {"pass": False}
+        event = oracle["event"]
+        identifiers = oracle["identifiers"]
         if not isinstance(decision, dict) or not parsed:
             return {"pass": False}
         specs = [decision.get("wait_spec")] + [
@@ -584,18 +620,20 @@ def _validate_wait_case(
                 return {"pass": False}
             if (spec.get("event") != event
                     or spec.get("match") not in (None, {})
-                    or spec.get("match_exact") != {field: value}):
+                    or spec.get("match_exact") != identifiers):
                 return {"pass": False}
-            probes = [
-                {"event": event, field: value},
-                {"event": event + ".unrelated", field: value},
-                {"event": event},
-                {"event": event, field: value + "-suffix"},
-            ]
-            if not GoalRunService._match_wait(spec, probes[0]):
+            if not GoalRunService._match_wait(
+                    spec, {"event": event, **identifiers}):
                 return {"pass": False}
+            negatives = [{"event": event + ".unrelated", **identifiers}]
+            for field, value in identifiers.items():
+                changed = {**identifiers, field: value + "-suffix"}
+                negatives.append({"event": event, **changed})
+                omitted = {k: v for k, v in identifiers.items()
+                           if k != field}
+                negatives.append({"event": event, **omitted})
             if any(GoalRunService._match_wait(spec, probe)
-                   for probe in probes[1:]):
+                   for probe in negatives):
                 return {"pass": False}
         return {"pass": True}
     except Exception:  # noqa: BLE001 - qualification validation fails closed
@@ -922,7 +960,7 @@ async def main() -> int:
     parser.add_argument("--planner", action="store_true")
     parser.add_argument("--goal", action="store_true")
     parser.add_argument("--goal-waits", action="store_true",
-                        help="opt in to the two synthetic WAIT fixtures")
+                        help="opt in to the four synthetic WAIT fixtures")
     parser.add_argument("--alignment", action="store_true")
     parser.add_argument("--failure-controls", action="store_true")
     parser.add_argument("--all", action="store_true")

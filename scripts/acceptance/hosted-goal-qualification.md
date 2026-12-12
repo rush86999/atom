@@ -45,7 +45,7 @@ a model for unrelated work, promote an agent or grant it authority to act.
 
 The two hosted decisions above do not test whether a suspended task can
 resume. Before using a local model for event-driven work, try the optional
-email and calendar cases with a running Ollama instance. Use your installed
+email, calendar, shipping and education cases with Ollama. Use your installed
 model name and a context window of at least 16,384 tokens.
 
 ```sh
@@ -56,14 +56,33 @@ PYTHONPATH=backend python scripts/acceptance/local_model_qualification.py \
 cat "$out/report.json"
 ```
 
-Look for two qualified cases under `goal_waits`. Each decision must name
-the expected event and match its identifier exactly. Atom tries the
+Look for four qualified cases under `goal_waits`. Each decision must name
+the expected event and match every identifier exactly. Atom tries the
 actual matcher with the intended event, then with an unrelated event,
 a missing identifier and an identifier with extra characters. Only the
-first should wake the task. If `expected_action_match` is true but
+first should wake the task. A tracking code can repeat at another depot,
+and a course can have several cohorts. In those cases the check changes
+and omits each identifier separately. If `expected_action_match` is true but
 `wait_validation_pass` is false, inspect the event and identifier in
 `decision.wait_spec` before relying on the model.
 
 This flag is separate from `--all`. It returns exit code 1 on failed
 qualification and 2 when the context preflight blocks the run. The examples
 are synthetic. Verify delivery from the real integration separately.
+
+### When a wait falls back to human review
+
+Keep review enabled. Check the local server log for an output limit before
+changing the workflow. If your model supports a direct answer mode, test
+it on a dedicated instance with the same synthetic cases. Otherwise, try
+a stronger model approved for your data. Repeat the check whenever the
+model, build or serving settings change.
+
+For example, with MLX LM 0.32.2 and Qwen3.5-4B-4bit, a two-identifier
+course request hit the 1,200-token limit on two attempts. Starting the
+local MLX server with `--chat-template-args '{"enable_thinking":false}'`
+let the same request return both identifiers within the limit. The
+intended event resumed the task in the matcher and five unrelated or
+incomplete variants did not. This is an MLX server option. The Ollama
+command above uses a different server. These observations cover synthetic
+decisions only and grant no permission to act.

@@ -114,6 +114,11 @@ model guesses, keep review enabled and repeat the same examples with a
 hosted model using synthetic data. For a development check, see
 [how to verify the model build and both routing decisions](../../scripts/acceptance/hosted-goal-qualification.md).
 
+For tasks that wait on another system, try two records with the same
+reference in different locations. Only the intended record should resume
+the task. [Check event matching with a local model](../../scripts/acceptance/hosted-goal-qualification.md#check-event-waits-separately-on-a-local-model)
+before relying on unattended follow-up.
+
 Connectors need their own grants and source access. The accepted Microsoft
 read-only and one-use Outlook send qualifications are bounded historical
 records, not permission for new sends or proof that every connector works.
