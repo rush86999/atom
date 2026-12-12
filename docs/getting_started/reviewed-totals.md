@@ -142,6 +142,21 @@ Open the document and compare rows **2** and **4** with the source revision.
 The count measures records. If a person has completed two courses, both
 records count. To count people, first use a source with one row per person.
 
+### Show a label beside each matching row
+
+For a document that counts rows or sums a numeric column, choose a row
+label in the same section as **All rows**. For the training example,
+choose **Course** instead of **Automatic**. Check that the findings show
+Writing on row 2 and Music on row 4. A label helps you find a record.
+Two rows with the same label still count twice.
+
+Choose a column whose values you can share with the report’s readers.
+For example, use a case number if names should stay private. **Automatic**
+keeps the existing choice of identifier or source row number. Review the
+download before sharing it. A blank label falls back to the source row.
+When a report retains only a sample, use the source revision to check
+the remaining matches.
+
 ### Verify a zero count
 
 Repeat the training example with **Status** set to `Overdue`. The worksheet

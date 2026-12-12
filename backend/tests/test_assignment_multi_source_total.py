@@ -188,6 +188,105 @@ def env(tmp_path):
     }
 
 
+def test_identity_column_propagates_to_single_and_multi_source_aggregates(
+        tmp_path):
+    first = _planner_source(tmp_path, "Data01")
+    second = _planner_source(tmp_path, "Data02")
+    aggregate = {"aggregate": {
+        "operation": "sum",
+        "value_column": "Total",
+        "identity_column": "Item",
+    }}
+
+    single = _plan([first], tmp_path, calculation=aggregate)
+    single_step = next(item for item in single["steps"]
+                       if item["adapter"] == "dataset.aggregate")
+    assert single_step["inputs"]["identity_column"] == "Item"
+
+    multi = _plan([first, second], tmp_path, calculation=aggregate)
+    multi_step = next(item for item in multi["steps"]
+                      if item["adapter"] == "dataset.aggregate")
+    assert multi_step["inputs"]["identity_column"] == "Item"
+
+    without = _plan([first], tmp_path, calculation={
+        "aggregate": {"operation": "sum", "value_column": "Total"}})
+    without_step = next(item for item in without["steps"]
+                        if item["adapter"] == "dataset.aggregate")
+    assert "identity_column" not in without_step["inputs"]
+
+
+def test_identity_column_explicit_source_index_override(tmp_path):
+    first = _planner_source(tmp_path, "Data01")
+    second = _planner_source(tmp_path, "Data02")
+    plan = _plan([first, second], tmp_path, calculation={
+        "aggregate": {
+            "operation": "sum",
+            "value_column": "Total",
+            "identity_column": "Item",
+        },
+        "source_index": 0,
+    })
+    named = next(item for item in plan["steps"]
+                 if item["step_id"] == "source-1")
+    other = next(item for item in plan["steps"]
+                 if item["step_id"] == "source-2")
+    assert named["adapter"] == "dataset.aggregate"
+    assert named["inputs"]["identity_column"] == "Item"
+    assert other["adapter"] == "dataset.read"
+    assert "identity_column" not in other["inputs"]
+
+
+def test_identity_column_explicit_override_executes(
+        env, tmp_path, monkeypatch):
+    sheets = {"Data01": [2.0], "Data02": [3.0]}
+    _db, sources = _catalog(tmp_path, monkeypatch, sheets)
+    plan = _plan(
+        sources, env["tmp"],
+        calculation={"aggregate": {
+            "operation": "sum", "value_column": "Total",
+            "identity_column": "Item"}},
+        deliverable_path=env["tmp"] / "office" / "identity.docx")
+    record = env["executor"].create_assignment(
+        "conv-identity", plan["objective"], assignment=plan,
+        employee_id=USER, workspace_id=WORKSPACE, tenant_id=TENANT)
+    asyncio.run(env["executor"].execute(record["run_id"]))
+
+    status = env["executor"].status(record["run_id"])
+    assert status["assignment"]["status"] == "completed", status
+    assert not status["open_gaps"], status["open_gaps"]
+    durable = env["lifecycle"].get_task(record["run_id"])
+    aggregate = next(
+        step for step in durable["assignment"]["steps"]
+        if step["adapter"] == "dataset.aggregate")
+    assert aggregate["inputs"]["identity_column"] == "Item"
+    assert aggregate["result"]["selected_count"] == 2
+
+
+@pytest.mark.parametrize("identity_column", [
+    "MissingColumn",   # invalid: not an existing column
+    None,              # missing: present but no column supplied
+    "",                # missing: present but blank
+    "__sheet_row",     # internal: leading underscore
+])
+def test_identity_column_invalid_missing_or_internal_is_blocked(
+        env, tmp_path, monkeypatch, identity_column):
+    _db, sources = _catalog(tmp_path, monkeypatch, {"Data01": [1.0]})
+    plan = _plan(
+        sources, env["tmp"],
+        calculation={"aggregate": {
+            "operation": "sum", "value_column": "Total",
+            "identity_column": identity_column}},
+        deliverable_path=env["tmp"] / "office" / "blocked.docx")
+    record = env["executor"].create_assignment(
+        "conv-identity-blocked", plan["objective"], assignment=plan,
+        employee_id=USER, workspace_id=WORKSPACE, tenant_id=TENANT)
+    asyncio.run(env["executor"].execute(record["run_id"]))
+
+    status = env["executor"].status(record["run_id"])
+    assert status["assignment"]["status"] != "completed", status
+    assert any(gap.get("concept") == "identity_column"
+               for gap in status["open_gaps"]), status["open_gaps"]
+
 def test_aggregate_without_source_index_covers_every_source(tmp_path):
     sources = [_planner_source(tmp_path, "Data01"),
                _planner_source(tmp_path, "Data02")]
