@@ -711,3 +711,110 @@ class TestStarterModelCheck:
         assert body["success"] is False
         assert body["data"]["status"] == "unavailable"
         assert body["data"]["passed"] is False
+
+    def test_strict_schema_accepts_exact_json_sample(self):
+        routes = self._routes()
+        result = routes._StarterSampleResult.model_validate_json(
+            '{"quantity": 7, "unit_price": 8, "total": 56}'
+        )
+
+        assert routes._starter_answer_matches(result) is True
+        assert result.model_fields_set == {
+            "quantity", "unit_price", "total"}
+
+    def test_subclass_instance_matches_but_extra_fields_are_rejected(self):
+        routes = self._routes()
+
+        class _ServedStarterResult(routes._StarterSampleResult):
+            pass
+
+        result = _ServedStarterResult(**routes._STARTER_SAMPLE_EXPECTED)
+        assert routes._starter_answer_matches(result) is True
+
+        extra = _ServedStarterResult.model_construct(
+            _fields_set={"quantity", "unit_price", "total", "note"},
+            quantity=7,
+            unit_price=8,
+            total=56,
+        )
+        assert routes._starter_answer_matches(extra) is False
+
+    def test_strict_schema_rejects_wrong_json_value_types(self):
+        from pydantic import ValidationError
+
+        routes = self._routes()
+        wrong_types = (
+            '{"quantity": "7", "unit_price": 8, "total": 56}',
+            '{"quantity": 7, "unit_price": "8", "total": 56}',
+            '{"quantity": 7, "unit_price": 8, "total": "56"}',
+            '{"quantity": 7.0, "unit_price": 8, "total": 56}',
+            '{"quantity": 7, "unit_price": 8, "total": 56.0}',
+        )
+        for payload in wrong_types:
+            with pytest.raises(ValidationError):
+                routes._StarterSampleResult.model_validate_json(payload)
+
+    def test_strict_schema_rejects_extra_json_fields(self):
+        from pydantic import ValidationError
+
+        routes = self._routes()
+        with pytest.raises(ValidationError):
+            routes._StarterSampleResult.model_validate_json(
+                '{"quantity": 7, "unit_price": 8, "total": 56, '
+                '"note": "unrequested"}'
+            )
+
+    def test_strict_schema_rejects_boolean_json_values(self):
+        from pydantic import ValidationError
+
+        routes = self._routes()
+        boolean_values = (
+            '{"quantity": true, "unit_price": 8, "total": 56}',
+            '{"quantity": 7, "unit_price": false, "total": 56}',
+            '{"quantity": 7, "unit_price": 8, "total": true}',
+        )
+        for payload in boolean_values:
+            with pytest.raises(ValidationError):
+                routes._StarterSampleResult.model_validate_json(payload)
+
+    def test_wrong_integer_json_answer_keeps_wrong_answer_status(
+            self, client, monkeypatch):
+        routes = self._routes()
+        result = routes._StarterSampleResult.model_validate_json(
+            '{"quantity": 7, "unit_price": 8, "total": 57}'
+        )
+        self._install(monkeypatch, result=result)
+
+        response = self._post(client)
+
+        body = response.json()
+        assert body["success"] is False
+        assert body["data"]["status"] == "wrong_answer"
+        assert body["data"]["passed"] is False
+
+    def test_comparator_rejects_noninteger_model_construct_bypass(self):
+        routes = self._routes()
+        bypass_values = (
+            {"quantity": "7", "unit_price": 8, "total": 56},
+            {"quantity": 7, "unit_price": "8", "total": 56},
+            {"quantity": 7, "unit_price": 8, "total": "56"},
+            {"quantity": 7.0, "unit_price": 8, "total": 56},
+            {"quantity": 7, "unit_price": 8, "total": 56.0},
+            {"quantity": True, "unit_price": 8, "total": 56},
+            {"quantity": 7, "unit_price": False, "total": 56},
+        )
+        for values in bypass_values:
+            result = routes._StarterSampleResult.model_construct(**values)
+            assert routes._starter_answer_matches(result) is False
+
+        exact = routes._StarterSampleResult.model_construct(
+            quantity=7, unit_price=8, total=56)
+        assert routes._starter_answer_matches(exact) is True
+
+        extra = routes._StarterSampleResult.model_construct(
+            _fields_set={"quantity", "unit_price", "total", "note"},
+            quantity=7,
+            unit_price=8,
+            total=56,
+        )
+        assert routes._starter_answer_matches(extra) is False

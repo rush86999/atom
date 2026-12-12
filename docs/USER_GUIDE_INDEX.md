@@ -4,6 +4,7 @@
 
 Follow [Quick Start](getting_started/quick-start.md) to run `make sample`:
 **232990.00** and a downloadable DOCX under Assignments, without a provider key.
+Try [a filtered report or a quote with a separate reply draft](getting_started/reviewed-totals.md).
 Then use [Verified Workflows](demo/VERIFIED_WORKFLOWS.md) for teaching, mapping,
 correction and restart/resume. Read the [tested limits](acceptance/VERIFIER_ACCEPTANCE_2026-11-01.md)
 before relying on a particular automation or connector.

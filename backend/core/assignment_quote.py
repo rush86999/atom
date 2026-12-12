@@ -1313,6 +1313,160 @@ def _validate_term_receipt(
     return receipt
 
 
+def _price_lookup_gap(reason: str, question: str) -> NeedsContext:
+    return NeedsContext({
+        "concept": "verified_price_lookup",
+        "reason": reason,
+        "question": question,
+        "kind": "missing_evidence",
+        "next_retrieval": "re-read the authorized versioned price dataset",
+        "next_action": "read the verified price rows and retry",
+    })
+
+
+def _exact_currency_code(value: Any) -> bool:
+    """An explicitly confirmed three-letter uppercase ASCII currency code."""
+    return (
+        isinstance(value, str)
+        and len(value) == 3
+        and all("A" <= character <= "Z" for character in value)
+    )
+
+
+def _price_lookup_coverage_complete(coverage: Any) -> bool:
+    """Only an explicit complete coverage proof establishes full coverage.
+
+    An absent or merely descriptive coverage field is not proof; the read must
+    state ``complete`` as the boolean true, so a missing field never widens the
+    verified scope silently.
+    """
+    return isinstance(coverage, dict) and coverage.get("complete") is True
+
+
+def _verified_price_lookup_result(
+    price_lookup: Dict[str, Any], context: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Find the one applied, verified dataset.read result for this lookup."""
+    assignment = context.get("assignment") or {}
+    previous = context.get("previous_results") or {}
+    resource_id = _text(price_lookup.get("resource_id"))
+    version = _text(
+        price_lookup.get("source_version") or price_lookup.get("version"))
+    if not resource_id or not version:
+        raise _price_lookup_gap(
+            "the verified price lookup has no resource binding or version",
+            "Can the authorized price dataset be resolved again?")
+    candidates: List[Dict[str, Any]] = []
+    for step in assignment.get("steps") or []:
+        if not isinstance(step, dict):
+            continue
+        if _text(step.get("adapter")) != "dataset.read":
+            continue
+        if _text(step.get("status")) != "applied":
+            continue
+        step_id = _text(step.get("step_id"))
+        result = previous.get(step_id)
+        if result is None and isinstance(step.get("result"), dict):
+            result = step.get("result")
+        if not isinstance(result, dict):
+            continue
+        verification = result.get("verification")
+        if (not isinstance(verification, dict)
+                or _text(verification.get("status")) != "verified"):
+            continue
+        if _text(verification.get("resource_id")) != resource_id:
+            continue
+        if _text(verification.get("version")) != version:
+            continue
+        result_resource_id = _text(result.get("resource_id"))
+        if result_resource_id and result_resource_id != resource_id:
+            continue
+        result_version = _text(
+            result.get("source_version") or result.get("version"))
+        if result_version and result_version != version:
+            continue
+        candidates.append(result)
+    if len(candidates) != 1:
+        raise _price_lookup_gap(
+            "the verified price read is missing, stale or ambiguous",
+            "Can the authorized price dataset be read again?")
+    result = candidates[0]
+    if result.get("truncated") is not False:
+        raise _price_lookup_gap(
+            "the verified price read is truncated",
+            "Can the complete authorized price dataset be read again?")
+    if not _price_lookup_coverage_complete(result.get("coverage")):
+        raise _price_lookup_gap(
+            "the verified price read does not cover every requested row",
+            "Can the complete authorized price dataset be read again?")
+    rows = result.get("rows")
+    if not isinstance(rows, list) or not rows:
+        raise _price_lookup_gap(
+            "the verified price read returned no rows",
+            "Can the authorized price dataset be read again?")
+    matched_count = result.get("matched_count")
+    if type(matched_count) is not int or matched_count != len(rows):
+        raise _price_lookup_gap(
+            "the verified price read row count is incomplete",
+            "Can the complete authorized price dataset be read again?")
+    return result
+
+
+def _apply_verified_price_lookup(
+    inputs: Dict[str, Any], context: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    raw_lookup = inputs.get("price_lookup")
+    if raw_lookup is None:
+        return list(inputs.get("line_items") or [])
+    if not isinstance(raw_lookup, dict):
+        raise _price_lookup_gap(
+            "the verified price lookup mapping is not an object",
+            "Which columns identify the item, price and currency?")
+    source_binding = inputs.get("source_binding")
+    if not isinstance(source_binding, dict):
+        source_binding = {}
+    lookup = {
+        key: _text(raw_lookup.get(key))
+        for key in ("item_column", "price_column", "currency_column")
+    }
+    if "confirmed_price_currency" in raw_lookup:
+        confirmed_value = raw_lookup.get("confirmed_price_currency")
+        confirmed_currency = _text(confirmed_value)
+        if "currency_column" in raw_lookup:
+            raise _price_lookup_gap(
+                "the verified price lookup cannot combine a currency column "
+                "with a confirmed price currency",
+                "Which one currency authority applies to the price rows?")
+        if not _exact_currency_code(confirmed_value):
+            raise _price_lookup_gap(
+                "the confirmed price currency must be exactly three uppercase "
+                "ASCII letters",
+                "Which explicit price currency applies to these rows?")
+        lookup["confirmed_price_currency"] = confirmed_currency
+        lookup.pop("currency_column", None)
+    resource_id = _text(
+        raw_lookup.get("resource_id") or source_binding.get("resource_id"))
+    version = _text(
+        raw_lookup.get("source_version") or raw_lookup.get("version")
+        or source_binding.get("source_version")
+        or source_binding.get("version"))
+    result = _verified_price_lookup_result({
+        **lookup,
+        "resource_id": resource_id,
+        "source_version": version,
+    }, context)
+    from core.quote_rows import resolve_price_lookup_lines
+
+    return resolve_price_lookup_lines(
+        line_items=list(inputs.get("line_items") or []),
+        rows=list(result.get("rows") or []),
+        lookup=lookup,
+        resource_id=resource_id,
+        version=version,
+        sheet=_text(source_binding.get("sheet")),
+    )
+
+
 def _verify_quote_supplier_replies(
     assignment: Dict[str, Any], line_items: Sequence[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
@@ -1397,7 +1551,7 @@ async def _quote_calculate(
                     or bound_margin.get("source") != "teaching"
                     or bound_margin.get("basis") != taught_margin):
                 raise QuoteInputError("quote omitted or replaced its applicable gross margin")
-        line_items = merged_inputs.get("line_items") or []
+        line_items = _apply_verified_price_lookup(merged_inputs, context)
         supplier_replies = _verify_quote_supplier_replies(assignment, line_items)
         result = calculate_line_items(
             line_items=line_items,
