@@ -18,7 +18,9 @@ A supplier billed two units at CAD 50 each, with no freight. The warehouse recei
 
 For a Zoho pilot, compare the [Books bill](https://www.zoho.com/books/api/v3/bills/) with the [Inventory purchase receive](https://www.zoho.com/inventory/api/v1/purchasereceives/) and the original order. Check the organization, vendor, order, item, unit and currency before comparing quantities. Stock on hand can reflect unrelated transactions. Use the receipt for this order.
 
-For a read-only lookup in Atom, use `connected.inventory.get_purchase_receive` with the organization ID and receipt ID. The [Zoho purchase receive API](https://www.zoho.com/inventory/api/v1/purchasereceives/) requires `ZohoInventory.purchasereceives.READ`. Check the returned purchase order, receipt status and line items. A receipt may still be in transit. A successful lookup confirms that Atom read a record, not that goods arrived. Use `connected.books.get_bill` separately with the organization ID and bill ID.
+Start with the purchase order number on the bill and locate its internal ID. Use `connected.inventory.get_purchase_order` with `organization_id` and `purchaseorder_id`. The [Zoho Inventory order lookup](https://www.zoho.com/inventory/api/v1/purchaseorders/) requires `ZohoInventory.purchaseorders.READ`. Confirm the vendor and the ordered quantities and rates. Keep the order's cumulative `quantity_received` separate from individual receipts. Adding them together can double-count a delivery.
+
+For each delivery, use `connected.inventory.get_purchase_receive` with the organization ID and receipt ID. The [Zoho purchase receive API](https://www.zoho.com/inventory/api/v1/purchasereceives/) requires `ZohoInventory.purchasereceives.READ`. Check the returned purchase order, receipt status and line items. A receipt may still be in transit. A successful lookup confirms that Atom read a record, not that goods arrived. Use `connected.books.get_bill` separately with the organization ID and bill ID.
 
 The comparison checks supplied organization, vendor, order, item ID, SKU, unit and currency for conflicts. It also compares the order and invoice unit prices when both are supplied. The reconciliation result lists the fields it could compare in `data.compared_fields`. An omitted field has no cross-record confirmation. Check it before approving any bill.
 
@@ -42,6 +44,8 @@ Select the verified invoice, order and primary receipt by their exact step IDs. 
 For example, if two receipts show 0.75 kg and 1.25 kg of the same item, check that the matched quantity is 2 kg. Open `receipt_contributions` in the calculation result to see which quantity came from each receipt. Compare each ID and version with the source before relying on the total. If a receipt is missing or wrong, correct the selection or the source, refresh the evidence and rerun the comparison. Retain the earlier result for review.
 
 ### Preparing the records
+
+The Zoho lookups return source records. Preparing them for the calculation still requires a review step. Match the organization's ID and the order's `purchaseorder_id` to the receipt before using that ID as `po_id`. For each item, use the order's `quantity` and `rate` as ordered quantity and unit price. Use the individual receipt's `quantity` as `received_quantity` only after confirming delivery. Check that the item, unit and price agree across sources. Preserve the original records and flag discrepancies or adjustments for review.
 
 The input format uses `line_items` with `item_id` and `unit` on every line. Invoice and order lines require `quantity` and `unit_price`. Receipt lines require `received_quantity` and the receipt must be marked received. Include freight, currency and the stated total on the invoice. Keep line-level discounts, adjustments or tax allocations for separate review.
 

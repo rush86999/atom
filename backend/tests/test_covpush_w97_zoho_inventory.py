@@ -124,7 +124,7 @@ class TestCapabilities:
         caps = svc.get_capabilities()
         # search_items added 2026-09-03: the live stock-search leg (see
         # tests/test_zoho_inventory_search.py for the root-cause story).
-        assert caps["operations"] == ['get_items', 'search_items', 'get_inventory_levels', 'check_stock', 'get_purchase_receive']
+        assert caps["operations"] == ['get_items', 'search_items', 'get_inventory_levels', 'check_stock', 'get_purchase_receive', 'get_purchase_order']
         assert caps["required_params"] == ["access_token"]
         assert caps["supports_webhooks"] is False
 
