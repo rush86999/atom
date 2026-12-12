@@ -827,7 +827,9 @@ class GoalRunService:
     def consume_wake(self, run_id: str, event: Dict[str, Any]) -> Dict[str, Any]:
         """Try to wake a waiting run with an event. Consumed-once: the
         waiting_on spec is cleared on match; a non-matching event leaves
-        the run asleep. Returns {consumed, matched_by, run}."""
+        the run asleep. Returns {consumed, matched_by, run}; a successfully
+        consumed ordinary exact wait also returns the bounded ``wake_data``
+        projection built from that exact consumed spec."""
         from core.models import GoalRun
         with self._sessions()() as session:
             run = self._load(session, run_id)
@@ -867,8 +869,22 @@ class GoalRunService:
                 return {"consumed": False, "reason": "wait changed or was already consumed"}
             session.commit()
             session.refresh(run)
-            return {"consumed": True, "matched_by": matched_by,
-                    "run": self._to_dict(run)}
+            # Project from the EXACT spec that won the CAS, never from a
+            # caller's possibly stale list_runs snapshot. Only ordinary exact
+            # waits yield data; old callers (timer/watchdog/assignment) get
+            # the same result shape as before.
+            wake_data = None
+            try:
+                from core.goals.goal_run_events import _matched_wake_data
+                wake_data = _matched_wake_data(spec, event or {})
+            except Exception as exc:
+                logger.warning(
+                    f"goal run {run_id}: wake data projection failed: {exc}")
+            result = {"consumed": True, "matched_by": matched_by,
+                      "run": self._to_dict(run)}
+            if wake_data is not None:
+                result["wake_data"] = wake_data
+            return result
 
     @staticmethod
     def _wait_field_text(value: Any) -> str:
@@ -926,9 +942,14 @@ class GoalRunService:
 
     async def advance(self, run_id: str, step_digest: Optional[Dict[str, Any]] = None,
                       event: Optional[Dict[str, Any]] = None,
-                      router=None, executors=None) -> Dict[str, Any]:
+                      router=None, executors=None, *,
+                      wake_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """One loop turn (§3.3): evaluate goal → guardrails → router →
         persist decision → (training/HITL: hold) → execute.
+
+        ``wake_data`` is an ephemeral, already-bounded view of the event
+        that consumed the wait. It is never persisted or put into a
+        decision; it only rides this turn to the employee task.
 
         Fault-isolated at the boundaries the loop cannot control: goal
         evaluation and the router never crash the run; the executor result
@@ -1019,13 +1040,21 @@ class GoalRunService:
                 run_id, decision,
                 reason=decision.get("rationale") or "router requests human input")
 
-        # 6. Execute.
-        return await self.execute_decision(run_id, decision, executors=executors)
+        # 6. Execute. Keep unrelated call shapes unchanged; the ephemeral
+        # wake kwarg rides along only when a consumed ordinary wait supplied it.
+        if wake_data is None:
+            return await self.execute_decision(
+                run_id, decision, executors=executors)
+        return await self.execute_decision(
+            run_id, decision, executors=executors, wake_data=wake_data)
 
     async def execute_decision(self, run_id: str, decision: Dict[str, Any],
-                               executors=None) -> Dict[str, Any]:
+                               executors=None, *,
+                               wake_data: Optional[Dict[str, Any]] = None,
+                               ) -> Dict[str, Any]:
         """Execute a persisted decision. Exposed separately so resume()
-        (HITL approval) replays the exact held decision."""
+        (HITL approval) replays the exact held decision. ``wake_data`` is
+        transient turn input and is never persisted."""
         from core.goals.goal_run_executors import GoalRunExecutors
         executors = executors or GoalRunExecutors(self)
         run = self.get_run(run_id)
@@ -1065,9 +1094,13 @@ class GoalRunService:
                 # stuck detector) or a DONE claim failed criteria. Approving
                 # the hold approves THAT decision — replay it with the
                 # human-approval flag so the guardrail doesn't re-raise.
+                replayed = {**original, "human_approved": True}
+                if wake_data is None:
+                    return await self.execute_decision(
+                        run_id, replayed, executors=executors)
                 return await self.execute_decision(
-                    run_id, {**original, "human_approved": True},
-                    executors=executors)
+                    run_id, replayed, executors=executors,
+                    wake_data=wake_data)
             # A genuine router ASK_HUMAN carries no concrete action to run.
             return {"advanced": True, "decision": "ASK_HUMAN",
                     "result": None, "run": self.get_run(run_id)}
@@ -1142,7 +1175,11 @@ class GoalRunService:
         if kind == "DONE":
             return self._finish_done(run_id, decision)
 
-        result = await executors.execute(run, decision)
+        if wake_data is None:
+            result = await executors.execute(run, decision)
+        else:
+            result = await executors.execute(
+                run, decision, wake_data=wake_data)
         if isinstance(result, dict) and result.get("not_executed"):
             # Refused before any canvas/effect/counter: a non-executable
             # assignment projection or unknown kind is not native work.

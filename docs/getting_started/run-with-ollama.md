@@ -248,3 +248,22 @@ route is unknown, leave the model unverified. Repeat with representative
 examples from the intended workflow. For connected work, verify source
 records, approval decisions and the resulting action separately. A good
 draft alone cannot establish that a workflow sent the right item.
+
+### Check that an employee can finish the work
+
+Before assigning real work, try one task with made-up records and a human
+review step. Keep external actions off. For example, ask an employee to
+wait for loan `M/26-12` to arrive, then write a Canvas note with the loan
+number, status and a request for supervisor review.
+
+1. Confirm a different loan first. The task should keep waiting.
+2. Confirm `M/26-12` twice. Look for one linked Canvas.
+3. Reopen the Canvas. Check the saved note against the confirmation and
+   inspect its revision history. An instruction, a chat reply or a task
+   marked ready for review is insufficient evidence of a saved draft.
+
+If the employee cannot select a model, check whether the model and its
+provider support tool calling. Only enable that capability if the endpoint
+supports it. If the model describes an action without performing it, keep
+the task under manual review and repeat the same test with another approved
+model. Keep the record identifiers and expected result unchanged.
