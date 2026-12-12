@@ -498,7 +498,7 @@ class TestUpdateFactEndpoint:
         """Cover updating only verification status."""
         mock_wm = Mock()
         mock_wm.get_fact_by_id = AsyncMock(return_value=mock_business_fact)
-        mock_wm.update_fact_verification = AsyncMock()
+        mock_wm.record_business_fact = AsyncMock(return_value=True)
         mock_wm_class.return_value = mock_wm
 
         request_data = {
@@ -508,10 +508,9 @@ class TestUpdateFactEndpoint:
         response = client.put("/api/admin/governance/facts/fact-123", json=request_data)
 
         assert response.status_code == 200
-        mock_wm.update_fact_verification.assert_called_once_with(
-            "fact-123",
-            "outdated"
-        )
+        mock_wm.record_business_fact.assert_awaited_once()
+        assert mock_wm.record_business_fact.await_args.kwargs["replace_existing"] is True
+        assert mock_wm.record_business_fact.await_args.args[0].verification_status == "outdated"
 
     @patch('api.admin.business_facts_routes.WorldModelService')
     @pytest.mark.parametrize("field,value", [

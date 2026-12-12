@@ -1430,6 +1430,7 @@ class LanceDBHandler:
         skip_ai_triggers: bool = False,
         extra_columns: Union[dict[str, Any], None] = None,
         allow_unembedded: bool = False,
+        replace_existing: bool = False,
     ) -> bool:
         """
         Add a single document to memory
@@ -1447,6 +1448,7 @@ class LanceDBHandler:
             skip_ai_triggers: If True, skip AI trigger coordinator and workflow triggers
                              (Use for system-generated updates to prevent loops)
             allow_unembedded: Permit documents to retain text with a null vector.
+            replace_existing: Update exactly one existing workspace business fact.
             extra_columns: Optional dict of top-level columns merged into the
                 record. These ARE natively filterable via ``filter_str`` (e.g.
                 ``outcome``, ``agent_id``) — the discriminator fields that
@@ -1567,7 +1569,24 @@ class LanceDBHandler:
                         # Preserve the fixed-size vector type even in a batch
                         # where the only vector is null.
                         records = pa.Table.from_pylist(records, schema=table.schema)
-                    self._add_with_retry(table, records)
+                    if replace_existing:
+                        if table_name != "business_facts":
+                            return False
+                        escaped_id = record["id"].replace("'", "''")
+                        escaped_workspace_id = record["workspace_id"].replace("'", "''")
+                        existing_count = table.count_rows(
+                            f"id = '{escaped_id}' AND workspace_id = '{escaped_workspace_id}'"
+                        )
+                        if existing_count != 1:
+                            return False
+                        result = (
+                            table.merge_insert(["workspace_id", "id"])
+                            .when_matched_update_all()
+                            .execute(records)
+                        )
+                        return result.num_updated_rows == 1
+                    else:
+                        self._add_with_retry(table, records)
                 logger.info(f"Document added to '{table_name}': {doc_id}")
                 return True
             except Exception as e:

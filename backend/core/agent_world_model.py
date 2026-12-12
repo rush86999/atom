@@ -501,7 +501,7 @@ class WorldModelService:
             logger.error(f"Failed to get experience statistics: {e}")
             return {"error": str(e)}
 
-    async def record_business_fact(self, fact: BusinessFact) -> bool:
+    async def record_business_fact(self, fact: BusinessFact, *, replace_existing: bool = False) -> bool:
         """
         Save a business fact with citations to the World Model.
         """
@@ -537,6 +537,7 @@ class WorldModelService:
             # Without this the auto-generated timestamp id made every
             # tool-saved fact unfindable by its own handle.
             doc_id=fact.id,
+            replace_existing=replace_existing,
         )
 
     async def update_fact_verification(self, fact_id: str, status: str) -> bool:
@@ -638,6 +639,9 @@ class WorldModelService:
                 try:
                     # `or {}` — the key can exist with a None value (legacy row)
                     meta = res.get("metadata") or {}
+                    verification_status = str(meta.get("verification_status") or "").strip().lower()
+                    if verification_status in {"deleted", "outdated"}:
+                        continue
                     row_id = meta.get("id")
                     row_fact = meta.get("fact")
                     # Rows without an id/fact are unidentifiable junk — skip
@@ -749,7 +753,8 @@ class WorldModelService:
         """
         try:
             # Search with empty query to get all facts
-            results = self.db.search(
+            results = await asyncio.to_thread(
+                self.db.search,
                 table_name=self.facts_table_name,
                 query="",
                 limit=limit * 2  # Fetch extra for filtering
@@ -793,27 +798,44 @@ class WorldModelService:
     async def get_fact_by_id(self, fact_id: str) -> BusinessFact | None:
         """Get a specific fact by ID"""
         try:
-            results = self.db.search(
-                table_name=self.facts_table_name,
-                query="",
-                limit=200
+            raw = await asyncio.to_thread(
+                self.db.get_document_by_id, self.facts_table_name, fact_id
             )
-            
-            for res in results:
-                meta = res.get("metadata", {})
-                if meta.get("id") == fact_id:
-                    return BusinessFact(
-                        id=meta.get("id"),
-                        fact=meta.get("fact"),
-                        citations=meta.get("citations", []),
-                        reason=meta.get("reason", ""),
-                        source_agent_id=meta.get("source_agent_id", "system"),
-                        created_at=datetime.fromisoformat(meta.get("created_at")) if meta.get("created_at") else datetime.now(timezone.utc),
-                        last_verified=datetime.fromisoformat(meta.get("last_verified")) if meta.get("last_verified") else datetime.now(timezone.utc),
-                        verification_status=meta.get("verification_status", "unverified"),
-                        metadata={"domain": meta.get("domain", "general")}
-                    )
-            return None
+            meta = None
+            candidate = raw.get("metadata") if isinstance(raw, dict) else None
+            if isinstance(candidate, dict) and candidate.get("id") == fact_id:
+                workspace = self.workspace_id
+                candidate_workspace = raw.get("workspace_id")
+                if not (candidate_workspace and workspace and candidate_workspace != workspace):
+                    meta = candidate
+
+            if meta is None:
+                results = await asyncio.to_thread(
+                    self.db.search,
+                    table_name=self.facts_table_name,
+                    query="",
+                    limit=200
+                )
+                for res in results:
+                    res_meta = res.get("metadata", {})
+                    if res_meta.get("id") == fact_id:
+                        meta = res_meta
+                        break
+
+            if meta is None:
+                return None
+
+            return BusinessFact(
+                id=meta.get("id"),
+                fact=meta.get("fact"),
+                citations=meta.get("citations", []),
+                reason=meta.get("reason", ""),
+                source_agent_id=meta.get("source_agent_id", "system"),
+                created_at=datetime.fromisoformat(meta.get("created_at")) if meta.get("created_at") else datetime.now(timezone.utc),
+                last_verified=datetime.fromisoformat(meta.get("last_verified")) if meta.get("last_verified") else datetime.now(timezone.utc),
+                verification_status=meta.get("verification_status", "unverified"),
+                metadata=dict(meta)
+            )
         except Exception as e:
             logger.error(f"Failed to get fact {fact_id}: {e}")
             return None
@@ -850,16 +872,19 @@ class WorldModelService:
 
         task_type = f"integration_{connector_id}_{operation_name}"
 
-        # Semantic search for similar experiences — use the correct LanceDB
-        # search API (query + filter_str, not query_text/where).
-        # Bug #1: the old call used non-existent kwargs query_text/where → TypeError.
-        # Escape single quotes via doubling ('') to prevent filter
-        # injection/breakage — connector_id/operation_name are integration-
-        # supplied and may contain quotes. LanceDB/DataFusion SQL literal rule.
-        safe_task = task_type.replace("'", "''")
-        safe_role = agent_role.replace("'", "''")
-        _filter = f"task_type = '{safe_task}' AND agent_role = '{safe_role}'"
-        results = self.db.search(
+        # task_type/agent_role live inside the JSON string metadata column
+        # (written via json.dumps(metadata)), not as top-level columns.
+        # Mirror that encoding exactly: json.dumps(key) + ": " + json.dumps(value).
+        # Single-quoted SQL literals escape apostrophes by doubling them.
+        _task_lit = (json.dumps("task_type") + ": " + json.dumps(task_type)).replace("'", "''")
+        _role_lit = (json.dumps("agent_role") + ": " + json.dumps(agent_role)).replace("'", "''")
+        _filter = (
+            f"strpos(metadata, '{_task_lit}') > 0 AND "
+            f"strpos(metadata, '{_role_lit}') > 0"
+        )
+
+        results = await asyncio.to_thread(
+            self.db.search,
             table_name=self.table_name,
             query=f"Integration {connector_id} {operation_name}",
             limit=limit,
@@ -868,6 +893,23 @@ class WorldModelService:
 
         experiences = []
         for result in results:
+            # The strpos filter is only a coarse prefilter. Re-check exact
+            # values in Python and skip rows with missing/mismatched metadata.
+            if isinstance(result, dict):
+                _metadata = result.get("metadata")
+            else:
+                _metadata = getattr(result, "metadata", None)
+            if isinstance(_metadata, str):
+                try:
+                    _metadata = json.loads(_metadata)
+                except (TypeError, ValueError):
+                    continue
+            if not isinstance(_metadata, dict):
+                continue
+            if _metadata.get("task_type") != task_type:
+                continue
+            if _metadata.get("agent_role") != agent_role:
+                continue
             try:
                 # Strip the "Input: " prefix the same way recall_experiences
                 # does (line ~1047) so callers get the raw input, not the
@@ -877,14 +919,14 @@ class WorldModelService:
                 _input_summary = _integ_input_line.replace("Input: ", "") if "Input: " in _integ_input_line else _integ_input_line
                 exp = AgentExperience(
                     id=result.get("id", str(uuid.uuid4())),
-                    agent_id=result.get("metadata", {}).get("agent_id", ""),
-                    task_type=result.get("metadata", {}).get("task_type", task_type),
+                    agent_id=_metadata.get("agent_id", ""),
+                    task_type=_metadata.get("task_type", task_type),
                     input_summary=_input_summary,
-                    outcome=result.get("metadata", {}).get("outcome", "Unknown"),
+                    outcome=_metadata.get("outcome", "Unknown"),
                     learnings=result.get("text", "").split("Learnings:")[-1] if "Learnings:" in result.get("text", "") else "",
-                    confidence_score=result.get("metadata", {}).get("confidence_score", 0.5),
+                    confidence_score=_metadata.get("confidence_score", 0.5),
                     agent_role=agent_role,
-                    specialty=result.get("metadata", {}).get("specialty"),
+                    specialty=_metadata.get("specialty"),
                     timestamp=datetime.fromisoformat(result.get("created_at", datetime.now(timezone.utc).isoformat()))
                 )
                 experiences.append(exp)

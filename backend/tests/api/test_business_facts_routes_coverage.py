@@ -369,6 +369,60 @@ class TestBusinessFactsRoutesCoverage:
             )
             assert response.status_code == 404
 
+    def test_update_fact_mixed_change_single_record_preserves_metadata(self, test_client, admin_headers, mock_fact):
+        """Cover mixed PUT with fact change and empty citations/reason (single record path)"""
+        mock_fact.metadata = {"domain": "operations", "sensitivity": "confidential", "fact": "stale"}
+        mock_wm = AsyncMock()
+        mock_wm.get_fact_by_id = AsyncMock(return_value=mock_fact)
+        mock_wm.update_fact_verification = AsyncMock()
+        mock_wm.record_business_fact = AsyncMock(return_value=True)
+        with patch('api.admin.business_facts_routes.WorldModelService', return_value=mock_wm), \
+             patch('api.admin.business_facts_routes.get_current_user', return_value=admin_headers):
+            response = test_client.put(
+                f"/api/admin/governance/facts/{mock_fact.id}",
+                json={
+                    "fact": "Mixed updated fact",
+                    "citations": [],
+                    "reason": "",
+                    "verification_status": "outdated"
+                },
+                headers=admin_headers
+            )
+
+        assert response.status_code == 200
+        mock_wm.update_fact_verification.assert_not_awaited()
+        mock_wm.record_business_fact.assert_awaited_once()
+        assert mock_wm.record_business_fact.await_args.kwargs.get("replace_existing") is True
+        recorded = mock_wm.record_business_fact.await_args.args[0]
+        assert recorded.verification_status == "outdated"
+        assert recorded.citations == []
+        assert recorded.reason == ""
+        assert recorded.metadata["domain"] == "operations"
+        assert recorded.metadata["sensitivity"] == "confidential"
+        assert "fact" not in recorded.metadata
+
+    def test_update_fact_record_business_fact_failure_returns_500(self, test_client, admin_headers, mock_fact):
+        """Cover record_business_fact failure returning HTTP 500 without status change"""
+        mock_wm = AsyncMock()
+        mock_wm.get_fact_by_id = AsyncMock(return_value=mock_fact)
+        mock_wm.update_fact_verification = AsyncMock()
+        mock_wm.record_business_fact = AsyncMock(return_value=False)
+        with patch('api.admin.business_facts_routes.WorldModelService', return_value=mock_wm), \
+             patch('api.admin.business_facts_routes.get_current_user', return_value=admin_headers):
+            response = test_client.put(
+                f"/api/admin/governance/facts/{mock_fact.id}",
+                json={
+                    "fact": "Updated fact",
+                    "citations": ["updated.pdf:p1"],
+                    "reason": "Updated reason"
+                },
+                headers=admin_headers
+            )
+
+        assert response.status_code == 500
+        mock_wm.record_business_fact.assert_awaited_once()
+        mock_wm.update_fact_verification.assert_not_awaited()
+
     def test_update_fact_verification_status_only(self, test_client, admin_headers, mock_fact):
         """Cover update_fact with only verification_status (lines 182-183)"""
         mock_wm = AsyncMock()
@@ -382,7 +436,9 @@ class TestBusinessFactsRoutesCoverage:
                 headers=admin_headers
             )
             assert response.status_code == 200
-            mock_wm.update_fact_verification.assert_called_once()
+            mock_wm.record_business_fact.assert_awaited_once()
+            assert mock_wm.record_business_fact.await_args.kwargs["replace_existing"] is True
+            assert mock_wm.record_business_fact.await_args.args[0].verification_status == "outdated"
 
     def test_update_fact_all_fields(self, test_client, admin_headers, mock_fact):
         """Cover update_fact with all fields (lines 186-209)"""

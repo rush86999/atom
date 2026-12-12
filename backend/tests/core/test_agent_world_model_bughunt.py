@@ -79,6 +79,7 @@ class TestRecallIntegrationExperiencesInputSummary:
                     "metadata": {
                         "agent_id": "agent_finance",
                         "task_type": "integration_stripe_charge",
+                        "agent_role": "Finance",
                         "outcome": "Success",
                         "confidence_score": 0.7,
                     },

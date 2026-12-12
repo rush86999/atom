@@ -199,34 +199,87 @@ async def update_fact(
     if not existing:
         raise router.not_found_error("Business fact", fact_id)
     
-    # Update verification status if provided
-    if request.verification_status:
-        await wm.update_fact_verification(fact_id, request.verification_status)
-    
-    # For other updates, we need to re-record the fact (LanceDB is append-only)
-    if request.fact or request.citations or request.reason or request.domain:
-        updated_fact = BusinessFact(
-            id=fact_id,
-            fact=request.fact or existing.fact,
-            citations=request.citations if request.citations is not None else existing.citations,
-            reason=request.reason or existing.reason,
-            source_agent_id=existing.source_agent_id,
-            created_at=existing.created_at,
-            last_verified=datetime.now(),
-            verification_status=request.verification_status or existing.verification_status,
-            metadata={"domain": request.domain or existing.metadata.get("domain", "general")}
+    from datetime import datetime, timezone
+
+    has_updates = any(
+        value is not None
+        for value in (
+            request.fact,
+            request.citations,
+            request.reason,
+            request.domain,
+            request.verification_status,
         )
-        await wm.record_business_fact(updated_fact)
-    
-    # Return updated fact
+    )
+    if not has_updates:
+        return FactResponse(
+            id=existing.id,
+            fact=existing.fact,
+            citations=existing.citations,
+            reason=existing.reason,
+            domain=(existing.metadata or {}).get("domain", "general"),
+            verification_status=existing.verification_status,
+            created_at=existing.created_at,
+        )
+
+    existing_metadata = dict(existing.metadata or {})
+    domain = (
+        request.domain
+        if request.domain is not None
+        else existing_metadata.get("domain", "general")
+    )
+
+    # Preserve metadata (e.g. sensitivity) while preventing canonical field
+    # names from overriding the explicit BusinessFact fields below.
+    canonical_keys = {
+        "id",
+        "fact",
+        "citations",
+        "reason",
+        "source_agent_id",
+        "created_at",
+        "last_verified",
+        "verification_status",
+        "domain",
+    }
+    metadata = {
+        key: value
+        for key, value in existing_metadata.items()
+        if key not in canonical_keys
+    }
+    metadata["domain"] = domain
+
+    updated_fact = BusinessFact(
+        id=existing.id,
+        fact=request.fact if request.fact is not None else existing.fact,
+        citations=(
+            request.citations
+            if request.citations is not None
+            else existing.citations
+        ),
+        reason=request.reason if request.reason is not None else existing.reason,
+        source_agent_id=existing.source_agent_id,
+        created_at=existing.created_at,
+        last_verified=datetime.now(timezone.utc),
+        verification_status=(
+            request.verification_status
+            if request.verification_status is not None
+            else existing.verification_status
+        ),
+        metadata=metadata,
+    )
+
+    if not await wm.record_business_fact(updated_fact, replace_existing=True):
+        raise router.internal_error("Failed to update business fact")
+
     return FactResponse(
-        id=fact_id,
-        fact=request.fact or existing.fact,
-        citations=request.citations if request.citations is not None else existing.citations,
-        reason=request.reason or existing.reason,
-        domain=request.domain or existing.metadata.get("domain", "general"),
-        verification_status=request.verification_status or existing.verification_status,
-        created_at=existing.created_at
+        id=updated_fact.id,
+        fact=updated_fact.fact,
+        citations=updated_fact.citations,
+        reason=updated_fact.reason,
+        domain=updated_fact.metadata.get("domain", "general"),
+        verification_status=updated_fact.verification_status,
+        created_at=updated_fact.created_at,
     )
 
 

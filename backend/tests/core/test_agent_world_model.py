@@ -397,6 +397,8 @@ class TestBusinessFacts:
     async def test_get_relevant_business_facts_success(self, world_model_service):
         """Test retrieving relevant business facts via semantic search"""
         world_model_service.db.search = Mock(return_value=[
+            {"metadata": {"id": "old", "fact": "Prior rule", "verification_status": "outdated"}},
+            {"metadata": {"id": "gone", "fact": "Removed rule", "verification_status": "Deleted"}},
             {
                 "metadata": {
                     "id": "fact_123",

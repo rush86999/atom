@@ -457,7 +457,7 @@ class TestRecallIntegrationExperiences:
             "id": "e1",
             "text": "Task: integration_stripe_sync\nInput: Sync invoices\nOutcome: Success\nLearnings: works",
             "created_at": now,
-            "metadata": {"agent_id": "a1", "task_type": "integration_stripe_sync", "outcome": "Success", "confidence_score": 0.9, "specialty": "payments"},
+            "metadata": {"agent_id": "a1", "task_type": "integration_stripe_sync", "agent_role": "Finance", "outcome": "Success", "confidence_score": 0.9, "specialty": "payments"},
         }])
         exps = await service.recall_integration_experiences("Finance", "stripe", "sync")
         assert len(exps) == 1

@@ -668,8 +668,9 @@ class TestBusinessFactsUpdate:
             assert fact["domain"] == update_data["domain"]
             assert fact["verification_status"] == update_data["verification_status"]
 
-            # Verify update_fact_verification was called
-            mock_world_model_service.update_fact_verification.assert_called_once()
+            mock_world_model_service.record_business_fact.assert_awaited_once()
+            assert mock_world_model_service.record_business_fact.await_args.kwargs["replace_existing"] is True
+            assert mock_world_model_service.record_business_fact.await_args.args[0].verification_status == 'verified'
 
     def test_update_fact_partial(
         self,
@@ -715,11 +716,9 @@ class TestBusinessFactsUpdate:
 
             assert response.status_code == status.HTTP_200_OK
 
-            # Verify update_fact_verification called
-            mock_world_model_service.update_fact_verification.assert_called_once_with(
-                sample_business_fact.id,
-                "outdated"
-            )
+            mock_world_model_service.record_business_fact.assert_awaited_once()
+            assert mock_world_model_service.record_business_fact.await_args.kwargs["replace_existing"] is True
+            assert mock_world_model_service.record_business_fact.await_args.args[0].verification_status == 'outdated'
 
     def test_update_fact_not_found(
         self,
