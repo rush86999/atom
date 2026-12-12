@@ -313,6 +313,94 @@ class TestDisplayTitle:
 
 
 # ============================================================================
+# Blank-canvas placeholder vs durable Canvas.name
+#
+# A signed-chat upload starts as a blank canvas whose creation audit says
+# {"source": "blank_canvas", "title": "Untitled canvas", ...}. The durable
+# Canvas.name (the saved filename) is the meaningful title — but only for that
+# exact source and placeholder, never for genuine titles or other flows.
+# ============================================================================
+
+class TestBlankCanvasDurableName:
+    def _seed_blank(
+        self, db, u, t, *, canvas_id, name="records.csv",
+        session_id="sess-a", title="Untitled canvas",
+        source="blank_canvas", with_canvas_row=True,
+    ):
+        if with_canvas_row:
+            db.add(Canvas(
+                id=canvas_id, tenant_id=t.id, created_by=u.id, name=name,
+                canvas_type="docs", content="",
+            ))
+        _audit(db, canvas_id, t.id, u.id, "present", "docs",
+               {"source": source, "title": title,
+                "content": {"content": ""}},
+               at=BASE, session_id=session_id)
+        db.commit()
+
+    def test_session_scoped_search_matches_durable_filename(
+        self, db_session, discovery_user, patched_session
+    ):
+        u, t = discovery_user["user"], discovery_user["tenant"]
+        self._seed_blank(db_session, u, t, canvas_id="cv-signed",
+                         name="records.csv", session_id="sess-a")
+        self._seed_blank(db_session, u, t, canvas_id="cv-other-session",
+                         name="records.csv", session_id="sess-b")
+
+        result = _run(str(u.id), session_id="sess-a", q="records.csv")
+        assert result["total"] == 1
+        assert [c["canvas_id"] for c in result["canvases"]] == ["cv-signed"]
+        item = result["canvases"][0]
+        assert item["display_title"] == "records.csv"
+        # The audit's raw title stays untouched in the response.
+        assert item["title"] == "Untitled canvas"
+
+    def test_durable_filename_beats_blank_placeholder(
+        self, db_session, discovery_user, patched_session
+    ):
+        u, t = discovery_user["user"], discovery_user["tenant"]
+        self._seed_blank(db_session, u, t, canvas_id="cv-signed",
+                         name="records.csv")
+
+        item = _run(str(u.id))["canvases"][0]
+        assert item["display_title"] == "records.csv"
+        assert item["title"] == "Untitled canvas"
+
+    def test_genuine_audit_title_is_not_overridden_by_filename(
+        self, db_session, discovery_user, patched_session
+    ):
+        u, t = discovery_user["user"], discovery_user["tenant"]
+        self._seed_blank(db_session, u, t, canvas_id="cv-signed",
+                         name="records.csv", title="Signed offer letter")
+
+        item = _run(str(u.id))["canvases"][0]
+        assert item["display_title"] == "Signed offer letter"
+        assert item["title"] == "Signed offer letter"
+
+    def test_other_sources_keep_the_placeholder(
+        self, db_session, discovery_user, patched_session
+    ):
+        u, t = discovery_user["user"], discovery_user["tenant"]
+        self._seed_blank(db_session, u, t, canvas_id="cv-draft",
+                         name="records.csv", source="chat_draft")
+
+        item = _run(str(u.id))["canvases"][0]
+        assert item["display_title"] == "Untitled canvas"
+        assert item["title"] == "Untitled canvas"
+
+    def test_blank_placeholder_without_canvas_name_stays_placeholder(
+        self, db_session, discovery_user, patched_session
+    ):
+        u, t = discovery_user["user"], discovery_user["tenant"]
+        self._seed_blank(db_session, u, t, canvas_id="cv-signed",
+                         with_canvas_row=False)
+
+        item = _run(str(u.id))["canvases"][0]
+        assert item["display_title"] == "Untitled canvas"
+        assert item["title"] == "Untitled canvas"
+
+
+# ============================================================================
 # Snippets + pagination
 # ============================================================================
 

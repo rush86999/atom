@@ -2613,10 +2613,14 @@ def _derive_display_title(
     body: Any,
     canvas_name: Optional[str] = None,
 ) -> str:
-    """Best-effort human title. Priority: explicit audit title → Canvas.name →
-    type-aware content inference → typed fallback."""
+    """Best-effort human title: explicit audit title → Canvas.name → content
+    inference → typed fallback."""
     explicit = (details.get("title") or "").strip() if isinstance(details.get("title"), str) else details.get("title")
     if explicit:
+        # A blank canvas keeps the "Untitled canvas" placeholder until named;
+        # a non-blank Canvas.name (e.g. the saved filename) is the real title.
+        if details.get("source") == "blank_canvas" and explicit == "Untitled canvas" and (canvas_name or "").strip():
+            return canvas_name.strip()[:120]
         return str(explicit)[:120]
     if canvas_name:
         return str(canvas_name)[:120]
@@ -3508,6 +3512,7 @@ async def list_canvases(
       canvas_id, and the canvas body text — finds untitled canvases by content.
     - ``display_title``: title derived from content when no explicit title
       exists (email subject/recipient, first line of a doc) — never a raw UUID.
+      For an unnamed ``blank_canvas``, a non-blank Canvas.name is used instead.
     - ``snippet``: content excerpt, windowed around the search match.
     - ``session_id``: scope to canvases touched in one chat session — the
       agent-chat Artifacts panel lists what that conversation produced. The
