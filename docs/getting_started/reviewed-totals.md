@@ -24,8 +24,20 @@ holds the reply for clarification. A quote can have a different pre-tax
 subtotal because its final amount includes tax.
 
 For measurements such as energy use, choose **Document** and sum a column
-whose values all use the same unit. For a record count, choose **Document**
-and **Count rows**. The paired reply requires a monetary total.
+whose values all use the same unit.
+
+## Report how many records match
+
+For a training register, select **Document + total reply** and **Count
+source rows**. Choose **Status** in place of **All rows** and enter the
+exact value `Completed`. Check the selected rows in the report before
+using the draft. It states the number of matching rows without including
+names or a currency.
+
+Three completed courses for one employee count as three rows. If you need
+the number of people, use a source with one record per person. A count
+of zero means no rows matched the selected filter. Check the spelling and
+capitalization before relying on that result.
 
 ## Prepare a quote from a price sheet
 

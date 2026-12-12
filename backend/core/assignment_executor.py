@@ -12340,9 +12340,9 @@ def _validated_reply_total(
 ) -> Tuple[str, str]:
     """Read the one unambiguous calculated total for a reply draft.
 
-    Only the existing quote line-item calculation or a single-currency sum
-    aggregate can establish a reply total. Missing, mixed, non-numeric or
-    differently-bound results remain a durable gap; nothing is guessed.
+    Accept a line-item quote, a single-currency sum or a verified row count.
+    Counts can span currencies because each selected row contributes one.
+    Missing or inconsistent evidence leaves the draft waiting for review.
     """
     _monetary_pattern = re.compile(
         r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)\Z")
@@ -12475,6 +12475,11 @@ def _validated_reply_total(
             })
         return total, currency
     if adapter == "dataset.aggregate":
+        step_inputs = step.get("inputs")
+        if (isinstance(step_inputs, dict)
+                and str(step_inputs.get("operation") or "").strip().lower()
+                == "count"):
+            return _validated_reply_count(result)
         values = result.get("values")
         entry = (
             values[0] if isinstance(values, list) and len(values) == 1
@@ -12555,6 +12560,59 @@ def _validated_reply_total(
     })
 
 
+def _validated_reply_count(result: Dict[str, Any]) -> Tuple[str, str]:
+    """Validate one applied row-count aggregate for a reply draft."""
+    def _invalid(reason):
+        raise NeedsContext({"concept": "reply_total", "reason": reason,
+            "question": "Which verified count should the reply confirm?",
+            "kind": "missing_evidence"})
+
+    selected, value = result.get("selected_count"), result.get("value")
+    if (str(result.get("operation") or "").strip().lower() != "count"
+            or str(result.get("unit") or "").strip().lower() != "rows"
+            or str(result.get("measure") or "").strip().lower() != "rows"
+            or type(selected) is not int or selected < 0
+            or value != str(selected)):
+        _invalid("the bound aggregate is not one unambiguous row count")
+    # Only combined results supply a separate population count.
+    if result.get("per_source") and result.get("population_count") is None:
+        _invalid("the bound aggregate population count is invalid")
+    if result.get("population_count") is not None:
+        population = result["population_count"]
+        if type(population) is not int or population != selected:
+            _invalid("the bound aggregate population count is invalid")
+    values, subtotals = result.get("values"), result.get("subtotals")
+    if (not isinstance(values, list) or not isinstance(subtotals, dict)
+            or len(values) != len(subtotals)):
+        _invalid("the bound count has no readable per-currency rows")
+    if selected == 0 and (values or subtotals):
+        _invalid("zero count must have no per-currency rows")
+    buckets, grouped = {}, {}
+    for entry in values:
+        if not isinstance(entry, dict):
+            _invalid("the bound count buckets are invalid or duplicated")
+        key, rows = entry.get("currency"), entry.get("rows")
+        if (not isinstance(key, str) or not key or key in buckets
+                or type(rows) is not int or rows <= 0
+                or entry.get("value") != f"{rows}.00"):
+            _invalid("the bound count buckets are invalid or duplicated")
+        buckets[key] = rows
+    for key, entry in subtotals.items():
+        if (not isinstance(key, str) or not key or key in grouped
+                or not isinstance(entry, dict)):
+            _invalid("the bound count buckets are invalid or duplicated")
+        rows = entry.get("rows")
+        if (type(rows) is not int or rows <= 0
+                or entry.get("value") != f"{rows}.00"):
+            _invalid("the bound count bucket rows are invalid or disagree")
+        grouped[key] = rows
+    if buckets != grouped:
+        _invalid("the bound count buckets have no matching subtotals")
+    if sum(buckets.values()) != selected:
+        _invalid("the bound count bucket rows do not sum to selected_count")
+    return str(selected), "rows"
+
+
 def _compose_reply_total_body(
     inputs: Dict[str, Any], context: Dict[str, Any],
 ) -> str:
@@ -12565,10 +12623,13 @@ def _compose_reply_total_body(
         for item in (context.get("assignment") or {}).get("steps") or []
         if isinstance(item, dict)
         and str(item.get("step_id") or "") == calculation_step), "")
-    total_line = (
-        f"The total for your quote is {total} {currency}."
-        if adapter == "quote.calculate"
-        else f"The requested total is {total} {currency}.")
+    if currency == "rows":
+        noun = "row" if total == "1" else "rows"
+        total_line = f"The selected records contain {total} {noun}."
+    elif adapter == "quote.calculate":
+        total_line = f"The total for your quote is {total} {currency}."
+    else:
+        total_line = f"The requested total is {total} {currency}."
     return (
         "Hello,\n\n"
         f"{total_line}\n\n"
