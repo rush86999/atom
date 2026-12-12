@@ -5,6 +5,25 @@ Run the [sample workspace](quick-start.md) first. In **Assignments**, select
 reply**. This creates two separate downloads. Atom does not select a recipient,
 attach the document or send a message.
 
+## Find a sheet outside the initial list
+
+In **Assignments**, enter a distinctive file or sheet name under **Start
+durable work** and choose **Find sources**. The initial list includes
+up to 50 sheets. Search adds matching options to the existing lists and
+keeps your current selection. Select the workbook and sheet explicitly
+before mapping columns. For a question on an existing run, use the source
+list under that question.
+
+For example, search for a maintenance register to count overdue checks,
+an expense report to reconcile costs, or a price list to prepare a quote.
+If several sheets share a name, include the workbook name and check both
+names before starting. **Refresh data** returns to the recent list.
+
+Sheet search ranks up to 50 results from the latest 500 active catalog
+entries. Use a distinctive word with at least two English letters or digits.
+For uploaded documents, search for part of the filename, including accents.
+An empty result alone does not prove that a file is missing.
+
 ## Check one item in a report
 
 1. Enter an objective such as “Summarize equipment expenses for the laser nozzle pack.”

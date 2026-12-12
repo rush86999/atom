@@ -226,8 +226,18 @@ export function AssignmentPanel({
   const [sources, setSources] = useState<AssignmentSource[]>([]);
   const [agents, setAgents] = useState<AssignmentAgent[]>([]);
   const [sourcesLoading, setSourcesLoading] = useState(true);
+  const [sourceQuery, setSourceQuery] = useState("");
+  const [sourceSearchLoading, setSourceSearchLoading] = useState(false);
+  const [sourceSearchNotice, setSourceSearchNotice] = useState<string | null>(
+    null,
+  );
+  const [sourceSearchError, setSourceSearchError] = useState<string | null>(
+    null,
+  );
+  const sourceRequest = useRef(0);
   const [selectedSourceKey, setSelectedSourceKey] = useState("");
   const [selectedSourceKeys, setSelectedSourceKeys] = useState<string[]>([]);
+  const [defaultAnswerSourceKey, setDefaultAnswerSourceKey] = useState("");
   const [answerSourceKeys, setAnswerSourceKeys] = useState<
     Record<string, string>
   >({});
@@ -324,10 +334,16 @@ export function AssignmentPanel({
   }, []);
 
   const refreshSources = useCallback(async () => {
+    const request = ++sourceRequest.current;
     setSourcesLoading(true);
+    setSourceSearchLoading(false);
+    setSourceSearchNotice(null);
+    setSourceSearchError(null);
     try {
       const rows = await listAssignmentSources();
+      if (request !== sourceRequest.current) return;
       setSources(rows);
+      setDefaultAnswerSourceKey(rows[0] ? sourceKey(rows[0]) : "");
       setSelectedSourceKey((current) => {
         if (current && rows.some((row) => sourceKey(row) === current)) {
           return current;
@@ -340,11 +356,56 @@ export function AssignmentPanel({
         return kept.length ? kept : (available[0] ? [available[0]] : []);
       });
     } catch (err) {
-      setError(userFacingError(err, "Could not load the data catalog"));
+      if (request === sourceRequest.current) {
+        setError(userFacingError(err, "Could not load the data catalog"));
+      }
     } finally {
-      setSourcesLoading(false);
+      if (request === sourceRequest.current) setSourcesLoading(false);
     }
   }, []);
+
+  const searchSources = useCallback(async () => {
+    const query = sourceQuery.trim();
+    if (!query) return;
+    const request = ++sourceRequest.current;
+    setSourcesLoading(false);
+    setSourceSearchLoading(true);
+    setSourceSearchNotice(null);
+    setSourceSearchError(null);
+    try {
+      const rows = await listAssignmentSources(query);
+      if (request !== sourceRequest.current) return;
+      // Search results are additive: keep every existing row and its order,
+      // and only append sources whose sourceKey is not already present.
+      setSources((current) => {
+        const known = new Set(current.map(sourceKey));
+        const additions = rows.filter((row) => {
+          const key = sourceKey(row);
+          if (known.has(key)) return false;
+          known.add(key);
+          return true;
+        });
+        return additions.length ? [...current, ...additions] : current;
+      });
+      setSourceSearchNotice(
+        rows.length
+          ? `Found ${rows.length} matching source${
+              rows.length === 1 ? "" : "s"
+            }. Choose a result in the source lists below; existing selections `
+            + "are unchanged."
+          : `No files or sheets matched "${query}". Existing source options `
+            + "are unchanged."
+      );
+    } catch (err) {
+      if (request !== sourceRequest.current) return;
+      setSourceSearchError(
+        userFacingError(err, "Could not search data sources.")
+        + " Existing source options are unchanged.",
+      );
+    } finally {
+      if (request === sourceRequest.current) setSourceSearchLoading(false);
+    }
+  }, [sourceQuery]);
 
   const refreshAgents = useCallback(async () => {
     try {
@@ -965,7 +1026,10 @@ export function AssignmentPanel({
   const answerSourceKey = storedAnswerSourceKey
     && sources.some((source) => sourceKey(source) === storedAnswerSourceKey)
     ? storedAnswerSourceKey
-    : (sources[0] ? sourceKey(sources[0]) : "");
+    : (defaultAnswerSourceKey
+      && sources.some((source) => sourceKey(source) === defaultAnswerSourceKey)
+      ? defaultAnswerSourceKey
+      : "");
   const answerSource = sources.find(
     (source) => sourceKey(source) === answerSourceKey
   ) || null;
@@ -1039,15 +1103,64 @@ export function AssignmentPanel({
       <div className="space-y-1.5 rounded border bg-slate-50 p-2" data-testid="assignment-start">
         <div className="flex items-center justify-between gap-2">
           <p className="font-medium">Start durable work</p>
-          <button
-            type="button"
-            className="text-[10px] text-indigo-600 underline"
-            onClick={refreshSources}
-            disabled={sourcesLoading}
-          >
-            {sourcesLoading ? "Refreshing data…" : "Refresh data"}
-          </button>
+          <div className="flex items-center gap-2">
+            <form
+              className="flex items-center gap-1"
+              onSubmit={(event) => {
+                event.preventDefault();
+                searchSources();
+              }}
+            >
+              <input
+                value={sourceQuery}
+                onChange={(event) => setSourceQuery(event.target.value)}
+                placeholder="Find a file or sheet"
+                className="w-28 rounded border px-1.5 py-1 text-[10px]"
+                aria-label="Find data sources"
+                data-testid="assignment-source-query"
+              />
+              <button
+                type="submit"
+                className="text-[10px] text-indigo-600 underline disabled:opacity-50"
+                disabled={!sourceQuery.trim()}
+                data-testid="assignment-source-search"
+              >
+                Find sources
+              </button>
+            </form>
+            <button
+              type="button"
+              className="text-[10px] text-indigo-600 underline"
+              onClick={refreshSources}
+              disabled={sourcesLoading}
+            >
+              {sourcesLoading ? "Refreshing data…" : "Refresh data"}
+            </button>
+          </div>
         </div>
+        {sourceSearchLoading ? (
+          <p
+            className="text-[10px] text-muted-foreground"
+            data-testid="assignment-source-search-status"
+          >
+            Finding sources…
+          </p>
+        ) : sourceSearchNotice ? (
+          <p
+            className="text-[10px] text-muted-foreground"
+            data-testid="assignment-source-search-status"
+          >
+            {sourceSearchNotice}
+          </p>
+        ) : null}
+        {sourceSearchError ? (
+          <p
+            className="text-[10px] text-rose-700"
+            data-testid="assignment-source-search-error"
+          >
+            {sourceSearchError}
+          </p>
+        ) : null}
         <textarea
           value={startDraft.objective}
           onChange={(e) =>
@@ -1188,6 +1301,8 @@ export function AssignmentPanel({
             <option value="">
               {sourcesLoading ? "Loading data…" : "No data available yet"}
             </option>
+          ) : !selectedSourceKey ? (
+            <option value="">Choose a data source</option>
           ) : null}
           {sources.map((source) => (
             <option key={sourceKey(source)} value={sourceKey(source)}>
@@ -2124,6 +2239,9 @@ export function AssignmentPanel({
                       aria-label="Source that answers the open question"
                       data-testid="assignment-answer-source-select"
                     >
+                      {!answerSourceKey && sources.length ? (
+                        <option value="">Choose a source</option>
+                      ) : null}
                       {sources.map((source) => (
                         <option key={sourceKey(source)} value={sourceKey(source)}>
                           {source.file_name || source.dataset_name}

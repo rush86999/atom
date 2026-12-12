@@ -3515,6 +3515,91 @@ def test_objective_uploaded_document_is_selectable_and_readable(
     assert step["result"]["data"]["po_id"] == "PO-9"
 
 
+def test_assignment_sources_filters_uploaded_documents_before_limit(
+        route_env):
+    def add(document_id, file_name, *, workspace_id="ws-1",
+            freshness="fresh", minutes=0):
+        route_env["db"].add(IngestedDocument(
+            id=document_id, workspace_id=workspace_id, tenant_id="tenant-1",
+            file_name=file_name, file_path=f"/tmp/{document_id}",
+            file_type="txt", integration_id="upload",
+            external_id=f"upload-{document_id}",
+            source_content_hash=f"hash-{document_id}",
+            freshness_status=freshness,
+            ingested_at=datetime.now() + timedelta(minutes=minutes)))
+
+    add("doc-other-workspace", "Quarterly OLDER workspace report.txt",
+        workspace_id="ws-2", minutes=30)
+    add("doc-stale-match", "Quarterly OLDER stale report.txt",
+        freshness="stale", minutes=20)
+    add("doc-newer-unrelated", "newer notes.txt", minutes=10)
+    add("doc-older-match", "Quarterly OLDER report.txt", minutes=1)
+    route_env["db"].commit()
+
+    response = route_env["client"].get(
+        "/api/assignments/sources", params={"query": "older", "limit": 1})
+    assert response.status_code == 200, response.text
+    documents = [
+        item for item in response.json() if item.get("document_id")]
+    assert [item["document_id"] for item in documents] == ["doc-older-match"]
+    assert documents[0]["file_name"] == "Quarterly OLDER report.txt"
+    assert documents[0]["kind"] == "document"
+
+
+def test_assignment_sources_treats_uploaded_filename_wildcards_literally(
+        route_env):
+    def add(document_id, file_name, minutes):
+        route_env["db"].add(IngestedDocument(
+            id=document_id, workspace_id="ws-1", tenant_id="tenant-1",
+            file_name=file_name, file_path=f"/tmp/{document_id}",
+            file_type="txt", integration_id="upload",
+            external_id=f"upload-{document_id}",
+            source_content_hash=f"hash-{document_id}",
+            freshness_status="fresh",
+            ingested_at=datetime.now() + timedelta(minutes=minutes)))
+
+    add("doc-newest-plain", "plain notes.txt", 3)
+    add("doc-percent", "100% complete.txt", 2)
+    add("doc-underscore", "draft_final.txt", 1)
+    route_env["db"].commit()
+
+    percent = route_env["client"].get(
+        "/api/assignments/sources", params={"query": "%", "limit": 1})
+    assert percent.status_code == 200, percent.text
+    assert [item["document_id"] for item in percent.json()
+            if item.get("document_id")] == ["doc-percent"]
+
+    underscore = route_env["client"].get(
+        "/api/assignments/sources", params={"query": "_", "limit": 1})
+    assert underscore.status_code == 200, underscore.text
+    assert [item["document_id"] for item in underscore.json()
+            if item.get("document_id")] == ["doc-underscore"]
+
+
+def test_assignment_sources_matches_unicode_filename_case_insensitively(
+        route_env):
+    def add(document_id, file_name, minutes):
+        route_env["db"].add(IngestedDocument(
+            id=document_id, workspace_id="ws-1", tenant_id="tenant-1",
+            file_name=file_name, file_path=f"/tmp/{document_id}",
+            file_type="pdf", integration_id="upload",
+            external_id=f"upload-{document_id}",
+            source_content_hash=f"hash-{document_id}",
+            freshness_status="fresh",
+            ingested_at=datetime.now() + timedelta(minutes=minutes)))
+
+    add("doc-newest-unrelated", "newer notes.txt", 10)
+    add("doc-unicode-match", "RÉSUMÉ Client.pdf", 1)
+    route_env["db"].commit()
+
+    response = route_env["client"].get(
+        "/api/assignments/sources",
+        params={"query": "résumé", "limit": 1})
+    assert response.status_code == 200, response.text
+    assert [item["document_id"] for item in response.json()
+            if item.get("document_id")] == ["doc-unicode-match"]
+
+
 def test_objective_only_returns_one_targeted_business_question(
         route_env, tmp_path, monkeypatch):
     async def proposal(_context, **_kwargs):
