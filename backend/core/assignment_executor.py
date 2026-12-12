@@ -1169,16 +1169,30 @@ _DOCUMENT_COLUMN_PRIORITY = (
 )
 
 
+def _document_blank(value: Any) -> bool:
+    return value is None or (
+        isinstance(value, str) and not value.strip())
+
+
+def _document_cell_text(value: Any) -> str:
+    if _document_blank(value) or not isinstance(value, _DOCUMENT_SCALAR_TYPES):
+        return ""
+    return str(value)
+
+
 def _document_columns(rows: List[Dict[str, Any]]) -> List[str]:
     available: List[str] = []
-    for key, value in (rows[0] if rows else {}).items():
-        name = str(key)
-        if name == "__sheet_row" or name in _DOCUMENT_AUDIT_COLUMNS:
-            continue
-        if value is not None and not isinstance(
-                value, _DOCUMENT_SCALAR_TYPES):
-            continue
-        available.append(name)
+    for row in rows:
+        for key, value in row.items():
+            name = str(key)
+            if name == "__sheet_row" or name in _DOCUMENT_AUDIT_COLUMNS:
+                continue
+            if name in available:
+                continue
+            if _document_blank(value):
+                continue
+            if isinstance(value, _DOCUMENT_SCALAR_TYPES):
+                available.append(name)
     ordered = [
         column for column in _DOCUMENT_COLUMN_PRIORITY if column in available]
     ordered += [
@@ -1343,8 +1357,10 @@ def _compose_evidence_content(
                 columns = _document_columns(entry["rows"])
                 for row in entry["rows"][:4]:
                     cells = " | ".join(
-                        f"{_DOCUMENT_COLUMN_LABELS.get(column, column)}: {row[column]}"
-                        for column in columns if row.get(column) not in (None, "")
+                        f"{_DOCUMENT_COLUMN_LABELS.get(column, column)}: "
+                        f"{_document_cell_text(row.get(column))}"
+                        for column in columns
+                        if _document_cell_text(row.get(column))
                     )
                     row_number = row.get("__sheet_row")
                     prefix = f"row {row_number}: " if row_number else ""
@@ -1396,20 +1412,28 @@ def _compose_evidence_content(
         for entry in row_sets[:3]:
             rows = entry["rows"]
             columns = _document_columns(rows)
+            has_sheet_row = any(
+                not _document_blank(row.get("__sheet_row")) for row in rows)
             lines += ["", f"### {_row_set_label(entry)}"]
             if columns:
-                lines.append("| Row | " + " | ".join(
+                header = [
                     _DOCUMENT_COLUMN_LABELS.get(column, column)
-                    for column in columns) + " |")
-                lines.append("|" + "---|" * (len(columns) + 1))
+                    for column in columns]
+                if has_sheet_row:
+                    header.insert(0, "Row")
+                lines.append("| " + " | ".join(header) + " |")
+                lines.append("|" + "---|" * len(header))
                 for row in rows[:10]:
                     values = [
-                        str(row.get(column, "") or "").replace("|", "/")
+                        _document_cell_text(row.get(column)).replace("|", "/")
                         for column in columns
                     ]
-                    lines.append(
-                        "| " + str(row.get("__sheet_row") or "") + " | "
-                        + " | ".join(values) + " |")
+                    if has_sheet_row:
+                        values.insert(
+                            0,
+                            _document_cell_text(
+                                row.get("__sheet_row")).replace("|", "/"))
+                    lines.append("| " + " | ".join(values) + " |")
             else:
                 lines += [f"- {row}" for row in rows[:10]]
     if not sources:

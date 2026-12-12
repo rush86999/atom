@@ -2,8 +2,52 @@
 import pytest
 
 from core.assignment_plan import assignment_projection
+from core.assignment_executor import (
+    _compose_evidence_content,
+    _document_columns,
+)
 
 _MISSING = object()
+
+
+def _document_text(rows):
+    return _compose_evidence_content(
+        "document",
+        {"title": "Training counts"},
+        {
+            "objective": "Training counts",
+            "previous_results": {
+                "step-training-counts": {
+                    "rows": rows,
+                    "selected_count": len(rows),
+                    "source": {
+                        "file_name": "training.xlsx",
+                        "sheet": "Attendance",
+                    },
+                },
+            },
+        },
+    )
+
+
+def _presentation_text(rows):
+    return _compose_evidence_content(
+        "presentation",
+        {"title": "Training counts"},
+        {
+            "objective": "Training counts",
+            "previous_results": {
+                "step-training-counts": {
+                    "rows": rows,
+                    "selected_count": len(rows),
+                    "source": {
+                        "file_name": "training.xlsx",
+                        "sheet": "Attendance",
+                    },
+                },
+            },
+        },
+    )
 
 
 def _aggregate_step(
@@ -158,3 +202,82 @@ def test_result_side_filters_do_not_override_inputs():
 
     assert row_scope == {"column": "region", "selected_count": 2}
     assert "segment" not in repr(row_scope)
+
+
+def test_document_columns_scan_all_retained_rows_and_omit_blanks():
+    rows = [
+        {
+            "__sheet_row": 2,
+            "description": "Widget",
+            "currency": "",
+            "value_cell": "   ",
+            "discount": None,
+        },
+        {
+            "__sheet_row": 3,
+            "description": "Gadget",
+            "currency": "USD",
+        },
+    ]
+
+    assert _document_columns(rows) == ["description", "currency"]
+
+
+def test_document_columns_keep_numeric_zero_and_false():
+    rows = [
+        {
+            "__sheet_row": 2,
+            "quantity": 0,
+            "active": False,
+            "currency": "",
+            "value_cell": "  ",
+        },
+    ]
+
+    assert _document_columns(rows) == ["quantity", "active"]
+
+
+def test_document_table_renders_zero_and_false():
+    text = _document_text([
+        {"__sheet_row": 2, "quantity": 0, "active": False},
+    ])
+
+    assert "| Row | Qty | active |" in text
+    assert "| 2 | 0 | False |" in text
+
+
+def test_document_table_keeps_currency_populated_in_a_later_row():
+    text = _document_text([
+        {"__sheet_row": 2, "description": "Widget", "currency": ""},
+        {"__sheet_row": 3, "description": "Gadget", "currency": "USD"},
+    ])
+
+    assert "| Row | Description | Currency |" in text
+    assert "| 3 | Gadget | USD |" in text
+
+
+def test_document_table_uses_aggregate_source_row_without_duplicate_row():
+    text = _document_text([
+        {"row": 7, "value_cell": "Widget", "currency": ""},
+    ])
+
+    assert "| row | value_cell |" in text
+    assert "| 7 | Widget |" in text
+    assert "| Row | value_cell | row |" not in text
+
+
+def test_document_table_preserves_ordinary_custom_row_fields():
+    text = _document_text([
+        {"row": "north", "quantity": 0, "currency": "USD"},
+    ])
+
+    assert "| Qty | Currency | row |" in text
+    assert "| 0 | USD | north |" in text
+
+
+def test_numbered_row_is_visible_on_slides():
+    text = _presentation_text([
+        {"row": 7, "value_cell": "Widget"},
+    ])
+
+    assert "row: 7" in text
