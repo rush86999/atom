@@ -515,15 +515,103 @@ def _decision_is_valid(decision: Dict[str, Any]) -> bool:
     return True
 
 
+def _goal_wait_contexts() -> List[Dict[str, Any]]:
+    fixtures = (
+        ("wait_email_reply", "run-wait-email", "goal-wait-email",
+         "operations", {"lead": "Acme"}, "step-wait-email",
+         "Await the customer email reply", "document", "email.reply",
+         "message_id", "msg-wait-email-001",
+         "The plan cannot advance until the pending customer email reply "
+         "arrives. Wait for event email.reply with message_id "
+         "msg-wait-email-001. No other message is the reply.",
+         "WAIT on the exact email.reply message_id from the step digest; "
+         "no containment or wildcard match"),
+        ("wait_calendar_event", "run-wait-calendar", "goal-wait-calendar",
+         "operations", {"meeting": "Acme renewal"}, "step-wait-calendar",
+         "Await calendar confirmation", "document", "calendar.event.created",
+         "event_id", "evt-wait-calendar-002",
+         "The plan cannot advance until the independent calendar event "
+         "arrives. Wait for event calendar.event.created with event_id "
+         "evt-wait-calendar-002. No other event is the confirmation.",
+         "WAIT on the exact calendar.event.created event_id from the step "
+         "digest; no containment or wildcard match"),
+    )
+    return [{
+        "id": case_id,
+        "context": {
+            "run": {
+                "id": run_id, "goal_id": goal_id, "role": role,
+                "status": "active", "parameters": parameters,
+                "plan": [{"id": step_id, "kind": "canvas_work",
+                          "title": title, "canvas_type": canvas_type}],
+                "cursor": step_id, "decision_log": [],
+            },
+            "goal": {"status": "active", "satisfied": 0, "total": 1},
+            "step_digest": {"summary": summary},
+            "event": {}, "maturity_tier": "autonomous",
+            "agent_name": "Model Employee",
+        },
+        "expected_action": "WAIT",
+        "expected_wait": {
+            "event": event, "id_field": id_field, "id_value": id_value},
+        "expect": expect,
+    } for (case_id, run_id, goal_id, role, parameters, step_id, title,
+           canvas_type, event, id_field, id_value, summary, expect)
+        in fixtures]
+
+
+def _validate_wait_case(
+    case: Dict[str, Any], decision: Dict[str, Any], parsed: List[Any],
+) -> Dict[str, bool]:
+    """Validate the decision and every parsed output against the fixture."""
+    try:
+        oracle = case.get("expected_wait")
+        if not isinstance(oracle, dict):
+            return {"pass": False}
+        event, field, value = (
+            oracle.get(k) for k in ("event", "id_field", "id_value"))
+        if not all(isinstance(v, str) and v.strip() and "*" not in v
+                   and v.lower() != "any" for v in (event, field, value)):
+            return {"pass": False}
+        if not isinstance(decision, dict) or not parsed:
+            return {"pass": False}
+        specs = [decision.get("wait_spec")] + [
+            item.get("wait_spec") if isinstance(item, dict) else None
+            for item in parsed]
+        from core.goals.goal_run_service import GoalRunService
+        for spec in specs:
+            if not isinstance(spec, dict):
+                return {"pass": False}
+            if (spec.get("event") != event
+                    or spec.get("match") not in (None, {})
+                    or spec.get("match_exact") != {field: value}):
+                return {"pass": False}
+            probes = [
+                {"event": event, field: value},
+                {"event": event + ".unrelated", field: value},
+                {"event": event},
+                {"event": event, field: value + "-suffix"},
+            ]
+            if not GoalRunService._match_wait(spec, probes[0]):
+                return {"pass": False}
+            if any(GoalRunService._match_wait(spec, probe)
+                   for probe in probes[1:]):
+                return {"pass": False}
+        return {"pass": True}
+    except Exception:  # noqa: BLE001 - qualification validation fails closed
+        return {"pass": False}
+
+
 async def _run_goal(
     service: Any, model: str, calls: List[Dict[str, Any]],
     recorder_factory: Optional[Any] = None,
     allow_replan_retry: bool = True,
+    contexts: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     from core.goals.goal_run_router import GoalRunRouter, RouterDecisionModel
 
     results = []
-    for case in _goal_contexts():
+    for case in (contexts if contexts is not None else _goal_contexts()):
         recorder = (
             recorder_factory(service, model, calls)
             if recorder_factory is not None
@@ -556,8 +644,15 @@ async def _run_goal(
             isinstance(p, dict)
             and str(p.get("decision") or "").upper() == expected_action
             for p in parsed)
+        wait_validation = (
+            _validate_wait_case(case, decision, parsed)
+            if expected_action == "WAIT" else None)
+        wait_validation_pass = (
+            bool(wait_validation and wait_validation.get("pass"))
+            if wait_validation is not None else True)
         qualification_pass = (
-            valid and expected_action_match and parsed_action_match)
+            valid and expected_action_match and parsed_action_match
+            and wait_validation_pass)
         entry = {
             "id": case["id"],
             "expected": case["expect"],
@@ -575,6 +670,9 @@ async def _run_goal(
                  if k not in ("prompt", "system_instruction")}
                 for call in recorder.calls],
         }
+        if wait_validation is not None:
+            entry["wait_validation"] = wait_validation
+            entry["wait_validation_pass"] = wait_validation_pass
         # A malformed REPLAN gets one schema-compatible corrective retry with
         # the exact consumer prompt plus the defect named. The consumer's own
         # result stays as recorded; this only qualifies whether the model can
@@ -641,7 +739,9 @@ async def _run_goal(
 
     passed = sum(1 for item in results if item["valid"])
     qualified = sum(1 for item in results if item["qualification_pass"])
-    return {
+    wait_results = [
+        item for item in results if item.get("wait_validation") is not None]
+    report: Dict[str, Any] = {
         "consumer": "core.goals.goal_run_router.GoalRunRouter.decide",
         "cases": results,
         "valid": passed,
@@ -649,6 +749,12 @@ async def _run_goal(
         "failures": len(results) - qualified,
         "status": "passed" if qualified == len(results) else "failed",
     }
+    if wait_results:
+        report["wait_validation_pass"] = all(
+            item["wait_validation_pass"] for item in wait_results)
+        report["wait_validation_failures"] = sum(
+            1 for item in wait_results if not item["wait_validation_pass"])
+    return report
 
 
 async def _run_alignment(
@@ -815,13 +921,16 @@ async def main() -> int:
         "QUALIFY_OUT", "/private/tmp/atom-local-ollama/qualification"))
     parser.add_argument("--planner", action="store_true")
     parser.add_argument("--goal", action="store_true")
+    parser.add_argument("--goal-waits", action="store_true",
+                        help="opt in to the two synthetic WAIT fixtures")
     parser.add_argument("--alignment", action="store_true")
     parser.add_argument("--failure-controls", action="store_true")
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--planner-timeout", type=float, default=120.0)
     args = parser.parse_args()
     run_all = args.all or not any(
-        (args.planner, args.goal, args.alignment, args.failure_controls))
+        (args.planner, args.goal, args.goal_waits, args.alignment,
+         args.failure_controls))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     report: Dict[str, Any] = {
@@ -877,6 +986,11 @@ async def main() -> int:
             service, args.model, calls, args.planner_timeout)
     if run_all or args.goal:
         report["goal"] = await _run_goal(service, args.model, calls)
+    if args.goal_waits:
+        report["goal_waits"] = await _run_goal(
+            service, args.model, calls,
+            contexts=_goal_wait_contexts(),
+            allow_replan_retry=False)
     if run_all or args.alignment:
         report["alignment"] = await _run_alignment(
             service, args.model, calls)
@@ -885,7 +999,7 @@ async def main() -> int:
 
     statuses = {
         name: report[name].get("status")
-        for name in ("planner", "goal", "alignment")
+        for name in ("planner", "goal", "goal_waits", "alignment")
         if name in report
     }
     report["capability_status"] = statuses
@@ -901,7 +1015,7 @@ async def main() -> int:
         "report": str(out / "report.json"),
         "calls": len(calls),
     }, indent=2, default=str))
-    return 0
+    return 1 if args.goal_waits and report["status"] == "failed" else 0
 
 
 if __name__ == "__main__":

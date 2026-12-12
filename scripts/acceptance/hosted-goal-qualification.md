@@ -40,3 +40,30 @@ case and its rejection reasons. If a provider omits the build, keep the
 task under human review until you can verify a suitable route. Repeat
 the check after a model change. These two decisions alone cannot qualify
 a model for unrelated work, promote an agent or grant it authority to act.
+
+## Check event waits separately on a local model
+
+The two hosted decisions above do not test whether a suspended task can
+resume. Before using a local model for event-driven work, try the optional
+email and calendar cases with a running Ollama instance. Use your installed
+model name and a context window of at least 16,384 tokens.
+
+```sh
+out=$(mktemp -d)
+PYTHONPATH=backend python scripts/acceptance/local_model_qualification.py \
+  --goal-waits --ollama-url http://127.0.0.1:11434/v1 \
+  --model llama3.1:8b --out "$out"
+cat "$out/report.json"
+```
+
+Look for two qualified cases under `goal_waits`. Each decision must name
+the expected event and match its identifier exactly. Atom tries the
+actual matcher with the intended event, then with an unrelated event,
+a missing identifier and an identifier with extra characters. Only the
+first should wake the task. If `expected_action_match` is true but
+`wait_validation_pass` is false, inspect the event and identifier in
+`decision.wait_spec` before relying on the model.
+
+This flag is separate from `--all`. It returns exit code 1 on failed
+qualification and 2 when the context preflight blocks the run. The examples
+are synthetic. Verify delivery from the real integration separately.
