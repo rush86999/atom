@@ -905,6 +905,37 @@ test("applied result shows an exact row scope match without exposing the value",
   expect(result.textContent).not.toContain("Travel");
 });
 
+test("applied result suppresses a duplicate measure but keeps distinct measures and row scope", async () => {
+  const scoped = JSON.parse(JSON.stringify(detail));
+  scoped.assignment.steps[0].result_value = "2";
+  scoped.assignment.steps[0].result_unit = "rows";
+  scoped.assignment.steps[0].result_measure = " rows ";
+  scoped.assignment.steps[0].row_scope = {
+    column: "Status",
+    selected_count: 2,
+    value: "Done",
+  };
+  scoped.assignment.steps[1].status = "applied";
+  scoped.assignment.steps[1].result_value = "3";
+  scoped.assignment.steps[1].result_unit = "rows";
+  scoped.assignment.steps[1].result_measure = "Total";
+  scoped.assignment.steps[1].row_scope = {
+    column: "Status",
+    selected_count: 1,
+    value: "Open",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const duplicate = await screen.findByTestId("assignment-result-doc");
+  expect(duplicate.textContent).toBe(
+    "Result: 2 rows · Exact match on Status · 2 matching rows.");
+
+  const distinct = screen.getByTestId("assignment-result-send");
+  expect(distinct.textContent).toBe(
+    "Result: 3 rows · Total · Exact match on Status · 1 matching row.");
+});
+
 test("guided source prices require three distinct real columns and omit manual prices", async () => {
   (listAssignmentSources as jest.Mock).mockResolvedValue([{
     dataset_name: "price-list",

@@ -63,3 +63,23 @@ revision. For formulas, Atom reads the saved result. Recalculate and save
 the workbook first if the inputs may have changed. To correct a quote,
 start a new assignment against the intended revision and retain the old
 one for comparison.
+
+## Count completed training records
+
+Start with a worksheet like this one. Each row represents one training record.
+
+| Course | Status |
+| --- | --- |
+| Writing | Complete |
+| Painting | Pending |
+| Music | Complete |
+
+Upload the worksheet, open **Assignments**, and select the worksheet and
+an agent. Enter “Count completed training records” as the objective. Choose
+**Document**, then **Count rows**. Set the match column to **Status** and
+enter `Complete` exactly.
+
+Start the assignment. Check that the result shows **2 matching rows**.
+Open the document and compare rows **2** and **4** with the source revision.
+The count measures records. If a person has completed two courses, both
+records count. To count people, first use a source with one row per person.

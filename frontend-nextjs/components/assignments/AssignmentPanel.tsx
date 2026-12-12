@@ -2253,7 +2253,8 @@ export function AssignmentPanel({
                       <span className="font-medium">
                         Result: {s.result_value} {s.result_unit || ""}
                       </span>
-                      {s.result_measure ? (
+                      {s.result_measure
+                      && s.result_measure.trim() !== (s.result_unit || "").trim() ? (
                         <span className="text-muted-foreground">
                           {" "}· {s.result_measure}
                         </span>
