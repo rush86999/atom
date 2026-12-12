@@ -105,6 +105,20 @@ def test_new_source_version_triggers_model_chosen_reassessment(
         })
     assert response.status_code == 200, response.text
     run_id = response.json()["run_id"]
+
+    def view_assignment():
+        view_response = route_env["client"].get(
+            f"/api/assignments/{run_id}")
+        assert view_response.status_code == 200, view_response.text
+        view_assignment = view_response.json()["assignment"]
+        for view_step in view_assignment["steps"]:
+            assert {
+                "adapter", "step_id", "result_value", "status",
+            } <= set(view_step), view_step
+            if "historical_result" in view_step:
+                assert view_step["historical_result"] is True, view_step
+        return view_assignment
+
     before = route_env["lifecycle"].get_assignment(run_id)
     assert before["status"] == "completed", before["status"]
     first_calc = next(
@@ -164,6 +178,21 @@ def test_new_source_version_triggers_model_chosen_reassessment(
         detail = download.json()["detail"].lower()
         assert "outdated" in detail, download.text
         assert "reassessment" in detail, download.text
+
+        failed_view = view_assignment()
+        failed_quote = next(
+            step for step in failed_view["steps"]
+            if step["step_id"] == first_calc["step_id"])
+        assert failed_quote["adapter"] == "quote.calculate"
+        assert failed_quote["result_value"] == "105.00"
+        assert failed_quote["status"] == "applied"
+        assert failed_quote["historical_result"] is True
+        failed_deliverable = next(
+            (item for item in failed_view.get("deliverables") or []
+             if item.get("deliverable_id") == deliverable["deliverable_id"]),
+            None)
+        assert failed_deliverable is not None, failed_view
+        assert failed_deliverable["status"] == "outdated", failed_deliverable
         return
     assert rounds[0]["source"] == "model", rounds
     assert rounds[0]["technical_fallback"] is False, rounds
@@ -189,6 +218,23 @@ def test_new_source_version_triggers_model_chosen_reassessment(
         and step["step_id"] != first_calc["step_id"])
     assert second_calc["result"]["value"] == "165.00"
     assert second_calc["prior_results"] == []
+
+    completed_view = view_assignment()
+    completed_first = next(
+        step for step in completed_view["steps"]
+        if step["step_id"] == first_calc["step_id"])
+    assert completed_first["adapter"] == "quote.calculate"
+    assert completed_first["result_value"] == "105.00"
+    assert completed_first["status"] == "applied"
+    assert completed_first["historical_result"] is True
+    completed_second = next(
+        step for step in completed_view["steps"]
+        if step["step_id"] == second_calc["step_id"])
+    assert completed_second["adapter"] == "quote.calculate"
+    assert completed_second["result_value"] == "165.00"
+    assert completed_second["status"] == "applied"
+    assert "historical_result" not in completed_second
+
     deliverable_after = (after.get("deliverables") or [{}])[0]
     assert deliverable_after["artifact_revision"] != first_sha
     text = "\n".join(
@@ -347,6 +393,25 @@ def test_new_source_version_triggers_model_chosen_reassessment(
             first_calc["step_id"], second_calc["step_id"]))
     assert third_calc["result"]["value"] == "185.00"
     assert third_calc["prior_results"] == []
+
+    third_view = view_assignment()
+    for historical_step_id, historical_value in (
+            (first_calc["step_id"], "105.00"),
+            (second_calc["step_id"], "165.00")):
+        historical_step = next(
+            step for step in third_view["steps"]
+            if step["step_id"] == historical_step_id)
+        assert historical_step["adapter"] == "quote.calculate"
+        assert historical_step["result_value"] == historical_value
+        assert historical_step["status"] == "applied"
+        assert historical_step["historical_result"] is True
+    current_step = next(
+        step for step in third_view["steps"]
+        if step["step_id"] == third_calc["step_id"])
+    assert current_step["adapter"] == "quote.calculate"
+    assert current_step["result_value"] == "185.00"
+    assert current_step["status"] == "applied"
+    assert "historical_result" not in current_step
 
     deliverable_third = (after_third.get("deliverables") or [{}])[0]
     assert deliverable_third["artifact_revision"] != deliverable_after[

@@ -2932,6 +2932,132 @@ test("review evidence skips malformed values and states what is missing", async 
   expect(content.queryByText("email-1")).not.toBeInTheDocument();
 });
 
+test("historical applied results are shown as previous results without current treatment", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      status: "completed",
+      steps: detail.assignment.steps.map((step) => {
+        if (step.step_id === "doc") {
+          return {
+            ...step,
+            historical_result: true,
+            result_value: "42",
+            result_unit: "USD",
+            result_measure: "total",
+            row_scope: { column: "Invoice", selected_count: 2 },
+            price_proof: {
+              sheet: "Invoices",
+              version: "v1",
+              column: "Amount",
+              rows: [2, 3],
+            },
+          };
+        }
+        if (step.step_id === "send") {
+          return {
+            ...step,
+            status: "applied",
+            result_value: "7",
+            result_unit: "USD",
+          };
+        }
+        return step;
+      }),
+    },
+  });
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  const historical = within(panel).getByTestId("assignment-result-doc");
+  expect(historical).toHaveTextContent("Previous result: 42 USD");
+  expect(historical).not.toHaveTextContent(/^Result: 42 USD/);
+  expect(within(panel).getByTestId("assignment-result-row-scope-doc")).toBeInTheDocument();
+  expect(within(panel).getByTestId("assignment-result-price-proof-doc")).toBeInTheDocument();
+  expect(within(panel).getByTestId("assignment-result-price-proof-reminder-doc")).toHaveTextContent(
+    "Prices use the saved workbook values",
+  );
+
+  const current = within(panel).getByTestId("assignment-result-send");
+  expect(current).toHaveTextContent("Result: 7 USD");
+  expect(current).not.toHaveTextContent(/^Previous result/);
+
+  const previousWork = within(panel).getByText("Previous").closest("li");
+  expect(previousWork).toHaveTextContent("Render response");
+  expect(previousWork?.querySelector(".text-emerald-600")).toBeNull();
+});
+
+test("outdated artifacts show guidance instead of a download while valid artifacts remain downloadable", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    can_download_email_drafts: true,
+    assignment: {
+      ...detail.assignment,
+      deliverables: [
+        {
+          ...detail.assignment.deliverables[0],
+          deliverable_id: "old-1",
+          description: "Superseded workbook",
+          status: "outdated",
+          artifact_path: "/tmp/old.xlsx",
+        },
+        {
+          ...detail.assignment.deliverables[0],
+          deliverable_id: "new-1",
+          description: "Updated workbook",
+          status: "applied",
+          artifact_path: "/tmp/new.xlsx",
+        },
+      ],
+    },
+  });
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  expect(within(panel).getByText("Superseded workbook")).toBeVisible();
+  expect(within(panel).queryByTestId("assignment-download-old-1")).not.toBeInTheDocument();
+  expect(
+    within(panel).getByTestId("assignment-outdated-guidance-old-1"),
+  ).toHaveTextContent(
+    "Source changed. Review the updated result before downloading.",
+  );
+  expect(within(panel).getByTestId("assignment-download-new-1")).toBeVisible();
+});
+
+test("outdated email drafts stay hidden even for an authorized owner", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    can_download_email_drafts: true,
+    assignment: {
+      ...detail.assignment,
+      deliverables: [
+        {
+          ...detail.assignment.deliverables[0],
+          deliverable_id: "email-old-1",
+          kind: "email_draft",
+          description: "Superseded reviewer note",
+          status: "outdated",
+          artifact_path: "/tmp/old-email.txt",
+        },
+      ],
+    },
+  });
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  expect(within(panel).getByText("Superseded reviewer note")).toBeVisible();
+  expect(within(panel).queryByRole("button", { name: "Download draft" })).not.toBeInTheDocument();
+  expect(
+    within(panel).getByTestId("assignment-outdated-guidance-email-old-1"),
+  ).toHaveTextContent(
+    "Source changed. Review the updated result before downloading.",
+  );
+});
+
 test.each([true, false])("email draft download respects owner access (%s)", async (owner) => {
   (getAssignment as jest.Mock).mockResolvedValue({
     ...detail,

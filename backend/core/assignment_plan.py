@@ -980,8 +980,20 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
     """Bounded read model — no raw source content or secrets."""
     if not isinstance(assignment, dict):
         return {}
+    source_steps = assignment.get("steps") or []
+    source_ids = {
+        str(step.get("step_id"))
+        for step in source_steps
+        if isinstance(step, dict)
+        and step.get("status") == "superseded"
+        and step.get("required") is False
+        and step.get("historical_source_replaced_by")
+    }
+    historical_ids = (
+        set(downstream_step_ids(assignment, source_ids))
+        if source_ids else set())
     steps = []
-    for step in assignment.get("steps") or []:
+    for step in source_steps:
         status = step.get("status")
         recovery = {
             "applied": "terminal",
@@ -1036,6 +1048,8 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
                 step.get("standing_authority_receipt") or {}),
             "failure": copy.deepcopy(step.get("failure") or {}),
         }
+        if status == "applied" and str(step.get("step_id")) in historical_ids:
+            step_view["historical_result"] = True
         row_scope = _projected_row_scope(step)
         if row_scope is not None:
             step_view["row_scope"] = row_scope

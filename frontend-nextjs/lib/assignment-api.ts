@@ -25,6 +25,7 @@ export interface AssignmentStep {
     confirmed_price_currency?: string | null;
   };
   prior_result_count?: number;
+  historical_result?: boolean;
   artifact_revision: string | null;
   gap_ids: string[];
   waiting: Record<string, unknown>;
