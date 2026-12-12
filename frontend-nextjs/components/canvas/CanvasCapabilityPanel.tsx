@@ -50,12 +50,89 @@ const GUIDED_OPS = [
     ["not_blank", "is not blank"],
 ] as const;
 
+function generatedPolicyFromRules(rules: GuidedRule[]): string {
+    const opLabels = Object.fromEntries(GUIDED_OPS) as Record<string, string>;
+    return rules.map((rule, index) => {
+        const conditions = rule.when.map((condition) => {
+            const suffix = condition.op === "blank" || condition.op === "not_blank"
+                ? ""
+                : ` ${condition.value}`;
+            return `${condition.field} ${opLabels[condition.op] || condition.op}${suffix}`;
+        }).join(" and ");
+        return `Rule ${index + 1}: ${rule.decision} when ${conditions}.`;
+    }).join(" ");
+}
+
+function guidedPolicyFromManifest(manifest: Record<string, any> | undefined, rules: GuidedRule[]) {
+    const savedPolicy = String(manifest?.task_policy || "");
+    const generatedPolicy = generatedPolicyFromRules(rules);
+    const automatic = !savedPolicy.trim() || savedPolicy.trim() === generatedPolicy;
+    return {
+        text: automatic ? generatedPolicy : savedPolicy,
+        automatic,
+    };
+}
+
+function advancedManifestWithPolicy(
+    manifest: Record<string, any>,
+    savedManifest: Record<string, any> | undefined,
+): Record<string, any> {
+    if (String(manifest?.assessment_mode || "").toLowerCase() !== "deterministic") return manifest;
+    const submittedPolicy = typeof manifest?.task_policy === "string" ? manifest.task_policy : "";
+    const generatedPolicy = generatedPolicyFromRules(guidedStateFromManifest(manifest).rules);
+    if (!generatedPolicy) return manifest;
+    if (!submittedPolicy.trim()) return { ...manifest, task_policy: generatedPolicy };
+
+    const savedPolicy = String(savedManifest?.task_policy || "");
+    const savedDeterministic = String(savedManifest?.assessment_mode || "").toLowerCase() === "deterministic";
+    const generatedSavedPolicy = generatedPolicyFromRules(guidedStateFromManifest(savedManifest).rules);
+    const savedPolicyWasGenerated = savedDeterministic && savedPolicy.trim() === generatedSavedPolicy;
+    if (savedPolicyWasGenerated && submittedPolicy === savedPolicy) {
+        return { ...manifest, task_policy: generatedPolicy };
+    }
+    return manifest;
+}
+
 function labelsFromText(value: string): string[] {
     const labels = value
         .split(/[\n,]+/)
         .map((item) => item.trim().toUpperCase())
         .filter(Boolean);
     return Array.from(new Set(labels));
+}
+
+function clarificationAnswerPlan(requirements: any[], subjectSource: any[] = requirements) {
+    const subjectCounts: Record<string, number> = {};
+    subjectSource.forEach((item) => {
+        const subject = String(item?.subject ?? "");
+        subjectCounts[subject] = (subjectCounts[subject] || 0) + 1;
+    });
+    return requirements.map((item, index) => {
+        const rawRequirementId = item?.requirement_id;
+        const requirementId = rawRequirementId !== undefined
+            && rawRequirementId !== null
+            && String(rawRequirementId).trim() !== ""
+            ? rawRequirementId
+            : null;
+        const subject = String(item?.subject ?? "");
+        const requirement = String(item?.requirement ?? "");
+        const duplicateSubject = subjectCounts[subject] > 1;
+        return {
+            item,
+            key: requirementId !== null ? `requirement:${String(requirementId)}` : `subject:${subject}:${index}`,
+            requirementId,
+            subject,
+            duplicateSubject,
+            label: duplicateSubject || !subject
+                ? `Clarification answer ${subject || "requirement"}${requirement ? `: ${requirement}` : ""}`
+                : `Clarification answer ${subject}`,
+            testId: requirementId !== null
+                ? `capability-clarification-${String(requirementId)}`
+                : duplicateSubject || !subject
+                    ? `capability-clarification-${index}`
+                    : `capability-clarification-${subject}`,
+        };
+    });
 }
 
 function guidedStateFromManifest(manifest: Record<string, any> | undefined) {
@@ -108,10 +185,12 @@ export function CanvasCapabilityPanel({
         JSON.stringify(initial?.manifest || DEFAULT_MANIFEST, null, 2),
     );
     const initialGuided = guidedStateFromManifest(initial?.manifest || DEFAULT_MANIFEST);
+    const initialGuidedPolicy = guidedPolicyFromManifest(initial?.manifest || DEFAULT_MANIFEST, initialGuided.rules);
     const [guidedMode, setGuidedMode] = useState(initialGuided.mode);
     const [guidedDecisions, setGuidedDecisions] = useState(initialGuided.decisionsText);
     const [guidedBinding, setGuidedBinding] = useState(initialGuided.binding);
-    const [guidedPolicy, setGuidedPolicy] = useState(String(initial?.manifest?.task_policy || ""));
+    const [guidedPolicy, setGuidedPolicy] = useState(initialGuidedPolicy.text);
+    const [guidedPolicyAuto, setGuidedPolicyAuto] = useState(initialGuidedPolicy.automatic);
     const [guidedEditable, setGuidedEditable] = useState<string[]>(
         Array.isArray(initial?.manifest?.editable_fields) ? initial.manifest.editable_fields : [],
     );
@@ -125,11 +204,17 @@ export function CanvasCapabilityPanel({
     const [editColumn, setEditColumn] = useState("");
     const [editValue, setEditValue] = useState("");
     const [clarificationAnswers, setClarificationAnswers] = useState<Record<string, string>>({});
+    const [clarificationNotice, setClarificationNotice] = useState<string | null>(null);
     const [deriveAnswers, setDeriveAnswers] = useState<Record<string, string>>({});
     const [decisions, setDecisions] = useState<Record<string, string> | null>(null);
     const fileRef = useRef<HTMLInputElement | null>(null);
 
     const effective = useMemo(() => new Set(state?.operations?.effective || []), [state]);
+    const generatedPolicy = useMemo(() => generatedPolicyFromRules(guidedRules), [guidedRules]);
+
+    useEffect(() => {
+        if (guidedPolicyAuto) setGuidedPolicy(generatedPolicy);
+    }, [generatedPolicy, guidedPolicyAuto]);
 
     useEffect(() => {
         let cancelled = false;
@@ -140,10 +225,12 @@ export function CanvasCapabilityPanel({
                 setState(res.data);
                 setManifestText(JSON.stringify(res.data.manifest || DEFAULT_MANIFEST, null, 2));
                 const guided = guidedStateFromManifest(res.data.manifest || DEFAULT_MANIFEST);
+                const policy = guidedPolicyFromManifest(res.data.manifest || DEFAULT_MANIFEST, guided.rules);
                 setGuidedMode(guided.mode);
                 setGuidedDecisions(guided.decisionsText);
                 setGuidedBinding(guided.binding);
-                setGuidedPolicy(String(res.data.manifest?.task_policy || ""));
+                setGuidedPolicy(policy.text);
+                setGuidedPolicyAuto(policy.automatic);
                 setGuidedEditable(Array.isArray(res.data.manifest?.editable_fields) ? res.data.manifest.editable_fields : []);
                 setGuidedRules(guided.rules);
             } catch {
@@ -170,6 +257,7 @@ export function CanvasCapabilityPanel({
             setResult(res.data);
             if (String(path).includes("/capability/assess") && !String(path).includes("/clarify")) {
                 setClarificationAnswers({});
+                setClarificationNotice(null);
                 setDecisions(null);
             }
             if (res.data?.revision != null) {
@@ -205,18 +293,22 @@ export function CanvasCapabilityPanel({
 
     const saveManifest = async (manifest?: any) => {
         let parsed = manifest;
-        if (!parsed) {
+        const fromAdvancedJson = manifest === undefined;
+        if (fromAdvancedJson) {
             try { parsed = JSON.parse(manifestText); } catch { setError("Manifest is not valid JSON"); return; }
+            parsed = advancedManifestWithPolicy(parsed, state?.manifest);
         }
         const data = await call(`/api/canvas/${canvasId}/capability/manifest`, { manifest: parsed }, "put");
         if (data) {
             setManifestText(JSON.stringify(data.manifest, null, 2));
             setState((prev) => ({ ...(prev || {}), manifest: data.manifest, operations: data.operations || prev?.operations, revision: data.revision, policy_revision: data.policy_revision }));
             const guided = guidedStateFromManifest(data.manifest);
+            const policy = guidedPolicyFromManifest(data.manifest, guided.rules);
             setGuidedMode(guided.mode);
             setGuidedDecisions(guided.decisionsText);
             setGuidedBinding(guided.binding);
-            setGuidedPolicy(String(data.manifest?.task_policy || ""));
+            setGuidedPolicy(policy.text);
+            setGuidedPolicyAuto(policy.automatic);
             setGuidedEditable(Array.isArray(data.manifest?.editable_fields) ? data.manifest.editable_fields : []);
             setGuidedRules(guided.rules);
             onChanged?.();
@@ -290,16 +382,7 @@ export function CanvasCapabilityPanel({
                 return clean;
             }),
         }));
-        const opLabels = Object.fromEntries(GUIDED_OPS) as Record<string, string>;
-        const generatedPolicy = guidedRules.map((rule, index) => {
-            const conditions = rule.when.map((condition) => {
-                const suffix = condition.op === "blank" || condition.op === "not_blank"
-                    ? ""
-                    : ` ${condition.value}`;
-                return `${condition.field} ${opLabels[condition.op] || condition.op}${suffix}`;
-            }).join(" and ");
-            return `Rule ${index + 1}: ${rule.decision} when ${conditions}.`;
-        }).join(" ");
+        const generatedPolicy = generatedPolicyFromRules(guidedRules);
         const data = await saveManifest({
             ...parsed,
             data_binding: {
@@ -312,7 +395,7 @@ export function CanvasCapabilityPanel({
             assessment_mode: "deterministic",
             decision_options: decisions,
             decision_rules: rules,
-            task_policy: guidedPolicy.trim() || generatedPolicy || "Apply the decision rules; otherwise REVIEW.",
+            task_policy: (guidedPolicyAuto ? generatedPolicy : guidedPolicy.trim()) || generatedPolicy || "Apply the decision rules; otherwise REVIEW.",
         });
         if (data) {
             setResult({
@@ -387,9 +470,30 @@ export function CanvasCapabilityPanel({
 
     const submitClarification = async () => {
         if (!result?.execution_id) return;
-        const answers = Object.entries(clarificationAnswers)
-            .filter(([, answer]) => answer.trim())
-            .map(([subject, answer]) => ({ subject, answer: answer.trim() }));
+        const allRequirements = Array.isArray(result?.clarification?.requirements)
+            ? result.clarification.requirements
+            : [];
+        const openRequirements = allRequirements.filter((item: any) => !item.answer);
+        const plan = clarificationAnswerPlan(openRequirements, allRequirements);
+        const ambiguous = plan.some((item) => (
+            item.requirementId === null
+            && item.duplicateSubject
+            && String(clarificationAnswers[item.key] || "").trim()
+        ));
+        if (ambiguous) {
+            setError("This clarification has multiple questions for the same subject; a requirement ID is required.");
+            return;
+        }
+        const answers = plan.reduce((items: any[], item) => {
+            const answer = String(clarificationAnswers[item.key] || "").trim();
+            if (!answer) return items;
+            items.push({
+                ...(item.requirementId !== null ? { requirement_id: item.requirementId } : {}),
+                subject: item.item.subject,
+                answer,
+            });
+            return items;
+        }, []);
         if (!answers.length) {
             setError("Answer at least one clarification requirement");
             return;
@@ -404,7 +508,28 @@ export function CanvasCapabilityPanel({
             if (res.data?.success === false) {
                 throw new Error(res.data?.error?.message || "Clarification refused");
             }
-            setResult(res.data);
+            if (res.data?.execution_id) {
+                setResult(res.data);
+                setClarificationNotice(null);
+                setDecisions(null);
+            } else {
+                const clarification = res.data?.clarification;
+                setResult((prev: any) => prev && clarification
+                    ? { ...prev, clarification }
+                    : res.data);
+                if (clarification) {
+                    const openCount = Number(
+                        clarification.open_count
+                        ?? (Array.isArray(clarification.requirements)
+                            ? clarification.requirements.filter((item: any) => !item.answer).length
+                            : 0),
+                    );
+                    setClarificationNotice(
+                        `Saved progress: ${answers.length} ${answers.length === 1 ? "answer" : "answers"} accepted. `
+                        + `${openCount} ${openCount === 1 ? "clarification question" : "clarification questions"} still open.`,
+                    );
+                }
+            }
             setClarificationAnswers({});
         } catch (e: any) {
             setError(e?.response?.data?.error?.message || e?.message || "Clarification failed");
@@ -480,6 +605,15 @@ export function CanvasCapabilityPanel({
     const displayed = result?.operation === "select"
         ? result.rows || []
         : [];
+    const openClarificationRequirements = useMemo(() => {
+        const requirements = Array.isArray(result?.clarification?.requirements)
+            ? result.clarification.requirements
+            : [];
+        return clarificationAnswerPlan(
+            requirements.filter((item: any) => !item.answer),
+            requirements,
+        );
+    }, [result?.clarification]);
 
     return (
         <div className="border-b bg-muted/20 px-3 py-2" data-testid="canvas-capability-panel">
@@ -568,7 +702,11 @@ export function CanvasCapabilityPanel({
                                     Policy summary (shown to reviewers; generated from the rules if left blank)
                                     <textarea
                                         value={guidedPolicy}
-                                        onChange={(e) => setGuidedPolicy(e.target.value)}
+                                        onChange={(e) => {
+                                            const value = e.target.value;
+                                            setGuidedPolicy(value);
+                                            setGuidedPolicyAuto(!value.trim());
+                                        }}
                                         rows={2}
                                         aria-label="Policy summary"
                                         data-testid="capability-guided-policy"
@@ -947,26 +1085,52 @@ export function CanvasCapabilityPanel({
                                             ))}
                                         </div>
                                     ) : null}
-                                    {result.clarification?.state === "open" ? (
-                                        <div className="rounded border border-amber-300 bg-amber-50 p-2" data-testid="capability-clarification">
-                                            <p className="font-medium">Clarification required</p>
+                                    {result.clarification?.state === "open" && result.qualification?.status === "deterministic_rules" ? (
+                                        <div className="rounded border border-amber-300 bg-amber-50 p-2" data-testid="capability-deterministic-clarification">
+                                            <p className="font-medium">Deterministic rules need cell corrections</p>
+                                            <p className="text-[11px]">
+                                                The rule engine reads only the Canvas cells, so free-text clarification answers cannot resolve these records.
+                                            </p>
                                             {(result.clarification.requirements || [])
                                                 .filter((item: any) => !item.answer)
                                                 .map((item: any) => (
-                                                    <label key={`${item.subject}:${item.requirement}`} className="mt-1 block text-[11px]">
+                                                    <div key={`${item.subject}:${item.requirement}`} className="mt-1 text-[11px]">
                                                         {item.subject}: {item.requirement}
-                                                        <input
-                                                            value={clarificationAnswers[item.subject] || ""}
-                                                            onChange={(e) => setClarificationAnswers((prev) => ({
-                                                                ...prev,
-                                                                [item.subject]: e.target.value,
-                                                            }))}
-                                                            className="mt-0.5 w-full rounded border px-1.5 py-0.5"
-                                                            aria-label={`Clarification answer ${item.subject}`}
-                                                            data-testid={`capability-clarification-${item.subject}`}
-                                                        />
-                                                    </label>
+                                                    </div>
                                                 ))}
+                                            <p className="mt-1 text-[11px]">
+                                                Correct the Canvas snapshot using Row (header row 1), Column, and Value, then Apply edit if editable, and Assess again.
+                                            </p>
+                                            <p className="text-[11px]">
+                                                Otherwise, check the source or rules and keep unresolved records in review.
+                                            </p>
+                                            <p className="text-[11px] text-zinc-500">
+                                                The source file remains unchanged. No automatic edits are made.
+                                            </p>
+                                        </div>
+                                    ) : result.clarification?.state === "open" ? (
+                                        <div className="rounded border border-amber-300 bg-amber-50 p-2" data-testid="capability-clarification">
+                                            <p className="font-medium">Clarification required</p>
+                                            {clarificationNotice ? (
+                                                <p className="text-[11px] text-emerald-700" data-testid="capability-clarification-progress">
+                                                    {clarificationNotice}
+                                                </p>
+                                            ) : null}
+                                            {openClarificationRequirements.map(({ item, key, label, testId }) => (
+                                                <label key={key} className="mt-1 block text-[11px]">
+                                                    {item.subject}: {item.requirement}
+                                                    <input
+                                                        value={clarificationAnswers[key] || ""}
+                                                        onChange={(e) => setClarificationAnswers((prev) => ({
+                                                            ...prev,
+                                                            [key]: e.target.value,
+                                                        }))}
+                                                        className="mt-0.5 w-full rounded border px-1.5 py-0.5"
+                                                        aria-label={label}
+                                                        data-testid={testId}
+                                                    />
+                                                </label>
+                                            ))}
                                             <Button
                                                 size="sm"
                                                 className="mt-1 h-7 text-xs"
