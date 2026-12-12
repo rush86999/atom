@@ -27,9 +27,11 @@ behavior:
 * the exact local ``ollama``/``llama3.1:8b`` route is JSON-only because the
   same Chat turn interpretation call produced no tool call under Instructor
   TOOLS (and exhausted retries) but returned a valid Pydantic interpretation
-  under Instructor JSON. Only the two documented-equivalent loopback ``/v1``
-  spellings are attested; a cloud host, another model/port/path, or the
-  native ``/api`` surface inherits nothing;
+  under Instructor JSON. Only the two documented-equivalent 11434 loopback
+  ``/v1`` spellings and the separately observed
+  ``http://127.0.0.1:11436/v1`` qualification endpoint are attested;
+  ``localhost:11436``, a cloud host, another model/port/path, or the native
+  ``/api`` surface inherits nothing;
 * an unknown, future or legacy route gets the historical payload and the
   existing typed-error recovery (one changed retry, then a pair memo — never
   an identical repeat).
@@ -73,13 +75,15 @@ class _WireProbe(BaseModel):
 
 #: Server-owned official base URLs used by the real SDK clients below. The
 #: only local URLs in the attested catalogue are Ollama's exact loopback /v1
-#: spellings; every other override or look-alike must go through the same
-#: legacy path as production.
+#: spellings (including the isolated 11436 qualification endpoint); every
+#: other override or look-alike, including localhost:11436, must go through
+#: the same legacy path as production.
 _NATIVE_ENDPOINT = "https://api.deepseek.com/v1"
 _NATIVE_ENDPOINT_ALIAS = "https://api.deepseek.com"
 _GO_ENDPOINT = "https://opencode.ai/inference/go/openai/v1"
 _OLLAMA_ENDPOINT = "http://127.0.0.1:11434/v1"
 _OLLAMA_ENDPOINT_ALIAS = "http://localhost:11434/v1"
+_OLLAMA_QUALIFICATION_ENDPOINT = "http://127.0.0.1:11436/v1"
 
 
 def _completion_body(body: dict, content: dict, model: str) -> dict:
@@ -211,7 +215,8 @@ def test_contract_resolution_is_exact_and_sourced():
     assert declared[("opencode-go", "deepseek-v4-pro")].attested_endpoints == (
         _GO_ENDPOINT,)
     assert declared[("ollama", "llama3.1:8b")].attested_endpoints == (
-        _OLLAMA_ENDPOINT, _OLLAMA_ENDPOINT_ALIAS)
+        _OLLAMA_ENDPOINT, _OLLAMA_ENDPOINT_ALIAS,
+        _OLLAMA_QUALIFICATION_ENDPOINT)
 
     # The exact Go route with served evidence (2026-10-18), on the Go endpoint.
     gateway = resolve_structured_wire_contract(
@@ -225,8 +230,9 @@ def test_contract_resolution_is_exact_and_sourced():
     assert gateway.thinking_disable_extra is None
     assert gateway.thinking_disable_key is None
 
-    # The exact local Ollama route with runtime evidence (2026-11-18) is
-    # JSON-only on its two loopback /v1 spellings.
+    # The exact local Ollama route keeps its 2026-11-18 runtime evidence and
+    # observed_on, and is JSON-only on its two 11434 loopback /v1 spellings
+    # plus the separately observed 2026-12-11 qualification endpoint.
     local = resolve_structured_wire_contract(
         "ollama", "llama3.1:8b", configured_endpoint=_OLLAMA_ENDPOINT)
     assert local is not None
@@ -239,6 +245,21 @@ def test_contract_resolution_is_exact_and_sourced():
     assert resolve_structured_wire_contract(
         "ollama", "llama3.1:8b",
         configured_endpoint=_OLLAMA_ENDPOINT_ALIAS) is not None
+    qualification = resolve_structured_wire_contract(
+        "ollama", "llama3.1:8b",
+        configured_endpoint=_OLLAMA_QUALIFICATION_ENDPOINT)
+    assert qualification is not None
+    assert qualification.protocol == "json"
+    # The declaration-level observed_on stays the original route evidence; the
+    # 2026-12-11 observation is recorded in the evidence string instead.
+    assert qualification.observed_on == "2026-11-18"
+    assert "2026-12-11" in qualification.documented
+    assert "127.0.0.1:11436/v1" in qualification.documented
+    # The qualification endpoint is exact: its localhost spelling is NOT
+    # attested, and no generic port matching applies.
+    assert resolve_structured_wire_contract(
+        "ollama", "llama3.1:8b",
+        configured_endpoint="http://localhost:11436/v1") is None
 
     # The two native identifiers the first-party endpoint reported as served.
     for model in ("deepseek-flash", "deepseek-v4-pro"):
@@ -296,20 +317,27 @@ def test_contract_resolution_is_exact_and_sourced():
 
 
 def test_ollama_declaration_is_exact_local_json_only():
-    """Ollama evidence is scoped to one model and two loopback /v1 routes."""
+    """Ollama evidence is scoped to one model and three exact /v1 routes.
+
+    All three are loopback; the 11436 qualification endpoint has no attested
+    localhost spelling, and no adjacent port inherits the declaration.
+    """
     from core.llm.wire_capabilities import resolve_structured_wire_contract
 
     def _resolve(provider, model, endpoint):
         return resolve_structured_wire_contract(
             provider, model, configured_endpoint=endpoint)
 
-    # Both documented-equivalent spellings, with a trailing slash and the
+    # The two documented-equivalent 11434 spellings plus the separately
+    # observed 11436 qualification endpoint, with a trailing slash and the
     # case/whitespace-only identifier normalization the registry uses.
     for endpoint in (
             _OLLAMA_ENDPOINT,
             _OLLAMA_ENDPOINT + "/",
             _OLLAMA_ENDPOINT_ALIAS,
             _OLLAMA_ENDPOINT_ALIAS + "/",
+            _OLLAMA_QUALIFICATION_ENDPOINT,
+            _OLLAMA_QUALIFICATION_ENDPOINT + "/",
     ):
         contract = _resolve("ollama", "llama3.1:8b", endpoint)
         assert contract is not None, endpoint
@@ -338,6 +366,11 @@ def test_ollama_declaration_is_exact_local_json_only():
     # port/path/scheme, a look-alike, userinfo, a query or a fragment.
     for endpoint in (
             "http://127.0.0.1:11435/v1",
+            "http://localhost:11436/v1",
+            "http://127.0.0.1:11436",
+            "http://127.0.0.1:11436/api",
+            "http://127.0.0.1:11437/v1",
+            "https://127.0.0.1:11436/v1",
             "http://127.0.0.1:11434",
             "http://127.0.0.1:11434/api",
             "https://127.0.0.1:11434/v1",
@@ -372,6 +405,15 @@ def test_contract_requires_the_actual_configured_wire_endpoint():
                 model, endpoint)
     assert _resolve(
         "opencode-go", "deepseek-v4-pro", _GO_ENDPOINT) is not None
+    # The isolated qualification endpoint is exact too: its localhost spelling
+    # and any adjacent port remain un-attested.
+    assert _resolve(
+        "ollama", "llama3.1:8b", _OLLAMA_QUALIFICATION_ENDPOINT) is not None
+    for unbound in (
+            "http://localhost:11436/v1",
+            "http://127.0.0.1:11437/v1",
+    ):
+        assert _resolve("ollama", "llama3.1:8b", unbound) is None, unbound
 
     # Missing/blank/unparseable endpoint: legacy behavior, never an inference.
     for missing in (None, "", "   ", "not-a-url", "api.deepseek.com/v1"):
@@ -625,10 +667,11 @@ def test_opencode_go_deepseek_twin_is_json_only_without_any_reasoning_extension(
 @pytest.mark.parametrize("endpoint", [
     _OLLAMA_ENDPOINT,
     _OLLAMA_ENDPOINT_ALIAS,
+    _OLLAMA_QUALIFICATION_ENDPOINT,
 ])
 def test_ollama_local_route_uses_json_for_chat_turn_interpretation(
         monkeypatch, endpoint):
-    """The exact local route serves the same call under JSON, not TOOLS."""
+    """The exact local routes serve the same call under JSON, not TOOLS."""
     monkeypatch.setenv("ATOM_SC_SOFT", "true")
     provider, model = "ollama", "llama3.1:8b"
     _clear_pair_memos(provider, model)
@@ -1084,12 +1127,14 @@ class _LegacyEndpointTwin:
 @pytest.mark.parametrize("provider, model, endpoint", [
     ("ollama", "llama3.1:8b", "https://custom-gateway.example/v1"),
     ("ollama", "llama3.1:8b", "https://ollama.com/v1"),
+    ("ollama", "llama3.1:8b", "http://localhost:11436/v1"),
     ("ollama", "llama3.1:70b", _OLLAMA_ENDPOINT),
     ("ollama-cloud", "llama3.1:8b", _OLLAMA_ENDPOINT),
 ])
 def test_ollama_declaration_does_not_leak_to_unsupported_route(
         monkeypatch, provider, model, endpoint):
-    """A custom/cloud endpoint or another label/model stays on legacy wire."""
+    """A custom/cloud endpoint, the localhost:11436 spelling, or another
+    label/model stays on the legacy wire."""
     monkeypatch.setenv("ATOM_SC_SOFT", "true")
     _clear_pair_memos(provider, model)
     twin = _LegacyEndpointTwin(model)

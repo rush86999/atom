@@ -193,3 +193,45 @@ that prompts from every process remain on the machine.
 
 For provider credentials, account/endpoint distinctions, status reads and
 qualification limits, see [LLM provider setup](../guides/LLM_PROVIDERS.md).
+
+## When to use an API model
+
+If a local model misses instructions or invents facts, you can qualify a
+supported API model for that task without getting the local model to pass
+first. A successful API run supports that provider, model and task only.
+Keep local-only deployments on a local model and retain human review for
+work it cannot reliably complete.
+
+1. **Check the data policy and cost.** Start with synthetic examples. If
+   `ATOM_LOCAL_ONLY=true`, Atom excludes cloud models from routing. Saving
+   a key leaves that policy in place. Use a deployment approved for API use.
+2. **Connect the provider.** Choose **Enter an API key** during onboarding
+   or open **Settings → AI**. Use the provider field for the key. During
+   onboarding, select **Check provider** to check availability.
+3. **Try one sample.** If models appear, choose one and select **Run one
+   sample check**. This sends a synthetic request and may incur provider
+   charges. If the answer fails, try another approved model before using
+   business data. You can also [run the bundled quote](../../README.md#try-atom-locally)
+   without any model.
+4. **Repeat the same task in Chat.** Start a fresh conversation for each
+   model. Keep the instructions and input identical. Leave sending and
+   other external actions off while comparing drafts.
+
+For example, try this synthetic request.
+
+> Draft a brief facilities note. Preserve the exact words "Room 4 is closed"
+> and "use the west entrance". No introduction.
+
+Check for both phrases verbatim. Reject invented reasons, dates, extra
+instructions and unfilled placeholders. In a December 2026 local test,
+`llama3.1:8b` preserved both phrases but invented a maintenance reason.
+Across three synthetic prompts it preserved both required phrases in one
+case, with the same score after adding a reminder to copy wording exactly.
+These were direct local model tests. No API model was scored in that comparison.
+
+For a release decision, record the actual provider and model used, date,
+input, expected result, observed result and any human corrections. If the
+route is unknown, leave the model unverified. Repeat with representative
+examples from the intended workflow. For connected work, verify source
+records, approval decisions and the resulting action separately. A good
+draft alone cannot establish that a workflow sent the right item.
