@@ -139,6 +139,215 @@ describe("CanvasCapabilityPanel typed derive", () => {
     await waitFor(() => expect(screen.getByTestId("capability-derive-result")).toHaveTextContent("200.00"));
   });
 
+  it("uses authoritative revision and source from resolved answers for a followup derive", async () => {
+    const updatedState = {
+      ...STATE,
+      revision: 4,
+      dataset: {
+        ...STATE.dataset,
+        source: { source_version: "source-2" },
+      },
+    };
+    (apiClient.get as jest.Mock)
+      .mockResolvedValueOnce({ data: STATE })
+      .mockResolvedValue({ data: updatedState });
+    let deriveCalls = 0;
+    (apiClient.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).includes("/answer")) {
+        return {
+          data: {
+            success: true,
+            status: "resolved",
+            revision: 4,
+            result: {
+              success: true,
+              operation: "derive",
+              status: "complete",
+              aggregates: { line_total: "200.00" },
+              row_count: 1,
+              revision: 4,
+              source: { source_version: "source-2" },
+              input_receipt: {
+                digest: "resumed-digest",
+                source: { source_version: "source-2" },
+              },
+              manifest_revision: "manifest-3",
+            },
+          },
+        };
+      }
+      deriveCalls += 1;
+      if (deriveCalls === 1) {
+        return {
+          data: {
+            success: true,
+            operation: "derive",
+            status: "clarification",
+            clarification: {
+              id: "derive-clarify-1",
+              missing: [{ row: 2, field_id: "quantity", label: "Quantity" }],
+            },
+            revision: 3,
+          },
+        };
+      }
+      return {
+        data: {
+          success: true,
+          operation: "derive",
+          status: "complete",
+          aggregates: { line_total: "200.00" },
+          revision: 4,
+          source_version: "source-2",
+          manifest_revision: "manifest-3",
+        },
+      };
+    });
+    render(<CanvasCapabilityPanel canvasId="canvas-typed-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    fireEvent.click(await screen.findByTestId("capability-derive"));
+    await waitFor(() => expect(screen.getByTestId("capability-derive-clarification")).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId("capability-derive-answer-2-quantity"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(screen.getByTestId("capability-derive-answer-submit"));
+    await waitFor(() => expect(screen.getByTestId("capability-revision")).toHaveTextContent("revision 4"));
+    fireEvent.click(screen.getByTestId("capability-derive"));
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(3));
+    const [url, body] = (apiClient.post as jest.Mock).mock.calls[2];
+    expect(url).toBe("/api/canvas/canvas-typed-1/capability/derive");
+    expect(body).toEqual({
+      expected_revision: 4,
+      manifest_revision: "manifest-3",
+      source_version: "source-2",
+    });
+  });
+
+  it("keeps the current state and result when an answered derive is refused", async () => {
+    (apiClient.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).includes("/answer")) {
+        return {
+          data: {
+            success: false,
+            status: "refused",
+            revision: 9,
+            result: { revision: 9, source: { source_version: "source-9" } },
+            error: { message: "Derive answer refused" },
+          },
+        };
+      }
+      return {
+        data: {
+          success: true,
+          operation: "derive",
+          status: "clarification",
+          clarification: {
+            id: "derive-clarify-1",
+            missing: [{ row: 2, field_id: "quantity", label: "Quantity" }],
+          },
+          revision: 3,
+        },
+      };
+    });
+    render(<CanvasCapabilityPanel canvasId="canvas-typed-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    fireEvent.click(await screen.findByTestId("capability-derive"));
+    await waitFor(() => expect(screen.getByTestId("capability-derive-clarification")).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId("capability-derive-answer-2-quantity"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(screen.getByTestId("capability-derive-answer-submit"));
+    await waitFor(() => expect(screen.getByTestId("capability-error")).toHaveTextContent("Derive answer refused"));
+    expect(screen.getByTestId("capability-revision")).toHaveTextContent("revision 3");
+    expect(screen.getByTestId("capability-derive-clarification")).toBeInTheDocument();
+  });
+
+  it("refreshes capability after an already_resolved answer without source", async () => {
+    const refreshedState = {
+      ...STATE,
+      revision: 5,
+      dataset: {
+        ...STATE.dataset,
+        source: { source_version: "source-2" },
+      },
+    };
+    (apiClient.get as jest.Mock)
+      .mockResolvedValueOnce({ data: STATE })
+      .mockResolvedValue({ data: refreshedState });
+    let deriveCalls = 0;
+    (apiClient.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).includes("/answer")) {
+        return {
+          data: {
+            success: true,
+            status: "already_resolved",
+            revision: 5,
+            result: {
+              success: true,
+              operation: "derive",
+              status: "complete",
+              aggregates: { line_total: "200.00" },
+              row_count: 1,
+              revision: 5,
+              input_receipt: { digest: "already-resolved-digest" },
+              manifest_revision: "manifest-3",
+            },
+          },
+        };
+      }
+      deriveCalls += 1;
+      if (deriveCalls === 1) {
+        return {
+          data: {
+            success: true,
+            operation: "derive",
+            status: "clarification",
+            clarification: {
+              id: "derive-clarify-1",
+              missing: [{ row: 2, field_id: "quantity", label: "Quantity" }],
+            },
+            revision: 3,
+          },
+        };
+      }
+      return {
+        data: {
+          success: true,
+          operation: "derive",
+          status: "complete",
+          aggregates: { line_total: "200.00" },
+          revision: 5,
+          source_version: "source-2",
+          manifest_revision: "manifest-3",
+        },
+      };
+    });
+    render(<CanvasCapabilityPanel canvasId="canvas-typed-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    fireEvent.click(await screen.findByTestId("capability-derive"));
+    await waitFor(() => expect(screen.getByTestId("capability-derive-clarification")).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId("capability-derive-answer-2-quantity"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(screen.getByTestId("capability-derive-answer-submit"));
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(2));
+    expect((apiClient.get as jest.Mock).mock.calls[1][0]).toBe("/api/canvas/canvas-typed-1/capability");
+    await waitFor(() => expect(screen.getByTestId("capability-revision")).toHaveTextContent("revision 5"));
+    expect(screen.getByTestId("capability-derive-result")).toHaveTextContent("200.00");
+    fireEvent.click(screen.getByTestId("capability-derive"));
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(3));
+    const [url, body] = (apiClient.post as jest.Mock).mock.calls[2];
+    expect(url).toBe("/api/canvas/canvas-typed-1/capability/derive");
+    expect(body).toEqual({
+      expected_revision: 5,
+      manifest_revision: "manifest-3",
+      source_version: "source-2",
+    });
+  });
+
   it("starts an assignment from the current revisions", async () => {
     (apiClient.post as jest.Mock).mockResolvedValue({
       data: {

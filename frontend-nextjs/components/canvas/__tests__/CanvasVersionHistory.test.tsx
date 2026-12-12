@@ -6,7 +6,7 @@
  * delete-marker guard.
  */
 import React from "react";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act, within } from "@testing-library/react";
 import { CanvasVersionHistory } from "../CanvasVersionHistory";
 
 const mockGet = jest.fn();
@@ -40,6 +40,14 @@ const VERIFIED_RESTORE = {
         no_change: false,
     },
 };
+
+const DIGEST_OLD = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+const DIGEST_NEW = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+const DIGEST_MATCH = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+const DIGEST_OTHER = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+const DIGEST_MIXED = "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8";
+const DIGEST_LONG = "3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea";
+const DIGEST_KEEP = "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752";
 
 describe("CanvasVersionHistory", () => {
     beforeEach(() => {
@@ -639,6 +647,429 @@ describe("CanvasVersionHistory", () => {
         expect(summary.closest("details")).not.toHaveAttribute("open");
         fireEvent.click(summary);
         expect(screen.getByText("Row 1")).toBeInTheDocument();
+        expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("shows a saved edit assessment and a matching approved assessment as historical only", async () => {
+        const editReview = {
+            execution_id: "exec-old",
+            canvas_revision: 2,
+            assessment_content_sha256: DIGEST_OLD,
+            assessments: [{
+                subject_id: "row-1",
+                decision: "keep",
+                basis: ["within budget", "policy 7"],
+            }],
+        };
+        const approvedReview = {
+            execution_id: "exec-new",
+            canvas_revision: 9,
+            assessment_content_sha256: DIGEST_NEW,
+            assessments: [{
+                subject_id: "row-2",
+                decision: "approve",
+                basis: ["review complete"],
+            }],
+        };
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                history: [
+                    {
+                        audit_id: "approved-1",
+                        user_id: "approver-1",
+                        action_type: "capability_assessment_approved",
+                        canvas_type: "sheet",
+                        restorable: true,
+                        details: {
+                            execution_id: "exec-new",
+                            assessment_content_sha256: DIGEST_NEW,
+                            content: { assessment_review: approvedReview },
+                        },
+                    },
+                    {
+                        audit_id: "edit-1",
+                        user_id: "editor-1",
+                        action_type: "capability_edit",
+                        canvas_type: "sheet",
+                        restorable: true,
+                        details: {
+                            revision: 20,
+                            edits: [{
+                                row: 1,
+                                column: "Amount",
+                                before: "1",
+                                after: "2",
+                                changed: true,
+                            }],
+                            content: { assessment_review: editReview },
+                        },
+                    },
+                ],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        const saved = await screen.findByText("Saved assessment");
+        const approved = screen.getByText("Approved assessment");
+        const savedDetails = saved.closest("details");
+        const approvedDetails = approved.closest("details");
+        expect(savedDetails).not.toHaveAttribute("open");
+        expect(approvedDetails).not.toHaveAttribute("open");
+
+        fireEvent.click(saved);
+
+        expect(savedDetails).toHaveAttribute("open");
+        expect(screen.getByText("Historical record only. An edit can carry an older assessment.")).toBeInTheDocument();
+        expect(screen.getByText("Execution ID: exec-old")).toBeInTheDocument();
+        expect(screen.getByText("Assessment source revision: 2")).toBeInTheDocument();
+        expect(screen.getByText(`Digest: ${DIGEST_OLD}`)).toBeInTheDocument();
+        expect(screen.getByText("Subject: row-1")).toBeInTheDocument();
+        expect(screen.getByText("Decision: keep")).toBeInTheDocument();
+        expect(screen.getByText(/Basis: within budget · policy 7/)).toBeInTheDocument();
+        expect(screen.getByText("1 cell changed · Revision 20")).toBeInTheDocument();
+        expect(screen.getByTestId("canvas-restore-edit-1")).toBeInTheDocument();
+        expect(mockPost).not.toHaveBeenCalled();
+
+        fireEvent.click(approved);
+
+        expect(approvedDetails).toHaveAttribute("open");
+        expect(screen.getByText("Historical record only. Check the current assessment before acting.")).toBeInTheDocument();
+        expect(screen.getByText("Execution ID: exec-new")).toBeInTheDocument();
+        expect(screen.getByText("Assessment source revision: 9")).toBeInTheDocument();
+        expect(screen.getByText(`Digest: ${DIGEST_NEW}`)).toBeInTheDocument();
+        expect(screen.getByText("Approver: approver-1")).toBeInTheDocument();
+        expect(screen.getByText("Audit ID: approved-1")).toBeInTheDocument();
+        expect(screen.getByText("Subject: row-2")).toBeInTheDocument();
+        expect(screen.getByText("Decision: approve")).toBeInTheDocument();
+        expect(screen.getByText("Basis: review complete")).toBeInTheDocument();
+        expect(screen.getByTestId("canvas-restore-approved-1")).toBeInTheDocument();
+        expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("rejects mismatched or malformed approvals and reviews without raw JSON", async () => {
+        const validReview = {
+            execution_id: "exec-match",
+            canvas_revision: 3,
+            assessment_content_sha256: DIGEST_MATCH,
+            assessments: [{
+                subject_id: "row-1",
+                decision: "pass",
+                basis: ["ok"],
+            }],
+        };
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                history: [
+                    {
+                        audit_id: "mismatch-exec",
+                        action_type: "capability_assessment_approved",
+                        canvas_type: "sheet",
+                        restorable: true,
+                        details: {
+                            execution_id: "exec-other",
+                            assessment_content_sha256: DIGEST_MATCH,
+                            content: { assessment_review: validReview },
+                        },
+                    },
+                    {
+                        audit_id: "mismatch-digest",
+                        action_type: "capability_assessment_approved",
+                        canvas_type: "sheet",
+                        restorable: true,
+                        details: {
+                            execution_id: "exec-match",
+                            assessment_content_sha256: DIGEST_OTHER,
+                            content: { assessment_review: validReview },
+                        },
+                    },
+                    {
+                        audit_id: "boolean-exec-approval",
+                        action_type: "capability_assessment_approved",
+                        canvas_type: "sheet",
+                        restorable: true,
+                        details: {
+                            execution_id: true,
+                            assessment_content_sha256: DIGEST_MATCH,
+                            content: {
+                                assessment_review: {
+                                    ...validReview,
+                                    execution_id: true,
+                                },
+                            },
+                        },
+                    },
+                    {
+                        audit_id: "numeric-exec-approval",
+                        action_type: "capability_assessment_approved",
+                        canvas_type: "sheet",
+                        restorable: true,
+                        details: {
+                            execution_id: 42,
+                            assessment_content_sha256: DIGEST_MATCH,
+                            content: {
+                                assessment_review: {
+                                    ...validReview,
+                                    execution_id: 42,
+                                },
+                            },
+                        },
+                    },
+                    {
+                        audit_id: "boolean-digest-approval",
+                        action_type: "capability_assessment_approved",
+                        canvas_type: "sheet",
+                        restorable: true,
+                        details: {
+                            execution_id: "exec-match",
+                            assessment_content_sha256: true,
+                            content: {
+                                assessment_review: {
+                                    ...validReview,
+                                    assessment_content_sha256: true,
+                                },
+                            },
+                        },
+                    },
+                    {
+                        audit_id: "numeric-digest-approval",
+                        action_type: "capability_assessment_approved",
+                        canvas_type: "sheet",
+                        restorable: true,
+                        details: {
+                            execution_id: "exec-numeric",
+                            assessment_content_sha256: 123456,
+                            content: {
+                                assessment_review: {
+                                    ...validReview,
+                                    execution_id: "exec-numeric",
+                                    assessment_content_sha256: 123456,
+                                },
+                            },
+                        },
+                    },
+                    {
+                        audit_id: "short-digest-approval",
+                        action_type: "capability_assessment_approved",
+                        canvas_type: "sheet",
+                        restorable: true,
+                        details: {
+                            execution_id: "exec-short",
+                            assessment_content_sha256: "abc123",
+                            content: {
+                                assessment_review: {
+                                    ...validReview,
+                                    execution_id: "exec-short",
+                                    assessment_content_sha256: "abc123",
+                                },
+                            },
+                        },
+                    },
+                    {
+                        audit_id: "bad-review",
+                        action_type: "capability_edit",
+                        canvas_type: "sheet",
+                        summary: "Canvas capability_edit",
+                        restorable: true,
+                        details: {
+                            revision: 1,
+                            content: { assessment_review: "not an object" },
+                        },
+                    },
+                    {
+                        audit_id: "mixed-review",
+                        action_type: "capability_edit",
+                        canvas_type: "sheet",
+                        restorable: true,
+                        details: {
+                            revision: 2,
+                            edits: [{
+                                row: 2,
+                                column: "B",
+                                before: "3",
+                                after: "4",
+                                changed: true,
+                            }],
+                            content: {
+                                assessment_review: {
+                                    execution_id: "exec-mixed",
+                                    canvas_revision: 2,
+                                    assessment_content_sha256: DIGEST_MIXED,
+                                    assessments: [
+                                        null,
+                                        { subject_id: "", decision: "ignored", basis: [] },
+                                        { subject_id: "row-good", decision: "keep", basis: ["reason"] },
+                                    ],
+                                },
+                            },
+                        },
+                    },
+                ],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        await waitFor(() => expect(screen.getByText("Saved assessment")).toBeInTheDocument());
+        expect(screen.queryByText("Approved assessment")).not.toBeInTheDocument();
+        expect(screen.getByText("Canvas capability_edit")).toBeInTheDocument();
+
+        fireEvent.click(screen.getByText("Saved assessment"));
+
+        expect(screen.getByText("Execution ID: exec-mixed")).toBeInTheDocument();
+        expect(screen.getByText("Subject: row-good")).toBeInTheDocument();
+        expect(screen.getByText("Decision: keep")).toBeInTheDocument();
+        expect(screen.queryByText(/ignored/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/assessment_review/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/not an object/)).not.toBeInTheDocument();
+        expect(screen.queryByText("Subject: row-1")).not.toBeInTheDocument();
+        expect(screen.getByText("1 cell changed · Revision 2")).toBeInTheDocument();
+    });
+
+    it("pages assessments in groups of eight and can return after row nine", async () => {
+        const longSubject = `subject-${"x".repeat(260)}`;
+        const assessments = Array.from({ length: 10 }, (_, index) => ({
+            subject_id: index === 0 ? longSubject : `row-${index + 1}`,
+            decision: "keep",
+            basis: ["one", "two", "three", "four", "five", "six"],
+        }));
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                history: [{
+                    audit_id: "long-edit",
+                    action_type: "capability_edit",
+                    canvas_type: "sheet",
+                    restorable: true,
+                    details: {
+                        revision: 1,
+                        edits: [{
+                            row: 1,
+                            column: "A",
+                            before: "1",
+                            after: "2",
+                            changed: true,
+                        }],
+                        content: {
+                            assessment_review: {
+                                execution_id: "exec-long",
+                                canvas_revision: 1,
+                                assessment_content_sha256: DIGEST_LONG,
+                                assessments,
+                            },
+                        },
+                    },
+                }],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        const summary = await screen.findByText("Saved assessment");
+        const details = summary.closest("details");
+        expect(details).not.toBeNull();
+        expect(details).not.toHaveAttribute("open");
+        fireEvent.click(summary);
+
+        const previous = screen.getByRole("button", { name: "Previous" });
+        const next = screen.getByRole("button", { name: "Next" });
+        expect(previous).toHaveAttribute("type", "button");
+        expect(next).toHaveAttribute("type", "button");
+        expect(previous).toBeDisabled();
+        expect(next).not.toBeDisabled();
+        expect(within(details as HTMLElement).getAllByRole("listitem")).toHaveLength(8);
+        expect(screen.getByText("Showing 1–8 of 10 assessments.")).toBeInTheDocument();
+        expect(screen.getByText("Subject: row-2")).toBeInTheDocument();
+        expect(screen.queryByText("Subject: row-9")).not.toBeInTheDocument();
+        expect(screen.getAllByText(/and 2 more/)).toHaveLength(8);
+        expect(screen.getAllByText("Long text shortened.")).toHaveLength(1);
+        expect(screen.queryByText(longSubject)).not.toBeInTheDocument();
+        expect(screen.getByText(/Subject: subject-x+/)).toBeInTheDocument();
+
+        fireEvent.click(next);
+
+        expect(within(details as HTMLElement).getAllByRole("listitem")).toHaveLength(2);
+        expect(screen.getByText("Showing 9–10 of 10 assessments.")).toBeInTheDocument();
+        expect(screen.getByText("Subject: row-9")).toBeInTheDocument();
+        expect(screen.getByText("Subject: row-10")).toBeInTheDocument();
+        expect(screen.queryByText("Subject: row-2")).not.toBeInTheDocument();
+        expect(screen.queryByText(/Subject: subject-x+/)).not.toBeInTheDocument();
+        expect(previous).not.toBeDisabled();
+        expect(next).toBeDisabled();
+
+        fireEvent.click(previous);
+
+        expect(within(details as HTMLElement).getAllByRole("listitem")).toHaveLength(8);
+        expect(screen.getByText("Showing 1–8 of 10 assessments.")).toBeInTheDocument();
+        expect(screen.getByText("Subject: row-2")).toBeInTheDocument();
+        expect(screen.queryByText("Subject: row-9")).not.toBeInTheDocument();
+        expect(previous).toBeDisabled();
+        expect(next).not.toBeDisabled();
+        expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("keeps edit details, restore, and text previews working beside assessments", async () => {
+        mockGet.mockResolvedValue({
+            data: {
+                success: true,
+                history: [
+                    {
+                        audit_id: "edit-keep",
+                        user_id: "editor-9",
+                        action_type: "capability_edit",
+                        canvas_type: "sheet",
+                        restorable: true,
+                        details: {
+                            revision: 4,
+                            edits: [{
+                                row: 3,
+                                column: "C",
+                                before: "a",
+                                after: "b",
+                                changed: true,
+                            }],
+                            content: {
+                                assessment_review: {
+                                    execution_id: "exec-keep",
+                                    canvas_revision: 1,
+                                    assessment_content_sha256: DIGEST_KEEP,
+                                    assessments: [{
+                                        subject_id: "row-3",
+                                        decision: "keep",
+                                        basis: ["ok"],
+                                    }],
+                                },
+                            },
+                        },
+                    },
+                    {
+                        audit_id: "text-keep",
+                        user_id: "editor-10",
+                        action_type: "update",
+                        canvas_type: "document",
+                        restorable: true,
+                        details: { content: "plain body" },
+                    },
+                ],
+            },
+        });
+        render(<CanvasVersionHistory canvasId="c-1" />);
+
+        const editSummary = await screen.findByText("1 cell changed · Revision 4");
+        fireEvent.click(editSummary);
+        expect(screen.getByText("Row 3")).toBeInTheDocument();
+        expect(screen.getByText("Column C")).toBeInTheDocument();
+        expect(screen.getByText("a → b")).toBeInTheDocument();
+        expect(screen.getByTestId("canvas-restore-edit-keep")).toBeInTheDocument();
+
+        const preview = screen.getByTestId("canvas-preview-text-keep");
+        fireEvent.click(preview);
+        expect(screen.getByText("plain body")).toBeInTheDocument();
+
+        const assessment = screen.getByText("Saved assessment");
+        expect(assessment.closest("details")).not.toHaveAttribute("open");
+        fireEvent.click(assessment);
+        expect(screen.getByText("Subject: row-3")).toBeInTheDocument();
+        expect(screen.getByTestId("canvas-restore-text-keep")).toBeInTheDocument();
         expect(mockPost).not.toHaveBeenCalled();
     });
 

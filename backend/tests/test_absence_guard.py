@@ -201,6 +201,141 @@ def test_sentence_final_subject_still_covered():
     assert uncovered_absence_claims(claim, memory_index) == [claim]
 
 
+# --- datasets.find_all: a standalone EXACT-COUNT zero scan is scoped-absence
+# evidence for that exact searched value. These pin the narrow bridge only —
+# no generic marker, token overlap, substring, mismatched value, positive hit,
+# incomplete/error/missing-count scan, file filter, extra block, or other
+# claim may take it. ---
+
+FIND_ALL_VALUE = "ZZZ-NOT-THERE"
+FIND_ALL_CLAIM = f"No spreadsheet cell contains {FIND_ALL_VALUE}."
+FIND_ALL_ZERO_BLOCK = (
+    f"FIND ALL RESULTS (datasets.find_all, value='{FIND_ALL_VALUE}'):\n"
+    "  complete scan: 2 file(s), 2 sheet(s)\n"
+    "  0 cell matches — the value appears in no cell of the "
+    "spreadsheet(s) scanned above."
+)
+
+
+def test_find_all_exact_zero_scan_covers_exact_sentence():
+    assert uncovered_absence_claims(FIND_ALL_CLAIM, FIND_ALL_ZERO_BLOCK) == []
+    # non-vacuity: the sentence is genuinely an absence claim, and without
+    # the scan it stays uncovered.
+    assert uncovered_absence_claims(FIND_ALL_CLAIM, "") == [FIND_ALL_CLAIM]
+
+
+def test_find_all_exact_zero_scan_requires_the_exact_value():
+    mismatched = FIND_ALL_ZERO_BLOCK.replace(FIND_ALL_VALUE, "ZZZ-OTHER")
+    substring = FIND_ALL_ZERO_BLOCK.replace(FIND_ALL_VALUE, "ZZZ")
+    short_claim = "No spreadsheet cell contains ZZZ."
+    assert uncovered_absence_claims(FIND_ALL_CLAIM, mismatched) == [
+        FIND_ALL_CLAIM]
+    assert uncovered_absence_claims(short_claim, FIND_ALL_ZERO_BLOCK) == [
+        short_claim]
+    assert uncovered_absence_claims(FIND_ALL_CLAIM, substring) == [
+        FIND_ALL_CLAIM]
+
+
+def test_find_all_exact_zero_scan_rejects_nonzero_incomplete_error_and_counts():
+    incomplete = FIND_ALL_ZERO_BLOCK.replace(
+        "complete scan: 2 file(s), 2 sheet(s)",
+        "INCOMPLETE scan (time budget hit): 2 file(s), 2 sheet(s) of the "
+        "catalog — absence cannot be concluded from this")
+    positive = FIND_ALL_ZERO_BLOCK.replace(
+        "0 cell matches — the value appears in no cell of the "
+        "spreadsheet(s) scanned above.",
+        "1 cell match(es). Per file: 'x.xlsx': 1")
+    error = (f"FIND ALL RESULTS (datasets.find_all, value='{FIND_ALL_VALUE}'):\n"
+             "  lookup failed")
+    missing_counts = FIND_ALL_ZERO_BLOCK.replace(
+        "2 file(s), 2 sheet(s)", "0 file(s), 0 sheet(s)")
+    for block in (incomplete, positive, error, missing_counts):
+        assert uncovered_absence_claims(FIND_ALL_CLAIM, block) == [
+            FIND_ALL_CLAIM]
+
+
+def test_find_all_exact_zero_scan_rejects_filters_extra_blocks_and_other_claims():
+    filtered = FIND_ALL_ZERO_BLOCK.replace(
+        f"value='{FIND_ALL_VALUE}'):",
+        f"value='{FIND_ALL_VALUE}', within files matching 'folder'):")
+    extra = ("LIVE TOOL RESULTS: outlook.search -> 0 results\n"
+             + FIND_ALL_ZERO_BLOCK)
+    mixed = (FIND_ALL_ZERO_BLOCK
+             + "\nLIVE TOOL RESULTS: memory.search -> 0 matching sheets")
+    mixed_legacy = (FIND_ALL_ZERO_BLOCK + "\n"
+                    "Workbook read: ZZZ-NOT-THERE workbook\n"
+                    "LIVE TOOL RESULTS (datasets.find_all): scan complete")
+    other_claim = f"No spreadsheet row contains {FIND_ALL_VALUE}."
+    for block in (filtered, extra, mixed, mixed_legacy):
+        assert uncovered_absence_claims(FIND_ALL_CLAIM, block) == [
+            FIND_ALL_CLAIM]
+    # the same standalone scan never licenses a different absence claim,
+    # even when token overlap names the same value.
+    for claim in (other_claim,
+                  f"No emails from {FIND_ALL_VALUE} matched the request."):
+        assert uncovered_absence_claims(claim, FIND_ALL_ZERO_BLOCK) == [claim]
+
+
+def test_find_all_exact_zero_scan_is_not_mailbox_or_index_evidence():
+    mailbox = ("LIVE TOOL RESULTS (ingested mailbox):\n"
+               "outlook.search -> 0 result(s)")
+    index = ("LIVE TOOL RESULTS (memory.search):\n"
+             "- [document: ingested] workbook | WORKBOOK INDEX")
+    assert uncovered_absence_claims(FIND_ALL_CLAIM, mailbox) == [
+        FIND_ALL_CLAIM]
+    assert uncovered_absence_claims(FIND_ALL_CLAIM, index) == [FIND_ALL_CLAIM]
+
+
+# --- Actual Chat passes `_with_grounding(render_find_all_result(...))` to
+# uncovered_absence_claims. The structural proof must accept ONLY that exact
+# grounding suffix — never an arbitrary one — and a structured find_all
+# block that fails the proof must not fall through to token overlap. ---
+
+def test_find_all_exact_zero_scan_covers_with_grounding_suffix():
+    from core.chat_tool_planner import _with_grounding
+
+    assert uncovered_absence_claims(
+        FIND_ALL_CLAIM, _with_grounding(FIND_ALL_ZERO_BLOCK)) == []
+    wrong_value = _with_grounding(
+        FIND_ALL_ZERO_BLOCK.replace(FIND_ALL_VALUE, "ZZZ-OTHER"))
+    assert uncovered_absence_claims(FIND_ALL_CLAIM, wrong_value) == [
+        FIND_ALL_CLAIM]
+
+
+def test_find_all_grounded_scan_refuses_extra_or_arbitrary_suffix():
+    from core.chat_tool_planner import _GROUNDING_RULE, _with_grounding
+
+    extra_before = _with_grounding(
+        "LIVE TOOL RESULTS: outlook.search -> 0 results\n"
+        "Workbook read: PRICE VIPUL (6).xlsx\n"
+        + FIND_ALL_ZERO_BLOCK)
+    extra_after = _with_grounding(
+        FIND_ALL_ZERO_BLOCK
+        + "\nLIVE TOOL RESULTS: memory.search -> 0 matching sheets")
+    arbitrary = FIND_ALL_ZERO_BLOCK + "\n\nan unrelated suffix"
+    displaced = (FIND_ALL_ZERO_BLOCK + "\n\n" + _GROUNDING_RULE
+                 + "\nLIVE TOOL RESULTS: memory.search -> 0 matching sheets")
+    for block in (extra_before, extra_after, arbitrary, displaced):
+        assert uncovered_absence_claims(FIND_ALL_CLAIM, block) == [
+            FIND_ALL_CLAIM]
+
+
+def test_structured_find_all_failure_never_falls_through_to_token_overlap():
+    """A mismatched structured scan mixed with unrelated workbook evidence
+    must not cover the exact-value claim via marker + token overlap."""
+    wrong_value = FIND_ALL_ZERO_BLOCK.replace(FIND_ALL_VALUE, "ZZZ-OTHER")
+    mixed = ("Workbook read: PRICE VIPUL (6).xlsx\n" + wrong_value)
+    assert uncovered_absence_claims(FIND_ALL_CLAIM, mixed) == [FIND_ALL_CLAIM]
+    # The legacy FIND ALL shape (no structured datasets.find_all header) and
+    # non-find_all claim forms keep the existing coverage rules.
+    legacy_claim = "PRICE VIPUL contains no scorecard sheet."
+    legacy_block = ("LIVE TOOL RESULTS (datasets.find_all):\n"
+                    "Workbook read: PRICE VIPUL (6).xlsx\n"
+                    "FIND ALL RESULTS: query='scorecard' -> 0 matches across "
+                    "all sheets (scan complete)")
+    assert uncovered_absence_claims(legacy_claim, legacy_block) == []
+
+
 # --- Deterministic last resort (strip), added 2026-09-17 (ZCode): the
 # invariant must hold even when the corrective regeneration fails or
 # over-claims again. ---

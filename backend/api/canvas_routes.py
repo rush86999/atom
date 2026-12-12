@@ -1862,8 +1862,18 @@ async def get_canvas_journey(
         if row.agent_id and row.agent_id not in agent_names:
             agent = db.query(AgentRegistry).filter(AgentRegistry.id == row.agent_id).first()
             agent_names[row.agent_id] = agent.name if agent else "Agent"
-        detail = row.details_json or {}
+        detail = row.details_json if isinstance(row.details_json, dict) else {}
         _content = detail.get("content", detail.get("data", detail.get("form_data")))
+        summary = _audit_summary(row, detail)
+        if row.action_type == "capability_edit":
+            # The summary is already rendered above the event; repeating it as
+            # the preview duplicates text. Cell values belong in the expanded
+            # row only.
+            content_preview = ""
+            content = _capability_edit_content(detail, _content, 2000)
+        else:
+            content_preview = _content_preview(_content, 140)
+            content = _content_text(_content, 2000)
         events.append({
             "kind": "audit",
             "action": row.action_type,
@@ -1878,11 +1888,11 @@ async def get_canvas_journey(
             "agent_id": row.agent_id,
             "at": row.created_at.isoformat() if row.created_at else None,
             "canvas_type": row.canvas_type,
-            "summary": _audit_summary(row, detail),
+            "summary": summary,
             # The ACTUAL content at this version (capped) — a journey line
             # item that hides what was written is an audit in name only.
-            "content_preview": _content_preview(_content, 140),
-            "content": _content_text(_content, 2000),
+            "content_preview": content_preview,
+            "content": content,
             "title": detail.get("title"),
         })
 
@@ -1977,9 +1987,144 @@ def _content_text(content: Any, cap: int) -> Optional[str]:
     return text if len(text) <= cap else text[:cap] + "…"
 
 
+_CAPABILITY_EDIT_VALUE_CAP = 80
+_CAPABILITY_EDIT_LOCATION_CAP = 60
+
+
+def _capability_edit_value(value: Any, cap: Optional[int] = None) -> str:
+    """Render a cell value, marking blank/empty and flattening whitespace."""
+    if value is None:
+        text = "(blank)"
+    elif isinstance(value, str):
+        text = value
+    elif isinstance(value, (dict, list, tuple)):
+        try:
+            text = json.dumps(value, ensure_ascii=False, default=str)
+        except Exception:
+            text = str(value)
+    else:
+        try:
+            text = str(value)
+        except Exception:
+            text = ""
+    text = " ".join(text.split()) or "(empty)"
+    if cap is not None and len(text) > cap:
+        if cap <= 0:
+            return ""
+        return text[:cap - 1] + "…"
+    return text
+
+
+def _capability_edit_entries(detail: Any) -> Optional[List[Dict[str, Any]]]:
+    """Well-formed edit entries, or None when the edits payload is unusable."""
+    if not isinstance(detail, dict):
+        return None
+    raw_edits = detail.get("edits")
+    if not isinstance(raw_edits, (list, tuple)):
+        return None
+    entries = [
+        raw for raw in raw_edits
+        if isinstance(raw, dict) and "before" in raw and "after" in raw
+    ]
+    return entries if entries or not raw_edits else None
+
+
+def _changed_capability_edits(detail: Any) -> List[Dict[str, Any]]:
+    """Actual changed cells only; malformed/unchanged rows are ignored."""
+    changed: List[Dict[str, Any]] = []
+    for raw in _capability_edit_entries(detail) or []:
+        if raw.get("changed") is not True or raw.get("already_satisfied"):
+            continue
+        before_raw = raw.get("before")
+        after_raw = raw.get("after")
+        if type(before_raw) is type(after_raw) and before_raw == after_raw:
+            continue
+        before_preview = _capability_edit_value(
+            before_raw, _CAPABILITY_EDIT_VALUE_CAP)
+        after_preview = _capability_edit_value(
+            after_raw, _CAPABILITY_EDIT_VALUE_CAP)
+        edit = {
+            "row": raw.get("row"),
+            "column": raw.get("column"),
+            "before": before_preview,
+            "after": after_preview,
+        }
+        if before_preview == after_preview:
+            edit["after"] = (
+                f"{after_preview} (values differ beyond this preview)")
+        changed.append(edit)
+    return changed
+
+
+def _capability_edit_location(edit: Dict[str, Any]) -> str:
+    parts = []
+    row = edit.get("row")
+    column = edit.get("column")
+    if row is not None and row != "":
+        parts.append(
+            f"row {_capability_edit_value(row, _CAPABILITY_EDIT_LOCATION_CAP)}")
+    if column is not None and column != "":
+        parts.append(
+            f"column {_capability_edit_value(column, _CAPABILITY_EDIT_LOCATION_CAP)}")
+    return ", ".join(part for part in parts if part.strip())
+
+
+def _capability_edit_revision_suffix(detail: Any) -> str:
+    if not isinstance(detail, dict):
+        return ""
+    revision = detail.get("revision")
+    if revision is None or revision == "":
+        return ""
+    text = _capability_edit_value(revision, 40)
+    return f" — revision {text}" if text else ""
+
+
+def _capability_edit_summary(detail: Any) -> str:
+    """Human location + revision only — never the before/after cell values."""
+    revision = _capability_edit_revision_suffix(detail)
+    if _capability_edit_entries(detail) is None:
+        return f"Cell edit details unavailable{revision}"
+    edits = _changed_capability_edits(detail)
+    if not edits:
+        return f"No cell changes{revision}"
+    if len(edits) == 1:
+        location = _capability_edit_location(edits[0])
+        return f"Cell edit at {location}{revision}" if location else f"Cell edit{revision}"
+    return f"{len(edits)} cells edited{revision}"
+
+
+def _truncate_capability_text(text: str, cap: int) -> str:
+    if cap <= 0:
+        return ""
+    return text if len(text) <= cap else text[:cap - 1] + "…"
+
+
+def _capability_edit_content(
+    detail: Any, content: Any, cap: int = 2000,
+) -> Optional[str]:
+    """Expanded journey text: changed-cell lines first, then the body."""
+    lines = []
+    for edit in _changed_capability_edits(detail):
+        location = _capability_edit_location(edit)
+        prefix = f"{location}: " if location else ""
+        lines.append(f"{prefix}{edit['before']} → {edit['after']}")
+    if not lines:
+        return _content_text(content, cap)
+    edit_block = _truncate_capability_text("\n".join(lines), cap)
+    remaining = cap - len(edit_block) - 2
+    existing = _content_text(content, remaining) if remaining > 0 else None
+    if not existing:
+        return edit_block
+    return f"{edit_block}\n\n{existing}"
+
+
 def _audit_summary(row, detail: Optional[dict] = None) -> str:
     action = row.action_type or "action"
-    detail = detail or {}
+    if detail is None:
+        detail = getattr(row, "details_json", None)
+    detail = detail if isinstance(detail, dict) else {}
+    if action == "capability_edit":
+        return _capability_edit_summary(detail)
     if action in ("email_send", "email_send_attempt"):
         _to = detail.get("to") or detail.get("recipients")
         if isinstance(_to, (list, tuple)):

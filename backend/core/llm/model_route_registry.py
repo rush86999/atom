@@ -780,7 +780,13 @@ def evaluate_route(
         # served set is supplied at decision time (the workspace's own
         # capability rows), never discovered from a catalog endpoint.
         served_local = set(local_runtime_models or [])
-        if served_local and _identifier_aliases(provider_id, model_id) & served_local:
+        requested_local = "" if model_id is None else str(model_id)
+        exact_local_match = (
+            bool(requested_local.strip()) and requested_local in served_local)
+        legacy_local_match = (
+            bool(requested_local.strip()) and bool(served_local)
+            and bool(_identifier_aliases(provider_id, model_id) & served_local))
+        if exact_local_match or legacy_local_match:
             return RouteDecision(provider_id, model_id, True,
                                  REASON_LOCAL_RUNTIME, "fresh",
                                  "served by the local runtime probe")

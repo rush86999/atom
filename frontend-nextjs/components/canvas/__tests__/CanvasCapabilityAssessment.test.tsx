@@ -16,6 +16,7 @@ import { CanvasCapabilityPanel } from "../CanvasCapabilityPanel";
 
 const STATE = {
   success: true,
+  canvas_id: "canvas-1",
   manifest: {
     schema_version: 1,
     base_component: "table",
@@ -37,6 +38,7 @@ const STATE = {
 
 const DRAFT = {
   success: true,
+  canvas_id: "canvas-1",
   operation: "assess",
   certified: true,
   authorized: false,
@@ -46,8 +48,47 @@ const DRAFT = {
   assessments: [
     { subject_id: "R-1", decision: "APPROVE", evidence_refs: [] },
   ],
+  authorization: {
+    state: "draft",
+    binding: { execution_id: "exec-1", assessment_content_sha256: "sha-exec-1" },
+  },
   clarification: { state: "none", requirements: [], open_count: 0 },
 };
+
+const APPROVAL = {
+  success: true,
+  canvas_id: "canvas-1",
+  authorization: {
+    state: "authorized",
+    approved_by: "owner-1",
+    binding: { execution_id: "exec-1", assessment_content_sha256: "sha-exec-1" },
+  },
+};
+
+const REOPENED_STATE = {
+  ...STATE,
+  authorization: {
+    state: "authorized",
+    binding: { execution_id: "exec-1", assessment_content_sha256: "sha-exec-1" },
+    approval: { approved_by: "owner-1", approved_at: "2026-01-02T00:00:00Z" },
+  },
+};
+
+function decisionsReadback(overrides: any = {}) {
+  return {
+    success: true,
+    canvas_id: "canvas-1",
+    execution_id: "exec-1",
+    assessment_content_sha256: "sha-exec-1",
+    authorization: {
+      state: "authorized",
+      binding: { execution_id: "exec-1", assessment_content_sha256: "sha-exec-1" },
+    },
+    decisions: { "R-1": "APPROVE" },
+    assessments: [{ subject_id: "R-1", unresolved_requirements: [] }],
+    ...overrides,
+  };
+}
 
 function openClarification(requirements: any[]) {
   return {
@@ -68,6 +109,10 @@ function fullClarification() {
     certified: true,
     authorized: true,
     execution_id: "exec-2",
+    authorization: {
+      state: "authorized",
+      binding: { execution_id: "exec-2", assessment_content_sha256: "sha-exec-2" },
+    },
     clarification_resumed: true,
     clarification: { state: "none", requirements: [], open_count: 0 },
   };
@@ -76,7 +121,7 @@ function fullClarification() {
 function mockApi() {
   (apiClient.get as jest.Mock).mockImplementation(async (url: string) => {
     if (String(url).includes("/capability/decisions")) {
-      return { data: { success: true, decisions: { "R-1": "APPROVE" } } };
+      return { data: decisionsReadback() };
     }
     return { data: STATE };
   });
@@ -85,12 +130,7 @@ function mockApi() {
       return { data: fullClarification() };
     }
     if (String(url).endsWith("/approve")) {
-      return {
-        data: {
-          success: true,
-          authorization: { state: "authorized", approved_by: "owner-1" },
-        },
-      };
+      return { data: APPROVAL };
     }
     return { data: DRAFT };
   });
@@ -109,11 +149,64 @@ function clarificationCalls() {
     .filter(([url]) => String(url).endsWith("/clarify"));
 }
 
+function decisionsCalls() {
+  return (apiClient.get as jest.Mock).mock.calls
+    .filter(([url]) => String(url).includes("/capability/decisions"));
+}
+
 describe("CanvasCapabilityPanel assessment treatment", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockApi();
   });
+
+it("expands only the requested record's evidence details without fetching or approving", async () => {
+  const record = (id: string, decision: string, source: string) => ({
+    subject_id: id, decision,
+    evidence_refs: [{ row_ref: `row ${id}`, evidence_id: `ev-${id}`, values: [`v-${id}-a`, `v-${id}-b`], source_identity: `evidence-${source}` }],
+    basis: [`b-${id}-a`, `b-${id}-b`, `u-${id}`], unresolved_requirements: [`u-${id}`], source_identity: source,
+  });
+  (apiClient.post as jest.Mock).mockImplementationOnce(async () => ({
+    data: { ...DRAFT, assessments: [record("0007", "APPROVE", "src-0007"), record("7", "REVIEW", "src-7")] },
+  }));
+  await openAndAssess();
+  const summary = (id: string) => screen.getByLabelText(`Review evidence for ${id}`);
+  const details = (id: string) => summary(id).closest("details") as HTMLElement;
+  expect(details("0007")).not.toHaveAttribute("open");
+  expect(details("7")).not.toHaveAttribute("open");
+  const before = [apiClient.get, apiClient.post].map(c => (c as jest.Mock).mock.calls.length);
+  fireEvent.click(summary("0007"));
+  const first = details("0007"), second = details("7"), text = first.textContent ?? "";
+  expect(first).toHaveAttribute("open");
+  expect(second).not.toHaveAttribute("open");
+  ["row 0007", "ev-0007", "v-0007-a", "v-0007-b", "b-0007-a", "b-0007-b", "u-0007"].forEach(s => expect(text).toContain(s));
+  expect((text.match(/u-0007/g) ?? []).length).toBe(1);
+  ["row 7", "ev-7", "v-7-a", "v-7-b", "b-7-a", "b-7-b", "u-7", "src-0007", "evidence-src-0007", "src-7", "evidence-src-7"].forEach(s => expect(text).not.toContain(s));
+  expect([apiClient.get, apiClient.post].map(c => (c as jest.Mock).mock.calls.length)).toEqual(before);
+  expect((apiClient.post as jest.Mock).mock.calls.some(([url]) => String(url).endsWith("/approve"))).toBe(false);
+});
+
+it("keeps malformed evidence entries and missing fields readable without raw objects", async () => {
+  (apiClient.post as jest.Mock).mockImplementationOnce(async () => ({
+    data: { ...DRAFT, assessments: [
+      { subject_id: "malformed-1", decision: "REVIEW", evidence_refs: [null, "broken-evidence-entry", { row_ref: null, evidence_id: { raw: "RAW_EVIDENCE_ID_OBJECT" }, values: [null, { raw: "RAW_VALUE_OBJECT" }], source_identity: "evidence-src-malformed" }], source_identity: "src-malformed" },
+      { subject_id: "empty-1", decision: "APPROVE", evidence_refs: [], source_identity: "src-empty" },
+    ] },
+  }));
+  await openAndAssess();
+  const summary = (id: string) => screen.getByLabelText(`Review evidence for ${id}`);
+  fireEvent.click(summary("malformed-1"));
+  fireEvent.click(summary("empty-1"));
+  const malformed = (summary("malformed-1").closest("details") as HTMLElement).textContent ?? "";
+  const empty = (summary("empty-1").closest("details") as HTMLElement).textContent ?? "";
+  expect(summary("malformed-1").closest("details")).toHaveAttribute("open");
+  expect(summary("empty-1").closest("details")).toHaveAttribute("open");
+  ["[object Object]", "RAW_EVIDENCE_ID_OBJECT", "RAW_VALUE_OBJECT", '{"', "src-malformed", "evidence-src-malformed"].forEach(s => expect(malformed).not.toContain(s));
+  [/\bundefined\b/, /\bnull\b/].forEach(r => expect(malformed).not.toMatch(r));
+  expect(empty).toContain("No evidence recorded");
+  ["[object Object]", "src-empty"].forEach(s => expect(empty).not.toContain(s));
+  expect(empty).not.toMatch(/\bundefined\b/);
+});
 
   it("renders deterministic rule clarifications as cell corrections without free text", async () => {
     (apiClient.post as jest.Mock).mockImplementationOnce(async () => ({
@@ -143,6 +236,7 @@ describe("CanvasCapabilityPanel assessment treatment", () => {
   it("labels an unapproved assessment as a draft and approves the exact execution", async () => {
     await openAndAssess();
     expect(screen.getByText(/Draft assessment — not authorized/i)).toBeInTheDocument();
+    expect(screen.getByTestId("capability-assessment-execution")).toHaveTextContent("exec-1");
     expect(screen.getByTestId("capability-assess-approve")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("capability-assess-approve"));
@@ -292,5 +386,213 @@ describe("CanvasCapabilityPanel assessment treatment", () => {
     expect(calls[1][1]).toEqual({
       answers: [{ requirement_id: "req-date", subject: "R-2", answer: "2026-01-02" }],
     });
+  });
+
+  it("warns about open gaps before approval and keeps one warning afterward", async () => {
+    (apiClient.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).endsWith("/approve")) return { data: APPROVAL };
+      return {
+        data: {
+          ...openClarification([{
+            subject: "R-2",
+            requirement: "Confirm the amount for R-2.",
+            answer: null,
+          }]),
+          unresolved_subjects: ["R-2", "R-3"],
+        },
+      };
+    });
+
+    await openAndAssess();
+    const warning = screen.getByTestId("capability-assessment-gaps-warning");
+    expect(warning).toHaveTextContent("R-2, R-3");
+    expect(warning).toHaveTextContent(/does not resolve missing facts/i);
+    expect(screen.getByTestId("capability-assess-approve")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("capability-assess-approve"));
+    await waitFor(() =>
+      expect(screen.getByText(/Authorized assessment/i)).toBeInTheDocument());
+    expect(screen.getByTestId("capability-decisions")).toBeInTheDocument();
+    expect(screen.getAllByTestId("capability-assessment-gaps-warning")).toHaveLength(1);
+    expect(screen.getByTestId("capability-assessment-gaps-warning")).toHaveTextContent("R-2, R-3");
+  });
+
+  it("keeps the draft when a 200 approval response is ambiguous", async () => {
+    (apiClient.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).endsWith("/approve")) return { data: { success: true } };
+      return { data: DRAFT };
+    });
+
+    await openAndAssess();
+    fireEvent.click(screen.getByTestId("capability-assess-approve"));
+    await waitFor(() =>
+      expect(screen.getByTestId("capability-error")).toHaveTextContent(/not confirmed/i));
+    expect(screen.getByText(/Draft assessment — not authorized/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("capability-decisions")).not.toBeInTheDocument();
+    expect((apiClient.post as jest.Mock).mock.calls
+      .filter(([url]) => String(url).endsWith("/approve"))).toHaveLength(1);
+  });
+
+  it("keeps the draft when approval is confirmed for a different canvas", async () => {
+    (apiClient.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).endsWith("/approve")) return { data: { ...APPROVAL, canvas_id: "canvas-2" } };
+      return { data: DRAFT };
+    });
+
+    await openAndAssess();
+    fireEvent.click(screen.getByTestId("capability-assess-approve"));
+    await waitFor(() =>
+      expect(screen.getByTestId("capability-error")).toHaveTextContent(/not confirmed/i));
+    expect(screen.getByText(/Draft assessment — not authorized/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("capability-decisions")).not.toBeInTheDocument();
+  });
+
+  it("keeps the draft when approval binds a different execution", async () => {
+    (apiClient.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).endsWith("/approve")) {
+        return {
+          data: {
+            ...APPROVAL,
+            authorization: {
+              ...APPROVAL.authorization,
+              binding: { ...APPROVAL.authorization.binding, execution_id: "exec-other" },
+            },
+          },
+        };
+      }
+      return { data: DRAFT };
+    });
+
+    await openAndAssess();
+    fireEvent.click(screen.getByTestId("capability-assess-approve"));
+    await waitFor(() =>
+      expect(screen.getByTestId("capability-error")).toHaveTextContent(/not confirmed/i));
+    expect(screen.getByText(/Draft assessment — not authorized/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("capability-decisions")).not.toBeInTheDocument();
+  });
+
+  it("keeps the draft when the approved content digest does not match", async () => {
+    (apiClient.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).endsWith("/approve")) {
+        return {
+          data: {
+            ...APPROVAL,
+            authorization: {
+              ...APPROVAL.authorization,
+              binding: { ...APPROVAL.authorization.binding, assessment_content_sha256: "sha-other" },
+            },
+          },
+        };
+      }
+      return { data: DRAFT };
+    });
+
+    await openAndAssess();
+    fireEvent.click(screen.getByTestId("capability-assess-approve"));
+    await waitFor(() =>
+      expect(screen.getByTestId("capability-error")).toHaveTextContent(/not confirmed/i));
+    expect(screen.getByText(/Draft assessment — not authorized/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("capability-decisions")).not.toBeInTheDocument();
+  });
+
+  it("preserves an explicit approval rejection message", async () => {
+    (apiClient.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).endsWith("/approve")) {
+        return { data: { success: false, error: { message: "Approval denied by owner" } } };
+      }
+      return { data: DRAFT };
+    });
+
+    await openAndAssess();
+    fireEvent.click(screen.getByTestId("capability-assess-approve"));
+    await waitFor(() =>
+      expect(screen.getByTestId("capability-error")).toHaveTextContent("Approval denied by owner"));
+    expect(screen.queryByTestId("capability-decisions")).not.toBeInTheDocument();
+  });
+
+  it("offers explicit decisions after reopen without requesting them automatically", async () => {
+    (apiClient.get as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).includes("/capability/decisions")) {
+        return {
+          data: decisionsReadback({
+            assessments: [
+              { subject_id: "R-1", unresolved_requirements: [] },
+              { subject_id: "R-2", unresolved_requirements: [{ requirement: "Amount is blank." }] },
+            ],
+          }),
+        };
+      }
+      return { data: REOPENED_STATE };
+    });
+
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-reopened-authorization")).toBeInTheDocument());
+    expect(screen.getByTestId("capability-reopened-execution")).toHaveTextContent("exec-1");
+    expect(screen.getByTestId("capability-decisions")).toBeInTheDocument();
+    expect(decisionsCalls()).toHaveLength(0);
+    expect(screen.queryByTestId("capability-decisions-result")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("capability-decisions"));
+    await waitFor(() =>
+      expect(screen.getByTestId("capability-decisions-result")).toHaveTextContent("R-1: APPROVE"));
+    expect(screen.getByTestId("capability-decisions-outstanding")).toHaveTextContent("R-2");
+    expect(decisionsCalls()).toHaveLength(1);
+  });
+
+  it("does not restore a draft authorization", async () => {
+    (apiClient.get as jest.Mock).mockImplementation(async () => ({
+      data: {
+        ...REOPENED_STATE,
+        authorization: { ...REOPENED_STATE.authorization, state: "draft" },
+      },
+    }));
+
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    expect(screen.queryByTestId("capability-reopened-authorization")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("capability-decisions")).not.toBeInTheDocument();
+  });
+
+  it("refuses decisions readback that moved to another execution", async () => {
+    (apiClient.get as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).includes("/capability/decisions")) {
+        return {
+          data: decisionsReadback({
+            execution_id: "exec-2",
+            assessment_content_sha256: "sha-exec-2",
+            authorization: {
+              state: "authorized",
+              binding: { execution_id: "exec-2", assessment_content_sha256: "sha-exec-2" },
+            },
+          }),
+        };
+      }
+      return { data: REOPENED_STATE };
+    });
+
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-decisions")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("capability-decisions"));
+    await waitFor(() =>
+      expect(screen.getByTestId("capability-error")).toHaveTextContent(/not confirmed/i));
+    expect(screen.getByTestId("capability-error")).toHaveTextContent(/Reload/i);
+    expect(screen.queryByTestId("capability-decisions-result")).not.toBeInTheDocument();
+  });
+
+  it("surfaces a refused decisions response with reload guidance", async () => {
+    (apiClient.get as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).includes("/capability/decisions")) {
+        return { data: { success: false, error: { message: "Approval is no longer current" } } };
+      }
+      return { data: REOPENED_STATE };
+    });
+
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-decisions")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("capability-decisions"));
+    await waitFor(() =>
+      expect(screen.getByTestId("capability-error")).toHaveTextContent("Approval is no longer current"));
+    expect(screen.getByTestId("capability-error")).toHaveTextContent(/Reload/i);
+    expect(screen.queryByTestId("capability-decisions-result")).not.toBeInTheDocument();
   });
 });

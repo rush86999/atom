@@ -18,7 +18,7 @@ import json
 import re
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 def login(page, frontend: str, password: str) -> None:
@@ -58,6 +58,25 @@ def open_panel(page) -> None:
     if button.count():
         button.click()
         page.wait_for_timeout(400)
+
+
+def rendered_revision(page, expected: int | None = None) -> tuple[int, str]:
+    locator = page.get_by_test_id("capability-revision")
+    locator.wait_for(state="visible", timeout=60000)
+    if expected is None:
+        pattern = re.compile(r"revision\s+[1-9]\d*\b")
+    else:
+        pattern = re.compile(rf"revision\s+{expected}\b")
+    expect(locator).to_have_text(pattern, timeout=60000)
+    text = locator.inner_text()
+    match = re.search(r"revision\s+(\d+)", text)
+    if not match:
+        raise AssertionError(f"revision text missing: {text!r}")
+    revision = int(match.group(1))
+    if expected is not None and revision != expected:
+        raise AssertionError(
+            f"revision mismatch: expected {expected}, got {revision} in {text!r}")
+    return revision, text
 
 
 def configure(page, manifest: dict) -> str:
@@ -285,17 +304,21 @@ def main() -> int:
             "derive" in quote_bind["effective"],
             quote_bind["effective"],
         )
+        quote_revision, _ = rendered_revision(page)
         page.reload(wait_until="domcontentloaded")
-        page.get_by_test_id("canvas-capability-panel").wait_for(
-            state="attached", timeout=60000)
         open_panel(page)
-        page.get_by_test_id("capability-typed-fields").wait_for(
-            state="visible", timeout=15000)
+        quote_fields = page.get_by_test_id("capability-typed-fields")
+        quote_fields.wait_for(state="visible", timeout=60000)
+        quote_revision_after, _ = rendered_revision(page, quote_revision)
+        quote_fields_text = quote_fields.inner_text()
         record(
             "industrial quote fields and revision survive reload",
-            "line_total" in page.get_by_test_id(
-                "capability-typed-fields").inner_text(),
-            page.get_by_test_id("capability-typed-fields").inner_text()[:300],
+            quote_revision > 0 and quote_revision_after > 0
+            and quote_revision_after == quote_revision
+            and "line_total" in quote_fields_text,
+            {"revision_before": quote_revision,
+             "revision_after": quote_revision_after,
+             "fields": quote_fields_text[:300]},
         )
         page.screenshot(path=str(out / "industrial-quote.png"),
                         full_page=True)
@@ -367,17 +390,50 @@ def main() -> int:
             and "select" in queue_bind["effective"],
             queue_bind["effective"],
         )
-        page.reload(wait_until="domcontentloaded")
-        page.get_by_test_id("canvas-capability-panel").wait_for(
-            state="attached", timeout=60000)
-        open_panel(page)
-        page.get_by_test_id("capability-typed-fields").wait_for(
-            state="visible", timeout=15000)
+        queue_revision, _ = rendered_revision(page)
         record(
-            "exception queue history and fields survive reload",
-            "exception_id" in page.get_by_test_id(
-                "capability-typed-fields").inner_text(),
-            page.get_by_test_id("capability-typed-fields").inner_text()[:300],
+            "exception queue revision equals the answered derive and advanced",
+            queue_revision == answered["body"].get("revision")
+            and isinstance(queue_bind["body"].get("revision"), int)
+            and queue_revision > queue_bind["body"]["revision"],
+            {"queue_revision": queue_revision,
+             "answer_revision": answered["body"].get("revision"),
+             "bind_revision": queue_bind["body"].get("revision")},
+        )
+        queue_follow_up = derive(page)
+        follow_up_version = queue_follow_up["body"].get(
+            "source", {}).get("source_version")
+        answered_version = answered["body"].get(
+            "result", {}).get("source", {}).get("source_version")
+        record(
+            "exception queue follow-up derive works without reload",
+            queue_follow_up["status"] == 200
+            and queue_follow_up["body"].get("revision")
+                == answered["body"].get("revision")
+            and follow_up_version
+            and follow_up_version == answered_version
+            and queue_follow_up["body"].get(
+                "aggregates", {}).get("amount") == "170.00",
+            {"status": queue_follow_up["status"],
+             "revision": queue_follow_up["body"].get("revision"),
+             "source_version": follow_up_version,
+             "answered_source_version": answered_version,
+             "aggregates": queue_follow_up["body"].get("aggregates")},
+        )
+        page.reload(wait_until="domcontentloaded")
+        open_panel(page)
+        queue_fields = page.get_by_test_id("capability-typed-fields")
+        queue_fields.wait_for(state="visible", timeout=60000)
+        queue_revision_after, _ = rendered_revision(page, queue_revision)
+        queue_fields_text = queue_fields.inner_text()
+        record(
+            "exception queue exact revision and fields survive reload",
+            queue_revision > 0 and queue_revision_after > 0
+            and queue_revision_after == queue_revision
+            and "exception_id" in queue_fields_text,
+            {"revision_before": queue_revision,
+             "revision_after": queue_revision_after,
+             "fields": queue_fields_text[:300]},
         )
         page.screenshot(path=str(out / "exception-queue.png"),
                         full_page=True)
@@ -465,11 +521,11 @@ def main() -> int:
             },
             "checks": checks,
             "artifacts": {
-                "industrial_quote.png": hashlib.sha256(
+                "industrial-quote.png": hashlib.sha256(
                     (out / "industrial-quote.png").read_bytes()).hexdigest(),
-                "service_proposal.png": hashlib.sha256(
+                "service-proposal.png": hashlib.sha256(
                     (out / "service-proposal.png").read_bytes()).hexdigest(),
-                "exception_queue.png": hashlib.sha256(
+                "exception-queue.png": hashlib.sha256(
                     (out / "exception-queue.png").read_bytes()).hexdigest(),
                 "stale-question-refusal.png": hashlib.sha256(
                     (out / "stale-question-refusal.png").read_bytes()).hexdigest(),

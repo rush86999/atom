@@ -30,6 +30,7 @@ from core.llm.model_route_registry import (
     FailureCause,
     ProviderModelCatalog,
     REASON_EXPLICIT_REQUEST,
+    REASON_LOCAL_RUNTIME,
     REASON_NOT_IN_CATALOG,
     REASON_PROVIDER_NOT_CONFIGURED,
     REASON_STALE,
@@ -301,6 +302,91 @@ class TestRouteEligibility:
         assert evaluate_route("ollama", "not-pulled", catalog=catalog,
                               configured_providers=["ollama"],
                               local_runtime_models=["llama3.1:8b"]).eligible is False
+
+
+class TestLocalRuntimeExactIdentity:
+    """Local runtimes advertise raw identifiers; membership must be exact.
+
+    The legacy comparison lowercases the REQUESTED id, which never matched an
+    identical mixed-case registration. The exact raw comparison fixes that
+    without rewriting the transmitted id, without case-folding the served set,
+    and without tail matching.
+    """
+
+    @pytest.mark.parametrize("provider_id", ["ollama", "local_workstation"])
+    def test_identical_mixed_case_identifier_is_served(self, provider_id):
+        d = evaluate_route(
+            provider_id, "Llama3.1:8B",
+            configured_providers=[provider_id],
+            local_runtime_models=["Llama3.1:8B", "qwen2.5:7b"])
+        assert d.eligible
+        assert d.reason == REASON_LOCAL_RUNTIME
+        assert d.model_id == "Llama3.1:8B"
+
+    @pytest.mark.parametrize("provider_id", ["ollama", "local_workstation"])
+    def test_different_case_is_not_an_alias_for_a_mixed_case_path(
+            self, provider_id):
+        d = evaluate_route(
+            provider_id, "llama3.1:8b",
+            configured_providers=[provider_id],
+            local_runtime_models=["Llama3.1:8B"])
+        assert not d.eligible
+        assert d.reason == REASON_UNKNOWN_CATALOG
+
+    @pytest.mark.parametrize("provider_id", ["ollama", "local_workstation"])
+    def test_legacy_lowercase_comparison_is_preserved(self, provider_id):
+        d = evaluate_route(
+            provider_id, "Llama3.1:8B",
+            configured_providers=[provider_id],
+            local_runtime_models=["llama3.1:8b"])
+        assert d.eligible
+        assert d.reason == REASON_LOCAL_RUNTIME
+
+    @pytest.mark.parametrize("provider_id", ["ollama", "local_workstation"])
+    def test_namespace_tail_is_not_matched(self, provider_id):
+        d = evaluate_route(
+            provider_id, "model:latest",
+            configured_providers=[provider_id],
+            local_runtime_models=["team/model:latest"])
+        assert not d.eligible
+        assert d.reason == REASON_UNKNOWN_CATALOG
+
+    @pytest.mark.parametrize("provider_id", ["ollama", "local_workstation"])
+    def test_namespace_mismatch_is_not_matched(self, provider_id):
+        d = evaluate_route(
+            provider_id, "other/model:latest",
+            configured_providers=[provider_id],
+            local_runtime_models=["team/model:latest"])
+        assert not d.eligible
+        assert d.reason == REASON_UNKNOWN_CATALOG
+
+    @pytest.mark.parametrize("provider_id", ["ollama", "local_workstation"])
+    @pytest.mark.parametrize("blank", ["", "   "])
+    def test_blank_requested_identifier_is_not_served(self, provider_id, blank):
+        d = evaluate_route(
+            provider_id, blank,
+            configured_providers=[provider_id],
+            local_runtime_models=[blank, "Llama3.1:8B"])
+        assert not d.eligible
+        assert d.reason == REASON_UNKNOWN_CATALOG
+
+    @pytest.mark.parametrize("provider_id", ["ollama", "local_workstation"])
+    def test_omitted_runtime_models_is_not_a_match(self, provider_id):
+        d = evaluate_route(
+            provider_id, "Llama3.1:8B",
+            configured_providers=[provider_id])
+        assert not d.eligible
+        assert d.reason == REASON_UNKNOWN_CATALOG
+
+    @pytest.mark.parametrize("provider_id", ["ollama", "local_workstation"])
+    def test_explicit_request_still_wins_when_runtime_models_are_omitted(
+            self, provider_id):
+        d = evaluate_route(
+            provider_id, "Llama3.1:8B", explicit=True,
+            configured_providers=[provider_id])
+        assert d.eligible
+        assert d.reason == REASON_EXPLICIT_REQUEST
+        assert d.model_id == "Llama3.1:8B"
 
 
 class TestCatalogFreshnessAndUncertainty:

@@ -217,6 +217,7 @@ class EmployeeSourceAdd(BaseModel):
 
 class AssignmentStart(BaseModel):
     objective: str
+    corrects_run_id: Optional[str] = None
     #: Optional opaque original-launch identity; omission retains legacy launches.
     idempotency_key: Optional[Any] = None
     original_scope: Optional[Any] = None
@@ -1441,6 +1442,8 @@ async def _original_assignment_launch(body, current_user, db, *, read_only=False
     from core.assignment_launch_write_service import admit_original_launch
 
     payload = body.model_dump(exclude={"idempotency_key", "original_scope"})
+    if payload.get("corrects_run_id") is None:
+        payload.pop("corrects_run_id", None)
 
     async def prepare(principal):
         return await _prepare_assignment(body.model_copy(deep=True), principal, db)
@@ -1470,8 +1473,28 @@ async def _original_assignment_launch(body, current_user, db, *, read_only=False
             "launch_identity": identity}
 
 
+def _validate_corrects_run_id(value: Optional[str], current_user: User) -> Optional[str]:
+    if value is None:
+        return None
+    run_id = str(value).strip()
+    if not run_id or len(run_id) > 128:
+        raise HTTPException(status_code=422, detail="corrects_run_id is invalid")
+    run = _scoped_run(run_id, current_user)
+    if (
+        run.get("tenant_id") != (current_user.tenant_id or "default")
+        or run.get("workspace_id") != (current_user.workspace_id or "default")
+        or run.get("created_by") != current_user.id
+    ):
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    record = _executor(run).lifecycle.get_task(run_id) or {}
+    if (record.get("assignment") or {}).get("status") != "completed":
+        raise HTTPException(status_code=422, detail="Corrected assignment must be completed")
+    return run_id
+
+
 async def _prepare_assignment(body: AssignmentStart, current_user: User, db: Session):
     """Existing source, teaching and planner preparation; no task dispatch."""
+    corrects_run_id = _validate_corrects_run_id(body.corrects_run_id, current_user)
     if not str(body.objective or "").strip():
         raise HTTPException(status_code=422, detail="objective is required")
     if body.discover and not body.sources:
@@ -1876,6 +1899,8 @@ async def _prepare_assignment(body: AssignmentStart, current_user: User, db: Ses
                 "started_from": "chat",
                 "requester_id": current_user.id,
                 "source_fingerprint": source_fingerprint(resolved_sources),
+                **({"corrects_run_id": corrects_run_id}
+                   if current_user.id and corrects_run_id else {}),
             },
             proposed_steps=body.proposed_steps,
             workload_scope=_registered_workload_scope(
@@ -3089,6 +3114,8 @@ async def list_assignments(
     include_terminal: bool = False,
     current_user: User = Depends(get_current_user),
 ) -> List[Dict[str, Any]]:
+    from datetime import datetime, timezone
+
     svc = GoalRunService(
         workspace_id=current_user.workspace_id or "default",
         tenant_id=current_user.tenant_id or "default",
@@ -3102,8 +3129,21 @@ async def list_assignments(
             continue
         steps = record["assignment"].get("steps") or []
         required = [step for step in steps if step.get("required", True)]
+        created_at = None
+        raw_created_at = run.get("created_at")
+        if raw_created_at is not None:
+            try:
+                parsed_created_at = datetime.fromisoformat(raw_created_at)
+                if parsed_created_at.tzinfo is None:
+                    parsed_created_at = parsed_created_at.replace(
+                        tzinfo=timezone.utc)
+                created_at = parsed_created_at.astimezone(
+                    timezone.utc).isoformat()
+            except (TypeError, ValueError):
+                created_at = None
         results.append({
             "run_id": run.get("id"),
+            "created_at": created_at,
             "status": run.get("status"),
             "assignment": {
                 "assignment_id": record["assignment"].get("assignment_id"),
@@ -3276,10 +3316,19 @@ async def assignment_status(
     executor = _executor(run)
     status = executor.status(run_id)
     record = executor.lifecycle.get_task(run_id) or {}
+    provenance = (record.get("assignment") or {}).get("provenance") or {}
+    persisted_corrects_run_id = provenance.get("corrects_run_id")
     employee_routing = _latest_employee_routing(executor, run_id)
     status["task_version"] = record.get("task_version")
     status["can_assign_question_recipient"] = run.get("created_by") == current_user.id
     status["can_download_email_drafts"] = run.get("created_by") == current_user.id
+    if (
+        persisted_corrects_run_id
+        and current_user.id
+        and run.get("created_by") == current_user.id
+        and provenance.get("requester_id") in (None, current_user.id)
+    ):
+        status["corrects_run_id"] = persisted_corrects_run_id
     status["employee_routing"] = employee_routing
     status["employee_job"] = employee_job_view(
         record.get("assignment") or {},

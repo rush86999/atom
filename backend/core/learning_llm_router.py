@@ -25,6 +25,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, timedelta
 from enum import Enum
@@ -280,7 +281,14 @@ class LearningBasedRouter:
         # (_preference_data, _router_cache, _per_model_routers). Without this,
         # two concurrent record_feedback calls can interleave during the
         # append→retrain window, corrupting list state.
-        self._state_lock = asyncio.Lock()
+        #
+        # This MUST be a threading.Lock, not an asyncio.Lock: the router is a
+        # shared singleton used from independent threads that each run their
+        # own event loop. An asyncio.Lock acquired on one loop cannot be safely
+        # awaited (or woken) from another. record_feedback therefore acquires
+        # this lock non-blockingly and yields with asyncio.sleep only while it
+        # is contended, so no event loop is ever blocked waiting for it.
+        self._state_lock = threading.Lock()
         # Thread lock for _routing_decisions mutations. This dict is written
         # from MULTIPLE call sites — the async route()/record_feedback path AND
         # the sync BYOKHandler re-rank/stash paths (_rerank_with_learning,
@@ -289,8 +297,7 @@ class LearningBasedRouter:
         # because the sync callers can't take an async lock, and mutation must
         # be atomic to avoid "dictionary changed size during iteration" crashes
         # during eviction and lost updates during stash/consume.
-        import threading as _threading
-        self._decisions_lock = _threading.Lock()
+        self._decisions_lock = threading.Lock()
 
         # Initialize model registry
         self._initialize_model_registry()
@@ -1626,10 +1633,14 @@ class LearningBasedRouter:
                     feedback.routing_result_id)
                 return persist_status
 
-        # Acquire the state lock to prevent concurrent feedback/retrain races.
-        # Without this, two record_feedback calls can interleave during the
-        # append→retrain window (the await in _retrain_router yields control).
-        async with self._state_lock:
+        # Serialize the whole learning event per router: append, write-through,
+        # EMA update, and the awaited retrain. Acquire non-blockingly so a
+        # contended lock never blocks this event loop; yield cooperatively
+        # while another thread/loop owns it. try/finally guarantees release
+        # even if the awaiting task is cancelled inside the retrain.
+        while not self._state_lock.acquire(blocking=False):
+            await asyncio.sleep(0.005)
+        try:
             if feedback_key not in self._preference_data:
                 self._preference_data[feedback_key] = []
 
@@ -1690,6 +1701,8 @@ class LearningBasedRouter:
             # decides what to train based on available data.
             if len(self._preference_data[feedback_key]) >= self._min_samples_per_model:
                 await self._retrain_router(feedback.tenant_id, feedback.task_type)
+        finally:
+            self._state_lock.release()
 
         logger.debug(
             f"Recorded routing feedback: tenant={feedback.tenant_id}, "
@@ -2387,12 +2400,12 @@ class LearningBasedRouter:
                 self._preference_data[key] = fbs[: self._max_preference_data_per_key]
 
             # Process historical rows oldest-to-newest to rebuild EMA values in
-            # memory. This method runs synchronously at singleton init; it can't
-            # take the async ``_state_lock`` that record_feedback uses, so we
-            # rebuild against a snapshot of the rows (read above) and accept that
-            # a concurrent record_feedback during init could add a newer EMA
-            # sample that this rebuild then overwrites with historical data —
-            # acceptable because init completes before the singleton is published.
+            # memory. This method runs synchronously at singleton init and does
+            # not take the shared ``_state_lock``; it rebuilds against a snapshot
+            # of the rows (read above) and accepts that a concurrent
+            # record_feedback during init could add a newer EMA sample that this
+            # rebuild then overwrites with historical data — acceptable because
+            # init completes before the singleton is published.
             for row in reversed(rows):
                 fb = RoutingFeedback(
                     routing_result_id=row.routing_result_id,
