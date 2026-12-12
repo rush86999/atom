@@ -21,11 +21,18 @@ C,60,Open
    For **READY**, choose **Score**, **is at least**, and `80`. Give the rule
    a reason such as “Meets training threshold.” Leave the policy summary
    to Atom and choose **Save decision rules**.
-4. Enter `all rows` and select **Assess**. Check each decision against
-   the roster. A and B should be ready. C needs review because no rule matches.
+4. Enter `all rows` and select **Assess**. In the **Evidence** column,
+   expand **Why?** beside A. Check that row 2 shows A’s score of 85 and
+   that **Decision basis** explains why A is ready. B should also be
+   ready. C needs review because no rule matches.
 5. Only after checking the draft, select **Approve this assessment** and
    **Use decisions**. Approval applies to this assessment. It does not
    enroll anyone in a course.
+
+Opening evidence does not approve or change a record. Check **Still needed**
+for unresolved questions. If the evidence is missing or conflicts with the
+source, verify the record and assess again before approving. When reporting
+a discrepancy, include the subject, row and evidence ID.
 
 ## Correct the threshold
 
