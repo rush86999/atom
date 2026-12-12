@@ -330,6 +330,17 @@ def _clarification_block(
 
 
 
+def format_measure_total(value: Decimal, operation: str, bucket: str) -> str:
+    if operation == "sum" and bucket == "(unstated)":
+        exponent = value.as_tuple().exponent
+        if abs(exponent) > 1000 or abs(value.adjusted()) > 1000:
+            return str(value)
+        whole, _, fraction = format(value, "f").partition(".")
+        fraction = fraction.rstrip("0").ljust(2, "0")
+        return f"{whole}.{fraction}"
+    return str(value.quantize(Decimal("0.01")))
+
+
 def _aggregate_generic(
     records: List[Dict[str, Any]],
     columns: List[str],
@@ -424,7 +435,7 @@ def _aggregate_generic(
             "identity": identity,
             "identity_source": identity_source,
             "row": sheet_row,
-            "value": str(value.quantize(Decimal("0.01"))),
+            "value": format_measure_total(value, operation, bucket_key),
             "currency": currency,
             "value_cell": _cell_for(columns, value_column, sheet_row),
         })
@@ -432,7 +443,7 @@ def _aggregate_generic(
     rendered_subtotals = {
         key: {
             "rows": v["rows"],
-            "value": str(v["value"].quantize(Decimal("0.01"))),
+            "value": format_measure_total(v["value"], operation, key),
         }
         for key, v in subtotals.items()
     }
