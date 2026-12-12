@@ -4,7 +4,7 @@ import copy
 import pytest
 
 from tests import test_assignment_routes as assignment_fixtures
-from tests.test_zoho_supplier_review import _patch_reads
+from tests.test_zoho_supplier_review import _bill, _patch_reads
 
 route_env = assignment_fixtures.route_env
 
@@ -39,8 +39,11 @@ def test_catalog_excludes_writes_and_needs_no_provider(route_env, monkeypatch):
     assert not reads
 
 
-def test_no_file_employee_read_preserves_sources_and_retry(route_env, monkeypatch):
-    reads = _patch_reads(monkeypatch)
+@pytest.mark.parametrize("included,total", [(True, "40.00"), (False, "43.00")])
+def test_no_file_employee_read_preserves_sources_and_retry(route_env, monkeypatch, included, total):
+    bill = _bill(is_inclusive_tax=included, total=total)
+    bill["line_items"][0].update(quantity="10.000", rate="3.500")
+    reads = _patch_reads(monkeypatch, bill=bill)
     contexts = []
 
     async def propose(context, **kwargs):
@@ -65,8 +68,11 @@ def test_no_file_employee_read_preserves_sources_and_retry(route_env, monkeypatc
     step = response.json()["assignment"]["assignment"]["steps"][0]
     assert step["status"] == "applied", step
     assert response.json()["assignment"]["assignment"]["status"] == "completed"
-    assert step["result_value"] == "43.00"
+    assert step["result_value"] == total
     assert step["result_unit"] == "CAD"
+    assert step["result_breakdown"] == {
+        "item_subtotal": "35.00", "freight": "5.00",
+        "tax_amount": "3.00", "tax_treatment": "included" if included else "added"}
     assert "result" not in step
     assert [s["resource_id"] for s in step["result_sources"]] == ["501", "601", "11"]
     again = client.post(path, json=_request())
@@ -186,18 +192,23 @@ def test_connected_answer_resumes_original_read_once(route_env, monkeypatch):
     step, = result["assignment"]["steps"]
     assert step["result_value"] == "43.00"
     assert step["result_unit"] == "CAD"
+    assert step["result_breakdown"] == {
+        "item_subtotal": "35.00", "freight": "5.00",
+        "tax_amount": "3.00", "tax_treatment": "added"}
     assert [s["resource_id"] for s in step["result_sources"]] == ["501", "601", "11"]
     assert not open_unresolved_questions(state)
     assert result["assignment"]["status"] == "completed"
     assert state["assignment"]["outcome_summary"]["delivery"]["calculation_verified"] is True
     from core.task_outcome_contract import build_assignment_outcome
-    for case in ("plain", "tampered", "artifact", "unauthorized", "extra_step"):
+    for case in ("plain", "tampered", "wrong_tax", "artifact", "unauthorized", "extra_step"):
         plan = copy.deepcopy(state["assignment"])
         payload = plan["steps"][0]["result"]["data"]
         if case == "plain":
             del payload["review_result"]
         elif case == "tampered":
             payload["review_result"]["value"] = "999.99"
+        elif case == "wrong_tax":
+            payload["read_receipt"]["fields"]["tax_amount"] = "3.01"
         elif case == "artifact":
             plan["provenance"]["requested_output"] = "pdf"
         elif case == "unauthorized":
@@ -229,3 +240,20 @@ def test_answer_grounding_requires_exact_settled_value(resolution, qid, valid):
     assert validate_employee_proposal(_proposal(ARGS), context)["valid"] is valid
     del context["connected_read_answer"]
     assert not validate_employee_proposal(_proposal(ARGS), context)["valid"]
+
+
+def test_tax_included_in_review_total_and_bounded_fields():
+    from core.assignment_plan import _review_breakdown
+    fields = dict(item_subtotal="35.00", freight="5.00", tax_amount="3.00",
+                  tax_treatment="included", tax_included=True, is_inclusive_tax=True,
+                  vendor_id="private")
+    assert _review_breakdown(fields, "40.00") == {
+        "item_subtotal": "35.00", "freight": "5.00",
+        "tax_amount": "3.00", "tax_treatment": "included"}
+    assert _review_breakdown(fields, "43.00") is None
+    exact = _review_breakdown(dict(fields, item_subtotal="35.000000"), "40.00")
+    assert exact and exact["item_subtotal"] == "35.00"
+    for invalid in (dict(tax_included=False), dict(tax_amount="41.00"),
+                    dict(tax_amount="NaN"), dict(freight="5.001"),
+                    dict(item_subtotal="-35.00"), dict(tax_treatment="unknown")):
+        assert _review_breakdown({**fields, **invalid}, "40.00") is None

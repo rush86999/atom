@@ -1029,6 +1029,61 @@ def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return proof
 
 
+def _review_breakdown(fields, value):
+    from decimal import Decimal, InvalidOperation
+
+    pattern = re.compile(r"\A[0-9]{1,16}(?:\.[0-9]{1,2}0{0,18})?\Z")
+
+    def is_plain_amount(amount):
+        return isinstance(amount, str) and pattern.fullmatch(amount) is not None
+
+    if not isinstance(fields, dict):
+        return None
+
+    item_subtotal = fields.get("item_subtotal")
+    freight = fields.get("freight")
+    tax_amount = fields.get("tax_amount")
+    tax_treatment = fields.get("tax_treatment")
+    tax_included = fields.get("tax_included")
+    is_inclusive_tax = fields.get("is_inclusive_tax")
+
+    if not all(is_plain_amount(amount) for amount in (item_subtotal, freight, tax_amount, value)):
+        return None
+
+    if tax_treatment == "added":
+        if tax_included is not False or is_inclusive_tax is not False:
+            return None
+        charged_tax = tax_amount
+    elif tax_treatment == "included":
+        if tax_included is not True or is_inclusive_tax is not True:
+            return None
+        charged_tax = "0"
+    else:
+        return None
+
+    try:
+        subtotal_value = Decimal(item_subtotal)
+        freight_value = Decimal(freight)
+        tax_value = Decimal(tax_amount)
+        total_value = Decimal(value)
+        charged_tax_value = Decimal(charged_tax)
+    except InvalidOperation:
+        return None
+
+    if subtotal_value + freight_value + charged_tax_value != total_value:
+        return None
+
+    if tax_treatment == "included" and tax_value > total_value:
+        return None
+
+    return {
+        "item_subtotal": f"{subtotal_value:.2f}",
+        "freight": f"{freight_value:.2f}",
+        "tax_amount": f"{tax_value:.2f}",
+        "tax_treatment": tax_treatment,
+    }
+
+
 def _projected_read_review(step):
     if not isinstance(step, dict):
         return None
@@ -1101,7 +1156,13 @@ def _projected_read_review(step):
         projected.append({"kind": kind, "resource_id": sid, "version": version})
     if not matched:
         return None
-    return {"result_value": value, "result_unit": unit, "result_sources": projected}
+    result = {"result_value": value, "result_unit": unit, "result_sources": projected}
+    if "item_subtotal" in fields:
+        result_breakdown = _review_breakdown(fields, value)
+        if result_breakdown is None:
+            return None
+        result["result_breakdown"] = result_breakdown
+    return result
 
 
 def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:

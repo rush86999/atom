@@ -17,6 +17,7 @@ export interface AssignmentStep {
   result_unit?: string | null;
   result_measure?: string | null;
   result_sources?: Array<{ kind: string; resource_id: string; version: string }>;
+  result_breakdown?: { item_subtotal: string; freight: string; tax_amount: string; tax_treatment: "added" | "included" };
   row_scope?: { column: string; selected_count: number };
   price_proof?: {
     sheet: string;

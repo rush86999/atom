@@ -2877,6 +2877,26 @@ export function AssignmentPanel({
                           <summary className="cursor-pointer font-medium text-muted-foreground">
                             Verify sources ({s.result_sources.length})
                           </summary>
+                          {s.result_breakdown ? (
+                            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs leading-tight">
+                              <dt className="text-muted-foreground">Item subtotal</dt>
+                              <dd className="text-right tabular-nums">{s.result_breakdown.item_subtotal} {s.result_unit}</dd>
+                              <dt className="text-muted-foreground">Freight</dt>
+                              <dd className="text-right tabular-nums">{s.result_breakdown.freight} {s.result_unit}</dd>
+                              {s.result_breakdown.tax_treatment === "included" ? (
+                                <>
+                                  <dt className="text-muted-foreground">Tax included</dt>
+                                  <dd className="text-right tabular-nums">{s.result_breakdown.tax_amount} {s.result_unit}</dd>
+                                  <dd className="col-span-2 text-muted-foreground">Tax is already included and is not added again.</dd>
+                                </>
+                              ) : (
+                                <>
+                                  <dt className="text-muted-foreground">Tax added</dt>
+                                  <dd className="text-right tabular-nums">{s.result_breakdown.tax_amount} {s.result_unit}</dd>
+                                </>
+                              )}
+                            </dl>
+                          ) : null}
                           <ul className="mt-1 space-y-0.5 pl-4 text-muted-foreground">
                             {s.result_sources.map((source, index) => (
                               <li key={`${source.kind}:${source.resource_id}:${source.version}:${index}`}>

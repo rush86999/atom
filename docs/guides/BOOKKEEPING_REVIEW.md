@@ -18,13 +18,15 @@ A supplier billed two units at CAD 50 each, with no freight. The warehouse recei
 
 In Assignments, select **Let the employee decide the next supported work**, then **Add a connected read**. Choose **Books · Review supplier bill** and **Answer only (no document)**. Selecting a read lets the employee use that operation for this assignment. Opening the list does not fetch any business records.
 
+For a dedicated read-only test setup, use the [bill read permission](https://www.zoho.com/books/api/v3/bills/) `ZohoBooks.bills.READ`, [order read permission](https://www.zoho.com/inventory/api/v1/purchaseorders/) `ZohoInventory.purchaseorders.READ` and [receipt read permission](https://www.zoho.com/inventory/api/v1/purchasereceives/) `ZohoInventory.purchasereceives.READ`. Access to WorkDrive alone does not cover these records. Atom’s default Zoho connection requests broader access. An administrator can set `ZOHO_OAUTH_SCOPES` to the three comma-separated permissions in an isolated setup before starting Atom and connecting Zoho. Reconnecting a shared setup can replace the permissions other Zoho integrations use.
+
 Include the exact record IDs in your objective. For example, try this wording with your own IDs.
 
 > Review supplier bill 501 for organization 123 against purchase order 601 and receipt 11. Report the total and sources. No posting.
 
 Start the assignment. If Atom asks for a missing receipt ID before any lookup, answer in the same assignment. For example, enter “Use receipt 11” with the correct internal ID. Atom can then use that answer to look up the records you authorized. The answer identifies a record. Only the retrieved records support the comparison.
 
-For a successful comparison, expand **Verify sources** beside the amount to check the bill, order and receipt IDs. If a version is unavailable, check the current record in Zoho before relying on the result. For an answer-only assignment with one authorized review and calculation, **Completed** means Atom verified the comparison against the returned records. It does not mean anyone approved, posted or paid the bill. A requested document or other required work needs separate verification.
+For a successful comparison, expand **Verify sources** beside the amount to check the bill, order and receipt IDs. For a new comparison, check **Item subtotal**, **Freight** and **Tax added** or **Tax included**. For example, CAD 35 in items and CAD 5 freight with CAD 3 added tax gives CAD 43. If CAD 3 is already included, the same subtotal and freight give CAD 40. The breakdown uses the stated amounts and does not determine whether a tax rate applies. Older results may show only source IDs and versions. If a version is unavailable, check the current record in Zoho before relying on the result. For an answer-only assignment with one authorized review and calculation, **Completed** means Atom verified the comparison against the returned records. It does not mean anyone approved, posted or paid the bill. A requested document or other required work needs separate verification.
 
 ### Calling the action directly
 

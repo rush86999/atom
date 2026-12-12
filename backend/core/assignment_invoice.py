@@ -1134,6 +1134,7 @@ async def _invoice_reconcile(
         },
         "data": {
             "total": str(total),
+            "item_subtotal": format(base - freight, "f"),
             "currency": currency,
             **({"receipt_contributions": contributions} if split else {}),
             **line_data,

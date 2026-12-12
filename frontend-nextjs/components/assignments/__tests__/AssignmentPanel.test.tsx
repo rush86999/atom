@@ -3495,3 +3495,27 @@ test("read review shows the amount with optional source versions", async () => {
   expect(screen.getByText(/bill · 501 · v2/)).toBeVisible();
   expect(screen.getByText(/purchase receive · 11 · Version unavailable/)).toBeVisible();
 });
+
+test.each(["added", "included"])("shows %s tax inside the source review", async (treatment) => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  Object.assign(reviewed.assignment.steps[0], {
+    result_value: treatment === "added" ? "43.00" : "40.00",
+    result_unit: "CAD",
+    result_sources: [{kind: "bill", resource_id: "501", version: "v2"}],
+    result_breakdown: {
+      item_subtotal: "35.00", freight: "5.00", tax_amount: "3.00",
+      tax_treatment: treatment,
+    },
+  });
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const summary = await screen.findByText("Verify sources (1)");
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  await userEvent.setup().click(summary);
+  expect(screen.getByText("Item subtotal")).toBeVisible();
+  expect(screen.getByText("35.00 CAD")).toBeVisible();
+  expect(screen.getByText("Freight")).toBeVisible();
+  expect(screen.getByText("5.00 CAD")).toBeVisible();
+  expect(screen.getByText("Tax " + treatment)).toBeVisible();
+  expect(screen.getByText("3.00 CAD")).toBeVisible();
+});
