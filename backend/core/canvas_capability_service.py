@@ -4685,21 +4685,22 @@ def _canvas_cas_predicates(
     if dialect == "postgresql":
         predicates = [
             func.coalesce(
-                Canvas.content["capability_revision"].astext, "0")
+                Canvas.content["capability_revision"].as_string(), "0")
             == str(revision),
         ]
         if source_version:
             predicates.append(
-                Canvas.content["dataset"]["source"]["source_version"].astext
+                Canvas.content["dataset"]["source"][
+                    "source_version"].as_string()
                 == str(source_version))
         if manifest_revision:
             predicates.append(
                 Canvas.content["capability_manifest"][
-                    "manifest_revision"].astext == str(manifest_revision))
+                    "manifest_revision"].as_string() == str(manifest_revision))
         if clarification_id:
             predicates.append(
                 Canvas.content["capability_derive_clarification"][
-                    "id"].astext == str(clarification_id))
+                    "id"].as_string() == str(clarification_id))
         return predicates
     raise CapabilityError(
         "cas_unsupported",
@@ -4779,10 +4780,12 @@ def _assessment_cas_predicates(
         )
     if dialect == "postgresql":
         return (
-            Canvas.content["capability_revision"].astext == str(revision),
-            Canvas.content["assessment_review"]["execution_id"].astext
+            Canvas.content["capability_revision"].as_string()
+            == str(revision),
+            Canvas.content["assessment_review"]["execution_id"].as_string()
             == execution_id,
-            Canvas.content["assessment_review"]["assessment_revision"].astext
+            Canvas.content["assessment_review"][
+                "assessment_revision"].as_string()
             == str(assessment_revision),
         )
     return None
