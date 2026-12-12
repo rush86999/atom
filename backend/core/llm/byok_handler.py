@@ -6788,10 +6788,11 @@ class BYOKHandler:
         debug level) instead of being dispatched and failing.
 
         Availability guard: if NOTHING is verified yet (fresh install, or every
-        discovery failed) the ranking is returned unchanged — refusing to route
-        at all would be a self-inflicted outage — but every route is marked
-        unverified and the caller sees a warning, so the uncertainty is visible
-        instead of implied.
+        discovery failed) the ranking is returned unchanged — except routes
+        already observed as fresh catalogue misses — refusing to route at all
+        would be a self-inflicted outage — but every route is marked unverified
+        and the caller sees a warning, so the uncertainty is visible instead of
+        implied.
         """
         if not options:
             return []
@@ -6806,8 +6807,10 @@ class BYOKHandler:
         ]
         if not options:
             return []
+        fresh_misses = set()
         try:
-            from core.llm.model_route_registry import evaluate_route
+            from core.llm.model_route_registry import (
+                REASON_NOT_IN_CATALOG, evaluate_route)
 
             configured = sorted(self.clients.keys())
             eligible: List[tuple[str, str]] = []
@@ -6825,6 +6828,9 @@ class BYOKHandler:
                 if decision.eligible:
                     eligible.append((provider_id, model_id))
                 else:
+                    if (decision.reason == REASON_NOT_IN_CATALOG
+                            and decision.freshness == "fresh"):
+                        fresh_misses.add((provider_id, model_id))
                     excluded.append(
                         f"{provider_id}/{model_id}: {decision.reason}")
             if eligible:
@@ -6834,15 +6840,30 @@ class BYOKHandler:
                         "(%s)", len(eligible), len(excluded),
                         "; ".join(excluded[:4]))
                 return eligible
+            fallback = [
+                option for option in options if option not in fresh_misses]
+            if not fallback:
+                logger.warning(
+                    "no ranked route remains after excluding %d fresh "
+                    "catalogue miss(es): %s",
+                    len(fresh_misses), "; ".join(excluded[:4]))
+                return []
             logger.warning(
                 "no ranked route is verified against a provider catalogue "
                 "(%d candidate(s) checked); using the unreconciled ranking — "
                 "support is UNKNOWN, not confirmed: %s",
                 len(options), "; ".join(excluded[:4]))
-            return list(options)
+            return fallback
         except Exception as exc:  # noqa: BLE001 — never break ranking
             logger.debug(f"route reconciliation skipped: {exc}")
-            return list(options)
+            fallback = [
+                option for option in options if option not in fresh_misses]
+            if not fallback:
+                logger.warning(
+                    "no ranked route remains after a reconciliation error "
+                    "and %d fresh catalogue miss(es)", len(fresh_misses))
+                return []
+            return fallback
 
     def get_fallback_models(
         self, complexity: QueryComplexity, primary_model: str,
