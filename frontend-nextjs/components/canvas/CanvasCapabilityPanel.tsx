@@ -34,6 +34,36 @@ const DEFAULT_MANIFEST: Record<string, any> = {
     required_approvals: [],
 };
 
+function authoritativeStateFrom(data: any) {
+    const payload = data?.result && typeof data.result === "object" ? data.result : data;
+    const revision = data?.revision ?? payload?.revision;
+    const sourceVersion = data?.source_version
+        ?? payload?.source?.source_version
+        ?? payload?.input_receipt?.source?.source_version;
+    return {
+        revision,
+        sourceVersion,
+        hasSource: sourceVersion !== undefined && sourceVersion !== null && String(sourceVersion) !== "",
+    };
+}
+
+function withAuthoritativeState(previous: CapabilityState, data: any): CapabilityState {
+    const { revision, sourceVersion } = authoritativeStateFrom(data);
+    if (revision == null && !sourceVersion) return previous;
+    return {
+        ...previous,
+        ...(revision != null ? { revision } : {}),
+        ...(sourceVersion
+            ? {
+                dataset: {
+                    ...(previous.dataset || {}),
+                    source: { ...(previous.dataset?.source || {}), source_version: sourceVersion },
+                },
+            }
+            : {}),
+    };
+}
+
 type GuidedCondition = { field: string; op: string; value: string };
 type GuidedRule = { decision: string; when: GuidedCondition[]; basis: string };
 
@@ -50,12 +80,164 @@ const GUIDED_OPS = [
     ["not_blank", "is not blank"],
 ] as const;
 
+function generatedPolicyFromRules(rules: GuidedRule[]): string {
+    const opLabels = Object.fromEntries(GUIDED_OPS) as Record<string, string>;
+    return rules.map((rule, index) => {
+        const conditions = rule.when.map((condition) => {
+            const suffix = condition.op === "blank" || condition.op === "not_blank"
+                ? ""
+                : ` ${condition.value}`;
+            return `${condition.field} ${opLabels[condition.op] || condition.op}${suffix}`;
+        }).join(" and ");
+        return `Rule ${index + 1}: ${rule.decision} when ${conditions}.`;
+    }).join(" ");
+}
+
+function guidedPolicyFromManifest(manifest: Record<string, any> | undefined, rules: GuidedRule[]) {
+    const savedPolicy = String(manifest?.task_policy || "");
+    const generatedPolicy = generatedPolicyFromRules(rules);
+    const automatic = !savedPolicy.trim() || savedPolicy.trim() === generatedPolicy;
+    return {
+        text: automatic ? generatedPolicy : savedPolicy,
+        automatic,
+    };
+}
+
+function advancedManifestWithPolicy(
+    manifest: Record<string, any>,
+    savedManifest: Record<string, any> | undefined,
+): Record<string, any> {
+    if (String(manifest?.assessment_mode || "").toLowerCase() !== "deterministic") return manifest;
+    const submittedPolicy = typeof manifest?.task_policy === "string" ? manifest.task_policy : "";
+    const generatedPolicy = generatedPolicyFromRules(guidedStateFromManifest(manifest).rules);
+    if (!generatedPolicy) return manifest;
+    if (!submittedPolicy.trim()) return { ...manifest, task_policy: generatedPolicy };
+
+    const savedPolicy = String(savedManifest?.task_policy || "");
+    const savedDeterministic = String(savedManifest?.assessment_mode || "").toLowerCase() === "deterministic";
+    const generatedSavedPolicy = generatedPolicyFromRules(guidedStateFromManifest(savedManifest).rules);
+    const savedPolicyWasGenerated = savedDeterministic && savedPolicy.trim() === generatedSavedPolicy;
+    if (savedPolicyWasGenerated && submittedPolicy === savedPolicy) {
+        return { ...manifest, task_policy: generatedPolicy };
+    }
+    return manifest;
+}
+
 function labelsFromText(value: string): string[] {
     const labels = value
         .split(/[\n,]+/)
         .map((item) => item.trim().toUpperCase())
         .filter(Boolean);
     return Array.from(new Set(labels));
+}
+
+function clarificationAnswerPlan(requirements: any[], subjectSource: any[] = requirements) {
+    const subjectCounts: Record<string, number> = {};
+    subjectSource.forEach((item) => {
+        const subject = String(item?.subject ?? "");
+        subjectCounts[subject] = (subjectCounts[subject] || 0) + 1;
+    });
+    return requirements.map((item, index) => {
+        const rawRequirementId = item?.requirement_id;
+        const requirementId = rawRequirementId !== undefined
+            && rawRequirementId !== null
+            && String(rawRequirementId).trim() !== ""
+            ? rawRequirementId
+            : null;
+        const subject = String(item?.subject ?? "");
+        const requirement = String(item?.requirement ?? "");
+        const duplicateSubject = subjectCounts[subject] > 1;
+        return {
+            item,
+            key: requirementId !== null ? `requirement:${String(requirementId)}` : `subject:${subject}:${index}`,
+            requirementId,
+            subject,
+            duplicateSubject,
+            label: duplicateSubject || !subject
+                ? `Clarification answer ${subject || "requirement"}${requirement ? `: ${requirement}` : ""}`
+                : `Clarification answer ${subject}`,
+            testId: requirementId !== null
+                ? `capability-clarification-${String(requirementId)}`
+                : duplicateSubject || !subject
+                    ? `capability-clarification-${index}`
+                    : `capability-clarification-${subject}`,
+        };
+    });
+}
+
+function approvalConfirmed(data: any, canvasId: string, executionId: string, draft: any): boolean {
+    const authorization = data?.authorization;
+    const draftDigest = draft?.authorization?.binding?.assessment_content_sha256;
+    const confirmedDigest = authorization?.binding?.assessment_content_sha256;
+    return data?.success === true
+        && String(data?.canvas_id ?? "") === String(canvasId)
+        && authorization?.state === "authorized"
+        && String(authorization?.binding?.execution_id ?? "") === String(executionId)
+        && (draftDigest === undefined
+            || draftDigest === null
+            || String(draftDigest).trim() === ""
+            || String(confirmedDigest ?? "") === String(draftDigest));
+}
+
+type PersistedAuthorization = {
+    executionId: string;
+    digest: string;
+    approvedBy?: string;
+    approvedAt?: string;
+};
+
+const RELOAD_DECISIONS_GUIDANCE =
+    "Reload the canvas and verify the latest approval before using decisions.";
+
+function authorizedBindingFromCapability(data: any, canvasId: string): PersistedAuthorization | null {
+    if (data?.success !== true) return null;
+    if (String(data?.canvas_id ?? "") !== String(canvasId)) return null;
+    const authorization = data?.authorization;
+    if (authorization?.state !== "authorized") return null;
+    const executionId = String(authorization?.binding?.execution_id ?? "").trim();
+    const digest = String(authorization?.binding?.assessment_content_sha256 ?? "").trim();
+    if (!executionId || !digest) return null;
+    return {
+        executionId,
+        digest,
+        approvedBy: authorization?.approval?.approved_by ?? undefined,
+        approvedAt: authorization?.approval?.approved_at ?? undefined,
+    };
+}
+
+function authorizedBindingFromResult(result: any): PersistedAuthorization | null {
+    if (result?.authorized !== true) return null;
+    const executionId = String(result?.execution_id ?? "").trim();
+    const digest = String(result?.authorization?.binding?.assessment_content_sha256 ?? "").trim();
+    if (!executionId || !digest) return null;
+    return { executionId, digest };
+}
+
+function decisionsConfirmed(data: any, canvasId: string, expected: PersistedAuthorization): boolean {
+    if (data?.success !== true) return false;
+    if (String(data?.canvas_id ?? "") !== String(canvasId)) return false;
+    if (String(data?.execution_id ?? "").trim() !== expected.executionId) return false;
+    if (String(data?.assessment_content_sha256 ?? "").trim() !== expected.digest) return false;
+    const authorization = data?.authorization;
+    if (authorization?.state !== "authorized") return false;
+    if (String(authorization?.binding?.execution_id ?? "").trim() !== expected.executionId) return false;
+    if (String(authorization?.binding?.assessment_content_sha256 ?? "").trim() !== expected.digest) return false;
+    const decisions = data?.decisions;
+    return !!decisions && typeof decisions === "object" && !Array.isArray(decisions);
+}
+
+function unresolvedDecisionSubjects(assessments: any): string[] {
+    if (!Array.isArray(assessments)) return [];
+    const subjects = new Set<string>();
+    assessments.forEach((assessment: any) => {
+        const requirements = assessment?.unresolved_requirements;
+        const unresolved = Array.isArray(requirements)
+            ? requirements.length > 0
+            : Boolean(requirements);
+        const subject = String(assessment?.subject_id ?? "").trim();
+        if (unresolved && subject) subjects.add(subject);
+    });
+    return Array.from(subjects);
 }
 
 function guidedStateFromManifest(manifest: Record<string, any> | undefined) {
@@ -108,10 +290,12 @@ export function CanvasCapabilityPanel({
         JSON.stringify(initial?.manifest || DEFAULT_MANIFEST, null, 2),
     );
     const initialGuided = guidedStateFromManifest(initial?.manifest || DEFAULT_MANIFEST);
+    const initialGuidedPolicy = guidedPolicyFromManifest(initial?.manifest || DEFAULT_MANIFEST, initialGuided.rules);
     const [guidedMode, setGuidedMode] = useState(initialGuided.mode);
     const [guidedDecisions, setGuidedDecisions] = useState(initialGuided.decisionsText);
     const [guidedBinding, setGuidedBinding] = useState(initialGuided.binding);
-    const [guidedPolicy, setGuidedPolicy] = useState(String(initial?.manifest?.task_policy || ""));
+    const [guidedPolicy, setGuidedPolicy] = useState(initialGuidedPolicy.text);
+    const [guidedPolicyAuto, setGuidedPolicyAuto] = useState(initialGuidedPolicy.automatic);
     const [guidedEditable, setGuidedEditable] = useState<string[]>(
         Array.isArray(initial?.manifest?.editable_fields) ? initial.manifest.editable_fields : [],
     );
@@ -125,27 +309,83 @@ export function CanvasCapabilityPanel({
     const [editColumn, setEditColumn] = useState("");
     const [editValue, setEditValue] = useState("");
     const [clarificationAnswers, setClarificationAnswers] = useState<Record<string, string>>({});
+    const [clarificationNotice, setClarificationNotice] = useState<string | null>(null);
     const [deriveAnswers, setDeriveAnswers] = useState<Record<string, string>>({});
     const [decisions, setDecisions] = useState<Record<string, string> | null>(null);
+    const [reopened, setReopened] = useState<PersistedAuthorization | null>(null);
+    const [decisionOutstanding, setDecisionOutstanding] = useState<string[]>([]);
     const fileRef = useRef<HTMLInputElement | null>(null);
+    const activeCanvasRef = useRef(canvasId);
+    const lastCanvasRef = useRef(canvasId);
+    const workVersionRef = useRef(0);
+    const requestSeqRef = useRef(0);
+    const decisionsSeqRef = useRef(0);
+    activeCanvasRef.current = canvasId;
 
     const effective = useMemo(() => new Set(state?.operations?.effective || []), [state]);
+    const generatedPolicy = useMemo(() => generatedPolicyFromRules(guidedRules), [guidedRules]);
 
     useEffect(() => {
+        if (guidedPolicyAuto) setGuidedPolicy(generatedPolicy);
+    }, [generatedPolicy, guidedPolicyAuto]);
+
+    useEffect(() => {
+        const canvasAtStart = canvasId;
+        const workAtStart = workVersionRef.current;
+        const canvasChanged = lastCanvasRef.current !== canvasId;
+        lastCanvasRef.current = canvasId;
+        activeCanvasRef.current = canvasId;
+        if (canvasChanged) {
+            decisionsSeqRef.current += 1;
+            requestSeqRef.current += 1;
+            setState(null);
+            setManifestText(JSON.stringify(DEFAULT_MANIFEST, null, 2));
+            const guided = guidedStateFromManifest(DEFAULT_MANIFEST);
+            const policy = guidedPolicyFromManifest(DEFAULT_MANIFEST, guided.rules);
+            setGuidedMode(guided.mode);
+            setGuidedDecisions(guided.decisionsText);
+            setGuidedBinding(guided.binding);
+            setGuidedPolicy(policy.text);
+            setGuidedPolicyAuto(policy.automatic);
+            setGuidedEditable([]);
+            setGuidedRules(guided.rules);
+            setResult(null);
+            setError(null);
+            setBusy(null);
+            setAsk("");
+            setArtifactKind("");
+            setEditRow("");
+            setEditColumn("");
+            setEditValue("");
+            setClarificationAnswers({});
+            setClarificationNotice(null);
+            setDeriveAnswers({});
+            setDecisions(null);
+            setDecisionOutstanding([]);
+            setReopened(null);
+        }
         let cancelled = false;
         (async () => {
             try {
                 const res = await apiClient.get(`/api/canvas/${canvasId}/capability`);
-                if (cancelled || res.data?.success === false) return;
+                if (cancelled || activeCanvasRef.current !== canvasAtStart) return;
+                if (res.data?.success === false) return;
+                if (workVersionRef.current !== workAtStart) return;
                 setState(res.data);
                 setManifestText(JSON.stringify(res.data.manifest || DEFAULT_MANIFEST, null, 2));
                 const guided = guidedStateFromManifest(res.data.manifest || DEFAULT_MANIFEST);
+                const policy = guidedPolicyFromManifest(res.data.manifest || DEFAULT_MANIFEST, guided.rules);
                 setGuidedMode(guided.mode);
                 setGuidedDecisions(guided.decisionsText);
                 setGuidedBinding(guided.binding);
-                setGuidedPolicy(String(res.data.manifest?.task_policy || ""));
+                setGuidedPolicy(policy.text);
+                setGuidedPolicyAuto(policy.automatic);
                 setGuidedEditable(Array.isArray(res.data.manifest?.editable_fields) ? res.data.manifest.editable_fields : []);
                 setGuidedRules(guided.rules);
+                const restored = authorizedBindingFromCapability(res.data, canvasAtStart);
+                setReopened(restored);
+                setDecisions(null);
+                setDecisionOutstanding([]);
             } catch {
                 // Not a capability canvas yet — the Enable action stays available.
             }
@@ -154,15 +394,21 @@ export function CanvasCapabilityPanel({
     }, [canvasId]);
 
     const call = useCallback(async (path: string, body?: any, method: "get" | "post" | "put" = "post") => {
+        const canvasAtStart = canvasId;
+        const requestId = ++requestSeqRef.current;
+        workVersionRef.current += 1;
         setBusy(path);
         setError(null);
         setResult(null);
+        setReopened(null);
+        setDecisionOutstanding([]);
         try {
             const res = method === "get"
                 ? await apiClient.get(path)
                 : method === "put"
                     ? await apiClient.put(path, body)
                     : await apiClient.post(path, body);
+            if (canvasAtStart !== activeCanvasRef.current || requestId !== requestSeqRef.current) return null;
             if (res.data?.success === false) {
                 setResult(res.data);
                 throw new Error(res.data?.error?.message || "Operation refused");
@@ -170,6 +416,7 @@ export function CanvasCapabilityPanel({
             setResult(res.data);
             if (String(path).includes("/capability/assess") && !String(path).includes("/clarify")) {
                 setClarificationAnswers({});
+                setClarificationNotice(null);
                 setDecisions(null);
             }
             if (res.data?.revision != null) {
@@ -186,13 +433,14 @@ export function CanvasCapabilityPanel({
             }
             return res.data;
         } catch (e: any) {
+            if (canvasAtStart !== activeCanvasRef.current || requestId !== requestSeqRef.current) return null;
             const msg = e?.response?.data?.error?.message || e?.response?.data?.detail || e?.message || "Operation failed";
             setError(msg);
             return null;
         } finally {
-            setBusy(null);
+            if (canvasAtStart === activeCanvasRef.current && requestId === requestSeqRef.current) setBusy(null);
         }
-    }, []);
+    }, [canvasId]);
 
     const refresh = useCallback(async () => {
         const data = await call(`/api/canvas/${canvasId}/capability`, undefined, "get");
@@ -205,18 +453,22 @@ export function CanvasCapabilityPanel({
 
     const saveManifest = async (manifest?: any) => {
         let parsed = manifest;
-        if (!parsed) {
+        const fromAdvancedJson = manifest === undefined;
+        if (fromAdvancedJson) {
             try { parsed = JSON.parse(manifestText); } catch { setError("Manifest is not valid JSON"); return; }
+            parsed = advancedManifestWithPolicy(parsed, state?.manifest);
         }
         const data = await call(`/api/canvas/${canvasId}/capability/manifest`, { manifest: parsed }, "put");
         if (data) {
             setManifestText(JSON.stringify(data.manifest, null, 2));
             setState((prev) => ({ ...(prev || {}), manifest: data.manifest, operations: data.operations || prev?.operations, revision: data.revision, policy_revision: data.policy_revision }));
             const guided = guidedStateFromManifest(data.manifest);
+            const policy = guidedPolicyFromManifest(data.manifest, guided.rules);
             setGuidedMode(guided.mode);
             setGuidedDecisions(guided.decisionsText);
             setGuidedBinding(guided.binding);
-            setGuidedPolicy(String(data.manifest?.task_policy || ""));
+            setGuidedPolicy(policy.text);
+            setGuidedPolicyAuto(policy.automatic);
             setGuidedEditable(Array.isArray(data.manifest?.editable_fields) ? data.manifest.editable_fields : []);
             setGuidedRules(guided.rules);
             onChanged?.();
@@ -290,16 +542,7 @@ export function CanvasCapabilityPanel({
                 return clean;
             }),
         }));
-        const opLabels = Object.fromEntries(GUIDED_OPS) as Record<string, string>;
-        const generatedPolicy = guidedRules.map((rule, index) => {
-            const conditions = rule.when.map((condition) => {
-                const suffix = condition.op === "blank" || condition.op === "not_blank"
-                    ? ""
-                    : ` ${condition.value}`;
-                return `${condition.field} ${opLabels[condition.op] || condition.op}${suffix}`;
-            }).join(" and ");
-            return `Rule ${index + 1}: ${rule.decision} when ${conditions}.`;
-        }).join(" ");
+        const generatedPolicy = generatedPolicyFromRules(guidedRules);
         const data = await saveManifest({
             ...parsed,
             data_binding: {
@@ -312,7 +555,7 @@ export function CanvasCapabilityPanel({
             assessment_mode: "deterministic",
             decision_options: decisions,
             decision_rules: rules,
-            task_policy: guidedPolicy.trim() || generatedPolicy || "Apply the decision rules; otherwise REVIEW.",
+            task_policy: (guidedPolicyAuto ? generatedPolicy : guidedPolicy.trim()) || generatedPolicy || "Apply the decision rules; otherwise REVIEW.",
         });
         if (data) {
             setResult({
@@ -325,21 +568,27 @@ export function CanvasCapabilityPanel({
     };
 
     const bindFile = async (file: File) => {
+        const canvasAtStart = canvasId;
+        workVersionRef.current += 1;
         const form = new FormData();
         form.append("file", file);
         setBusy("bind");
         setError(null);
+        setReopened(null);
+        setDecisionOutstanding([]);
         try {
-            const res = await apiClient.post(`/api/canvas/${canvasId}/capability/bind`, form, {
+            const res = await apiClient.post(`/api/canvas/${canvasAtStart}/capability/bind`, form, {
                 headers: { "Content-Type": "multipart/form-data" },
             });
+            if (canvasAtStart !== activeCanvasRef.current) return;
             if (res.data?.success === false) throw new Error(res.data?.error?.message || "Bind refused");
             setResult(res.data);
             await refresh();
         } catch (e: any) {
+            if (canvasAtStart !== activeCanvasRef.current) return;
             setError(e?.response?.data?.error?.message || e?.message || "Bind failed");
         } finally {
-            setBusy(null);
+            if (canvasAtStart === activeCanvasRef.current) setBusy(null);
         }
     };
 
@@ -363,53 +612,111 @@ export function CanvasCapabilityPanel({
     };
 
     const approveAssessment = async () => {
-        if (!result?.execution_id) return;
+        const executionId = result?.execution_id;
+        const draft = result;
+        const canvasAtStart = canvasId;
+        if (!executionId) return;
+        workVersionRef.current += 1;
         setBusy("assess-approve");
         setError(null);
         try {
             const res = await apiClient.post(
-                `/api/canvas/${canvasId}/capability/assess/${encodeURIComponent(result.execution_id)}/approve`,
+                `/api/canvas/${canvasAtStart}/capability/assess/${encodeURIComponent(executionId)}/approve`,
             );
+            if (canvasAtStart !== activeCanvasRef.current) return;
             if (res.data?.success === false) {
                 throw new Error(res.data?.error?.message || "Approval refused");
             }
-            setResult((prev: any) => ({
-                ...prev,
-                authorized: true,
-                authorization: res.data.authorization,
-            }));
+            if (!approvalConfirmed(res.data, canvasAtStart, executionId, draft)) {
+                setError(
+                    "Approval was not confirmed for this exact assessment. "
+                    + "Reload the canvas to check its status before retrying.",
+                );
+                return;
+            }
+            setResult((prev: any) => prev === draft
+                ? { ...prev, authorized: true, authorization: res.data.authorization }
+                : prev);
         } catch (e: any) {
+            if (canvasAtStart !== activeCanvasRef.current) return;
             setError(e?.response?.data?.error?.message || e?.message || "Approval failed");
         } finally {
-            setBusy(null);
+            if (canvasAtStart === activeCanvasRef.current) setBusy(null);
         }
     };
 
     const submitClarification = async () => {
         if (!result?.execution_id) return;
-        const answers = Object.entries(clarificationAnswers)
-            .filter(([, answer]) => answer.trim())
-            .map(([subject, answer]) => ({ subject, answer: answer.trim() }));
+        const allRequirements = Array.isArray(result?.clarification?.requirements)
+            ? result.clarification.requirements
+            : [];
+        const openRequirements = allRequirements.filter((item: any) => !item.answer);
+        const plan = clarificationAnswerPlan(openRequirements, allRequirements);
+        const ambiguous = plan.some((item) => (
+            item.requirementId === null
+            && item.duplicateSubject
+            && String(clarificationAnswers[item.key] || "").trim()
+        ));
+        if (ambiguous) {
+            setError("This clarification has multiple questions for the same subject; a requirement ID is required.");
+            return;
+        }
+        const answers = plan.reduce((items: any[], item) => {
+            const answer = String(clarificationAnswers[item.key] || "").trim();
+            if (!answer) return items;
+            items.push({
+                ...(item.requirementId !== null ? { requirement_id: item.requirementId } : {}),
+                subject: item.item.subject,
+                answer,
+            });
+            return items;
+        }, []);
         if (!answers.length) {
             setError("Answer at least one clarification requirement");
             return;
         }
+        const canvasAtStart = canvasId;
+        const executionId = result.execution_id;
+        workVersionRef.current += 1;
         setBusy("assess-clarify");
         setError(null);
         try {
             const res = await apiClient.post(
-                `/api/canvas/${canvasId}/capability/assess/${encodeURIComponent(result.execution_id)}/clarify`,
+                `/api/canvas/${canvasAtStart}/capability/assess/${encodeURIComponent(executionId)}/clarify`,
                 { answers },
             );
+            if (canvasAtStart !== activeCanvasRef.current) return;
             if (res.data?.success === false) {
                 throw new Error(res.data?.error?.message || "Clarification refused");
             }
-            setResult(res.data);
+            if (res.data?.execution_id) {
+                setResult(res.data);
+                setClarificationNotice(null);
+                setDecisions(null);
+            } else {
+                const clarification = res.data?.clarification;
+                setResult((prev: any) => prev && clarification
+                    ? { ...prev, clarification }
+                    : res.data);
+                if (clarification) {
+                    const openCount = Number(
+                        clarification.open_count
+                        ?? (Array.isArray(clarification.requirements)
+                            ? clarification.requirements.filter((item: any) => !item.answer).length
+                            : 0),
+                    );
+                    setClarificationNotice(
+                        `Saved progress: ${answers.length} ${answers.length === 1 ? "answer" : "answers"} accepted. `
+                        + `${openCount} ${openCount === 1 ? "clarification question" : "clarification questions"} still open.`,
+                    );
+                }
+            }
             setClarificationAnswers({});
         } catch (e: any) {
+            if (canvasAtStart !== activeCanvasRef.current) return;
             setError(e?.response?.data?.error?.message || e?.message || "Clarification failed");
         } finally {
-            setBusy(null);
+            if (canvasAtStart === activeCanvasRef.current) setBusy(null);
         }
     };
 
@@ -425,42 +732,74 @@ export function CanvasCapabilityPanel({
             setError("Answer every missing row/field before resuming");
             return;
         }
+        const canvasAtStart = canvasId;
+        const expectedRevision = state?.revision;
+        const requestId = ++requestSeqRef.current;
+        workVersionRef.current += 1;
         setBusy("derive-answer");
         setError(null);
         try {
             const res = await apiClient.post(
-                `/api/canvas/${canvasId}/capability/derive/${encodeURIComponent(clarification.id)}/answer`,
-                { expected_revision: state?.revision, answers },
+                `/api/canvas/${canvasAtStart}/capability/derive/${encodeURIComponent(clarification.id)}/answer`,
+                { expected_revision: expectedRevision, answers },
             );
+            if (canvasAtStart !== activeCanvasRef.current || requestId !== requestSeqRef.current) return;
             if (res.data?.success === false) {
                 throw new Error(res.data?.error?.message || "Clarification refused");
             }
-            if (res.data?.result) {
-                setResult(res.data.result);
-            } else {
-                setResult(res.data);
-            }
+            const nextResult = res.data?.result || res.data;
+            setResult(nextResult);
+            setState((prev) => prev ? withAuthoritativeState(prev, res.data) : prev);
             setDeriveAnswers({});
+            const authoritative = authoritativeStateFrom(res.data);
+            const status = res.data?.status ?? res.data?.result?.status;
+            if (status === "already_resolved" && authoritative.revision != null && !authoritative.hasSource) {
+                const fresh = await apiClient.get(`/api/canvas/${canvasAtStart}/capability`);
+                if (canvasAtStart !== activeCanvasRef.current || requestId !== requestSeqRef.current) return;
+                if (fresh.data?.success === false) return;
+                setState(fresh.data);
+            }
         } catch (e: any) {
+            if (canvasAtStart !== activeCanvasRef.current || requestId !== requestSeqRef.current) return;
             setError(e?.response?.data?.error?.message || e?.message || "Clarification failed");
         } finally {
-            setBusy(null);
+            if (canvasAtStart === activeCanvasRef.current && requestId === requestSeqRef.current) setBusy(null);
         }
     };
 
     const useDecisions = async () => {
+        const expected = reopened ?? authorizedBindingFromResult(result);
+        if (!expected) {
+            setError(`Use decisions requires a confirmed authorized assessment. ${RELOAD_DECISIONS_GUIDANCE}`);
+            return;
+        }
+        const canvasAtStart = canvasId;
+        const requestId = ++decisionsSeqRef.current;
+        workVersionRef.current += 1;
         setBusy("decisions");
         setError(null);
+        setDecisions(null);
+        setDecisionOutstanding([]);
         try {
-            const res = await apiClient.get(`/api/canvas/${canvasId}/capability/decisions`);
+            const res = await apiClient.get(`/api/canvas/${canvasAtStart}/capability/decisions`);
+            if (canvasAtStart !== activeCanvasRef.current || requestId !== decisionsSeqRef.current) return;
             if (res.data?.success === false) {
-                throw new Error(res.data?.error?.message || "Decisions refused");
+                const refusal = res.data?.error?.message ? `${res.data.error.message} ` : "";
+                setError(`${refusal}${RELOAD_DECISIONS_GUIDANCE}`);
+                return;
             }
-            setDecisions(res.data.decisions || {});
+            if (!decisionsConfirmed(res.data, canvasAtStart, expected)) {
+                setError(`Decisions were not confirmed for this exact authorized assessment. ${RELOAD_DECISIONS_GUIDANCE}`);
+                return;
+            }
+            setDecisions(res.data.decisions);
+            setDecisionOutstanding(unresolvedDecisionSubjects(res.data.assessments));
         } catch (e: any) {
-            setError(e?.response?.data?.error?.message || e?.message || "Decisions failed");
+            if (canvasAtStart !== activeCanvasRef.current || requestId !== decisionsSeqRef.current) return;
+            const msg = e?.response?.data?.error?.message || e?.response?.data?.detail || e?.message || "Decisions failed";
+            setError(`${msg} ${RELOAD_DECISIONS_GUIDANCE}`);
         } finally {
-            setBusy(null);
+            if (canvasAtStart === activeCanvasRef.current && requestId === decisionsSeqRef.current) setBusy(null);
         }
     };
 
@@ -480,6 +819,34 @@ export function CanvasCapabilityPanel({
     const displayed = result?.operation === "select"
         ? result.rows || []
         : [];
+    const openClarificationRequirements = useMemo(() => {
+        const requirements = Array.isArray(result?.clarification?.requirements)
+            ? result.clarification.requirements
+            : [];
+        return clarificationAnswerPlan(
+            requirements.filter((item: any) => !item.answer),
+            requirements,
+        );
+    }, [result?.clarification]);
+    const assessmentGaps = useMemo(() => {
+        const ids = new Set<string>();
+        const unresolved = Array.isArray(result?.unresolved_subjects) ? result.unresolved_subjects : [];
+        unresolved.forEach((item: any) => {
+            const value = item && typeof item === "object"
+                ? item.subject_id ?? item.subject ?? item.id ?? item.record_id
+                : item;
+            if (value !== undefined && value !== null && String(value).trim() !== "") {
+                ids.add(String(value));
+            }
+        });
+        openClarificationRequirements.forEach(({ subject }) => {
+            if (String(subject || "").trim() !== "") ids.add(String(subject));
+        });
+        return {
+            open: ids.size > 0 || result?.clarification?.state === "open",
+            ids: Array.from(ids),
+        };
+    }, [result?.unresolved_subjects, result?.clarification, openClarificationRequirements]);
 
     return (
         <div className="border-b bg-muted/20 px-3 py-2" data-testid="canvas-capability-panel">
@@ -509,6 +876,42 @@ export function CanvasCapabilityPanel({
                     </span>
                 )}
             </div>
+
+            {reopened && !result ? (
+                <div className="mt-2 rounded border border-zinc-200 dark:border-white/10 p-2 text-[11px]" data-testid="capability-reopened-authorization">
+                    <div className="flex gap-2 flex-wrap text-zinc-500">
+                        <span>Authorized assessment</span>
+                        <span className="min-w-0 break-all" data-testid="capability-reopened-execution">execution: {reopened.executionId}</span>
+                        {reopened.approvedBy ? <span>approved by: {reopened.approvedBy}</span> : null}
+                    </div>
+                    <div className="mt-1">
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs"
+                            disabled={busy !== null}
+                            data-testid="capability-decisions"
+                            onClick={useDecisions}
+                        >
+                            Use decisions
+                        </Button>
+                    </div>
+                    {decisions ? (
+                        <div className="mt-1 font-mono text-[11px]" data-testid="capability-decisions-result">
+                            {Object.entries(decisions).map(([subject, decision]) => (
+                                <div key={subject}>{subject}: {String(decision)}</div>
+                            ))}
+                        </div>
+                    ) : null}
+                    {decisionOutstanding.length > 0 ? (
+                        <div className="mt-1 text-amber-600" data-testid="capability-decisions-outstanding">
+                            Outstanding subjects: {decisionOutstanding.join(", ")}
+                        </div>
+                    ) : null}
+                </div>
+            ) : null}
+
+            {error && <p role="alert" className="text-[11px] text-red-600" data-testid="capability-error">{error}</p>}
 
             {open && (
                 <div className="mt-2 space-y-2">
@@ -568,7 +971,11 @@ export function CanvasCapabilityPanel({
                                     Policy summary (shown to reviewers; generated from the rules if left blank)
                                     <textarea
                                         value={guidedPolicy}
-                                        onChange={(e) => setGuidedPolicy(e.target.value)}
+                                        onChange={(e) => {
+                                            const value = e.target.value;
+                                            setGuidedPolicy(value);
+                                            setGuidedPolicyAuto(!value.trim());
+                                        }}
                                         rows={2}
                                         aria-label="Policy summary"
                                         data-testid="capability-guided-policy"
@@ -826,8 +1233,6 @@ export function CanvasCapabilityPanel({
                         </div>
                     </div>
 
-                    {error && <p role="alert" className="text-[11px] text-red-600" data-testid="capability-error">{error}</p>}
-
                     {result && (
                         <div className="rounded border border-zinc-200 dark:border-white/10 p-2 text-[11px]" data-testid="capability-result">
                             <div className="flex gap-2 flex-wrap text-zinc-500">
@@ -916,7 +1321,25 @@ export function CanvasCapabilityPanel({
                                             : result.certified
                                                 ? "Draft assessment — not authorized. A human must approve this exact assessment before the decisions can be used."
                                                 : "Draft assessment — not certified; no decision may be used."}
+                                        {result.execution_id ? (
+                                            <span className="break-all" data-testid="capability-assessment-execution">
+                                                {" "}· execution: {result.execution_id}
+                                            </span>
+                                        ) : null}
                                     </p>
+                                    {assessmentGaps.open ? (
+                                        <div role="alert" className="rounded border border-amber-400 bg-amber-50 p-2" data-testid="capability-assessment-gaps-warning">
+                                            <p className="font-medium">
+                                                {assessmentGaps.ids.length
+                                                    ? `Warning: ${assessmentGaps.ids.length} record${assessmentGaps.ids.length === 1 ? "" : "s"} still unresolved (${assessmentGaps.ids.join(", ")}).`
+                                                    : "Warning: this assessment still has unresolved gaps."}
+                                            </p>
+                                            <p>
+                                                Approval may authorize the REVIEW decisions but does not resolve missing facts.
+                                                Correct the source or answers and reassess to clear these gaps.
+                                            </p>
+                                        </div>
+                                    ) : null}
                                     {result.authorized !== true && result.certified && result.execution_id ? (
                                         <Button
                                             size="sm"
@@ -941,32 +1364,65 @@ export function CanvasCapabilityPanel({
                                         </Button>
                                     ) : null}
                                     {decisions ? (
-                                        <div className="font-mono text-[11px]" data-testid="capability-decisions-result">
-                                            {Object.entries(decisions).map(([subject, decision]) => (
-                                                <div key={subject}>{subject}: {String(decision)}</div>
-                                            ))}
-                                        </div>
+                                        <>
+                                            <div className="font-mono text-[11px]" data-testid="capability-decisions-result">
+                                                {Object.entries(decisions).map(([subject, decision]) => (
+                                                    <div key={subject}>{subject}: {String(decision)}</div>
+                                                ))}
+                                            </div>
+                                            {decisionOutstanding.length > 0 ? (
+                                                <div className="text-amber-600" data-testid="capability-decisions-outstanding">
+                                                    Outstanding subjects: {decisionOutstanding.join(", ")}
+                                                </div>
+                                            ) : null}
+                                        </>
                                     ) : null}
-                                    {result.clarification?.state === "open" ? (
-                                        <div className="rounded border border-amber-300 bg-amber-50 p-2" data-testid="capability-clarification">
-                                            <p className="font-medium">Clarification required</p>
+                                    {result.clarification?.state === "open" && result.qualification?.status === "deterministic_rules" ? (
+                                        <div className="rounded border border-amber-300 bg-amber-50 p-2" data-testid="capability-deterministic-clarification">
+                                            <p className="font-medium">Deterministic rules need cell corrections</p>
+                                            <p className="text-[11px]">
+                                                The rule engine reads only the Canvas cells, so free-text clarification answers cannot resolve these records.
+                                            </p>
                                             {(result.clarification.requirements || [])
                                                 .filter((item: any) => !item.answer)
                                                 .map((item: any) => (
-                                                    <label key={`${item.subject}:${item.requirement}`} className="mt-1 block text-[11px]">
+                                                    <div key={`${item.subject}:${item.requirement}`} className="mt-1 text-[11px]">
                                                         {item.subject}: {item.requirement}
-                                                        <input
-                                                            value={clarificationAnswers[item.subject] || ""}
-                                                            onChange={(e) => setClarificationAnswers((prev) => ({
-                                                                ...prev,
-                                                                [item.subject]: e.target.value,
-                                                            }))}
-                                                            className="mt-0.5 w-full rounded border px-1.5 py-0.5"
-                                                            aria-label={`Clarification answer ${item.subject}`}
-                                                            data-testid={`capability-clarification-${item.subject}`}
-                                                        />
-                                                    </label>
+                                                    </div>
                                                 ))}
+                                            <p className="mt-1 text-[11px]">
+                                                Correct the Canvas snapshot using Row (header row 1), Column, and Value, then Apply edit if editable, and Assess again.
+                                            </p>
+                                            <p className="text-[11px]">
+                                                Otherwise, check the source or rules and keep unresolved records in review.
+                                            </p>
+                                            <p className="text-[11px] text-zinc-500">
+                                                The source file remains unchanged. No automatic edits are made.
+                                            </p>
+                                        </div>
+                                    ) : result.clarification?.state === "open" ? (
+                                        <div className="rounded border border-amber-300 bg-amber-50 p-2" data-testid="capability-clarification">
+                                            <p className="font-medium">Clarification required</p>
+                                            {clarificationNotice ? (
+                                                <p className="text-[11px] text-emerald-700" data-testid="capability-clarification-progress">
+                                                    {clarificationNotice}
+                                                </p>
+                                            ) : null}
+                                            {openClarificationRequirements.map(({ item, key, label, testId }) => (
+                                                <label key={key} className="mt-1 block text-[11px]">
+                                                    {item.subject}: {item.requirement}
+                                                    <input
+                                                        value={clarificationAnswers[key] || ""}
+                                                        onChange={(e) => setClarificationAnswers((prev) => ({
+                                                            ...prev,
+                                                            [key]: e.target.value,
+                                                        }))}
+                                                        className="mt-0.5 w-full rounded border px-1.5 py-0.5"
+                                                        aria-label={label}
+                                                        data-testid={testId}
+                                                    />
+                                                </label>
+                                            ))}
                                             <Button
                                                 size="sm"
                                                 className="mt-1 h-7 text-xs"

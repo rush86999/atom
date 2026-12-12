@@ -1,7 +1,10 @@
+import asyncio
 import logging
 import os
 import socket
 from typing import Optional
+
+import httpx
 from fastapi import Depends
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -85,6 +88,49 @@ def _probe_ollama(host: str, port: int, timeout: float = 1.5) -> bool:
             return True
     except OSError:
         return False
+
+
+def _ollama_tags_url(base_url: str) -> str:
+    """Native /api/tags URL for OLLAMA_BASE_URL.
+
+    OLLAMA_BASE_URL often points at the OpenAI-compatible /v1 endpoint; strip
+    that trailing segment before appending the tags path.
+    """
+    base = base_url.rstrip("/")
+    if base.endswith("/v1"):
+        base = base[:-3].rstrip("/")
+    return f"{base}/api/tags"
+
+
+async def _ollama_model_status(base_url: str, timeout: float = 1.5) -> str:
+    """Classify GET /api/tags as empty, available, or unreadable.
+
+    Returns only a status, never model names or provider error details.
+    """
+    try:
+        async with httpx.AsyncClient(
+            timeout=timeout, follow_redirects=False
+        ) as client:
+            response = await client.get(_ollama_tags_url(base_url))
+        if response.status_code != 200:
+            return "unreadable"
+        payload = response.json()
+    except Exception:
+        logger.debug("probe-ollama: model list request failed")
+        return "unreadable"
+
+    models = payload.get("models") if isinstance(payload, dict) else None
+    if not isinstance(models, list):
+        return "unreadable"
+    if not models:
+        return "empty"
+    for model in models:
+        if isinstance(model, dict):
+            name = model.get("name")
+            if isinstance(name, str) and name.strip():
+                return "available"
+    return "unreadable"
+
 
 class OnboardingUpdate(BaseModel):
     step: Optional[str] = None
@@ -270,13 +316,15 @@ def _provider_configured() -> bool:
 
 @router.get("/probe-ollama")
 async def probe_ollama(
+    include_models: bool = False,
     current_user: User = Depends(get_current_user),
 ):
     """Probe whether a local Ollama daemon is reachable.
 
     Powers the "Use local Ollama (free)" card in the onboarding wizard.
     Reads OLLAMA_BASE_URL if set (so a custom port/host is respected),
-    otherwise defaults to localhost:11434.
+    otherwise defaults to localhost:11434. With ``include_models``, also
+    classify /api/tags without listing names.
     """
     base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
     # Parse just host+port from the base URL; tolerate missing scheme.
@@ -296,15 +344,21 @@ async def probe_ollama(
     except Exception as parse_err:
         logger.warning("probe-ollama: failed to parse OLLAMA_BASE_URL=%s (%s)", base_url, parse_err)
 
-    reachable = _probe_ollama(host, port)
+    reachable = await asyncio.to_thread(_probe_ollama, host, port)
+    data = {
+        "reachable": reachable,
+        "host": host,
+        "port": port,
+        # Surface the install link so the frontend card stays in sync with
+        # whatever canonical docs URL Ollama is using.
+        "install_url": "https://ollama.com/download",
+    }
+    if include_models:
+        if reachable:
+            data["model_status"] = await _ollama_model_status(base_url)
+        else:
+            data["model_status"] = "unavailable"
     return router.success_response(
-        data={
-            "reachable": reachable,
-            "host": host,
-            "port": port,
-            # Surface the install link so the frontend card stays in sync with
-            # whatever canonical docs URL Ollama is using.
-            "install_url": "https://ollama.com/download",
-        },
+        data=data,
         message="Ollama reachable" if reachable else "Ollama not detected",
     )

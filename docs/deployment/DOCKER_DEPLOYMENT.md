@@ -40,6 +40,38 @@ backend logs with `docker compose -f docker-compose-personal.yml logs atom-backe
 To stop the stack while preserving its named volumes, use
 `docker compose -f docker-compose-personal.yml down`.
 
+## Enable workflow automation
+
+Personal, Standard and Production Compose default to the Core profile.
+For the workflow editor, set `ATOM_PRODUCT_PROFILE=full` in the environment
+used by Compose. Full enables other product areas too. Review existing
+schedules and connected accounts before switching because Core's defaults
+for background work, including scheduling and ingestion, no longer apply.
+
+For incoming events from a provider, also set
+`ATOM_PUBLIC_WEBHOOK_BASE_URL` to your public HTTPS base. Replace the example
+below with the address your deployment routes to Atom. Leave this setting
+empty for manual workflows.
+
+```dotenv
+ATOM_PRODUCT_PROFILE=full
+ATOM_PUBLIC_WEBHOOK_BASE_URL=https://events.example.invalid/atom
+```
+
+Use these values when first starting the stack. For an existing installation,
+follow the storage and upgrade guidance below before recreating the backend
+with your usual Compose file and project name. A container restart alone
+does not apply changed environment values.
+
+1. Open `/api/product/profile` on the web app. Check that `profile` is
+   `full` and `enabled_capabilities` includes `automations`.
+2. Open **Automations**. Try the [manual topic routing example](../workflow_automation/README.md#route-a-message-by-topic)
+   with an in-app notification before using an external action.
+3. For Outlook, follow the [callback setup](../guides/ASSIGNMENT_MAILBOX_REPLIES.md#configure-the-callback)
+   and [event trigger guide](../workflow_automation/README.md#start-a-workflow-from-outlook-events).
+   Test with an isolated mailbox. Verify a matching and a nonmatching
+   event in **Executions** and download the run receipts.
+
 ## Plan a Standard deployment
 
 The Standard configuration adds PostgreSQL, the piece engine, and a browser

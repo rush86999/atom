@@ -72,6 +72,49 @@ describe('OnboardingWizard', () => {
     await screen.findByText('Model catalogue available');
   };
 
+  const goToReadyWithOllama = async () => {
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => ({
+          ok: true,
+          json: { data: { reachable: true, model_status: 'available' } },
+        }),
+      },
+      { match: '/api/ai/providers/ollama/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/ollama/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: { ok: true, status: 'ok', sample_models: ['llama3'] },
+          },
+        }),
+      },
+      {
+        match: '/api/ai/providers/ollama/starter-check',
+        res: () => ({
+          ok: true,
+          json: {
+            success: false,
+            data: {
+              status: 'wrong_answer',
+              passed: false,
+              provider: null,
+              model: null,
+            },
+          },
+        }),
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Enable Ollama/i }));
+    await screen.findByRole('heading', { name: /Workspace ready/i });
+  };
+
   it('renders the welcome step with the user first name', () => {
     renderWizard();
     expect(screen.getByRole('heading', { name: /Welcome to Atom/i })).toBeInTheDocument();
@@ -93,6 +136,49 @@ describe('OnboardingWizard', () => {
     fireEvent.change(screen.getByLabelText(/what work do you want help with first/i), { target: { value: 'Lead processing' } });
     fireEvent.click(screen.getByRole('button', { name: /Next/i }));
     expect(screen.getByText('Connect Your Intelligence')).toBeInTheDocument();
+  });
+
+  it('offers the bundled sample without a key and explains approved API use and cost', () => {
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(screen.getByText('Start with the bundled sample')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Set up without a model/i })
+    ).toBeInTheDocument();
+    expect(screen.getByText('make sample')).toBeInTheDocument();
+    expect(screen.getByText(/232,990\.00/)).toBeInTheDocument();
+    expect(screen.getByText('Enter an API key')).toBeInTheDocument();
+    expect(screen.getByText(/approved for your data/i)).toBeInTheDocument();
+    expect(screen.getByText(/usage may incur provider costs/i)).toBeInTheDocument();
+    expect(screen.queryByText(/free/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no billing/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/fully on your machine/i)).not.toBeInTheDocument();
+  });
+
+  it('sets up without a model and shows sample instructions without provider or starter requests', () => {
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Set up without a model/i })
+    );
+    expect(screen.getByRole('heading', { name: /Workspace ready/i })).toBeInTheDocument();
+    expect(screen.getByText('make sample')).toBeInTheDocument();
+    expect(screen.getByText(/232,990\.00/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Read the first-use guide/i })
+    ).toHaveAttribute('href', 'https://github.com/rush86999/atom#try-atom-locally');
+    expect(
+      screen.getByText(/Finishing setup saves your choices/i)
+    ).toHaveTextContent(/does not run or send anything/i);
+
+    const calls = (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+    expect(calls.some((url) => url.includes('/keys'))).toBe(false);
+    expect(calls.some((url) => url.includes('/test'))).toBe(false);
+    expect(calls.some((url) => url.includes('/starter-check'))).toBe(false);
   });
 
   it('keeps the Back button hidden on the first step and functional later', () => {
@@ -178,6 +264,279 @@ describe('OnboardingWizard', () => {
     ).toBeInTheDocument();
     const link = screen.getByRole('link', { name: /Install Ollama/i });
     expect(link).toHaveAttribute('href', 'https://ollama.test/dl');
+  });
+
+  it('shows install guidance and a retry when Ollama is unavailable', async () => {
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => ({
+          ok: true,
+          json: {
+            data: {
+              reachable: false,
+              model_status: 'unavailable',
+              install_url: 'https://ollama.test/dl',
+            },
+          },
+        }),
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(
+      await screen.findByText('Ollama not detected on this machine.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Install Ollama/i })).toHaveAttribute(
+      'href',
+      'https://ollama.test/dl'
+    );
+    expect(screen.getByRole('button', { name: /Check again/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Enable Ollama/i })
+    ).not.toBeInTheDocument();
+
+    const probeCall = (global.fetch as jest.Mock).mock.calls.find(([url]) =>
+      String(url).includes('/api/onboarding/probe-ollama')
+    );
+    expect(probeCall[0]).toContain('include_models=true');
+  });
+
+  it('asks for a compatible model when Ollama has no models', async () => {
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => ({
+          ok: true,
+          json: { data: { reachable: true, model_status: 'empty' } },
+        }),
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(
+      await screen.findByText(/no compatible model is installed/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/install a compatible model first/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Check again/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Enable Ollama/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it('suggests checking model storage when Ollama models cannot be read', async () => {
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => ({
+          ok: true,
+          json: { data: { reachable: true, model_status: 'unreadable' } },
+        }),
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(
+      await screen.findByText(/could not list its models/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/check model storage or restart ollama/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/reconnect external model storage if applicable/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/continue without a model using the bundled sample/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Check again/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Enable Ollama/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it('reprobes Ollama after Back and Next instead of keeping a stale enable action', async () => {
+    let probeCalls = 0;
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => {
+          probeCalls += 1;
+          return probeCalls === 1
+            ? {
+                ok: true,
+                json: { data: { reachable: true, model_status: 'available' } },
+              }
+            : {
+                ok: true,
+                json: { data: { reachable: true, model_status: 'unreadable' } },
+              };
+        },
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(
+      await screen.findByRole('button', { name: /Enable Ollama/i })
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(
+      await screen.findByText(/could not list its models/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Enable Ollama/i })
+    ).not.toBeInTheDocument();
+    expect(probeCalls).toBe(2);
+  });
+
+  it('clears an unreadable Ollama result when the wizard closes and reprobes on reopen', async () => {
+    let probeCalls = 0;
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => {
+          probeCalls += 1;
+          return probeCalls === 1
+            ? {
+                ok: true,
+                json: { data: { reachable: true, model_status: 'unreadable' } },
+              }
+            : {
+                ok: true,
+                json: { data: { reachable: true, model_status: 'available' } },
+              };
+        },
+      },
+    ]);
+    const props = {
+      onClose: mockOnClose,
+      user: { first_name: 'Ada' },
+      onUpdate: mockOnUpdate,
+    };
+    const { rerender } = render(<OnboardingWizard isOpen {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(
+      await screen.findByText(/could not list its models/i)
+    ).toBeInTheDocument();
+
+    rerender(<OnboardingWizard isOpen={false} {...props} />);
+    rerender(<OnboardingWizard isOpen {...props} />);
+
+    expect(
+      await screen.findByRole('button', { name: /Enable Ollama/i })
+    ).toBeInTheDocument();
+    expect(probeCalls).toBe(2);
+  });
+
+  it('ignores a delayed Ollama probe from before the user left Connect', async () => {
+    let resolveFirst: (() => void) | undefined;
+    const firstResponse = new Promise<void>((resolve) => {
+      resolveFirst = resolve;
+    });
+    let probeCalls = 0;
+
+    (global.fetch as jest.Mock) = jest.fn((url: string) => {
+      if (String(url).includes('/api/onboarding/probe-ollama')) {
+        probeCalls += 1;
+        if (probeCalls === 1) {
+          return firstResponse.then(() => ({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: { reachable: true, model_status: 'available' },
+            }),
+          }));
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: { reachable: true, model_status: 'unreadable' },
+          }),
+        });
+      }
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(
+      await screen.findByText(/could not list its models/i)
+    ).toBeInTheDocument();
+
+    resolveFirst?.();
+    // Let the delayed response and its stale-result guard run before asserting.
+    await Promise.resolve();
+    await Promise.resolve();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: /Enable Ollama/i })
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(/could not list its models/i)).toBeInTheDocument();
+    expect(probeCalls).toBe(2);
+  });
+
+  it('retries after a transport failure and only enables on an explicit click', async () => {
+    let probeCalls = 0;
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => {
+          probeCalls += 1;
+          if (probeCalls === 1) throw new Error('network down');
+          return {
+            ok: true,
+            json: { data: { reachable: true, model_status: 'available' } },
+          };
+        },
+      },
+      { match: '/api/ai/providers/ollama/keys', res: () => ({ ok: true, json: {} }) },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(
+      await screen.findByText('Ollama not detected on this machine.')
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Enable Ollama/i })
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Check again/i }));
+
+    expect(await screen.findByText('Detected')).toBeInTheDocument();
+    expect(probeCalls).toBe(2);
+    const fetchMock = global.fetch as jest.Mock;
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes('/keys'))
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: /Enable Ollama/i }));
+    await waitFor(() => {
+      expect(mockToast.toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Ollama connected' })
+      );
+    });
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes('/ollama/keys'))
+    ).toBe(true);
   });
 
   it('keeps the save-key button disabled until the key is at least 10 characters', () => {
@@ -286,7 +645,7 @@ describe('OnboardingWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
 
     expect(await screen.findByText('Model catalogue available')).toBeInTheDocument();
-    expect(screen.getByText(/Catalogue sample:/)).toHaveTextContent(/gpt-4o-mini/);
+    expect(screen.getByText(/Catalogue sample includes/)).toHaveTextContent(/gpt-4o-mini/);
     expect(screen.getByText(/does not measure task quality/i)).toBeInTheDocument();
     expect(
       screen.getByRole('link', { name: /Read the first-use guide/i })
@@ -333,6 +692,32 @@ describe('OnboardingWizard', () => {
     expect(
       screen.getByRole('link', { name: /Open Settings → AI/i })
     ).toHaveAttribute('href', '/settings/ai');
+
+    // No alternative is preselected: the sample starts empty and Run stays
+    // disabled until the user explicitly picks a model.
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    expect(modelSelect.value).toBe('');
+    const placeholder = modelSelect.querySelector(
+      'option[value=""]'
+    ) as HTMLOptionElement;
+    expect(placeholder).toHaveTextContent('Choose a model to test');
+    expect(placeholder).toBeDisabled();
+
+    const run = screen.getByRole('button', { name: /Run one sample check/i });
+    expect(run).toBeDisabled();
+
+    const fetchMock = global.fetch as jest.Mock;
+    const starterCalls = () =>
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes('/starter-check')
+      );
+    expect(starterCalls()).toHaveLength(0);
+
+    fireEvent.change(modelSelect, { target: { value: 'gpt-4o-mini' } });
+    expect(run).toBeEnabled();
+    expect(starterCalls()).toHaveLength(0);
   });
 
   it('offers a confirmed configured model even when the catalogue sample omits it', async () => {
@@ -455,7 +840,8 @@ describe('OnboardingWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: /Run one sample check/i }));
 
     expect(await screen.findByText('Sample passed')).toBeInTheDocument();
-    expect(screen.getByText(/other work remains unchecked/i)).toBeInTheDocument();
+    expect(screen.getByText(/does not qualify a task/i)).toBeInTheDocument();
+    expect(screen.getByText(/review each fact against its source/i)).toBeInTheDocument();
 
     const call = fetchMock.mock.calls.find(([url]) =>
       String(url).includes('/api/ai/providers/openai/starter-check')
@@ -513,7 +899,7 @@ describe('OnboardingWizard', () => {
   it.each([
     ['wrong_answer', /did not match the sample/i],
     ['route_mismatch', /did not come from the selected provider and model/i],
-    ['unavailable', /could not be reached/i],
+    ['unavailable', /selected model was unavailable for this request/i],
     ['refused', /declined the sample request/i],
     ['timeout', /Model did not answer in time\. If it is warming up, try again when ready\./],
     ['malformed_response', /Choose a different model/i],
@@ -553,6 +939,28 @@ describe('OnboardingWizard', () => {
       expect(screen.queryByText('Sample passed')).not.toBeInTheDocument();
     }
   );
+
+  it('offers manual recovery after a failed local starter check without switching providers', async () => {
+    await goToReadyWithOllama();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+    await screen.findByText('Model catalogue available');
+    fireEvent.click(screen.getByRole('button', { name: /Run one sample check/i }));
+
+    expect(await screen.findByText('Sample did not pass')).toBeInTheDocument();
+    expect(screen.getByText(/choose another installed model/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Settings → AI/i })
+    ).toHaveAttribute('href', '/settings/ai');
+    expect(
+      screen.getByText(/finish setup to use the bundled sample/i)
+    ).toBeInTheDocument();
+
+    // Recovery is user-driven only: no automatic key, catalogue, or sample retry.
+    const calls = (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+    expect(calls.filter((url) => url.includes('/ollama/keys'))).toHaveLength(1);
+    expect(calls.filter((url) => url.includes('/ollama/test'))).toHaveLength(1);
+    expect(calls.filter((url) => url.includes('/starter-check'))).toHaveLength(1);
+  });
 
   it('disables the sample check in flight and prevents duplicate requests', async () => {
     let resolveStarter: (() => void) | undefined;
@@ -746,7 +1154,11 @@ describe('OnboardingWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: /Next/i }));
 
     expect(screen.getByRole('heading', { name: /Workspace ready/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Start Automating/i }));
+    expect(screen.getByText(/does not run or send anything/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Start Automating' })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start Automating' }));
 
     await waitFor(() => {
       expect(mockToast.toast).toHaveBeenCalledWith(

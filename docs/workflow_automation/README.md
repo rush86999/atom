@@ -1,6 +1,9 @@
 # Workflow Automation
 
-Workflow engines, optimization, and automation systems.
+The workflow editor requires the Full profile. For a self-hosted
+installation, see [Enable workflow automation](../deployment/DOCKER_DEPLOYMENT.md#enable-workflow-automation).
+For a source checkout, start the backend with `ATOM_PRODUCT_PROFILE=full`.
+Only connected event triggers need an incoming event source.
 
 ## Route a message by topic
 
@@ -129,6 +132,16 @@ Add **Atom AI → Classify Text** between a trigger and the actions it can lead 
 Give each category a specific name that describes the work it should route. In a synthetic test using Llama 3.1 8B through the actual workflow, a broad `compliance` category missed a request for a signed vendor insurance certificate. The narrower `vendor insurance certificates` category matched that request and a request involving a subcontractor’s liability certificate. Keep a review route for unmatched inputs. In the same test, a message about personal health insurance went to review.
 
 On an outgoing connection, check the classifier's category against the label for that route. If the classifier's step ID is `classify`, a procurement condition is `${classify.result.result.category} == 'procurement'`. A separate review route can use `not ${classify.result.result.matched}`. Substitute the actual step ID in either expression.
+
+For a training team, try two categories, `course enrollment` and `certificate corrections`. Start with a separate in-app notification for each route. Use a third notification for review.
+
+| Example input | Expected notification | Connection condition |
+| --- | --- | --- |
+| Please add me to the June workshop. | Enrollment | `${classify.result.result.category} == 'course enrollment'` |
+| My certificate has the wrong name. | Corrections | `${classify.result.result.category} == 'certificate corrections'` |
+| Where can I park? | Review | `not ${classify.result.result.matched}` |
+
+Download each receipt and check which connection matched. When the classifier returns no category, both category comparisons should show `not_matched` and the review connection should show `matched`. If a connection shows `unavailable`, check the step ID and output field before enabling the workflow. A missing field is different from a classifier explicitly returning no category.
 
 Choose the action for each route in the editor. Test matching, ambiguous, and unrelated inputs before enabling unattended execution. The model and provider used for classification appear in the action result.
 
