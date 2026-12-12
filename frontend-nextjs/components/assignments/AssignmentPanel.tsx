@@ -2045,55 +2045,57 @@ export function AssignmentPanel({
             </div>
           ) : null}
 
-          <div className="flex flex-wrap gap-1">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy || ["completed", "cancelled", "failed"].includes(
-                detail.assignment.status
-              )}
-              onClick={() => act(() => resumeAssignment(detail.run_id), detail.run_id)}
-            >
-              <Play className="h-3 w-3" /> Resume
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              data-testid="assignment-reassess"
-              disabled={busy || ["completed", "cancelled"].includes(
-                detail.assignment.status
-              )}
-              onClick={() =>
-                act(
-                  () => reassessAssignment(
-                    detail.run_id,
-                    "explicit reassessment from panel"
-                  ),
-                  detail.run_id
-                )
-              }
-            >
-              <RefreshCw className="h-3 w-3" /> Reassess teaching
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy || detail.assignment.status === "cancelled"}
-              onClick={() =>
-                act(
-                  () => cancelAssignment(detail.run_id, "cancelled from panel"),
-                  detail.run_id
-                )
-              }
-            >
-              <XCircle className="h-3 w-3" /> Cancel
-            </Button>
-            {["waiting", "blocked", "partial"].includes(detail.assignment.status) ? (
-              <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                <Clock className="h-3 w-3" /> Durable state persisted
-              </span>
-            ) : null}
-          </div>
+          {detail.assignment.status !== "completed" ? (
+            <div className="flex flex-wrap gap-1">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || ["completed", "cancelled", "failed"].includes(
+                  detail.assignment.status
+                )}
+                onClick={() => act(() => resumeAssignment(detail.run_id), detail.run_id)}
+              >
+                <Play className="h-3 w-3" /> Resume
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="assignment-reassess"
+                disabled={busy || ["completed", "cancelled"].includes(
+                  detail.assignment.status
+                )}
+                onClick={() =>
+                  act(
+                    () => reassessAssignment(
+                      detail.run_id,
+                      "explicit reassessment from panel"
+                    ),
+                    detail.run_id
+                  )
+                }
+              >
+                <RefreshCw className="h-3 w-3" /> Reassess teaching
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy || detail.assignment.status === "cancelled"}
+                onClick={() =>
+                  act(
+                    () => cancelAssignment(detail.run_id, "cancelled from panel"),
+                    detail.run_id
+                  )
+                }
+              >
+                <XCircle className="h-3 w-3" /> Cancel
+              </Button>
+              {["waiting", "blocked", "partial"].includes(detail.assignment.status) ? (
+                <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                  <Clock className="h-3 w-3" /> Durable state persisted
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

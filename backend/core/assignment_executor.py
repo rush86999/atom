@@ -6776,19 +6776,33 @@ class AssignmentExecutor:
         record = self.lifecycle.get_task(run_id)
         if record is None:
             raise AssignmentError(f"no task record on run {run_id}")
-        if str((record.get("assignment") or {}).get("status") or "") == (
-                "cancelled"):
-            # Repeated cancellation is a status read, not a second transition:
-            # keep the first cancellation evidence and dispatch nothing.
+        status = str(
+            (record.get("assignment") or {}).get("status") or ""
+        ).strip().casefold()
+        if status in ("completed", "cancelled"):
+            # Completed work and repeated cancellation are status reads, not
+            # transitions: keep the completion/cancellation evidence and
+            # dispatch nothing.
             return self.status(run_id)
-        self.lifecycle.apply_transition(run_id, {
+
+        class _AssignmentAlreadySettled(Exception):
+            """Abort this CAS without writing an assignment/task transition."""
+
+        transition = {
             "kind": "cancel",
             "requested_change": _bounded(
                 f"{reason} [by {cancelled_by}]" if cancelled_by else reason,
                 500),
-        })
+        }
 
         def compute(record, assignment):
+            fresh_status = str(
+                assignment.get("status") or "").strip().casefold()
+            if fresh_status in ("completed", "cancelled"):
+                # Completion (or a peer cancellation) landed after the
+                # preliminary read. Raising here leaves both the fresh
+                # assignment and its task revision untouched.
+                raise _AssignmentAlreadySettled()
             new_plan = copy.deepcopy(assignment)
             for step in new_plan.get("steps") or []:
                 if step.get("status") in ("applied", "failed", "cancelled",
@@ -6803,10 +6817,13 @@ class AssignmentExecutor:
                 "reason": _bounded(reason, 500),
                 "at": _utc_now_iso(),
             }
-            return new_plan, {"status": "cancelled"}
+            return new_plan, {"status": "cancelled"}, transition
 
-        result = self.lifecycle.mutate_assignment(
-            run_id, compute, rationale=f"assignment cancelled: {reason}")
+        try:
+            result = self.lifecycle.mutate_assignment_and_task(
+                run_id, compute, rationale=f"assignment cancelled: {reason}")
+        except _AssignmentAlreadySettled:
+            return self.status(run_id)
         # Project the terminal state on the shared GoalRun row immediately.
         # The assignment/task ledger stays authoritative for history; this
         # clears the run's live waiting projection so public status cannot
