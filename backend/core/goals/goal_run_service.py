@@ -1005,6 +1005,8 @@ class GoalRunService:
                     decision.get("wait_spec")),
             }
             decision = self._apply_wait_rearm_guard(decision, event)
+            decision = self._apply_declared_wait_contract_guard(
+                run, decision)
 
         # 3. Guardrails (§3.5) may override the decision BEFORE it lands.
         decision = self._apply_guardrails(run, decision)
@@ -1085,6 +1087,12 @@ class GoalRunService:
                 "wait_spec": strip_model_wait_scheduling(
                     decision.get("wait_spec")),
             }
+            decision = self._apply_declared_wait_contract_guard(
+                run, decision)
+            if decision.get("decision") == "ASK_HUMAN":
+                return self._hold_for_approval(
+                    run_id, decision,
+                    reason="declared wait contract violation")
 
         if kind == "ASK_HUMAN":
             original = decision.get("original_decision")
@@ -1523,6 +1531,99 @@ class GoalRunService:
                 "how to proceed."),
             "invalid_decision": decision,
             "validation_errors": wait_errors,
+        })
+        return invalid_hold
+
+    def _apply_declared_wait_contract_guard(
+        self, run: Dict[str, Any], decision: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Refuse a model WAIT that weakens the cursor's declared wait_for.
+
+        An explicit plan step may declare a named external event together
+        with ``match_exact`` correlation keys. That is a material contract,
+        not a suggestion: a later model WAIT may repeat it, but must not
+        substitute a different event or drop/change a required key. Model
+        identifiers are never inferred from text here — only the keys and
+        values declared by the plan are compared.
+
+        The guard is deliberately narrow: timer waits, wait_for steps
+        without ``match_exact`` keys, and every non-wait_for cursor keep
+        their existing behavior. A violation is held through the existing
+        ASK_HUMAN path with ``invalid_decision``/``validation_errors`` and
+        no replayable ``original_decision``; parameter updates and
+        ``target_step`` are removed from the synthesized hold so neither
+        lands before the human reviews it. The contract step is selected by
+        the persisted cursor only, so a model-supplied ``target_step``
+        cannot redirect or evade the comparison.
+        """
+        if decision.get("decision") != "WAIT":
+            return decision
+        plan = run.get("plan") or []
+        cursor = run.get("cursor")
+        step = next(
+            (s for s in plan
+             if isinstance(s, dict) and s.get("id") == cursor), None)
+        if (not step
+                or str(step.get("kind") or "").strip().lower() != "wait_for"):
+            return decision
+        declared = step.get("wait_spec")
+        if not isinstance(declared, dict):
+            return decision
+        declared_event = str(declared.get("event") or "").strip()
+        required_exact = declared.get("match_exact")
+        # Timer/wildcard waits and waits without declared exact identifiers
+        # are not this guard's contract; they keep their existing paths.
+        if (not declared_event
+                or declared_event.lower() in ("timer", "any", "*")
+                or not isinstance(required_exact, dict) or not required_exact):
+            return decision
+
+        proposed = decision.get("wait_spec")
+        if not isinstance(proposed, dict):
+            # An explicit contract is still explicit when the model supplied
+            # a non-mapping spec: fall through to the invalid hold below so
+            # parameter updates/target_step cannot land before review.
+            proposed = {}
+        proposed_event_value = proposed.get("event")
+        if (isinstance(proposed_event_value, str)
+                and proposed_event_value.strip()):
+            proposed_event = proposed_event_value.strip()
+        elif proposed.get("timer_seconds") is not None:
+            proposed_event = "timer"
+        else:
+            proposed_event = ""
+        proposed_exact = proposed.get("match_exact")
+        if not isinstance(proposed_exact, dict):
+            proposed_exact = {}
+
+        problems: List[str] = []
+        if proposed_event.lower() != declared_event.lower():
+            problems.append(
+                f"event {proposed_event or '<missing>'!r} does not match "
+                f"the declared event {declared_event!r}")
+        for key, value in required_exact.items():
+            if key not in proposed_exact:
+                problems.append(
+                    f"missing required match_exact field {key!r}")
+            elif str(proposed_exact[key]) != str(value):
+                problems.append(
+                    f"match_exact field {key!r} must remain {value!r}")
+        if not problems:
+            return decision
+
+        invalid_hold = {
+            key: value for key, value in decision.items()
+            if key not in ("original_decision", "held",
+                           "parameter_updates", "target_step")}
+        invalid_hold.update({
+            "decision": "ASK_HUMAN",
+            "rationale": (
+                "The model WAIT would weaken the current wait_for step's "
+                "declared event/correlation contract: "
+                + "; ".join(problems)
+                + ". Review the plan and provide guidance on how to proceed."),
+            "invalid_decision": decision,
+            "validation_errors": problems,
         })
         return invalid_hold
 

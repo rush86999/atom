@@ -57,6 +57,22 @@ PLAN = [
     {"id": "s2", "kind": "canvas_work", "title": "Draft"},
 ]
 
+DECLARED_WAIT_EVENT = "invoice_paid"
+DECLARED_WAIT_EXACT = {
+    "invoice_id": "INV-0042",
+    "customer_id": "CUST-9",
+}
+DECLARED_WAIT_PLAN = [
+    {
+        "id": "wait-1", "kind": "wait_for", "title": "Wait for invoice payment",
+        "wait_spec": {
+            "event": DECLARED_WAIT_EVENT,
+            "match_exact": dict(DECLARED_WAIT_EXACT),
+        },
+    },
+    {"id": "s2", "kind": "canvas_work", "title": "Record the payment"},
+]
+
 
 # --------------------------------------------------------------- service env
 
@@ -525,6 +541,188 @@ def test_plan_validator_rejects_unconsumable_wait_for_specs():
                       "match_exact": {"record_id": "R-1"}}}]) == []
 
 
+# ------------------------------------- declared wait_for contract hardening
+
+def _declared_wait_plan():
+    return [
+        {**step, "wait_spec": dict(step["wait_spec"])}
+        if step.get("wait_spec") else dict(step)
+        for step in DECLARED_WAIT_PLAN
+    ]
+
+
+@pytest.mark.parametrize("wait_spec,target_step", [
+    pytest.param(
+        {"event": DECLARED_WAIT_EVENT,
+         "match_exact": {"invoice_id": "INV-0042"}},
+        None, id="missing-one-of-two-keys"),
+    pytest.param(
+        {"event": DECLARED_WAIT_EVENT},
+        None, id="missing-all-exact-keys"),
+    pytest.param(
+        {"event": "invoice_voided",
+         "match_exact": dict(DECLARED_WAIT_EXACT)},
+        None, id="wrong-event"),
+    pytest.param(
+        {"event": DECLARED_WAIT_EVENT,
+         "match_exact": {"invoice_id": "INV-9999",
+                         "customer_id": "CUST-9"}},
+        None, id="mismatched-key-value"),
+    pytest.param(
+        {"event": "timer", "deadline": "2999-01-01T00:00:00+00:00"},
+        None, id="wrong-timer-event"),
+    pytest.param(
+        {"event": DECLARED_WAIT_EVENT,
+         "match_exact": {"invoice_id": "INV-0042"}},
+        "s2", id="target-step-other-work-step"),
+    pytest.param(
+        {"event": DECLARED_WAIT_EVENT,
+         "match_exact": {"invoice_id": "INV-0042"}},
+        "wait-1", id="target-step-contract-step"),
+])
+def test_model_wait_cannot_weaken_declared_wait_for_contract(
+        backend, wait_spec, target_step):
+    svc, factory, make = backend
+    rid = make(plan=_declared_wait_plan())
+    bogus_updates = {"invoice_state": "unreviewed", "injected": True}
+
+    out = advance(svc, rid, {
+        "decision": "WAIT", "rationale": "wait for the invoice",
+        "wait_spec": wait_spec, "target_step": target_step,
+        "parameter_updates": bogus_updates, "confidence": 0.9})
+
+    assert out["decision"] == "ASK_HUMAN", out
+    assert out["held"] is True
+    run = svc.get_run(rid)
+    assert run["status"] == "paused_hitl"
+    assert run["waiting_on"] is None
+    assert run["parameters"] == {}
+    assert run["steps_executed"] == 0
+    pending = run["pending_decision"]
+    assert pending["decision"] == "ASK_HUMAN"
+    assert pending["invalid_decision"]["decision"] == "WAIT"
+    assert pending["invalid_decision"]["wait_spec"] == wait_spec
+    assert pending["invalid_decision"]["parameter_updates"] == bogus_updates
+    assert "parameter_updates" not in pending
+    assert "target_step" not in pending
+    assert "original_decision" not in pending
+    assert pending["validation_errors"]
+    with factory() as session:
+        assert session.query(Canvas).count() == 0
+
+    resumed = _reviewed_resume(
+        svc, rid, approved=True, reviewer="sup",
+        guidance="Wait for the exact invoice and customer.")
+    assert resumed["resumed"] is True
+    after = svc.get_run(rid)
+    assert after["status"] != "waiting"
+    assert after["waiting_on"] is None
+    assert after["pending_decision"] is None
+    assert after["parameters"] == {}
+    assert after["steps_executed"] == 0
+
+
+@pytest.mark.parametrize("wait_spec", [
+    {"event": DECLARED_WAIT_EVENT,
+     "match_exact": {"invoice_id": "INV-0042"}},
+    ["not", "a", "mapping"],
+], ids=["incomplete-exact-contract", "non-mapping-spec"])
+def test_execute_decision_holds_weak_declared_wait_bypass(
+        backend, wait_spec):
+    """Direct execute_decision (and legacy approval replay) used to skip the
+    declared wait_for contract guard, so an incomplete/non-mapping wait could
+    persist or land parameters before review."""
+    svc, factory, make = backend
+    rid = make(plan=_declared_wait_plan())
+    bogus_updates = {"invoice_state": "unreviewed", "injected": True}
+
+    out = asyncio.run(svc.execute_decision(rid, {
+        "decision": "WAIT", "rationale": "wait for the invoice",
+        "wait_spec": wait_spec, "target_step": "s2",
+        "parameter_updates": bogus_updates, "human_approved": True,
+        "confidence": 0.9}))
+
+    assert out["decision"] == "ASK_HUMAN", out
+    assert out["held"] is True
+    run = svc.get_run(rid)
+    assert run["status"] == "paused_hitl"
+    assert run["waiting_on"] is None
+    assert run["parameters"] == {}
+    assert run["steps_executed"] == 0
+    pending = run["pending_decision"]
+    assert pending["decision"] == "ASK_HUMAN"
+    assert pending["invalid_decision"]["decision"] == "WAIT"
+    assert pending["invalid_decision"]["wait_spec"] == wait_spec
+    assert "parameter_updates" not in pending
+    assert "target_step" not in pending
+    assert "original_decision" not in pending
+    assert pending["validation_errors"]
+    with factory() as session:
+        assert session.query(Canvas).count() == 0
+
+
+def test_model_wait_matching_declared_wait_for_contract_is_preserved(backend):
+    svc, _, make = backend
+    rid = make(plan=_declared_wait_plan())
+
+    out = advance(svc, rid, {
+        "decision": "WAIT", "rationale": "wait for the exact invoice",
+        "wait_spec": {"event": DECLARED_WAIT_EVENT,
+                      "match_exact": dict(DECLARED_WAIT_EXACT)},
+        "parameter_updates": {"invoice_state": "awaiting_payment"},
+        "confidence": 0.9})
+
+    assert out["decision"] == "WAIT", out
+    run = svc.get_run(rid)
+    assert run["status"] == "waiting"
+    assert run["waiting_on"]["event"] == DECLARED_WAIT_EVENT
+    assert run["waiting_on"]["match_exact"] == DECLARED_WAIT_EXACT
+    assert run["parameters"] == {"invoice_state": "awaiting_payment"}
+    wake = svc.consume_wake(rid, {
+        "event": DECLARED_WAIT_EVENT,
+        "invoice_id": "INV-0042", "customer_id": "CUST-9"})
+    assert wake["consumed"] is True
+
+
+def test_declared_wait_contract_guard_skips_non_wait_for_cursor(backend):
+    svc, _, make = backend
+    rid = make(plan=[
+        {"id": "s1", "kind": "canvas_work", "title": "Research"},
+        {"id": "s2", "kind": "canvas_work", "title": "Draft"},
+    ])
+
+    out = advance(svc, rid, {
+        "decision": "WAIT", "rationale": "wait for a possible reply",
+        "wait_spec": {"event": DECLARED_WAIT_EVENT,
+                      "match_exact": {"invoice_id": "INV-0042"}},
+        "confidence": 0.9})
+
+    assert out["decision"] == "WAIT", out
+    run = svc.get_run(rid)
+    assert run["status"] == "waiting"
+    assert run["waiting_on"]["match_exact"] == {"invoice_id": "INV-0042"}
+
+
+def test_declared_wait_contract_guard_skips_planned_timer(backend):
+    svc, _, make = backend
+    deadline = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    rid = make(plan=[{
+        "id": "wait-1", "kind": "wait_for", "title": "Follow up later",
+        "wait_spec": {"event": "timer", "deadline": deadline},
+    }])
+
+    out = advance(svc, rid, {
+        "decision": "WAIT", "rationale": "follow up later",
+        "wait_spec": {"event": "timer", "deadline": deadline},
+        "confidence": 0.9})
+
+    assert out["decision"] == "WAIT", out
+    run = svc.get_run(rid)
+    assert run["status"] == "waiting"
+    assert run["waiting_on"]["event"] == "timer"
+    assert run["waiting_on"]["deadline"] == deadline
+
+
 # ------------------------------------------------- public native boundary
 
 def _make_client(db, viewer_id):
@@ -587,6 +785,14 @@ def _create_dormant(client):
         "goal_id": "goal-1", "supervision_mode": "shadow", "start": False})
     assert resp.status_code == 200, resp.text
     return resp.json()["id"]
+
+
+def _install_plan(db, run_id, plan):
+    run = db.query(GoalRun).filter(GoalRun.id == run_id).first()
+    assert run is not None
+    run.plan = plan
+    run.cursor = plan[0]["id"] if plan else None
+    db.commit()
 
 
 @pytest.mark.parametrize("spec", MALFORMED_WAIT_SPECS)
@@ -908,3 +1114,75 @@ def test_public_event_inbox_timer_rearm_is_not_blocked(
     assert detail["status"] == "waiting"
     assert detail["waiting_on"]["event"] == "timer"
     assert detail["waiting_on"]["deadline"] == deadline
+
+
+def test_public_advance_holds_weakened_declared_wait_before_parameters(
+        route_world, monkeypatch):
+    bogus_updates = {"invoice_state": "unreviewed", "injected": True}
+    _script_default_router(monkeypatch, {
+        "decision": "WAIT", "rationale": "wait for the invoice",
+        "wait_spec": {"event": DECLARED_WAIT_EVENT,
+                      "match_exact": {"invoice_id": "INV-0042"}},
+        "parameter_updates": bogus_updates, "confidence": 0.9})
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+    _install_plan(route_world, run_id, _declared_wait_plan())
+    before_parameters = client.get(
+        f"/api/goal-runs/{run_id}").json()["parameters"]
+
+    resp = client.post(f"/api/goal-runs/{run_id}/advance")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["decision"] == "ASK_HUMAN", body
+    assert body["held"] is True
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "paused_hitl"
+    assert detail["waiting_on"] is None
+    assert detail["parameters"] == before_parameters
+    reviewed = detail["pending_decision"]
+    assert reviewed["decision"] == "ASK_HUMAN"
+    assert reviewed["invalid_decision"]["decision"] == "WAIT"
+    assert reviewed["invalid_decision"]["wait_spec"]["match_exact"] == {
+        "invoice_id": "INV-0042"}
+    assert "original_decision" not in reviewed
+    assert "parameter_updates" not in reviewed
+
+    resumed = client.post(f"/api/goal-runs/{run_id}/resume", json={
+        "approved": True, "guidance": "Wait for the exact invoice.",
+        "decision_id": reviewed["decision_id"],
+        "decision_binding": reviewed["decision_binding"]})
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["resumed"] is True
+    after = client.get(f"/api/goal-runs/{run_id}").json()
+    assert after["status"] != "waiting"
+    assert after["waiting_on"] is None
+    assert after["pending_decision"] is None
+    assert after["parameters"] == before_parameters
+
+
+def test_public_advance_preserves_matching_declared_wait(
+        route_world, monkeypatch):
+    _script_default_router(
+        monkeypatch,
+        {"decision": "WAIT", "rationale": "wait for the exact invoice",
+         "wait_spec": {"event": DECLARED_WAIT_EVENT,
+                       "match_exact": dict(DECLARED_WAIT_EXACT)},
+         "confidence": 0.9},
+        {"decision": "ASK_HUMAN", "rationale": "woke", "confidence": 0.9},
+    )
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+    _install_plan(route_world, run_id, _declared_wait_plan())
+
+    resp = client.post(f"/api/goal-runs/{run_id}/advance")
+    assert resp.status_code == 200, resp.text
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "waiting"
+    assert detail["waiting_on"]["event"] == DECLARED_WAIT_EVENT
+    assert detail["waiting_on"]["match_exact"] == DECLARED_WAIT_EXACT
+
+    woken = client.post("/api/goal-runs/events", json={
+        "event": DECLARED_WAIT_EVENT,
+        "payload": dict(DECLARED_WAIT_EXACT)})
+    assert woken.status_code == 200, woken.text
+    assert woken.json()["woke"] == [run_id]

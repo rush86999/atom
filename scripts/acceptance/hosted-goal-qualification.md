@@ -45,7 +45,7 @@ a model for unrelated work, promote an agent or grant it authority to act.
 
 The two hosted decisions above do not test whether a suspended task can
 resume. Before using a local model for event-driven work, try the optional
-email, calendar, shipping and education cases with Ollama. Use your installed
+email, calendar, shipping, education and museum cases with Ollama. Use your installed
 model name and a context window of at least 16,384 tokens.
 
 ```sh
@@ -122,3 +122,37 @@ event and identify any genuinely missing information. Approving the hold
 does not reinstall the rejected wait. A new event or a different identifier
 can still be required. Timers and broad keyword filters have different
 semantics and need their own replay checks.
+
+## Test a new workflow before relying on automatic resumption
+
+A passing sample is evidence for that sample. Test a task from your own
+workflow using synthetic identifiers, especially if one record can have
+multiple rounds, revisions or locations.
+
+For example, a grant panel can vote twice on the same application. The
+saved wait for the second vote should include both identifiers.
+
+```json
+{"event":"panel.voted","match_exact":{"grant_id":"G/24","round":"02"}}
+```
+
+In a second MLX Qwen3.5-4B-4bit trial, four of five unfamiliar cases passed.
+The model mentioned round 02 in its explanation but saved only the grant
+ID in its proposed wait. Replaying that decision against the original
+service let a round 01 vote wake the task. Treat this model as unqualified
+for unattended work of this kind.
+
+Check the stored condition, then try round 01, a missing round, and a
+different grant. All three must leave the task waiting. Finally deliver
+the exact pair once and verify the resulting work. Keep human review in
+place if any check fails. Switching models requires repeating the check.
+
+When the current plan step is `wait_for`, put the named external event
+and required `match_exact` fields in that step’s `wait_spec`. If a model
+proposes a different event or drops or changes a required identifier,
+Atom asks for review. Check the step and provide the complete condition
+before continuing. Approving the review alone does not install the rejected
+condition.
+
+This check depends on a structured plan. A task described only in prose,
+a wildcard event, or a step without exact identifiers has no such protection.
