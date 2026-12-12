@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Send, ArrowLeft, RefreshCw, History, Trash2, GraduationCap, MessageSquare, ShieldCheck, Bot } from "lucide-react";
 import { CanvasPanel } from "@/components/canvas/CanvasPanel";
+import { normalizeCanvasComponent } from "@/components/canvas/canvasType";
 import { CanvasVersionHistory } from "@/components/canvas/CanvasVersionHistory";
 import { isCanvasContentFrame } from "@/lib/canvasFrame";
 import { MiniAppHarness } from "@/components/canvas/MiniAppHarness";
@@ -39,6 +40,20 @@ import {
     TeachingNotice,
     type TeachingNoticeData,
 } from "@/components/chat/TeachingNotice";
+
+/**
+ * A new goal starter can arrive as a bare task-brief marker:
+ * `content === { goal_run_directive: "<nonblank text>" }`. Treat ANY other
+ * content field (including one added by a later metadata/audit action) as
+ * authored canvas content, so the reviewer status never masks a real draft.
+ */
+function goalRunDirectiveBrief(content: unknown): string | null {
+    if (!content || typeof content !== "object" || Array.isArray(content)) return null;
+    const keys = Object.keys(content);
+    if (keys.length !== 1 || keys[0] !== "goal_run_directive") return null;
+    const directive = (content as Record<string, unknown>).goal_run_directive;
+    return typeof directive === "string" && directive.trim() ? directive : null;
+}
 
 interface CanvasMessage {
     id: string;
@@ -1305,6 +1320,44 @@ export default function CanvasDetailPage() {
             }
             : undefined;
 
+    // Reviewer evidence for a goal starter that has only its bare task brief:
+    // derived from the current content so a real replacement clears it
+    // naturally, while metadata/event frames leave it untouched.
+    const goalStarterBrief = goalRunDirectiveBrief(canvasData?.content);
+
+    // A marker-only goal starter is not a draft. Open document/markdown
+    // starters on a blank editable body instead of dumping the directive
+    // marker JSON into the editor. The directive stays visible above as the
+    // title/status until a real draft is confirmed.
+    const goalStarterComponent = canvasData
+        ? normalizeCanvasComponent(canvasData.canvas_type)
+        : null;
+    const emptyTextStarter = !!goalStarterBrief
+        && (goalStarterComponent === "document" || goalStarterComponent === "markdown");
+
+    // A confirmed guarded save for THIS starter replaces the marker with its
+    // saved body + revision. Bail when another canvas is displayed, the
+    // binding moved on (a callback from an old page can outlive navigation and
+    // match another same-title brief), or a newer payload has already
+    // cleared/replaced the same marker.
+    const starterRevision = canvasData?.revision_audit_id;
+    const handleEmptyStarterSaved = useCallback((saved: {
+        canvasId: string;
+        content: string;
+        revision?: string;
+    }) => {
+        setCanvasData((prev: any) => {
+            if (!prev || saved.canvasId !== canvasId || saved.canvasId !== prev.canvas_id) return prev;
+            if (prev.revision_audit_id !== starterRevision) return prev;
+            if (!goalStarterBrief || goalRunDirectiveBrief(prev.content) !== goalStarterBrief) return prev;
+            return {
+                ...prev,
+                content: { content: saved.content },
+                ...(saved.revision ? { revision_audit_id: saved.revision } : {}),
+            };
+        });
+    }, [canvasId, goalStarterBrief, starterRevision]);
+
     const canvasLastMessage = canvasData ? {
         type: "canvas:update",
         data: {
@@ -1321,7 +1374,9 @@ export default function CanvasDetailPage() {
                     ? canvasData.content.component
                     : (canvasData.canvas_type || "markdown"),
             canvas_id: canvasId,
-            data: canvasData.content,
+            // Marker-only text starters open empty; every other canvas keeps
+            // its exact content payload.
+            data: emptyTextStarter ? { content: "" } : canvasData.content,
             title: canvasData.title,
             version: canvasData.version,
             revision_audit_id: canvasData.revision_audit_id,
@@ -1511,6 +1566,35 @@ export default function CanvasDetailPage() {
                                 </Button>
                             </div>
                         )}
+                        {canvasData && goalStarterBrief && (
+                            <div
+                                data-testid="canvas-goal-starter-status"
+                                className="mx-3 mt-3 mb-1 rounded-lg border bg-muted/40 px-3 py-2 text-xs"
+                            >
+                                <div role="status" aria-live="polite">
+                                    <p className="font-medium text-foreground">No draft saved yet</p>
+                                    <p className="text-muted-foreground">
+                                        This is the task brief. Check the activity before retrying.
+                                    </p>
+                                    {goalStarterBrief !== canvasData?.title && (
+                                        <p
+                                            data-testid="canvas-goal-starter-brief"
+                                            className="mt-1.5 whitespace-pre-wrap text-foreground"
+                                        >
+                                            {goalStarterBrief}
+                                        </p>
+                                    )}
+                                </div>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="mt-2 h-7 text-xs"
+                                    onClick={() => setSideTab("journey")}
+                                >
+                                    View activity
+                                </Button>
+                            </div>
+                        )}
                         <div
                             className="flex-1 overflow-hidden min-h-[420px] md:min-h-0"
                             data-testid="canvas-editor"
@@ -1532,6 +1616,14 @@ export default function CanvasDetailPage() {
                                     // one — is no longer dropped.
                                     onSocketMessage={onMessage}
                                     registerFlushBeforeSend={registerPanelFlush}
+                                    // Only a marker-only goal starter passes
+                                    // these: the panel hides its idle "Saved"
+                                    // status, withholds an empty Office export,
+                                    // and reports the first confirmed draft.
+                                    {...(emptyTextStarter ? {
+                                        emptyTextStarter: true,
+                                        onEmptyStarterSaved: handleEmptyStarterSaved,
+                                    } : {})}
                                 />
                             ) : (
                                 <div className="flex items-center justify-center h-full">

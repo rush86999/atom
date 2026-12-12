@@ -1993,6 +1993,17 @@ def _audit_summary(row, detail: Optional[dict] = None) -> str:
         return "Canvas deleted"
     if action == "submit":
         return "Form submitted"
+    if action == "goal_run_canvas_create":
+        _title = detail.get("title")
+        if isinstance(_title, str):
+            _title = " ".join(_title.split())
+            if len(_title) > 80:
+                _title = _title[:77].rstrip() + "..."
+        else:
+            _title = ""
+        if _title:
+            return f"Opened Canvas for {_title}"
+        return "Opened task Canvas"
     if action == "mini_app_run":
         prior = detail.get("prior_version")
         new = detail.get("new_version")

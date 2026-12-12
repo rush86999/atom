@@ -57,6 +57,22 @@ PLAN = [
     {"id": "s2", "kind": "canvas_work", "title": "Draft"},
 ]
 
+DECLARED_WAIT_EVENT = "invoice_paid"
+DECLARED_WAIT_EXACT = {
+    "invoice_id": "INV-0042",
+    "customer_id": "CUST-9",
+}
+DECLARED_WAIT_PLAN = [
+    {
+        "id": "wait-1", "kind": "wait_for", "title": "Wait for invoice payment",
+        "wait_spec": {
+            "event": DECLARED_WAIT_EVENT,
+            "match_exact": dict(DECLARED_WAIT_EXACT),
+        },
+    },
+    {"id": "s2", "kind": "canvas_work", "title": "Record the payment"},
+]
+
 
 # --------------------------------------------------------------- service env
 
@@ -410,6 +426,44 @@ def test_nested_match_values_keep_existing_stringified_semantics(backend):
     assert wake["consumed"] is True
 
 
+_MISSING = object()
+
+
+@pytest.mark.parametrize("wait_key", ["match", "match_exact"])
+@pytest.mark.parametrize("needle,event_value", [
+    pytest.param(0, 0, id="int-zero"),
+    pytest.param(0, "0", id="int-zero-vs-string"),
+    pytest.param(0.0, 0.0, id="float-zero"),
+    pytest.param(0.0, "0.0", id="float-zero-vs-string"),
+])
+def test_numeric_zero_event_field_stringifies_like_other_values(
+        wait_key, needle, event_value):
+    spec = {"event": "partition_ready", wait_key: {"partition": needle}}
+    event = {"event": "partition_ready", "partition": event_value}
+
+    assert GoalRunService._match_wait(spec, event) == "match:partition"
+
+
+@pytest.mark.parametrize("wait_key", ["match", "match_exact"])
+@pytest.mark.parametrize("event_value", [
+    pytest.param(_MISSING, id="missing"),
+    pytest.param(None, id="none"),
+    pytest.param(False, id="false"),
+    pytest.param("", id="empty-string"),
+    pytest.param([], id="empty-list"),
+    pytest.param({}, id="empty-dict"),
+    pytest.param((), id="empty-tuple"),
+])
+def test_non_value_event_fields_do_not_match_numeric_zero(
+        wait_key, event_value):
+    spec = {"event": "partition_ready", wait_key: {"partition": 0}}
+    event = {"event": "partition_ready"}
+    if event_value is not _MISSING:
+        event["partition"] = event_value
+
+    assert GoalRunService._match_wait(spec, event) is None
+
+
 @pytest.mark.parametrize("spec", [
     {"event": "email_reply", "match": {"from": "acme@x.com"}},
     {"event": "crm_sync_done", "match_exact": {"record_id": "R-1"}},
@@ -487,6 +541,188 @@ def test_plan_validator_rejects_unconsumable_wait_for_specs():
                       "match_exact": {"record_id": "R-1"}}}]) == []
 
 
+# ------------------------------------- declared wait_for contract hardening
+
+def _declared_wait_plan():
+    return [
+        {**step, "wait_spec": dict(step["wait_spec"])}
+        if step.get("wait_spec") else dict(step)
+        for step in DECLARED_WAIT_PLAN
+    ]
+
+
+@pytest.mark.parametrize("wait_spec,target_step", [
+    pytest.param(
+        {"event": DECLARED_WAIT_EVENT,
+         "match_exact": {"invoice_id": "INV-0042"}},
+        None, id="missing-one-of-two-keys"),
+    pytest.param(
+        {"event": DECLARED_WAIT_EVENT},
+        None, id="missing-all-exact-keys"),
+    pytest.param(
+        {"event": "invoice_voided",
+         "match_exact": dict(DECLARED_WAIT_EXACT)},
+        None, id="wrong-event"),
+    pytest.param(
+        {"event": DECLARED_WAIT_EVENT,
+         "match_exact": {"invoice_id": "INV-9999",
+                         "customer_id": "CUST-9"}},
+        None, id="mismatched-key-value"),
+    pytest.param(
+        {"event": "timer", "deadline": "2999-01-01T00:00:00+00:00"},
+        None, id="wrong-timer-event"),
+    pytest.param(
+        {"event": DECLARED_WAIT_EVENT,
+         "match_exact": {"invoice_id": "INV-0042"}},
+        "s2", id="target-step-other-work-step"),
+    pytest.param(
+        {"event": DECLARED_WAIT_EVENT,
+         "match_exact": {"invoice_id": "INV-0042"}},
+        "wait-1", id="target-step-contract-step"),
+])
+def test_model_wait_cannot_weaken_declared_wait_for_contract(
+        backend, wait_spec, target_step):
+    svc, factory, make = backend
+    rid = make(plan=_declared_wait_plan())
+    bogus_updates = {"invoice_state": "unreviewed", "injected": True}
+
+    out = advance(svc, rid, {
+        "decision": "WAIT", "rationale": "wait for the invoice",
+        "wait_spec": wait_spec, "target_step": target_step,
+        "parameter_updates": bogus_updates, "confidence": 0.9})
+
+    assert out["decision"] == "ASK_HUMAN", out
+    assert out["held"] is True
+    run = svc.get_run(rid)
+    assert run["status"] == "paused_hitl"
+    assert run["waiting_on"] is None
+    assert run["parameters"] == {}
+    assert run["steps_executed"] == 0
+    pending = run["pending_decision"]
+    assert pending["decision"] == "ASK_HUMAN"
+    assert pending["invalid_decision"]["decision"] == "WAIT"
+    assert pending["invalid_decision"]["wait_spec"] == wait_spec
+    assert pending["invalid_decision"]["parameter_updates"] == bogus_updates
+    assert "parameter_updates" not in pending
+    assert "target_step" not in pending
+    assert "original_decision" not in pending
+    assert pending["validation_errors"]
+    with factory() as session:
+        assert session.query(Canvas).count() == 0
+
+    resumed = _reviewed_resume(
+        svc, rid, approved=True, reviewer="sup",
+        guidance="Wait for the exact invoice and customer.")
+    assert resumed["resumed"] is True
+    after = svc.get_run(rid)
+    assert after["status"] != "waiting"
+    assert after["waiting_on"] is None
+    assert after["pending_decision"] is None
+    assert after["parameters"] == {}
+    assert after["steps_executed"] == 0
+
+
+@pytest.mark.parametrize("wait_spec", [
+    {"event": DECLARED_WAIT_EVENT,
+     "match_exact": {"invoice_id": "INV-0042"}},
+    ["not", "a", "mapping"],
+], ids=["incomplete-exact-contract", "non-mapping-spec"])
+def test_execute_decision_holds_weak_declared_wait_bypass(
+        backend, wait_spec):
+    """Direct execute_decision (and legacy approval replay) used to skip the
+    declared wait_for contract guard, so an incomplete/non-mapping wait could
+    persist or land parameters before review."""
+    svc, factory, make = backend
+    rid = make(plan=_declared_wait_plan())
+    bogus_updates = {"invoice_state": "unreviewed", "injected": True}
+
+    out = asyncio.run(svc.execute_decision(rid, {
+        "decision": "WAIT", "rationale": "wait for the invoice",
+        "wait_spec": wait_spec, "target_step": "s2",
+        "parameter_updates": bogus_updates, "human_approved": True,
+        "confidence": 0.9}))
+
+    assert out["decision"] == "ASK_HUMAN", out
+    assert out["held"] is True
+    run = svc.get_run(rid)
+    assert run["status"] == "paused_hitl"
+    assert run["waiting_on"] is None
+    assert run["parameters"] == {}
+    assert run["steps_executed"] == 0
+    pending = run["pending_decision"]
+    assert pending["decision"] == "ASK_HUMAN"
+    assert pending["invalid_decision"]["decision"] == "WAIT"
+    assert pending["invalid_decision"]["wait_spec"] == wait_spec
+    assert "parameter_updates" not in pending
+    assert "target_step" not in pending
+    assert "original_decision" not in pending
+    assert pending["validation_errors"]
+    with factory() as session:
+        assert session.query(Canvas).count() == 0
+
+
+def test_model_wait_matching_declared_wait_for_contract_is_preserved(backend):
+    svc, _, make = backend
+    rid = make(plan=_declared_wait_plan())
+
+    out = advance(svc, rid, {
+        "decision": "WAIT", "rationale": "wait for the exact invoice",
+        "wait_spec": {"event": DECLARED_WAIT_EVENT,
+                      "match_exact": dict(DECLARED_WAIT_EXACT)},
+        "parameter_updates": {"invoice_state": "awaiting_payment"},
+        "confidence": 0.9})
+
+    assert out["decision"] == "WAIT", out
+    run = svc.get_run(rid)
+    assert run["status"] == "waiting"
+    assert run["waiting_on"]["event"] == DECLARED_WAIT_EVENT
+    assert run["waiting_on"]["match_exact"] == DECLARED_WAIT_EXACT
+    assert run["parameters"] == {"invoice_state": "awaiting_payment"}
+    wake = svc.consume_wake(rid, {
+        "event": DECLARED_WAIT_EVENT,
+        "invoice_id": "INV-0042", "customer_id": "CUST-9"})
+    assert wake["consumed"] is True
+
+
+def test_declared_wait_contract_guard_skips_non_wait_for_cursor(backend):
+    svc, _, make = backend
+    rid = make(plan=[
+        {"id": "s1", "kind": "canvas_work", "title": "Research"},
+        {"id": "s2", "kind": "canvas_work", "title": "Draft"},
+    ])
+
+    out = advance(svc, rid, {
+        "decision": "WAIT", "rationale": "wait for a possible reply",
+        "wait_spec": {"event": DECLARED_WAIT_EVENT,
+                      "match_exact": {"invoice_id": "INV-0042"}},
+        "confidence": 0.9})
+
+    assert out["decision"] == "WAIT", out
+    run = svc.get_run(rid)
+    assert run["status"] == "waiting"
+    assert run["waiting_on"]["match_exact"] == {"invoice_id": "INV-0042"}
+
+
+def test_declared_wait_contract_guard_skips_planned_timer(backend):
+    svc, _, make = backend
+    deadline = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    rid = make(plan=[{
+        "id": "wait-1", "kind": "wait_for", "title": "Follow up later",
+        "wait_spec": {"event": "timer", "deadline": deadline},
+    }])
+
+    out = advance(svc, rid, {
+        "decision": "WAIT", "rationale": "follow up later",
+        "wait_spec": {"event": "timer", "deadline": deadline},
+        "confidence": 0.9})
+
+    assert out["decision"] == "WAIT", out
+    run = svc.get_run(rid)
+    assert run["status"] == "waiting"
+    assert run["waiting_on"]["event"] == "timer"
+    assert run["waiting_on"]["deadline"] == deadline
+
+
 # ------------------------------------------------- public native boundary
 
 def _make_client(db, viewer_id):
@@ -527,10 +763,13 @@ def route_world(tmp_path):
 
 
 def _script_default_router(monkeypatch, *decisions):
+    """Script the default router, recording the wake events it sees."""
+    calls = []
     queue = list(decisions)
 
     class _Scripted:
         async def decide(self, context):
+            calls.append(context.get("event") or {})
             if queue:
                 return queue.pop(0)
             return {"decision": "ASK_HUMAN", "rationale": "done",
@@ -538,6 +777,7 @@ def _script_default_router(monkeypatch, *decisions):
 
     monkeypatch.setattr(GoalRunService, "_default_router",
                         lambda self: _Scripted())
+    return calls
 
 
 def _create_dormant(client):
@@ -545,6 +785,14 @@ def _create_dormant(client):
         "goal_id": "goal-1", "supervision_mode": "shadow", "start": False})
     assert resp.status_code == 200, resp.text
     return resp.json()["id"]
+
+
+def _install_plan(db, run_id, plan):
+    run = db.query(GoalRun).filter(GoalRun.id == run_id).first()
+    assert run is not None
+    run.plan = plan
+    run.cursor = plan[0]["id"] if plan else None
+    db.commit()
 
 
 @pytest.mark.parametrize("spec", MALFORMED_WAIT_SPECS)
@@ -660,5 +908,281 @@ def test_public_valid_custom_wait_survives_and_inbox_wakes(
 
     woken = client.post("/api/goal-runs/events", json={
         "event": "crm_sync_done", "payload": {"record_id": "R-1"}})
+    assert woken.status_code == 200, woken.text
+    assert woken.json()["woke"] == [run_id]
+
+
+def test_public_event_inbox_numeric_zero_exact_id_wakes_once(
+        route_world, monkeypatch):
+    _script_default_router(
+        monkeypatch,
+        {"decision": "WAIT", "rationale": "wait for partition zero",
+         "wait_spec": {"event": "partition_ready",
+                       "match_exact": {"partition": 0,
+                                       "record_id": "R-1"}},
+         "confidence": 0.9},
+        {"decision": "ASK_HUMAN", "rationale": "woke", "confidence": 0.9},
+    )
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+
+    resp = client.post(f"/api/goal-runs/{run_id}/advance")
+    assert resp.status_code == 200, resp.text
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "waiting"
+    assert detail["waiting_on"]["match_exact"] == {
+        "partition": 0, "record_id": "R-1"}
+
+    bad_events = [
+        {"event": "partition_ready",
+         "payload": {"partition": 1, "record_id": "R-1"}},
+        {"event": "partition_ready",
+         "payload": {"record_id": "R-1"}},
+        {"event": "partition_ready",
+         "payload": {"partition": False, "record_id": "R-1"}},
+        {"event": "other_event",
+         "payload": {"partition": 0, "record_id": "R-1"}},
+    ]
+    for bad_event in bad_events:
+        resp = client.post("/api/goal-runs/events", json=bad_event)
+        assert resp.status_code == 200, resp.text
+        assert run_id not in resp.json().get("woke", [])
+        assert client.get(
+            f"/api/goal-runs/{run_id}").json()["status"] == "waiting"
+
+    good_event = {"event": "partition_ready",
+                  "payload": {"partition": 0, "record_id": "R-1"}}
+    resp = client.post("/api/goal-runs/events", json=good_event)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["woke"] == [run_id]
+
+    # Consumed once: replaying the same correct event cannot wake it again.
+    resp = client.post("/api/goal-runs/events", json=good_event)
+    assert resp.status_code == 200, resp.text
+    assert run_id not in resp.json().get("woke", [])
+
+
+def test_public_event_inbox_duplicate_rearm_is_held_not_rewoken(
+        route_world, monkeypatch):
+    """A model WAIT re-arming the event that just woke the run is refused.
+
+    The first delivery wakes once and the router's identical WAIT becomes an
+    invalid ASK_HUMAN hold instead of a fresh wait. A duplicate delivery can
+    then neither wake the run nor spend another model call, and approving the
+    hold cannot replay the refused WAIT.
+    """
+    wait_spec = {"event": "crm_sync_done",
+                 "match_exact": {"record_id": "R-1"}}
+    event = {"event": "crm_sync_done", "payload": {"record_id": "R-1"}}
+    bogus_updates = {"budget": "unreviewed", "injected": True}
+    calls = _script_default_router(
+        monkeypatch,
+        {"decision": "WAIT", "rationale": "wait for the CRM sync",
+         "wait_spec": wait_spec, "confidence": 0.9},
+        {"decision": "WAIT", "rationale": "wait for the same CRM sync",
+         "wait_spec": wait_spec, "parameter_updates": bogus_updates,
+         "confidence": 0.9},
+        {"decision": "ASK_HUMAN", "rationale": "should not be reached",
+         "confidence": 0.9},
+    )
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+
+    resp = client.post(f"/api/goal-runs/{run_id}/advance")
+    assert resp.status_code == 200, resp.text
+    waiting = client.get(f"/api/goal-runs/{run_id}").json()
+    before_parameters = waiting["parameters"]
+    assert waiting["status"] == "waiting"
+    assert len(calls) == 1
+
+    resp = client.post("/api/goal-runs/events", json=event)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["woke"] == [run_id]
+    assert len(calls) == 2
+
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "paused_hitl"
+    assert detail["waiting_on"] is None
+    pending = detail["pending_decision"]
+    assert pending["decision"] == "ASK_HUMAN"
+    assert pending["invalid_decision"]["decision"] == "WAIT"
+    assert pending["invalid_decision"]["wait_spec"] == wait_spec
+    assert pending["invalid_decision"]["parameter_updates"] == bogus_updates
+    assert "parameter_updates" not in pending
+    assert detail["parameters"] == before_parameters
+    assert pending["validation_errors"]
+    assert "original_decision" not in pending
+    log_len = len(detail["decision_log"])
+
+    # Duplicate delivery of the same concrete event has no effect now.
+    resp = client.post("/api/goal-runs/events", json=event)
+    assert resp.status_code == 200, resp.text
+    assert run_id not in resp.json().get("woke", [])
+    assert len(calls) == 2
+    unchanged = client.get(f"/api/goal-runs/{run_id}").json()
+    assert unchanged["status"] == "paused_hitl"
+    assert len(unchanged["decision_log"]) == log_len
+
+    resumed = client.post(f"/api/goal-runs/{run_id}/resume", json={
+        "approved": True, "guidance": "Proceed without that wait.",
+        "decision_id": pending["decision_id"],
+        "decision_binding": pending["decision_binding"]})
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["resumed"] is True
+    after = client.get(f"/api/goal-runs/{run_id}").json()
+    assert after["status"] != "waiting"
+    assert after["waiting_on"] is None
+    assert after["pending_decision"] is None
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("next_spec", [
+    {"event": "crm_sync_done", "match_exact": {"record_id": "R-2"}},
+    {"event": "invoice_paid", "match_exact": {"record_id": "R-1"}},
+], ids=["changed-id", "changed-event"])
+def test_public_event_inbox_changed_event_or_id_rearm_is_accepted(
+        route_world, monkeypatch, next_spec):
+    original_spec = {"event": "crm_sync_done",
+                     "match_exact": {"record_id": "R-1"}}
+    original_event = {"event": "crm_sync_done",
+                      "payload": {"record_id": "R-1"}}
+    calls = _script_default_router(
+        monkeypatch,
+        {"decision": "WAIT", "rationale": "wait for the CRM sync",
+         "wait_spec": original_spec, "confidence": 0.9},
+        {"decision": "WAIT", "rationale": "wait for a different event/id",
+         "wait_spec": next_spec, "confidence": 0.9},
+        {"decision": "ASK_HUMAN", "rationale": "woke", "confidence": 0.9},
+    )
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+
+    resp = client.post(f"/api/goal-runs/{run_id}/advance")
+    assert resp.status_code == 200, resp.text
+    resp = client.post("/api/goal-runs/events", json=original_event)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["woke"] == [run_id]
+    assert len(calls) == 2
+
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "waiting"
+    assert detail["waiting_on"]["event"] == next_spec["event"]
+    assert detail["waiting_on"]["match_exact"] == next_spec["match_exact"]
+
+    # The old concrete event no longer matches the changed wait.
+    resp = client.post("/api/goal-runs/events", json=original_event)
+    assert resp.status_code == 200, resp.text
+    assert run_id not in resp.json().get("woke", [])
+    assert len(calls) == 2
+
+    # The newly declared event/id is a genuine wait and wakes exactly once.
+    new_event = {"event": next_spec["event"],
+                 "payload": dict(next_spec["match_exact"])}
+    resp = client.post("/api/goal-runs/events", json=new_event)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["woke"] == [run_id]
+    assert len(calls) == 3
+
+
+def test_public_event_inbox_timer_rearm_is_not_blocked(
+        route_world, monkeypatch):
+    deadline = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    timer_spec = {"event": "timer", "deadline": deadline}
+    event = {"event": "crm_sync_done", "payload": {"record_id": "R-1"}}
+    calls = _script_default_router(
+        monkeypatch,
+        {"decision": "WAIT", "rationale": "wait for the CRM sync",
+         "wait_spec": {"event": "crm_sync_done",
+                       "match_exact": {"record_id": "R-1"}},
+         "confidence": 0.9},
+        {"decision": "WAIT", "rationale": "follow up later",
+         "wait_spec": timer_spec, "confidence": 0.9},
+        {"decision": "ASK_HUMAN", "rationale": "should not be reached",
+         "confidence": 0.9},
+    )
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+
+    resp = client.post(f"/api/goal-runs/{run_id}/advance")
+    assert resp.status_code == 200, resp.text
+    resp = client.post("/api/goal-runs/events", json=event)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["woke"] == [run_id]
+    assert len(calls) == 2
+
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "waiting"
+    assert detail["waiting_on"]["event"] == "timer"
+    assert detail["waiting_on"]["deadline"] == deadline
+
+
+def test_public_advance_holds_weakened_declared_wait_before_parameters(
+        route_world, monkeypatch):
+    bogus_updates = {"invoice_state": "unreviewed", "injected": True}
+    _script_default_router(monkeypatch, {
+        "decision": "WAIT", "rationale": "wait for the invoice",
+        "wait_spec": {"event": DECLARED_WAIT_EVENT,
+                      "match_exact": {"invoice_id": "INV-0042"}},
+        "parameter_updates": bogus_updates, "confidence": 0.9})
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+    _install_plan(route_world, run_id, _declared_wait_plan())
+    before_parameters = client.get(
+        f"/api/goal-runs/{run_id}").json()["parameters"]
+
+    resp = client.post(f"/api/goal-runs/{run_id}/advance")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["decision"] == "ASK_HUMAN", body
+    assert body["held"] is True
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "paused_hitl"
+    assert detail["waiting_on"] is None
+    assert detail["parameters"] == before_parameters
+    reviewed = detail["pending_decision"]
+    assert reviewed["decision"] == "ASK_HUMAN"
+    assert reviewed["invalid_decision"]["decision"] == "WAIT"
+    assert reviewed["invalid_decision"]["wait_spec"]["match_exact"] == {
+        "invoice_id": "INV-0042"}
+    assert "original_decision" not in reviewed
+    assert "parameter_updates" not in reviewed
+
+    resumed = client.post(f"/api/goal-runs/{run_id}/resume", json={
+        "approved": True, "guidance": "Wait for the exact invoice.",
+        "decision_id": reviewed["decision_id"],
+        "decision_binding": reviewed["decision_binding"]})
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["resumed"] is True
+    after = client.get(f"/api/goal-runs/{run_id}").json()
+    assert after["status"] != "waiting"
+    assert after["waiting_on"] is None
+    assert after["pending_decision"] is None
+    assert after["parameters"] == before_parameters
+
+
+def test_public_advance_preserves_matching_declared_wait(
+        route_world, monkeypatch):
+    _script_default_router(
+        monkeypatch,
+        {"decision": "WAIT", "rationale": "wait for the exact invoice",
+         "wait_spec": {"event": DECLARED_WAIT_EVENT,
+                       "match_exact": dict(DECLARED_WAIT_EXACT)},
+         "confidence": 0.9},
+        {"decision": "ASK_HUMAN", "rationale": "woke", "confidence": 0.9},
+    )
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+    _install_plan(route_world, run_id, _declared_wait_plan())
+
+    resp = client.post(f"/api/goal-runs/{run_id}/advance")
+    assert resp.status_code == 200, resp.text
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "waiting"
+    assert detail["waiting_on"]["event"] == DECLARED_WAIT_EVENT
+    assert detail["waiting_on"]["match_exact"] == DECLARED_WAIT_EXACT
+
+    woken = client.post("/api/goal-runs/events", json={
+        "event": DECLARED_WAIT_EVENT,
+        "payload": dict(DECLARED_WAIT_EXACT)})
     assert woken.status_code == 200, woken.text
     assert woken.json()["woke"] == [run_id]

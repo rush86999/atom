@@ -22,11 +22,12 @@ import { useUserRole } from "@/lib/user-role";
 // Run timeline — the coaching surface (GOAL_RUN_ORCHESTRATION.md §6, §7
 // slice 5): the plan, the canvases each step produced, and EVERY decision
 // with its rationale. Supervisors coach judgment here: approve or override
-// held decisions (an override is a correction — the agent learns instantly),
-// resolve process checkpoints (quote approval), advance/cancel. A guidance
-// banner interprets the current state so the supervisor never has to guess
-// what to do ("nothing silent" — the matching notifications carry the same
-// guidance and deep-link here via the bell).
+// held decisions (the override is recorded in the decision log; for an
+// assigned agent, nonblank guidance is also journaled as a lesson on a
+// best-effort basis), resolve process checkpoints (quote approval),
+// advance/cancel. A guidance banner interprets the current state so the
+// supervisor never has to guess what to do ("nothing silent" — the matching
+// notifications carry the same guidance and deep-link here via the bell).
 
 const STEP_KIND_LABEL: Record<string, string> = {
     canvas_work: "Canvas",
@@ -47,16 +48,156 @@ function stepHint(run: GoalRun): string {
     return step?.title ? ` Current step: ${step.title}.` : "";
 }
 
+interface ExactIdentifier {
+    key: string;
+    value: string;
+}
+
+interface WaitConfiguration {
+    event: string | null;
+    exact: ExactIdentifier[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Only scalar match_exact entries are identifiers. Nested objects/arrays are
+    configuration internals, not something a reviewer needs to see. */
+function exactIdentifierEntries(value: unknown): ExactIdentifier[] {
+    if (!isRecord(value)) return [];
+    const entries: ExactIdentifier[] = [];
+    for (const [key, raw] of Object.entries(value)) {
+        if (typeof raw === "string") {
+            // String values keep their exact form, including leading zeroes.
+            entries.push({ key, value: raw });
+        } else if (typeof raw === "number" && Number.isFinite(raw)) {
+            entries.push({ key, value: String(raw) });
+        } else if (typeof raw === "boolean") {
+            entries.push({ key, value: raw ? "true" : "false" });
+        }
+    }
+    return entries;
+}
+
+/** Plan wait steps carry their configured spec at `wait_spec`; read only
+    that shape so step internals are never mistaken for wait configuration. */
+function readWaitSpec(value: unknown): WaitConfiguration {
+    if (!isRecord(value)) return { event: null, exact: [] };
+    const event = typeof value.event === "string" && value.event
+        ? value.event
+        : null;
+    return { event, exact: exactIdentifierEntries(value.match_exact) };
+}
+
+const RESERVED_WAIT_EVENTS = new Set([
+    "timer", "human_checkpoint",
+]);
+
+/** A native run sleeping on an external event. Reserved events are handled by
+    their own surfaces rather than as an external wait. */
+function isNativeExternalWait(run: GoalRun): boolean {
+    if (run.status !== "waiting" || isAssignmentOwnedRun(run)) return false;
+    const waiting = run.waiting_on;
+    if (!isRecord(waiting)) return false;
+    if (waiting.watchdog === true || waiting.assignment_wait) return false;
+    const event = waiting.event;
+    if (typeof event !== "string" || !event.trim()) return false;
+    return !RESERVED_WAIT_EVENTS.has(event.trim().toLowerCase());
+}
+
+/** ASK_HUMAN can carry the wait spec the agent tried but the router rejected.
+    A rejected WAIT is not a configured wait and must never look like one. */
+function rejectedWaitProposal(
+    pending: DecisionEntry | null,
+): WaitConfiguration | null {
+    if (!pending ||
+        String(pending.decision || "").toUpperCase() !== "ASK_HUMAN") {
+        return null;
+    }
+    const invalid = (pending as unknown as { invalid_decision?: unknown })
+        .invalid_decision;
+    if (!isRecord(invalid)) return null;
+    const decision = typeof invalid.decision === "string"
+        ? invalid.decision.toUpperCase()
+        : "";
+    if (decision !== "WAIT") return null;
+    return readWaitSpec(invalid.wait_spec);
+}
+
+function stepWaitConfiguration(
+    step: GoalRun["plan"][number] | undefined,
+): WaitConfiguration | null {
+    if (!step || step.kind !== "wait_for") return null;
+    const spec = (step as unknown as { wait_spec?: unknown }).wait_spec;
+    return isRecord(spec) ? readWaitSpec(spec) : null;
+}
+
+function WaitIdentifierList({
+    config, title, testId, eventLabel = "Saved event",
+    emptyLabel = "No exact identifiers configured.",
+}: {
+    config: WaitConfiguration;
+    title: string;
+    testId: string;
+    eventLabel?: string;
+    emptyLabel?: string;
+}) {
+    return (
+        <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-sm break-words"
+             data-testid={testId}>
+            <p className="text-xs font-medium text-muted-foreground">{title}</p>
+            {config.event && (
+                <p className="mt-1 text-xs break-words"
+                   data-testid={`${testId}-event`}>
+                    <span className="text-muted-foreground">{eventLabel}: </span>
+                    <span className="font-mono break-all">{config.event}</span>
+                </p>
+            )}
+            {config.exact.length > 0 ? (
+                <ul className="mt-1 space-y-0.5 text-xs"
+                    data-testid={`${testId}-exact`}>
+                    {config.exact.map((entry) => (
+                        <li key={entry.key} className="break-words">
+                            <span className="font-mono break-all">{entry.key}</span>
+                            <span className="text-muted-foreground"> = </span>
+                            <span className="font-mono break-all">{entry.value}</span>
+                        </li>
+                    ))}
+                </ul>
+            ) : (
+                <p className="mt-1 text-xs text-muted-foreground"
+                   data-testid={`${testId}-empty`}>
+                    {emptyLabel}
+                </p>
+            )}
+        </div>
+    );
+}
+
 /** What the supervisor should know/do RIGHT NOW, per state. */
 export function guidanceFor(run: GoalRun): RunGuidance {
     if (run.status === "paused_hitl" || run.pending_decision) {
+        if (!isAssignmentOwnedRun(run) &&
+            rejectedWaitProposal(run.pending_decision)) {
+            return {
+                tone: "action",
+                text: "The proposed wait was rejected. Compare the conditions below, then choose Override with guidance to correct them.",
+            };
+        }
         return {
             tone: "action",
-            text: "Your approval is needed below. Approve to continue — or override with guidance: an override teaches the agent instantly (it becomes a lesson on the very next decision).",
+            text: "Approve or override with guidance. Overrides are recorded in the decision log. For assigned agents, check the lessons on this page to see whether the guidance was saved.",
         };
     }
     if (run.status === "waiting") {
         const spec = run.waiting_on as { event?: string; deadline?: string } | null;
+        if (isNativeExternalWait(run)) {
+            return {
+                tone: "info",
+                text: `Sleeping until an external event (${spec?.event ?? "…"})${spec?.deadline ? ` — next wake by ${spec.deadline}` : ""}. You'll be notified when it wakes.`,
+            };
+        }
         const what = spec?.event === "human_checkpoint"
             ? "your approval at the checkpoint below"
             : `an external event (${spec?.event ?? "…"})`;
@@ -68,13 +209,13 @@ export function guidanceFor(run: GoalRun): RunGuidance {
     if (run.status === "achieved") {
         return {
             tone: "success",
-            text: "Goal achieved. Distill this run into a playbook draft so the whole role learns the path that worked — it queues for review in the Training panel.",
+            text: "Goal achieved. Distill this run into a playbook draft — it queues for review in the Training panel.",
         };
     }
     if (run.status === "cancelled" || run.status === "failed") {
         return {
             tone: "info",
-            text: "This run stopped before reaching its goal. The decision log shows the path taken — overrides you made along the way already taught the agent.",
+            text: "This run ended before reaching its goal. Check the decision log for corrections.",
         };
     }
     if (run.supervision_mode === "training") {
@@ -157,13 +298,13 @@ export default function GoalRunDetailPage() {
     const [error, setError] = useState<string | null>(null);
     const [guidance, setGuidance] = useState("");
     // Scope of the coaching the supervisor is giving. An override is a
-    // correction to a specific decision, but the LESSON it becomes can be
-    // deal-specific ("this goal only") or standing guidance for all of the
-    // agent's work — the supervisor chooses. Default global keeps the
+    // correction recorded in the decision log; when it is journaled as a
+    // lesson, that lesson can be deal-specific ("this goal only") or standing
+    // guidance for all of the agent's work. Default global keeps the
     // historical behaviour of overrides.
     const [guidanceScope, setGuidanceScope] = useState<'global' | 'goal'>('global');
     const [busy, setBusy] = useState(false);
-    // Coaching panel: teach a permanent rule from here + see what stuck.
+    // Coaching panel: teach a rule from here + see the lessons journal.
     const [teachLesson, setTeachLesson] = useState("");
     const [teachScope, setTeachScope] = useState<'goal' | 'global'>('goal');
     const [teachBusy, setTeachBusy] = useState(false);
@@ -293,9 +434,9 @@ export default function GoalRunDetailPage() {
         return () => { cancelled = true; };
     }, [id, run?.agent_id, canSupervise]);
 
-    // What this agent has permanently learned — the coaching panel's feedback
-    // loop. Reloaded after every teach/override so the supervisor sees the
-    // rule they just gave land, scope included.
+    // The agent's lessons journal — the coaching panel's feedback loop.
+    // Reloaded after every teach/override; an override's lesson is best
+    // effort, so the journal may not reflect it.
     const loadLessons = useCallback(async () => {
         if (typeof id !== "string" || !run?.agent_id) return;
         try {
@@ -401,6 +542,17 @@ export default function GoalRunDetailPage() {
         (run.waiting_on as { event?: string; match?: { hitl_id?: string } } | null)?.event === "human_checkpoint"
         ? (run.waiting_on as { match?: { hitl_id?: string } }).match?.hitl_id
         : undefined;
+    const nativeExternalWait = isNativeExternalWait(run);
+    const waitConfiguration = nativeExternalWait
+        ? readWaitSpec(run.waiting_on)
+        : null;
+    const rejectedWait = assignmentOwned
+        ? null
+        : rejectedWaitProposal(pending);
+    const cursorWaitConfiguration = assignmentOwned
+        ? null
+        : stepWaitConfiguration(
+            run.plan.find((step) => step.id === run.cursor));
 
     return (
         <div className="container mx-auto py-8 max-w-4xl" data-testid="goal-run-detail">
@@ -507,6 +659,18 @@ export default function GoalRunDetailPage() {
 
             {error && <p className="text-sm text-destructive mb-4">{error}</p>}
 
+            {/* Native external wait: expose the saved event and only the exact
+                scalar identifiers the reviewer needs — never the full payload. */}
+            {nativeExternalWait && waitConfiguration && (
+                <div className="mb-6" data-testid="external-wait">
+                    <WaitIdentifierList
+                        config={waitConfiguration}
+                        title="Saved external wait conditions"
+                        testId="waiting-conditions"
+                    />
+                </div>
+            )}
+
             {/* Training/shadow checkpoint: the held decision, with rationale. */}
             {pending && (
                 <Card className="mb-6 border-primary/50" data-testid="pending-decision">
@@ -515,6 +679,37 @@ export default function GoalRunDetailPage() {
                     </CardHeader>
                     <CardContent className="space-y-3">
                         <p className="text-sm">{pending.rationale}</p>
+                        {!assignmentOwned && rejectedWait && (
+                            <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm break-words"
+                                 data-testid="rejected-wait">
+                                <p className="font-medium"
+                                   data-testid="rejected-wait-proposal">
+                                    Rejected proposal: WAIT — not a configured condition
+                                </p>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    Approving alone does not install this wait. Override
+                                    with guidance naming the event and exact identifiers
+                                    the agent should wait for.
+                                </p>
+                                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                                    <WaitIdentifierList
+                                        config={rejectedWait}
+                                        title="Proposed wait"
+                                        testId="rejected-wait-proposed"
+                                        eventLabel="Event"
+                                        emptyLabel="No exact identifiers proposed."
+                                    />
+                                    {cursorWaitConfiguration && (
+                                        <WaitIdentifierList
+                                            config={cursorWaitConfiguration}
+                                            title="Configured on current step"
+                                            testId="rejected-wait-configured"
+                                            eventLabel="Configured event"
+                                        />
+                                    )}
+                                </div>
+                            </div>
+                        )}
                         {assignmentOwned && (
                             <p className="text-sm text-muted-foreground" data-testid="assignment-pending-note">
                                 This decision belongs to the durable assignment. Resolve it
@@ -524,12 +719,12 @@ export default function GoalRunDetailPage() {
                         {canActOnRun && !assignmentOwned && (
                             <>
                                 <Textarea
-                                    placeholder="Guidance (optional) — overriding teaches the agent instantly"
+                                    placeholder="What should the agent do differently? (optional)"
                                     value={guidance}
                                     onChange={(e) => setGuidance(e.target.value)}
                                     data-testid="guidance-input"
                                 />
-                                <div className="flex gap-2">
+                                <div className="flex flex-wrap gap-2">
                                     <Button size="sm" disabled={busy}
                                             onClick={() => void act(() => resumeGoalRun(run.id, true, undefined, undefined, pendingReview), "Approved — the run continues")}>
                                         <Check className="h-4 w-4" /> Approve
@@ -538,13 +733,13 @@ export default function GoalRunDetailPage() {
                                             data-testid="override-with-guidance"
                                             onClick={() => void act(
                                                 () => resumeGoalRun(run.id, false, guidance, guidanceScope, pendingReview),
-                                                "Overridden — your guidance became the agent's instant lesson",
+                                                "Override recorded.",
                                             ).then(loadLessons)}>
                                         <X className="h-4 w-4" /> Override with guidance
                                     </Button>
                                 </div>
-                                {/* Scope of the lesson the override becomes. */}
-                                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                                {/* Scope to use if the override is journaled as a lesson. */}
+                                <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                                     <span>Apply this guidance to</span>
                                     <select
                                         value={guidanceScope}
@@ -562,10 +757,11 @@ export default function GoalRunDetailPage() {
                 </Card>
             )}
 
-            {/* Coaching: a long run is where a supervisor most needs to teach
-                — and to see that the teaching stuck. Both the override above
-                and the box here write permanent lessons through the same
-                /teach channel; the list below is the journal read back. */}
+            {/* Coaching: a long run is where a supervisor most needs to teach.
+                The override above is recorded in the decision log and may
+                journal a lesson on a best-effort basis for assigned agents;
+                the box here teaches directly. The list below is the journal
+                read back. */}
             <Card className="mb-6" data-testid="run-coaching">
                 <CardHeader className="pb-2">
                     <CardTitle className="text-base">Coaching</CardTitle>
@@ -622,14 +818,15 @@ export default function GoalRunDetailPage() {
 
                     <div data-testid="run-lessons">
                         <p className="text-xs font-medium text-muted-foreground">
-                            Learned so far{" "}
+                            Lessons journal{" "}
                             <span className="font-normal">
                                 ({lessons.length})
                             </span>
                         </p>
                         {lessons.length === 0 ? (
                             <p className="text-xs text-muted-foreground">
-                                Nothing yet — overrides and taught rules appear here.
+                                Nothing yet — taught rules and any override guidance
+                                the journal recorded appear here.
                             </p>
                         ) : (
                             <ul className="mt-1 space-y-1">
@@ -947,19 +1144,35 @@ export default function GoalRunDetailPage() {
                             </p>
                         ) : (
                         <ol className="space-y-2 text-sm">
-                            {run.plan.map((step) => (
-                                <li key={step.id} className="flex items-start gap-2">
-                                    <span className="font-mono text-xs text-muted-foreground mt-0.5">
-                                        {step.id === run.cursor ? "▸" : step.done ? "✓" : "·"}
-                                    </span>
-                                    <span>
-                                        <Badge variant="outline" className="mr-1.5 text-[10px]">
-                                            {STEP_KIND_LABEL[step.kind] ?? step.kind}
-                                        </Badge>
-                                        {step.title}
-                                    </span>
-                                </li>
-                            ))}
+                            {run.plan.map((step) => {
+                                const stepWait = stepWaitConfiguration(step);
+                                return (
+                                    <li key={step.id} className="flex items-start gap-2">
+                                        <span className="font-mono text-xs text-muted-foreground mt-0.5">
+                                            {step.id === run.cursor ? "▸" : step.done ? "✓" : "·"}
+                                        </span>
+                                        <div className="min-w-0 flex-1">
+                                            <span>
+                                                <Badge variant="outline" className="mr-1.5 text-[10px]">
+                                                    {STEP_KIND_LABEL[step.kind] ?? step.kind}
+                                                </Badge>
+                                                {step.title}
+                                            </span>
+                                            {!assignmentOwned && stepWait && (
+                                                <div className="mt-2"
+                                                     data-testid="plan-wait-conditions">
+                                                    <WaitIdentifierList
+                                                        config={stepWait}
+                                                        title="Configured wait conditions"
+                                                        testId={`plan-wait-conditions-${step.id}`}
+                                                        eventLabel="Configured event"
+                                                    />
+                                                </div>
+                                            )}
+                                        </div>
+                                    </li>
+                                );
+                            })}
                         </ol>
                         )}
                         <h3 className="text-sm font-medium mt-5 mb-2">Canvases produced</h3>

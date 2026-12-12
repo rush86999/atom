@@ -827,7 +827,9 @@ class GoalRunService:
     def consume_wake(self, run_id: str, event: Dict[str, Any]) -> Dict[str, Any]:
         """Try to wake a waiting run with an event. Consumed-once: the
         waiting_on spec is cleared on match; a non-matching event leaves
-        the run asleep. Returns {consumed, matched_by, run}."""
+        the run asleep. Returns {consumed, matched_by, run}; a successfully
+        consumed ordinary exact wait also returns the bounded ``wake_data``
+        projection built from that exact consumed spec."""
         from core.models import GoalRun
         with self._sessions()() as session:
             run = self._load(session, run_id)
@@ -867,8 +869,37 @@ class GoalRunService:
                 return {"consumed": False, "reason": "wait changed or was already consumed"}
             session.commit()
             session.refresh(run)
-            return {"consumed": True, "matched_by": matched_by,
-                    "run": self._to_dict(run)}
+            # Project from the EXACT spec that won the CAS, never from a
+            # caller's possibly stale list_runs snapshot. Only ordinary exact
+            # waits yield data; old callers (timer/watchdog/assignment) get
+            # the same result shape as before.
+            wake_data = None
+            try:
+                from core.goals.goal_run_events import _matched_wake_data
+                wake_data = _matched_wake_data(spec, event or {})
+            except Exception as exc:
+                logger.warning(
+                    f"goal run {run_id}: wake data projection failed: {exc}")
+            result = {"consumed": True, "matched_by": matched_by,
+                      "run": self._to_dict(run)}
+            if wake_data is not None:
+                result["wake_data"] = wake_data
+            return result
+
+    @staticmethod
+    def _wait_field_text(value: Any) -> str:
+        """Stringify an event field without discarding numeric zero.
+
+        Missing, None, False, empty strings and empty containers stay
+        non-values. Non-boolean numbers (including 0 and 0.0) keep the
+        existing ``str()`` representation; every other value keeps the
+        historical ``value or ""`` treatment.
+        """
+        if isinstance(value, bool):
+            return str(value) if value else ""
+        if isinstance(value, (int, float)):
+            return str(value)
+        return str(value or "")
 
     @staticmethod
     def _match_wait(spec: Dict[str, Any], event: Dict[str, Any]) -> Optional[str]:
@@ -893,12 +924,12 @@ class GoalRunService:
             return None
         constraints = spec.get("match") or {}
         for key, needle in constraints.items():
-            hay = str(event.get(key) or "")
+            hay = GoalRunService._wait_field_text(event.get(key))
             if not hay or str(needle).lower() not in hay.lower():
                 return None
         exact = spec.get("match_exact") or {}
         for key, needle in exact.items():
-            hay = str(event.get(key) or "")
+            hay = GoalRunService._wait_field_text(event.get(key))
             if not hay or hay != str(needle):
                 return None
         if not constraints and not exact:
@@ -911,9 +942,14 @@ class GoalRunService:
 
     async def advance(self, run_id: str, step_digest: Optional[Dict[str, Any]] = None,
                       event: Optional[Dict[str, Any]] = None,
-                      router=None, executors=None) -> Dict[str, Any]:
+                      router=None, executors=None, *,
+                      wake_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """One loop turn (§3.3): evaluate goal → guardrails → router →
         persist decision → (training/HITL: hold) → execute.
+
+        ``wake_data`` is an ephemeral, already-bounded view of the event
+        that consumed the wait. It is never persisted or put into a
+        decision; it only rides this turn to the employee task.
 
         Fault-isolated at the boundaries the loop cannot control: goal
         evaluation and the router never crash the run; the executor result
@@ -968,6 +1004,9 @@ class GoalRunService:
                 "wait_spec": strip_model_wait_scheduling(
                     decision.get("wait_spec")),
             }
+            decision = self._apply_wait_rearm_guard(decision, event)
+            decision = self._apply_declared_wait_contract_guard(
+                run, decision)
 
         # 3. Guardrails (§3.5) may override the decision BEFORE it lands.
         decision = self._apply_guardrails(run, decision)
@@ -1003,13 +1042,21 @@ class GoalRunService:
                 run_id, decision,
                 reason=decision.get("rationale") or "router requests human input")
 
-        # 6. Execute.
-        return await self.execute_decision(run_id, decision, executors=executors)
+        # 6. Execute. Keep unrelated call shapes unchanged; the ephemeral
+        # wake kwarg rides along only when a consumed ordinary wait supplied it.
+        if wake_data is None:
+            return await self.execute_decision(
+                run_id, decision, executors=executors)
+        return await self.execute_decision(
+            run_id, decision, executors=executors, wake_data=wake_data)
 
     async def execute_decision(self, run_id: str, decision: Dict[str, Any],
-                               executors=None) -> Dict[str, Any]:
+                               executors=None, *,
+                               wake_data: Optional[Dict[str, Any]] = None,
+                               ) -> Dict[str, Any]:
         """Execute a persisted decision. Exposed separately so resume()
-        (HITL approval) replays the exact held decision."""
+        (HITL approval) replays the exact held decision. ``wake_data`` is
+        transient turn input and is never persisted."""
         from core.goals.goal_run_executors import GoalRunExecutors
         executors = executors or GoalRunExecutors(self)
         run = self.get_run(run_id)
@@ -1040,6 +1087,12 @@ class GoalRunService:
                 "wait_spec": strip_model_wait_scheduling(
                     decision.get("wait_spec")),
             }
+            decision = self._apply_declared_wait_contract_guard(
+                run, decision)
+            if decision.get("decision") == "ASK_HUMAN":
+                return self._hold_for_approval(
+                    run_id, decision,
+                    reason="declared wait contract violation")
 
         if kind == "ASK_HUMAN":
             original = decision.get("original_decision")
@@ -1049,9 +1102,13 @@ class GoalRunService:
                 # stuck detector) or a DONE claim failed criteria. Approving
                 # the hold approves THAT decision — replay it with the
                 # human-approval flag so the guardrail doesn't re-raise.
+                replayed = {**original, "human_approved": True}
+                if wake_data is None:
+                    return await self.execute_decision(
+                        run_id, replayed, executors=executors)
                 return await self.execute_decision(
-                    run_id, {**original, "human_approved": True},
-                    executors=executors)
+                    run_id, replayed, executors=executors,
+                    wake_data=wake_data)
             # A genuine router ASK_HUMAN carries no concrete action to run.
             return {"advanced": True, "decision": "ASK_HUMAN",
                     "result": None, "run": self.get_run(run_id)}
@@ -1126,7 +1183,11 @@ class GoalRunService:
         if kind == "DONE":
             return self._finish_done(run_id, decision)
 
-        result = await executors.execute(run, decision)
+        if wake_data is None:
+            result = await executors.execute(run, decision)
+        else:
+            result = await executors.execute(
+                run, decision, wake_data=wake_data)
         if isinstance(result, dict) and result.get("not_executed"):
             # Refused before any canvas/effect/counter: a non-executable
             # assignment projection or unknown kind is not native work.
@@ -1412,6 +1473,159 @@ class GoalRunService:
                                  f"'{run.get('supervision_mode')}' mode — "
                                  f"human sign-off required"}
         return decision
+
+    def _apply_wait_rearm_guard(
+        self, decision: Dict[str, Any], event: Optional[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Refuse a model WAIT that re-arms the exact external event that just
+        woke the run.
+
+        Without this, duplicate delivery of the same concrete event matches
+        the freshly armed wait and spends another model call. Only waits with
+        exact identification participate: the existing matcher decides
+        whether the event is genuinely the same one, so changed
+        correlation/event values do not match and broad/keyword waits remain
+        allowed. Timer waits and timer wakes are untouched. The synthesized
+        hold follows the invalid-WAIT convention (``invalid_decision``, never
+        ``original_decision``) so approval cannot replay the refused wait.
+        """
+        if decision.get("decision") != "WAIT":
+            return decision
+        if not isinstance(event, dict) or not event:
+            return decision
+        spec = decision.get("wait_spec")
+        if not isinstance(spec, dict):
+            return decision
+        # Only exact identification can tell a duplicate delivery apart from
+        # a genuinely new occurrence; a broad/keyword wait stays allowed.
+        exact = spec.get("match_exact")
+        if not isinstance(exact, dict) or not exact:
+            return decision
+        # The matcher is normally only called on a normalized spec; this runs
+        # before validation, so malformed constraint containers must fall
+        # through to the existing invalid-WAIT hold instead of raising here.
+        constraints = spec.get("match")
+        if constraints is not None and not isinstance(constraints, dict):
+            return decision
+        event_name = str(spec.get("event") or "").strip().lower()
+        delivered_name = str(event.get("event") or "").strip().lower()
+        if (not event_name or event_name == "timer"
+                or delivered_name == "timer"):
+            return decision
+        if not self._match_wait(spec, event):
+            return decision
+        wait_errors = [
+            "wait would immediately re-match the event delivered on this "
+            "wake"
+        ]
+        invalid_hold = {
+            key: value for key, value in decision.items()
+            if key not in ("original_decision", "held",
+                           "parameter_updates", "target_step")}
+        invalid_hold.update({
+            "decision": "ASK_HUMAN",
+            "rationale": (
+                f"The '{delivered_name}' event this wait targets was already "
+                "received on this wake, so waiting for it again would stall "
+                "the run. Review the received event and provide guidance on "
+                "how to proceed."),
+            "invalid_decision": decision,
+            "validation_errors": wait_errors,
+        })
+        return invalid_hold
+
+    def _apply_declared_wait_contract_guard(
+        self, run: Dict[str, Any], decision: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Refuse a model WAIT that weakens the cursor's declared wait_for.
+
+        An explicit plan step may declare a named external event together
+        with ``match_exact`` correlation keys. That is a material contract,
+        not a suggestion: a later model WAIT may repeat it, but must not
+        substitute a different event or drop/change a required key. Model
+        identifiers are never inferred from text here — only the keys and
+        values declared by the plan are compared.
+
+        The guard is deliberately narrow: timer waits, wait_for steps
+        without ``match_exact`` keys, and every non-wait_for cursor keep
+        their existing behavior. A violation is held through the existing
+        ASK_HUMAN path with ``invalid_decision``/``validation_errors`` and
+        no replayable ``original_decision``; parameter updates and
+        ``target_step`` are removed from the synthesized hold so neither
+        lands before the human reviews it. The contract step is selected by
+        the persisted cursor only, so a model-supplied ``target_step``
+        cannot redirect or evade the comparison.
+        """
+        if decision.get("decision") != "WAIT":
+            return decision
+        plan = run.get("plan") or []
+        cursor = run.get("cursor")
+        step = next(
+            (s for s in plan
+             if isinstance(s, dict) and s.get("id") == cursor), None)
+        if (not step
+                or str(step.get("kind") or "").strip().lower() != "wait_for"):
+            return decision
+        declared = step.get("wait_spec")
+        if not isinstance(declared, dict):
+            return decision
+        declared_event = str(declared.get("event") or "").strip()
+        required_exact = declared.get("match_exact")
+        # Timer/wildcard waits and waits without declared exact identifiers
+        # are not this guard's contract; they keep their existing paths.
+        if (not declared_event
+                or declared_event.lower() in ("timer", "any", "*")
+                or not isinstance(required_exact, dict) or not required_exact):
+            return decision
+
+        proposed = decision.get("wait_spec")
+        if not isinstance(proposed, dict):
+            # An explicit contract is still explicit when the model supplied
+            # a non-mapping spec: fall through to the invalid hold below so
+            # parameter updates/target_step cannot land before review.
+            proposed = {}
+        proposed_event_value = proposed.get("event")
+        if (isinstance(proposed_event_value, str)
+                and proposed_event_value.strip()):
+            proposed_event = proposed_event_value.strip()
+        elif proposed.get("timer_seconds") is not None:
+            proposed_event = "timer"
+        else:
+            proposed_event = ""
+        proposed_exact = proposed.get("match_exact")
+        if not isinstance(proposed_exact, dict):
+            proposed_exact = {}
+
+        problems: List[str] = []
+        if proposed_event.lower() != declared_event.lower():
+            problems.append(
+                f"event {proposed_event or '<missing>'!r} does not match "
+                f"the declared event {declared_event!r}")
+        for key, value in required_exact.items():
+            if key not in proposed_exact:
+                problems.append(
+                    f"missing required match_exact field {key!r}")
+            elif str(proposed_exact[key]) != str(value):
+                problems.append(
+                    f"match_exact field {key!r} must remain {value!r}")
+        if not problems:
+            return decision
+
+        invalid_hold = {
+            key: value for key, value in decision.items()
+            if key not in ("original_decision", "held",
+                           "parameter_updates", "target_step")}
+        invalid_hold.update({
+            "decision": "ASK_HUMAN",
+            "rationale": (
+                "The model WAIT would weaken the current wait_for step's "
+                "declared event/correlation contract: "
+                + "; ".join(problems)
+                + ". Review the plan and provide guidance on how to proceed."),
+            "invalid_decision": decision,
+            "validation_errors": problems,
+        })
+        return invalid_hold
 
     def _replan_is_major(self, run: Dict[str, Any],
                          new_plan: List[Dict[str, Any]]) -> bool:
