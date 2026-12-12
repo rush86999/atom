@@ -41,8 +41,16 @@ make dev
 ~~~
 
 This starts the full FastAPI backend on port **8001** and Next.js frontend on
-**3001**. Keep this terminal open. Wait for both servers to finish starting.
-The API readiness endpoint is http://localhost:8001/health/ready.
+**3001**. Keep this terminal open and wait for **Atom is running!** before
+opening the app or loading the sample. The launcher checks the backend,
+the frontend and the browser session endpoint. You can run these checks
+without a model or a connected account.
+
+If startup takes longer than three minutes, check the route named in the
+terminal. The default backend readiness URL is http://localhost:8001/health/ready.
+If the frontend responds but the session route returns 404, stop this launch
+with **Ctrl+C** and restart with `make dev` from the repository root.
+Check the server logs if it happens again.
 
 Open **http://localhost:3001/login**. The local bootstrap account is
 `admin@example.com`; its generated password is written to
@@ -78,7 +86,10 @@ judgment. For your next workflow, use the [verified demo guide](../demo/VERIFIED
 
 ## Busy ports
 
-Use matching ports for startup and the sample:
+If either port is already in use, `make dev` stops before launching the
+servers. Check whether Atom is already running in another terminal. To use
+the app on other ports, choose two different unused ports and use the same pair
+when loading the sample.
 
 ~~~bash
 BACKEND_PORT=8101 FRONTEND_PORT=3101 make dev
