@@ -694,3 +694,38 @@ def test_oversized_override_is_replaced_with_ask_human_marker():
     assert ("Guidance exceeds context limit. ASK_HUMAN for a shorter "
             "correction.") in prompt
     assert "OVERSIZED-CORRECTION" not in prompt
+
+
+
+
+NOTE = (
+    "Keep decision, rationale, parameter_updates, target_step, new_plan, "
+    "wait_spec and confidence at the top level. Use parameter_updates only "
+    "for changed business facts. With no changed facts, use {}. Never nest "
+    "wait_spec or other decision fields inside parameter_updates."
+)
+
+
+def test_override_note_requires_override_history():
+    cases = (
+        ([], False, False),
+        ([{"kind": "decision", "decision": "WAIT", "rationale": "pending"}],
+         False, False),
+        ([{"kind": "override", "decision": "WAIT", "rationale": "corrected"}],
+         True, True),
+    )
+    for decision_log, expected_note, expected_guidance in cases:
+        prompt = _router_prompt(**_router_context(decision_log=decision_log))
+        assert (NOTE in prompt) is expected_note
+        assert ("A rejected decision did not happen." in prompt) is expected_guidance
+
+    override_log = [
+        {"kind": "override", "decision": "WAIT", "rationale": "corrected"}
+    ]
+    for decision_log in ([], override_log):
+        prompt = _router_prompt(
+            **_router_context(
+                event={"event": "confirmed"}, decision_log=decision_log
+            )
+        )
+        assert "A rejected decision did not happen." not in prompt
