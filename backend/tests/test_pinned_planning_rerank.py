@@ -38,7 +38,7 @@ def _fake_instructor(monkeypatch):
     fake_module = MagicMock()
     attempted: list = []
 
-    def _from_openai(client):
+    def _from_openai(client, **kwargs):
         def _create(**kwargs):
             attempted.append((client, kwargs.get("model")))
             raise RuntimeError(f"provider unavailable for {kwargs.get('model')}")
@@ -73,12 +73,65 @@ def _fake_instructor(monkeypatch):
     return attempted
 
 
+@pytest.fixture(autouse=True)
+def _durable_usage_scope(monkeypatch, tmp_path):
+    """The rerank paths still use real scoped budget admission.
+
+    These constructor-bypass handlers declare ws-1/t-1. Seed that actual
+    scratch authority instead of weakening strict non-default scope checks
+    or mocking the durable intent writer.
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    import core.database as database
+    from core.models import Base, Tenant, Workspace
+    from core.spend_aggregation_service import clear_settlement_failure
+
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'pinned-planning-rerank.db'}",
+        connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    with Session() as db:
+        db.add(Tenant(id="t-1", name="Pinned planning test", subdomain="ws-1-tenant"))
+        db.add(Workspace(id="ws-1", name="Pinned planning test", tenant_id="t-1"))
+        db.commit()
+    monkeypatch.setattr(database, "SessionLocal", Session)
+    clear_settlement_failure()
+    try:
+        yield
+    finally:
+        clear_settlement_failure()
+        engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _seed_route_catalog(monkeypatch, tmp_path):
+    """Give the real route registry a catalog containing both test routes."""
+    from core.llm import model_route_registry
+
+    catalog = model_route_registry.ProviderModelCatalog(
+        path=str(tmp_path / "catalog.json")
+    )
+    for provider, model in (
+        ("openrouter", "qwen/qwen3.7-flash"),
+        ("openai", "gpt-4o"),
+    ):
+        catalog.record_discovery(provider, [model])
+    monkeypatch.setattr(model_route_registry, "_CATALOG", catalog)
+    return catalog
+
+
 def _make_handler(options):
     """BYOKHandler skeleton wired to two distinct fake clients."""
     from core.llm.byok_handler import AwaitableResult, BYOKHandler
 
     openrouter_client = MagicMock(name="openrouter-client")
     openai_client = MagicMock(name="openai-client")
+    openrouter_attempt_client = MagicMock(name="openrouter-attempt-client")
+    openai_attempt_client = MagicMock(name="openai-attempt-client")
+    openrouter_client.with_options.return_value = openrouter_attempt_client
+    openai_client.with_options.return_value = openai_attempt_client
 
     handler = BYOKHandler.__new__(BYOKHandler)
     handler.workspace_id = "ws-1"
@@ -86,6 +139,8 @@ def _make_handler(options):
     handler.db_session = MagicMock()
     handler.clients = {"openrouter": openrouter_client, "openai": openai_client}
     handler.async_clients = {}
+    handler._local_routes = {}
+    handler.env_key_providers = set()
     handler.governance = None
     handler._is_trial_restricted = lambda: False
     handler.byok_manager = MagicMock()
@@ -95,7 +150,7 @@ def _make_handler(options):
     handler.get_ranked_providers = MagicMock(return_value=AwaitableResult(list(options)))
     handler.get_context_window = MagicMock(return_value=8000)
     handler.truncate_to_context = MagicMock(side_effect=lambda p, *a, **k: p)
-    return handler, openrouter_client, openai_client
+    return handler, openrouter_attempt_client, openai_attempt_client
 
 
 @pytest.fixture(autouse=True)
@@ -124,6 +179,7 @@ async def test_pinned_attempt_uses_only_the_pinned_provider(
         system_instruction="json",
         response_model=object,
         provider_model=("openrouter", "qwen/qwen3.7-flash"),
+        strict_pin=True,
     )
 
     assert _fake_instructor, "pinned call never reached a provider"
@@ -142,6 +198,7 @@ async def test_unpinned_retry_reaches_the_ranked_alternative(
         prompt="plan",
         system_instruction="json",
         response_model=object,
+        exclude_provider_model=("openrouter", "qwen/qwen3.7-flash"),
     )
 
     assert _fake_instructor, "unpinned call never reached a provider"
@@ -151,3 +208,31 @@ async def test_unpinned_retry_reaches_the_ranked_alternative(
     assert all(
         m != "qwen/qwen3.7-flash" for _, m in _fake_instructor
     ), "unpinned call must not re-select the dead pinned model"
+
+
+@pytest.mark.asyncio
+async def test_ordinary_pin_tries_requested_route_then_sweeps_alternative(
+    monkeypatch, _fake_instructor
+):
+    """A non-strict pin tries the requested route first, then sweeps."""
+    handler, or_client, oa_client = _make_handler(
+        [("openrouter", "qwen/qwen3.7-flash"), ("openai", "gpt-4o")]
+    )
+    await handler.generate_structured_response(
+        prompt="plan",
+        system_instruction="json",
+        response_model=object,
+        provider_model=("openrouter", "qwen/qwen3.7-flash"),
+    )
+
+    assert _fake_instructor, "ordinary pinned call never reached a provider"
+    first_client, first_model = _fake_instructor[0]
+    assert first_client is or_client, (
+        "a non-strict pin must try the requested route first"
+    )
+    assert first_model == "qwen/qwen3.7-flash", (
+        "a non-strict pin must try the requested model first"
+    )
+    assert any(c is oa_client for c, _ in _fake_instructor), (
+        "a non-strict pin must sweep an alternative after the requested route fails"
+    )

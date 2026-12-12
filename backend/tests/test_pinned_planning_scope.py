@@ -207,3 +207,87 @@ def test_plan_structured_threads_turn_scope_into_the_gate(monkeypatch):
     assert recorded["call"] == (
         "opencode-go", "deepseek-v4-pro",
         {"workspace_id": "ws-a", "tenant_id": "t1"})
+
+
+# ---------------------------------------------------------------------------
+# Implicit default pin vs. the provider catalogue
+# ---------------------------------------------------------------------------
+
+def _install_catalog(monkeypatch, tmp_path, *, provider="opencode-go",
+                     served=None, freshness_seconds=3600):
+    from core.llm import model_route_registry as registry
+
+    catalog = registry.ProviderModelCatalog(
+        path=str(tmp_path / "provider_model_catalog.json"),
+        freshness_seconds=freshness_seconds)
+    if served is not None:
+        catalog.record_discovery(provider, served)
+    monkeypatch.setattr(registry, "_CATALOG", catalog)
+    return catalog
+
+
+def _pinnable_service(provider="opencode-go"):
+    return _FakeService(startup=_FakeHandler({provider: _stub()}))
+
+
+def test_implicit_default_fresh_served_pin_retained(monkeypatch, tmp_path):
+    _install_catalog(monkeypatch, tmp_path, served=["served-model"])
+    monkeypatch.delenv("ATOM_TEST_DEFAULT_PIN", raising=False)
+    assert pp.resolve_pinned_provider_model(
+        _pinnable_service(), "ATOM_TEST_DEFAULT_PIN", "served-model",
+        provider="opencode-go") == {
+            "provider_model": ("opencode-go", "served-model")}
+
+
+def test_implicit_default_fresh_missing_pin_skipped(monkeypatch, tmp_path):
+    _install_catalog(monkeypatch, tmp_path, served=["served-model"])
+    monkeypatch.delenv("ATOM_TEST_DEFAULT_PIN", raising=False)
+    assert pp.resolve_pinned_provider_model(
+        _pinnable_service(), "ATOM_TEST_DEFAULT_PIN", "missing-model",
+        provider="opencode-go") == {}
+
+
+def test_implicit_default_stale_missing_pin_retained(monkeypatch, tmp_path):
+    _install_catalog(monkeypatch, tmp_path, served=["served-model"],
+                     freshness_seconds=-1)
+    monkeypatch.delenv("ATOM_TEST_DEFAULT_PIN", raising=False)
+    assert pp.resolve_pinned_provider_model(
+        _pinnable_service(), "ATOM_TEST_DEFAULT_PIN", "missing-model",
+        provider="opencode-go") == {
+            "provider_model": ("opencode-go", "missing-model")}
+
+
+def test_implicit_default_unknown_catalogue_pin_retained(monkeypatch, tmp_path):
+    _install_catalog(monkeypatch, tmp_path, served=None)
+    monkeypatch.delenv("ATOM_TEST_DEFAULT_PIN", raising=False)
+    assert pp.resolve_pinned_provider_model(
+        _pinnable_service(), "ATOM_TEST_DEFAULT_PIN", "missing-model",
+        provider="opencode-go") == {
+            "provider_model": ("opencode-go", "missing-model")}
+
+
+def test_implicit_default_catalogue_error_pin_retained(monkeypatch, tmp_path):
+    from core.llm import model_route_registry as registry
+
+    _install_catalog(monkeypatch, tmp_path, served=["served-model"])
+    monkeypatch.delenv("ATOM_TEST_DEFAULT_PIN", raising=False)
+
+    def _raise(*args, **kwargs):
+        raise RuntimeError("catalogue unavailable")
+
+    monkeypatch.setattr(registry, "evaluate_route", _raise)
+    assert pp.resolve_pinned_provider_model(
+        _pinnable_service(), "ATOM_TEST_DEFAULT_PIN", "served-model",
+        provider="opencode-go") == {
+            "provider_model": ("opencode-go", "served-model")}
+
+
+def test_explicit_env_pin_overrides_fresh_missing_catalogue(
+        monkeypatch, tmp_path):
+    _install_catalog(monkeypatch, tmp_path, served=["served-model"])
+    monkeypatch.setenv("ATOM_TEST_EXPLICIT_PIN",
+                       "opencode-go:explicit-model")
+    assert pp.resolve_pinned_provider_model(
+        _pinnable_service(), "ATOM_TEST_EXPLICIT_PIN", "served-model",
+        provider="opencode-go") == {
+            "provider_model": ("opencode-go", "explicit-model")}

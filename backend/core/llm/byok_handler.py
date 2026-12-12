@@ -13402,6 +13402,7 @@ class BYOKHandler:
                         chain_id=chain_id,
                         image_payload=image_payload,
                         cascade=cascade,
+                        exclude_provider_model=exclude_provider_model,
                         allow_moa=False,
                         disable_reasoning=disable_reasoning,
                         max_tokens=max_tokens,
