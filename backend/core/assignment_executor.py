@@ -11993,15 +11993,18 @@ def _paired_reply_quote_step(
     return None
 
 
-def _quote_money_text(value: Any, scale: int) -> Optional[str]:
+def _quote_money_text(
+        value: Any, scale: int, *, preserve_rate: bool = False) -> Optional[str]:
     """Format one exact quote amount at the calculation's own scale."""
     amount = _decimal_value(value)
-    if amount is None:
+    if amount is None or not amount.is_finite():
         return None
     try:
         quantum = Decimal(1).scaleb(-scale)
-        return format(
-            amount.quantize(quantum, rounding=ROUND_HALF_UP), "f")
+        rounded = amount.quantize(quantum, rounding=ROUND_HALF_UP)
+        if preserve_rate and amount != rounded:
+            return str(amount)
+        return format(rounded, "f")
     except (InvalidOperation, ValueError):
         return None
 
@@ -12075,7 +12078,8 @@ def _compose_paired_reply_quote_content(
             refuse("the paired quote calculation mixes currencies")
         unit_price = _decimal_value(row["unit_price"])
         net = _decimal_value(row["net"])
-        unit_price_text = _quote_money_text(unit_price, scale)
+        unit_price_text = _quote_money_text(
+            unit_price, scale, preserve_rate=True)
         net_text = _quote_money_text(net, scale)
         if unit_price_text is None or net_text is None:
             refuse("a calculated quote line has no finite amount")

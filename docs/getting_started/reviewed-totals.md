@@ -38,6 +38,12 @@ price is approved for a particular customer from an item match alone.
 5. Check the document for **680.00 USD** in goods plus freight and tax.
    The document and **Download draft** should both show **788.40 USD**.
 
+Compare the unit price with the source even when the total looks right.
+For example, 1,000 units at 0.004 USD each should show **0.004 USD** per
+unit and **4.00 USD** for the line before discounts. Unit prices keep the
+extra digits needed to reproduce the calculation. If an older document
+shows a rounded rate, prepare a fresh quote from the approved source.
+
 The lookup needs a unique exact match for each item. If more than one row
 matches, confirm which entry applies before preparing another quote. If the
 currency differs, verify the source and terms. If the workbook changed,

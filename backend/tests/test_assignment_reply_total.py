@@ -17,6 +17,7 @@ from core.assignment_executor import (
     _validated_reply_total,
 )
 from core.assignment_planner import AssignmentPlanError, plan_assignment
+from core.assignment_quote import calculate_line_items
 
 
 def _source(tmp_path):
@@ -492,6 +493,94 @@ def _paired_quote_context(receipt=True):
             },
         },
     }
+
+
+@pytest.mark.parametrize(
+    "unit_price, scale, expected_unit_price, total",
+    [
+        ("0.004", 2, "0.004", "4.00"),
+        ("1.2345", 2, "1.2345", "1234.50"),
+        ("3", 2, "3.00", "3000.00"),
+        ("0.125", 0, "0.125", "125"),
+    ],
+)
+def test_paired_reply_quote_uses_actual_calculated_line_items(
+    unit_price, scale, expected_unit_price, total
+):
+    result = calculate_line_items(
+        line_items=[
+            {
+                "item_id": "Service",
+                "description": "Service",
+                "quantity": "1000",
+                "unit": "each",
+                "pack_size": "1",
+                "unit_price": unit_price,
+                "price_basis": "contract",
+                "currency": "USD",
+            }
+        ],
+        currency="USD",
+        freight="0",
+        tax={"basis": "none"},
+        rounding="half_up",
+        scale=scale,
+        rounding_authority=f"agreement:round-half-up-{scale}dp",
+        discount_rules=[],
+    )
+
+    row = result["rows"][0]
+    assert row["unit_price"] == expected_unit_price
+    assert result["expression"] == f"1000*{expected_unit_price} + freight"
+    assert result["calculation_receipt"]["total"] == total
+
+    context = _paired_quote_context()
+    context["assignment"]["steps"][0]["result"] = result
+    context["previous_results"]["calculate"] = result
+    content = _compose_paired_reply_quote_content({}, context)
+    assert (
+        f"| Service | 1000 each | {expected_unit_price} USD | {total} USD |" in content
+    )
+
+
+def test_source_bound_price_renders_row_and_row_6_evidence():
+    from core.quote_rows import resolve_price_lookup_lines
+
+    context = _paired_quote_context()
+    lines = resolve_price_lookup_lines(
+        line_items=[
+            dict(
+                item_id="Service",
+                quantity="1000",
+                unit="each",
+                pack_size=1,
+                currency="USD",
+                price_basis="contract",
+            )
+        ],
+        rows=[dict(Item="Service", Price="0.004", Currency="USD", __sheet_row=6)],
+        lookup=dict(
+            item_column="Item", price_column="Price", currency_column="Currency"
+        ),
+        resource_id="example",
+        version="rev3",
+        sheet="Rates",
+    )
+    result = calculate_line_items(
+        line_items=lines, currency="USD", freight="0", tax={"basis": "none"}
+    )
+    assert (
+        result["calculation_receipt"]["line_evidence"][0]["source_ref"]["sheet_row"]
+        == 6
+    )
+    context["previous_results"]["calculate"] = result
+    content = _compose_paired_reply_quote_content({}, context)
+    rows = [
+        line
+        for line in content.splitlines()
+        if "0.004 USD" in line and "4.00 USD" in line
+    ]
+    assert len(rows) == 1 and rows[0].strip().startswith("|")
 
 
 def test_paired_reply_quote_document_uses_only_calculated_lines():
