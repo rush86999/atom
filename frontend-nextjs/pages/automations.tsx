@@ -44,26 +44,26 @@ const AutomationsPage: React.FC = () => {
       <div className="min-h-screen bg-gray-50 dark:bg-gray-800 flex flex-col">
         {/* Header with Tabs */}
         <div className="bg-white dark:bg-gray-900 border-b">
-          <div className="max-w-screen-2xl mx-auto px-4">
-            <div className="flex items-center justify-between py-4">
-              <div className="flex items-center gap-3">
-                <div className="bg-violet-600 p-2 rounded-lg">
-                  <Zap className="w-5 h-5 text-white" />
+          <div className="mx-auto w-full min-w-0 max-w-screen-2xl px-2 sm:px-4">
+            <div className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:py-4">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                <div className="shrink-0 rounded-lg bg-violet-600 p-1.5 sm:p-2">
+                  <Zap className="h-4 w-4 text-white sm:h-5 sm:w-5" />
                 </div>
-                <div>
-                  <h1 className="text-xl font-bold">Automations</h1>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">Build workflows with AI • 30+ integrations</p>
+                <div className="min-w-0">
+                  <h1 className="text-lg font-bold sm:text-xl">Automations</h1>
+                  <p className="break-words text-xs text-gray-500 dark:text-gray-400 sm:text-sm">Build workflows with AI • 30+ integrations</p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
                 {/* P3.3: link out to the schedule UI so recurring workflows are discoverable. */}
-                <Link href="/workflows/schedule">
-                  <Button variant="outline">
+                <Link href="/workflows/schedule" className="block w-full sm:w-auto">
+                  <Button variant="outline" className="w-full sm:w-auto">
                     <History className="w-4 h-4 mr-2" />
                     Schedule
                   </Button>
                 </Link>
-                <Button onClick={() => { setActiveTab('flows'); setTriggerNew(function(n) { return n + 1; }); }}>
+                <Button className="w-full sm:w-auto" onClick={() => { setActiveTab('flows'); setTriggerNew(function(n) { return n + 1; }); }}>
                   <Plus className="w-4 h-4 mr-2" />
                   New Automation
                 </Button>
@@ -71,7 +71,7 @@ const AutomationsPage: React.FC = () => {
             </div>
 
             {/* Tab Navigation */}
-            <div className="flex gap-1">
+            <div className="grid grid-cols-2 gap-1 sm:flex sm:gap-1">
               {TABS.map((tab) => {
                 const Icon = tab.icon;
                 return (
@@ -79,13 +79,13 @@ const AutomationsPage: React.FC = () => {
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
                     className={cn(
-                      "flex items-center gap-2 px-4 py-3 border-b-2 transition-colors font-medium text-sm",
+                      "flex min-w-0 items-center justify-center gap-1.5 whitespace-normal break-words border-b-2 px-2 py-2 text-center text-xs font-medium leading-tight transition-colors sm:justify-start sm:gap-2 sm:whitespace-nowrap sm:px-4 sm:py-3 sm:text-left sm:text-sm",
                       activeTab === tab.id
                         ? "border-violet-600 text-violet-600"
                         : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-300 hover:border-gray-300 dark:border-gray-600"
                     )}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className="w-4 h-4 shrink-0" />
                     {tab.label}
                   </button>
                 );
@@ -95,7 +95,7 @@ const AutomationsPage: React.FC = () => {
         </div>
 
         {/* Tab Content */}
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           {activeTab === 'flows' && (
             <WorkflowAutomation triggerNew={triggerNew} />
           )}

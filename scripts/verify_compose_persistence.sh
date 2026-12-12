@@ -57,6 +57,33 @@ compose=(docker compose --env-file /dev/null -p "$project" \
   --project-directory . -f "$compose_file")
 export BYOK_ENCRYPTION_KEY="$(openssl rand -base64 32)"
 
+# Verify the optional webhook base and product profile are injected only into
+# atom-backend. These overrides are command-scoped so they neither persist in
+# the environment nor touch any container.
+ATOM_PUBLIC_WEBHOOK_BASE_URL=https://events.example.invalid/atom \
+ATOM_PRODUCT_PROFILE=full \
+  "${compose[@]}" config --format json |
+  jq -e '
+    def nonbackend:
+      .services | to_entries[]
+      | select(.key != "atom-backend")
+      | (.value.environment // {});
+    .services["atom-backend"].environment.ATOM_PUBLIC_WEBHOOK_BASE_URL == "https://events.example.invalid/atom"
+    and .services["atom-backend"].environment.ATOM_PRODUCT_PROFILE == "full"
+    and all(nonbackend; has("ATOM_PUBLIC_WEBHOOK_BASE_URL") | not)
+    and all(nonbackend; has("ATOM_PRODUCT_PROFILE") | not)
+  ' >/dev/null
+
+# Defaults must render core with no callback. Empty command-scoped overrides
+# keep this independent of any persistence environment supplied by the runner.
+ATOM_PUBLIC_WEBHOOK_BASE_URL= \
+ATOM_PRODUCT_PROFILE= \
+  "${compose[@]}" config --format json |
+  jq -e '
+    .services["atom-backend"].environment.ATOM_PUBLIC_WEBHOOK_BASE_URL == ""
+    and .services["atom-backend"].environment.ATOM_PRODUCT_PROFILE == "core"
+  ' >/dev/null
+
 # Test-owned scratch only: the generated legacy override and the documented
 # migration backup directory. Both are removed on exit, including on failure.
 scratch_dirs=()
