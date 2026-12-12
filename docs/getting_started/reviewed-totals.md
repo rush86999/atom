@@ -98,6 +98,32 @@ the workbook first if the inputs may have changed. To correct a quote,
 start a new assignment against the intended revision and retain the old
 one for comparison.
 
+## Count overdue maintenance checks
+
+Create a worksheet named **Maintenance register** with these three checks.
+
+| ID | Status |
+| --- | --- |
+| Pump-A | Overdue |
+| Valve-B | Done |
+| Lift-C | Overdue |
+
+Upload the workbook. In **Assignments**, choose an agent and the worksheet.
+If the sheet is missing, [find it by name](#find-a-sheet-outside-the-initial-list).
+Enter “Count overdue maintenance checks” and use `operations` as the business
+context. Choose **Document** and **Count rows**. Change **All rows** to
+**Status** and enter `Overdue` exactly. Start the assignment.
+
+Download the report. Look for **2 matching rows** and check **Pump-A** and
+**Lift-C** against rows **2** and **4** of the recorded source revision.
+**Valve-B** should be absent. This counts rows already marked overdue.
+It does not calculate lateness from a due date.
+
+With this layout, **ID** supplies the labels in Findings. With **Equipment**
+instead of **ID**, the report uses worksheet row numbers. Compare those
+numbers with the recorded version before acting, especially if someone has
+since sorted the sheet. Use identifiers suitable for the report’s audience.
+
 ## Count completed training records
 
 Start with a worksheet like this one. Each row represents one training record.

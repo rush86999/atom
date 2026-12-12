@@ -74,7 +74,18 @@ Expected result:
 
 This sample creates local data and artifacts. It performs no email send or
 connected-system write. It demonstrates deterministic calculation, not model
-judgment. For your next workflow, use the [verified demo guide](../demo/VERIFIED_WORKFLOWS.md).
+judgment.
+
+## Try your own workflow
+
+Choose a task you can check against a worksheet you already know.
+
+- **Operations** — [Count overdue maintenance checks](reviewed-totals.md#count-overdue-maintenance-checks) and verify which equipment appears in the report.
+- **Training** — [Count completed records](reviewed-totals.md#count-completed-training-records) and check what happens when no records match.
+- **Finance** — [Check one item in a report](reviewed-totals.md#check-one-item-in-a-report) before summing a whole department.
+- **Sales** — [Prepare a quote](reviewed-totals.md#prepare-a-quote-from-a-price-sheet) and review the separate reply draft.
+
+For other examples, see the [verified demo guide](../demo/VERIFIED_WORKFLOWS.md).
 
 ## Busy ports
 
