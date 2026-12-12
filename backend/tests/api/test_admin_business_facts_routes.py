@@ -777,6 +777,7 @@ class TestBusinessFactsDelete:
     ):
         """Test deleting non-existent fact."""
         mock_world_model_service.delete_fact.return_value = False
+        mock_world_model_service.get_fact_by_id.return_value = None
 
         with patch('api.admin.business_facts_routes.WorldModelService', return_value=mock_world_model_service):
             response = authenticated_admin_client.delete(

@@ -296,10 +296,13 @@ async def delete_fact(
     wm = WorldModelService(workspace_id)
     
     success = await wm.delete_fact(fact_id)
-    if not success:
+    if success:
+        return {"status": "deleted", "id": fact_id}
+
+    if await wm.get_fact_by_id(fact_id) is None:
         raise router.not_found_error("Business fact", fact_id)
-    
-    return {"status": "deleted", "id": fact_id}
+
+    raise router.internal_error("Failed to save fact deletion")
 
 
 @router.post("/upload", response_model=ExtractionResponse)
@@ -492,7 +495,9 @@ async def verify_citation(
     
     # Update verification status
     new_status = "verified" if all_valid else "outdated"
-    await wm.update_fact_verification(fact_id, new_status)
+    updated = await wm.update_fact_verification(fact_id, new_status)
+    if updated is False:
+        raise router.internal_error("Failed to update fact verification")
     
     return {
         "fact_id": fact_id,

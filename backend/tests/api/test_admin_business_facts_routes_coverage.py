@@ -584,6 +584,7 @@ class TestDeleteFactEndpoint:
         """Cover deletion of nonexistent fact."""
         mock_wm = Mock()
         mock_wm.delete_fact = AsyncMock(return_value=False)
+        mock_wm.get_fact_by_id = AsyncMock(return_value=None)
         mock_wm_class.return_value = mock_wm
 
         response = client.delete("/api/admin/governance/facts/nonexistent")

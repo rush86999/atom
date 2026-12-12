@@ -482,6 +482,7 @@ class TestBusinessFactsRoutesCoverage:
         """Cover delete_fact with 404 error (lines 224-226)"""
         mock_wm = AsyncMock()
         mock_wm.delete_fact = AsyncMock(return_value=False)
+        mock_wm.get_fact_by_id = AsyncMock(return_value=None)
         with patch('api.admin.business_facts_routes.WorldModelService', return_value=mock_wm), \
              patch('api.admin.business_facts_routes.get_current_user', return_value=admin_headers):
             response = test_client.delete("/api/admin/governance/facts/non-existent-id", headers=admin_headers)

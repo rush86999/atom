@@ -292,19 +292,48 @@ class JITVerificationWorker:
             facts = await wm.list_all_facts(limit=10000)
 
             updated_count = 0
+            outdated_count = 0
+            update_failed = False
+            secondary_results = {}
             for fact in facts:
-                if job.citation in fact.citations:
-                    # Update verification status
-                    new_status = "verified" if result.exists else "outdated"
-                    await wm.update_fact_verification(fact.id, new_status)
-                    updated_count += 1
+                if fact.verification_status == "deleted":
+                    continue
+                if job.citation not in fact.citations:
+                    continue
 
-            # Update metrics
+                if len(fact.citations) == 1:
+                    new_status = "verified" if result.exists else "outdated"
+                else:
+                    new_status = "outdated"
+                    if result.exists:
+                        new_status = "verified"
+                        for other in fact.citations:
+                            if other == job.citation:
+                                continue
+                            if other not in secondary_results:
+                                secondary_results[other] = await self._cache.verify_citation(other)
+                            if not secondary_results[other].exists:
+                                new_status = "outdated"
+                                break
+
+                persisted = await wm.update_fact_verification(fact.id, new_status)
+                if persisted is False:
+                    if not update_failed:
+                        self._metrics.failed_count += 1
+                    update_failed = True
+                else:
+                    updated_count += 1
+                    if new_status == "outdated":
+                        outdated_count += 1
+
+            self._metrics.stale_facts += outdated_count
+            if update_failed:
+                return False
+
             if result.exists:
                 self._metrics.verified_count += 1
                 logger.debug(f"Citation verified: {job.citation} (updated {updated_count} facts)")
             else:
-                self._metrics.stale_facts += updated_count
                 logger.warning(f"Citation outdated: {job.citation} (marked {updated_count} facts as outdated)")
 
             return True
@@ -330,18 +359,22 @@ class JITVerificationWorker:
         if not fact:
             logger.warning(f"Fact {fact_id} not found")
             return {}
+        if fact.verification_status == "deleted":
+            return {}
 
-        # Verify all citations
         results = {}
         for citation in fact.citations:
-            result = await self._cache.verify_citation(citation, force_refresh=True)
-            results[citation] = result
+            results[citation] = await self._cache.verify_citation(
+                citation, force_refresh=True
+            )
 
-            # Update fact status
-            if not result.exists:
-                await wm.update_fact_verification(fact_id, "outdated")
+        if any(not verification.exists for verification in results.values()):
+            persisted = await wm.update_fact_verification(fact_id, "outdated")
+            if persisted is False:
+                raise RuntimeError(
+                    f"Failed to persist outdated status for fact {fact_id}"
+                )
 
-        # Update access counts
         for citation in fact.citations:
             self._citation_access_count[citation] += 1
 

@@ -2426,6 +2426,53 @@ class LanceDBHandler:
             logger.error(f"Failed to delete rows from '{table_name}': {e}")
             return False
 
+    def list_business_fact_rows(self, *, limit: int, status=None, domain=None) -> list[dict[str, Any]]:
+        self._ensure_db()
+        if self.db is None:
+            raise DocumentListingUnavailable
+
+        table = self.get_table("business_facts")
+        if table is None:
+            return []
+
+        rows: list[dict[str, Any]] = []
+        if limit <= 0:
+            return rows
+
+        escaped_workspace_id = str(self.workspace_id).replace("'", "''")
+        scanner = table.to_lance().scanner(
+            columns=["metadata"],
+            filter=f"workspace_id = '{escaped_workspace_id}'",
+            batch_size=256,
+        )
+
+        for batch in scanner.to_batches():
+            for item in batch.to_pylist():
+                try:
+                    meta = json.loads(item.get("metadata"))
+                except (TypeError, ValueError):
+                    continue
+
+                if not isinstance(meta, dict):
+                    continue
+                if not meta.get("id") or not meta.get("fact"):
+                    continue
+
+                if status is not None:
+                    if meta.get("verification_status") != status:
+                        continue
+                elif meta.get("verification_status") == "deleted":
+                    continue
+
+                if domain is not None and meta.get("domain") != domain:
+                    continue
+
+                rows.append({"metadata": meta})
+                if len(rows) >= limit:
+                    return rows
+
+        return rows
+
     def list_documents(
         self, table_name: str, limit: int = 20, offset: int = 0
     ) -> list[dict[str, Any]]:

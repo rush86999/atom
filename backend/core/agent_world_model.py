@@ -544,9 +544,10 @@ class WorldModelService:
         """Update the verification status of a business fact.
 
         B-2 (data-journey trace): aligned replace — the corrected version is
-        written back under doc_id == fact_id and prior versions are removed
-        (append-only store would otherwise leave a stale duplicate whose
-        top-level id matches nothing)."""
+        written back under doc_id == fact_id with replace_existing=True, so
+        the store updates the matching row in place instead of deleting and
+        re-inserting it.
+        """
         try:
             res = None
             try:
@@ -576,28 +577,39 @@ class WorldModelService:
                 return False
 
             meta = dict(res.get("metadata") or {})
+
+            meta_id = meta.get("id")
+            if meta_id is not None and meta_id != fact_id:
+                return False
             meta["id"] = fact_id
-            # Bug #5: capture OLD status BEFORE setting the new one.
-            # Previously meta["verification_status"] was set to the new
-            # status before the replace(), so it searched for and
-            # replaced the new string with itself (a no-op).
+
+            row_workspace = res.get("workspace_id")
+            if row_workspace is not None and row_workspace != self.workspace_id:
+                return False
+
             old_status = meta.get("verification_status", "unverified")
+            if str(old_status).strip().lower() == "deleted":
+                return False
             meta["verification_status"] = status
             meta["last_verified"] = datetime.now(timezone.utc).isoformat()
 
-            new_text = (res.get("text") or "").replace(
-                f"Status: {old_status}", f"Status: {status}"
+            text = res.get("text") or ""
+            import re
+
+            trailing_status = re.compile(
+                r"(?m)(?P<label>^[ \t]*Status:[ \t]*)"
+                + re.escape(str(old_status))
+                + r"(?P<tail>[ \t]*(?:\r?\n[ \t]*)*)\Z"
+            )
+            new_text = trailing_status.sub(
+                lambda match: (
+                    f"{match.group('label')}{status}{match.group('tail')}"
+                ),
+                text,
+                count=1,
             )
 
-            if hasattr(self.db, "delete_documents_by_id"):
-                try:
-                    await asyncio.to_thread(
-                        self.db.delete_documents_by_id, self.facts_table_name, fact_id
-                    )
-                except Exception:  # noqa: BLE001 — best-effort cleanup
-                    pass
-
-            await asyncio.to_thread(
+            result = await asyncio.to_thread(
                 self.db.add_document,
                 table_name=self.facts_table_name,
                 text=new_text,
@@ -605,7 +617,11 @@ class WorldModelService:
                 metadata=meta,
                 user_id="fact_system",
                 doc_id=fact_id,
+                replace_existing=True,
             )
+            if not result:
+                return False
+
             logger.info(f"Updated fact {fact_id} status to {status}")
             return True
         except Exception as e:
@@ -752,14 +768,21 @@ class WorldModelService:
             List of BusinessFact objects
         """
         try:
-            # Search with empty query to get all facts
-            results = await asyncio.to_thread(
-                self.db.search,
-                table_name=self.facts_table_name,
-                query="",
-                limit=limit * 2  # Fetch extra for filtering
-            )
-            
+            if callable(getattr(type(self.db), "list_business_fact_rows", None)):
+                results = await asyncio.to_thread(
+                    self.db.list_business_fact_rows,
+                    limit=limit,
+                    status=status,
+                    domain=domain,
+                )
+            else:
+                results = await asyncio.to_thread(
+                    self.db.search,
+                    table_name=self.facts_table_name,
+                    query="",
+                    limit=limit * 2,
+                )
+
             facts = []
             for res in results:
                 meta = res.get("metadata", {})
