@@ -78,6 +78,25 @@ function userFacingError(err: unknown, fallback: string): string {
   return fallback;
 }
 
+function summaryTimestamp(
+  value?: string | null,
+): { iso: string; text: string } | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const timestamp = new Date(value);
+  if (Number.isNaN(timestamp.getTime())) return null;
+  return {
+    iso: value,
+    text: timestamp.toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }),
+  };
+}
+
 function sourceKey(source: AssignmentSource): string {
   if (source.document_id) return `document:${source.document_id}`;
   return `${source.dataset_name || ""}::${source.sheet || ""}`;
@@ -463,6 +482,7 @@ export function AssignmentPanel({
     scopeQuery: "",
     employeeDecides: false,
   });
+  const [correctsRunId, setCorrectsRunId] = useState("");
   const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum">("guided");
   const [quoteLines, setQuoteLines] = useState<QuoteLineDraft[]>([
     emptyQuoteLine(),
@@ -491,6 +511,7 @@ export function AssignmentPanel({
     try {
       const scope = await currentLaunchScope();
       setPendingLaunch(readLaunchIntent(scope));
+      setCorrectsRunId("");
       setLaunchReady(true);
     } catch (err) {
       setError(userFacingError(err, "Original task submission could not be inspected."));
@@ -647,6 +668,10 @@ export function AssignmentPanel({
 
   const selectedSource =
     sources.find((source) => sourceKey(source) === selectedSourceKey) || null;
+  const completedSummaries = summaries.filter(
+    (item) =>
+      item.assignment.state === "completed" || item.status === "completed"
+  );
   const quoteSourceColumns = realSourceColumns(selectedSource);
   const quotePriceColumns = (selectedSource?.numeric_columns || []).filter(
     (column) =>
@@ -834,6 +859,7 @@ export function AssignmentPanel({
           scopeQuery: "",
           employeeDecides: false,
         });
+        setCorrectsRunId("");
         setRowFilterColumn("");
         setRowFilterValue("");
         setQuotePriceCurrencyMode("column");
@@ -867,6 +893,7 @@ export function AssignmentPanel({
               content: startDraft.content.trim() || undefined,
             }],
         task_context: taskContext,
+        ...(correctsRunId ? { corrects_run_id: correctsRunId } : {}),
       };
       const measureValue = measure === "__custom__"
         ? customMeasure.trim()
@@ -1054,6 +1081,7 @@ export function AssignmentPanel({
         scopeQuery: "",
         employeeDecides: false,
       });
+      setCorrectsRunId("");
       setQuoteMode("guided");
       setQuoteLines([emptyQuoteLine()]);
       setQuoteCurrency("");
@@ -1097,6 +1125,7 @@ export function AssignmentPanel({
       }
       const result = await runLaunchIntent(current, action);
       finishLaunchIntent(current); setPendingLaunch(null);
+      setCorrectsRunId("");
       if (result.cancelled === true) {
         setNotice("The original submission was discarded. No task was started.");
       } else {
@@ -1217,6 +1246,47 @@ export function AssignmentPanel({
           aria-label="Assignment objective"
           data-testid="assignment-objective-input"
         />
+        {!startDraft.employeeDecides && completedSummaries.length ? (
+          <>
+            <details className="rounded border bg-white p-1.5">
+              <summary className="cursor-pointer text-[10px] font-medium">
+                Link a correction
+              </summary>
+              <div className="mt-1 space-y-1">
+                <select
+                  value={correctsRunId}
+                  onChange={(e) => setCorrectsRunId(e.target.value)}
+                  className="w-full rounded border px-1.5 py-1"
+                  aria-label="Corrects assignment"
+                  data-testid="assignment-correction-select"
+                  disabled={busy || pendingLaunch !== null}
+                >
+                  <option value="">None</option>
+                  {completedSummaries.map((item) => (
+                    <option key={item.run_id} value={item.run_id}>
+                      {item.assignment.objective || "Untitled assignment"}
+                      {" · "}
+                      {item.run_id}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-muted-foreground">
+                  The original stays unchanged and no settings are copied.
+                </p>
+              </div>
+            </details>
+            {correctsRunId ? (
+              <p
+                className="rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+                data-testid="assignment-correction-reminder"
+              >
+                This correction will link to run{" "}
+                <span className="break-all font-mono">{correctsRunId}</span>.
+                The original stays unchanged and no settings are copied.
+              </p>
+            ) : null}
+          </>
+        ) : null}
         <select
           value={selectedAgentId}
           onChange={(e) => setSelectedAgentId(e.target.value)}
@@ -1867,7 +1937,8 @@ export function AssignmentPanel({
           <input
             type="checkbox"
             checked={startDraft.employeeDecides}
-            onChange={(e) =>
+            onChange={(e) => {
+              setCorrectsRunId("");
               setStartDraft((d) => ({
                 ...d,
                 employeeDecides: e.target.checked,
@@ -1876,8 +1947,8 @@ export function AssignmentPanel({
                   e.target.checked && d.deliverableKind === "document_reply"
                     ? ""
                     : d.deliverableKind,
-              }))
-            }
+              }));
+            }}
             aria-label="Let the employee decide the next work"
             data-testid="assignment-employee-decides-checkbox"
             disabled={isDocumentReply}
@@ -2040,47 +2111,82 @@ export function AssignmentPanel({
         <p className="text-muted-foreground">No durable assignments yet.</p>
       ) : (
         <div className="space-y-1">
-          {summaries.map((item) => (
-            <button
-              key={item.run_id}
-              type="button"
-              data-testid={`assignment-summary-${item.run_id}`}
-              onClick={() => setSelected(item.run_id)}
-              className={`w-full rounded border px-2 py-1.5 text-left ${
-                selected === item.run_id ? "border-indigo-400 bg-indigo-50" : ""
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium">
-                  {item.assignment.objective || "Untitled assignment"}
-                </span>
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                    STATE_STYLES[item.assignment.state] || STATE_STYLES.planned
-                  }`}
-                >
-                  {item.assignment.state}
-                </span>
-              </div>
-              {item.assignment.current_action ? (
-                <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                  Current: {item.assignment.current_action}
-                </p>
-              ) : null}
-              {item.assignment.progress ? (
-                <p
-                  className="mt-0.5 text-[10px] text-muted-foreground"
-                  data-testid="assignment-list-progress"
-                >
-                  {item.assignment.progress.completed_steps}/
-                  {item.assignment.progress.required_steps} steps
-                  {item.assignment.progress.waiting_steps
-                    ? ` · ${item.assignment.progress.waiting_steps} waiting`
-                    : ""}
-                </p>
-              ) : null}
-            </button>
-          ))}
+          {summaries.map((item) => {
+            const objective =
+              item.assignment.objective || "Untitled assignment";
+            const repeats =
+              summaries.filter(
+                (other) =>
+                  (other.assignment.objective || "Untitled assignment")
+                  === objective,
+              ).length > 1;
+            const runPrefix = item.run_id.slice(0, 8);
+            const prefixCollision = summaries.some(
+              (other) =>
+                other.run_id !== item.run_id
+                && other.run_id.slice(0, 8) === runPrefix,
+            );
+            const runLabel = prefixCollision ? item.run_id : runPrefix;
+            const timestamp = summaryTimestamp(item.created_at);
+
+            return (
+              <button
+                key={item.run_id}
+                type="button"
+                data-testid={`assignment-summary-${item.run_id}`}
+                onClick={() => setSelected(item.run_id)}
+                className={`w-full rounded border px-2 py-1.5 text-left ${
+                  selected === item.run_id ? "border-indigo-400 bg-indigo-50" : ""
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-medium">
+                    {objective}
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                      STATE_STYLES[item.assignment.state] || STATE_STYLES.planned
+                    }`}
+                  >
+                    {item.assignment.state}
+                  </span>
+                </div>
+                {repeats ? (
+                  <p
+                    className="mt-0.5 truncate text-[10px] text-muted-foreground"
+                    data-testid={`assignment-summary-identity-${item.run_id}`}
+                  >
+                    {timestamp ? (
+                      <>
+                        <time dateTime={timestamp.iso}>
+                          {timestamp.text}
+                        </time>
+                        {" · "}
+                      </>
+                    ) : null}
+                    Run {runLabel}
+                  </p>
+                ) : null}
+                {item.assignment.current_action ? (
+                  <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                    Current: {item.assignment.current_action}
+                  </p>
+                ) : null}
+                {item.assignment.progress ? (
+                  <p
+                    className="mt-0.5 text-[10px] text-muted-foreground"
+                    data-testid="assignment-list-progress"
+                  >
+                    {item.assignment.progress.completed_steps}/
+                    {item.assignment.progress.required_steps} steps
+                    {item.assignment.progress.waiting_steps
+                      ? ` · ${item.assignment.progress.waiting_steps} waiting`
+                      : ""}
+                  </p>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -2105,6 +2211,23 @@ export function AssignmentPanel({
                 ? ` · teaching ${detail.assignment.teaching_revision}`
                 : ""}
             </p>
+            {detail.corrects_run_id ? (
+              <p className="text-[10px] text-indigo-700">
+                <a
+                  className="underline"
+                  data-testid="assignment-original-link"
+                  href={`/assignments?run=${encodeURIComponent(
+                    detail.corrects_run_id
+                  )}`}
+                >
+                  Open original assignment
+                </a>
+                {" · Run "}
+                <span className="break-all font-mono">
+                  {detail.corrects_run_id}
+                </span>
+              </p>
+            ) : null}
             {detail.employee_job ? (
               <div
                 className="mt-1 rounded bg-slate-50 px-2 py-1 text-[10px]"
@@ -2492,7 +2615,8 @@ export function AssignmentPanel({
                       <span className="font-medium">
                         Result: {s.result_value} {s.result_unit || ""}
                       </span>
-                      {s.result_measure ? (
+                      {s.result_measure
+                      && s.result_measure.trim() !== (s.result_unit || "").trim() ? (
                         <span className="text-muted-foreground">
                           {" "}· {s.result_measure}
                         </span>
