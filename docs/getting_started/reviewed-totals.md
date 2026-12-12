@@ -5,6 +5,27 @@ Run the [sample workspace](quick-start.md) first. In **Assignments**, select
 reply**. This creates two separate downloads. Atom does not select a recipient,
 attach the document or send a message.
 
+## Find a sheet outside the initial list
+
+In **Assignments**, enter a distinctive file or sheet name under **Start
+durable work** and choose **Find sources**. The initial list includes
+up to 50 sheets. Search adds matching options to the existing lists and
+keeps your current selection. Select the workbook and sheet explicitly
+before mapping columns. For a question on an existing run, use the source
+list under that question.
+
+For example, search for a maintenance register to count overdue checks,
+an expense report to reconcile costs, or a price list to prepare a quote.
+If several sheets share a name, include the workbook name and check both
+names before starting. **Refresh data** returns to the recent list.
+
+**Find sources** searches active sheets across the workspace, including
+older workbooks. Use the exact sheet or file name to bring it to the top.
+For example, search for `料金表` to find a sheet with that name. The picker
+returns up to 50 matching sheets. For uploaded documents, search for part
+of the filename, including accents. If nothing appears, check the spelling
+and whether the source has finished syncing.
+
 ## Check one item in a report
 
 1. Enter an objective such as “Summarize equipment expenses for the laser nozzle pack.”
@@ -78,6 +99,32 @@ revision. For formulas, Atom reads the saved result. Recalculate and save
 the workbook first if the inputs may have changed. To correct a quote,
 start a new assignment against the intended revision and retain the old
 one for comparison.
+
+## Count overdue maintenance checks
+
+Create a worksheet named **Maintenance register** with these three checks.
+
+| ID | Status |
+| --- | --- |
+| Pump-A | Overdue |
+| Valve-B | Done |
+| Lift-C | Overdue |
+
+Upload the workbook. In **Assignments**, choose an agent and the worksheet.
+If the sheet is missing, [find it by name](#find-a-sheet-outside-the-initial-list).
+Enter “Count overdue maintenance checks” and use `operations` as the business
+context. Choose **Document** and **Count rows**. Change **All rows** to
+**Status** and enter `Overdue` exactly. Start the assignment.
+
+Download the report. Look for **2 matching rows** and check **Pump-A** and
+**Lift-C** against rows **2** and **4** of the recorded source revision.
+**Valve-B** should be absent. This counts rows already marked overdue.
+It does not calculate lateness from a due date.
+
+With this layout, **ID** supplies the labels in Findings. With **Equipment**
+instead of **ID**, the report uses worksheet row numbers. Compare those
+numbers with the recorded version before acting, especially if someone has
+since sorted the sheet. Use identifiers suitable for the report’s audience.
 
 ## Count completed training records
 

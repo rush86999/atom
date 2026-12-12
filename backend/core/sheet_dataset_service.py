@@ -1786,7 +1786,8 @@ def materialize_sheet_bytes_sync(
 
 
 def find_entries_sync(query: str = "", user_id: Optional[str] = None,
-                      workspace_id: Optional[str] = None, limit: int = 20) -> List[Dict[str, Any]]:
+                      workspace_id: Optional[str] = None, limit: int = 20,
+                      *, exhaustive: bool = False) -> List[Dict[str, Any]]:
     """Catalog search for agents: token match over dataset/file/sheet names,
     active rows only, freshest first. Scoped by workspace when known; the
     catalog is a per-deployment derived cache, so NO user filter when only
@@ -1796,6 +1797,129 @@ def find_entries_sync(query: str = "", user_id: Optional[str] = None,
 
     tokens = [t for t in re.split(r"[^a-z0-9]+", (query or "").lower()) if len(t) > 1]
     with _catalog_session() as db:
+        if exhaustive and query:
+            # Explicit picker searches must also see relevant rows older than
+            # the newest 500. Walk the active workspace catalog in bounded
+            # batches of search metadata, discard revoked lineage before the
+            # result limit, and load full rows only for the winning hits.
+            import heapq
+
+            from sqlalchemy.orm import load_only
+
+            folded_query = query.strip().casefold()
+            raw_tokens = re.findall(
+                r"[^\W_]+", folded_query, re.UNICODE)
+            # Single ASCII characters are handled by the exact whole-query
+            # comparison below, not by broad substring token matching.
+            search_tokens = [
+                token for token in raw_tokens
+                if len(token) > 1 or not token.isascii()
+            ]
+            max_results = max(0, int(limit))
+            if not raw_tokens or not max_results:
+                # An explicit punctuation-only query is not a blank query; it
+                # must not fall back to unrelated newest rows.
+                return []
+
+            metadata = (
+                DatasetEntry.id,
+                DatasetEntry.workspace_id,
+                DatasetEntry.source_kind,
+                DatasetEntry.external_id,
+                DatasetEntry.source_document_id,
+                DatasetEntry.dataset_name,
+                DatasetEntry.file_name,
+                DatasetEntry.entity_name,
+                DatasetEntry.source,
+                DatasetEntry.ingested_at,
+                DatasetEntry.status,
+                DatasetEntry.superseded_by,
+            )
+            q = db.query(DatasetEntry).filter(DatasetEntry.status == "active")
+            if workspace_id:
+                q = q.filter(DatasetEntry.workspace_id == workspace_id)
+            q = q.options(load_only(*metadata)).order_by(
+                DatasetEntry.ingested_at.desc())
+
+            best = []
+
+            def _rank(row: Any) -> tuple:
+                sheet = str(row.entity_name or "").strip().casefold()
+                file_name = str(row.file_name or "").strip().casefold()
+                stem = (
+                    file_name.rsplit(".", 1)[0]
+                    if "." in file_name else file_name)
+                # Only the complete query is an exact sheet/file/stem hit.
+                exact = int(folded_query in (sheet, file_name, stem))
+                hay = " ".join(
+                    str(value) for value in (
+                        row.dataset_name, row.file_name,
+                        row.entity_name, row.source)
+                    if value
+                ).casefold()
+                score = sum(
+                    1 for token in search_tokens if token in hay)
+                return exact, score
+
+            def _consider(rows: List[Any]) -> None:
+                matched = []
+                for row in rows:
+                    exact, score = _rank(row)
+                    # Score metadata first so unrelated rows never trigger
+                    # lineage lookups in _filter_live_entries.
+                    if not exact and not score:
+                        continue
+                    matched.append((row.id, exact, score, row))
+                if not matched:
+                    return
+                ranks = {
+                    row_id: (exact, score)
+                    for row_id, exact, score, _ in matched
+                }
+                for row in _filter_live_entries(
+                        db, [item[3] for item in matched]):
+                    exact, score = ranks[row.id]
+                    ingested = getattr(row, "ingested_at", None)
+                    recency = (
+                        ingested.timestamp()
+                        if hasattr(ingested, "timestamp") else 0.0)
+                    key = (exact, score, recency, str(row.id))
+                    if len(best) < max_results:
+                        heapq.heappush(best, (key, row.id))
+                    elif key > best[0][0]:
+                        heapq.heapreplace(best, (key, row.id))
+
+            batch = []
+            for row in q.yield_per(200):
+                batch.append(row)
+                if len(batch) >= 200:
+                    _consider(batch)
+                    batch = []
+            if batch:
+                _consider(batch)
+
+            if not best:
+                return []
+            ordered = sorted(
+                best, key=lambda item: item[0], reverse=True)
+            ids = [row_id for _, row_id in ordered]
+            final_q = db.query(DatasetEntry).filter(
+                DatasetEntry.id.in_(ids),
+                DatasetEntry.status == "active",
+            )
+            if workspace_id:
+                final_q = final_q.filter(
+                    DatasetEntry.workspace_id == workspace_id)
+            by_id = {
+                row.id: row
+                for row in _filter_live_entries(
+                    db, final_q.populate_existing().all())
+            }
+            return [
+                _entry_to_dict(by_id[row_id])
+                for row_id in ids if row_id in by_id
+            ]
+
         q = db.query(DatasetEntry).filter(DatasetEntry.status == "active")
         if workspace_id:
             q = q.filter(DatasetEntry.workspace_id == workspace_id)
