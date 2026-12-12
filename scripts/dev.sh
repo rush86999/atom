@@ -53,16 +53,44 @@ npm run dev -- -p "$FRONTEND_PORT" &
 FRONTEND_PID=$!
 cd ..
 
-echo ""
-echo "✅ Atom is running!"
-echo "   Frontend: http://localhost:$FRONTEND_PORT"
-echo "   Backend:  http://localhost:$BACKEND_PORT"
-echo "   Swagger:  http://localhost:$BACKEND_PORT/docs"
-echo ""
-echo "   Admin sign-in: admin@example.com (password in backend/logs/bootstrap_admin_password.txt)"
-echo ""
-echo "Press Ctrl+C to stop both."
+# Trap Ctrl+C and kill both processes (and their children) before any waiting,
+# including the readiness wait below.
+trap "kill $BACKEND_PID $FRONTEND_PID 2>/dev/null || true; exit 0" INT TERM
 
-# Trap Ctrl+C and kill both processes (and their children)
-trap "kill $BACKEND_PID $FRONTEND_PID 2>/dev/null; exit 0" INT TERM
+echo ""
+echo "Waiting for backend and frontend readiness..."
+
+set +e
+python3 scripts/dev_readiness.py \
+    --backend-port "$BACKEND_PORT" \
+    --frontend-port "$FRONTEND_PORT" \
+    --backend-pid "$BACKEND_PID" \
+    --frontend-pid "$FRONTEND_PID"
+READY_STATUS=$?
+set -e
+
+if [ "$READY_STATUS" -eq 130 ]; then
+    kill "$BACKEND_PID" "$FRONTEND_PID" 2>/dev/null || true
+    exit 0
+elif [ "$READY_STATUS" -eq 2 ]; then
+    echo ""
+    echo "⚠️  Startup readiness timed out; dev servers were left running."
+    echo "   Fix the route reported above, or press Ctrl+C to stop them."
+elif [ "$READY_STATUS" -ne 0 ]; then
+    echo ""
+    echo "❌ Startup failed; stopping both dev servers."
+    kill "$BACKEND_PID" "$FRONTEND_PID" 2>/dev/null || true
+    exit 1
+else
+    echo ""
+    echo "✅ Atom is running!"
+    echo "   Frontend: http://localhost:$FRONTEND_PORT"
+    echo "   Backend:  http://localhost:$BACKEND_PORT"
+    echo "   Swagger:  http://localhost:$BACKEND_PORT/docs"
+    echo ""
+    echo "   Admin sign-in: admin@example.com (password in backend/logs/bootstrap_admin_password.txt)"
+    echo ""
+    echo "Press Ctrl+C to stop both."
+fi
+
 wait

@@ -92,13 +92,10 @@ specialist.
 
 ## 5. Open the frontend UI
 
-If you haven't already:
-```bash
-cd frontend-nextjs && npm run dev
-```
-
-Open http://localhost:3001 and sign in with `admin@example.com` + the
-password from `backend/logs/bootstrap_admin_password.txt`.
+If `make dev` is already running, use its printed frontend URL. Otherwise,
+run `make dev` from the repository root and wait for **Atom is running!**.
+The default sign-in page is http://localhost:3001/login. Use the local
+bootstrap account described in [Quick Start](quick-start.md#3-start-the-app).
 
 The UI gives you:
 - **Dashboard** — agents, runs, governance state
