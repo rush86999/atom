@@ -225,3 +225,9 @@ A proposal to skip the required wait, branch away, revise it or redirect
 execution to a different step needs review. Inspect the proposed action
 and the plan before continuing. Approving this hold does not perform
 the rejected action. Choose a normal advance or a matching wait instead.
+
+If the exact wait is the final step, check that the matching event marks
+that step done and records its step ID in the wake history. A further
+ADVANCE or WAIT on that completed step should request human review.
+Verify the goal outcome separately. For example, receipt of a proof
+confirms delivery but says nothing about whether the proof was accepted.

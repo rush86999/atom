@@ -783,7 +783,7 @@ class GoalRunService:
     # ------------------------------------------------------------ waits
 
     @staticmethod
-    def _planned_wait_successor(run, planned_wait_id, spec):
+    def _planned_wait_index(run, planned_wait_id, spec):
         if not planned_wait_id:
             return None
         plan = run.plan or []
@@ -812,9 +812,7 @@ class GoalRunService:
             for key, value in required.items():
                 if key not in proposed or str(proposed[key]) != str(value):
                     return None
-        successor = plan[index + 1] if index + 1 < len(plan) else {}
-        sid = successor.get("id") if isinstance(successor, dict) else None
-        return sid if sid not in (None, "") else None
+        return index
 
     def set_wait(self, run_id: str, spec: Dict[str, Any], *,
                  planned_wait_id: Optional[str] = None) -> Dict[str, Any]:
@@ -837,12 +835,22 @@ class GoalRunService:
                 raise ValueError(
                     "invalid wait spec: " + "; ".join(wait_errors))
             spec = normalized
+            spec.pop("_terminal_wait_id", None)
 
-            successor_id = self._planned_wait_successor(
+            plan = run.plan or []
+            wait_index = self._planned_wait_index(
                 run, planned_wait_id, spec)
-            if successor_id is not None:
-                run.cursor = successor_id
-            run.waiting_on = {**spec, "created_at": _iso()}
+            terminal_wait = (wait_index is not None
+                             and wait_index == len(plan) - 1)
+            if wait_index is not None and not terminal_wait:
+                successor = plan[wait_index + 1]
+                sid = successor.get("id") if isinstance(successor, dict) else None
+                if sid not in (None, ""):
+                    run.cursor = sid
+            waiting_on = {**spec, "created_at": _iso()}
+            if terminal_wait:
+                waiting_on["_terminal_wait_id"] = planned_wait_id
+            run.waiting_on = waiting_on
             run.status = "waiting"
             self._bump_material(run)
             session.commit()
@@ -881,16 +889,35 @@ class GoalRunService:
             matched_by = self._match_wait(spec, event or {})
             if not matched_by:
                 return {"consumed": False, "reason": "event does not match wait spec"}
+            plan = run.plan or []
+            terminal_id = str(spec.get("_terminal_wait_id") or "") or None
+            wait_index = self._planned_wait_index(run, terminal_id, spec)
+            terminal_match = (terminal_id is not None
+                              and wait_index is not None
+                              and wait_index == len(plan) - 1)
+            wake_entry = {
+                "ts": _iso(), "kind": "wake",
+                "event_id": str((event or {}).get("event_id") or ""),
+                "event": {k: v for k, v in (event or {}).items()
+                          if k in ("event", "from", "subject", "summary", "source",
+                                   "correlation_id", "message_id", "thread_id")},
+                "matched_by": matched_by}
+            plan_update = None
+            if terminal_match:
+                wake_entry["step_id"] = terminal_id
+                plan_update = [
+                    dict(s) if isinstance(s, dict) else s for s in plan]
+                plan_update[-1]["done"] = True
             log = list(run.decision_log or [])
-            log.append({"ts": _iso(), "kind": "wake",
-                        "event_id": str((event or {}).get("event_id") or ""),
-                        "event": {k: v for k, v in (event or {}).items()
-                                  if k in ("event", "from", "subject", "summary", "source",
-                                           "correlation_id", "message_id", "thread_id")},
-                        "matched_by": matched_by})
+            log.append(wake_entry)
             # Replacing a wait increments its material revision. Claim only
             # the revision matched above, including when both versions are
             # still waiting. A concurrent consumer or replacement wins.
+            updates = {"waiting_on": None, "status": "active",
+                       "decision_log": log,
+                       "material_revision": GoalRun.material_revision + 1}
+            if plan_update is not None:
+                updates["plan"] = plan_update
             updated = session.query(GoalRun).filter(
                 GoalRun.id == run_id,
                 GoalRun.workspace_id == run.workspace_id,
@@ -899,9 +926,7 @@ class GoalRunService:
                 GoalRun.material_revision == run.material_revision,
                 GoalRun.waiting_on.isnot(None),
             ).update(
-                {"waiting_on": None, "status": "active",
-                 "decision_log": log,
-                 "material_revision": GoalRun.material_revision + 1},
+                updates,
                 synchronize_session=False,
             )
             if updated != 1:
@@ -1630,6 +1655,20 @@ class GoalRunService:
                 or declared_event.lower() in ("timer", "any", "*")
                 or not isinstance(required_exact, dict) or not required_exact):
             return decision
+
+        final_step = plan[-1] if plan and isinstance(plan[-1], dict) else None
+        if (kind in ("ADVANCE", "WAIT") and final_step is step
+                and step.get("done") is True):
+            return {
+                "decision": "ASK_HUMAN",
+                "rationale": "The event for the final exact wait_for step "
+                             "has already arrived. Verify the outcome before "
+                             "completing the goal; advancing or waiting would "
+                             "re-arm it.",
+                "validation_errors": [
+                    "final exact wait_for step is already marked done"],
+                "invalid_decision": decision,
+            }
 
         target_step = decision.get("target_step")
         target_is_set = bool(target_step)

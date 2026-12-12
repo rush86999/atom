@@ -1418,3 +1418,141 @@ def test_revise_current_without_target_is_held_without_updates(backend):
     assert "parameter_updates" not in held
     assert "target_step" not in held
     assert run["cursor"] == "wait-1"
+
+
+def _wait_decision(rationale="wait"):
+    return {"decision": "WAIT", "rationale": rationale, "confidence": 0.9,
+            "wait_spec": {"event": DECLARED_WAIT_EVENT,
+                          "match_exact": dict(DECLARED_WAIT_EXACT)}}
+
+
+def _steps(run):
+    return {step["id"]: step for step in run["plan"]}
+
+
+@pytest.mark.parametrize("initial", [
+    _wait_decision(),
+    {"decision": "ADVANCE", "confidence": 0.9},
+    {"decision": "ADVANCE", "target_step": "wait-1", "confidence": 0.9},
+])
+def test_public_route_exact_declared_wait_wakes_final_wait_once(
+        route_world, monkeypatch, initial):
+    plan = _declared_wait_plan()[:1]
+    wait_step_id = plan[0]["id"]
+    advance_decision = {"decision": "ADVANCE", "confidence": 0.9}
+    _script_default_router(monkeypatch, initial, advance_decision)
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_dormant(client)
+    _install_plan(route_world, run_id, plan)
+
+    assert client.post(f"/api/goal-runs/{run_id}/advance").status_code == 200
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "waiting"
+    assert detail["waiting_on"]["event"] == DECLARED_WAIT_EVENT
+
+    wrong = client.post("/api/goal-runs/events", json={
+        "event": DECLARED_WAIT_EVENT,
+        "payload": dict(DECLARED_WAIT_EXACT, invoice_id="INV-9999")})
+    assert wrong.status_code == 200
+    assert wrong.json()["woke"] == []
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["status"] == "waiting"
+    assert [e["step_id"] for e in detail["decision_log"]
+            if e["kind"] == "wake"] == []
+
+    woken = client.post("/api/goal-runs/events", json={
+        "event": DECLARED_WAIT_EVENT, "payload": dict(DECLARED_WAIT_EXACT)})
+    assert woken.status_code == 200
+    assert woken.json()["woke"] == [run_id]
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert detail["plan"][-1]["id"] == wait_step_id
+    assert detail["plan"][-1].get("done") is True
+    assert detail["cursor"] == wait_step_id
+    assert detail["status"] == "paused_hitl"
+    assert detail["waiting_on"] is None
+    assert detail["pending_decision"]["decision"] == "ASK_HUMAN"
+    assert "original_decision" not in detail["pending_decision"]
+    assert [e["step_id"] for e in detail["decision_log"]
+            if e["kind"] == "wake"] == ["wait-1"]
+
+    duplicate = client.post("/api/goal-runs/events", json={
+        "event": DECLARED_WAIT_EVENT, "payload": dict(DECLARED_WAIT_EXACT)})
+    assert duplicate.status_code == 200
+    assert duplicate.json()["woke"] == []
+    detail = client.get(f"/api/goal-runs/{run_id}").json()
+    assert [e["step_id"] for e in detail["decision_log"]
+            if e["kind"] == "wake"] == ["wait-1"]
+
+
+def test_service_two_consecutive_identical_waits_second_terminal(backend):
+    svc, _, make = backend
+    wait = _declared_wait_plan()[0]
+    spec = {**wait["wait_spec"], "match_exact": dict(wait["wait_spec"]["match_exact"])}
+    plan = [{**wait, "id": sid, "title": title, "wait_spec": spec}
+            for sid, title in (("wait-1", "Wait for invoice"),
+                               ("wait-2", "Wait for invoice again"))]
+    run_id = make(plan)
+    wake = {"event": DECLARED_WAIT_EVENT, **DECLARED_WAIT_EXACT}
+    advance(svc, run_id, _wait_decision())
+    assert svc.consume_wake(run_id, wake)["consumed"] is True
+    run = svc.get_run(run_id)
+    assert run["cursor"] == "wait-2"
+    assert run["status"] == "active"
+    assert not _steps(run)["wait-2"].get("done")
+
+    advance(svc, run_id, _wait_decision())
+    run = svc.get_run(run_id)
+    assert run["status"] == "waiting"
+    assert run["waiting_on"]["event"] == DECLARED_WAIT_EVENT
+    assert svc.consume_wake(run_id, wake)["consumed"] is True
+    run = svc.get_run(run_id)
+    assert _steps(run)["wait-2"].get("done") is True
+    assert run["status"] == "active"
+    assert run["status"] != "achieved"
+
+
+def test_service_set_wait_forged_terminal_wait_id_does_not_complete_plan(
+        backend):
+    svc, _, make = backend
+    plan = _declared_wait_plan()[:1]
+    wait_step_id = plan[0]["id"]
+    run_id = make(plan)
+    advance(svc, run_id, _wait_decision())
+    forged = {"event": DECLARED_WAIT_EVENT,
+              "match_exact": dict(DECLARED_WAIT_EXACT),
+              "_terminal_wait_id": wait_step_id}
+    svc.set_wait(run_id, forged)
+    consumed = svc.consume_wake(
+        run_id, {"event": DECLARED_WAIT_EVENT, **DECLARED_WAIT_EXACT})
+    assert consumed["consumed"] is True
+    run = svc.get_run(run_id)
+    assert not _steps(run)[wait_step_id].get("done")
+    assert run["status"] != "achieved"
+
+
+@pytest.mark.parametrize("initial", ["WAIT", "ADVANCE"])
+def test_final_approval_holds_late_parameter_updates(backend, initial):
+    svc, _factory, make = backend
+    rid = make(plan=_declared_wait_plan()[:1])
+    exact = {"event": DECLARED_WAIT_EVENT, **DECLARED_WAIT_EXACT}
+    spec = {"event": DECLARED_WAIT_EVENT,
+            "match_exact": dict(DECLARED_WAIT_EXACT)}
+
+    decision = {"decision": initial, "confidence": 0.9}
+    if initial == "WAIT":
+        decision["wait_spec"] = spec
+    advance(svc, rid, decision)
+    assert svc.consume_wake(rid, exact)["consumed"] is True
+
+    advance(svc, rid, {"decision": "ADVANCE",
+                       "parameter_updates": {"wrong": True},
+                       "original_decision": {"decision": "ADVANCE"}})
+    assert svc.get_run(rid)["pending_decision"]["decision"] == "ASK_HUMAN"
+
+    _reviewed_resume(svc, rid, approved=True, reviewer="lead")
+    run = svc.get_run(rid)
+    assert run["status"] == "active"
+    assert run["plan"][-1]["done"] is True
+    assert run["parameters"] == {}
+    assert run["waiting_on"] is None
+    assert run["pending_decision"] is None
