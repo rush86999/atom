@@ -1687,20 +1687,21 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   }
 
   return (
-    <div className="p-8 space-y-8">
+    <div className="min-w-0 space-y-6 p-4 sm:space-y-8 sm:p-8">
       {/* Header */}
-      <div className="flex justify-between items-start">
-        <div className="space-y-1">
-          <h1 className="text-3xl font-bold tracking-tight">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          <h1 className="break-words text-xl font-bold tracking-tight sm:text-3xl">
             Workflow Automation
           </h1>
-          <p className="text-gray-500 dark:text-gray-400">
+          <p className="break-words text-sm text-gray-500 dark:text-gray-400 sm:text-base">
             Automate your tasks and processes across all connected services
           </p>
         </div>
-        <div className="flex space-x-2">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
           <Button
             variant="outline"
+            className="w-full sm:w-auto"
             onClick={() => setViewMode(viewMode === "classic" ? "builder" : "classic")}
           >
             {viewMode === "classic" ? (
@@ -1716,6 +1717,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
             )}
           </Button>
           <Button
+            className="w-full sm:w-auto"
             onClick={() => {
               // "Create Workflow" starts a NEW workflow in the Visual Builder
               // (fresh canvas), sharing the same local-only reset as the
@@ -1730,11 +1732,12 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
             <Button
               size="sm"
               variant="outline"
+              className="!h-auto w-full !whitespace-normal py-2 text-left sm:w-auto sm:!whitespace-nowrap"
               data-testid="topic-routing-starter"
               onClick={() => startFreshBuilderDraft(buildTopicRoutingStarterDraft())}
               title="Open an editable Topic routing starter draft"
             >
-              <GitBranch className="w-4 h-4 mr-2" />
+              <GitBranch className="w-4 h-4 mr-2 shrink-0" />
               Topic Routing Starter
             </Button>
           )}
@@ -1871,60 +1874,61 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
         <>
           <form
             onSubmit={handleGenerativeCreate}
-            className="mb-6 flex items-center space-x-2"
+            className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-center"
           >
             <Input
+              className="w-full min-w-0"
               value={genPrompt}
               onChange={(e) => setGenPrompt(e.target.value)}
               placeholder="Describe a workflow to generate with AI (e.g. send a daily digest)"
               aria-label="AI workflow prompt"
             />
-            <Button type="submit" disabled={loading || executing}>
+            <Button type="submit" className="w-full sm:w-auto" disabled={loading || executing}>
               <Sparkles className="w-4 h-4 mr-2" />
               Generate with AI
             </Button>
           </form>
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="templates">Templates</TabsTrigger>
-            <TabsTrigger value="workflows">My Workflows</TabsTrigger>
-            <TabsTrigger value="executions">Executions</TabsTrigger>
-            <TabsTrigger value="services">Services</TabsTrigger>
+          <TabsList className="grid !h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4">
+            <TabsTrigger value="templates" className="h-auto w-full min-w-0 !whitespace-normal !px-2 py-2 !text-xs leading-tight text-center sm:!px-3 sm:py-1.5 sm:!text-sm">Templates</TabsTrigger>
+            <TabsTrigger value="workflows" className="h-auto w-full min-w-0 !whitespace-normal !px-2 py-2 !text-xs leading-tight text-center sm:!px-3 sm:py-1.5 sm:!text-sm">My Workflows</TabsTrigger>
+            <TabsTrigger value="executions" className="h-auto w-full min-w-0 !whitespace-normal !px-2 py-2 !text-xs leading-tight text-center sm:!px-3 sm:py-1.5 sm:!text-sm">Executions</TabsTrigger>
+            <TabsTrigger value="services" className="h-auto w-full min-w-0 !whitespace-normal !px-2 py-2 !text-xs leading-tight text-center sm:!px-3 sm:py-1.5 sm:!text-sm">Services</TabsTrigger>
           </TabsList>
 
           {/* Templates Tab */}
-          <TabsContent value="templates" className="mt-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <TabsContent value="templates" className="mt-4 sm:mt-6">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-3">
               {templates.map((template) => (
                 <Card
                   key={template.id}
                   className="hover:shadow-md transition-shadow cursor-pointer"
                 >
                   <CardHeader>
-                    <div className="flex justify-between items-start">
-                      <div className="flex items-center">
-                        {renderServiceIcon(template.category)}
-                        <CardTitle className="text-lg">{template.name}</CardTitle>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center">
+                        <span className="shrink-0">{renderServiceIcon(template.category)}</span>
+                        <CardTitle className="min-w-0 break-words !text-base leading-snug sm:!text-lg">{template.name}</CardTitle>
                       </div>
-                      <Badge variant="secondary">
+                      <Badge variant="secondary" className="shrink-0 whitespace-nowrap">
                         {template.steps.length} steps
                       </Badge>
                     </div>
                   </CardHeader>
                   <CardContent>
-                    <CardDescription className="mb-4 min-h-[40px]">
+                    <CardDescription className="mb-4 min-h-[40px] break-words">
                       {template.description}
                     </CardDescription>
                     <div className="space-y-2">
                       {(template.steps || []).slice(0, 3).map((step, index) => (
-                        <div key={step.id || index} className="flex items-center text-sm">
+                        <div key={step.id || index} className="flex min-w-0 items-center text-sm">
                           <Badge
                             variant="outline"
-                            className="mr-2 w-5 h-5 flex items-center justify-center p-0"
+                            className="mr-2 w-5 h-5 shrink-0 flex items-center justify-center p-0"
                           >
                             {index + 1}
                           </Badge>
-                          <span className="truncate">{step.name}</span>
+                          <span className="min-w-0 break-words">{step.name}</span>
                         </div>
                       ))}
                       {(template.steps || []).length > 3 && (
@@ -1934,7 +1938,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                       )}
                     </div>
                   </CardContent>
-                  <CardFooter>
+                  <CardFooter className="flex-col gap-2 sm:flex-row sm:gap-2">
                     <Button
                       className="w-full"
                       onClick={() => handleTemplateSelect(template)}
@@ -1943,7 +1947,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                     </Button>
                     <Button
                       variant="outline"
-                      className="w-full mt-2"
+                      className="!h-auto w-full !whitespace-normal py-2 sm:!whitespace-nowrap mt-2"
                       onClick={() => router.push(`/workflows/editor/${template.template_id}`)}
                     >
                       <Edit className="w-4 h-4 mr-2" />
@@ -1956,18 +1960,18 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
           </TabsContent>
 
           {/* My Workflows Tab */}
-          <TabsContent value="workflows" className="mt-6">
+          <TabsContent value="workflows" className="mt-4 sm:mt-6">
             <div className="space-y-4">
               {workflows.map((workflow) => (
                 <Card key={workflow.id}>
                   <CardHeader>
-                    <div className="flex justify-between items-start">
-                      <div className="space-y-1">
-                        <CardTitle>{workflow.name}</CardTitle>
-                        <CardDescription>{workflow.description}</CardDescription>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 space-y-1">
+                        <CardTitle className="break-words">{workflow.name}</CardTitle>
+                        <CardDescription className="break-words">{workflow.description}</CardDescription>
                       </div>
-                      <div className="flex items-center space-x-2">
-                        <Badge variant="outline">
+                      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+                        <Badge variant="outline" className="shrink-0">
                           {workflow.steps_count ||
                             workflow.steps?.length ||
                             workflow.nodes?.length ||
@@ -1977,6 +1981,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                         <Button
                           variant="ghost"
                           size="icon"
+                          className="shrink-0"
                           aria-label="Edit workflow"
                           title={`Edit ${workflow.name}`}
                           onClick={() => handleWorkflowEdit(workflow)}
@@ -1985,6 +1990,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                         </Button>
                         <Button
                           size="sm"
+                          className="w-full sm:w-auto"
                           onClick={() => handleWorkflowSelect(workflow)}
                         >
                           <Play className="w-4 h-4 mr-2" />
@@ -2014,21 +2020,21 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
           </TabsContent>
 
           {/* Executions Tab */}
-          <TabsContent value="executions" className="mt-6">
+          <TabsContent value="executions" className="mt-4 sm:mt-6">
             <div className="space-y-4">
               {executions.map((execution) => (
                 <Card key={execution.execution_id}>
                   <CardContent className="pt-6">
-                    <div className="flex flex-col md:flex-row justify-between gap-4">
-                      <div className="space-y-2">
-                        <div className="flex items-center space-x-2">
+                    <div className="flex flex-col justify-between gap-4 md:flex-row">
+                      <div className="min-w-0 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Badge
-                            className={getStatusColor(execution.status)}
+                            className={`${getStatusColor(execution.status)} shrink-0`}
                             variant="secondary"
                           >
                             {execution.status}
                           </Badge>
-                          <span className="font-semibold">
+                          <span className="min-w-0 break-words font-semibold">
                             {execution.workflow_id}
                             {/* [Lesson 3] UX: Visual indicator for forked workflows */}
                             {
@@ -2054,8 +2060,8 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                         </div>
                       </div >
 
-                      <div className="flex items-center space-x-4 min-w-[300px]">
-                        <div className="flex-1 space-y-1">
+                      <div className="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:gap-4 md:w-auto md:min-w-[300px]">
+                        <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex justify-between text-xs">
                             <span>Progress</span>
                             <span>
@@ -2071,11 +2077,12 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                           />
                         </div>
 
-                        <div className="flex items-center space-x-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           {execution.status === "running" && (
                             <Button
                               size="sm"
                               variant="destructive"
+                              className="w-full sm:w-auto"
                               onClick={() =>
                                 handleCancelExecution(execution.execution_id)
                               }
@@ -2087,6 +2094,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                             <Button
                               size="sm"
                               variant="outline"
+                              className="w-full sm:w-auto"
                               onClick={() => {
                                 setResumeExecutionId(execution.execution_id);
                                 setFormData({}); // Clear form for new inputs
@@ -2099,6 +2107,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                           <Button
                             variant="ghost"
                             size="icon"
+                            className="shrink-0"
                             aria-label="View execution details"
                             title={`View execution details for ${execution.execution_id}`}
                             onClick={() => {
@@ -2129,20 +2138,20 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
           </TabsContent >
 
           {/* Services Tab */}
-          < TabsContent value="services" className="mt-6" >
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          < TabsContent value="services" className="mt-4 sm:mt-6" >
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-3">
               {Object.entries(services).map(([serviceName, serviceInfo]) => (
                 <Card key={serviceName}>
                   <CardHeader>
-                    <div className="flex items-center">
-                      {renderServiceIcon(serviceName)}
-                      <CardTitle className="text-lg capitalize">
+                    <div className="flex min-w-0 items-center">
+                      <span className="shrink-0">{renderServiceIcon(serviceName)}</span>
+                      <CardTitle className="min-w-0 break-words !text-lg capitalize">
                         {serviceName}
                       </CardTitle>
                     </div>
                   </CardHeader>
                   <CardContent>
-                    <p className="text-sm text-gray-600 dark:text-gray-400 mb-4 min-h-[40px]">
+                    <p className="mb-4 min-h-[40px] break-words text-sm text-gray-600 dark:text-gray-400">
                       {serviceInfo.description}
                     </p>
                     <div className="space-y-2">
@@ -2398,16 +2407,16 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
           </DialogHeader>
           {activeExecution && (
             <div className="space-y-6">
-              <div className="flex justify-between items-start">
-                <div className="space-y-1">
-                  <p className="font-bold">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <p className="break-all font-bold">
                     Execution ID: {activeExecution.execution_id}
                   </p>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">
+                  <p className="break-words text-sm text-gray-500 dark:text-gray-400">
                     Workflow: {activeExecution.workflow_id}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {activeExecutionWorkflowEditable && (
                     <Button
                       size="sm"
@@ -2453,7 +2462,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                 </Alert>
               )}
 
-              <div className="grid grid-cols-2 gap-4 text-sm">
+              <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2 sm:gap-4">
                 <div>
                   <span className="text-gray-500 dark:text-gray-400">Started:</span>{" "}
                   {new Date(activeExecution.start_time).toLocaleString()}
