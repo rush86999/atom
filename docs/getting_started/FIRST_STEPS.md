@@ -21,9 +21,34 @@ to see the editable instructions.
 
 | Task | How to verify it |
 | --- | --- |
+| [Count completed training records](reviewed-totals.md#count-completed-training-records) | Check that rows 2 and 4 match. Repeat with `Overdue` and verify that the report shows zero matches. |
 | [Prepare a quote and a reply for review](reviewed-totals.md#prepare-a-quote-from-a-price-sheet) | The order uses two units from row 6. Check 680.00 in goods plus 20.00 freight and 88.40 tax. Both downloads should show **788.40 USD**. |
 | [Teach a training rule](canvas-rules.md) | Change the passing score from 80 to 90. Reopen Canvas and verify that A now needs review, B still passes and C still needs review. |
 | [Correct missing stock data](canvas-rules.md#review-stock-with-ordered-rules) | Compare the original file with the edited Canvas. Only D and E should change. Check the hold rule before approving. |
+
+### Try the same check in your field
+
+Choose one question you can answer by hand. For example, a facilities
+team might count overdue inspections, and an editorial team might count
+articles ready for review. Make a small worksheet with fictional records.
+
+| Article | Stage |
+| --- | --- |
+| Spring guide | Ready |
+| Field notes | Editing |
+| Interview | Ready |
+
+Follow the [counting instructions](reviewed-totals.md#count-completed-training-records).
+Use “Count articles ready for review” as the objective, select **Stage**
+as the match column and enter `Ready`. Check that the report counts two
+rows. Compare them with the original sheet. Then run a new assignment
+for `Editing` and check that only Field notes matches.
+
+When adapting this exercise, decide what one row represents and which
+recorded value qualifies. Two reviews of one article count as two rows.
+If a decision depends on a rule, such as a minimum score, try the
+[Canvas exercise](canvas-rules.md) and inspect **Why?** before accepting
+the result.
 
 ## 2. Pick an LLM provider
 
