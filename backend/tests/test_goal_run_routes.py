@@ -154,6 +154,54 @@ def test_advance_and_resume_flow(supervisor_env, monkeypatch):
     assert resumed["decision"] in ("ADVANCE", "ASK_HUMAN")
 
 
+def test_resume_logs_reviewer_and_override_scope(supervisor_env):
+    """A real review through the API records the reviewer on the decision
+    entry, scopes override records (default global), and leaves approval
+    records unscoped."""
+    client = _make_client(supervisor_env, "gr-lead")
+
+    def _held_run():
+        created = client.post("/api/goal-runs", json={
+            "goal_id": "goal-1", "supervision_mode": "training"}).json()
+        assert created["started"]["held"] is True
+        return created["id"], created["run"]["pending_decision"]
+
+    def _decisions(run_id):
+        return client.get(
+            f"/api/goal-runs/{run_id}/decisions").json()["decisions"]
+
+    for scope, expected_scope in (("goal", "goal"), ("global", "global"),
+                                  (None, "global")):
+        run_id, reviewed = _held_run()
+        body = {
+            "approved": False,
+            "guidance": "revise the quote",
+            "decision_id": reviewed["decision_id"],
+            "decision_binding": reviewed["decision_binding"],
+        }
+        if scope is not None:
+            body["guidance_scope"] = scope
+        resumed = client.post(f"/api/goal-runs/{run_id}/resume", json=body)
+        assert resumed.status_code == 200, resumed.text
+        override = next(
+            d for d in _decisions(run_id) if d.get("kind") == "override")
+        assert override["reviewer"] == "gr-lead"
+        assert override["guidance_scope"] == expected_scope
+
+    run_id, reviewed = _held_run()
+    approved = client.post(
+        f"/api/goal-runs/{run_id}/resume",
+        json={"approved": True, "guidance": "ship it",
+              "guidance_scope": "goal",
+              "decision_id": reviewed["decision_id"],
+              "decision_binding": reviewed["decision_binding"]})
+    assert approved.status_code == 200, approved.text
+    approval = next(
+        d for d in _decisions(run_id) if d.get("kind") == "approved")
+    assert approval["reviewer"] == "gr-lead"
+    assert "guidance_scope" not in approval
+
+
 def test_checkpoint_resolution(supervisor_env):
     client = _make_client(supervisor_env, "gr-lead")
     run_id = client.post("/api/goal-runs", json={

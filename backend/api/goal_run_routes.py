@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import contextmanager
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -205,8 +205,9 @@ class ResumeBody(BaseModel):
     guidance: Optional[str] = None
     # Scope of the guidance when it becomes a lesson: "global" (default —
     # applies to all of this agent's work) or "goal" (true only for THIS run's
-    # goal). See core/student_learning_service lesson scope.
-    guidance_scope: Optional[str] = None
+    # goal). A typo is refused rather than silently becoming global. See
+    # core/student_learning_service lesson scope.
+    guidance_scope: Optional[Literal["goal", "global"]] = None
     # The EXACT pending decision the human reviewed. Both fields are exposed
     # on the run's pending_decision. A legacy client that sends only
     # {"approved": true} is refused with refresh-required rather than

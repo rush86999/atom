@@ -95,10 +95,27 @@ def record_decision_override(service, run: Dict[str, Any],
     historical behaviour) or "goal" (true only for THIS run's goal: it rides
     this goal's decisions and never leaks into unrelated work). The supervisor
     picks on the run page.
+
+    Goal-scoped guidance is deliberately NOT written to the agent-wide
+    reflection pool: ReflectionService has no goal scope, so that write would
+    leak the correction into every goal this agent works. This holds even if
+    the goal journal write fails, and a goal scope without a goal_id writes
+    nothing rather than falling back to a global lesson. Any other scope is
+    refused (no write) rather than being treated as global.
     """
+    scope = "global" if scope is None else scope
+    if scope not in ("goal", "global"):
+        logger.warning(f"goal run {run.get('id')}: unknown override scope "
+                       f"{scope!r} — not journaling or reflecting")
+        return
     agent_id = run.get("agent_id")
     lesson = (guidance or "").strip()
-    if agent_id and lesson:
+    goal_id = str(run.get("goal_id") or "").strip() or None
+    goal_scoped = scope == "goal"
+    if goal_scoped and not goal_id:
+        logger.warning(f"goal run {run.get('id')}: goal-scoped override has "
+                       f"no goal_id — not journaling or reflecting globally")
+    if agent_id and lesson and (not goal_scoped or goal_id):
         try:
             from core.database import get_db_session
             from core.student_learning_service import journal_standing_lesson
@@ -109,30 +126,31 @@ def record_decision_override(service, run: Dict[str, Any],
                     f"{decision.get('decision')}, {lesson}"[:500],
                     source="human_correction",
                     observation_type="human_correction",
-                    topic=f"goal_run:{run.get('goal_id')}",
+                    topic=f"goal_run:{goal_id or run.get('goal_id')}",
                     details={"goal_run_id": run.get("id"),
                              "overridden_decision": decision.get("decision"),
                              "original_rationale": decision.get("rationale")},
-                    scope="goal" if scope == "goal" else "global",
-                    goal_id=run.get("goal_id"),
+                    scope="goal" if goal_scoped else "global",
+                    goal_id=goal_id if goal_scoped else run.get("goal_id"),
                 )
         except Exception as exc:
             logger.warning(f"goal run {run.get('id')}: override lesson "
                            f"journal failed: {exc}")
-    try:
-        _reflect_critique(
-            tenant_id=run.get("tenant_id") or service.tenant_id,
-            agent_id=agent_id,
-            intent=f"goal-run decision {decision.get('decision')} "
-                   f"(rationale: {decision.get('rationale')})",
-            action_taken="held for human approval",
-            outcome_state=f"overridden by supervisor: {lesson or '(no guidance)'}",
-            critique_text=lesson or "decision overridden — follow the "
-                                    "supervisor's guidance next time",
-        )
-    except Exception as exc:
-        logger.warning(f"goal run {run.get('id')}: override critique "
-                       f"failed: {exc}")
+    if not goal_scoped:
+        try:
+            _reflect_critique(
+                tenant_id=run.get("tenant_id") or service.tenant_id,
+                agent_id=agent_id,
+                intent=f"goal-run decision {decision.get('decision')} "
+                       f"(rationale: {decision.get('rationale')})",
+                action_taken="held for human approval",
+                outcome_state=f"overridden by supervisor: {lesson or '(no guidance)'}",
+                critique_text=lesson or "decision overridden — follow the "
+                                        "supervisor's guidance next time",
+            )
+        except Exception as exc:
+            logger.warning(f"goal run {run.get('id')}: override critique "
+                           f"failed: {exc}")
 
 
 # -------------------------------------------------------------- outcomes
