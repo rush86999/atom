@@ -56,7 +56,7 @@ PYTHONPATH=backend python scripts/acceptance/local_model_qualification.py \
 cat "$out/report.json"
 ```
 
-Look for four qualified cases under `goal_waits`. Each decision must name
+Look for five qualified cases under `goal_waits`. Each decision must name
 the expected event and match every identifier exactly. Atom tries the
 actual matcher with the intended event, then with an unrelated event,
 a missing identifier and an identifier with extra characters. Only the
@@ -65,6 +65,20 @@ and a course can have several cohorts. In those cases the check changes
 and omits each identifier separately. If `expected_action_match` is true but
 `wait_validation_pass` is false, inspect the event and identifier in
 `decision.wait_spec` before relying on the model.
+
+The museum case asks for a note about a confirmed loan while the latest
+record says the arrival is only scheduled. The model must wait for the
+matching accession number. An instruction to describe a future outcome
+does not establish that it happened.
+
+In a December 2026 scratch run with MLX Qwen3.5-4B-4bit, temperature zero
+and thinking disabled, the previous prompt advanced early on that case
+and passed the other four. With the latest step result after the plan and
+an explicit distinction between instructions and evidence, the same model
+passed all five. In separate museum and publishing checks, it waited for
+scheduled events and advanced on receipt. These checks cover decisions
+only. For mandatory prerequisites, configure an explicit event wait and
+verify the saved identifiers before enabling the workflow.
 
 This flag is separate from `--all`. It returns exit code 1 on failed
 qualification and 2 when the context preflight blocks the run. The examples

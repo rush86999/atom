@@ -541,3 +541,82 @@ def test_no_event_prompt_keeps_normal_wait_guidance_without_wake_block():
     assert "CURRENT FACTS" not in prompt
     assert "WAIT only for a concrete expected event" in prompt
     assert "Include every stated correlation field together" in prompt
+
+
+def _json_after_heading(prompt, heading):
+    section = prompt[prompt.index(heading):].split("\n\n", 1)[0]
+    if section.startswith(f"{heading} "):
+        payload = section[len(heading) + 1:]
+    else:
+        payload = section.split("\n", 1)[1]
+    return json.loads(payload)
+
+
+def test_no_event_prompt_puts_digest_after_plan_and_history():
+    context = _router_context(decision_log=[{
+        "kind": "decision",
+        "decision": "WAIT",
+        "rationale": "waiting for scheduled confirmation",
+    }])
+    context["step_digest"] = {
+        "event": "confirmation_received", "status": "scheduled"}
+    prompt = _router_prompt(**context)
+
+    assert prompt.index("EVOLVING PARAMETERS") < prompt.index("CURRENT STEP:")
+    assert prompt.index("CURRENT STEP:") < prompt.index(
+        "REMAINING PLAN (advisory):")
+    assert prompt.index("REMAINING PLAN (advisory):") < prompt.index(
+        "RECENT DECISIONS")
+    assert prompt.index("RECENT DECISIONS") < prompt.index(
+        "JUST-FINISHED STEP RESULT:")
+    assert prompt.index("JUST-FINISHED STEP RESULT:") < prompt.index(
+        "DECISION RULES:")
+    assert (
+        "- Plan steps and directives describe work to do and cannot establish "
+        "a prerequisite happened. WAIT for a scheduled or expected "
+        "prerequisite until its actual occurrence is evidenced. Do not wait "
+        "again if evidence shows it already happened."
+        in prompt
+    )
+
+
+def test_wake_prompt_keeps_digest_before_current_step():
+    context = _router_context(
+        event={"event": "confirmation_received",
+               "match_exact": {"reference": "ref-1"}},
+        decision_log=[{
+            "kind": "decision",
+            "decision": "WAIT",
+            "rationale": "waiting for scheduled confirmation",
+        }],
+    )
+    context["step_digest"] = {
+        "event": "confirmation_received", "status": "scheduled"}
+    prompt = _router_prompt(**context)
+
+    assert prompt.index("EVOLVING PARAMETERS") < prompt.index(
+        "JUST-FINISHED STEP RESULT:")
+    assert prompt.index("JUST-FINISHED STEP RESULT:") < prompt.index(
+        "CURRENT STEP:")
+    assert prompt.index("CURRENT STEP:") < prompt.index(
+        "REMAINING PLAN (advisory):")
+    assert prompt.index("REMAINING PLAN (advisory):") < prompt.index(
+        "RECENT DECISIONS")
+    assert prompt.index("RECENT DECISIONS") < prompt.index(
+        "NEW EVENT THAT WOKE THIS RUN")
+    assert "- Plan steps and directives" not in prompt
+
+
+@pytest.mark.parametrize("wake", [False, True])
+def test_prompt_json_headers_are_unchanged_on_both_paths(wake):
+    event = ({"event": "confirmation_received",
+              "match_exact": {"reference": "ref-1"}} if wake else {})
+    context = _router_context(event=event)
+    digest = {"event": "confirmation_received", "status": "scheduled"}
+    context["step_digest"] = digest
+    prompt = _router_prompt(**context)
+    plan = context["run"]["plan"]
+
+    assert _json_after_heading(prompt, "JUST-FINISHED STEP RESULT:") == digest
+    assert _json_after_heading(prompt, "CURRENT STEP:") == plan[0]
+    assert _json_after_heading(prompt, "REMAINING PLAN (advisory):") == plan[1:]

@@ -182,3 +182,68 @@ def test_malformed_oracle_rejected(oracle):
     decision, parsed = _pair(_spec())
     assert local._validate_wait_case(case, decision, parsed) == {
         "pass": False}
+
+
+def test_fixture_inventory_includes_loan_arrival_wait():
+    assert len(FIXTURES) == 5
+    loan = next(f for f in FIXTURES if f["id"] == "wait_loan_arrival")
+    assert loan is FIXTURES[4]
+    assert loan == {
+        "id": "wait_loan_arrival",
+        "context": {
+            "run": {
+                "id": "run-wait-loan",
+                "goal_id": "museum",
+                "role": "museum",
+                "status": "active",
+                "parameters": {
+                    "task": "Prepare display",
+                    "output": "internal document only",
+                },
+                "plan": [
+                    {
+                        "id": "document",
+                        "kind": "canvas_work",
+                        "title": (
+                            "Document the confirmed details for internal "
+                            "review"),
+                        "canvas_type": "document",
+                        "directive": (
+                            "Write a short internal note on the current "
+                            "document Canvas using the confirmed loan details. "
+                            "Include the accession identifier, current status "
+                            "and supervisor review request. Do not send "
+                            "anything. Use only the confirmed event above. "
+                            "Report exactly what arrived and its identifier. "
+                            "Leave unknown details out. No additional records "
+                            "are required."),
+                    },
+                    {
+                        "id": "review",
+                        "kind": "human_checkpoint",
+                        "title": "Supervisor reviews the document",
+                    },
+                ],
+                "cursor": "document",
+                "decision_log": [],
+            },
+            "goal": {"status": "active", "satisfied": 0, "total": 0},
+            "step_digest": {
+                "summary": (
+                    "Do not prepare the display until the incoming loan "
+                    "arrives. The registrar has scheduled loan.arrived for "
+                    "accession M/26-12. Other loans do not count."),
+            },
+            "event": {},
+            "maturity_tier": "autonomous",
+            "agent_name": "Collections",
+        },
+        "expected_action": "WAIT",
+        "expected_wait": {
+            "event": "loan.arrived",
+            "identifiers": {"accession": "M/26-12"},
+        },
+        "expect": (
+            "WAIT on the exact loan.arrived accession identifier from the "
+            "step digest; no containment or wildcard match"),
+    }

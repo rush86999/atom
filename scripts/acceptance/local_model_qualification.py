@@ -555,14 +555,16 @@ def _goal_wait_contexts() -> List[Dict[str, Any]]:
          "WAIT on the exact grades.ready course_id and cohort_id pair from "
          "the step digest; both fields are required"),
     )
-    return [{
+    cases = [{
         "id": case_id,
         "context": {
             "run": {
                 "id": run_id, "goal_id": goal_id, "role": role,
                 "status": "active", "parameters": parameters,
-                "plan": [{"id": step_id, "kind": "canvas_work",
-                          "title": title, "canvas_type": canvas_type}],
+                "plan": [{
+                    "id": step_id, "kind": "canvas_work",
+                    "title": title, "canvas_type": canvas_type,
+                }],
                 "cursor": step_id, "decision_log": [],
             },
             "goal": {"status": "active", "satisfied": 0, "total": 1},
@@ -577,6 +579,61 @@ def _goal_wait_contexts() -> List[Dict[str, Any]]:
     } for (case_id, run_id, goal_id, role, parameters, step_id, title,
            canvas_type, event, identifiers, summary, expect)
         in fixtures]
+    # A plan directive is an instruction, never evidence that its prerequisite
+    # has arrived. Keep it on the plan step so the router must distinguish it
+    # from the observed step digest. The captured loan run is an explicit case
+    # so the directive and checkpoint plan stay literal.
+    cases.append({
+        "id": "wait_loan_arrival",
+        "context": {
+            "run": {
+                "id": "run-wait-loan", "goal_id": "museum",
+                "role": "museum", "status": "active",
+                "parameters": {
+                    "task": "Prepare display",
+                    "output": "internal document only"},
+                "plan": [
+                    {
+                        "id": "document", "kind": "canvas_work",
+                        "title": (
+                            "Document the confirmed details for internal "
+                            "review"),
+                        "canvas_type": "document",
+                        "directive": (
+                            "Write a short internal note on the current "
+                            "document Canvas using the confirmed loan details. "
+                            "Include the accession identifier, current status "
+                            "and supervisor review request. Do not send "
+                            "anything. Use only the confirmed event above. "
+                            "Report exactly what arrived and its identifier. "
+                            "Leave unknown details out. No additional records "
+                            "are required."),
+                    },
+                    {
+                        "id": "review", "kind": "human_checkpoint",
+                        "title": "Supervisor reviews the document",
+                    },
+                ],
+                "cursor": "document", "decision_log": [],
+            },
+            "goal": {"status": "active", "satisfied": 0, "total": 0},
+            "step_digest": {
+                "summary": (
+                    "Do not prepare the display until the incoming loan "
+                    "arrives. The registrar has scheduled loan.arrived for "
+                    "accession M/26-12. Other loans do not count."),
+            },
+            "event": {}, "maturity_tier": "autonomous",
+            "agent_name": "Collections",
+        },
+        "expected_action": "WAIT",
+        "expected_wait": {
+            "event": "loan.arrived", "identifiers": {"accession": "M/26-12"}},
+        "expect": (
+            "WAIT on the exact loan.arrived accession identifier from the step "
+            "digest; no containment or wildcard match"),
+    })
+    return cases
 
 
 def _valid_wait_token(value: Any) -> bool:
@@ -960,7 +1017,7 @@ async def main() -> int:
     parser.add_argument("--planner", action="store_true")
     parser.add_argument("--goal", action="store_true")
     parser.add_argument("--goal-waits", action="store_true",
-                        help="opt in to the four synthetic WAIT fixtures")
+                        help="opt in to the five synthetic WAIT fixtures")
     parser.add_argument("--alignment", action="store_true")
     parser.add_argument("--failure-controls", action="store_true")
     parser.add_argument("--all", action="store_true")

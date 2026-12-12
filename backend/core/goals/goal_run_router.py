@@ -249,7 +249,7 @@ class GoalRunRouter:
             "EVOLVING PARAMETERS (the deal/project state as known so far):\n"
             + self._json(run.get("parameters")),
         ]
-        if digest:
+        if digest and event:
             sections.append("JUST-FINISHED STEP RESULT:\n" + self._json(digest))
         if current:
             sections.append(f"CURRENT STEP: {self._json(current)}")
@@ -265,6 +265,8 @@ class GoalRunRouter:
             sections.append(header + self._json([
                 {k: d.get(k) for k in ("decision", "rationale", "event")
                  if d.get(k) is not None} for d in recent]))
+        if digest and not event:
+            sections.append("JUST-FINISHED STEP RESULT:\n" + self._json(digest))
         if event:
             sections.append(
                 "NEW EVENT THAT WOKE THIS RUN (CURRENT FACTS — this event "
@@ -292,6 +294,13 @@ class GoalRunRouter:
                 "beyond what the event verifies; if the work is still "
                 "incomplete, choose ASK_HUMAN for what is missing.",
             ])
+        else:
+            rules.append(
+                "- Plan steps and directives describe work to do and cannot "
+                "establish a prerequisite happened. WAIT for a scheduled or "
+                "expected prerequisite until its actual occurrence is "
+                "evidenced. Do not wait again if evidence shows it already "
+                "happened.")
         rules.extend([
             "- DONE only when the evidence shows the goal is met.",
             "- When required facts are missing and no known source or "
