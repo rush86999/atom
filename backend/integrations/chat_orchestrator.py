@@ -30777,6 +30777,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                 # Deterministic, NO regen (the calc guard's rationale
                 # applies verbatim: provider distress cannot afford one,
                 # and a regen that repeats the claim must not ship it).
+                _receipt_fallback_text = None
                 if _content and message:
                     try:
                         from core.chat_tool_planner import (
@@ -30855,6 +30856,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             docs_receipt=_docs_for_narration)
                         if _truthful:
                             _content = _truthful
+                            _receipt_fallback_text = _truthful
                             response_data = dict(response_data or {})
                             response_data["content"] = _truthful
                 if _tool_block and _content and not (
@@ -31079,7 +31081,13 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         _content, _tool_block)
                 except Exception:  # noqa: BLE001 — guard must not gate
                     _uncovered = []
-                if _uncovered:
+                if _uncovered and _receipt_fallback_text and (
+                        _content == _receipt_fallback_text):
+                    _content = strip_uncovered_absence_claims(
+                        _content, _tool_block)
+                    response_data = dict(response_data or {})
+                    response_data["content"] = _content
+                elif _uncovered:
                     logger.warning(
                         "[absence-guard] uncovered absence claim(s) in "
                         "reply: %s — scoped regeneration",
