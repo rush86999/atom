@@ -64,6 +64,12 @@ interface SavedProvider {
     label: string;
 }
 
+type OllamaProbeKind =
+    | "available"
+    | "empty"
+    | "unreadable"
+    | "unavailable";
+
 interface ProviderCheckState {
     kind: ProviderCheckKind;
     models: string[];
@@ -424,9 +430,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     });
 
     // P1.2 — Card A (Ollama) state.
-    const [ollamaReachable, setOllamaReachable] = useState<boolean | null>(null);
+    const [ollamaStatus, setOllamaStatus] = useState<OllamaProbeKind | null>(null);
     const [ollamaInstallUrl, setOllamaInstallUrl] = useState<string>("https://ollama.com/download");
     const [ollamaConnecting, setOllamaConnecting] = useState(false);
+    const ollamaProbeRequestRef = useRef(0);
+    const ollamaProbeBusyRef = useRef(false);
 
     // P1.2 — Card B (API key) state.
     const [apiKeyProvider, setApiKeyProvider] = useState<string>("openai");
@@ -501,33 +509,80 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         setActiveStep(activeStep + 1);
     };
 
-    // P1.2 — probe Ollama when the user reaches step 2 so Card A renders the
-    // right state (1-click enable vs install-ollama instructions).
-    useEffect(() => {
-        if (activeStep !== 2 || ollamaReachable !== null) return;
-        let cancelled = false;
-        (async () => {
-            try {
-                const token = localStorage.getItem("token");
-                const res = await fetch(`${API_BASE}/api/onboarding/probe-ollama`, {
-                    headers: token ? { "Authorization": `Bearer ${token}` } : {},
-                });
-                if (!res.ok) {
-                    if (!cancelled) setOllamaReachable(false);
-                    return;
-                }
-                const data = await res.json();
-                const reachable = !!(data?.data?.reachable ?? data?.reachable);
-                if (!cancelled) {
-                    setOllamaReachable(reachable);
-                    if (data?.data?.install_url) setOllamaInstallUrl(data.data.install_url);
-                }
-            } catch {
-                if (!cancelled) setOllamaReachable(false);
+    const probeOllama = async () => {
+        if (ollamaProbeBusyRef.current) return;
+
+        ollamaProbeBusyRef.current = true;
+        const requestId = ollamaProbeRequestRef.current + 1;
+        ollamaProbeRequestRef.current = requestId;
+        setOllamaStatus(null);
+
+        try {
+            const token = localStorage.getItem("token");
+            const res = await fetch(
+                `${API_BASE}/api/onboarding/probe-ollama?include_models=true`,
+                { headers: token ? { "Authorization": `Bearer ${token}` } : {} }
+            );
+            if (ollamaProbeRequestRef.current !== requestId) return;
+            if (!res.ok) {
+                setOllamaStatus("unavailable");
+                return;
             }
-        })();
-        return () => { cancelled = true; };
-    }, [activeStep, ollamaReachable]);
+
+            let body: any = null;
+            try {
+                body = await res.json();
+            } catch {
+                body = null;
+            }
+            if (ollamaProbeRequestRef.current !== requestId) return;
+
+            const payload =
+                body?.data && typeof body.data === "object" ? body.data : body;
+            if (typeof payload?.install_url === "string" && payload.install_url) {
+                setOllamaInstallUrl(payload.install_url);
+            }
+
+            const modelStatus =
+                typeof payload?.model_status === "string"
+                    ? payload.model_status.trim().toLowerCase()
+                    : "";
+            if (modelStatus) {
+                if (modelStatus === "available") setOllamaStatus("available");
+                else if (modelStatus === "empty") setOllamaStatus("empty");
+                else if (modelStatus === "unreadable") setOllamaStatus("unreadable");
+                else setOllamaStatus("unavailable");
+                return;
+            }
+
+            // Older APIs only report reachability.
+            setOllamaStatus(payload?.reachable ? "available" : "unavailable");
+        } catch {
+            if (ollamaProbeRequestRef.current !== requestId) return;
+            setOllamaStatus("unavailable");
+        } finally {
+            if (ollamaProbeRequestRef.current === requestId) {
+                ollamaProbeBusyRef.current = false;
+            }
+        }
+    };
+
+    // P1.2 — probe Ollama when the user reaches step 2 so Card A renders the
+    // right state (1-click enable, model guidance, or install instructions).
+    useEffect(() => {
+        if (!isOpen || activeStep !== 2) {
+            ollamaProbeRequestRef.current += 1;
+            ollamaProbeBusyRef.current = false;
+            return;
+        }
+        if (ollamaStatus !== null) return;
+        void probeOllama();
+        return () => {
+            ollamaProbeRequestRef.current += 1;
+            ollamaProbeBusyRef.current = false;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isOpen, activeStep, ollamaStatus]);
 
     // Fetch the live provider registry when the user reaches step 2 so the
     // dropdown reflects what the backend can actually store. Falls back to
@@ -950,17 +1005,17 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                             </p>
                                         </div>
                                     </div>
-                                    {ollamaReachable === true && (
+                                    {ollamaStatus === "available" && (
                                         <span className="shrink-0 inline-flex items-center text-xs rounded-full bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300 px-2 py-0.5">
                                             <FaCheckCircle className="mr-1" /> Detected
                                         </span>
                                     )}
                                 </div>
-                                <div className="mt-3">
-                                    {ollamaReachable === null && (
+                                <div className="mt-3" aria-live="polite">
+                                    {ollamaStatus === null && (
                                         <p className="text-xs text-muted-foreground">Checking for Ollama…</p>
                                     )}
-                                    {ollamaReachable === true && (
+                                    {ollamaStatus === "available" && (
                                         <Button
                                             type="button"
                                             size="sm"
@@ -970,7 +1025,27 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                             {ollamaConnecting ? "Connecting…" : "Enable Ollama"}
                                         </Button>
                                     )}
-                                    {ollamaReachable === false && (
+                                    {ollamaStatus === "empty" && (
+                                        <div className="text-xs text-muted-foreground space-y-2">
+                                            <p>
+                                                Ollama is running, but no compatible model is installed. Install a compatible model first, then check again.
+                                            </p>
+                                            <Button type="button" size="sm" onClick={probeOllama}>
+                                                Check again
+                                            </Button>
+                                        </div>
+                                    )}
+                                    {ollamaStatus === "unreadable" && (
+                                        <div className="text-xs text-muted-foreground space-y-2">
+                                            <p>
+                                                Ollama responded, but Atom could not list its models. Check model storage or restart Ollama, then check again.
+                                            </p>
+                                            <Button type="button" size="sm" onClick={probeOllama}>
+                                                Check again
+                                            </Button>
+                                        </div>
+                                    )}
+                                    {ollamaStatus === "unavailable" && (
                                         <div className="text-xs text-muted-foreground space-y-1">
                                             <p>Ollama not detected on this machine.</p>
                                             <a
@@ -982,8 +1057,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                 Install Ollama →
                                             </a>
                                             <p className="text-[11px] text-gray-400">
-                                                After installing, restart Ollama and refresh this dialog.
+                                                After installing, restart Ollama and check again.
                                             </p>
+                                            <Button type="button" size="sm" onClick={probeOllama}>
+                                                Check again
+                                            </Button>
                                         </div>
                                     )}
                                 </div>
