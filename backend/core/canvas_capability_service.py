@@ -5414,6 +5414,52 @@ def decisions_operation(canvas: Canvas, db=None, user: Any = None) -> Dict[str, 
     }
 
 
+def _safe_measure_value(value: Any) -> Any:
+    import re
+    from decimal import Decimal, InvalidOperation
+
+    if isinstance(value, bool) or not (
+            isinstance(value, str) or type(value) in (int, float)):
+        return value
+    is_text = isinstance(value, str)
+    text = value if is_text else str(value)
+    stripped = text.strip()
+    unsafe = value if is_text else text
+    if is_text and (stripped.startswith("+") or "e" in stripped.lower()):
+        return unsafe
+    if "," in stripped:
+        if not re.fullmatch(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?", stripped):
+            return unsafe
+        stripped = stripped.replace(",", "")
+    elif not re.fullmatch(
+            r"-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+            if not is_text else
+            r"-?(?:\d+(?:\.\d*)?|\.\d+)",
+            stripped):
+        return unsafe
+    try:
+        number = Decimal(stripped)
+    except (InvalidOperation, ValueError):
+        return unsafe
+    if not number.is_finite():
+        return unsafe
+    significant = list(number.as_tuple().digits)
+    while len(significant) > 1 and significant[-1] == 0:
+        significant.pop()
+    if len(significant) > 15:
+        return unsafe
+    if number and not -307 <= number.adjusted() <= 307:
+        return unsafe
+    try:
+        if Decimal(format(float(number), ".16g")) != number:
+            return unsafe
+    except (InvalidOperation, ValueError, OverflowError):
+        return unsafe
+    if number == number.to_integral_value():
+        return int(number)
+    return float(number)
+
+
 def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     import openpyxl
     from core.office_service import _validate_office_path
@@ -5485,7 +5531,6 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     ws.append(columns)
     measure_field = str((manifest.get("data_binding") or {}).get("measure_field") or "")
     numeric_fields = {measure_field} if measure_field else set()
-    import re as _re
     for row in rows:
         ws.append(list(row))
         excel_row = ws.max_row
@@ -5497,12 +5542,12 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
                 cell.value = value
                 cell.data_type = "s"
                 continue
-            if column in numeric_fields and isinstance(value, str):
-                text = value.strip().replace(",", "")
-                if _re.fullmatch(r"-?\d+", text):
-                    cell.value = int(text)
-                elif _re.fullmatch(r"-?\d*\.\d+", text):
-                    cell.value = float(text)
+            if column in numeric_fields and not isinstance(value, bool) and (
+                    isinstance(value, str) or type(value) in (int, float)):
+                converted = _safe_measure_value(value)
+                cell.value = converted
+                if isinstance(converted, str):
+                    cell.data_type = "s"
     spreadsheet_spec = (teaching or {}).get("spec") or {}
     if spreadsheet_spec:
         from openpyxl.styles import Font

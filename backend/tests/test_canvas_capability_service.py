@@ -551,3 +551,44 @@ def test_two_different_user_canvases_share_supported_operations(
     assert [c.value for c in second_ws[1]][:3] == [
         "Grant Ref", "Requested", "Stage"]
     assert db.query(Canvas).filter(Canvas.id == second.id).first() is not None
+
+
+def test_export_preserves_unsafe_measure_text_and_safe_numeric_values(db, canvas, user, office_root):
+    from core.canvas_capability_service import bind_dataset, export_operation, set_manifest
+    import openpyxl
+
+    manifest = _manifest()
+    manifest["editable_fields"] = ["Amount"]
+    set_manifest(db, canvas, user, manifest)
+    bind_dataset(
+        db, canvas, user, ["Ref", "Amount"],
+        [
+            ["R-1", "12345678901234567.89"],
+            ["R-2", "0.123456789012345678"],
+            ["R-3", "12345678901234567890"],
+            ["R-4", "12.5"],
+            ["R-5", "1,234.56"],
+            ["R-6", "1,23"],
+            ["R-7", "1,234"],
+            ["R-8", 1234567890123456789],
+        ],
+        source={"file_name": "measures.csv"},
+    )
+    result = export_operation(db, canvas, user)
+    ws = openpyxl.load_workbook(result["artifact"]["file_path"], data_only=True)["Data"]
+    assert ws["B2"].value == "12345678901234567.89"
+    assert ws["B2"].data_type == "s"
+    assert ws["B3"].value == "0.123456789012345678"
+    assert ws["B3"].data_type == "s"
+    assert ws["B4"].value == "12345678901234567890"
+    assert ws["B4"].data_type == "s"
+    assert ws["B5"].value == 12.5
+    assert ws["B5"].data_type == "n"
+    assert ws["B6"].value == 1234.56
+    assert ws["B6"].data_type == "n"
+    assert ws["B7"].value == "1,23"
+    assert ws["B7"].data_type == "s"
+    assert ws["B8"].value == 1234
+    assert ws["B8"].data_type == "n"
+    assert ws["B9"].value == "1234567890123456789"
+    assert ws["B9"].data_type == "s"

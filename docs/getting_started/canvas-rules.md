@@ -149,6 +149,12 @@ two **Data** sheets and check the source version on each **Provenance**
 sheet. The export audit entry includes the file’s SHA-256 digest, the
 Canvas revision and the source and manifest versions.
 
+Check the measure column before using Excel’s SUM. Canvas keeps ordinary
+amounts numeric and stores values that would lose precision as text.
+For example, a reading of `0.123456789012345678` stays exact, but Excel
+skips text cells in a range sum. Compare totals with the original data
+before relying on them.
+
 If someone saves a change during export, refresh the Canvas, review the
 new values and export again. An interrupted export does not confirm that
 you have a copy of the latest data.
