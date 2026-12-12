@@ -1510,3 +1510,135 @@ def test_canvas_edit_receipt_recovers_without_dispatch_and_refuses_stale(
         assert client.get(f"{path}/update-operations/unknown").status_code == 404
         assert _latest_audit(db_session, canvas.id).id == newer.json()["audit_id"]
         assert _audit_count(db_session, canvas.id) == before + 1
+
+
+def _run_canvas_update_action(
+        user, canvas_id, content, operation_id, model_operation_id=None):
+    from core.action_registry import action_registry
+
+    args = {"canvas_id": canvas_id, "content": content}
+    if model_operation_id is not None:
+        args["operation_id"] = model_operation_id
+    context = {"user": user, "user_id": user.id}
+    if operation_id is not None:
+        context["operation_id"] = operation_id
+    return asyncio.run(
+        action_registry.execute_action("canvas.update", args, context))
+
+
+def test_action_canvas_update_ignores_model_operation_id(
+        client, db_session, users, monkeypatch):
+    user = _make_user(db_session)
+    users["current"] = user
+    canvas = _make_canvas(
+        db_session, user.id, content={"blocks": [{"t": "before"}]})
+    payload = {"blocks": [{"t": "model spoof"}]}
+    captured = {}
+
+    async def _capture(**kwargs):
+        captured.update(kwargs)
+        return {"success": True, "audit_id": "not-written"}
+
+    monkeypatch.setattr(
+        "tools.canvas_crud_tool.update_canvas_content", _capture)
+
+    result = _run_canvas_update_action(
+        user, canvas.id, payload, None,
+        model_operation_id="model-owned-operation")
+
+    assert result["success"] is True
+    assert "operation_id" not in captured
+    assert "bind_operation_material" not in captured
+
+
+def test_action_canvas_update_uses_context_operation_and_binds_material(
+        client, db_session, users, monkeypatch):
+    user = _make_user(db_session)
+    users["current"] = user
+    canvas = _make_canvas(db_session, user.id, content={"blocks": []})
+    payload = {"blocks": [{"t": "keyed action"}]}
+    captured = {}
+
+    from tools import canvas_crud_tool as crud
+
+    real_update = crud.update_canvas_content
+
+    async def _capture(**kwargs):
+        captured.update(kwargs)
+        return await real_update(**kwargs)
+
+    monkeypatch.setattr(crud, "update_canvas_content", _capture)
+
+    result = _run_canvas_update_action(
+        user, canvas.id, payload, "server-operation",
+        model_operation_id="model-owned-operation")
+
+    assert result["success"] is True, result
+    assert captured["operation_id"] == "server-operation"
+    assert captured["bind_operation_material"] is True
+    db_session.expire_all()
+    latest = _latest_audit(db_session, canvas.id)
+    assert latest.id == result["audit_id"]
+    assert (latest.details_json or {}).get("operation_id") == (
+        "server-operation")
+    assert (latest.details_json or {}).get("content") == payload
+    mirror = db_session.query(Canvas).filter(Canvas.id == canvas.id).one()
+    assert mirror.content == payload
+
+
+def test_action_canvas_update_keyed_identical_replay_is_idempotent(
+        client, db_session, users):
+    user = _make_user(db_session)
+    users["current"] = user
+    canvas = _make_canvas(db_session, user.id, content={"blocks": []})
+    payload = {"blocks": [{"t": "keyed replay"}]}
+    operation = "action-replay-operation"
+
+    first = _run_canvas_update_action(
+        user, canvas.id, payload, operation)
+    assert first["success"] is True, first
+    audit_id = first["audit_id"]
+    before = _audit_count(db_session, canvas.id)
+
+    second = _run_canvas_update_action(
+        user, canvas.id, payload, operation)
+    assert second["success"] is True, second
+    assert second.get("already_applied") is True, second
+    assert second["audit_id"] == audit_id
+    assert _audit_count(db_session, canvas.id) == before
+
+    db_session.expire_all()
+    latest = _latest_audit(db_session, canvas.id)
+    assert latest.id == audit_id
+    assert (latest.details_json or {}).get("operation_id") == operation
+    assert (latest.details_json or {}).get("content") == payload
+    mirror = db_session.query(Canvas).filter(Canvas.id == canvas.id).one()
+    assert mirror.content == payload
+
+
+def test_action_canvas_update_keyed_changed_content_is_refused(
+        client, db_session, users):
+    user = _make_user(db_session)
+    users["current"] = user
+    canvas = _make_canvas(db_session, user.id, content={"blocks": []})
+    first_payload = {"blocks": [{"t": "first material"}]}
+    second_payload = {"blocks": [{"t": "different material"}]}
+    operation = "action-bound-operation"
+
+    first = _run_canvas_update_action(
+        user, canvas.id, first_payload, operation)
+    assert first["success"] is True, first
+    before = _audit_count(db_session, canvas.id)
+
+    rejected = _run_canvas_update_action(
+        user, canvas.id, second_payload, operation)
+    assert rejected.get("conflict") is True, rejected
+    assert rejected.get("success") is False, rejected
+    assert _audit_count(db_session, canvas.id) == before
+
+    db_session.expire_all()
+    latest = _latest_audit(db_session, canvas.id)
+    assert latest.id == first["audit_id"]
+    assert (latest.details_json or {}).get("content") == first_payload
+    mirror = db_session.query(Canvas).filter(Canvas.id == canvas.id).one()
+    assert mirror.content == first_payload
