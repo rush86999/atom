@@ -109,6 +109,49 @@ const applyActionPropDefaults = (
     return withDefaults || config;
 };
 
+const parseList = (raw: string) => raw.split(',').map((item) => item.trim());
+
+const ArrayTextarea = ({ value, onChange, placeholder, displayName }: {
+    value: unknown; onChange: (value: string[]) => void; placeholder?: string; displayName: string;
+}) => {
+    const formatted = Array.isArray(value) ? value.join(', ') : String(value ?? '');
+    const [draft, setDraft] = useState<string | null>(null);
+    useEffect(() => {
+        setDraft(current => {
+            if (current !== null && parseList(current).join(', ') !== formatted) return null;
+            return current;
+        });
+    }, [formatted]);
+    return (
+        <Textarea
+            value={draft ?? formatted}
+            onChange={(event) => {
+                const next = event.target.value;
+                setDraft(next);
+                onChange(parseList(next));
+            }}
+            onBlur={() => setDraft(null)}
+            placeholder={placeholder || 'Item 1, Item 2...'}
+            aria-label={`${displayName} (List)`}
+            className="text-sm min-h-[60px]"
+        />
+    );
+};
+const ArrayFieldInput = ({ value, onChange, displayName, required, placeholder, description }: {
+    value: unknown; onChange: (value: string[]) => void; displayName: string;
+    required?: boolean; placeholder?: string; description?: React.ReactNode;
+}) => (
+    <div className="space-y-1.5">
+        <Label className="text-xs font-semibold flex items-center gap-1">
+            {displayName} (List)
+            {required && <span className="text-red-500">*</span>}
+        </Label>
+        <ArrayTextarea value={value} onChange={onChange} placeholder={placeholder} displayName={displayName} />
+        <p className="text-[10px] text-gray-500 dark:text-gray-400">Comma-separated values</p>
+        {description && <p className="text-[10px] text-gray-500 dark:text-gray-400">{description}</p>}
+    </div>
+);
+
 const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     selectedNode,
     allNodes,
@@ -500,23 +543,16 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                         />
                     </div>
                 );
-            case 'ARRAY':
-                // Simple array implementation (comma separated for now, could be better)
-                return (
-                    <div className="space-y-1.5">
-                        <Label className="text-xs font-semibold flex items-center gap-1">
-                            {displayName} (List)
-                            {prop.required && <span className="text-red-500">*</span>}
-                        </Label>
-                        <Textarea
-                            value={Array.isArray(value) ? value.join(', ') : value}
-                            onChange={(e) => handleInputChange(key, e.target.value.split(',').map((s: string) => s.trim()))}
-                            placeholder={prop.placeholder || "Item 1, Item 2..."}
-                            className="text-sm min-h-[60px]"
-                        />
-                        <p className="text-[10px] text-gray-500 dark:text-gray-400">Comma-separated values</p>
-                    </div>
-                );
+            case 'ARRAY': return (
+                <ArrayFieldInput key={`${selectedNode?.id ?? ''}:${key}`}
+                    value={value}
+                    onChange={(nextValue) => handleInputChange(key, nextValue)}
+                    displayName={displayName}
+                    required={prop.required}
+                    placeholder={prop.placeholder}
+                    description={typeof prop.description === 'string' ? prop.description : undefined}
+                />
+            );
             case 'OBJECT':
             case 'JSON_OBJECT':
                 return (
