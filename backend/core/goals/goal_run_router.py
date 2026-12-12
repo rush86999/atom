@@ -249,28 +249,62 @@ class GoalRunRouter:
             "EVOLVING PARAMETERS (the deal/project state as known so far):\n"
             + self._json(run.get("parameters")),
         ]
-        if digest:
+        if digest and event:
             sections.append("JUST-FINISHED STEP RESULT:\n" + self._json(digest))
-        if event:
-            sections.append("NEW EVENT THAT WOKE THIS RUN:\n" + self._json(event))
         if current:
             sections.append(f"CURRENT STEP: {self._json(current)}")
         sections.append("REMAINING PLAN (advisory):\n" + self._json(remaining))
         if recent:
-            sections.append("RECENT DECISIONS (oldest first):\n" + self._json([
+            # On a wake turn the event must come after this history so the
+            # newest fact is the last thing the model reads. Label the
+            # decisions as history so an earlier pending rationale cannot be
+            # mistaken for the current fact.
+            header = ("RECENT DECISIONS (oldest first — HISTORY only; these "
+                      "describe the state before the new event):\n"
+                      if event else "RECENT DECISIONS (oldest first):\n")
+            sections.append(header + self._json([
                 {k: d.get(k) for k in ("decision", "rationale", "event")
                  if d.get(k) is not None} for d in recent]))
+        if digest and not event:
+            sections.append("JUST-FINISHED STEP RESULT:\n" + self._json(digest))
+        if event:
+            sections.append(
+                "NEW EVENT THAT WOKE THIS RUN (CURRENT FACTS — this event "
+                "has already arrived; use it instead of any earlier pending "
+                "rationale):\n" + self._json(event))
         utility_line = self._utility_context(goal)
         if utility_line:
             sections.append(utility_line)
         advisory = self._role_context(run)
         if advisory:
             sections.append(advisory)
-        sections.append(
-            "DECISION RULES:\n"
-            "- DONE only when the evidence shows the goal is met.\n"
+        rules = ["DECISION RULES:"]
+        if event:
+            rules.extend([
+                "WAKE-TURN RULES (the new event above has already arrived "
+                "and is current fact, not a future possibility):",
+                "- Use the event's verified facts to ADVANCE the current "
+                "work when it is ready; do not re-wait.",
+                "- For ADVANCE of the current work, leave target_step null: "
+                "setting it executes that step instead and can skip the "
+                "current work.",
+                "- Never WAIT for the same confirmation or event that just "
+                "woke this run.",
+                "- Do not assume new approval, progress, or completion "
+                "beyond what the event verifies; if the work is still "
+                "incomplete, choose ASK_HUMAN for what is missing.",
+            ])
+        else:
+            rules.append(
+                "- Plan steps and directives describe work to do and cannot "
+                "establish a prerequisite happened. WAIT for a scheduled or "
+                "expected prerequisite until its actual occurrence is "
+                "evidenced. Do not wait again if evidence shows it already "
+                "happened.")
+        rules.extend([
+            "- DONE only when the evidence shows the goal is met.",
             "- When required facts are missing and no known source or "
-            "pending event can supply them, choose ASK_HUMAN now.\n"
+            "pending event can supply them, choose ASK_HUMAN now.",
             "- WAIT only for a concrete expected event supported by run "
             "evidence or an intentional timer; never invent an event or "
             "identifier. wait_spec is one JSON object; substitute the event "
@@ -284,7 +318,9 @@ class GoalRunRouter:
             "that event.\n"
             "- For an external event, carry the event and its correlation "
             "in match and match_exact: optional flat JSON objects of scalar "
-            "correlation fields, never boolean flags. Do NOT add a deadline "
+            "correlation fields, never boolean flags. Include every stated "
+            "correlation field together in the same wait_spec; a partial "
+            "correlation is not a valid wait. Do NOT add a deadline "
             "or watchdog: external waits have no model-chosen timeout.\n"
             "- For a follow-up timer, use wait_spec {event: 'timer', "
             "timer_seconds} (or a deadline with event 'timer').\n"
@@ -296,7 +332,9 @@ class GoalRunRouter:
             "warrants it.\n"
             "- ALWAYS explain the rationale in terms of the canvas data and "
             "the goal.\n"
-            "Return the JSON object.")
+            "Return the JSON object.",
+        ])
+        sections.append("\n".join(rules))
         return "\n\n".join(sections)
 
     @staticmethod
