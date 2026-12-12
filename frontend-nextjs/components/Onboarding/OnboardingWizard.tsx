@@ -64,6 +64,12 @@ interface SavedProvider {
     label: string;
 }
 
+type OllamaProbeKind =
+    | "available"
+    | "empty"
+    | "unreadable"
+    | "unavailable";
+
 interface ProviderCheckState {
     kind: ProviderCheckKind;
     models: string[];
@@ -78,7 +84,7 @@ const PROVIDER_CHECK_COPY: Record<
     success: {
         title: "Model catalogue available",
         description:
-            "The catalogue lists models the provider offers. This does not measure task quality or confirm the configured model will run; no task or inference was run.",
+            "The catalogue lists models the provider offers. This does not measure task quality or confirm the configured model will run. No task or inference was run.",
         className:
             "border-green-200 bg-green-50 text-green-900 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200",
     },
@@ -113,7 +119,7 @@ const PROVIDER_CHECK_COPY: Record<
     malformed: {
         title: "Unexpected provider response",
         description:
-            "The provider check returned an unexpected response. Try again; if it persists, re-save the provider in Settings → AI.",
+            "The provider check returned an unexpected response. Try again. If it persists, re-save the provider in Settings → AI.",
         className:
             "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
     },
@@ -301,14 +307,14 @@ const STARTER_CHECK_COPY: Record<
     passed: {
         title: "Sample passed",
         description:
-            "The selected provider and model returned a usable sample. Other work remains unchecked — this does not verify every task or setting.",
+            "One synthetic sample passed. This does not qualify a task or verify other settings. Before sending a draft, review each fact against its source.",
         className:
             "border-green-200 bg-green-50 text-green-900 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200",
     },
     wrong_answer: {
         title: "Sample did not pass",
         description:
-            "The model replied but the answer did not match the sample. Choose another model, or review the provider in Settings → AI and try again.",
+            "The model replied but the answer did not match the sample.",
         className:
             "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
     },
@@ -424,9 +430,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     });
 
     // P1.2 — Card A (Ollama) state.
-    const [ollamaReachable, setOllamaReachable] = useState<boolean | null>(null);
+    const [ollamaStatus, setOllamaStatus] = useState<OllamaProbeKind | null>(null);
     const [ollamaInstallUrl, setOllamaInstallUrl] = useState<string>("https://ollama.com/download");
     const [ollamaConnecting, setOllamaConnecting] = useState(false);
+    const ollamaProbeRequestRef = useRef(0);
+    const ollamaProbeBusyRef = useRef(false);
 
     // P1.2 — Card B (API key) state.
     const [apiKeyProvider, setApiKeyProvider] = useState<string>("openai");
@@ -471,6 +479,14 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         resetStarterCheck();
     };
 
+    const resetOllamaProbe = () => {
+        // Invalidate any in-flight probe too, so a stale result cannot re-enable
+        // the card after the user leaves Connect or closes the wizard.
+        ollamaProbeRequestRef.current += 1;
+        ollamaProbeBusyRef.current = false;
+        setOllamaStatus(null);
+    };
+
     useEffect(() => {
         if (isOpen) return;
         providerCheckRequestRef.current += 1;
@@ -481,6 +497,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     }, [isOpen]);
 
     const handleClose = () => {
+        resetOllamaProbe();
         resetProviderCheck();
         onClose();
     };
@@ -488,6 +505,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     const handleBack = () => {
         resetProviderCheck();
         setActiveStep(Math.max(0, activeStep - 1));
+    };
+
+    // Same transition as skipping Connect: no provider is saved or tested.
+    const handleContinueWithSample = () => {
+        resetProviderCheck();
+        setActiveStep(3);
     };
 
     const handleNext = async () => {
@@ -501,33 +524,79 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         setActiveStep(activeStep + 1);
     };
 
-    // P1.2 — probe Ollama when the user reaches step 2 so Card A renders the
-    // right state (1-click enable vs install-ollama instructions).
-    useEffect(() => {
-        if (activeStep !== 2 || ollamaReachable !== null) return;
-        let cancelled = false;
-        (async () => {
-            try {
-                const token = localStorage.getItem("token");
-                const res = await fetch(`${API_BASE}/api/onboarding/probe-ollama`, {
-                    headers: token ? { "Authorization": `Bearer ${token}` } : {},
-                });
-                if (!res.ok) {
-                    if (!cancelled) setOllamaReachable(false);
-                    return;
-                }
-                const data = await res.json();
-                const reachable = !!(data?.data?.reachable ?? data?.reachable);
-                if (!cancelled) {
-                    setOllamaReachable(reachable);
-                    if (data?.data?.install_url) setOllamaInstallUrl(data.data.install_url);
-                }
-            } catch {
-                if (!cancelled) setOllamaReachable(false);
+    const probeOllama = async () => {
+        if (ollamaProbeBusyRef.current) return;
+
+        ollamaProbeBusyRef.current = true;
+        const requestId = ollamaProbeRequestRef.current + 1;
+        ollamaProbeRequestRef.current = requestId;
+        setOllamaStatus(null);
+
+        try {
+            const token = localStorage.getItem("token");
+            const res = await fetch(
+                `${API_BASE}/api/onboarding/probe-ollama?include_models=true`,
+                { headers: token ? { "Authorization": `Bearer ${token}` } : {} }
+            );
+            if (ollamaProbeRequestRef.current !== requestId) return;
+            if (!res.ok) {
+                setOllamaStatus("unavailable");
+                return;
             }
-        })();
-        return () => { cancelled = true; };
-    }, [activeStep, ollamaReachable]);
+
+            let body: any = null;
+            try {
+                body = await res.json();
+            } catch {
+                body = null;
+            }
+            if (ollamaProbeRequestRef.current !== requestId) return;
+
+            const payload =
+                body?.data && typeof body.data === "object" ? body.data : body;
+            if (typeof payload?.install_url === "string" && payload.install_url) {
+                setOllamaInstallUrl(payload.install_url);
+            }
+
+            const modelStatus =
+                typeof payload?.model_status === "string"
+                    ? payload.model_status.trim().toLowerCase()
+                    : "";
+            if (modelStatus) {
+                if (modelStatus === "available") setOllamaStatus("available");
+                else if (modelStatus === "empty") setOllamaStatus("empty");
+                else if (modelStatus === "unreadable") setOllamaStatus("unreadable");
+                else setOllamaStatus("unavailable");
+                return;
+            }
+
+            // Older APIs only report reachability.
+            setOllamaStatus(payload?.reachable ? "available" : "unavailable");
+        } catch {
+            if (ollamaProbeRequestRef.current !== requestId) return;
+            setOllamaStatus("unavailable");
+        } finally {
+            if (ollamaProbeRequestRef.current === requestId) {
+                ollamaProbeBusyRef.current = false;
+            }
+        }
+    };
+
+    // P1.2 — probe Ollama when the user reaches step 2 so Card A renders the
+    // right state (1-click enable, model guidance, or install instructions).
+    useEffect(() => {
+        if (!isOpen || activeStep !== 2) {
+            resetOllamaProbe();
+            return;
+        }
+        if (ollamaStatus !== null) return;
+        void probeOllama();
+        return () => {
+            ollamaProbeRequestRef.current += 1;
+            ollamaProbeBusyRef.current = false;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isOpen, activeStep, ollamaStatus]);
 
     // Fetch the live provider registry when the user reaches step 2 so the
     // dropdown reflects what the backend can actually store. Falls back to
@@ -813,7 +882,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             if (res.ok) {
                 toast({
                     title: "You're all set!",
-                    description: "Welcome to Atom. Let's build something amazing.",
+                    description:
+                        "Your onboarding choices are saved. You can add or change providers in Settings → AI.",
                     variant: "success",
                 });
                 onUpdate({ onboarding_completed: true });
@@ -842,10 +912,16 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     const starterModels = Array.from(new Set(providerCheck?.models ?? []));
     const showStarterCheck = Boolean(savedProvider && starterModels.length > 0);
     const starterCopy = starterResult ? STARTER_CHECK_COPY[starterResult.kind] : null;
+    const showWrongAnswerRecovery = starterResult?.kind === "wrong_answer";
+    const showLocalStarterRecovery =
+        savedProvider?.id === "ollama" &&
+        starterResult !== null &&
+        starterResult.kind !== "passed" &&
+        starterResult.kind !== "wrong_answer";
 
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
-            <DialogContent className="sm:max-w-[600px]">
+            <DialogContent className="sm:max-w-[600px] max-h-[90dvh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle>Welcome to Atom</DialogTitle>
                     <DialogDescription>
@@ -891,7 +967,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                             <FaRobot className="w-16 h-16 text-purple-600 animate-bounce" />
                             <h2 className="text-2xl font-bold">Hello, {user?.first_name || "there"}!</h2>
                             <p className="text-gray-600 dark:text-gray-400 max-w-md">
-                                Atom is a company-data workspace: upload records,
+                                Atom is a company-data workspace. Upload records,
                                 teach an agent how they should be read, and ask it
                                 to produce results you can review and correct.
                             </p>
@@ -934,33 +1010,66 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                             <div className="space-y-1 text-center">
                                 <h3 className="text-xl font-bold">Connect Your Intelligence</h3>
                                 <p className="text-sm text-gray-500 dark:text-gray-400">
-                                    Pick one to save a provider. Saving stores it; you can verify model availability on the next step. You can change this later in Settings → AI.
+                                    Start with the bundled sample, or save a provider you control.
+                                    Saving stores the provider. You can check model availability on
+                                    the next step and change this later in Settings → AI.
                                 </p>
                             </div>
 
-                            {/* Card A: Use local Ollama (free, 1-click) */}
+                            {/* Fastest path: the bundled sample needs no key or model. */}
+                            <div className="rounded-lg border border-purple-200 bg-purple-50/60 p-4 dark:border-purple-900 dark:bg-purple-950/20">
+                                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                    <div>
+                                        <p className="font-semibold text-sm">
+                                            Start with the bundled sample
+                                        </p>
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                            No key or model needed. From your checkout, run{" "}
+                                            <code className="rounded bg-purple-100 px-1 py-0.5 font-mono text-[11px] dark:bg-purple-950">
+                                                make sample
+                                            </code>{" "}
+                                            separately, then open Assignments and check the
+                                            quote total is 232,990.00. It never sends anything.
+                                        </p>
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        onClick={handleContinueWithSample}
+                                        className="shrink-0"
+                                    >
+                                        Set up without a model
+                                    </Button>
+                                </div>
+                            </div>
+
+                            {/* Card A: installed local models via Ollama */}
                             <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-4">
                                 <div className="flex items-start justify-between gap-3">
                                     <div className="flex items-start gap-3 flex-1">
                                         <FaPlug className="w-5 h-5 text-purple-600 mt-0.5" />
                                         <div>
-                                            <p className="font-semibold text-sm">Use local Ollama (free)</p>
+                                            <p className="font-semibold text-sm">
+                                                Use installed local models (Ollama)
+                                            </p>
                                             <p className="text-xs text-muted-foreground mt-1">
-                                                No API key, no billing. Runs fully on your machine.
+                                                Use only models already installed and permitted on
+                                                this machine. Availability is checked. Quality can
+                                                vary.
                                             </p>
                                         </div>
                                     </div>
-                                    {ollamaReachable === true && (
+                                    {ollamaStatus === "available" && (
                                         <span className="shrink-0 inline-flex items-center text-xs rounded-full bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300 px-2 py-0.5">
                                             <FaCheckCircle className="mr-1" /> Detected
                                         </span>
                                     )}
                                 </div>
-                                <div className="mt-3">
-                                    {ollamaReachable === null && (
+                                <div className="mt-3" aria-live="polite">
+                                    {ollamaStatus === null && (
                                         <p className="text-xs text-muted-foreground">Checking for Ollama…</p>
                                     )}
-                                    {ollamaReachable === true && (
+                                    {ollamaStatus === "available" && (
                                         <Button
                                             type="button"
                                             size="sm"
@@ -970,7 +1079,27 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                             {ollamaConnecting ? "Connecting…" : "Enable Ollama"}
                                         </Button>
                                     )}
-                                    {ollamaReachable === false && (
+                                    {ollamaStatus === "empty" && (
+                                        <div className="text-xs text-muted-foreground space-y-2">
+                                            <p>
+                                                Ollama is running, but no compatible model is installed. Install a compatible model first, then check again.
+                                            </p>
+                                            <Button type="button" size="sm" onClick={probeOllama}>
+                                                Check again
+                                            </Button>
+                                        </div>
+                                    )}
+                                    {ollamaStatus === "unreadable" && (
+                                        <div className="text-xs text-muted-foreground space-y-2">
+                                            <p>
+                                                Ollama responded, but Atom could not list its models. Check model storage or restart Ollama — reconnect external model storage if applicable — then check again. You can also continue without a model using the bundled sample.
+                                            </p>
+                                            <Button type="button" size="sm" onClick={probeOllama}>
+                                                Check again
+                                            </Button>
+                                        </div>
+                                    )}
+                                    {ollamaStatus === "unavailable" && (
                                         <div className="text-xs text-muted-foreground space-y-1">
                                             <p>Ollama not detected on this machine.</p>
                                             <a
@@ -982,8 +1111,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                 Install Ollama →
                                             </a>
                                             <p className="text-[11px] text-gray-400">
-                                                After installing, restart Ollama and refresh this dialog.
+                                                After installing, restart Ollama and check again.
                                             </p>
+                                            <Button type="button" size="sm" onClick={probeOllama}>
+                                                Check again
+                                            </Button>
                                         </div>
                                     )}
                                 </div>
@@ -994,9 +1126,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                 <div className="flex items-start gap-3">
                                     <FaKey className="w-5 h-5 text-blue-600 mt-0.5" />
                                     <div className="flex-1">
-                                        <p className="font-semibold text-sm">Enter an API key</p>
+                                        <p className="font-semibold text-sm">
+                                            Enter an API key
+                                        </p>
                                         <p className="text-xs text-muted-foreground mt-1">
-                                            Bring your own key — encrypted at rest.
+                                            For demanding drafts, use only a provider approved for
+                                            your data. Usage may incur provider costs. Keys are
+                                            encrypted at rest.
                                         </p>
                                     </div>
                                 </div>
@@ -1073,7 +1209,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                 {providerCheck
                                                     ? PROVIDER_CHECK_COPY[providerCheck.kind]
                                                           .description
-                                                    : "Saving stores the provider; it does not confirm that any models are available."}
+                                                    : "Saving stores the provider. It does not confirm that any models are available."}
                                                 {providerCheck?.kind === "success" && (
                                                     <>
                                                         {providerCheck.modelCount !== null &&
@@ -1087,7 +1223,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                         {providerCheck.models.length > 0 && (
                                                             <>
                                                                 {" "}
-                                                                Catalogue sample:{" "}
+                                                                Catalogue sample includes{" "}
                                                                 {providerCheck.models
                                                                     .slice(0, 5)
                                                                     .join(", ")}
@@ -1185,6 +1321,50 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                     <p className="mt-1 text-xs">
                                                         {starterCopy.description}
                                                     </p>
+                                                    {showWrongAnswerRecovery && (
+                                                        <p className="mt-2 text-xs">
+                                                            {savedProvider?.id === "ollama" ? (
+                                                                <>
+                                                                    Choose another installed model
+                                                                    above, add an approved API provider in{" "}
+                                                                    <a
+                                                                        href="/settings/ai"
+                                                                        className="underline"
+                                                                    >
+                                                                        Settings → AI
+                                                                    </a>{" "}
+                                                                    if your data policy permits, or finish
+                                                                    setup to use the bundled sample.
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    Choose another model above, or review
+                                                                    the provider in{" "}
+                                                                    <a
+                                                                        href="/settings/ai"
+                                                                        className="underline"
+                                                                    >
+                                                                        Settings → AI
+                                                                    </a>{" "}
+                                                                    and try again.
+                                                                </>
+                                                            )}
+                                                        </p>
+                                                    )}
+                                                    {showLocalStarterRecovery && (
+                                                        <p className="mt-2 text-xs">
+                                                            Choose another installed model
+                                                            above, add an approved API provider in{" "}
+                                                            <a
+                                                                href="/settings/ai"
+                                                                className="underline"
+                                                            >
+                                                                Settings → AI
+                                                            </a>{" "}
+                                                            if your data policy permits, or finish
+                                                            setup to use the bundled sample.
+                                                        </p>
+                                                    )}
                                                 </div>
                                             )}
                                         </div>
@@ -1194,15 +1374,20 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                     <>
                                         <p className="text-sm">No AI provider is saved.</p>
                                         <p className="mt-1 text-xs text-muted-foreground">
-                                            You can continue without a model and add one later
-                                            in Settings → AI.
+                                            The bundled sample works without a model. You can add a
+                                            provider later in Settings → AI.
                                         </p>
                                     </>
                                 )}
                             </div>
 
                             <p className="text-xs text-gray-500 dark:text-gray-400">
-                                The local sample needs no model.{" "}
+                                Try the sample quote. From your checkout, run{" "}
+                                <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-[11px] dark:bg-gray-800">
+                                    make sample
+                                </code>{" "}
+                                separately, then open Assignments and check the quote total
+                                is 232,990.00. It never sends anything.{" "}
                                 <a
                                     href={FIRST_USE_GUIDE_URL}
                                     target="_blank"
@@ -1217,7 +1402,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     )}
                 </div>
 
-                <DialogFooter className="flex justify-between sm:justify-between w-full">
+                <DialogFooter className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <Button
                         variant="ghost"
                         onClick={handleBack}
@@ -1226,9 +1411,19 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     >
                         Back
                     </Button>
-                    <Button onClick={handleNext}>
-                        {activeStep === steps.length - 1 ? "Start Automating" : "Next"}
-                    </Button>
+                    <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
+                        {activeStep === steps.length - 1 && (
+                            <p className="max-w-[260px] text-right text-xs text-muted-foreground">
+                                Finishing setup saves your choices. It does not run or send
+                                anything.
+                            </p>
+                        )}
+                        <Button onClick={handleNext}>
+                            {activeStep === steps.length - 1
+                                ? "Start Automating"
+                                : "Next"}
+                        </Button>
+                    </div>
                 </DialogFooter>
             </DialogContent>
         </Dialog>

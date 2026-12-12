@@ -198,6 +198,244 @@ function authorityLabel(authority: string): string {
   return authority || "not established";
 }
 
+type ReviewLesson = { id: string; revision: number };
+type ReviewSource = {
+  kind: string | null;
+  originalFileName: string | null;
+  datasetName: string | null;
+  sheet: string | null;
+  sourceVersion: string | null;
+  rowCount: number | null;
+};
+type ReviewDeliverable = {
+  id: string;
+  artifactRevision: string | null;
+  sha256: string | null;
+};
+
+function recordValue(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function textValue(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  return text || null;
+}
+
+function revisionValue(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
+function rowCountValue(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isInteger(value) && value >= 0 ? value : null;
+  }
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function reviewLessons(value: unknown): ReviewLesson[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const lesson = recordValue(item);
+    if (!lesson) return [];
+    const id = textValue(lesson.id);
+    const revision = revisionValue(lesson.revision);
+    return id !== null && revision !== null ? [{ id, revision }] : [];
+  });
+}
+
+function reviewSources(value: unknown): ReviewSource[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const source = recordValue(item);
+    if (!source) return [];
+    const binding = recordValue(source.binding);
+    const fields = binding || source;
+    const row: ReviewSource = {
+      kind: textValue(source.kind),
+      originalFileName: textValue(fields.original_file_name),
+      datasetName: textValue(fields.dataset_name),
+      sheet: textValue(fields.sheet),
+      sourceVersion: textValue(fields.source_version),
+      rowCount: rowCountValue(fields.row_count),
+    };
+    return Object.values(row).some((entry) => entry !== null) ? [row] : [];
+  });
+}
+
+function reviewDeliverables(value: unknown): ReviewDeliverable[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const deliverable = recordValue(item);
+    if (!deliverable) return [];
+    if (String(deliverable.kind || "").toLowerCase().includes("email")) return [];
+    const id = textValue(deliverable.deliverable_id);
+    if (!id) return [];
+    return [{
+      id,
+      artifactRevision: textValue(deliverable.artifact_revision),
+      sha256: textValue(deliverable.sha256),
+    }];
+  });
+}
+
+function EvidenceField({
+  label,
+  value,
+}: {
+  label: string;
+  value: string | number;
+}) {
+  return (
+    <>
+      <dt className="min-w-0 text-xs text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 select-all break-all font-mono text-xs">
+        {value}
+      </dd>
+    </>
+  );
+}
+
+function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
+  const assignment = detail.assignment;
+  const runId = textValue(detail.run_id);
+  const teachingRevision = textValue(assignment.teaching_revision);
+  const teachingFingerprint = textValue(assignment.teaching_fingerprint);
+  const lessons = reviewLessons(assignment.effective_lesson_ids);
+  const sources = reviewSources(assignment.sources);
+  const deliverables = reviewDeliverables(assignment.deliverables);
+
+  return (
+    <details
+      className="rounded border bg-white p-1.5 text-xs"
+      data-testid="assignment-review-evidence"
+    >
+      <summary className="cursor-pointer font-medium">Review evidence</summary>
+      <div className="mt-1 space-y-2">
+        <dl className="grid grid-cols-1 gap-x-2 gap-y-1 sm:grid-cols-[auto,minmax(0,1fr)]">
+          <EvidenceField label="Run ID" value={runId || "Not recorded"} />
+          <EvidenceField
+            label="Teaching revision"
+            value={teachingRevision || "Not recorded"}
+          />
+          <EvidenceField
+            label="Teaching fingerprint"
+            value={teachingFingerprint || "Not recorded"}
+          />
+        </dl>
+
+        <div>
+          <p className="font-medium">Effective lessons</p>
+          {lessons.length ? (
+            <ul className="space-y-0.5">
+              {lessons.map((lesson) => (
+                <li
+                  key={`${lesson.id}:${lesson.revision}`}
+                  className="select-all break-all font-mono"
+                >
+                  {lesson.id} · revision {lesson.revision}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground">
+              No effective lessons recorded.
+            </p>
+          )}
+        </div>
+
+        <div>
+          <p className="font-medium">Sources</p>
+          {sources.length ? (
+            <ul className="space-y-1">
+              {sources.map((source, index) => (
+                <li
+                  key={`${source.kind || "source"}:${index}`}
+                  className="rounded bg-slate-50 p-1"
+                >
+                  <dl className="grid grid-cols-1 gap-x-2 gap-y-1 sm:grid-cols-[auto,minmax(0,1fr)]">
+                    {source.kind ? (
+                      <EvidenceField label="Kind" value={source.kind} />
+                    ) : null}
+                    {source.originalFileName ? (
+                      <EvidenceField
+                        label="Original file"
+                        value={source.originalFileName}
+                      />
+                    ) : null}
+                    {source.datasetName ? (
+                      <EvidenceField
+                        label="Dataset"
+                        value={source.datasetName}
+                      />
+                    ) : null}
+                    {source.sheet ? (
+                      <EvidenceField label="Sheet" value={source.sheet} />
+                    ) : null}
+                    {source.sourceVersion ? (
+                      <EvidenceField
+                        label="Source version"
+                        value={source.sourceVersion}
+                      />
+                    ) : null}
+                    {source.rowCount !== null ? (
+                      <EvidenceField
+                        label="Rows"
+                        value={source.rowCount}
+                      />
+                    ) : null}
+                  </dl>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground">No sources recorded.</p>
+          )}
+        </div>
+
+        <div>
+          <p className="font-medium">Artifacts</p>
+          {deliverables.length ? (
+            <ul className="space-y-1">
+              {deliverables.map((deliverable) => (
+                <li
+                  key={deliverable.id}
+                  className="space-y-0.5 rounded bg-slate-50 p-1"
+                >
+                  <dl className="grid grid-cols-1 gap-y-1">
+                    <EvidenceField label="ID" value={deliverable.id} />
+                    <EvidenceField
+                      label="Artifact revision"
+                      value={deliverable.artifactRevision || "Not recorded"}
+                    />
+                    <EvidenceField
+                      label="Recorded SHA-256"
+                      value={deliverable.sha256 || "Not recorded"}
+                    />
+                  </dl>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground">
+              No non-email artifacts recorded.
+            </p>
+          )}
+        </div>
+      </div>
+    </details>
+  );
+}
+
 export function AssignmentPanel({
   className = "",
   agentId = null,
@@ -2306,6 +2544,7 @@ export function AssignmentPanel({
               new work; this assignment keeps its accepted revision until an
               explicit reassessment.
             </p>
+            <ReviewEvidence key={detail.run_id} detail={detail} />
           </div>
 
           {step ? (
@@ -3115,55 +3354,57 @@ export function AssignmentPanel({
             </div>
           ) : null}
 
-          <div className="flex flex-wrap gap-1">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy || ["completed", "cancelled", "failed"].includes(
-                detail.assignment.status
-              )}
-              onClick={() => act(() => resumeAssignment(detail.run_id), detail.run_id)}
-            >
-              <Play className="h-3 w-3" /> Resume
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              data-testid="assignment-reassess"
-              disabled={busy || ["completed", "cancelled"].includes(
-                detail.assignment.status
-              )}
-              onClick={() =>
-                act(
-                  () => reassessAssignment(
-                    detail.run_id,
-                    "explicit reassessment from panel"
-                  ),
-                  detail.run_id
-                )
-              }
-            >
-              <RefreshCw className="h-3 w-3" /> Reassess teaching
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy || detail.assignment.status === "cancelled"}
-              onClick={() =>
-                act(
-                  () => cancelAssignment(detail.run_id, "cancelled from panel"),
-                  detail.run_id
-                )
-              }
-            >
-              <XCircle className="h-3 w-3" /> Cancel
-            </Button>
-            {["waiting", "blocked", "partial"].includes(detail.assignment.status) ? (
-              <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                <Clock className="h-3 w-3" /> Durable state persisted
-              </span>
-            ) : null}
-          </div>
+          {detail.assignment.status !== "completed" ? (
+            <div className="flex flex-wrap gap-1">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || ["completed", "cancelled", "failed"].includes(
+                  detail.assignment.status
+                )}
+                onClick={() => act(() => resumeAssignment(detail.run_id), detail.run_id)}
+              >
+                <Play className="h-3 w-3" /> Resume
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="assignment-reassess"
+                disabled={busy || ["completed", "cancelled"].includes(
+                  detail.assignment.status
+                )}
+                onClick={() =>
+                  act(
+                    () => reassessAssignment(
+                      detail.run_id,
+                      "explicit reassessment from panel"
+                    ),
+                    detail.run_id
+                  )
+                }
+              >
+                <RefreshCw className="h-3 w-3" /> Reassess teaching
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy || detail.assignment.status === "cancelled"}
+                onClick={() =>
+                  act(
+                    () => cancelAssignment(detail.run_id, "cancelled from panel"),
+                    detail.run_id
+                  )
+                }
+              >
+                <XCircle className="h-3 w-3" /> Cancel
+              </Button>
+              {["waiting", "blocked", "partial"].includes(detail.assignment.status) ? (
+                <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                  <Clock className="h-3 w-3" /> Durable state persisted
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

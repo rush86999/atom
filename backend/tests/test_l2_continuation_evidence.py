@@ -442,6 +442,13 @@ def _drive_continuation_turn(
             return ToolPlan(use_tool=False, service=None, intent="search",
                             query="", reason="conversation turn")
 
+        if persist_history:
+            from core.models import ChatSession
+
+            with scoped_world["Session"]() as db:
+                db.add(ChatSession(id=session_id, user_id=ws["user_id"]))
+                db.commit()
+
         with ExitStack() as st:
             for cm in [
                 patch.object(orch, "_get_or_create_session",

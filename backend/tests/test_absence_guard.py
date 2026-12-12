@@ -160,9 +160,16 @@ def test_search_behaviour_verbs_stay_exempt():
 
 def test_verb_mediated_absence_follows_the_same_coverage_rule():
     claim = "PRICE VIPUL contains no scorecard sheet."
-    covered = ("LIVE TOOL RESULTS (memory.search):\n"
-               "- [document: ingested] PRICE VIPUL (6).xlsx | WORKBOOK INDEX")
+    memory_index = ("LIVE TOOL RESULTS (memory.search):\n"
+                    "- [document: ingested] PRICE VIPUL (6).xlsx | WORKBOOK INDEX")
+    covered = ("LIVE TOOL RESULTS (datasets.find_all):\n"
+               "Workbook read: PRICE VIPUL (6).xlsx\n"
+               "FIND ALL RESULTS: query='scorecard' -> 0 matches across all "
+               "sheets (scan complete)")
     assert uncovered_absence_claims(claim, covered) == []
+    # a memory.search workbook INDEX line is only a catalogue entry — it
+    # cannot certify what the workbook's sheets contain.
+    assert uncovered_absence_claims(claim, memory_index) == [claim]
     assert uncovered_absence_claims(claim, "") == [claim]
     assert uncovered_absence_claims(
         claim, "LIVE TOOL RESULTS: file search failed with permission denied.")
@@ -181,10 +188,17 @@ def test_sentence_final_subject_still_covered():
     """content_tokens glues the sentence-final period to the token
     ('RFQ.' != 'rfq') — an honest, covered answer must not be flagged
     purely on punctuation (strip fix, 2026-09-17)."""
-    assert uncovered_absence_claims(
-        "The ingested documents hold no such sheet for RFQ.",
-        "LIVE TOOL RESULTS (memory.search): RFQ 7519 workbook index — "
-        "0 matching sheets (search complete)") == []
+    claim = "The ingested documents hold no such sheet for RFQ."
+    memory_index = ("LIVE TOOL RESULTS (memory.search): RFQ 7519 workbook "
+                    "index — 0 matching sheets (search complete)")
+    covered = ("LIVE TOOL RESULTS (datasets.find_all):\n"
+               "Workbook read: RFQ 7519 workbook\n"
+               "FIND ALL RESULTS: query='RFQ' -> 0 matches across all sheets "
+               "(scan complete)")
+    assert uncovered_absence_claims(claim, covered) == []
+    # the memory.search index line names the subject but was not a workbook
+    # read — it cannot certify workbook absence.
+    assert uncovered_absence_claims(claim, memory_index) == [claim]
 
 
 # --- Deterministic last resort (strip), added 2026-09-17 (ZCode): the
@@ -208,9 +222,16 @@ def test_strip_passes_covered_reply_through_untouched():
     from core.absence_guard import strip_uncovered_absence_claims
 
     reply = "PRICE VIPUL contains no scorecard sheet."
-    block = ("LIVE TOOL RESULTS (memory.search):\n"
-             "- [document: ingested] PRICE VIPUL (6).xlsx | WORKBOOK INDEX")
+    memory_index = ("LIVE TOOL RESULTS (memory.search):\n"
+                    "- [document: ingested] PRICE VIPUL (6).xlsx | WORKBOOK INDEX")
+    block = ("LIVE TOOL RESULTS (datasets.find_all):\n"
+             "Workbook read: PRICE VIPUL (6).xlsx\n"
+             "FIND ALL RESULTS: query='scorecard' -> 0 matches across all "
+             "sheets (scan complete)")
     assert strip_uncovered_absence_claims(reply, block) == reply
+    # a memory.search workbook INDEX entry cannot certify workbook absence —
+    # the same sentence is rewritten rather than passed through.
+    assert strip_uncovered_absence_claims(reply, memory_index) != reply
     # non-vacuity: without coverage the same sentence IS rewritten — before
     # 2026-09-21 'contains no' matched no detector, so any reply passed
     # through untouched whatever the evidence said

@@ -231,8 +231,9 @@ def test_goal_override_lesson_and_chat_lesson_land_in_the_same_journal(
     from core.models import AgentRegistry
     from core.student_learning_service import get_agent_lessons
 
+    agent_id = f"goal-both-{_uuid.uuid4().hex[:8]}"
     agent = AgentRegistry(
-        id=f"goal-both-{_uuid.uuid4().hex[:8]}",
+        id=agent_id,
         name="Goal Runner", category="sales", description="t",
         module_path="core.generic_agent", class_name="GenericAgent",
         status="intern", confidence_score=0.5, configuration={},
@@ -241,7 +242,7 @@ def test_goal_override_lesson_and_chat_lesson_land_in_the_same_journal(
     db_session.add(agent)
     db_session.commit()
 
-    teach_from_chat(db_session, agent_id=agent.id,
+    teach_from_chat(db_session, agent_id=agent_id,
                     lesson="Quote in the client's currency")
 
     class _Svc:
@@ -253,15 +254,17 @@ def test_goal_override_lesson_and_chat_lesson_land_in_the_same_journal(
     )
     record_decision_override(
         _Svc(),
-        {"id": "run-1", "goal_id": "goal-1", "agent_id": agent.id,
+        {"id": "run-1", "goal_id": "goal-1", "agent_id": agent_id,
          "tenant_id": "default"},
         {"decision": "ASK_HUMAN", "rationale": "unclear pricing"},
         guidance="check the FX rate before asking me",
     )
 
-    db_session.refresh(agent)
+    db_session.expire_all()
+    reloaded_agent = db_session.get(AgentRegistry, agent_id)
+    assert reloaded_agent is not None
     lessons = [l.get("lesson") or l.get("summary")
-               for l in get_agent_lessons(db_session, agent.id, limit=20)]
+               for l in get_agent_lessons(db_session, agent_id, limit=20)]
 
     assert "Quote in the client's currency" in lessons           # chat channel
     assert any("check the FX rate before asking me" in (t or "")

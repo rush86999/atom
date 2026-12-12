@@ -448,10 +448,41 @@ def _authorization_for_proposed_action(
     return AUTH_NEEDS_GRANT
 
 
+# A newly created OUTPUT role, anchored to the noun's immediate prefix.
+# Only these bounded authoring constructions suppress a source mention;
+# the same noun remains a source when it names an input ("write a memo
+# from the attached memo").
+_OUTPUT_ROLE_PREFIX_RE = re.compile(
+    r"(?:^|[.!?;:,\n]\s*|\b(?:and|then)\s+|\bplease\s+)(?:please\s+)?"
+    r"(?:write|draft|compose|create|generate)\s+(?:a|an)\s+"
+    r"(?:(?:short|internal|handoff|new|brief|formal|concise|clear|simple|"
+    r"quick|polished|professional|detailed|final|rough|working)\s+){0,4}$",
+    re.IGNORECASE,
+)
+# "Return only the draft TEXT" is the sole non-authoring output-role
+# construction, and only the noun "text" is that output. A following
+# noun ("draft emails", "draft and documents") stays a source.
+_RETURN_ONLY_DRAFT_TEXT_PREFIX_RE = re.compile(
+    r"(?:^|[.!?;:,\n]\s*|\b(?:and|then)\s+|\bplease\s+)?"
+    r"return\s+only\s+the\s+draft\s*$",
+    re.IGNORECASE,
+)
+
+
 def _requested_sources(message: str) -> List[str]:
     """Source kinds the message explicitly asks to consult."""
-    return sorted({m.lower() for m in _SOURCE_NOUN_RE.findall(
-        message or "")})
+    text = message or ""
+    sources = set()
+    for noun in _SOURCE_NOUN_RE.finditer(text):
+        noun_text = noun.group(0).lower()
+        prefix = text[:noun.start()]
+        if _OUTPUT_ROLE_PREFIX_RE.search(prefix):
+            continue
+        if (noun_text == "text"
+                and _RETURN_ONLY_DRAFT_TEXT_PREFIX_RE.search(prefix)):
+            continue
+        sources.add(noun_text)
+    return sorted(sources)
 
 
 # Verbs that command a change to an artifact. A verb in this list is a
