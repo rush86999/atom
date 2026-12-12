@@ -114,3 +114,22 @@ again. Compare the draft with the expected groups before selecting
 
 Only D and E should change after the edits. The original CSV still has
 two blanks. The corrections belong to the Canvas snapshot.
+
+## Check what an approval covers
+
+Before approving, compare the record IDs, decisions and evidence with
+the source. A completed assessment can still contain records marked
+**REVIEW**. Approval accepts the listed decisions, including any referrals
+for review. It does not supply missing facts. If a decision depends on
+information you can verify, correct the snapshot and assess again first.
+
+For example, a library may have separate copies numbered `0007` and
+`7`. Keep the IDs as text. Check that each copy has its own evidence row.
+If one copy has no recorded condition, leave it in review until someone
+checks it. An overdue count of zero cannot tell you whether it needs repair.
+
+If Atom cannot confirm the approval, reopen the Canvas and check **Data
+operations** before trying again. **Use decisions** reads the current
+authorized assessment. Check its execution reference against the assessment
+you reviewed. If the source, rules or assessment changed, review the new
+result before using it.
