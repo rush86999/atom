@@ -375,13 +375,28 @@ describe("CanvasDetailPage", () => {
     await waitFor(() => expect(screen.getByTestId("canvas-restore-audit-9")).toBeInTheDocument(), { timeout: 3000 });
 
     jest.spyOn(window, "confirm").mockReturnValue(true);
+    mockPost.mockResolvedValueOnce({
+      data: {
+        success: true,
+        status: "verified",
+        canvas_id: "cv1",
+        restored_from: "audit-9",
+        audit_id: "audit-10",
+        verification: { status: "verified", effect: "committed", no_change: false },
+      },
+    });
+    const refetchesBeforeClick = mockGet.mock.calls.filter(([u]) => u === "/api/canvas/cv1").length;
     fireEvent.click(screen.getByTestId("canvas-restore-audit-9"));
     await waitFor(() =>
-      expect(mockPost).toHaveBeenCalledWith("/api/canvas/cv1/restore", { audit_id: "audit-9" }),
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/canvas/cv1/restore",
+        { audit_id: "audit-9" },
+        { retry: false },
+      ),
     );
     // The canvas is re-fetched so content and version badge converge.
     await waitFor(() =>
-      expect(mockGet.mock.calls.filter(([u]) => u === "/api/canvas/cv1").length).toBeGreaterThan(1),
+      expect(mockGet.mock.calls.filter(([u]) => u === "/api/canvas/cv1").length).toBeGreaterThan(refetchesBeforeClick),
     );
   });
 
