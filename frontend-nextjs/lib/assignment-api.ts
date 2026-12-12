@@ -74,6 +74,7 @@ export interface AssignmentDetail {
     status: string;
     teaching_revision: string | null;
     teaching_fingerprint: string | null;
+    effective_lesson_ids?: Array<{ id: string; revision: number }>;
     mappings: AssignmentMapping[];
     mapping_history: Record<string, unknown>[];
     deliverables: AssignmentDeliverable[];
