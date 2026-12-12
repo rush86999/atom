@@ -2573,3 +2573,227 @@ test("waiting assignment still offers cancellation", async () => {
     "run-1", "cancelled from panel",
   ));
 });
+
+function completedSavedPriceDetail(
+  configure: (priced: any) => void = () => {},
+) {
+  const priced = JSON.parse(JSON.stringify(detail));
+  priced.assignment.status = "completed";
+  priced.assignment.steps[0].result_value = "42";
+  priced.assignment.steps[0].result_unit = "USD";
+  priced.assignment.steps[0].result_measure = "Total";
+  configure(priced);
+  return priced;
+}
+
+describe("assignment saved price warning", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("saved price warning treats the UTC end date as inclusive and rolls over at midnight", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(Date.UTC(2026, 11, 12, 23, 59, 0, 0));
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].price_proof = {
+        sheet: "Prices",
+        version: "source-version-boundary",
+        column: "SellingPrice",
+        rows: [2],
+        row_dates: [{ row: 2, valid_to: "2026-12-12" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+    await screen.findByTestId("assignment-deliverables");
+    expect(screen.queryByTestId("assignment-saved-price-warning"))
+      .not.toBeInTheDocument();
+
+    await act(async () => {
+      jest.advanceTimersByTime(61_000);
+    });
+
+    const warning = screen.getByTestId("assignment-saved-price-warning");
+    expect(warning).toHaveTextContent("Earliest lapsed date: 2026-12-12");
+    expect(warning).toHaveTextContent("Sheet: Prices");
+    expect(warning).toHaveTextContent("Row 2");
+    expect(warning.textContent).not.toMatch(/expir/i);
+  });
+
+  test("saved price warning shows the earliest lapsed date across multiple prices", async () => {
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].price_proof = {
+        sheet: "Retail prices",
+        version: "source-version-retail",
+        column: "SellingPrice",
+        rows: [2, 3],
+        row_dates: [
+          { row: 2, valid_to: "2020-02-01" },
+          { row: 3, valid_to: "2020-01-15" },
+        ],
+      };
+      value.assignment.steps[1].status = "applied";
+      value.assignment.steps[1].result_value = "7";
+      value.assignment.steps[1].price_proof = {
+        sheet: "Supplier prices",
+        version: "source-version-supplier",
+        column: "Cost",
+        rows: [5],
+        row_dates: [{ row: 5, valid_to: "2020-03-01" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const warning = await screen.findByTestId("assignment-saved-price-warning");
+    expect(warning).toHaveTextContent("Earliest lapsed date: 2020-01-15");
+    expect(warning).toHaveTextContent("Sheet: Retail prices");
+    expect(warning).toHaveTextContent("Row 3");
+    expect(warning.textContent).not.toContain("2020-02-01");
+    expect(warning.textContent).not.toContain("2020-03-01");
+  });
+
+  test("saved price warning caps a large list at the first three rows", async () => {
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].price_proof = {
+        sheet: "Prices",
+        version: "source-version-large-list",
+        column: "SellingPrice",
+        rows: [2, 2, 3, 4, 5, 6],
+        row_dates: [
+          { row: 2, valid_to: "2020-01-01" },
+          { row: 2, valid_to: "2020-01-01" },
+          { row: 3, valid_to: "2020-01-01" },
+          { row: 4, valid_to: "2020-01-01" },
+          { row: 5, valid_to: "2020-01-01" },
+          { row: 6, valid_to: "2020-01-01" },
+        ],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const warning = await screen.findByTestId("assignment-saved-price-warning");
+    expect(warning).toHaveTextContent("Earliest lapsed date: 2020-01-01");
+    expect(warning).toHaveTextContent("Sheet: Prices");
+    expect(warning).toHaveTextContent("Row 2");
+    expect(warning).toHaveTextContent("Row 3");
+    expect(warning).toHaveTextContent("Row 4");
+    expect(warning).not.toHaveTextContent("Row 5");
+    expect(warning).not.toHaveTextContent("Row 6");
+    expect(warning.textContent).toMatch(/(?:\band\s+|\+\s*)?2 more\b/);
+    expect(warning.textContent?.match(/\b2 more\b/g)).toHaveLength(1);
+    expect(
+      within(warning)
+        .getAllByRole("listitem")
+        .filter((li) => li.textContent?.endsWith("Row 2")),
+    ).toHaveLength(1);
+  });
+
+  test("saved price warning ignores undated, unrelated, unconfirmed and valid rows", async () => {
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].price_proof = {
+        sheet: "Prices",
+        version: "source-version-ignored",
+        column: "SellingPrice",
+        rows: [2, 3],
+        row_dates: [
+          { row: 2, valid_to: "" },
+          { row: 3 },
+          { row: 8, valid_to: "2020-01-01" },
+          { row: 2, valid_to: "2999-01-01" },
+        ],
+      };
+      value.assignment.steps[1].price_proof = {
+        sheet: "Unconfirmed prices",
+        version: "source-version-unconfirmed",
+        column: "Cost",
+        rows: [5],
+        row_dates: [{ row: 5, valid_to: "2020-01-01" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+    await screen.findByTestId("assignment-deliverables");
+
+    expect(screen.queryByTestId("assignment-saved-price-warning"))
+      .not.toBeInTheDocument();
+  });
+
+  test("saved price warning follows a reopened selection", async () => {
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].price_proof = {
+        sheet: "Prices",
+        version: "source-version-selection",
+        column: "SellingPrice",
+        rows: [2],
+        row_dates: [{ row: 2, valid_to: "2020-01-01" }],
+      };
+    });
+    const other = JSON.parse(JSON.stringify(detail));
+    other.run_id = "run-2";
+    other.assignment.assignment_id = "asg-2";
+    other.assignment.objective = "Other completed work";
+    other.assignment.status = "completed";
+    other.assignment.steps[0].result_value = "7";
+    other.assignment.steps[0].result_unit = "USD";
+    (listAssignments as jest.Mock).mockResolvedValue([
+      {
+        run_id: "run-1",
+        status: "completed",
+        assignment: {
+          ...priced.assignment,
+          state: "completed",
+          current_action: null,
+        },
+      },
+      {
+        run_id: "run-2",
+        status: "completed",
+        assignment: {
+          ...other.assignment,
+          state: "completed",
+          current_action: null,
+        },
+      },
+    ]);
+    (getAssignment as jest.Mock).mockImplementation(
+      async (runId: string) => runId === "run-1" ? priced : other);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    expect(await screen.findByTestId("assignment-saved-price-warning"))
+      .toBeVisible();
+    fireEvent.click(screen.getByTestId("assignment-summary-run-2"));
+    await waitFor(() => expect(
+      screen.queryByTestId("assignment-saved-price-warning"),
+    ).not.toBeInTheDocument());
+    await waitFor(() => expect(
+      screen.getByTestId("assignment-detail"),
+    ).toHaveTextContent("Other completed work"));
+    fireEvent.click(screen.getByTestId("assignment-summary-run-1"));
+
+    expect(await screen.findByTestId("assignment-saved-price-warning"))
+      .toBeVisible();
+  });
+
+  test("saved price warning leaves the artifact download available", async () => {
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].price_proof = {
+        sheet: "Prices",
+        version: "source-version-download",
+        column: "SellingPrice",
+        rows: [2],
+        row_dates: [{ row: 2, valid_to: "2020-01-01" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const warning = await screen.findByTestId("assignment-saved-price-warning");
+    const artifacts = screen.getByTestId("assignment-deliverables");
+    const download = within(artifacts).getByTestId("assignment-download-doc-1");
+    expect(warning).toBeVisible();
+    expect(download).toBeVisible();
+    expect(download).toBeEnabled();
+  });
+});

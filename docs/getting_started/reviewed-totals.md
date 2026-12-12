@@ -76,6 +76,16 @@ source and check its **From** and **Through** dates where supplied. These
 dates describe the rate. They do not set a deadline for accepting the quote.
 Reopening a saved result shows the original check. It does not refresh prices.
 
+When a saved rate has passed its **Through** date, look for a warning
+beside the downloads. For example, if the rate runs through June 30,
+the warning starts July 1 UTC. Compare the flagged row with the current
+workbook before using either the document or the draft. Atom keeps both
+downloads available so you can audit the original calculation.
+
+The warning uses your device’s UTC date and saved row dates. It cannot
+detect a price change in the original workbook or a cutoff that was never
+recorded. A result without a warning still needs review.
+
 Check customer terms, local cutoffs and any other date fields yourself.
 Atom does not infer what a generic **Date** column means. A downloaded
 quote can go stale. Recheck the source before sending it.
