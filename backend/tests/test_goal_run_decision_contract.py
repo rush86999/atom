@@ -620,3 +620,112 @@ def test_prompt_json_headers_are_unchanged_on_both_paths(wake):
     assert _json_after_heading(prompt, "JUST-FINISHED STEP RESULT:") == digest
     assert _json_after_heading(prompt, "CURRENT STEP:") == plan[0]
     assert _json_after_heading(prompt, "REMAINING PLAN (advisory):") == plan[1:]
+
+
+def test_override_history_preserves_kind_and_is_distinct_from_identical_rationale():
+    rationale = "use the corrected reference"
+    prompt = _router_prompt(**_router_context(
+        decision_log=[
+            {"kind": "decision", "decision": "WAIT",
+             "rationale": rationale},
+            {"kind": "override", "decision": "ADVANCE",
+             "rationale": rationale, "reviewer": "alice"},
+        ],
+    ))
+
+    history = prompt.index("RECENT DECISIONS")
+    note = prompt.index("supervisor correction for this run")
+    assert '"kind": "decision"' in prompt[history:note]
+    assert '"kind": "override"' in prompt[history:note]
+    assert prompt.count(rationale) == 2
+    assert rationale not in prompt[note:]
+    assert "decision it corrects is rejected" in prompt
+    assert "not proof that an event arrived or that approval was given" in prompt
+    assert "newer verified event takes precedence" in prompt
+    assert "reviewer" not in prompt.lower()
+    assert "alice" not in prompt
+
+
+def test_wake_precedence_keeps_override_note_before_new_verified_event():
+    rationale = "hold for the confirmation"
+    prompt = _router_prompt(**_router_context(
+        event={"event": "confirmation_received",
+               "match_exact": {"reference": "ref-1"}},
+        decision_log=[{
+            "kind": "override",
+            "decision": "WAIT",
+            "rationale": rationale,
+        }],
+    ))
+
+    history = prompt.index("RECENT DECISIONS")
+    note = prompt.index("supervisor correction for this run")
+    event = prompt.index("NEW EVENT THAT WOKE THIS RUN")
+    assert history < note < event
+    assert '"kind": "override"' in prompt[history:event]
+    assert "newer verified event takes precedence" in prompt[history:event]
+    assert "CURRENT FACTS" in prompt[event:]
+    assert prompt.count(rationale) == 1
+    assert "reviewer" not in prompt.lower()
+
+
+def test_history_drops_oldest_but_keeps_newest_override_within_limit():
+    log = [
+        {"kind": "decision", "decision": "WAIT",
+         "rationale": f"model-rationale-{i}:" + "x" * 682}
+        for i in range(5)
+    ]
+    log.append({"kind": "override", "decision": "ADVANCE",
+                "rationale": "override retained guidance"})
+
+    prompt = _router_prompt(**_router_context(decision_log=log))
+
+    assert "override retained guidance" in prompt
+    assert "model-rationale-4" in prompt
+    assert "model-rationale-0" not in prompt
+
+
+def test_oversized_override_is_replaced_with_ask_human_marker():
+    huge = "OVERSIZED-CORRECTION " + "z" * 4000
+    prompt = _router_prompt(**_router_context(
+        decision_log=[{"kind": "override", "decision": "ADVANCE",
+                       "rationale": huge}]))
+
+    assert ("Guidance exceeds context limit. ASK_HUMAN for a shorter "
+            "correction.") in prompt
+    assert "OVERSIZED-CORRECTION" not in prompt
+
+
+
+
+NOTE = (
+    "Keep decision, rationale, parameter_updates, target_step, new_plan, "
+    "wait_spec and confidence at the top level. Use parameter_updates only "
+    "for changed business facts. With no changed facts, use {}. Never nest "
+    "wait_spec or other decision fields inside parameter_updates."
+)
+
+
+def test_override_note_requires_override_history():
+    cases = (
+        ([], False, False),
+        ([{"kind": "decision", "decision": "WAIT", "rationale": "pending"}],
+         False, False),
+        ([{"kind": "override", "decision": "WAIT", "rationale": "corrected"}],
+         True, True),
+    )
+    for decision_log, expected_note, expected_guidance in cases:
+        prompt = _router_prompt(**_router_context(decision_log=decision_log))
+        assert (NOTE in prompt) is expected_note
+        assert ("A rejected decision did not happen." in prompt) is expected_guidance
+
+    override_log = [
+        {"kind": "override", "decision": "WAIT", "rationale": "corrected"}
+    ]
+    for decision_log in ([], override_log):
+        prompt = _router_prompt(
+            **_router_context(
+                event={"event": "confirmed"}, decision_log=decision_log
+            )
+        )
+        assert "A rejected decision did not happen." not in prompt
