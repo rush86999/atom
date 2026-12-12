@@ -220,9 +220,10 @@ work it cannot reliably complete.
    a key leaves that policy in place. Use a deployment approved for API use.
 2. **Connect the provider.** Choose **Enter an API key** during onboarding
    or open **Settings → AI**. Use the provider field for the key. During
-   onboarding, select **Check provider** to check availability.
-3. **Try one sample.** If models appear, choose one and select **Run one
-   sample check**. This sends a synthetic request and may incur provider
+   onboarding, select **Check provider**. In Settings, select **Test
+   Connection**. These checks request the provider’s model list.
+3. **Try one sample.** If models appear, choose one. Select **Run one
+   sample check** during onboarding or **Run sample check** in Settings. This sends a synthetic request and may incur provider
    charges. If the answer fails, try another approved model before using
    business data. You can also [run the bundled quote](../../README.md#try-atom-locally)
    without any model.

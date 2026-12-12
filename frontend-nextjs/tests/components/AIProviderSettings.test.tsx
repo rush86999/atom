@@ -7,7 +7,14 @@
  * `providers` with no Authorization header → an error page on /settings/ai.
  */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import "@testing-library/jest-dom";
 import AIProviderSettings from "@/src/components/AIProviders/AIProviderSettings";
 
@@ -48,6 +55,127 @@ const WRAPPED = {
     ],
     total_providers: 2,
   },
+};
+
+const providerTestResult = (data: Record<string, any> = {}) => ({
+  success: true,
+  data: {
+    ok: true,
+    provider: "openai",
+    model: "gpt-5.3",
+    configured_model_available: true,
+    sample_models: ["alpha", "beta"],
+    ...data,
+  },
+});
+
+const sampleResult = (data: Record<string, any> = {}) => ({
+  success: true,
+  data: {
+    passed: true,
+    status: "passed",
+    provider: "openai",
+    model: "alpha",
+    ...data,
+  },
+});
+
+type FetchSetup = {
+  providers?: any;
+  test?: any;
+  testResponse?: any;
+  sample?: any;
+  sampleResponse?: any;
+};
+
+const setupFetch = (options: FetchSetup = {}) => {
+  const fetchMock = jest.fn((url: string) => {
+    const target = String(url);
+    if (target.includes("/ai/provider-policy")) {
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    }
+    if (target.includes("/starter-check")) {
+      return Promise.resolve(
+        options.sampleResponse ?? {
+          ok: true,
+          json: async () => options.sample ?? sampleResult(),
+        }
+      );
+    }
+    if (/\/ai\/providers\/[^/]+\/test\/?$/.test(target)) {
+      return Promise.resolve(
+        options.testResponse ?? {
+          ok: true,
+          json: async () => options.test ?? providerTestResult(),
+        }
+      );
+    }
+    if (target.includes("/ai/providers")) {
+      return Promise.resolve({
+        ok: true,
+        json: async () => options.providers ?? WRAPPED,
+      });
+    }
+    return Promise.resolve({
+      ok: true,
+      json: async () => ({ success: true, api_key: "sat" }),
+    });
+  });
+  (global.fetch as jest.Mock) = fetchMock;
+  return fetchMock;
+};
+
+const callsTo = (fetchMock: jest.Mock, path: string) =>
+  fetchMock.mock.calls.filter(([url]: [string]) => String(url).includes(path));
+
+const findProviderCard = async (name = "OpenAI") => {
+  const heading = await screen.findByRole("heading", { name });
+  let node: HTMLElement | null = heading;
+  while (node && node !== document.body) {
+    if (within(node).queryAllByRole("button", { name: /test|check/i }).length > 0) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  throw new Error(`Provider card for ${name} not found`);
+};
+
+const testButton = (card: HTMLElement) =>
+  within(card).queryAllByRole("button", { name: /test connection/i })[0] ??
+  within(card).queryAllByRole("button", { name: /test/i })[0] ??
+  within(card).queryAllByRole("button", { name: /check connection/i })[0] ??
+  within(card).getByRole("button", { name: /check/i });
+
+const clickWhenReady = async (element: HTMLElement) => {
+  await waitFor(() => expect(element).toBeEnabled());
+  fireEvent.click(element);
+};
+
+const chooseWhenReady = async (element: HTMLElement, value: string) => {
+  await waitFor(() => expect(element).toBeEnabled());
+  fireEvent.change(element, { target: { value } });
+};
+
+const revealSampleChoices = async () => {
+  const card = await findProviderCard();
+  await clickWhenReady(testButton(card));
+  const select = await screen.findByLabelText("Sample model for openai");
+  const run = screen.getByRole("button", { name: "Run sample check" });
+  return { card, select, run };
+};
+
+const settle = async () => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+};
+
+const expectTitle = async (title: string) => {
+  expect((await screen.findAllByText(title)).length).toBeGreaterThan(0);
+};
+
+const expectNoTitle = (title: string) => {
+  expect(screen.queryAllByText(title)).toHaveLength(0);
 };
 
 const renderSettings = () => render(<AIProviderSettings baseApiUrl="/api" />);
@@ -290,6 +418,37 @@ describe("AIProviderSettings", () => {
     await screen.findByRole("heading", { name: "OpenAI" });
     expect(screen.getAllByText("Not configured").length).toBeGreaterThan(0);
     expect(screen.queryByText(/Ready — checked/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Connection checked/i)).not.toBeInTheDocument();
+  });
+
+  test("shows Connection checked for a healthy saved credential", async () => {
+    const checked = {
+      ...WRAPPED,
+      data: {
+        ...WRAPPED.data,
+        providers: WRAPPED.data.providers.map((p: any) =>
+          p.provider.id === "openai"
+            ? {
+                ...p,
+                usage: {
+                  last_check_at: "2026-10-24T12:00:00Z",
+                  last_check_ok: true,
+                  last_check_status: "ready",
+                  last_check_message: "Provider answered.",
+                },
+              }
+            : p
+        ),
+      },
+    };
+    setupFetch({ providers: checked });
+
+    renderSettings();
+
+    expect(
+      await screen.findByText(/Connection checked/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Ready — checked/i)).not.toBeInTheDocument();
   });
 
   test("environment-managed policy disables conflicting controls", async () => {
@@ -327,5 +486,200 @@ describe("AIProviderSettings", () => {
       screen.getByRole("button", { name: /Save Routing Policy/i })
     ).toBeDisabled();
     expect(screen.getByLabelText(/Only selected providers/i)).toBeDisabled();
+  });
+
+  test("requires an explicit Run sample check before requesting a sample", async () => {
+    const fetchMock = setupFetch();
+
+    renderSettings();
+    const { select, run } = await revealSampleChoices();
+
+    const testCall = callsTo(fetchMock, "/test")[0];
+    expect(String(testCall[0])).toMatch(
+      /\/api\/ai\/providers\/openai\/test\/?$/
+    );
+    expect(testCall[1]?.method).toBe("POST");
+    expect(within(select).getByRole("option", { name: "alpha" })).toBeInTheDocument();
+    expect(within(select).getByRole("option", { name: "beta" })).toBeInTheDocument();
+
+    await chooseWhenReady(select, "alpha");
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+
+    await clickWhenReady(run);
+    await expectTitle("Sample passed");
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(1);
+  });
+
+  test("posts the selected model to starter-check with auth and JSON", async () => {
+    const fetchMock = setupFetch();
+
+    renderSettings();
+    const { select, run } = await revealSampleChoices();
+    await chooseWhenReady(select, "alpha");
+    await clickWhenReady(run);
+
+    await waitFor(() => {
+      expect(callsTo(fetchMock, "/starter-check")).toHaveLength(1);
+    });
+    const [url, init] = callsTo(fetchMock, "/starter-check")[0];
+    expect(String(url)).toMatch(
+      /\/api\/ai\/providers\/openai\/starter-check\/?$/
+    );
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({
+      model_id: "alpha",
+      confirm: true,
+    });
+    expect(init.headers.Authorization).toBe("Bearer jwt-123");
+    expect(
+      init.headers["Content-Type"] ?? init.headers["content-type"]
+    ).toContain("application/json");
+  });
+
+  test.each([
+    ["a pass for the exact provider and model", {}, "Sample passed"],
+    [
+      "a mismatch when the routed provider differs",
+      { provider: "openrouter" },
+      "Sample routed elsewhere",
+    ],
+    [
+      "a mismatch when the routed model differs",
+      { model: "beta" },
+      "Sample routed elsewhere",
+    ],
+  ])("reports %s", async (_label, identity, title) => {
+    const expectedTitle = title as string;
+    setupFetch({ sample: sampleResult(identity as Record<string, any>) });
+
+    renderSettings();
+    const { select, run } = await revealSampleChoices();
+    await chooseWhenReady(select, "alpha");
+    await clickWhenReady(run);
+
+    await expectTitle(expectedTitle);
+    for (const other of [
+      "Sample passed",
+      "Sample routed elsewhere",
+      "Sample did not pass",
+    ]) {
+      if (other !== expectedTitle) expectNoTitle(other);
+    }
+  });
+
+  test("reports a wrong answer as a failed sample", async () => {
+    setupFetch({
+      sample: sampleResult({ passed: false, status: "wrong_answer" }),
+    });
+
+    renderSettings();
+    const { select, run } = await revealSampleChoices();
+    await chooseWhenReady(select, "alpha");
+    await clickWhenReady(run);
+
+    await expectTitle("Sample did not pass");
+    expectNoTitle("Sample passed");
+    expectNoTitle("Sample routed elsewhere");
+  });
+
+  test("clears the prior sample result when the selected model changes", async () => {
+    const fetchMock = setupFetch();
+
+    renderSettings();
+    const { select, run } = await revealSampleChoices();
+    await chooseWhenReady(select, "alpha");
+    await clickWhenReady(run);
+    await expectTitle("Sample passed");
+
+    await chooseWhenReady(select, "beta");
+
+    await waitFor(() => expectNoTitle("Sample passed"));
+    expectNoTitle("Sample routed elsewhere");
+    expectNoTitle("Sample did not pass");
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(1);
+  });
+
+  test.each([
+    [
+      "a failed test request",
+      { testResponse: { ok: false, status: 500, json: async () => ({}) } },
+    ],
+    [
+      "an unsuccessful test payload",
+      { test: { success: false, data: {} } },
+    ],
+    ["a test result marked not ok", { test: providerTestResult({ ok: false }) }],
+    [
+      "a missing sample catalogue",
+      {
+        test: providerTestResult({
+          sample_models: null,
+          configured_model_available: false,
+        }),
+      },
+    ],
+    [
+      "an empty sample catalogue",
+      {
+        test: providerTestResult({
+          sample_models: [],
+          configured_model_available: false,
+        }),
+      },
+    ],
+    [
+      "a malformed sample catalogue",
+      { test: providerTestResult({ sample_models: "alpha" }) },
+    ],
+  ])("renders no sample choices for %s", async (_label, options) => {
+    setupFetch(options as FetchSetup);
+
+    renderSettings();
+    const card = await findProviderCard();
+    await clickWhenReady(testButton(card));
+    await settle();
+
+    expect(
+      screen.queryByLabelText("Sample model for openai")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Run sample check" })
+    ).not.toBeInTheDocument();
+  });
+
+  test("offers the confirmed configured model when the sample catalogue is omitted", async () => {
+    const test = providerTestResult();
+    delete (test.data as Record<string, any>).sample_models;
+    setupFetch({ test });
+
+    renderSettings();
+    const { select } = await revealSampleChoices();
+
+    const option = within(select).getByRole("option", { name: /gpt-5\.3/ });
+    expect(option).toBeInTheDocument();
+    expect(option).not.toBeDisabled();
+    await chooseWhenReady(select, (option as HTMLOptionElement).value);
+    expect(select).toHaveValue((option as HTMLOptionElement).value);
+  });
+
+  test("clears the prior sample result when the API key is updated", async () => {
+    setupFetch();
+
+    renderSettings();
+    const { select, run } = await revealSampleChoices();
+    await chooseWhenReady(select, "alpha");
+    await clickWhenReady(run);
+    await expectTitle("Sample passed");
+
+    const card = select.closest(".provider-card") as HTMLElement;
+    const update = within(card).getByRole("button", { name: "Update Key" });
+    await clickWhenReady(update);
+
+    expectNoTitle("Sample passed");
+    expectNoTitle("Sample routed elsewhere");
+    expectNoTitle("Sample did not pass");
+    expect(
+      screen.queryByLabelText("Sample model for openai")
+    ).not.toBeInTheDocument();
   });
 });
