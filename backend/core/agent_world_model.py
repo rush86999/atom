@@ -620,10 +620,9 @@ class WorldModelService:
             from core.turn_fact_extractor import prompt_sensitivity_ceiling
 
             _ceiling = prompt_sensitivity_ceiling()
-            results = self.db.search(
-                table_name=self.facts_table_name,
-                query=query,
-                limit=limit
+            results = await asyncio.to_thread(
+                self.db.search,
+                table_name=self.facts_table_name, query=query, limit=limit
             )
 
             facts = []
@@ -1335,10 +1334,9 @@ class WorldModelService:
             }
         """
         # 1. Search semantic matches for the current task in Experience Table
-        exp_results = self.db.search(
-            table_name=self.table_name,
-            query=current_task_description,
-            limit=limit * 3 
+        exp_results = await asyncio.to_thread(
+            self.db.search,
+            table_name=self.table_name, query=current_task_description, limit=limit * 3
         )
         
         valid_experiences = []
@@ -1403,7 +1401,8 @@ class WorldModelService:
         # general knowledge tops up — so ingested data is relevant to the AI
         # employee's work/role/responsibilities without hiding general memory.
         agent_role = getattr(agent, "category", None)
-        knowledge_results = self._recall_general_knowledge(
+        knowledge_results = await asyncio.to_thread(
+            self._recall_general_knowledge,
             self.db, current_task_description, agent_role, limit
         )
         
@@ -1425,10 +1424,12 @@ class WorldModelService:
             formula_manager = get_formula_manager(self.db.workspace_id if hasattr(self.db, 'workspace_id') else "default")
             
             # Search for formulas relevant to the current task
-            formulas = formula_manager.search_formulas(
+            formulas = await asyncio.to_thread(
+                formula_manager.search_formulas,
                 query=current_task_description,
                 domain=agent_category if agent_category != "general" else None,
-                limit=limit
+                limit=limit,
+                include_definition=True
             )
             
             formula_results = [

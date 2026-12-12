@@ -172,53 +172,71 @@ Output: {json.dumps(example_output)}
         query: str,
         domain: Optional[str] = None,
         limit: int = 5,
-        user_id: Optional[str] = None
+        user_id: Optional[str] = None,
+        include_definition: bool = False
     ) -> List[Dict[str, Any]]:
-        """
-        Search for formulas. Returns the Rich Markdown Cards.
-        """
+        """Search for formulas. Returns the Rich Markdown Cards."""
+        import math
         self._ensure_initialized()
-
         if not self._lancedb:
             logger.warning("Cannot search formulas: LanceDB not available")
             return []
-
         try:
-            # Build filter string
-            filter_parts = []
-            if domain:
-                filter_parts.append(f"metadata LIKE '%\"domain\": \"{domain}\"%'")
-            filter_str = " AND ".join(filter_parts) if filter_parts else None
-
-            # Semantic search on the CARDS
+            filters = [f"metadata LIKE '%\"domain\": \"{domain}\"%'"] if domain else []
+            filter_str = " AND ".join(filters) if filters else None
             results = self._lancedb.search(
-                table_name=FORMULA_CARDS_TABLE,
-                query=query,
-                user_id=user_id,
-                limit=limit,
-                filter_str=filter_str
+                table_name=FORMULA_CARDS_TABLE, query=query, user_id=user_id,
+                limit=limit, filter_str=filter_str
             )
-
-            # Return the rich text (the card) directly.
-            # Convert LanceDB _distance (a DISTANCE: 0 = identical, larger =
-            # less similar) into a similarity "score" where higher = better,
-            # which is the universal convention for a field named "score".
-            # Previously raw _distance was exposed as score, so sorting by
-            # score desc ranked the worst match first.
-            formulas = []
+            cards = []
             for result in results:
-                metadata = json.loads(result.get("metadata", "{}"))
-                distance = result.get("_distance", 0)
-                similarity = max(0.0, 1.0 - distance)
-                formulas.append({
-                    "id": metadata.get("formula_id"),
-                    "name": metadata.get("name", ""),
-                    "content": result.get("text", ""),  # The full markdown card
-                    "score": similarity
-                })
-
-            return formulas
-
+                try:
+                    md = result.get("metadata", "{}")
+                    md = json.loads(md) if isinstance(md, str) else md
+                    fid = md.get("formula_id") if isinstance(md, dict) else None
+                    if not isinstance(fid, str) or not fid.strip():
+                        continue
+                    raw = result.get("score") if result.get("score") is not None else 1.0 - result.get("_distance", 0.0)
+                    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(float(raw)):
+                        continue
+                    cards.append({"id": fid, "name": md.get("name", ""), "content": result.get("text", ""),
+                                  "score": min(1.0, max(0.0, float(raw)))})
+                except (TypeError, ValueError, AttributeError, json.JSONDecodeError):
+                    continue
+            if include_definition and cards:
+                from core.models import Formula
+                from core.database import get_db_session
+                with get_db_session() as db:
+                    rows = db.query(Formula).filter(Formula.id.in_([c["id"] for c in cards])).all()
+                    by_id = {
+                        f.id: {
+                            "name": f.name,
+                            "expression": f.expression,
+                            "domain": f.domain,
+                            "parameters": f.parameters,
+                            "use_case": f.description,
+                            "creator_id": f.creator_id,
+                            "tenant_id": f.tenant_id,
+                        }
+                        for f in rows
+                    }
+                kept = []
+                for card in cards:
+                    f = by_id.get(card["id"])
+                    if f is None:
+                        continue
+                    if domain is not None and f["domain"] != domain:
+                        continue
+                    if user_id is not None and f["creator_id"] != user_id:
+                        continue
+                    if f["tenant_id"] is not None and f["tenant_id"] != getattr(self, "workspace_id", None):
+                        continue
+                    card.pop("content", None)
+                    card.update(name=f["name"], expression=f["expression"], domain=f["domain"],
+                                parameters=f["parameters"], use_case=f["use_case"])
+                    kept.append(card)
+                cards = kept
+            return cards
         except Exception as e:
             logger.error(f"Formula search failed: {e}")
             return []
