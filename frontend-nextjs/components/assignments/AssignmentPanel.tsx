@@ -78,6 +78,25 @@ function userFacingError(err: unknown, fallback: string): string {
   return fallback;
 }
 
+function summaryTimestamp(
+  value?: string | null,
+): { iso: string; text: string } | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const timestamp = new Date(value);
+  if (Number.isNaN(timestamp.getTime())) return null;
+  return {
+    iso: value,
+    text: timestamp.toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }),
+  };
+}
+
 function sourceKey(source: AssignmentSource): string {
   if (source.document_id) return `document:${source.document_id}`;
   return `${source.dataset_name || ""}::${source.sheet || ""}`;
@@ -1802,47 +1821,82 @@ export function AssignmentPanel({
         <p className="text-muted-foreground">No durable assignments yet.</p>
       ) : (
         <div className="space-y-1">
-          {summaries.map((item) => (
-            <button
-              key={item.run_id}
-              type="button"
-              data-testid={`assignment-summary-${item.run_id}`}
-              onClick={() => setSelected(item.run_id)}
-              className={`w-full rounded border px-2 py-1.5 text-left ${
-                selected === item.run_id ? "border-indigo-400 bg-indigo-50" : ""
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium">
-                  {item.assignment.objective || "Untitled assignment"}
-                </span>
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                    STATE_STYLES[item.assignment.state] || STATE_STYLES.planned
-                  }`}
-                >
-                  {item.assignment.state}
-                </span>
-              </div>
-              {item.assignment.current_action ? (
-                <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                  Current: {item.assignment.current_action}
-                </p>
-              ) : null}
-              {item.assignment.progress ? (
-                <p
-                  className="mt-0.5 text-[10px] text-muted-foreground"
-                  data-testid="assignment-list-progress"
-                >
-                  {item.assignment.progress.completed_steps}/
-                  {item.assignment.progress.required_steps} steps
-                  {item.assignment.progress.waiting_steps
-                    ? ` · ${item.assignment.progress.waiting_steps} waiting`
-                    : ""}
-                </p>
-              ) : null}
-            </button>
-          ))}
+          {summaries.map((item) => {
+            const objective =
+              item.assignment.objective || "Untitled assignment";
+            const repeats =
+              summaries.filter(
+                (other) =>
+                  (other.assignment.objective || "Untitled assignment")
+                  === objective,
+              ).length > 1;
+            const runPrefix = item.run_id.slice(0, 8);
+            const prefixCollision = summaries.some(
+              (other) =>
+                other.run_id !== item.run_id
+                && other.run_id.slice(0, 8) === runPrefix,
+            );
+            const runLabel = prefixCollision ? item.run_id : runPrefix;
+            const timestamp = summaryTimestamp(item.created_at);
+
+            return (
+              <button
+                key={item.run_id}
+                type="button"
+                data-testid={`assignment-summary-${item.run_id}`}
+                onClick={() => setSelected(item.run_id)}
+                className={`w-full rounded border px-2 py-1.5 text-left ${
+                  selected === item.run_id ? "border-indigo-400 bg-indigo-50" : ""
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-medium">
+                    {objective}
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                      STATE_STYLES[item.assignment.state] || STATE_STYLES.planned
+                    }`}
+                  >
+                    {item.assignment.state}
+                  </span>
+                </div>
+                {repeats ? (
+                  <p
+                    className="mt-0.5 truncate text-[10px] text-muted-foreground"
+                    data-testid={`assignment-summary-identity-${item.run_id}`}
+                  >
+                    {timestamp ? (
+                      <>
+                        <time dateTime={timestamp.iso}>
+                          {timestamp.text}
+                        </time>
+                        {" · "}
+                      </>
+                    ) : null}
+                    Run {runLabel}
+                  </p>
+                ) : null}
+                {item.assignment.current_action ? (
+                  <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                    Current: {item.assignment.current_action}
+                  </p>
+                ) : null}
+                {item.assignment.progress ? (
+                  <p
+                    className="mt-0.5 text-[10px] text-muted-foreground"
+                    data-testid="assignment-list-progress"
+                  >
+                    {item.assignment.progress.completed_steps}/
+                    {item.assignment.progress.required_steps} steps
+                    {item.assignment.progress.waiting_steps
+                      ? ` · ${item.assignment.progress.waiting_steps} waiting`
+                      : ""}
+                  </p>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
       )}
 

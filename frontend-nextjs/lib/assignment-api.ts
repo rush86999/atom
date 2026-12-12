@@ -160,6 +160,7 @@ export interface AssignmentDetail {
 
 export interface AssignmentSummary {
   run_id: string;
+  created_at?: string | null;
   status: string;
   assignment: {
     assignment_id: string;

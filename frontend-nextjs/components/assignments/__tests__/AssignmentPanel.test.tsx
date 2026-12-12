@@ -197,6 +197,172 @@ beforeEach(() => {
   (reconcileAssignmentStep as jest.Mock).mockResolvedValue(detail);
 });
 
+test("duplicated summary objectives show local time with dateTime and a short run label", async () => {
+  const createdAt = "2026-12-11T10:20:30.000Z";
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "run-alpha-1234",
+      created_at: createdAt,
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-alpha",
+        objective: "Prepare the weekly report",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "run-beta-5678",
+      created_at: null,
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-beta",
+        objective: "Prepare the weekly report",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+  ]);
+  render(<AssignmentPanel />);
+  const first = await screen.findByTestId("assignment-summary-run-alpha-1234");
+  const second = screen.getByTestId("assignment-summary-run-beta-5678");
+
+  expect(first).toHaveTextContent("Run run-alph");
+  expect(second).toHaveTextContent("Run run-beta");
+  const time = first.querySelector("time");
+  expect(time).not.toBeNull();
+  expect(time?.getAttribute("dateTime")).toBe(createdAt);
+  expect(time?.textContent).toBe(new Date(createdAt).toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }));
+  expect(second.querySelector("time")).toBeNull();
+});
+
+test("duplicated summaries omit invalid or missing times but keep the run label", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "invalid-run-1",
+      created_at: "not-a-date",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-invalid",
+        objective: "Repeated objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "missing-run-2",
+      created_at: null,
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-missing",
+        objective: "Repeated objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+  ]);
+  render(<AssignmentPanel />);
+  const first = await screen.findByTestId("assignment-summary-invalid-run-1");
+  const second = screen.getByTestId("assignment-summary-missing-run-2");
+
+  expect(first).toHaveTextContent("Run invalid-");
+  expect(second).toHaveTextContent("Run missing-");
+  expect(first.querySelector("time")).toBeNull();
+  expect(second.querySelector("time")).toBeNull();
+  expect(first).not.toHaveTextContent("Invalid Date");
+});
+
+test("duplicated summary run labels use the full ID when the first 8 characters collide", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "abcdefgh-one",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-collision-one",
+        objective: "Repeated objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "abcdefgh-two",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-collision-two",
+        objective: "Repeated objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+  ]);
+  render(<AssignmentPanel />);
+  const first = await screen.findByTestId("assignment-summary-abcdefgh-one");
+  const second = screen.getByTestId("assignment-summary-abcdefgh-two");
+
+  expect(first).toHaveTextContent("Run abcdefgh-one");
+  expect(second).toHaveTextContent("Run abcdefgh-two");
+});
+
+test("unique summary objectives keep the existing row without duplicate context", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "dup-run-1111",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-dup-one",
+        objective: "Repeated objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "dup-run-2222",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-dup-two",
+        objective: "Repeated objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "solo-run-3333",
+      created_at: "2026-12-11T10:20:30.000Z",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-solo",
+        objective: "Unique objective",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+  ]);
+  render(<AssignmentPanel />);
+  const unique = await screen.findByTestId("assignment-summary-solo-run-3333");
+
+  expect(unique).toHaveTextContent("Unique objective");
+  expect(unique).not.toHaveTextContent("Run ");
+  expect(unique.querySelector("time")).toBeNull();
+  expect(screen.queryByTestId(
+    "assignment-summary-identity-solo-run-3333")).not.toBeInTheDocument();
+});
+
 test("document + reply draft starts an internal document with a review reply draft", async () => {
   (listAssignmentSources as jest.Mock).mockResolvedValue([{
     dataset_name: "quote-lines",

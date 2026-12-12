@@ -3089,6 +3089,8 @@ async def list_assignments(
     include_terminal: bool = False,
     current_user: User = Depends(get_current_user),
 ) -> List[Dict[str, Any]]:
+    from datetime import datetime, timezone
+
     svc = GoalRunService(
         workspace_id=current_user.workspace_id or "default",
         tenant_id=current_user.tenant_id or "default",
@@ -3102,8 +3104,21 @@ async def list_assignments(
             continue
         steps = record["assignment"].get("steps") or []
         required = [step for step in steps if step.get("required", True)]
+        created_at = None
+        raw_created_at = run.get("created_at")
+        if raw_created_at is not None:
+            try:
+                parsed_created_at = datetime.fromisoformat(raw_created_at)
+                if parsed_created_at.tzinfo is None:
+                    parsed_created_at = parsed_created_at.replace(
+                        tzinfo=timezone.utc)
+                created_at = parsed_created_at.astimezone(
+                    timezone.utc).isoformat()
+            except (TypeError, ValueError):
+                created_at = None
         results.append({
             "run_id": run.get("id"),
+            "created_at": created_at,
             "status": run.get("status"),
             "assignment": {
                 "assignment_id": record["assignment"].get("assignment_id"),

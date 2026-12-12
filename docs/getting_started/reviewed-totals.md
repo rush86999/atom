@@ -96,3 +96,12 @@ The match note omits the filter value. Your objective and the source rows
 can still contain sensitive details. Review the entire document before
 sharing it. If you chose the wrong status, keep the original assignment
 and start a corrected one against the intended revision.
+
+### Find the original after a correction
+
+If two assignments share a title, the history list shows the local creation
+time when available and a run ID. Open **Review evidence** to compare the
+full ID with the one you recorded. Download the report from each run to
+check the counts and source revisions. A new assignment keeps a separate
+record. It does not mark the earlier report as withdrawn or automatically
+link the two runs.
