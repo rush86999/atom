@@ -1,6 +1,9 @@
 # Workflow Automation
 
-Workflow engines, optimization, and automation systems.
+The workflow editor requires the Full profile. For a self-hosted
+installation, see [Enable workflow automation](../deployment/DOCKER_DEPLOYMENT.md#enable-workflow-automation).
+For a source checkout, start the backend with `ATOM_PRODUCT_PROFILE=full`.
+Only connected event triggers need an incoming event source.
 
 ## Route a message by topic
 
