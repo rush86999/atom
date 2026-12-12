@@ -163,6 +163,8 @@ export interface AssignmentSummary {
   run_id: string;
   created_at?: string | null;
   status: string;
+  can_link_correction?: boolean;
+  corrects_run_id?: string;
   assignment: {
     assignment_id: string;
     objective: string;

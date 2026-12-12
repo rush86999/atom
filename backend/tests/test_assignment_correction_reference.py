@@ -36,6 +36,43 @@ def _run(created_by="user-1"):
     }
 
 
+def _hold_record(
+    *,
+    assignment_status="waiting",
+    question_status="open",
+    question_kind="missing_evidence",
+    question_step_id="step-1",
+    gap_ids=None,
+    waiting_state="waiting_for_person",
+    waiting_party="owner",
+    waiting_resume_on="answer",
+):
+    return {
+        "assignment": {
+            "status": assignment_status,
+            "steps": [{
+                "step_id": "step-1",
+                "status": "waiting",
+                "waiting": {
+                    "state": waiting_state,
+                    "party": waiting_party,
+                    "resume_on": waiting_resume_on,
+                },
+                "gap_ids": (
+                    ["question-1"] if gap_ids is None else gap_ids),
+            }],
+        },
+        "task_revision": {
+            "unresolved": [{
+                "question_id": "question-1",
+                "step_id": question_step_id,
+                "kind": question_kind,
+                "status": question_status,
+            }],
+        },
+    }
+
+
 def test_corrects_run_id_is_trimmed_and_requires_completed_assignment(monkeypatch):
     calls = []
     record = {"assignment": {"status": "completed"}}
@@ -166,3 +203,64 @@ def test_original_launch_payload_keeps_legacy_shape(monkeypatch, corrects_run_id
     assert ("corrects_run_id" in captured) is present
     if present:
         assert captured["corrects_run_id"] == corrects_run_id
+
+
+@pytest.mark.parametrize(
+    "question_kind", ["missing_evidence", "missing_prerequisite"])
+def test_waiting_missing_evidence_hold_is_valid_correction(
+    monkeypatch, question_kind
+):
+    record = _hold_record(question_kind=question_kind)
+    monkeypatch.setattr(routes, "_scoped_run", lambda run_id, user: _run())
+    monkeypatch.setattr(routes, "_executor", lambda run: _Executor(record))
+
+    assert routes._validate_corrects_run_id("prior-run", _user()) == "prior-run"
+
+
+@pytest.mark.parametrize(
+    "hold_kwargs",
+    [
+        {"question_status": "resolved"},
+        {"question_step_id": "step-2"},
+        {"waiting_state": "waiting_for_event"},
+        {"waiting_party": "external"},
+        {"waiting_resume_on": "event"},
+        {"question_kind": "business_decision"},
+        {"gap_ids": ["different-question"]},
+        {"gap_ids": "question-1"},
+        {"assignment_status": "running"},
+    ],
+)
+def test_invalid_or_unrelated_waiting_hold_rejects_correction(
+    monkeypatch, hold_kwargs
+):
+    record = _hold_record(**hold_kwargs)
+    monkeypatch.setattr(routes, "_scoped_run", lambda run_id, user: _run())
+    monkeypatch.setattr(routes, "_executor", lambda run: _Executor(record))
+
+    with pytest.raises(HTTPException) as exc:
+        routes._validate_corrects_run_id("prior-run", _user())
+
+    assert exc.value.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "run_kwargs",
+    [
+        {"created_by": "different-user"},
+        {"tenant_id": "tenant-2"},
+        {"workspace_id": "workspace-2"},
+    ],
+)
+def test_waiting_hold_requires_owned_scope_for_correction(
+    monkeypatch, run_kwargs
+):
+    record = _hold_record()
+    run = {**_run(), **run_kwargs}
+    monkeypatch.setattr(routes, "_scoped_run", lambda run_id, user: run)
+    monkeypatch.setattr(routes, "_executor", lambda run: _Executor(record))
+
+    with pytest.raises(HTTPException) as exc:
+        routes._validate_corrects_run_id("prior-run", _user())
+
+    assert exc.value.status_code == 404

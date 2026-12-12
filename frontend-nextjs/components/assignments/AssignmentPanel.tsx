@@ -97,6 +97,12 @@ function summaryTimestamp(
   };
 }
 
+function canLinkCorrection(summary: AssignmentSummary): boolean {
+  return (summary.assignment.state === "completed"
+    || summary.assignment.state === "waiting")
+    && summary.can_link_correction === true;
+}
+
 function sourceKey(source: AssignmentSource): string {
   if (source.document_id) return `document:${source.document_id}`;
   return `${source.dataset_name || ""}::${source.sheet || ""}`;
@@ -310,6 +316,12 @@ export function AssignmentPanel({
     try {
       const rows = await listAssignments();
       setSummaries(rows);
+      setCorrectsRunId((current) => {
+        if (!current) return current;
+        return rows.some(
+          (item) => item.run_id === current && canLinkCorrection(item)
+        ) ? current : "";
+      });
       // Selecting the first row must not change this callback's identity:
       // the initialization effect also restores the pending submission, and
       // rerunning it can unmount a recovery button during a user's click.
@@ -517,10 +529,13 @@ export function AssignmentPanel({
 
   const selectedSource =
     sources.find((source) => sourceKey(source) === selectedSourceKey) || null;
-  const completedSummaries = summaries.filter(
-    (item) =>
-      item.assignment.state === "completed" || item.status === "completed"
-  );
+  const correctionSummaries = summaries.filter(canLinkCorrection);
+  const selectedCorrectsRunId = correctionSummaries.some(
+    (item) => item.run_id === correctsRunId
+  ) ? correctsRunId : "";
+  const selectedCorrection = correctionSummaries.find(
+    (item) => item.run_id === selectedCorrectsRunId
+  ) || null;
   const quoteSourceColumns = realSourceColumns(selectedSource);
   const quotePriceColumns = (selectedSource?.numeric_columns || []).filter(
     (column) =>
@@ -742,7 +757,9 @@ export function AssignmentPanel({
               content: startDraft.content.trim() || undefined,
             }],
         task_context: taskContext,
-        ...(correctsRunId ? { corrects_run_id: correctsRunId } : {}),
+        ...(selectedCorrectsRunId
+          ? { corrects_run_id: selectedCorrectsRunId }
+          : {}),
       };
       const measureValue = measure === "__custom__"
         ? customMeasure.trim()
@@ -1057,6 +1074,14 @@ export function AssignmentPanel({
   const invoiceCommitmentSteps = detail
     ? detail.assignment.steps.filter(isAppliedInvoiceReplyStep)
     : [];
+  const recentLinkedCorrections = detail
+    ? summaries.filter(
+        (item) =>
+          item.run_id !== detail.run_id
+          && typeof item.corrects_run_id === "string"
+          && item.corrects_run_id === detail.run_id
+      )
+    : [];
 
   return (
     <div className={`space-y-3 text-xs ${className}`} data-testid="assignment-panel">
@@ -1172,7 +1197,7 @@ export function AssignmentPanel({
           aria-label="Assignment objective"
           data-testid="assignment-objective-input"
         />
-        {!startDraft.employeeDecides && completedSummaries.length ? (
+        {!startDraft.employeeDecides && correctionSummaries.length ? (
           <>
             <details className="rounded border bg-white p-1.5">
               <summary className="cursor-pointer text-[10px] font-medium">
@@ -1180,7 +1205,7 @@ export function AssignmentPanel({
               </summary>
               <div className="mt-1 space-y-1">
                 <select
-                  value={correctsRunId}
+                  value={selectedCorrectsRunId}
                   onChange={(e) => setCorrectsRunId(e.target.value)}
                   className="w-full rounded border px-1.5 py-1"
                   aria-label="Corrects assignment"
@@ -1188,11 +1213,14 @@ export function AssignmentPanel({
                   disabled={busy || pendingLaunch !== null}
                 >
                   <option value="">None</option>
-                  {completedSummaries.map((item) => (
+                  {correctionSummaries.map((item) => (
                     <option key={item.run_id} value={item.run_id}>
                       {item.assignment.objective || "Untitled assignment"}
                       {" · "}
                       {item.run_id}
+                      {item.assignment.state === "waiting"
+                        ? " · waiting for evidence"
+                        : ""}
                     </option>
                   ))}
                 </select>
@@ -1201,14 +1229,19 @@ export function AssignmentPanel({
                 </p>
               </div>
             </details>
-            {correctsRunId ? (
+            {selectedCorrectsRunId ? (
               <p
                 className="rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
                 data-testid="assignment-correction-reminder"
               >
                 This correction will link to run{" "}
-                <span className="break-all font-mono">{correctsRunId}</span>.
-                The original stays unchanged and no settings are copied.
+                <span className="break-all font-mono">
+                  {selectedCorrectsRunId}
+                </span>.
+                {selectedCorrection?.assignment.state === "waiting"
+                  ? " The original stays waiting and can still resume; "
+                    + "nothing is copied or cancelled."
+                  : " The original stays unchanged and no settings are copied."}
               </p>
             ) : null}
           </>
@@ -2156,6 +2189,49 @@ export function AssignmentPanel({
                   {detail.corrects_run_id}
                 </span>
               </p>
+            ) : null}
+            {recentLinkedCorrections.length ? (
+              <div
+                className="mt-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+                data-testid="assignment-linked-corrections"
+              >
+                <p className="font-medium">Recent linked corrections</p>
+                <p>
+                  These are recent direct corrections from the visible
+                  assignment list. The original remains unchanged.
+                </p>
+                <ul className="mt-1 space-y-0.5">
+                  {recentLinkedCorrections.map((item) => (
+                    <li
+                      key={item.run_id}
+                      className="flex flex-wrap items-center gap-1"
+                      data-testid={`assignment-linked-correction-${item.run_id}`}
+                    >
+                      <span
+                        className={`rounded px-1 py-0.5 font-semibold ${
+                          STATE_STYLES[item.assignment.state]
+                            || STATE_STYLES.planned
+                        }`}
+                      >
+                        {item.assignment.state}
+                      </span>
+                      <span className="break-all font-mono">
+                        {item.run_id}
+                      </span>
+                      <a
+                        className="underline"
+                        data-testid={`assignment-linked-correction-link-${item.run_id}`}
+                        href={`/assignments?run=${encodeURIComponent(
+                          item.run_id
+                        )}`}
+                        aria-label={`Open linked correction ${item.run_id}`}
+                      >
+                        Open linked correction
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : null}
             {detail.employee_job ? (
               <div

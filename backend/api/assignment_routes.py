@@ -1473,6 +1473,57 @@ async def _original_assignment_launch(body, current_user, db, *, read_only=False
             "launch_identity": identity}
 
 
+def _can_link_correction(record: Mapping[str, Any]) -> bool:
+    """One durable predicate shared by validation and the list projection."""
+    assignment = record.get("assignment") if isinstance(record, Mapping) else None
+    if not isinstance(assignment, Mapping):
+        return False
+    status = assignment.get("status")
+    if status == "completed":
+        return True
+    if status != "waiting":
+        return False
+    steps = assignment.get("steps")
+    revision = record.get("task_revision") or {}
+    unresolved = revision.get("unresolved") or [] if isinstance(revision, Mapping) else None
+    if (
+        not isinstance(steps, list) or not steps
+        or not isinstance(revision, Mapping)
+        or not isinstance(unresolved, list)
+    ):
+        return False
+    from core.task_lifecycle import open_unresolved_questions
+    questions = open_unresolved_questions(record)
+    open_questions = [
+        (question_id, question_step_id)
+        for question in questions if isinstance(question, Mapping)
+        if (question_id := question.get("question_id"))
+        and isinstance(question_id, str) and question_id.strip()
+        if (question_step_id := question.get("step_id"))
+        and isinstance(question_step_id, str) and question_step_id.strip()
+        if question.get("kind") in ("missing_evidence", "missing_prerequisite")
+    ]
+    for step in steps:
+        if not isinstance(step, Mapping) or step.get("status") != "waiting":
+            continue
+        waiting = step.get("waiting")
+        if not isinstance(waiting, Mapping):
+            continue
+        if (waiting.get("state"), waiting.get("party"), waiting.get("resume_on")) != (
+                "waiting_for_person", "owner", "answer"):
+            continue
+        step_id, gap_ids = step.get("step_id"), step.get("gap_ids")
+        if not isinstance(step_id, str) or not step_id.strip() or not isinstance(gap_ids, list):
+            continue
+        gap_question_ids = [item for item in gap_ids if isinstance(item, str) and item.strip()]
+        if not gap_question_ids:
+            continue
+        for question_id, question_step_id in open_questions:
+            if question_step_id == step_id and question_id in gap_question_ids:
+                return True
+    return False
+
+
 def _validate_corrects_run_id(value: Optional[str], current_user: User) -> Optional[str]:
     if value is None:
         return None
@@ -1487,8 +1538,14 @@ def _validate_corrects_run_id(value: Optional[str], current_user: User) -> Optio
     ):
         raise HTTPException(status_code=404, detail="Assignment not found")
     record = _executor(run).lifecycle.get_task(run_id) or {}
-    if (record.get("assignment") or {}).get("status") != "completed":
-        raise HTTPException(status_code=422, detail="Corrected assignment must be completed")
+    if not _can_link_correction(record):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Corrected assignment must be completed or waiting on an "
+                "owner answer for a missing-evidence or missing-prerequisite gap"
+            ),
+        )
     return run_id
 
 
@@ -3123,12 +3180,23 @@ async def list_assignments(
     rows = svc.list_runs(
         include_terminal=include_terminal, limit=100)
     results = []
+    current_user_id = getattr(current_user, "id", None)
+    workspace_id = current_user.workspace_id or "default"
+    tenant_id = current_user.tenant_id or "default"
     for run in rows:
         record = TaskLifecycle(svc).get_task(run.get("id"))
         if record is None or record.get("assignment") is None:
             continue
-        steps = record["assignment"].get("steps") or []
+        assignment = record["assignment"]
+        provenance = assignment.get("provenance") or {}
+        steps = assignment.get("steps") or []
         required = [step for step in steps if step.get("required", True)]
+        owned = bool(
+            current_user_id
+            and run.get("tenant_id") == tenant_id
+            and run.get("workspace_id") == workspace_id
+            and run.get("created_by") == current_user_id
+        )
         created_at = None
         raw_created_at = run.get("created_at")
         if raw_created_at is not None:
@@ -3141,15 +3209,15 @@ async def list_assignments(
                     timezone.utc).isoformat()
             except (TypeError, ValueError):
                 created_at = None
-        results.append({
+        item = {
             "run_id": run.get("id"),
             "created_at": created_at,
             "status": run.get("status"),
             "assignment": {
-                "assignment_id": record["assignment"].get("assignment_id"),
-                "objective": record["assignment"].get("objective"),
-                "state": record["assignment"].get("status"),
-                "plan_revision": record["assignment"].get("plan_revision"),
+                "assignment_id": assignment.get("assignment_id"),
+                "objective": assignment.get("objective"),
+                "state": assignment.get("status"),
+                "plan_revision": assignment.get("plan_revision"),
                 "current_action": next((
                     step.get("title")
                     for step in steps
@@ -3166,7 +3234,22 @@ async def list_assignments(
                             "waiting", "awaiting_approval")),
                 },
             },
-        })
+        }
+        if owned and _can_link_correction(record):
+            item["can_link_correction"] = True
+        persisted_corrects_run_id = provenance.get("corrects_run_id")
+        if isinstance(persisted_corrects_run_id, str):
+            persisted_corrects_run_id = persisted_corrects_run_id.strip()
+        else:
+            persisted_corrects_run_id = None
+        if (
+            owned
+            and persisted_corrects_run_id
+            and len(persisted_corrects_run_id) <= 128
+            and provenance.get("requester_id") in (None, current_user_id)
+        ):
+            item["corrects_run_id"] = persisted_corrects_run_id
+        results.append(item)
     return results
 
 

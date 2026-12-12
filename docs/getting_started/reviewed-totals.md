@@ -79,8 +79,11 @@ assignment form. Check the item and price columns, currency, quantities,
 freight and tax before you start. The new quote uses one source version
 for all items.
 
-The earlier run stays in history with its original source. If you no longer
-need it, open that waiting run, verify its ID and choose **Cancel**.
+The earlier run stays in history with its original source. Choosing a new
+sheet clears the correction selection. To keep a link between the runs,
+choose the sheet first, then open **Link a correction** and select the
+waiting run by ID. If you no longer need the original after starting its
+replacement, open that waiting run, verify its ID and choose **Cancel**.
 
 ### When a price column names the currency
 
@@ -166,11 +169,28 @@ check the counts and source revisions. A new assignment keeps a separate
 record. It does not withdraw the earlier report.
 
 To record a correction, open **Link a correction** under the objective
-in a guided assignment. Select a completed run you created. Check the
-run ID against **Review evidence** on the original, then enter the new
-settings and source selection. No settings or actions are copied from
-the original. Leave **None** selected for unrelated work.
+in a guided assignment. Select a run you created and check its ID against
+**Review evidence**. You can link a completed run or one waiting for you
+to supply missing evidence. For example, a training report might be waiting
+for an attendance sheet. You can prepare a new report from the corrected
+sheet and link it to that request.
+
+The link records the relationship only. The waiting run can still resume
+if someone supplies the evidence. Check for pending actions before you
+start a replacement. No settings or actions are copied from the original.
+Leave **None** selected for unrelated work.
 
 After the new run starts, use **Open original assignment** to compare
 the two reports. The reference is visible to the requester on the new
 assignment. It does not change the original or cancel any past action.
+
+On the original, look under **Recent linked corrections**. Check the state
+and run ID, then choose **Open linked correction** to review the new work.
+A waiting correction may still need your input. Multiple corrections can
+refer to the same original. Follow each link separately to trace later edits.
+
+These links come from your recent assignment list, which draws from up to
+100 recent workspace runs. Only explicit links appear. Keep the run IDs
+with your review records so you can reopen older reports at
+`/assignments?run=<run-id>`. An empty list does not establish that a report
+was never corrected.
