@@ -517,12 +517,17 @@ def _decision_is_valid(decision: Dict[str, Any]) -> bool:
 
 async def _run_goal(
     service: Any, model: str, calls: List[Dict[str, Any]],
+    recorder_factory: Optional[Any] = None,
+    allow_replan_retry: bool = True,
 ) -> Dict[str, Any]:
     from core.goals.goal_run_router import GoalRunRouter, RouterDecisionModel
 
     results = []
     for case in _goal_contexts():
-        recorder = RecordingLLM(service, model, calls)
+        recorder = (
+            recorder_factory(service, model, calls)
+            if recorder_factory is not None
+            else RecordingLLM(service, model, calls))
         router = GoalRunRouter(
             tenant_id="default", workspace_id="default",
             llm_service=recorder)
@@ -580,7 +585,7 @@ async def _run_goal(
                 and not (isinstance(p.get("new_plan"), list)
                          and p.get("new_plan"))
                 for p in parsed if isinstance(p, dict)))
-        if invalid_replan:
+        if allow_replan_retry and invalid_replan:
             first = next(
                 (call for call in recorder.calls if call.get("prompt")),
                 None)

@@ -29,7 +29,7 @@ from core.byok_endpoints import sanitize_key_label
 from sqlalchemy.orm import Session
 from cryptography.fernet import Fernet
 from core.schemas import ApiResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 # BYOK Configuration Storage
 # Anchored to <backend>/data regardless of the launch CWD: the previous
@@ -1746,6 +1746,8 @@ _STARTER_SAMPLE_SYSTEM = (
 
 
 class _StarterSampleResult(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
     quantity: int
     unit_price: int
     total: int
@@ -1774,11 +1776,16 @@ _STARTER_CHECK_TIMEOUT_SECONDS = 20.0
 
 
 def _starter_answer_matches(result: Any) -> bool:
-    """Require the exact typed synthetic result, never a lookalike mapping."""
+    """Require the typed synthetic result, never a lookalike mapping."""
     if not isinstance(result, _StarterSampleResult):
         return False
+    if result.model_fields_set != set(_STARTER_SAMPLE_EXPECTED):
+        return False
+    if getattr(result, "__pydantic_extra__", None):
+        return False
     return all(
-        getattr(result, key) == expected
+        type(getattr(result, key)) is int
+        and getattr(result, key) == expected
         for key, expected in _STARTER_SAMPLE_EXPECTED.items()
     )
 

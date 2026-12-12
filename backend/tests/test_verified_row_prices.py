@@ -1,0 +1,553 @@
+"""Verified row-price lookup for review quote replies.
+
+The lookup is opt-in: the caller supplies only the quote shape, while the
+price and its durable source location come from one applied, verified,
+untruncated dataset.read result.
+"""
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from core.assignment_executor import NeedsContext, _filter_records
+from core.assignment_planner import AssignmentPlanError, plan_assignment
+from core.assignment_quote import _quote_calculate
+
+
+def _source(**overrides):
+    source = {
+        "kind": "dataset",
+        "representation": "parquet_frame",
+        "resource_id": "res-prices",
+        "dataset_name": "prices",
+        "source_version": "v7",
+        "columns": ["Item", "Price", "Currency"],
+        "numeric_columns": ["Price"],
+    }
+    source.update(overrides)
+    return source
+
+
+def _calculation(**overrides):
+    calculation = {
+        "line_items": [
+            {
+                "item_id": "A-1",
+                "quantity": 2,
+                "unit": "ea",
+                "price_basis": "list",
+                "pack_size": 1,
+                "currency": "USD",
+            },
+            {
+                "item_id": "B-2",
+                "quantity": 1,
+                "unit": "ea",
+                "price_basis": "contract",
+                "pack_size": 1,
+                "currency": "USD",
+            },
+        ],
+        "price_lookup": {
+            "item_column": "Item",
+            "price_column": "Price",
+            "currency_column": "Currency",
+        },
+        "currency": "USD",
+        "freight": "0",
+        "tax": {"basis": "none"},
+    }
+    calculation.update(overrides)
+    return calculation
+
+
+def _deliverables(tmp_path):
+    return [
+        {
+            "kind": "document",
+            "description": "Reviewed quote",
+            "path": str(tmp_path / "reviewed-quote.docx"),
+        },
+        {
+            "kind": "email_draft",
+            "description": "Reply draft",
+            "subject": "Reviewed quote",
+            "reply_from_total": True,
+        },
+    ]
+
+
+def _plan_kwargs(tmp_path, **overrides):
+    kwargs = {
+        "objective": "Prepare the reviewed quote reply",
+        "workspace_id": "ws-1",
+        "tenant_id": "tenant-1",
+        "sources": [_source()],
+        "authorized_actions": ["retrieve", "calculate", "present", "edit"],
+        "calculation": _calculation(),
+        "deliverables": _deliverables(tmp_path),
+    }
+    kwargs.update(overrides)
+    return kwargs
+
+
+def _rows():
+    return [
+        {"__sheet_row": 7, "Item": "A-1", "Price": "12.50", "Currency": "USD"},
+        {"__sheet_row": 9, "Item": "B-2", "Price": 4, "Currency": "USD"},
+    ]
+
+
+def _read_result(rows=None, **overrides):
+    rows = _rows() if rows is None else rows
+    result = {
+        "verification": {
+            "status": "verified",
+            "resource_id": "res-prices",
+            "version": "v7",
+        },
+        "coverage": {
+            "complete": True,
+            "rows_returned": len(rows),
+            "rows_total": len(rows),
+        },
+        "resource_id": "res-prices",
+        "source_version": "v7",
+        "matched_count": len(rows),
+        "rows": rows,
+        "truncated": False,
+    }
+    result.update(overrides)
+    return result
+
+
+def _context(result, *, step_status="applied"):
+    assignment = {
+        "assignment_id": "assignment-1",
+        "steps": [{
+            "step_id": "source-1",
+            "adapter": "dataset.read",
+            "status": step_status,
+        }],
+    }
+    return {
+        "assignment": assignment,
+        "previous_results": {"source-1": result},
+    }
+
+
+def _inputs():
+    return {
+        "line_items": [
+            {
+                "item_id": "A-1",
+                "quantity": "2",
+                "unit": "ea",
+                "price_basis": "list",
+                "pack_size": 1,
+                "currency": "USD",
+            },
+            {
+                "item_id": "B-2",
+                "quantity": "1",
+                "unit": "ea",
+                "price_basis": "contract",
+                "pack_size": 1,
+                "currency": "USD",
+            },
+        ],
+        "price_lookup": {
+            "item_column": "Item",
+            "price_column": "Price",
+            "currency_column": "Currency",
+            "resource_id": "res-prices",
+            "source_version": "v7",
+        },
+        "source_binding": {
+            "resource_id": "res-prices",
+            "source_version": "v7",
+        },
+        "currency": "USD",
+        "freight": "0",
+        "tax": {"basis": "none"},
+    }
+
+
+def _calculate(inputs=None, context=None):
+    return asyncio.run(_quote_calculate(
+        inputs or _inputs(),
+        context or _context(_read_result()),
+    ))
+
+
+def _run_error(inputs=None, context=None):
+    with pytest.raises(NeedsContext):
+        _calculate(inputs, context)
+
+
+def test_plan_projects_exact_items_and_binds_the_server_read(tmp_path):
+    plan = plan_assignment(**_plan_kwargs(tmp_path))
+    steps = {step["step_id"]: step for step in plan["steps"]}
+    source = steps["source-1"]
+    assert source["adapter"] == "dataset.read"
+    assert source["inputs"]["columns"] == ["Item", "Price", "Currency"]
+    assert source["inputs"]["filters"] == [{
+        "column": "Item",
+        "operator": "in",
+        "value": ["A-1", "B-2"],
+    }]
+    filtered = _filter_records(_rows(), source["inputs"]["filters"])
+    assert [row["Item"] for row in filtered] == ["A-1", "B-2"]
+    assert source["inputs"]["max_rows"] == 500
+    assert source["inputs"]["resource_binding"]["resource_id"] == "res-prices"
+
+    calculate = steps["calculate"]
+    assert calculate["adapter"] == "quote.calculate"
+    assert calculate["inputs"]["price_lookup"]["item_column"] == "Item"
+    assert calculate["inputs"]["price_lookup"]["price_column"] == "Price"
+    assert calculate["inputs"]["price_lookup"]["currency_column"] == "Currency"
+    assert calculate["inputs"]["price_lookup"]["resource_id"] == "res-prices"
+    assert calculate["inputs"]["price_lookup"]["source_version"] == "v7"
+    assert calculate["inputs"]["source_binding"]["resource_id"] == "res-prices"
+    assert all("unit_price" not in line
+               for line in calculate["inputs"]["line_items"])
+
+
+@pytest.mark.parametrize("overrides,match", [
+    ({"sources": [_source(), _source()]}, "exactly one"),
+    ({"sources": [_source(source_version="", version="")]}, "source version"),
+    ({"sources": [_source(representation="xlsx")]}, "parquet_frame"),
+    ({"calculation": _calculation(price_lookup={
+        "item_column": "Item",
+        "price_column": "Item",
+        "currency_column": "Currency",
+    })}, "distinct"),
+    ({"calculation": _calculation(price_lookup={
+        "item_column": "__sheet_row",
+        "price_column": "Price",
+        "currency_column": "Currency",
+    }), "sources": [_source(
+        columns=["__sheet_row", "Item", "Price", "Currency"],
+        numeric_columns=["Price", "__sheet_row"],
+    )]}, "hidden column"),
+    ({"sources": [_source(columns=["Item", "Price"])]}, "source.columns"),
+    ({"sources": [_source(numeric_columns=["Currency"])]}, "numeric_columns"),
+    ({"calculation": _calculation(line_items=[{
+        "item_id": "A-1",
+        "quantity": 1,
+        "unit": "ea",
+        "price_basis": "list",
+        "pack_size": 1,
+        "currency": "USD",
+        "unit_price": "99.00",
+    }])}, "must not supply unit_price"),
+    ({"calculation": _calculation(line_items=[{
+        "item_id": "A-1",
+        "quantity": 1,
+        "unit": "ea",
+        "price_basis": "list",
+        "pack_size": 1,
+        "currency": "USD",
+        "unit_price": "99.00",
+        "discount": "0.10",
+    }])}, "must not supply unit_price"),
+    ({"calculation": _calculation(line_items=[{
+        "item_id": "A-1",
+        "quantity": 1,
+        "unit": "ea",
+        "price_basis": "list",
+        "pack_size": True,
+        "currency": "USD",
+    }])}, "pack_size 1"),
+    ({"calculation": _calculation(line_items=[{
+        "item_id": "A-1",
+        "quantity": 1,
+        "unit": "ea",
+        "price_basis": "list",
+        "pack_size": 1,
+        "currency": "USD",
+        "discount": "0.10",
+    }])}, "unknown properties"),
+    ({"calculation": _calculation(line_items=[{
+        "item_id": f"SKU-{index}",
+        "quantity": 1,
+        "unit": "ea",
+        "price_basis": "list",
+        "pack_size": 1,
+        "currency": "USD",
+    } for index in range(501)])}, "500 line items"),
+    ({"calculation": _calculation(line_items=[{
+        "item_id": "A-1",
+        "quantity": 1,
+        "unit": "ea",
+        "price_basis": "list",
+        "pack_size": 1,
+        "currency": "USD",
+    }, {
+        "item_id": "A-1",
+        "quantity": 2,
+        "unit": "ea",
+        "price_basis": "list",
+        "pack_size": 1,
+        "currency": "USD",
+    }])}, "duplicate item_id"),
+    ({"deliverables": [{
+        "kind": "document",
+        "description": "Reviewed quote",
+        "path": "reviewed-quote.docx",
+    }]}, "reply_from_total"),
+])
+def test_plan_rejects_unverified_lookup_shapes(tmp_path, overrides, match):
+    with pytest.raises(AssignmentPlanError, match=match):
+        plan_assignment(**_plan_kwargs(tmp_path, **overrides))
+
+
+def test_quote_uses_verified_rows_and_binds_durable_evidence():
+    result = _calculate()
+    first, second = result["rows"]
+    assert first["item_id"] == "A-1"
+    assert first["unit_price"] == "12.50"
+    assert first["source_ref"] == {
+        "resource_id": "res-prices",
+        "version": "v7",
+        "sheet_row": 7,
+        "row": 7,
+        "price_column": "Price",
+    }
+    assert first["evidence"] == [first["source_ref"]]
+    assert second["item_id"] == "B-2"
+    assert second["unit_price"] == "4.00"
+    assert second["source_ref"]["sheet_row"] == 9
+    assert second["source_ref"]["row"] == 9
+    assert result["calculation_receipt"]["line_evidence"] == [{
+        "item_id": "A-1",
+        "source_ref": first["source_ref"],
+        "evidence": first["evidence"],
+    }, {
+        "item_id": "B-2",
+        "source_ref": second["source_ref"],
+        "evidence": second["evidence"],
+    }]
+    assert result["value"] == "29.00"
+    assert result["currency"] == "USD"
+    assert result["matched_count"] == 2
+
+
+def test_quote_binds_sheet_name_from_source_binding():
+    inputs = _inputs()
+    inputs["source_binding"]["sheet"] = "Prices 2026"
+    result = _calculate(inputs)
+    first = result["rows"][0]
+    assert first["source_ref"]["sheet"] == "Prices 2026"
+    assert first["source_ref"]["sheet_row"] == 7
+    assert first["source_ref"]["row"] == 7
+    assert first["evidence"][0]["sheet"] == "Prices 2026"
+
+
+def test_manual_unit_price_mode_is_preserved():
+    inputs = _inputs()
+    inputs.pop("price_lookup")
+    inputs.pop("source_binding")
+    inputs["line_items"] = [{
+        "item_id": "A-1",
+        "quantity": "2",
+        "unit": "ea",
+        "price_basis": "list",
+        "pack_size": 1,
+        "currency": "USD",
+        "unit_price": "10.00",
+    }]
+    result = _calculate(inputs, _context(_read_result()))
+    assert result["value"] == "20.00"
+    assert result["rows"][0]["unit_price"] == "10.00"
+
+
+@pytest.mark.parametrize("result", [
+    _read_result(rows=[_rows()[0]]),
+    _read_result(rows=[_rows()[0], _rows()[0], _rows()[1]]),
+    _read_result(rows=[
+        {**_rows()[0], "Currency": "CAD"},
+        _rows()[1],
+    ]),
+    _read_result(rows=[
+        {**_rows()[0], "Price": "not-a-number"},
+        _rows()[1],
+    ]),
+    _read_result(rows=[
+        {"Item": "A-1", "Price": "12.50", "Currency": "USD"},
+        _rows()[1],
+    ]),
+    _read_result(rows=[
+        {**_rows()[0], "__sheet_row": "7"},
+        _rows()[1],
+    ]),
+    _read_result(truncated=True),
+    _read_result(coverage={"complete": False}),
+    _read_result(coverage=None),
+    _read_result(coverage={"rows_returned": 2, "rows_total": 2}),
+    _read_result(matched_count=None),
+    _read_result(verification={
+        "status": "verified",
+        "resource_id": "res-prices",
+        "version": "v6",
+    }),
+    _read_result(verification={
+        "status": "unverified",
+        "resource_id": "res-prices",
+        "version": "v7",
+    }),
+])
+def test_quote_rejects_unverified_or_conflicting_rows(result):
+    _run_error(context=_context(result))
+
+
+def test_quote_requires_the_assignment_step_to_be_applied():
+    _run_error(context=_context(_read_result(), step_status="pending"))
+
+
+def test_quote_rejects_ambiguous_verified_dataset_reads():
+    context = _context(_read_result())
+    context["assignment"]["steps"].append({
+        "step_id": "source-2",
+        "adapter": "dataset.read",
+        "status": "applied",
+    })
+    context["previous_results"]["source-2"] = _read_result()
+    _run_error(context=context)
+
+
+@pytest.mark.parametrize("override", [
+    {"unit_price": "99.00"},
+    {"source_ref": {"resource_id": "user"}},
+    {"evidence": [{"resource_id": "user"}]},
+])
+def test_quote_rejects_user_pricing_overrides(override):
+    inputs = _inputs()
+    inputs["line_items"][0].update(override)
+    _run_error(inputs=inputs)
+
+
+def _confirmation_source(**overrides):
+    return _source(columns=["Item", "Price"], numeric_columns=["Price"],
+                   **overrides)
+
+
+def _confirmation_calculation(**overrides):
+    return _calculation(price_lookup={
+        "item_column": "Item",
+        "price_column": "Price",
+        "confirmed_price_currency": "USD",
+    }, **overrides)
+
+
+def _confirmation_inputs():
+    inputs = _inputs()
+    inputs["price_lookup"] = {
+        "item_column": "Item",
+        "price_column": "Price",
+        "confirmed_price_currency": "USD",
+        "resource_id": "res-prices",
+        "source_version": "v7",
+    }
+    return inputs
+
+
+def _confirmation_rows():
+    return [
+        {"__sheet_row": 7, "Item": "A-1", "Price": "12.50"},
+        {"__sheet_row": 9, "Item": "B-2", "Price": 4},
+    ]
+
+
+def test_plan_projects_only_item_and_price_for_confirmed_currency(tmp_path):
+    plan = plan_assignment(**_plan_kwargs(
+        tmp_path,
+        sources=[_confirmation_source()],
+        calculation=_confirmation_calculation(),
+    ))
+    steps = {step["step_id"]: step for step in plan["steps"]}
+
+    source = steps["source-1"]
+    assert source["adapter"] == "dataset.read"
+    assert source["inputs"]["columns"] == ["Item", "Price"]
+    assert "Currency" not in source["inputs"]["columns"]
+    assert source["inputs"]["filters"] == [{
+        "column": "Item",
+        "operator": "in",
+        "value": ["A-1", "B-2"],
+    }]
+
+    lookup = steps["calculate"]["inputs"]["price_lookup"]
+    assert lookup["item_column"] == "Item"
+    assert lookup["price_column"] == "Price"
+    assert lookup["confirmed_price_currency"] == "USD"
+    assert "currency_column" not in lookup
+    assert all("unit_price" not in line
+               for line in steps["calculate"]["inputs"]["line_items"])
+
+
+@pytest.mark.parametrize("overrides,match", [
+    ({"sources": [_source(columns=["Item", "Price", "Currency"])],
+      "calculation": _confirmation_calculation()},
+     "Currency or Currency Code"),
+    ({"sources": [_source(columns=["Item", "Price", "Currency Code"])],
+      "calculation": _confirmation_calculation()},
+     "Currency or Currency Code"),
+    ({"sources": [_confirmation_source()],
+      "calculation": _calculation(price_lookup={
+          "item_column": "Item",
+          "price_column": "Price",
+          "currency_column": "Currency",
+          "confirmed_price_currency": "USD",
+      })}, "must contain exactly"),
+    ({"sources": [_confirmation_source()],
+      "calculation": _calculation(price_lookup={
+          "item_column": "Item",
+          "price_column": "Price",
+          "confirmed_price_currency": "usd",
+      })}, "uppercase ASCII"),
+    ({"sources": [_confirmation_source()],
+      "calculation": _calculation(price_lookup={
+          "item_column": "Item",
+          "price_column": "Price",
+          "confirmed_price_currency": "EUR",
+      })}, "match the document currency"),
+])
+def test_plan_rejects_mixed_or_invalid_confirmed_currency(tmp_path,
+                                                          overrides, match):
+    with pytest.raises(AssignmentPlanError, match=match):
+        plan_assignment(**_plan_kwargs(tmp_path, **overrides))
+
+
+def test_quote_uses_confirmed_currency_without_a_currency_column():
+    result = _calculate(
+        _confirmation_inputs(),
+        _context(_read_result(rows=_confirmation_rows())),
+    )
+    first, second = result["rows"]
+    first_ref = {
+        "resource_id": "res-prices",
+        "version": "v7",
+        "sheet_row": 7,
+        "row": 7,
+        "price_column": "Price",
+        "confirmed_price_currency": "USD",
+    }
+    assert first["source_ref"] == first_ref
+    assert first["evidence"] == [first_ref]
+    assert "currency_column" not in first["source_ref"]
+    assert second["source_ref"]["sheet_row"] == 9
+    assert second["source_ref"]["confirmed_price_currency"] == "USD"
+    assert result["value"] == "29.00"
+    assert result["currency"] == "USD"
+    assert result["calculation_receipt"]["currency"] == "USD"
+
+
+def test_quote_rejects_mixed_currency_column_and_confirmation():
+    inputs = _confirmation_inputs()
+    inputs["price_lookup"]["currency_column"] = "Currency"
+    _run_error(
+        inputs=inputs,
+        context=_context(_read_result(rows=_confirmation_rows())),
+    )

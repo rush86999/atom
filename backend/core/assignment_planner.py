@@ -14,7 +14,7 @@ steps.
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.assignment_executor import default_adapter_registry
 import core.assignment_quote  # noqa: F401,E402  (registers quote.calculate)
@@ -47,6 +47,19 @@ _SOURCE_ADAPTERS = {
     "workbook": "workbook.read",
     "document": "document.read",
 }
+
+_PRICE_LOOKUP_KEYS = frozenset({
+    "item_column", "price_column", "currency_column",
+})
+_PRICE_LOOKUP_CONFIRMED_KEYS = frozenset({
+    "item_column", "price_column", "confirmed_price_currency",
+})
+_PRICE_LOOKUP_LINE_FIELDS = frozenset({
+    "item_id", "quantity", "unit", "price_basis", "pack_size", "currency",
+})
+_PRICE_LOOKUP_FORBIDDEN_LINE_FIELDS = frozenset({
+    "unit_price", "source_ref", "evidence",
+})
 
 _MUTATING_ACTION_EFFECTS = MUTATING_EFFECTS
 
@@ -239,6 +252,287 @@ def _aggregate_sources_step(
     )
 
 
+def _reply_from_total_requested(deliverable: Dict[str, Any]) -> bool:
+    """Only an explicit email_draft opt-in enables reply-from-total mode."""
+    return (
+        str(deliverable.get("kind") or "").strip().lower() == "email_draft"
+        and deliverable.get("reply_from_total") is True
+    )
+
+
+def _validate_reply_total_calculation(
+    calculation: Optional[Dict[str, Any]],
+    aggregate: Optional[Dict[str, Any]],
+) -> None:
+    """A reply total must be a real quote line-item or sum calculation."""
+    line_items = (
+        calculation.get("line_items")
+        if isinstance(calculation, dict) else None)
+    if isinstance(line_items, list) and line_items:
+        return
+    if isinstance(aggregate, dict):
+        operation = str(aggregate.get("operation") or "sum").strip().lower()
+        if operation == "sum":
+            return
+        raise AssignmentPlanError(
+            "reply_from_total requires a quote line-item calculation or a sum "
+            f"aggregate; aggregate operation '{operation}' is not a quote total")
+    raise AssignmentPlanError(
+        "reply_from_total requires a validated quote calculation (line items "
+        "or a sum aggregate); no calculation method was supplied")
+
+
+def _exact_currency_code(value: Any) -> bool:
+    """An explicitly confirmed ISO-style code, never inferred or normalised."""
+    return (
+        isinstance(value, str)
+        and len(value) == 3
+        and all("A" <= character <= "Z" for character in value)
+    )
+
+
+def _obvious_currency_header(column: Any) -> bool:
+    """Whether a source header is an obvious Currency/Currency Code field."""
+    if not isinstance(column, str):
+        return False
+    normalized = "".join(
+        character for character in column.lower() if character.isalnum())
+    return normalized in ("currency", "currencycode")
+
+
+def _price_lookup_mapping(
+    calculation: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, str]]:
+    """Return one opt-in verified price-lookup mapping, if supplied."""
+    if not isinstance(calculation, dict) or "price_lookup" not in calculation:
+        return None
+    raw = calculation.get("price_lookup")
+    if not isinstance(raw, dict):
+        raise AssignmentPlanError("calculation.price_lookup must be an object")
+    keys = set(raw)
+    if keys == _PRICE_LOOKUP_KEYS:
+        column_keys = ("item_column", "price_column", "currency_column")
+        confirmed = False
+    elif keys == _PRICE_LOOKUP_CONFIRMED_KEYS:
+        column_keys = ("item_column", "price_column")
+        confirmed = True
+    else:
+        raise AssignmentPlanError(
+            "calculation.price_lookup must contain exactly "
+            f"{sorted(_PRICE_LOOKUP_KEYS)} or "
+            f"{sorted(_PRICE_LOOKUP_CONFIRMED_KEYS)}; got {sorted(keys)}")
+    mapping: Dict[str, str] = {}
+    for key in column_keys:
+        value = raw.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise AssignmentPlanError(
+                f"calculation.price_lookup.{key} must be a non-empty column name")
+        column = value.strip()
+        if column.startswith("_"):
+            raise AssignmentPlanError(
+                f"calculation.price_lookup.{key} must not name a hidden column")
+        mapping[key] = column
+    if len(set(mapping.values())) != len(mapping):
+        raise AssignmentPlanError(
+            "calculation.price_lookup columns must be distinct real columns")
+    if confirmed:
+        currency = raw.get("confirmed_price_currency")
+        if not _exact_currency_code(currency):
+            raise AssignmentPlanError(
+                "calculation.price_lookup.confirmed_price_currency must be "
+                "exactly three uppercase ASCII letters")
+        mapping["confirmed_price_currency"] = currency
+    return mapping
+
+
+def _validate_price_lookup_source_columns(
+    mapping: Dict[str, str],
+    source: Dict[str, Any],
+) -> None:
+    """The mapping must name real columns of the resolved source."""
+    columns = {
+        column for column in (source.get("columns") or [])
+        if isinstance(column, str)
+    }
+    numeric_columns = {
+        column for column in (source.get("numeric_columns") or [])
+        if isinstance(column, str)
+    }
+    confirmed = "confirmed_price_currency" in mapping
+    if confirmed and any(_obvious_currency_header(column) for column in columns):
+        raise AssignmentPlanError(
+            "calculation.price_lookup.confirmed_price_currency is not allowed "
+            "when the source has an obvious Currency or Currency Code header; "
+            "use the existing currency_column row method")
+    column_keys = (
+        ("item_column", "price_column") if confirmed
+        else ("item_column", "price_column", "currency_column"))
+    for key in column_keys:
+        column = mapping[key]
+        if column not in columns:
+            raise AssignmentPlanError(
+                f"calculation.price_lookup.{key} must name a resolved "
+                f"source.columns entry; {column!r} is not present")
+    if mapping["price_column"] not in numeric_columns:
+        raise AssignmentPlanError(
+            "calculation.price_lookup.price_column must name a resolved "
+            f"source.numeric_columns entry; {mapping['price_column']!r} is "
+            "not numeric")
+
+
+def _price_lookup_line_items(
+    line_items: Sequence[Dict[str, Any]],
+    calculation: Dict[str, Any],
+    mapping: Optional[Dict[str, str]] = None,
+) -> List[str]:
+    """Validate the literal quote lines that will receive looked-up prices."""
+    if not isinstance(line_items, list) or not line_items:
+        raise AssignmentPlanError(
+            "a price_lookup calculation requires explicit line items")
+    if len(line_items) > 500:
+        raise AssignmentPlanError(
+            "a price_lookup calculation accepts at most 500 line items")
+    currency = str(calculation.get("currency") or "").strip().upper()
+    if not currency:
+        raise AssignmentPlanError(
+            "a price_lookup calculation requires an explicit document currency")
+    confirmed_currency = (
+        mapping or {}).get("confirmed_price_currency")
+    if confirmed_currency is not None:
+        if not _exact_currency_code(confirmed_currency):
+            raise AssignmentPlanError(
+                "calculation.price_lookup.confirmed_price_currency must be "
+                "exactly three uppercase ASCII letters")
+        if confirmed_currency != currency:
+            raise AssignmentPlanError(
+                "calculation.price_lookup.confirmed_price_currency must match "
+                f"the document currency {currency}")
+    seen: set[str] = set()
+    item_ids: List[str] = []
+    for index, raw in enumerate(line_items):
+        if not isinstance(raw, dict):
+            raise AssignmentPlanError(
+                f"price_lookup line {index + 1} must be an object")
+        for field in _PRICE_LOOKUP_FORBIDDEN_LINE_FIELDS:
+            if field in raw:
+                raise AssignmentPlanError(
+                    f"price_lookup line {index + 1} must not supply {field}; "
+                    "the verified price read is the only authority")
+        unknown = sorted(set(raw) - _PRICE_LOOKUP_LINE_FIELDS)
+        if unknown:
+            raise AssignmentPlanError(
+                f"price_lookup line {index + 1} has unknown properties "
+                f"{unknown}; allowed: {sorted(_PRICE_LOOKUP_LINE_FIELDS)}")
+        item_id = raw.get("item_id")
+        if not isinstance(item_id, str) or not item_id or item_id != item_id.strip():
+            raise AssignmentPlanError(
+                f"price_lookup line {index + 1} requires an exact item_id string")
+        if item_id in seen:
+            raise AssignmentPlanError(
+                f"price_lookup line items contain duplicate item_id {item_id!r}")
+        seen.add(item_id)
+        item_ids.append(item_id)
+        if raw.get("quantity") in (None, ""):
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} requires an explicit quantity")
+        unit = raw.get("unit")
+        if not isinstance(unit, str) or not unit.strip():
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} requires an explicit unit")
+        price_basis = raw.get("price_basis")
+        if not isinstance(price_basis, str) or not price_basis.strip():
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} requires an explicit price_basis")
+        pack_size = raw.get("pack_size")
+        if isinstance(pack_size, bool) or pack_size not in (1, "1"):
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} requires pack_size 1")
+        line_currency = raw.get("currency")
+        if not isinstance(line_currency, str) or not line_currency.strip():
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} requires an explicit currency")
+        if line_currency.strip().upper() != currency:
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} currency {line_currency!r} does "
+                f"not match document currency {currency}")
+        if (confirmed_currency is not None
+                and line_currency.strip().upper() != confirmed_currency):
+            raise AssignmentPlanError(
+                f"price_lookup line {item_id} currency {line_currency!r} does "
+                "not match the confirmed price currency "
+                f"{confirmed_currency}")
+    return item_ids
+
+
+def _price_lookup_source(
+    sources: Optional[Sequence[Dict[str, Any]]],
+) -> Tuple[Dict[str, Any], Dict[str, Any], str]:
+    """Require one server-resolved, versioned Parquet source for the lookup."""
+    if not isinstance(sources, (list, tuple)) or len(sources) != 1:
+        raise AssignmentPlanError(
+            "price_lookup requires exactly one resolved parquet_frame source")
+    source = dict(sources[0] or {})
+    if str(source.get("representation") or "").strip().lower() != "parquet_frame":
+        raise AssignmentPlanError(
+            "price_lookup requires a materialized parquet_frame source")
+    binding = resource_binding(source)
+    if not binding.get("resource_id"):
+        raise AssignmentPlanError(
+            "price_lookup requires a server-resolved resource binding")
+    version = str(
+        source.get("source_version") or source.get("version")
+        or binding.get("source_version") or binding.get("version") or "").strip()
+    if not version:
+        raise AssignmentPlanError(
+            "price_lookup requires a resolved source version")
+    return source, binding, version
+
+
+def _validate_reply_total_deliverables(
+    reply_deliverables: Sequence[Dict[str, Any]],
+    *,
+    calculation: Optional[Dict[str, Any]],
+    aggregate: Optional[Dict[str, Any]],
+    calculation_step: Optional[str],
+    document_step: Optional[str],
+    outbound: Optional[Dict[str, Any]],
+    actions: Optional[Sequence[Dict[str, Any]]],
+) -> None:
+    """Reject every mixed or ungrounded reply-from-total plan."""
+    if not reply_deliverables:
+        return
+    if outbound:
+        raise AssignmentPlanError(
+            "reply_from_total cannot be mixed with an outbound send")
+    if actions:
+        raise AssignmentPlanError(
+            "reply_from_total cannot be mixed with registered actions")
+    for deliverable in reply_deliverables:
+        for field in ("to", "cc", "recipient", "recipients"):
+            value = deliverable.get(field)
+            present = (
+                bool(value.strip()) if isinstance(value, str) else bool(value))
+            if present:
+                raise AssignmentPlanError(
+                    "reply_from_total does not accept a recipient; the draft "
+                    "is prepared without choosing one")
+        for field in ("attachments", "attachment_ids", "attachment_hashes"):
+            if deliverable.get(field):
+                raise AssignmentPlanError(
+                    "reply_from_total does not accept attachments")
+        if str(deliverable.get("body") or "").strip():
+            raise AssignmentPlanError(
+                "reply_from_total composes the body; explicit body content is "
+                "not allowed")
+    _validate_reply_total_calculation(calculation, aggregate)
+    if not calculation_step:
+        raise AssignmentPlanError(
+            "reply_from_total requires a real calculation step")
+    if not document_step:
+        raise AssignmentPlanError(
+            "reply_from_total requires one paired document deliverable")
+
+
 def _deliverable_step(
     deliverable: Dict[str, Any],
     *,
@@ -249,6 +543,7 @@ def _deliverable_step(
     calculation_step: Optional[str],
     source_step: Optional[str],
     transport_adapter: Optional[str],
+    reply_document_step: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     kind = str(deliverable.get("kind") or "").strip().lower()
     if kind not in _DELIVERABLE_ADAPTERS:
@@ -259,30 +554,52 @@ def _deliverable_step(
     if kind == "email_draft":
         draft_id = step_id
         body = str(deliverable.get("body") or "").strip()
+        reply_from_total = _reply_from_total_requested(deliverable)
         compose = False
-        if not body and calculation_step:
-            compose = True
-        if not body and not compose:
-            raise AssignmentPlanError(
-                "an email draft requires explicit body content or a "
-                "validated result to compose from")
+        if reply_from_total:
+            if body:
+                raise AssignmentPlanError(
+                    "reply_from_total composes the body; explicit body content "
+                    "is not allowed")
+            if not calculation_step or not reply_document_step:
+                raise AssignmentPlanError(
+                    "reply_from_total requires a validated calculation and a "
+                    "paired document step")
+        else:
+            if not body and calculation_step:
+                compose = True
+            if not body and not compose:
+                raise AssignmentPlanError(
+                    "an email draft requires explicit body content or a "
+                    "validated result to compose from")
+        draft_depends = list(depends_on)
+        inputs = {
+            "to": deliverable.get("to") or [],
+            "cc": deliverable.get("cc") or [],
+            "subject": deliverable.get("subject")
+            or ("Requested total" if reply_from_total
+                else _bounded(objective, 200)),
+            "body": body,
+            "compose_from_results": compose,
+            "deliverable_id": str(
+                deliverable.get("deliverable_id")
+                or f"del-{step_id}"),
+        }
+        if reply_from_total:
+            inputs.update({
+                "reply_from_total": True,
+                "calculation_step": calculation_step,
+                "reply_document_step": reply_document_step,
+            })
+            if reply_document_step not in draft_depends:
+                draft_depends.append(reply_document_step)
         draft = new_step(
             step_id=draft_id,
             title=f"Prepare {deliverable.get('description') or 'email draft'}",
             operation_type="outbound",
             adapter="email.draft",
-            depends_on=list(depends_on),
-            inputs={
-                "to": deliverable.get("to") or [],
-                "cc": deliverable.get("cc") or [],
-                "subject": deliverable.get("subject")
-                or _bounded(objective, 200),
-                "body": body,
-                "compose_from_results": compose,
-                "deliverable_id": str(
-                    deliverable.get("deliverable_id")
-                    or f"del-{step_id}"),
-            },
+            depends_on=draft_depends,
+            inputs=inputs,
             effect="local",
             requires=list(deliverable.get("requires") or []),
         )
@@ -444,6 +761,10 @@ def plan_assignment(
     """
     teaching = teaching_snapshot or new_teaching_snapshot(
         revision="untrained")
+    price_lookup = _price_lookup_mapping(calculation)
+    if price_lookup is not None and calculation.get("expression"):
+        raise AssignmentPlanError(
+            "price_lookup is only available with explicit line items")
     aggregate: Optional[Dict[str, Any]] = None
     if calculation and isinstance(calculation.get("aggregate"), dict):
         aggregate = dict(calculation["aggregate"])
@@ -451,6 +772,9 @@ def plan_assignment(
             raise AssignmentPlanError(
                 "a calculation cannot be both an expression/line-item "
                 "calculation and a connected aggregate")
+        if price_lookup is not None:
+            raise AssignmentPlanError(
+                "price_lookup cannot be combined with a connected aggregate")
     line_items = (
         list(calculation.get("line_items") or [])
         if calculation and isinstance(calculation.get("line_items"), list)
@@ -458,6 +782,16 @@ def plan_assignment(
     if line_items and calculation.get("expression"):
         raise AssignmentPlanError(
             "a calculation cannot be both an expression and line items")
+    price_lookup_item_ids: List[str] = []
+    price_lookup_binding: Optional[Dict[str, Any]] = None
+    price_lookup_version = ""
+    if price_lookup is not None:
+        price_lookup_item_ids = _price_lookup_line_items(
+            line_items, calculation, price_lookup)
+        price_lookup_source, price_lookup_binding, price_lookup_version = (
+            _price_lookup_source(sources))
+        _validate_price_lookup_source_columns(
+            price_lookup, price_lookup_source)
     aggregate_index = 0
     aggregate_all_sources = False
     if aggregate is not None:
@@ -494,6 +828,25 @@ def plan_assignment(
             for index, source in enumerate(sources or [])
         ]
     source_ids = [step["step_id"] for step in source_steps]
+    if price_lookup is not None:
+        # source-1 reads only the verified lookup columns for the exact quote
+        # items; the quote step never receives a caller-supplied price. In
+        # confirmation mode the price column is the only currency authority,
+        # so no fabricated currency column is projected.
+        source_inputs = source_steps[0]["inputs"]
+        projected_columns = [
+            price_lookup["item_column"],
+            price_lookup["price_column"],
+        ]
+        if "confirmed_price_currency" not in price_lookup:
+            projected_columns.append(price_lookup["currency_column"])
+        source_inputs["columns"] = projected_columns
+        source_inputs["filters"] = [{
+            "column": price_lookup["item_column"],
+            "operator": "in",
+            "value": list(price_lookup_item_ids),
+        }]
+        source_inputs["max_rows"] = 500
     read_steps: List[Dict[str, Any]] = []
     read_ids: List[str] = []
     for index, raw in enumerate(evidence_reads or []):
@@ -564,6 +917,27 @@ def plan_assignment(
             "sheet": source.get("sheet"),
             "coverage": dict(source.get("coverage") or {}),
         } for source in (sources or []) if isinstance(source, dict)]
+        calculation_inputs: Dict[str, Any] = {
+            "line_items": line_items,
+            "currency": calculation.get("currency"),
+            "freight": calculation.get("freight"),
+            "tax": calculation.get("tax"),
+            "discount_rules": selected_rules,
+            "as_of": calculation.get("as_of") or "",
+            "rounding": calculation.get("rounding") or "half_up",
+            "scale": int(calculation.get("scale") or 2),
+            "rounding_authority": calculation.get(
+                "rounding_authority") or "currency_minor_unit",
+            "source_evidence": source_evidence,
+        }
+        if price_lookup is not None:
+            calculation_inputs["price_lookup"] = {
+                **price_lookup,
+                "resource_id": price_lookup_binding.get("resource_id"),
+                "source_version": price_lookup_version,
+            }
+            calculation_inputs["source_binding"] = dict(
+                price_lookup_binding or {})
         calc_steps = [new_step(
             step_id=calc_step,
             title="Calculate the requested line items",
@@ -572,19 +946,7 @@ def plan_assignment(
             depends_on=(
                 source_ids + read_ids
                 + ([wait_step] if wait_step else [])),
-            inputs={
-                "line_items": line_items,
-                "currency": calculation.get("currency"),
-                "freight": calculation.get("freight"),
-                "tax": calculation.get("tax"),
-                "discount_rules": selected_rules,
-                "as_of": calculation.get("as_of") or "",
-                "rounding": calculation.get("rounding") or "half_up",
-                "scale": int(calculation.get("scale") or 2),
-                "rounding_authority": calculation.get(
-                    "rounding_authority") or "currency_minor_unit",
-                "source_evidence": source_evidence,
-            },
+            inputs=calculation_inputs,
             effect="local",
         )]
     elif calculation and calculation.get("expression"):
@@ -610,6 +972,42 @@ def plan_assignment(
             "a calculation requires an explicit expression, line items or a "
             "validated aggregate; a method gap cannot be invented")
 
+    reply_deliverables = [
+        dict(raw or {}) for raw in (deliverables or [])
+        if _reply_from_total_requested(dict(raw or {}))]
+    reply_document_step: Optional[str] = None
+    if reply_deliverables:
+        document_deliverables = [
+            (index, dict(raw)) for index, raw in enumerate(deliverables or [])
+            if str((raw or {}).get("kind") or "").strip().lower() == "document"
+        ]
+        if len(document_deliverables) > 1:
+            raise AssignmentPlanError(
+                "reply_from_total requires exactly one paired document "
+                "deliverable")
+        if document_deliverables:
+            document_index, document = document_deliverables[0]
+            if str(document.get("content") or "").strip():
+                raise AssignmentPlanError(
+                    "reply_from_total requires the paired document to be "
+                    "composed from the calculation; custom document content is "
+                    "not allowed")
+            reply_document_step = str(
+                document.get("step_id") or f"deliverable-{document_index + 1}")
+        _validate_reply_total_deliverables(
+            reply_deliverables,
+            calculation=calculation,
+            aggregate=aggregate,
+            calculation_step=calc_step,
+            document_step=reply_document_step,
+            outbound=outbound,
+            actions=actions,
+        )
+    if price_lookup is not None and not reply_deliverables:
+        raise AssignmentPlanError(
+            "price_lookup requires a paired reply_from_total email draft and "
+            "document deliverable")
+
     deliverable_steps: List[Dict[str, Any]] = []
     deliverable_records: List[Dict[str, Any]] = []
     base_deps = (source_ids + read_ids
@@ -629,6 +1027,9 @@ def plan_assignment(
             calculation_step=calc_step,
             source_step=source_ids[0] if source_ids else None,
             transport_adapter=transport_adapter,
+            reply_document_step=(
+                reply_document_step
+                if _reply_from_total_requested(deliverable) else None),
         )
         deliverable_steps.extend(steps)
         deliverable_records.append(new_deliverable(

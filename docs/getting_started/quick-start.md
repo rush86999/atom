@@ -105,8 +105,14 @@ setup; do not use test-world reset commands against your working data.
 
 Open **Settings** to configure your own provider. General chat and model-backed
 features need an available model; the sample does not. Local inference setup
-is described in [Run with Ollama](run-with-ollama.md). A provider being available
-does not establish its judgment quality.
+is described in [Run with Ollama](run-with-ollama.md).
+
+Before delegating real work, try two examples with known answers. Give
+the agent one complete request and one missing an essential fact. Check
+that it completes the first and asks for help on the second. If a local
+model guesses, keep review enabled and repeat the same examples with a
+hosted model using synthetic data. For a development check, see
+[how to verify the model build and both routing decisions](../../scripts/acceptance/hosted-goal-qualification.md).
 
 Connectors need their own grants and source access. The accepted Microsoft
 read-only and one-use Outlook send qualifications are bounded historical
