@@ -1185,6 +1185,22 @@ def _accepted_text_return(
         sink, success=True, provider=provider, model=model,
         requested_max_tokens=requested_max_tokens,
         effective_max_tokens=effective_max_tokens)
+    if sink is not None:
+        try:
+            from core.llm.graduation_route import validate_served_identity
+            from core.llm.model_provenance import accepted_transport_call
+
+            transport = accepted_transport_call()
+            if transport is not None:
+                verdict = validate_served_identity(
+                    (provider, model),
+                    {
+                        "served_route": transport["served_route"],
+                        "transport": transport,
+                    })
+                sink["response_model_identity"] = verdict
+        except Exception:  # noqa: BLE001 — identity must never gate generation
+            pass
     return text
 
 

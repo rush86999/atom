@@ -4451,6 +4451,23 @@ class WorkflowEngine:
             return _ai_failure(
                 action, "AI text completion failed", "provider_error")
 
+        if action == "classify_text":
+            from core.llm.graduation_route import (
+                IDENTITY_CONFLICT, IDENTITY_MISSING, IDENTITY_VERIFIED)
+            response_model_identity = completion.get(
+                "response_model_identity")
+            if response_model_identity == IDENTITY_CONFLICT:
+                logger.error(
+                    "AI action '%s' rejected a response model identity "
+                    "conflict",
+                    action)
+                return _ai_failure(
+                    action,
+                    "The model's response identity conflicts with the "
+                    "configured route; check the workspace model settings and "
+                    "retry.",
+                    "model_identity_conflict")
+
         content = completion.get("content")
         if not isinstance(content, str) or not content.strip():
             logger.error(
@@ -4488,6 +4505,12 @@ class WorkflowEngine:
                 "result": classification,
                 "provider": provider,
                 "model": model,
+                **(
+                    {"response_model_identity": response_model_identity}
+                    if response_model_identity in (
+                        IDENTITY_VERIFIED, IDENTITY_MISSING)
+                    else {}
+                ),
             }
 
         return {

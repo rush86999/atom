@@ -669,3 +669,97 @@ def test_concurrent_calls_preserve_call_owned_status_identity_and_stop():
     # Three distinct caller-owned sinks; the shared attribute can match at
     # most one accepted call and is never used for a structured outcome.
     assert len({id(s) for s in producer.outcome_sinks}) == 3
+
+
+@pytest.mark.parametrize(
+    ("echoed_model", "expected_identity"),
+    [
+        ("m", "verified"),
+        ("totally-unrelated-model", None),
+        (None, "missing"),
+    ],
+    ids=["matching-echo", "conflicting-echo", "absent-echo"],
+)
+def test_classify_text_verifies_provider_echoed_model_identity(
+        monkeypatch, echoed_model, expected_identity):
+    """classify_text trusts a provider echo only when it agrees with routing.
+
+    The real BYOK capture is restored over ``_handler``'s no-op stub so the
+    provider's ``response.model`` reaches the facade's model provenance. A
+    matching echo is verified, a missing echo is reported as missing, and an
+    explicit conflicting echo must block the classification before any parsed
+    category (or the echoed identifier) can cross the workflow boundary.
+    """
+    import core.database
+    import core.llm_service as llm_service_module
+    from core.workflow_engine import AI_EXECUTION_SCOPE_KEY, WorkflowEngine
+
+    class _EchoingCompletions:
+        def __init__(self, inner, model):
+            self._inner = inner
+            self._model = model
+
+        @property
+        def calls(self):
+            return self._inner.calls
+
+        def create(self, **kwargs):
+            response = self._inner.create(**kwargs)
+            response.model = self._model
+            return response
+
+    class _EchoingClient:
+        def __init__(self, inner, model):
+            self.completions = _EchoingCompletions(inner.completions, model)
+            self.chat = SimpleNamespace(completions=self.completions)
+
+    content = '{"category": "billing"}'
+    client = _EchoingClient(_AcceptedClient(content), echoed_model)
+    handler = _handler({"p": client}, ranked=[("p", "m")])
+    # _handler installs a no-op capture so ordinary facade tests do not touch
+    # provenance. This regression is specifically about the REAL capture.
+    assert "_capture_echoed_model" in handler.__dict__
+    del handler._capture_echoed_model
+    assert callable(handler._capture_echoed_model)
+
+    service = _service(handler)
+    monkeypatch.setattr(
+        llm_service_module, "get_llm_service", lambda *args, **kwargs: service)
+    monkeypatch.setattr(core.database, "get_db_session", _no_db)
+
+    engine = object.__new__(WorkflowEngine)
+    step = {AI_EXECUTION_SCOPE_KEY: {
+        "workspace_id": WORKSPACE,
+        "tenant_id": TENANT,
+    }}
+    params = {
+        "text": "I was charged twice for the same order.",
+        "categories": ["billing", "support"],
+    }
+
+    result = asyncio.run(WorkflowEngine._execute_ai_action(
+        engine, "classify_text", params, step=step))
+
+    assert client.completions.calls == 1
+    if expected_identity is None:
+        assert result["status"] == "error"
+        assert result.get("action") == "classify_text"
+        assert result.get("failure_reason") == "model_identity_conflict"
+        # A blocked classification must not leak the parsed category or the
+        # conflicting provider-echoed identifier.
+        assert "result" not in result
+        assert "category" not in result
+        assert "response_model_identity" not in result
+        assert "billing" not in repr(result)
+        assert "totally-unrelated-model" not in repr(result)
+    else:
+        assert result["status"] == "success"
+        assert result.get("action") == "classify_text"
+        assert result.get("result") == {"category": "billing", "matched": True}
+        assert result.get("response_model_identity") == expected_identity
+        assert "error" not in result
+        assert "failure_reason" not in result
+
+    # The real capture was restored on this instance only; the class hook and
+    # the module patches remain the fixture's/monkeypatch's responsibility.
+    assert "_capture_echoed_model" not in handler.__dict__

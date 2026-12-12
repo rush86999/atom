@@ -186,7 +186,11 @@ For a training team, try two categories, `course enrollment` and `certificate co
 
 Download each receipt and check which connection matched. When the classifier returns no category, both category comparisons should show `not_matched` and the review connection should show `matched`. If a connection shows `unavailable`, check the step ID and output field before enabling the workflow. A missing field is different from a classifier explicitly returning no category.
 
-Choose the action for each route in the editor. Test matching, ambiguous, and unrelated inputs before enabling unattended execution. The model and provider used for classification appear in the action result.
+Choose the action for each route in the editor. Test matching, ambiguous, and unrelated inputs before enabling unattended execution. Open **Step Results** and expand the classifier to see the provider and model Atom routed to.
+
+When available, `response_model_identity` compares the provider’s reported model with that route. A `verified` result means the identity matched the route under Atom’s model naming rules. It says nothing about classification accuracy. A `missing` result means the provider did not supply usable evidence. Older integrations may omit this field. Both cases can still route messages, so keep actions under review when you require verified identity.
+
+If the reported model conflicts with the route, the step fails with `model_identity_conflict` and returns no category. Check the provider and model settings before trying again. This is a failed step, distinct from a successful classification with no matching category.
 
 ## 📖 Related Documentation
 
