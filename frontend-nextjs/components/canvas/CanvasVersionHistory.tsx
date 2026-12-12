@@ -16,6 +16,7 @@ import { syncCanvasFromStore } from "@/lib/canvasSync";
 
 interface HistoryEntry {
     audit_id?: string;
+    user_id?: string | null;
     action_type: string;
     canvas_type?: string;
     created_at?: string | null;
@@ -32,6 +33,74 @@ type HistoryView = "activity" | "versions";
 const EVENT_ONLY_HISTORY_ACTIONS = new Set(["submit", "mini_app_run"]);
 
 const VERSIONS_LIMIT = 50;
+
+interface ChangedCell {
+    row: number;
+    column: string;
+    before: unknown;
+    after: unknown;
+}
+
+interface CapabilityEditDetails {
+    revision: unknown;
+    edits: ChangedCell[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Keep 0, false, null and "" visually distinct. */
+function displayCellValue(value: unknown): string {
+    if (value === null) return "null";
+    if (value === undefined) return "undefined";
+    if (typeof value === "string") return value === "" ? '""' : value;
+    return String(value);
+}
+
+function isJsonScalar(value: unknown): boolean {
+    return value === null
+        || typeof value === "string"
+        || typeof value === "boolean"
+        || (typeof value === "number" && Number.isFinite(value));
+}
+
+/** Read only the durable edit records; never expose raw content. */
+function capabilityEditDetails(entry: HistoryEntry): CapabilityEditDetails | null {
+    if (!isRecord(entry.details) || !Array.isArray(entry.details.edits)) return null;
+    const edits: ChangedCell[] = [];
+    for (const raw of entry.details.edits) {
+        if (!isRecord(raw) || raw.changed !== true) continue;
+        if (typeof raw.row !== "number" || !Number.isInteger(raw.row) || raw.row <= 0) continue;
+        if (typeof raw.column !== "string" || raw.column.trim() === "") continue;
+        if (!("before" in raw) || !("after" in raw)) continue;
+        if (!isJsonScalar(raw.before) || !isJsonScalar(raw.after)) continue;
+        edits.push({
+            row: raw.row,
+            column: raw.column,
+            before: raw.before,
+            after: raw.after,
+        });
+    }
+    // No valid edits means this is not a usable cell-level record; let the
+    // caller show the legacy summary rather than claiming zero changes.
+    if (edits.length === 0) return null;
+    return { revision: entry.details.revision, edits };
+}
+
+function readableRevision(value: unknown): string | null {
+    if (value == null) return null;
+    if (typeof value === "string") return value === "" ? null : value;
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    return null;
+}
+
+function availableId(value: unknown): string | null {
+    if (value == null) return null;
+    if (typeof value === "string") return value.trim() === "" ? null : value;
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    return null;
+}
 
 /** Bounded server query: Activity keeps the recent-event window; Versions
  *  asks for restorable content snapshots independently of that window. */
@@ -175,18 +244,49 @@ export function CanvasVersionHistory({ canvasId, onRestored }: CanvasVersionHist
                     <p className="text-sm text-muted-foreground p-4">{loaded ? "No history available." : "Loading…"}</p>
                 ) : (
                     history.map((h: HistoryEntry, i: number) => {
-                        const summary = historySummary(h);
+                        const isCapabilityEdit = h.action_type === "capability_edit";
+                        const editDetails = isCapabilityEdit ? capabilityEditDetails(h) : null;
+                        const summary = editDetails ? null : historySummary(h);
                         const canRestore = historyRestorable(h);
+                        const revision = editDetails ? readableRevision(editDetails.revision) : null;
+                        const userId = availableId(h.user_id);
+                        const auditId = availableId(h.audit_id);
                         return (
                             <div key={h.audit_id || i} className="p-3 text-xs">
                                 <div className="flex justify-between mb-1">
-                                    <span className="font-medium uppercase">{h.action_type}</span>
+                                    <span className={isCapabilityEdit ? "font-medium" : "font-medium uppercase"}>
+                                        {isCapabilityEdit ? "Table edit" : h.action_type}
+                                    </span>
                                     <span className="text-muted-foreground">
                                         {h.created_at ? new Date(h.created_at).toLocaleString() : ""}
                                     </span>
                                 </div>
                                 {summary && (
                                     <div className="text-muted-foreground mb-1">{summary}</div>
+                                )}
+                                {editDetails && (
+                                    <details className="mb-1">
+                                        <summary className="cursor-pointer text-muted-foreground">
+                                            {`${editDetails.edits.length} cell${editDetails.edits.length === 1 ? "" : "s"} changed${revision != null ? ` · Revision ${revision}` : ""}`}
+                                        </summary>
+                                        <ul className="mt-1 space-y-1">
+                                            {editDetails.edits.map((cell, editIndex) => (
+                                                <li key={`${String(cell.row)}:${cell.column}:${editIndex}`} className="break-words">
+                                                    <div className="flex flex-wrap gap-x-2">
+                                                        <span>Row {displayCellValue(cell.row)}</span>
+                                                        <span>Column {displayCellValue(cell.column)}</span>
+                                                    </div>
+                                                    <div className="break-all">{displayCellValue(cell.before)} → {displayCellValue(cell.after)}</div>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                        {(userId != null || auditId != null) && (
+                                            <div className="mt-1 text-muted-foreground">
+                                                {userId != null && <div className="break-all">Edited by: {userId}</div>}
+                                                {auditId != null && <div className="break-all">Audit ID: {auditId}</div>}
+                                            </div>
+                                        )}
+                                    </details>
                                 )}
                                 <div className="flex justify-between items-center gap-2">
                                     <span className="text-muted-foreground">{h.canvas_type}</span>
