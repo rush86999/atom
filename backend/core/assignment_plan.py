@@ -789,6 +789,111 @@ def derive_state(
     return "blocked"
 
 
+def _projected_aggregate_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def label(value: Any, private: bool = False) -> bool:
+        if not isinstance(value, str) or not value.strip() or len(value) > 200:
+            return False
+        if not value.isprintable() or any(c in value for c in "/\\~"):
+            return False
+        if value in (".", "..") or value.startswith(("./", "../")):
+            return False
+        if len(value) > 1 and value[1] == ":" and value[0].isalpha():
+            return False
+        return not (private and value.startswith("_"))
+
+    def identity(obj: Any) -> Optional[tuple]:
+        if not isinstance(obj, dict):
+            return None
+        resource_id = obj.get("resource_id")
+        sheet = obj.get("sheet")
+        version = obj.get("source_version")
+        if (
+            all(isinstance(x, str) and x for x in (resource_id, sheet, version))
+            and label(sheet)
+            and label(version)
+        ):
+            return resource_id, sheet, version
+        return None
+
+    def count(value: Any) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+    if not isinstance(step, dict):
+        return None
+    if step.get("adapter") != "dataset.aggregate" or step.get("status") != "applied":
+        return None
+    inputs, result = step.get("inputs"), step.get("result")
+    if not isinstance(inputs, dict) or not isinstance(result, dict):
+        return None
+    operation = inputs.get("operation")
+    if operation not in ("sum", "count") or result.get("operation") != operation:
+        return None
+    single, many = inputs.get("resource_binding"), inputs.get("resource_bindings")
+    if single is not None and many is not None:
+        return None
+    if single is not None:
+        bindings, is_single = [single], True
+    elif isinstance(many, list):
+        bindings, is_single = many, False
+    else:
+        return None
+    if not 1 <= len(bindings) <= 100:
+        return None
+    identities, seen, seen_sources = [], set(), set()
+    for binding in bindings:
+        ident = identity(binding)
+        if ident is None or ident in seen or (ident[1], ident[2]) in seen_sources:
+            return None
+        seen.add(ident)
+        seen_sources.add((ident[1], ident[2]))
+        identities.append(ident)
+    evidence, total = result.get("evidence"), result.get("selected_count")
+    if (
+        not isinstance(evidence, list)
+        or len(evidence) != len(identities)
+        or not count(total)
+    ):
+        return None
+    result_version = result.get("source_version")
+    if is_single:
+        if not isinstance(result_version, str) or result_version != identities[0][2]:
+            return None
+    elif result_version is not None:
+        if not isinstance(result_version, str) or (
+            result_version and any(result_version != i[2] for i in identities)
+        ):
+            return None
+    sources, evidence_total = [], 0
+    for item, (resource_id, sheet, version) in zip(evidence, identities):
+        if (
+            not isinstance(item, dict)
+            or item.get("kind") != "connected_aggregate"
+            or item.get("operation") != operation
+        ):
+            return None
+        if identity(item) != (resource_id, sheet, version):
+            return None
+        item_count = item.get("selected_count")
+        if not count(item_count):
+            return None
+        evidence_total += item_count
+        sources.append(
+            {"sheet": sheet, "version": version, "selected_count": item_count}
+        )
+    if evidence_total != total:
+        return None
+    proof: Dict[str, Any] = {"operation": operation, "sources": sources}
+    measurement, unit = inputs.get("measurement_unit"), inputs.get("unit_column")
+    if (
+        isinstance(measurement, str)
+        and measurement
+        and measurement == result.get("unit")
+        and label(unit, True)
+    ):
+        proof["unit_column"] = unit
+    return proof
+
+
 def _projected_row_scope(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Bounded row scope for one applied aggregate step.
 
@@ -1039,6 +1144,9 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
         row_scope = _projected_row_scope(step)
         if row_scope is not None:
             step_view["row_scope"] = row_scope
+        aggregate_proof = _projected_aggregate_proof(step)
+        if aggregate_proof is not None:
+            step_view["aggregate_proof"] = aggregate_proof
         price_proof = _projected_price_proof(step)
         if price_proof is not None:
             step_view["price_proof"] = price_proof

@@ -496,7 +496,9 @@ export function AssignmentPanel({
     employeeDecides: false,
   });
   const [correctsRunId, setCorrectsRunId] = useState("");
-  const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum" | "count">("guided");
+  const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum" | "count" | "measurement">("guided");
+  const [measurementUnitColumn, setMeasurementUnitColumn] = useState("");
+  const [measurementUnit, setMeasurementUnit] = useState("");
   const [quoteLines, setQuoteLines] = useState<QuoteLineDraft[]>([
     emptyQuoteLine(),
   ]);
@@ -630,6 +632,8 @@ export function AssignmentPanel({
   useEffect(() => {
     setRowFilterColumn("");
     setRowFilterValue("");
+    setMeasurementUnitColumn("");
+    setMeasurementUnit("");
     setQuotePriceMapping({
       item_column: "",
       price_column: "",
@@ -767,17 +771,26 @@ export function AssignmentPanel({
     && isNonNegativeNumber(quoteFreight)
     && isNonNegativeNumber(quoteTax)
     && quotePriceMappingReady;
+  const measurementUnitColumnValid = Boolean(measurementUnitColumn)
+    && realSourceColumns(selectedSource).includes(measurementUnitColumn)
+    && measurementUnitColumn !== measure
+    && measurementUnit.toLowerCase() !== "rows";
+  const measurementUnitValid = measurementUnit.length <= 24
+    && /^[A-Za-zµ°][A-Za-z0-9µ°²³/]*$/.test(measurementUnit);
   const documentReplyCalculationReady = quoteMode === "guided"
     ? quoteGuidedReady
     : quoteMode === "json"
       ? documentReplyLineItemsReady
       : quoteMode === "count"
         ? Boolean(selectedSource) && !startDraft.discover
-        : documentReplySum;
+        : quoteMode === "measurement"
+          ? documentReplySum && measurementUnitColumnValid && measurementUnitValid
+          : documentReplySum;
   const documentReplySubject =
     quoteMode === "count"
       ? "Requested row count"
-      : quoteMode === "sum" ? "Requested total" : "Your quote";
+      : quoteMode === "sum" || quoteMode === "measurement"
+        ? "Requested total" : "Your quote";
   const rowScopeColumnOptions = realSourceColumns(selectedSource);
   const ordinaryAggregatePath = !isDocumentReply
     && !startDraft.lineItems.trim()
@@ -790,7 +803,7 @@ export function AssignmentPanel({
   const rowScopeApplies = Boolean(selectedSource)
     && !startDraft.employeeDecides
     && !startDraft.discover
-    && ((isDocumentReply && (quoteMode === "sum" || quoteMode === "count"))
+    && ((isDocumentReply && (quoteMode === "sum" || quoteMode === "count" || quoteMode === "measurement"))
       || ordinaryAggregatePath);
   const rowScopeIncomplete = rowScopeApplies
     && (rowFilterColumn !== "" || rowFilterValue !== "")
@@ -1024,6 +1037,10 @@ export function AssignmentPanel({
             aggregate: {
               operation: "sum",
               value_column: measure,
+              ...(quoteMode === "measurement" ? {
+                unit_column: measurementUnitColumn,
+                measurement_unit: measurementUnit,
+              } : {}),
               ...(aggregateFilters ? { filters: aggregateFilters } : {}),
             },
           };
@@ -1516,9 +1533,13 @@ export function AssignmentPanel({
               <span className="sr-only">Total source</span>
               <select
                 value={quoteMode}
-                onChange={(e) =>
-                  setQuoteMode(e.target.value as "guided" | "json" | "sum" | "count")
-                }
+                onChange={(e) => {
+                  setQuoteMode(
+                    e.target.value as "guided" | "json" | "sum" | "count" | "measurement"
+                  );
+                  setMeasurementUnitColumn("");
+                  setMeasurementUnit("");
+                }}
                 className="min-w-0 flex-1 rounded border px-1.5 py-1"
                 aria-label="Total source"
                 data-testid="assignment-quote-mode-select"
@@ -1526,6 +1547,7 @@ export function AssignmentPanel({
                 <option value="guided">Quote line items</option>
                 <option value="sum">Sum source rows</option>
                 <option value="count">Count source rows</option>
+                <option value="measurement">Sum measurements</option>
                 <option value="json">Advanced quote JSON</option>
               </select>
             </>
@@ -1548,30 +1570,62 @@ export function AssignmentPanel({
             </select>
           )}
         </div>
-        {isDocumentReply && quoteMode === "sum" ? (
-          <select
-            value={measure}
-            onChange={(e) => {
-              const nextMeasure = e.target.value;
-              if (nextMeasure === "__count__"
-                  || nextMeasure === "__custom__") return;
-              setMeasure(nextMeasure);
-            }}
-            className="w-full rounded border px-1.5 py-1"
-            aria-label="Calculation"
-            data-testid="assignment-measure-select"
-          >
-            <option value="">Choose a source column to sum</option>
-            <option value="__count__" disabled>Count rows</option>
-            {(selectedSource?.numeric_columns || []).map((column) => (
-              <option key={column} value={column}>
-                Sum {column}
+        {isDocumentReply && (quoteMode === "sum" || quoteMode === "measurement") ? (
+          <>
+            <select
+              value={measure}
+              onChange={(e) => {
+                const nextMeasure = e.target.value;
+                if (nextMeasure === "__count__"
+                    || nextMeasure === "__custom__") return;
+                setMeasure(nextMeasure);
+                setMeasurementUnitColumn("");
+                setMeasurementUnit("");
+              }}
+              className="w-full rounded border px-1.5 py-1"
+              aria-label="Calculation"
+              data-testid="assignment-measure-select"
+            >
+              <option value="">Choose a source column to sum</option>
+              <option value="__count__" disabled>Count rows</option>
+              {(selectedSource?.numeric_columns || []).map((column) => (
+                <option key={column} value={column}>
+                  Sum {column}
+                </option>
+              ))}
+              <option value="__custom__" disabled>
+                Other business concept…
               </option>
-            ))}
-            <option value="__custom__" disabled>
-              Other business concept…
-            </option>
-          </select>
+            </select>
+            {quoteMode === "measurement" ? (
+              <>
+                <select
+                  value={measurementUnitColumn}
+                  onChange={(e) => setMeasurementUnitColumn(e.target.value)}
+                  className="w-full rounded border px-1.5 py-1"
+                  aria-label="Unit column"
+                  data-testid="assignment-unit-column-select"
+                >
+                  <option value="">Choose a unit column</option>
+                  {realSourceColumns(selectedSource)
+                    .filter((column) => column !== measure)
+                    .map((column) => (
+                      <option key={column} value={column}>
+                        {column}
+                      </option>
+                    ))}
+                </select>
+                <input
+                  value={measurementUnit}
+                  onChange={(e) => setMeasurementUnit(e.target.value)}
+                  className="w-full rounded border px-1.5 py-1"
+                  placeholder="Expected unit, e.g. kWh"
+                  aria-label="Expected unit"
+                  data-testid="assignment-expected-unit-input"
+                />
+              </>
+            ) : null}
+          </>
         ) : null}
         {measure === "__custom__" && !isDocumentReply ? (
           <input
@@ -1952,7 +2006,18 @@ export function AssignmentPanel({
                 {rowFilterColumn
                   ? "Check the selected rows before using the total. "
                   : "Sum covers the whole source: every selected row is included. "}
-                A reply needs one currency across all selected rows. For measurements without a currency, choose Document.
+                This reply needs one currency across all selected rows.
+                For a sheet with a unit column, choose Sum measurements.
+              </p>
+            ) : null}
+            {quoteMode === "measurement" ? (
+              <p data-testid="assignment-document-reply-measurement-warning">
+                {rowFilterColumn
+                  ? "Check the selected rows before using the total. "
+                  : "Sum covers the whole source: every selected row is included. "}
+                Choose the unit column and enter the exact unit, including
+                capitalization. Blank or mixed units and currency columns
+                will stop the calculation.
               </p>
             ) : null}
             {quoteMode === "count" ? (
@@ -2768,6 +2833,37 @@ export function AssignmentPanel({
                           {s.row_scope.selected_count} matching{" "}
                           {s.row_scope.selected_count === 1 ? "row" : "rows"}.
                         </span>
+                      ) : null}
+                      {s.aggregate_proof ? (
+                        <details
+                          className="mt-0.5 text-[10px] text-muted-foreground"
+                          data-testid={`assignment-aggregate-proof-${s.step_id}`}
+                        >
+                          <summary className="cursor-pointer font-medium">
+                            Calculation sources
+                          </summary>{" "}
+                          <span>{s.aggregate_proof.operation}</span>
+                          {s.aggregate_proof.unit_column ? (
+                            <>
+                              {" "}· Unit column:{" "}
+                              {s.aggregate_proof.unit_column}
+                            </>
+                          ) : null}
+                          {s.aggregate_proof.sources.map((source, index) => (
+                            <span
+                              key={`${source.sheet}-${source.version}-${index}`}
+                              className="block"
+                            >
+                              {" "}· {source.sheet} ·{" "}
+                              {source.selected_count}{" "}
+                              {source.selected_count === 1 ? "row" : "rows"} ·{" "}
+                              Revision:{" "}
+                              <span className="break-all">
+                                {source.version}
+                              </span>
+                            </span>
+                          ))}
+                        </details>
                       ) : null}
                       {s.price_proof ? (
                         <details

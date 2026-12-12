@@ -177,6 +177,10 @@ def _source_step(
             inputs["value_column"] = str(aggregate["value_column"])
         if aggregate.get("filters") is not None:
             inputs["filters"] = aggregate["filters"]
+        if "unit_column" in aggregate:
+            inputs["unit_column"] = aggregate["unit_column"]
+        if "measurement_unit" in aggregate:
+            inputs["measurement_unit"] = aggregate["measurement_unit"]
         display_name = str(
             source.get("original_file_name") or source.get("file_name")
             or source.get("resource_id") or "").strip()
@@ -234,6 +238,10 @@ def _aggregate_sources_step(
         inputs["value_column"] = str(aggregate["value_column"])
     if aggregate.get("filters") is not None:
         inputs["filters"] = aggregate["filters"]
+    if "unit_column" in aggregate:
+        inputs["unit_column"] = aggregate["unit_column"]
+    if "measurement_unit" in aggregate:
+        inputs["measurement_unit"] = aggregate["measurement_unit"]
     requires: List[str] = []
     for source in sources:
         for item in source.get("requires") or []:
@@ -778,6 +786,13 @@ def plan_assignment(
         if price_lookup is not None:
             raise AssignmentPlanError(
                 "price_lookup cannot be combined with a connected aggregate")
+        if "unit_column" in aggregate or "measurement_unit" in aggregate:
+            from core.assignment_executor import valid_measurement_spec
+
+            if not valid_measurement_spec(aggregate):
+                raise AssignmentPlanError(
+                    "aggregate measurement requires an explicit sum "
+                    "operation and measurement fields")
     line_items = (
         list(calculation.get("line_items") or [])
         if calculation and isinstance(calculation.get("line_items"), list)

@@ -733,7 +733,7 @@ test("explicit sum mode warns that the sum covers the whole source", async () =>
   expect(warning.textContent).toContain("whole source");
   expect(warning.textContent).toContain("every selected row");
   expect(warning.textContent).toContain("one currency across all selected rows");
-  expect(warning.textContent).toContain("without a currency, choose Document.");
+  expect(warning.textContent).toContain("unit column, choose Sum measurements.");
   expect(screen.queryByTestId("assignment-guided-quote"))
     .not.toBeInTheDocument();
   await screen.findByRole("option", { name: "Sum Total" });
@@ -786,6 +786,7 @@ test("non-sales expense report sum uses the requested total without quote fields
       "Quote line items",
       "Sum source rows",
       "Count source rows",
+      "Sum measurements",
       "Advanced quote JSON",
     ]);
   fireEvent.change(modeSelect, { target: { value: "sum" } });
@@ -885,6 +886,80 @@ test("scoped expense sum totals only exact matching rows", async () => {
     },
   });
   expect(body.calculation.line_items).toBeUndefined();
+});
+
+test("filtered measurement sum requires an expected unit and sends unit details without sending", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "energy-list",
+    sheet: "Usage",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "usage-1",
+    source_version: "v1",
+    columns: ["Status", "Usage", "Unit"],
+    numeric_columns: ["Usage"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Sum open usage measurements for review" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  expect(screen.getByRole("option", { name: "Document + total reply" }))
+    .toBeInTheDocument();
+  const modeSelect = screen.getByLabelText("Total source");
+  expect(within(modeSelect).getByRole("option", { name: "Sum measurements" }))
+    .toBeInTheDocument();
+  fireEvent.change(modeSelect, { target: { value: "measurement" } });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-column"), {
+    target: { value: "Status" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-value"), {
+    target: { value: "Open" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "Usage" },
+  });
+  fireEvent.change(screen.getByLabelText("Unit column"), {
+    target: { value: "Unit" },
+  });
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Expected unit"), {
+    target: { value: "kWh" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.deliverables).toEqual([
+    { kind: "document", description: "Sum open usage measurements for review" },
+    {
+      kind: "email_draft",
+      description: "Reply for review",
+      subject: "Requested total",
+      reply_from_total: true,
+    },
+  ]);
+  expect(body.calculation).toEqual({
+    aggregate: {
+      operation: "sum",
+      value_column: "Usage",
+      unit_column: "Unit",
+      measurement_unit: "kWh",
+      filters: [{ column: "Status", operator: "eq", value: "Open" }],
+    },
+  });
+  expect((apiClient.post as jest.Mock).mock.calls.some(
+    ([path]) => path !== "/api/assignments" && /send/i.test(String(path))))
+    .toBe(false);
 });
 
 test("filtered document_reply count with no numeric columns uses the requested row count without sending", async () => {
@@ -1118,6 +1193,63 @@ test("row scope resets on source change and successful launch", async () => {
   expect(screen.getByTestId("assignment-row-scope-column")).toHaveValue("");
   expect(screen.queryByTestId("assignment-row-scope-value"))
     .not.toBeInTheDocument();
+});
+
+test("applied aggregate shows calculation sources without exposing raw data", async () => {
+  const scoped = JSON.parse(JSON.stringify(detail));
+  const step = scoped.assignment.steps[0];
+  step.step_id = "step-aggregate";
+  step.result_value = "1";
+  step.status = "applied";
+  step.aggregate_proof = {
+    operation: "sum",
+    unit_column: "Unit",
+    sources: [
+      {
+        sheet: "Usage",
+        version: "usage-2026-12-12T00:00:00.000Z-full",
+        selected_count: 0,
+      },
+      {
+        sheet: "Charges",
+        version: "charges-2026-12-12T00:00:00.000Z-full",
+        selected_count: 1,
+      },
+    ],
+    filter_values: ["secret-filter"],
+    raw_rows: [{ secret: "secret-row" }],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const proof = await screen.findByTestId(
+    "assignment-aggregate-proof-step-aggregate",
+  );
+
+  expect(proof.hasAttribute("open")).toBe(false);
+  expect(proof.textContent).toContain("Calculation sources");
+  expect(proof.textContent).toContain("sum");
+  expect(proof.textContent).toContain("Unit column: Unit");
+  expect(proof.textContent).toContain("Usage");
+  expect(proof.textContent).toContain("0 rows");
+  expect(proof.textContent).toContain("Charges");
+  expect(proof.textContent).toContain("1 row");
+  expect(proof.textContent).toContain(
+    "usage-2026-12-12T00:00:00.000Z-full",
+  );
+  expect(proof.textContent).toContain(
+    "charges-2026-12-12T00:00:00.000Z-full",
+  );
+  expect(proof.textContent).not.toContain("secret-filter");
+  expect(proof.textContent).not.toContain("secret-row");
+  expect(
+    Array.from(proof.querySelectorAll(".break-all")).map(
+      (node) => node.textContent,
+    ),
+  ).toEqual([
+    "usage-2026-12-12T00:00:00.000Z-full",
+    "charges-2026-12-12T00:00:00.000Z-full",
+  ]);
 });
 
 test("applied result shows an exact row scope match without exposing the value", async () => {

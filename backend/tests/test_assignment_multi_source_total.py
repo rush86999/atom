@@ -266,6 +266,16 @@ def test_multi_source_aggregate_executes_the_full_population(
     result = aggregate["result"]
     assert float(result["value"]) == expected, result
     assert result["selected_count"] == 5
+    proof = next(
+        step["aggregate_proof"]
+        for step in status["assignment"]["steps"]
+        if step["adapter"] == "dataset.aggregate"
+        and step["status"] == "applied")
+    assert proof["operation"] == "sum"
+    assert proof["sources"] == [
+        {"sheet": sheet, "version": WORKBOOK_HASH,
+         "selected_count": len(values)}
+        for sheet, values in sheets.items()]
     assert [item["sheet"] for item in result["per_source"]] == list(sheets)
     assert [float(item["value"]) for item in result["per_source"]] == [
         round(sum(values), 2) for values in sheets.values()]
@@ -369,3 +379,44 @@ def test_aggregate_never_silently_drops_an_unaggregatable_source(tmp_path):
               calculation={"aggregate": {"operation": "sum",
                                          "value_column": "Total"}})
     assert "Parquet" in str(refused.value)
+
+
+def test_multi_source_aggregate_without_currency_keeps_small_amounts(
+        env, tmp_path, monkeypatch):
+    from decimal import Decimal
+
+    original_sheet_frame = _sheet_frame
+
+    def _sheet_frame_without_currency(sheet, values):
+        return original_sheet_frame(sheet, values).drop(columns=["Currency"])
+
+    monkeypatch.setitem(globals(), "_sheet_frame", _sheet_frame_without_currency)
+    sheets = {"Data01": [0.004], "Data02": [0.004]}
+    _db, sources = _catalog(tmp_path, monkeypatch, sheets)
+    plan = _plan(
+        sources, env["tmp"],
+        calculation={"aggregate": {"operation": "sum",
+                                   "value_column": "Total"}},
+        deliverable_path=env["tmp"] / "office" / "grand-total.docx")
+    record = env["executor"].create_assignment(
+        "conv-no-currency", plan["objective"], assignment=plan,
+        employee_id=USER, workspace_id=WORKSPACE, tenant_id=TENANT)
+    asyncio.run(env["executor"].execute(record["run_id"]))
+
+    status = env["executor"].status(record["run_id"])
+    assert status["assignment"]["status"] == "completed", status
+    assert not status["open_gaps"], status["open_gaps"]
+    durable = env["lifecycle"].get_task(record["run_id"])
+    aggregate = next(
+        step for step in durable["assignment"]["steps"]
+        if step["adapter"] == "dataset.aggregate")
+    result = aggregate["result"]
+    assert Decimal(str(result["value"])) == Decimal("0.008"), result
+    assert [Decimal(str(item["value"]))
+            for item in result["per_source"]] == [
+        Decimal("0.004"), Decimal("0.004")]
+    artifact = next(
+        item for item in status["assignment"]["deliverables"]
+        if item["kind"] == "document")
+    text = _document_text(Path(artifact["artifact_path"]))
+    assert "0.008" in text, text
