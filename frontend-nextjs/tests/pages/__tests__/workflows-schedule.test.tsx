@@ -217,6 +217,56 @@ describe("SchedulePage", () => {
     });
   });
 
+  it("explains the server/local time split in the cron help before submission", async () => {
+    render(<SchedulePage />);
+    await waitFor(() => expect(screen.getByText("Daily report")).toBeInTheDocument());
+
+    const triggerText = screen
+      .getAllByText("Every N minutes (interval)")
+      .find((el) => el.closest("button"));
+    fireEvent.click(triggerText!.closest("button")!);
+    fireEvent.click(await screen.findByRole("option", { name: "Cron expression" }));
+
+    expect(screen.getByText(/server's local time/i)).toBeInTheDocument();
+    expect(screen.getByText(/browser's local timezone/i)).toBeInTheDocument();
+  });
+
+  it("renders a nonzero-offset next run in the browser's local timezone and labels it local", async () => {
+    const nextRunTime = "2026-08-09T11:30:00+05:30";
+    const expected = new Date(nextRunTime).toLocaleString(undefined, {
+      timeZoneName: "short",
+    });
+    mockFetch.mockImplementation((url: string) =>
+      Promise.resolve(
+        okResponse({
+          jobs: [{ id: "job-offset", trigger: "cron", next_run_time: nextRunTime }],
+        })
+      )
+    );
+
+    render(<SchedulePage />);
+
+    const nextLine = await screen.findByText(/Next:/);
+    expect(nextLine.textContent).toContain(`Next: ${expected} (local)`);
+    expect(nextLine.textContent).not.toContain("+05:30");
+  });
+
+  it("shows unavailable rather than Invalid Date for an invalid next run time", async () => {
+    mockFetch.mockImplementation((url: string) =>
+      Promise.resolve(
+        okResponse({
+          jobs: [{ id: "job-bad-date", trigger: "cron", next_run_time: "not-a-date" }],
+        })
+      )
+    );
+
+    render(<SchedulePage />);
+
+    const nextLine = await screen.findByText(/Next:/);
+    expect(nextLine.textContent).toContain("Next: unavailable");
+    expect(nextLine.textContent).not.toContain("Invalid Date");
+  });
+
   it("shows the backend error detail when scheduling fails", async () => {
     mockFetch.mockImplementation((url: string) => {
       if (url.endsWith("/schedule")) {

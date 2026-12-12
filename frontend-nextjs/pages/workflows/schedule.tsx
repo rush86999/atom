@@ -76,6 +76,12 @@ const parseJobs = (data: unknown): ScheduledJob[] | null => {
   return list.every(isScheduledJob) ? list : null;
 };
 
+const formatNextRun = (value: string): string => {
+  const next = new Date(value);
+  if (Number.isNaN(next.getTime())) return "Next: unavailable";
+  return `Next: ${next.toLocaleString(undefined, { timeZoneName: "short" })} (local)`;
+};
+
 const SchedulePage: React.FC = () => {
   const { toast } = useToast();
   const [workflowId, setWorkflowId] = useState("");
@@ -250,7 +256,9 @@ const SchedulePage: React.FC = () => {
                 APScheduler 5-field cron: minute hour day-of-month month
                 day-of-week. Weekdays are Monday=0 through Sunday=6; prefer
                 named weekdays such as mon-fri. If both day-of-month and
-                day-of-week are set, both must match.
+                day-of-week are set, both must match. Cron times use the
+                server&apos;s local time. Next shows your browser&apos;s local
+                timezone.
               </p>
             </div>
           )}
@@ -286,7 +294,7 @@ const SchedulePage: React.FC = () => {
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {job.trigger ? `Trigger: ${job.trigger}` : null}
-                      {job.next_run_time ? ` • Next: ${new Date(job.next_run_time).toLocaleString()}` : ""}
+                      {job.next_run_time ? ` • ${formatNextRun(job.next_run_time)}` : ""}
                     </p>
                   </div>
                   <Button
