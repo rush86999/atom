@@ -1041,6 +1041,17 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                     </div>
                   )}
 
+                  {provider === "ollama"
+                    && status.check
+                    && !status.check.success
+                    && status.check.status === "unavailable" && (
+                    <p className="detail ollama-check-hint">
+                      Check that Ollama is running and that model storage is
+                      connected and readable, then Test Connection again or
+                      choose an approved provider.
+                    </p>
+                  )}
+
                   <div className="provider-actions">
                     {!status.configured || showKeyInput[provider] ? (
                       <div className="key-input-section">

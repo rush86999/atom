@@ -80,6 +80,46 @@ const sampleResult = (data: Record<string, any> = {}) => ({
   },
 });
 
+const explicitCheck = (status: string, ok = false) => ({
+  last_check_at: "2026-10-24T12:00:00Z",
+  last_check_ok: ok,
+  last_check_status: status,
+  last_check_message: "Provider did not answer the check.",
+});
+
+const ollamaProvider = (usage: Record<string, any> = {}) => ({
+  provider: {
+    id: "ollama",
+    name: "Ollama",
+    description: "Local models",
+    base_url: "http://localhost:11434",
+    supported_tasks: ["general"],
+    model: "llama3.1:8b",
+  },
+  has_api_keys: true,
+  status: "active",
+  usage,
+});
+
+const openAIProvider = (usage: Record<string, any> = {}) => ({
+  provider: {
+    id: "openai",
+    name: "OpenAI",
+    description: "GPT models",
+    base_url: null,
+    supported_tasks: ["general"],
+    model: "gpt-5.3",
+  },
+  has_api_keys: true,
+  status: "active",
+  usage,
+});
+
+const providersWith = (...providers: any[]) => ({
+  success: true,
+  data: { providers, total_providers: providers.length },
+});
+
 type FetchSetup = {
   providers?: any;
   test?: any;
@@ -339,6 +379,55 @@ describe("AIProviderSettings", () => {
       screen.getByText("The provider rejected the saved credential.")
     ).toBeInTheDocument();
     expect(screen.queryByText("✓ Working")).not.toBeInTheDocument();
+  });
+
+  test("shows an actionable hint when an Ollama check is explicitly unavailable", async () => {
+    setupFetch({
+      providers: providersWith(
+        ollamaProvider(explicitCheck("unavailable"))
+      ),
+    });
+
+    renderSettings();
+
+    const hint = await screen.findByText(/Check that Ollama is running/i);
+    expect(hint).toHaveTextContent(
+      /model storage is connected and readable/i
+    );
+    expect(hint).toHaveTextContent(
+      /Test Connection again or choose an approved provider/i
+    );
+  });
+
+  test.each([
+    [
+      "another provider",
+      providersWith(openAIProvider(explicitCheck("unavailable"))),
+    ],
+    [
+      "a different failed Ollama status",
+      providersWith(ollamaProvider(explicitCheck("authentication_failed"))),
+    ],
+    [
+      "a usage-limit Ollama status",
+      providersWith(ollamaProvider(explicitCheck("usage_limit"))),
+    ],
+    [
+      "a successful Ollama check",
+      providersWith(ollamaProvider(explicitCheck("ready", true))),
+    ],
+    [
+      "an Ollama card before any check",
+      providersWith(ollamaProvider()),
+    ],
+  ])("does not show the Ollama hint for %s", async (_label, providers) => {
+    setupFetch({ providers });
+    renderSettings();
+
+    await screen.findByText("Where Atom may send requests");
+    expect(
+      screen.queryByText(/Check that Ollama is running/i)
+    ).not.toBeInTheDocument();
   });
 
   test("failed policy save restores the prior effective controls", async () => {

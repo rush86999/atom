@@ -274,6 +274,99 @@ def _probe_with_payload(client, manager, configured_model, payload,
     return response
 
 
+@pytest.fixture
+def real_usage_client(app, monkeypatch, tmp_path):
+    """Bind provider tests to a REAL manager, with no disk or network I/O."""
+    from api import byok_routes
+    from api.byok_routes import AIProviderConfig, BYOKManager
+
+    monkeypatch.setattr(
+        byok_routes, "BYOK_KEYS_FILE", str(tmp_path / "byok_keys.json"))
+    manager = BYOKManager.__new__(BYOKManager)
+    manager.providers = {
+        "openai": AIProviderConfig(
+            id="openai",
+            name="OpenAI",
+            description="",
+            api_key_env_var="OPENAI_API_KEY",
+            model="model-1",
+        )
+    }
+    manager.usage_stats = {}
+    manager.api_keys = {}
+    manager._keys_file_signature = None
+    app.dependency_overrides[byok_routes.get_byok_manager] = lambda: manager
+    return TestClient(app), manager
+
+
+class TestRealManagerProviderCheckStatus:
+    @staticmethod
+    def _run_check(client, error=None):
+        with patch("core.llm.byok_handler.BYOKHandler") as handler_cls:
+            model_client = Mock()
+            if error is None:
+                model_client.models.list.return_value = _complete_payload(
+                    [_model_entry("model-1")])
+            else:
+                model_client.models.list.side_effect = error
+            handler_cls.return_value.clients = {"openai": model_client}
+            return client.post("/api/ai/providers/openai/test")
+
+    @staticmethod
+    def _listed_usage(client):
+        response = client.get("/api/ai/providers")
+        assert response.status_code == 200
+        providers = response.json()["data"]["providers"]
+        return next(
+            p["usage"] for p in providers
+            if p["provider"]["id"] == "openai"
+        )
+
+    @staticmethod
+    def _assert_other_tenant_unaffected(manager):
+        other = manager.get_tenant_provider_status("t-2", "openai")
+        assert other["usage"]["last_check_ok"] is None
+        assert manager.get_tenant_usage("t-2") == {}
+        assert "t-2" not in manager.usage_stats
+
+    def test_first_success_attaches_usage_for_later_status_read(
+            self, real_usage_client):
+        client, manager = real_usage_client
+
+        response = self._run_check(client)
+        assert response.status_code == 200
+        assert response.json()["success"] is True
+
+        attached = manager.get_tenant_usage("t-1")["openai"]
+        assert attached.last_check_ok is True
+        assert attached.last_check_status == "ready"
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_ok"] is True
+        assert usage["last_check_status"] == "ready"
+
+        self._assert_other_tenant_unaffected(manager)
+
+    def test_first_failure_attaches_usage_for_later_status_read(
+            self, real_usage_client):
+        client, manager = real_usage_client
+
+        response = self._run_check(
+            client, RuntimeError("401 Unauthorized"))
+        assert response.status_code == 200
+        assert response.json()["success"] is False
+
+        attached = manager.get_tenant_usage("t-1")["openai"]
+        assert attached.last_check_ok is False
+        assert attached.last_check_status == "authentication_failed"
+
+        usage = self._listed_usage(client)
+        assert usage["last_check_ok"] is False
+        assert usage["last_check_status"] == "authentication_failed"
+
+        self._assert_other_tenant_unaffected(manager)
+
+
 class TestProviderCatalogueProbe:
     def test_reports_configured_model_beyond_first_five(self, catalogue_client):
         """A configured model past the five-entry sample is still detected."""

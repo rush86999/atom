@@ -1642,6 +1642,12 @@ async def test_provider_key(
     from starlette.concurrency import run_in_threadpool
 
     usage_map = byok_manager.get_tenant_usage(tenant.id)
+    # A fresh tenant has no bucket yet; get_tenant_usage() is read-only and
+    # returns a detached empty dict. Bind it before recording the check so
+    # later status reads (which call get_tenant_usage() again) see it.
+    usage_stats = getattr(byok_manager, "usage_stats", None)
+    if isinstance(usage_stats, dict):
+        usage_map = usage_stats.setdefault(tenant.id, usage_map)
     usage = usage_map.get(provider_id)
     if usage is None:
         usage = ProviderUsage(provider_id=provider_id)
