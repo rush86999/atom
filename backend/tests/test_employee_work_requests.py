@@ -1172,3 +1172,86 @@ def test_current_quote_mixed_register_retains_only_the_exact_active_row(extra):
         with pytest.raises(NeedsContext):
             asyncio.run(core.quote_rows._lines_from_rows(
                 {**inputs, "rows": rows}, {}))
+
+
+def test_invoice_line_items_full_assignment_without_bill(env, source_authority):
+    po, invoice, receiving = _verified_invoice_evidence(sources={
+        "po": (source_authority, "po.json"),
+        "invoice": (source_authority, "invoice.json"),
+        "receiving": (source_authority, "receiving.json"),
+    })
+
+    po_data = po["result"]["data"]
+    po_data.clear()
+    po_data.update({
+        "po_id": "PO-1",
+        "vendor_id": "V-9",
+        "line_items": [
+            {"item_id": "A", "unit": "kg",
+             "quantity": "2", "unit_price": "10.00"},
+            {"item_id": "B", "unit": "cases",
+             "quantity": "3", "unit_price": "5.00"},
+        ],
+    })
+
+    invoice_data = invoice["result"]["data"]
+    invoice_data.clear()
+    invoice_data.update({
+        "invoice_id": "INV-1",
+        "po_id": "PO-1",
+        "currency": "USD",
+        "freight": "5",
+        "tax_total": "3",
+        "total": "43",
+        "line_items": [
+            {"item_id": "A", "unit": "kg",
+             "quantity": "2", "unit_price": "10.00"},
+            {"item_id": "B", "unit": "cases",
+             "quantity": "3", "unit_price": "5.00"},
+        ],
+    })
+
+    receiving_data = receiving["result"]["data"]
+    receiving_data.clear()
+    receiving_data.update({
+        "po_id": "PO-1",
+        "status": "received",
+        "line_items": [
+            {"item_id": "B", "unit": "cases", "received_quantity": "3"},
+            {"item_id": "A", "unit": "kg", "received_quantity": "2"},
+        ],
+    })
+
+    plan = new_assignment(
+        objective="Prepare the supported bill",
+        employee_id="employee-1", workspace_id="ws_assign",
+        tenant_id="tenant_assign", steps=[po, invoice, receiving],
+        authorized_actions=["retrieve", "calculate"],
+        completion_criteria=[{"kind": "required_work_complete"}])
+    with pytest.raises(WorkRequestCompileError, match="line_items"):
+        compile_work_request_patch(
+            _invoice_request().model_copy(update={"bill_action": "books.create_bill"}),
+            plan, context={})
+    record = env["executor"].create_assignment(
+        "conv-work-invoice-lines", plan["objective"], assignment=plan)
+    run_id = record["run_id"]
+    proposal = AdaptationProposal(
+        decision="replan", reason="reconcile accepted invoice evidence",
+        observation_ids=["invoice-read-1"],
+        work_request=_invoice_request())
+    adopted = adopt_adaptation(env["lifecycle"], run_id, proposal)
+    assert adopted["status"] == "applied"
+    status = _run(env["executor"].execute(run_id))
+    assignment = env["lifecycle"].get_assignment(run_id)
+    reconcile = next(
+        step for step in assignment["steps"]
+        if step["adapter"] == "invoice.reconcile")
+    assert reconcile["status"] == "applied"
+    assert Decimal(str(reconcile["result"]["value"])) == Decimal("43.00")
+    line_items = reconcile["result"]["data"]["line_items"]
+    assert [line["item_id"] for line in line_items] == ["A", "B"]
+    assert "bill" not in reconcile["result"]["data"]
+    assert not any(
+        step.get("effect") == "external"
+        for step in assignment["steps"])
+    assert status["assignment"]["status"] == "completed"

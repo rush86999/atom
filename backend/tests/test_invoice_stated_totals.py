@@ -295,3 +295,150 @@ async def test_legacy_inputs_without_optional_fields_still_reconcile() -> None:
     result = await _reconcile(data)
 
     _assert_total(result, "100.00")
+
+
+def _line_item_rows(received: bool = False):
+    if received:
+        return [
+            {"item_id": "B", "unit": "cases", "received_quantity": "3"},
+            {"item_id": "A", "unit": "kg", "received_quantity": "2"},
+        ]
+    return [
+        {"item_id": "A", "unit": "kg",
+         "quantity": "2", "unit_price": "10.00"},
+        {"item_id": "B", "unit": "cases",
+         "quantity": "3", "unit_price": "5.00"},
+    ]
+
+
+def _line_item_invoice(**overrides: Any) -> Dict[str, Any]:
+    invoice = _invoice_without(
+        "quantity", "unit_price", "tax_amount",
+        invoice_id="INV-1",
+        po_id="PO-1",
+        currency="USD",
+        freight="5",
+        tax_total="3",
+        total="43",
+    )
+    invoice["line_items"] = _line_item_rows()
+    invoice.update(overrides)
+    return invoice
+
+
+def _line_item_inputs(
+    invoice: Optional[Dict[str, Any]] = None,
+    *,
+    purchase_order: Optional[Dict[str, Any]] = None,
+    receiving: Optional[Dict[str, Any]] = None,
+    invoice_fields: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    data: Dict[str, Any] = {
+        "invoice": _line_item_invoice() if invoice is None else invoice,
+        "purchase_order": {
+            "po_id": "PO-1",
+            "vendor_id": "V-9",
+            "line_items": _line_item_rows(),
+        } if purchase_order is None else purchase_order,
+        "receiving": {
+            "po_id": "PO-1",
+            "status": "received",
+            "line_items": _line_item_rows(received=True),
+        } if receiving is None else receiving,
+    }
+    if invoice_fields is not None:
+        data["invoice_fields"] = invoice_fields
+    return data
+
+
+def _line_item_case_inputs(case: str) -> Dict[str, Any]:
+    invoice = _line_item_invoice()
+    purchase_order: Dict[str, Any] = {
+        "po_id": "PO-1",
+        "vendor_id": "V-9",
+        "line_items": _line_item_rows(),
+    }
+    receiving: Dict[str, Any] = {
+        "po_id": "PO-1",
+        "status": "received",
+        "line_items": _line_item_rows(received=True),
+    }
+    invoice_fields: Optional[Dict[str, str]] = None
+
+    if case == "duplicate":
+        invoice["line_items"] = [
+            {"item_id": "A", "unit": "kg",
+             "quantity": "2", "unit_price": "10.00"},
+            {"item_id": "A", "unit": "kg",
+             "quantity": "2", "unit_price": "10.00"},
+            {"item_id": "B", "unit": "cases",
+             "quantity": "3", "unit_price": "5.00"},
+        ]
+        invoice["total"] = "63"
+    elif case == "missing":
+        invoice["line_items"] = [
+            {"item_id": "B", "unit": "cases",
+             "quantity": "3", "unit_price": "5.00"},
+        ]
+        invoice["total"] = "23"
+    elif case == "mismatched quantity":
+        invoice["line_items"][0]["quantity"] = "4"
+        invoice["total"] = "63"
+    elif case == "mismatched unit":
+        invoice["line_items"][0]["unit"] = "lb"
+    elif case == "mismatched price":
+        invoice["line_items"][0]["unit_price"] = "11.00"
+        invoice["total"] = "45"
+    elif case == "wrong vendor":
+        invoice["vendor_id"] = "V-8"
+        receiving["vendor_id"] = "V-8"
+    elif case == "in transit":
+        receiving["status"] = "in_transit"
+    elif case == "missing total":
+        invoice.pop("total", None)
+    elif case == "mixed scalar":
+        invoice["quantity"] = "2"
+        invoice["unit_price"] = "10.00"
+    elif case == "tax discrepancy":
+        invoice["tax_total"] = "4"
+    else:
+        raise AssertionError(f"unknown line item case: {case}")
+
+    return _line_item_inputs(
+        invoice,
+        purchase_order=purchase_order,
+        receiving=receiving,
+        invoice_fields=invoice_fields,
+    )
+
+
+@pytest.mark.asyncio
+async def test_line_item_reconcile_happy_case_without_header_quantity() -> None:
+    inputs = _line_item_inputs()
+    assert "quantity" not in inputs["invoice"]
+    result = await _reconcile(inputs)
+    assert result["value"] == "43.00"
+    assert "bill" not in result["data"]
+    assert "quantity" not in result["data"]
+    assert [row["item_id"] for row in result["data"]["line_items"]] == ["A", "B"]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "duplicate",
+        "missing",
+        "mismatched quantity",
+        "mismatched unit",
+        "mismatched price",
+        "wrong vendor",
+        "in transit",
+        "missing total",
+        "mixed scalar",
+        "tax discrepancy",
+    ],
+)
+@pytest.mark.asyncio
+async def test_line_item_reconcile_requests_context(case: str) -> None:
+    with pytest.raises(NeedsContext):
+        await _reconcile(_line_item_case_inputs(case))

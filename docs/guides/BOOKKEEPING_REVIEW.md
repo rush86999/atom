@@ -22,7 +22,22 @@ For a read-only lookup in Atom, use `connected.inventory.get_purchase_receive` w
 
 The comparison checks supplied organization, vendor, order, item ID, SKU, unit and currency for conflicts. It also compares the order and invoice unit prices when both are supplied. The reconciliation result lists the fields it could compare in `data.compared_fields`. An omitted field has no cross-record confirmation. Check it before approving any bill.
 
-This example covers one normalized quantity and unit price. Keep separate lines, partial deliveries, credits and discounts visible to the reviewer. Do not collapse an entire multi-line bill into a single unit price. The reconciliation check operates on supplied evidence. Live retrieval from both Zoho applications still needs end-to-end verification.
+## Review several items on one order
+
+Supply the invoice, order and receipt as three separate records with the same purchase order ID. Each needs a list of line items. Match the exact item IDs across records. The lines can arrive in any order.
+
+| Item | Invoice and order | Received | Amount |
+| --- | --- | --- | --- |
+| A | 2 kg at CAD 10 per kg | 2 kg | CAD 20 |
+| B | 3 cases at CAD 5 per case | 3 cases | CAD 15 |
+
+The two amounts add to CAD 35. With CAD 5 freight and CAD 3 separately stated tax, the expected invoice total is CAD 43. The review keeps kilograms and cases separate and shows each line in invoice order.
+
+Use one line per item ID on each document. A duplicate item, a partial delivery or a receipt still in transit requires review. Multi-line reconciliation produces a comparison only. It cannot create a bill.
+
+The input format uses `line_items` with `item_id` and `unit` on every line. Invoice and order lines require `quantity` and `unit_price`. Receipt lines require `received_quantity` and the receipt must be marked received. Include freight, currency and the stated total on the invoice. Keep line-level discounts, adjustments or tax allocations for separate review.
+
+This workflow compares supplied records. A live end-to-end run that retrieves and normalizes both Zoho records still needs verification.
 
 ## Preparing questions for the accountant
 

@@ -1064,6 +1064,71 @@ def _requested_artifact_step(
     }
 
 
+def _invoice_role_name(required_keys: Sequence[str]) -> str:
+    for role, keys in INVOICE_ROLE_REQUIREMENTS.items():
+        if tuple(required_keys) == tuple(keys):
+            return role
+    return ""
+
+
+def _invoice_line_items(data: Mapping[str, Any]) -> Any:
+    value = data.get("line_items")
+    if isinstance(value, (list, tuple)) and value:
+        return list(value)
+    return None
+
+
+def _invoice_missing_required(
+    data: Mapping[str, Any],
+    fields: Mapping[str, str],
+    required_keys: Sequence[str],
+) -> List[str]:
+    line_items = _invoice_line_items(data)
+    if line_items is None:
+        return [
+            key for key in required_keys
+            if not fields.get(key)
+            or fields[key] not in data
+            or data.get(fields[key]) in (None, "")
+        ]
+    line_keys = INVOICE_LINE_ITEM_REQUIREMENTS.get(
+        _invoice_role_name(required_keys), ())
+    missing = [
+        key for key in required_keys
+        if key not in line_keys and (
+            not fields.get(key)
+            or fields[key] not in data
+            or data.get(fields[key]) in (None, "")
+        )
+    ]
+    for index, line in enumerate(line_items, start=1):
+        if not isinstance(line, Mapping):
+            missing.extend(
+                f"line_items[{index}].{key}" for key in line_keys)
+            continue
+        for key in line_keys:
+            source_key = fields.get(key) or key
+            if (not source_key or source_key not in line
+                    or line.get(source_key) in (None, "")):
+                missing.append(f"line_items[{index}].{key}")
+    return missing
+
+
+def _invoice_is_non_po_evidence(data: Mapping[str, Any]) -> bool:
+    keys = (
+        "invoice_id", "invoice_number", "receive_id",
+        "received_status", "received_quantity",
+    )
+    if any(data.get(key) not in (None, "") for key in keys):
+        return True
+    line_items = _invoice_line_items(data) or ()
+    return any(
+        isinstance(line, Mapping)
+        and any(line.get(key) not in (None, "") for key in keys)
+        for line in line_items
+    )
+
+
 def _invoice_evidence_shape(
     assignment: Mapping[str, Any],
     step_id: str,
@@ -1082,12 +1147,7 @@ def _invoice_evidence_shape(
         key: str(mapping.get(key) or defaults[key])
         for key in defaults if key in defaults
     }
-    missing = [
-        key for key in required_keys
-        if not fields.get(key)
-        or fields[key] not in data
-        or data.get(fields[key]) in (None, "")
-    ]
+    missing = _invoice_missing_required(data, fields, required_keys)
     if missing:
         raise WorkRequestCompileError(
             f"{label} step {step_id!r} is missing required field(s) "
@@ -1109,18 +1169,16 @@ def _invoice_role_candidates(
         data = result.get("data") if isinstance(result, Mapping) else None
         if not isinstance(data, Mapping):
             continue
-        if required_keys == INVOICE_ROLE_REQUIREMENTS["purchase_order"] and any(
-            data.get(key) not in (None, "")
-            for key in ("invoice_id", "invoice_number", "received_quantity")
+        if (
+            tuple(required_keys) == INVOICE_ROLE_REQUIREMENTS[
+                "purchase_order"]
+            and _invoice_is_non_po_evidence(data)
         ):
             # An invoice or receipt can name the same supplier and order.
-            # Those references do not make it purchase-order evidence.
+            # Those references, including line-level receipts, do not make
+            # it purchase-order evidence.
             continue
-        if all(
-            fields.get(key) and fields[key] in data
-            and data.get(fields[key]) not in (None, "")
-            for key in required_keys
-        ):
+        if not _invoice_missing_required(data, fields, required_keys):
             inputs = step.get("inputs") if isinstance(
                 step.get("inputs"), Mapping) else {}
             binding = inputs.get("resource_binding") if isinstance(
@@ -1177,6 +1235,11 @@ INVOICE_ROLE_REQUIREMENTS = {
     "invoice": ("invoice_id", "po_id", "quantity", "unit_price"),
     "purchase_order": ("po_id", "vendor_id"),
     "receiving": ("po_id", "received_quantity"),
+}
+INVOICE_LINE_ITEM_REQUIREMENTS = {
+    "invoice": ("item_id", "unit", "quantity", "unit_price"),
+    "purchase_order": ("item_id", "unit", "quantity", "unit_price"),
+    "receiving": ("item_id", "unit", "received_quantity"),
 }
 
 
@@ -1254,6 +1317,24 @@ def _invoice_patch(
     receiving_data = _invoice_evidence_shape(
         assignment, receiving_step_id, receiving_fields,
         receiving_fields, INVOICE_ROLE_REQUIREMENTS["receiving"], "receiving")
+    line_modes = [
+        _invoice_line_items(data) is not None
+        for data in (invoice_data, po_data, receiving_data)
+    ]
+    if any(line_modes) and not all(line_modes):
+        raise WorkRequestCompileError(
+            "invoice, purchase order and receiving evidence must all use "
+            "line_items records or all use scalar records")
+    if len({
+            invoice_step_id, purchase_order_step_id,
+            receiving_step_id}) != 3:
+        raise WorkRequestCompileError(
+            "invoice, purchase order and receiving must be bound to distinct "
+            "evidence steps")
+    if any(line_modes) and request.bill_action:
+        raise WorkRequestCompileError(
+            "bill creation is not supported for line_items invoices; "
+            "review the reconciled evidence only")
     required_identity = _invoice_requirement_identity(assignment)
     if required_identity:
         expected_invoice = str(
