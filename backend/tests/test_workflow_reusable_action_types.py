@@ -335,3 +335,78 @@ def test_same_public_entry_dispatches_two_registered_action_domains():
     # so no external provider or credential was substituted for either.
     assert {"goal_management", "workflow_notification"}.issubset(
         WorkflowEngine.supported_services())
+
+
+def test_goal_target_date_transfers_to_later_goal_through_public_execution():
+    """A later create_goal step receives the first goal's exact target_date."""
+    due_date = "2032-02-29T12:00:00"
+    followup_title = "Synthetic follow-up goal"
+
+    world = _create_world()
+    workflow = _two_action_workflow(world)
+    workflow["steps"][0]["parameters"]["target_date"] = "${input.due}"
+    workflow["steps"][1] = {
+        "id": "followup",
+        "name": "Follow-up goal creation",
+        "service": "goal_management",
+        "action": "create_goal",
+        "parameters": {
+            "title": followup_title,
+            "description": GOAL_DESCRIPTION,
+            "target_date": "${goal-step.result.goal.target_date}",
+        },
+        "continue_on_error": False,
+        "timeout": None,
+        "input_schema": {},
+        "output_schema": {},
+    }
+    state_manager = ExecutionStateManager()
+    original = workflow_endpoints.load_workflows
+    workflow_endpoints.load_workflows = lambda: [workflow]
+
+    app = FastAPI()
+    app.include_router(workflow_endpoints.router)
+    app.dependency_overrides[get_current_user] = lambda: world["user"]
+
+    async def scenario() -> tuple[dict, dict, dict]:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+                transport=transport, base_url="http://test") as client:
+            response = await client.post(
+                f"/workflows/{world['workflow_id']}/execute",
+                json={"due": due_date})
+            assert response.status_code == 200, response.text
+            execution_id = response.json()["execution_id"]
+            state = await _wait_for_terminal(state_manager, execution_id)
+
+        first_goal_id = (
+            state["steps"]["goal-step"]["output"]["result"]["goal"]["id"])
+        second_goal_id = (
+            state["steps"]["followup"]["output"]["result"]["goal"]["id"])
+        return (
+            state,
+            _persisted_goal(first_goal_id),
+            _persisted_goal(second_goal_id),
+        )
+
+    try:
+        with patch("core.workflow_engine.get_connection_manager",
+                   return_value=AsyncMock()):
+            state, first_goal, second_goal = asyncio.run(scenario())
+    finally:
+        workflow_endpoints.load_workflows = original
+        _delete_world(world)
+
+    assert state["status"] == "COMPLETED", state
+    assert state["steps"]["goal-step"]["status"] == "COMPLETED"
+    assert state["steps"]["followup"]["status"] == "COMPLETED"
+
+    first_output = state["steps"]["goal-step"]["output"]["result"]["goal"]
+    assert first_output["target_date"] == due_date
+    assert first_goal["id"] != second_goal["id"]
+    assert first_goal["workspace_id"] == world["workspace_id"]
+    assert second_goal["workspace_id"] == world["workspace_id"]
+    assert first_goal["title"] == GOAL_TITLE
+    assert second_goal["title"] == followup_title
+    assert first_goal["target_date"] == first_output["target_date"]
+    assert second_goal["target_date"] == first_output["target_date"]
