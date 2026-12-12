@@ -961,13 +961,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                 and may incur provider usage. It needs no
                                                 user data.
                                             </p>
-                                            {providerCheck?.kind ===
-                                                "configured_unavailable" && (
-                                                <p className="text-xs text-muted-foreground">
-                                                    Testing another model here does not
-                                                    change your default.
-                                                </p>
-                                            )}
+                                            <p className="text-xs text-muted-foreground">
+                                                Testing another model here does not
+                                                change your default.
+                                            </p>
                                             <Button
                                                 type="button"
                                                 size="sm"

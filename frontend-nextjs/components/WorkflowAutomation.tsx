@@ -950,8 +950,8 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
       const data = await response.json().catch(() => ({}));
 
       // Do not let a late response from an older edit session replace the
-      // workflow the user is currently editing.
-      if (isSameIdEdit && editSession !== editSessionRef.current) return;
+      // workflow the user is currently editing, including unsaved new drafts.
+      if (editSession !== editSessionRef.current) return;
 
       if (isSameIdEdit && response.status === 409) {
         // Keep the builder and its unsaved local graph mounted; the user must
@@ -964,6 +964,22 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
           title: "Reload required",
           description:
             "This workflow changed elsewhere. Reload the latest version before saving again.",
+          variant: "error",
+        });
+        return;
+      }
+
+      if (
+        response.status === 400 &&
+        typeof data.detail === 'string' &&
+        data.detail.trim()
+      ) {
+        // Surface validation details without discarding the local graph. The
+        // user can correct the highlighted inputs and save again.
+        setBuilderSaveError(data.detail);
+        toast({
+          title: "Check workflow inputs",
+          description: data.detail,
           variant: "error",
         });
         return;
@@ -1749,7 +1765,9 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
           {builderSaveError && (
             <Alert variant="destructive" data-testid="builder-save-error">
               <AlertTriangle className="h-4 w-4" />
-              <AlertTitle>Reload required</AlertTitle>
+              <AlertTitle>
+                {builderSaveConflict ? "Reload required" : "Check workflow inputs"}
+              </AlertTitle>
               <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
                 <span>{builderSaveError}</span>
                 {builderSaveConflict && (

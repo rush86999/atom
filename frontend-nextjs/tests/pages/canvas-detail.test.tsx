@@ -299,6 +299,21 @@ describe("CanvasDetailPage", () => {
     expect(screen.getByText("Q3 Sales Chart")).toBeInTheDocument();
   });
 
+  test("renders long unbroken canvas title and matching header action names", async () => {
+    const title = "Q3SalesChartWithAnExtremelyLongUnbrokenTitleThatMustNotOverflowTheHeader";
+    mockGet.mockImplementation(async () => ({ data: { ...CANVAS, title } }));
+    render(<CanvasDetailPage />);
+
+    const heading = await screen.findByRole("heading", { name: title, level: 1 });
+    expect(heading).toHaveTextContent(title);
+    expect(heading).toHaveAttribute("title", title);
+
+    expect(screen.getByTestId("canvas-training-button")).toHaveAccessibleName("Agent training — teach, score, graduate");
+    expect(screen.getByTitle("Version history")).toHaveAccessibleName("Version history");
+    expect(screen.getByTitle("Refresh")).toHaveAccessibleName("Refresh");
+    expect(screen.getByTitle("Delete")).toHaveAccessibleName("Delete");
+  });
+
   test("shows not-found state when canvas load fails", async () => {
     mockGet.mockRejectedValue(new Error("404"));
     render(<CanvasDetailPage />);

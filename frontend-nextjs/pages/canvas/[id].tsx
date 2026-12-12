@@ -1339,10 +1339,13 @@ export default function CanvasDetailPage() {
                     page on its SSR shell ("Loading canvas…" forever). */}
                 <title>{`${canvasData?.title || "Canvas"} | Atom`}</title>
             </Head>
-            <div className="h-[calc(100vh-3.5rem)] flex flex-col">
+            <div className="h-full min-h-0 min-w-0 flex flex-col">
                 {/* Canvas header bar */}
-                <div className="flex items-center justify-between border-b px-4 py-2 shrink-0">
-                    <div className="flex items-center gap-3">
+                <div
+                    className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-2 py-2 shrink-0 sm:px-4"
+                    data-testid="canvas-detail-header"
+                >
+                    <div className="contents min-w-0 md:flex md:items-center md:gap-3">
                         {router.query.from === "chat" && (
                             <Button
                                 variant="ghost"
@@ -1366,7 +1369,11 @@ export default function CanvasDetailPage() {
                             initializes it BEFORE hydration while the server
                             shell rendered "Canvas undefined" — a legitimate
                             text mismatch, suppressed for this element only. */}
-                        <h1 suppressHydrationWarning className="text-lg font-semibold truncate max-w-xs md:max-w-md">
+                        <h1
+                            suppressHydrationWarning
+                            title={canvasData?.title || `Canvas ${canvasId}`}
+                            className="order-first w-full min-w-0 basis-full whitespace-normal break-words [overflow-wrap:anywhere] text-base font-semibold leading-tight max-h-16 overflow-y-auto md:order-none md:w-auto md:basis-auto md:max-w-xs md:max-h-none md:overflow-hidden md:whitespace-nowrap md:text-ellipsis md:text-lg lg:max-w-md"
+                        >
                             {canvasData?.title || `Canvas ${canvasId}`}
                         </h1>
                         {canvasData?.canvas_type && (
@@ -1382,7 +1389,7 @@ export default function CanvasDetailPage() {
                             <Button
                                 variant="outline"
                                 size="sm"
-                                className="h-7 text-xs"
+                                className="h-7 shrink-0 text-xs"
                                 onClick={() => setAttachOpen(true)}
                                 data-testid="add-agent-button"
                             >
@@ -1423,23 +1430,24 @@ export default function CanvasDetailPage() {
                             </span>
                         )}
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
                         <Button
                             variant="ghost"
                             size="sm"
                             onClick={() => setSideTab("training")}
                             title="Agent training — teach, score, graduate"
+                            aria-label="Agent training — teach, score, graduate"
                             data-testid="canvas-training-button"
                         >
                             <GraduationCap className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost" size="sm" onClick={loadCanvas} title="Refresh">
+                        <Button variant="ghost" size="sm" onClick={loadCanvas} title="Refresh" aria-label="Refresh">
                             <RefreshCw className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost" size="sm" onClick={loadHistory} title="Version history">
+                        <Button variant="ghost" size="sm" onClick={loadHistory} title="Version history" aria-label="Version history">
                             <History className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost" size="sm" onClick={handleDelete} title="Delete">
+                        <Button variant="ghost" size="sm" onClick={handleDelete} title="Delete" aria-label="Delete">
                             <Trash2 className="h-4 w-4 text-red-500" />
                         </Button>
                     </div>

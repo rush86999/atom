@@ -828,6 +828,11 @@ describe('OnboardingWizard', () => {
     expect(screen.getByText(/one synthetic request/i)).toBeInTheDocument();
     expect(screen.getByText(/may incur provider usage/i)).toBeInTheDocument();
     expect(screen.getByText(/needs no user data/i)).toBeInTheDocument();
+    // A normally available configured model still gets the default-model
+    // disclaimer, and it is rendered only once.
+    expect(
+      screen.getAllByText(/Testing another model here does not change your default/i)
+    ).toHaveLength(1);
 
     const modelSelect = screen.getByLabelText(
       /model for the sample check/i
@@ -842,6 +847,12 @@ describe('OnboardingWizard', () => {
     expect(await screen.findByText('Sample passed')).toBeInTheDocument();
     expect(screen.getByText(/does not qualify a task/i)).toBeInTheDocument();
     expect(screen.getByText(/review each fact against its source/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/run the same synthetic task twice with actions off/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/expect the model to ask rather than guess/i)
+    ).toBeInTheDocument();
 
     const call = fetchMock.mock.calls.find(([url]) =>
       String(url).includes('/api/ai/providers/openai/starter-check')

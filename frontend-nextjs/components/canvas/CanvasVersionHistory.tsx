@@ -35,6 +35,11 @@ const EVENT_ONLY_HISTORY_ACTIONS = new Set(["submit", "mini_app_run"]);
 
 const VERSIONS_LIMIT = 50;
 
+const ASSESSMENT_PAGE_SIZE = 8;
+const ASSESSMENT_BASIS_LIMIT = 4;
+const ASSESSMENT_TEXT_LIMIT = 200;
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/i;
+
 interface ChangedCell {
     row: number;
     column: string;
@@ -47,8 +52,33 @@ interface CapabilityEditDetails {
     edits: ChangedCell[];
 }
 
+interface AssessmentItem {
+    subjectId: string;
+    decision: string;
+    basis: string[];
+}
+
+interface AssessmentReviewDetailsData {
+    executionId: string;
+    revision: string;
+    digest: string;
+    items: AssessmentItem[];
+    totalItems: number;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Assessment identifiers must be real, nonblank strings — never coerced. */
+function strictNonblankString(value: unknown): string | null {
+    if (typeof value !== "string") return null;
+    return value.trim() === "" ? null : value;
+}
+
+/** Only a full, lowercase/uppercase hexadecimal SHA-256 is a valid digest. */
+function sha256Hex(value: unknown): string | null {
+    return typeof value === "string" && SHA256_HEX_PATTERN.test(value) ? value : null;
 }
 
 /** Keep 0, false, null and "" visually distinct. */
@@ -64,6 +94,12 @@ function isJsonScalar(value: unknown): boolean {
         || typeof value === "string"
         || typeof value === "boolean"
         || (typeof value === "number" && Number.isFinite(value));
+}
+
+/** Keep very long saved text from dominating the row while saying it was cut. */
+function boundedAssessmentText(value: string): { text: string; truncated: boolean } {
+    if (value.length <= ASSESSMENT_TEXT_LIMIT) return { text: value, truncated: false };
+    return { text: `${value.slice(0, ASSESSMENT_TEXT_LIMIT)}…`, truncated: true };
 }
 
 /** Read only the durable edit records; never expose raw content. */
@@ -87,6 +123,54 @@ function capabilityEditDetails(entry: HistoryEntry): CapabilityEditDetails | nul
     // caller show the legacy summary rather than claiming zero changes.
     if (edits.length === 0) return null;
     return { revision: entry.details.revision, edits };
+}
+
+/**
+ * Read a saved assessment without exposing the rest of the content payload.
+ * Approval rows must also agree with the top-level execution and digest, so a
+ * stale or mismatched review is never presented as approved.
+ */
+function assessmentReviewDetails(entry: HistoryEntry): AssessmentReviewDetailsData | null {
+    if (entry.action_type !== "capability_edit"
+        && entry.action_type !== "capability_assessment_approved") return null;
+    if (!isRecord(entry.details)) return null;
+    const content = entry.details.content;
+    if (!isRecord(content)) return null;
+    const review = content.assessment_review;
+    if (!isRecord(review)) return null;
+
+    const executionId = strictNonblankString(review.execution_id);
+    const revision = readableRevision(review.canvas_revision);
+    const digest = sha256Hex(review.assessment_content_sha256);
+    if (executionId === null || revision === null || digest === null) return null;
+
+    if (entry.action_type === "capability_assessment_approved") {
+        if (strictNonblankString(entry.details.execution_id) !== executionId) return null;
+        if (sha256Hex(entry.details.assessment_content_sha256) !== digest) return null;
+    }
+
+    if (!Array.isArray(review.assessments)) return null;
+    const items: AssessmentItem[] = [];
+    for (const raw of review.assessments) {
+        if (!isRecord(raw)) continue;
+        const subjectId = strictNonblankString(raw.subject_id);
+        const decision = strictNonblankString(raw.decision);
+        if (subjectId === null || decision === null) continue;
+        const basis = Array.isArray(raw.basis)
+            ? raw.basis.filter((value): value is string => (
+                typeof value === "string" && value.trim() !== ""
+            ))
+            : [];
+        items.push({ subjectId, decision, basis });
+    }
+    if (items.length === 0) return null;
+    return {
+        executionId,
+        revision,
+        digest,
+        items,
+        totalItems: items.length,
+    };
 }
 
 function readableRevision(value: unknown): string | null {
@@ -281,6 +365,133 @@ function SavedTextPreview({
     );
 }
 
+interface AssessmentReviewDetailsProps {
+    approved: boolean;
+    review: AssessmentReviewDetailsData;
+    userId: string | null;
+    auditId: string | null;
+}
+
+/**
+ * Native collapsed historical assessment view. It deliberately does not
+ * compare the saved revision with the edit revision and does not claim the
+ * assessment is current or that the edit caused it.
+ */
+function AssessmentReviewDetails({
+    approved,
+    review,
+    userId,
+    auditId,
+}: AssessmentReviewDetailsProps) {
+    const [expanded, setExpanded] = useState(false);
+    const [page, setPage] = useState(0);
+    const label = approved ? "Approved assessment" : "Saved assessment";
+    const pageCount = Math.max(1, Math.ceil(review.totalItems / ASSESSMENT_PAGE_SIZE));
+    const currentPage = Math.min(page, pageCount - 1);
+    const pageStart = currentPage * ASSESSMENT_PAGE_SIZE;
+    const pageItems = review.items.slice(pageStart, pageStart + ASSESSMENT_PAGE_SIZE);
+    const pageEnd = pageStart + pageItems.length;
+    const hasPrevious = currentPage > 0;
+    const hasNext = currentPage < pageCount - 1;
+    return (
+        <details
+            className="mb-1"
+            open={expanded}
+            onToggle={(event) => setExpanded(event.currentTarget.open)}
+        >
+            <summary
+                className="cursor-pointer text-muted-foreground"
+                aria-label={`${label} (historical only)`}
+                onClick={(event) => {
+                    event.preventDefault();
+                    setExpanded((current) => !current);
+                }}
+            >
+                <span>{label}</span>
+                <span className="ml-1">(historical only)</span>
+            </summary>
+            {expanded && (
+                <div className="mt-1 rounded border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/5 p-2 space-y-2 break-words">
+                    <p className="text-muted-foreground">
+                        {approved
+                            ? "Historical record only. Check the current assessment before acting."
+                            : "Historical record only. An edit can carry an older assessment."}
+                    </p>
+                    <div className="space-y-0.5 text-muted-foreground">
+                        <div className="break-all">Execution ID: {review.executionId}</div>
+                        <div className="break-words">Assessment source revision: {review.revision}</div>
+                        <div className="break-all">Digest: {review.digest}</div>
+                        {approved && userId != null && (
+                            <div className="break-all">Approver: {userId}</div>
+                        )}
+                        {approved && auditId != null && (
+                            <div className="break-all">Audit ID: {auditId}</div>
+                        )}
+                    </div>
+                    <ul className="space-y-1">
+                        {pageItems.map((item, index) => {
+                            const subject = boundedAssessmentText(item.subjectId);
+                            const decision = boundedAssessmentText(item.decision);
+                            const basis = item.basis.slice(0, ASSESSMENT_BASIS_LIMIT);
+                            const basisTexts = basis.map((value) => boundedAssessmentText(value));
+                            const hiddenBasis = item.basis.length - basis.length;
+                            const shortened = subject.truncated
+                                || decision.truncated
+                                || basisTexts.some((value) => value.truncated);
+                            return (
+                                <li key={`${item.subjectId}:${pageStart + index}`} className="break-words">
+                                    <div className="flex flex-wrap gap-x-2">
+                                        <span>Subject: {subject.text}</span>
+                                        <span>Decision: {decision.text}</span>
+                                    </div>
+                                    {basisTexts.length > 0 && (
+                                        <div className="text-muted-foreground">
+                                            Basis: {basisTexts.map((value) => value.text).join(" · ")}
+                                            {hiddenBasis > 0 ? ` · and ${hiddenBasis} more` : ""}
+                                        </div>
+                                    )}
+                                    {shortened && (
+                                        <div className="text-muted-foreground">Long text shortened.</div>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setPage((current) => Math.max(0, current - 1))}
+                            disabled={!hasPrevious}
+                            className={`text-[10px] px-2 py-0.5 rounded border border-zinc-200 dark:border-white/10 text-muted-foreground transition-colors ${
+                                hasPrevious
+                                    ? "hover:bg-zinc-50 dark:hover:bg-white/5"
+                                    : "opacity-50 cursor-not-allowed"
+                            }`}
+                        >
+                            Previous
+                        </button>
+                        <span aria-live="polite" className="text-muted-foreground">
+                            Showing {pageStart + 1}–{pageEnd} of {review.totalItems} assessments.
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}
+                            disabled={!hasNext}
+                            className={`text-[10px] px-2 py-0.5 rounded border border-zinc-200 dark:border-white/10 text-muted-foreground transition-colors ${
+                                hasNext
+                                    ? "hover:bg-zinc-50 dark:hover:bg-white/5"
+                                    : "opacity-50 cursor-not-allowed"
+                            }`}
+                        >
+                            Next
+                        </button>
+                    </div>
+                </div>
+            )}
+        </details>
+    );
+}
+
 interface CanvasVersionHistoryProps {
     canvasId: string;
     /** Called after a successful restore so the host can converge immediately. */
@@ -468,6 +679,7 @@ export function CanvasVersionHistory({ canvasId, onRestored }: CanvasVersionHist
                         if (!isRecord(h)) return null;
                         const isCapabilityEdit = h.action_type === "capability_edit";
                         const editDetails = isCapabilityEdit ? capabilityEditDetails(h) : null;
+                        const assessment = assessmentReviewDetails(h);
                         const summary = editDetails ? null : historySummary(h);
                         const canRestore = historyRestorable(h);
                         const revision = editDetails ? readableRevision(editDetails.revision) : null;
@@ -520,6 +732,14 @@ export function CanvasVersionHistory({ canvasId, onRestored }: CanvasVersionHist
                                             </div>
                                         )}
                                     </details>
+                                )}
+                                {assessment && (
+                                    <AssessmentReviewDetails
+                                        approved={h.action_type === "capability_assessment_approved"}
+                                        review={assessment}
+                                        userId={userId}
+                                        auditId={auditId}
+                                    />
                                 )}
                                 <div className="flex justify-between items-center gap-2">
                                     <span className="text-muted-foreground">{h.canvas_type}</span>

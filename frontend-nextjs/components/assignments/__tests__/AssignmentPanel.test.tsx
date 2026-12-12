@@ -1865,6 +1865,78 @@ test("applied result exposes an expandable price source proof", async () => {
   expect(proof).toHaveTextContent("Row numbers: 2, 5, 11");
   expect(proof).toHaveTextContent(`Version: ${version}`);
   expect(within(proof).getByText(`Version: ${version}`)).toHaveClass("break-all");
+  expect(within(proof).queryByTestId(
+    "assignment-result-price-proof-dates-doc")).not.toBeInTheDocument();
+  expect(proof.textContent).not.toContain("Checked on");
+  expect(proof.textContent).not.toContain(
+    "Recheck before using a saved quote.");
+});
+
+test("applied result shows source price dates with mixed bounds and skips empty dates", async () => {
+  const priced = JSON.parse(JSON.stringify(detail));
+  priced.assignment.steps[0].result_value = "42";
+  priced.assignment.steps[0].result_unit = "USD";
+  priced.assignment.steps[0].result_measure = "Total";
+  priced.assignment.steps[0].price_proof = {
+    sheet: "Prices",
+    version: "source-version-dates",
+    column: "SellingPrice",
+    rows: [2, 5, 11, 14],
+    evaluated_date: "2026-12-12",
+    row_dates: [
+      { row: 2, valid_from: "2026-01-01", valid_to: "2026-06-30" },
+      { row: 5, valid_from: "2026-03-01" },
+      { row: 11, valid_to: "2026-12-31" },
+      { row: 14, valid_from: " ", valid_to: "" },
+    ],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(priced);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-price-proof-doc");
+  fireEvent.click(within(proof).getByText("Price source"));
+  const dates = within(proof).getByTestId(
+    "assignment-result-price-proof-dates-doc");
+  expect(dates.textContent?.match(/Checked on 2026-12-12 UTC/g))
+    .toHaveLength(1);
+  expect(within(dates).getAllByText(/^Row \d/).map((line) => line.textContent))
+    .toEqual([
+      "Row 2 · From 2026-01-01 · Through 2026-06-30",
+      "Row 5 · From 2026-03-01",
+      "Row 11 · Through 2026-12-31",
+    ]);
+  expect(dates.textContent).toContain(
+    "These dates apply to the source prices.");
+  expect(dates.textContent).toContain(
+    "Recheck before using a saved quote.");
+  expect(dates.textContent).not.toMatch(/expir/i);
+});
+
+test("applied result omits source price dates that are empty", async () => {
+  const priced = JSON.parse(JSON.stringify(detail));
+  priced.assignment.steps[0].result_value = "42";
+  priced.assignment.steps[0].result_unit = "USD";
+  priced.assignment.steps[0].result_measure = "Total";
+  priced.assignment.steps[0].price_proof = {
+    sheet: "Prices",
+    version: "source-version-empty-dates",
+    column: "SellingPrice",
+    rows: [2, 5],
+    row_dates: [
+      { row: 2 },
+      { row: 5, valid_from: "", valid_to: " " },
+    ],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(priced);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-price-proof-doc");
+  fireEvent.click(within(proof).getByText("Price source"));
+  expect(within(proof).queryByTestId(
+    "assignment-result-price-proof-dates-doc")).not.toBeInTheDocument();
+  expect(proof.textContent).not.toContain("Checked on");
+  expect(proof.textContent).not.toContain("From ");
+  expect(proof.textContent).not.toContain("Through ");
 });
 
 test("applied result hides price source when the proof is absent", async () => {
@@ -2180,6 +2252,170 @@ test("answers an open prerequisite with the selected authorized source", async (
   // The source route owns the same-task continuation; a second client
   // advance would duplicate that consumer call.
   expect(advanceAssignment).not.toHaveBeenCalled();
+});
+
+
+test("an open-question source choice stays independent of the new assignment draft", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "price-list-a",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-a",
+      source_version: "v1",
+      columns: ["Item", "Price", "Currency"],
+      numeric_columns: ["Price"],
+    },
+    {
+      dataset_name: "price-list-b",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-b",
+      source_version: "v1",
+      columns: ["Sku", "Amount", "Currency"],
+      numeric_columns: ["Amount"],
+    },
+  ]);
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    employee_job: {
+      ...detail.employee_job,
+      open_obligations: [{
+        question_id: "q-invoice",
+        question: "Which authorized source contains the invoice?",
+        kind: "missing_evidence",
+      }],
+    },
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-answer-source-select");
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Item" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-price-column"),
+    { target: { value: "Price" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-currency-column"),
+    { target: { value: "Currency" } });
+
+  expect(screen.getByTestId("assignment-source-select"))
+    .toHaveValue("price-list-a::Prices");
+  fireEvent.change(screen.getByTestId("assignment-answer-source-select"), {
+    target: { value: "price-list-b::Prices" },
+  });
+
+  expect(screen.getByTestId("assignment-answer-source-select"))
+    .toHaveValue("price-list-b::Prices");
+  expect(screen.getByTestId("assignment-source-select"))
+    .toHaveValue("price-list-a::Prices");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-item-column")).toHaveValue("Item");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-price-column")).toHaveValue("Price");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-currency-column")).toHaveValue("Currency");
+});
+
+
+test("a verified price lookup gap chooses its source for a new quote without launching", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "price-list-a",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-a",
+      source_version: "v1",
+      columns: ["Item", "Price", "Currency"],
+      numeric_columns: ["Price"],
+    },
+    {
+      dataset_name: "price-list-b",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-b",
+      source_version: "v2",
+      columns: ["Sku", "Amount", "Currency"],
+      numeric_columns: ["Amount"],
+    },
+  ]);
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    employee_job: {
+      ...detail.employee_job,
+      open_obligations: [{
+        question_id: "q-price",
+        question: "Which source should the new quote use?",
+        kind: "missing_evidence",
+      }],
+    },
+    open_gaps: [{
+      question_id: "q-price",
+      question: "Which source should the new quote use?",
+      reason: "the quote prices are pinned to the original source version",
+      kind: "missing_evidence",
+      concept: "verified_price_lookup",
+    }],
+  });
+  render(<AssignmentPanel />);
+  const answerSource = await screen.findByTestId(
+    "assignment-answer-source-select");
+  fireEvent.change(answerSource, {
+    target: { value: "price-list-b::Prices" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+    { target: { value: "Item" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-price-column"),
+    { target: { value: "Price" } });
+  fireEvent.change(
+    screen.getByTestId("assignment-quote-price-lookup-currency-column"),
+    { target: { value: "Currency" } });
+
+  const guidance = screen.getByTestId(
+    "assignment-verified-price-lookup-guidance");
+  expect(guidance.textContent).toContain(
+    "This quote uses the original price sheet.");
+  expect(guidance.textContent).toContain(
+    "This resets price mappings, delivery settings and any correction link in the start form.");
+  expect(guidance.textContent).toContain(
+    "Check all items and terms before starting.");
+  expect(guidance.textContent).toContain(
+    "The original quote stays waiting.");
+  expect(screen.queryByTestId("assignment-use-source"))
+    .not.toBeInTheDocument();
+  const choose = screen.getByTestId("assignment-use-source-for-new-quote");
+  expect(choose).toHaveTextContent("Choose this source for a new quote");
+
+  fireEvent.click(choose);
+
+  const newSource = screen.getByTestId("assignment-source-select");
+  expect(newSource).toHaveValue("price-list-b::Prices");
+  expect(newSource).toHaveFocus();
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-item-column")).toHaveValue("");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-price-column")).toHaveValue("");
+  expect(screen.getByTestId(
+    "assignment-quote-price-lookup-currency-column")).toHaveValue("");
+  expect(screen.getByTestId("assignment-answer-source-select"))
+    .toHaveValue("price-list-b::Prices");
+  expect(addAssignmentSource).not.toHaveBeenCalled();
+  expect(cancelAssignment).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
 });
 
 
