@@ -58,7 +58,7 @@ class ZohoInventoryService(IntegrationService):
     def get_capabilities(self) -> Dict[str, Any]:
         """Return the operations this Zoho service exposes."""
         return {
-            "operations": ['get_items', 'search_items', 'get_inventory_levels', 'check_stock'],
+            "operations": ['get_items', 'search_items', 'get_inventory_levels', 'check_stock', 'get_purchase_receive'],
             "required_params": ["access_token"],
             "optional_params": ["organization_id", "tenant_id"],
             "rate_limits": {"requests_per_minute": 100},
@@ -90,10 +90,28 @@ class ZohoInventoryService(IntegrationService):
                     parameters.get("query", ""), limit=parameters.get("limit", 8))}
             if operation == "get_inventory_levels":
                 return {"success": True, "result": await self.get_inventory_levels()}
+            if operation == "get_purchase_receive":
+                receive_id = parameters.get("receive_id")
+                organization_id = parameters.get("organization_id")
+                if not receive_id or not organization_id:
+                    return {"success": False, "error": "receive_id and organization_id are required"}
+                ctx = context or {}
+                ctx_organization_id = ctx.get("organization_id")
+                if ctx_organization_id and ctx_organization_id != organization_id:
+                    return {"success": False, "error": "organization_id does not match context"}
+                result = await self.get_purchase_receive(
+                    receive_id,
+                    token=ctx.get("access_token") or getattr(self, "access_token", None),
+                    organization_id=organization_id,
+                    tenant_id=ctx.get("tenant_id"),
+                )
+                if isinstance(result, dict) and (result.get("error") or result.get("success") is False):
+                    return {"success": False, "error": result.get("error") or "get_purchase_receive failed"}
+                return {"success": True, "result": result}
             return {
                 "success": False,
                 "error": f"Unsupported operation: {operation}",
-                "supported": ['get_items', 'search_items', 'get_inventory_levels'],
+                "supported": ['get_items', 'search_items', 'get_inventory_levels', 'get_purchase_receive'],
             }
         except Exception as exc:
             return {"success": False, "error": "Zoho Inventory operation failed"}
@@ -548,6 +566,75 @@ class ZohoInventoryService(IntegrationService):
                 "requires_reconnect": False,
             }
             return []
+
+    async def get_purchase_receive(
+        self,
+        receive_id: str,
+        *,
+        token: str,
+        organization_id: str,
+        tenant_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Read one purchase receive by id.
+
+        The returned status is an observation only; it is not proof of
+        delivery or payment. A nonempty token and digit-only ids must be
+        supplied; there is no token or organization fallback.
+        """
+        failure = {"error": "Failed to read purchase receive"}
+
+        if not isinstance(token, str) or not token.strip():
+            return failure
+        if (not isinstance(receive_id, str)
+                or not receive_id.isascii()
+                or not receive_id.isdigit()):
+            return failure
+        if (not isinstance(organization_id, str)
+                or not organization_id.isascii()
+                or not organization_id.isdigit()):
+            return failure
+
+        try:
+            base_url = await self._inventory_base(tenant_id)
+            headers = {"Authorization": f"Zoho-oauthtoken {token}"}
+            params = {"organization_id": organization_id}
+            response = await self.client.get(
+                f"{base_url}/purchasereceives/{receive_id}",
+                headers=headers,
+                params=params,
+            )
+            response.raise_for_status()
+            payload = response.json(parse_float=str)
+
+            if not isinstance(payload, dict):
+                return failure
+            if payload.get("code") != 0:
+                return failure
+
+            record = payload.get("purchase_receive")
+            if not isinstance(record, dict):
+                return failure
+            if str(record.get("receive_id")) != receive_id:
+                return failure
+
+            returned_org = record.get("organization_id")
+            if returned_org is not None and str(returned_org) != organization_id:
+                return failure
+
+            purchaseorder_id = record.get("purchaseorder_id")
+            if purchaseorder_id is None or not str(purchaseorder_id).strip():
+                return failure
+
+            line_items = record.get("line_items")
+            if (not isinstance(line_items, list)
+                    or not line_items
+                    or not all(isinstance(row, dict) for row in line_items)):
+                return failure
+
+            return record
+        except Exception as exc:
+            logger.warning("Purchase receipt read failed (%s)", type(exc).__name__)
+            return failure
 
     async def check_stock(self, item_id: str, token: Optional[str] = None,
                           organization_id: Optional[str] = None,

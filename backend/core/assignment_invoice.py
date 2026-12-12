@@ -140,6 +140,112 @@ def _decimal(value: Any, field: str) -> Decimal:
     return number
 
 
+def _check_invoice_observations(invoice, purchase, receiving, fields,
+                                currency, unit_price):
+    payloads = {
+        "invoice": invoice if isinstance(invoice, Mapping) else {},
+        "purchase": purchase if isinstance(purchase, Mapping) else {},
+        "receiving": receiving if isinstance(receiving, Mapping) else {},
+    }
+    mappings = fields if isinstance(fields, Mapping) else {}
+
+    def populated(value):
+        if value is None:
+            return False
+        if isinstance(value, str):
+            return bool(_text(value))
+        return bool(value)
+
+    for role, payload in payloads.items():
+        field_map = mappings.get(role) or {}
+        if any(populated(payload.get(key))
+               for key in _field_keys(field_map, "line_items")):
+            raise NeedsContext({
+                "concept": "invoice_line_items",
+                "reason": f"{role} evidence has populated line_items",
+                "question": "Which single normalized line item should be reconciled?",
+                "checked_evidence": [f"{role}=line_items"],
+                "kind": "missing_evidence",
+            })
+
+    def observed(field, case_insensitive=False):
+        found = {}
+        for role, payload in payloads.items():
+            field_map = mappings.get(role) or {}
+            values = []
+            for key in _field_keys(field_map, field):
+                if key not in payload:
+                    continue
+                text = _text(payload.get(key))
+                if text:
+                    values.append(
+                        (text, text.casefold() if case_insensitive else text))
+            if values:
+                found[role] = values
+        return found
+
+    def conflict(field, found):
+        normalized = {
+            value
+            for values in found.values()
+            for _, value in values
+        }
+        if len(normalized) > 1:
+            label = field.replace("_", " ")
+            raise NeedsContext({
+                "concept": f"invoice_{field}",
+                "reason": f"conflicting {label} observations",
+                "question": f"What is the authoritative {label} for this invoice?",
+                "checked_evidence": [
+                    _label(f"{role}={value}")
+                    for role, values in found.items()
+                    for value, _ in values
+                ],
+                "kind": "missing_evidence",
+            })
+        return [role for role in payloads if role in found]
+
+    coverage = {}
+    for field, case_insensitive in (
+        ("po_id", False),
+        ("organization_id", False),
+        ("vendor_id", False),
+        ("item_id", False),
+        ("sku", False),
+        ("unit", True),
+        ("currency", True),
+    ):
+        found = observed(field, case_insensitive)
+        if field == "currency" and _text(currency):
+            text = _text(currency)
+            found.setdefault("invoice", []).append((text, text.casefold()))
+        roles = conflict(field, found)
+        if len(roles) >= 2:
+            coverage[field] = roles
+
+    prices = {}
+    for role in ("invoice", "purchase"):
+        payload = payloads[role]
+        field_map = mappings.get(role) or {}
+        values = []
+        for key in _field_keys(field_map, "unit_price"):
+            if key not in payload:
+                continue
+            text = _text(payload.get(key))
+            if text:
+                values.append((text, _decimal(text, f"{role} unit price")))
+        if values:
+            prices[role] = values
+    if _text(unit_price):
+        text = _text(unit_price)
+        prices.setdefault("invoice", []).append(
+            (text, _decimal(text, "invoice unit price")))
+    roles = conflict("unit_price", prices)
+    if len(roles) >= 2:
+        coverage["unit_price"] = roles
+    return coverage
+
+
 async def _invoice_reconcile(
     inputs: Dict[str, Any], context: Dict[str, Any],
 ) -> Dict[str, Any]:
@@ -190,6 +296,8 @@ async def _invoice_reconcile(
             "checked_evidence": [f"po={po_id}", f"receiving_po={receiving_po}"],
             "kind": "missing_evidence",
         })
+    compared_fields = _check_invoice_observations(
+        invoice, purchase, receiving, fields, currency, unit_price)
     if invoice_qty != received_qty:
         raise NeedsContext({
             "concept": "invoice_quantity",
@@ -439,6 +547,7 @@ async def _invoice_reconcile(
             "receiving_version": _text(
                 _mapped(receiving, fields["receiving"], "version")),
             "bill": bill,
+            "compared_fields": compared_fields,
             **tax_data,
         },
         "evidence_refs": [

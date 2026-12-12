@@ -191,3 +191,107 @@ async def test_legacy_invoice_without_stated_tax_or_total_is_unchanged() -> None
     result = await _reconcile(_inputs(invoice))
 
     _assert_total(result, "100.00")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("record", ["invoice", "purchase_order", "receiving"])
+@pytest.mark.parametrize(
+    ("field", "agree", "conflict"),
+    [
+        ("organization_id", "ORG-1", "ORG-2"),
+        ("vendor_id", "VENDOR-1", "VENDOR-2"),
+        ("item_id", "ITEM-1", "ITEM-2"),
+        ("sku", "SKU-1", "SKU-2"),
+        ("unit", "kg", "lb"),
+        ("currency", "CAD", "USD"),
+    ],
+)
+async def test_conflicting_observations_across_records_require_context(
+    field: str, agree: str, conflict: str, record: str
+) -> None:
+    data = _inputs(_invoice(**{field: agree}))
+    data["purchase_order"][field] = agree
+    data["receiving"][field] = agree
+    data[record][field] = conflict
+
+    with pytest.raises(NeedsContext):
+        await _reconcile(data)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("invoice_price", "po_price"),
+    [("50", "50.01"), ("50.0", "51")],
+)
+async def test_conflicting_purchase_order_unit_price_requires_context(
+    invoice_price: str, po_price: str
+) -> None:
+    data = _inputs(_invoice(unit_price=invoice_price))
+    data["purchase_order"]["unit_price"] = po_price
+
+    with pytest.raises(NeedsContext):
+        await _reconcile(data)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("canonical", "alias", "agree", "conflict"),
+    [
+        ("organization_id", "org_ref", "ORG-1", "ORG-2"),
+        ("vendor_id", "supplier_ref", "VENDOR-1", "VENDOR-2"),
+        ("item_id", "item_ref", "ITEM-1", "ITEM-2"),
+        ("sku", "sku_ref", "SKU-1", "SKU-2"),
+        ("unit", "uom_ref", "kg", "lb"),
+        ("currency", "ccy_ref", "CAD", "USD"),
+        ("unit_price", "price_ref", "50", "51"),
+    ],
+)
+async def test_field_mapping_does_not_hide_canonical_conflicts(
+    canonical: str, alias: str, agree: str, conflict: str
+) -> None:
+    invoice = _invoice(**{alias: agree})
+    if canonical in ("currency", "unit_price"):
+        invoice = _invoice_without(canonical, **{alias: agree})
+    data = _inputs(invoice, {canonical: alias})
+    data["purchase_order"][canonical] = conflict
+
+    with pytest.raises(NeedsContext):
+        await _reconcile(data)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("record", ["invoice", "purchase_order", "receiving"])
+async def test_populated_line_items_require_context(record: str) -> None:
+    data = _inputs()
+    data[record]["line_items"] = [
+        {"sku": "SKU-1", "quantity": "1", "unit_price": "50"}
+    ]
+
+    with pytest.raises(NeedsContext):
+        await _reconcile(data)
+
+
+@pytest.mark.asyncio
+async def test_successful_match_reports_compared_fields() -> None:
+    invoice = _invoice(unit=" kg ", currency=" cad ", unit_price="50.00")
+    data = _inputs(invoice)
+    data["purchase_order"].update(unit="KG", currency="CAD", unit_price="50")
+    data["receiving"].update(unit="Kg", currency="cad")
+
+    result = await _reconcile(data)
+
+    _assert_total(result, "113.00")
+    compared_fields = result["data"]["compared_fields"]
+    for field in ("unit", "currency", "unit_price"):
+        assert field in compared_fields
+    for field in ("organization_id", "vendor_id", "item_id", "sku"):
+        assert field not in compared_fields
+
+
+@pytest.mark.asyncio
+async def test_legacy_inputs_without_optional_fields_still_reconcile() -> None:
+    data = _inputs(_invoice_without("tax_amount", "total"))
+
+    result = await _reconcile(data)
+
+    _assert_total(result, "100.00")

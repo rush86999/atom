@@ -11,8 +11,8 @@ unsupported / inner-exception -> generic envelope), _get_active_token (tenant
 fallback, missing record, valid token, naive-tz expires_at, expired+refresh
 success, expired+refresh failure -> None fail-closed, no refresh_token, DB
 exception -> None), refresh_token (success/failure), get_items (success,
-no-token 401, no-org 400, error -> []), check_stock (success, no-token 401,
-no-org 400, error -> generic, NO str(e) leak), get_inventory_levels (success
+no-token 401, no-org 400, error -> []), check_stock (success, no-token and
+no-org error responses, error -> generic, NO str(e) leak), get_inventory_levels (success
 mapping, error -> []), sync_to_postgres_cache (insert + update paths, inner
 rollback generic, outer error generic), full_sync, module factory.
 
@@ -124,7 +124,7 @@ class TestCapabilities:
         caps = svc.get_capabilities()
         # search_items added 2026-09-03: the live stock-search leg (see
         # tests/test_zoho_inventory_search.py for the root-cause story).
-        assert caps["operations"] == ['get_items', 'search_items', 'get_inventory_levels', 'check_stock']
+        assert caps["operations"] == ['get_items', 'search_items', 'get_inventory_levels', 'check_stock', 'get_purchase_receive']
         assert caps["required_params"] == ["access_token"]
         assert caps["supports_webhooks"] is False
 
@@ -353,17 +353,22 @@ class TestCheckStock:
         assert out["stock_on_hand"] == 0
         assert out["available_stock"] == 0
 
-    async def test_no_token_401(self):
+    async def test_no_token_skips_stock_request(self, monkeypatch):
+        monkeypatch.delenv("ZOHO_INVENTORY_ACCESS_TOKEN", raising=False)
         svc = _svc({"organization_id": "org1"})
-        with pytest.raises(HTTPException) as ei:
-            await svc.check_stock("i1")
-        assert ei.value.status_code == 401
+        svc.access_token = None
+        svc._get_active_token = AsyncMock(return_value=None)
+        svc.client.get = AsyncMock()
+        assert await svc.check_stock("i1") == {"error": "no access token"}
+        svc.client.get.assert_not_awaited()
 
-    async def test_no_org_400(self):
+    async def test_no_organization_skips_stock_request(self):
         svc = _svc({"access_token": "tok"})
-        with pytest.raises(HTTPException) as ei:
-            await svc.check_stock("i1")
-        assert ei.value.status_code == 400
+        svc._inventory_base = AsyncMock(return_value="https://inventory.example")
+        svc._resolve_organization = AsyncMock(return_value=None)
+        svc.client.get = AsyncMock()
+        assert await svc.check_stock("i1") == {"error": "no organization id"}
+        svc.client.get.assert_not_awaited()
 
     async def test_error_generic_no_leak(self):
         """RED: error path leaked str(e) to the caller; must be generic."""

@@ -997,6 +997,83 @@ async def crm_get_record(args: Dict[str, Any], context: Dict[str, Any]):
 
 
 @register_action(
+    "connected.inventory.get_purchase_receive",
+    description=("Read one purchase receive from Zoho Inventory. The "
+                 "reported status is an observation, not proof of delivery "
+                 "or payment."),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "receive_id": {"type": "string"},
+            "organization_id": {"type": "string"},
+        },
+        "required": ["receive_id", "organization_id"],
+    },
+    effects=[{"effect": "read"}],
+)
+async def inventory_get_purchase_receive(
+    args: Dict[str, Any], context: Dict[str, Any]
+):
+    """Read one purchase receive; status is not proof of delivery or payment."""
+    ids = _ids(args, context)
+
+    receive_id = args.get("receive_id")
+    organization_id = args.get("organization_id")
+    if not receive_id or not organization_id:
+        return _error(
+            "zoho_inventory", "get_purchase_receive", "invalid_request",
+            "receive_id and organization_id are required")
+
+    context_organization_id = (
+        ids.get("organization_id") or context.get("organization_id"))
+    if (context_organization_id
+            and str(context_organization_id) != str(organization_id)):
+        return _error(
+            "zoho_inventory", "get_purchase_receive", "context_mismatch",
+            "organization_id does not match the active context")
+
+    user_id = context.get("user_id") or context.get("employee_id")
+    if not user_id:
+        return _error(
+            "zoho_inventory", "get_purchase_receive", "missing_user",
+            "No active user for this read")
+
+    from integrations.zoho_inventory_service import zoho_inventory_service
+
+    token = await zoho_inventory_service._get_active_token(
+        ids["tenant_id"], user_id=user_id)
+    if not token:
+        return _error(
+            "zoho_inventory", "get_purchase_receive", "auth_unavailable",
+            "No active access token for this user", reconnect=True)
+
+    record = await zoho_inventory_service.get_purchase_receive(
+        receive_id,
+        token=token,
+        organization_id=organization_id,
+        tenant_id=ids["tenant_id"],
+    )
+    if record.get("error"):
+        return _error(
+            "zoho_inventory", "get_purchase_receive", "provider_error",
+            str(record["error"]))
+
+    return {
+        "status": "success",
+        "provider": "zoho_inventory",
+        "data": record,
+        "read_receipt": _receipt(
+            "zoho_inventory",
+            "get_purchase_receive",
+            resource_id=receive_id,
+            coverage="single",
+            account_id=organization_id,
+            kind="purchase_receive",
+            fields=record,
+        ),
+    }
+
+@register_action(
     "brennan.inventory.check_stock",
     description="Read observed stock for one item. Observation is not a reservation.",
     parameters_schema={"type": "object",

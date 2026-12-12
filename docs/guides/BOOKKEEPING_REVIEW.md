@@ -18,6 +18,10 @@ A supplier billed two units at CAD 50 each, with no freight. The warehouse recei
 
 For a Zoho pilot, compare the [Books bill](https://www.zoho.com/books/api/v3/bills/) with the [Inventory purchase receive](https://www.zoho.com/inventory/api/v1/purchasereceives/) and the original order. Check the organization, vendor, order, item, unit and currency before comparing quantities. Stock on hand can reflect unrelated transactions. Use the receipt for this order.
 
+For a read-only lookup in Atom, use `connected.inventory.get_purchase_receive` with the organization ID and receipt ID. The [Zoho purchase receive API](https://www.zoho.com/inventory/api/v1/purchasereceives/) requires `ZohoInventory.purchasereceives.READ`. Check the returned purchase order, receipt status and line items. A receipt may still be in transit. A successful lookup confirms that Atom read a record, not that goods arrived. Use `connected.books.get_bill` separately with the organization ID and bill ID.
+
+The comparison checks supplied organization, vendor, order, item ID, SKU, unit and currency for conflicts. It also compares the order and invoice unit prices when both are supplied. The reconciliation result lists the fields it could compare in `data.compared_fields`. An omitted field has no cross-record confirmation. Check it before approving any bill.
+
 This example covers one normalized quantity and unit price. Keep separate lines, partial deliveries, credits and discounts visible to the reviewer. Do not collapse an entire multi-line bill into a single unit price. The reconciliation check operates on supplied evidence. Live retrieval from both Zoho applications still needs end-to-end verification.
 
 ## Preparing questions for the accountant
