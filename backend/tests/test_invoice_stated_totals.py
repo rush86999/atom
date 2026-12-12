@@ -442,3 +442,148 @@ async def test_line_item_reconcile_happy_case_without_header_quantity() -> None:
 async def test_line_item_reconcile_requests_context(case: str) -> None:
     with pytest.raises(NeedsContext):
         await _reconcile(_line_item_case_inputs(case))
+
+
+def _split_receipt(
+    receive_id: str,
+    *,
+    line_items,
+    po_id: str = "PO-1",
+    status: str = "received",
+    version: str = "rec-v1",
+    **extra: Any,
+) -> Dict[str, Any]:
+    receipt: Dict[str, Any] = {
+        "receive_id": receive_id,
+        "po_id": po_id,
+        "status": status,
+        "version": version,
+        "line_items": line_items,
+    }
+    receipt.update(extra)
+    return receipt
+
+
+def _split_line_item_inputs() -> Dict[str, Any]:
+    primary = _split_receipt(
+        "receipt1",
+        version="rec-v1",
+        line_items=[
+            {"item_id": "A", "unit": "kg", "received_quantity": "0.75"},
+        ],
+    )
+    additional = _split_receipt(
+        "receipt2",
+        version="rec-v2",
+        line_items=[
+            {"item_id": "A", "unit": "kg", "received_quantity": "1.25"},
+            {"item_id": "B", "unit": "cases", "received_quantity": "3"},
+        ],
+    )
+    inputs = _line_item_inputs(receiving=primary)
+    inputs["additional_receiving"] = [additional]
+    return inputs
+
+
+@pytest.mark.asyncio
+async def test_line_item_reconcile_additional_receiving_contributions() -> None:
+    result = await _reconcile(_split_line_item_inputs())
+    assert result["value"] == "43.00"
+
+    data = result["data"]
+    assert "bill" not in data
+
+    contributions = data["receipt_contributions"]
+    assert isinstance(contributions, list)
+    assert [row["receive_id"] for row in contributions] == [
+        "receipt1", "receipt2"]
+    assert all(
+        {"receive_id", "po_id", "version", "line_items"} <= set(row)
+        for row in contributions)
+    assert [row["po_id"] for row in contributions] == ["PO-1", "PO-1"]
+    assert [row["version"] for row in contributions] == ["rec-v1", "rec-v2"]
+    assert [
+        {line["item_id"] for line in row["line_items"]}
+        for row in contributions
+    ] == [{"A"}, {"A", "B"}]
+
+    line_items = {row["item_id"]: row for row in data["line_items"]}
+    assert set(line_items) == {"A", "B"}
+    assert float(line_items["A"]["quantity"]) == 2.0
+    assert float(line_items["B"]["quantity"]) == 3.0
+
+
+@pytest.mark.parametrize("case", [
+    "duplicate_receipt_id",
+    "blank_receipt_id",
+    "wrong_po",
+    "org_conflict",
+    "missing_quantity",
+    "under_received",
+    "over_received",
+    "mixed_units",
+    "duplicate_item",
+    "zero_quantity",
+    "in_transit",
+    "conflicting_flags",
+])
+@pytest.mark.asyncio
+async def test_line_item_reconcile_rejects_invalid_additional_receiving(
+        case: str) -> None:
+    inputs = _split_line_item_inputs()
+    primary = inputs["receiving"]
+    extra = inputs["additional_receiving"][0]
+
+    if case == "duplicate_receipt_id":
+        extra["receive_id"] = primary["receive_id"]
+    elif case == "blank_receipt_id":
+        extra["receive_id"] = ""
+    elif case == "wrong_po":
+        extra["po_id"] = "PO-2"
+    elif case == "org_conflict":
+        for record in (inputs["purchase_order"], inputs["invoice"], primary):
+            record["org_id"] = "org-1"
+            record["organization_id"] = "org-1"
+        extra["org_id"] = "org-2"
+        extra["organization_id"] = "org-2"
+    elif case == "missing_quantity":
+        extra["line_items"][0].pop("received_quantity")
+    elif case == "under_received":
+        primary["line_items"][0]["received_quantity"] = "0.50"
+    elif case == "over_received":
+        primary["line_items"][0]["received_quantity"] = "1.00"
+    elif case == "mixed_units":
+        extra["line_items"][0]["unit"] = "lb"
+    elif case == "duplicate_item":
+        extra["line_items"].append(
+            {"item_id": "A", "unit": "kg", "received_quantity": "0"})
+    elif case == "zero_quantity":
+        primary["line_items"][0]["received_quantity"] = "0"
+    elif case == "in_transit":
+        extra["status"] = "in_transit"
+    elif case == "conflicting_flags":
+        extra["received_status"] = "in_transit"
+    else:
+        raise AssertionError(f"unhandled case {case}")
+
+    with pytest.raises(NeedsContext):
+        await _reconcile(inputs)
+
+
+@pytest.mark.parametrize("invalid", [[], {}, None, [{}] * 33])
+@pytest.mark.asyncio
+async def test_split_receipts_require_a_bounded_list(invalid):
+    inputs = _split_line_item_inputs()
+    inputs["additional_receiving"] = invalid
+    with pytest.raises(NeedsContext) as exc:
+        await _reconcile(inputs)
+    assert exc.value.gap["concept"] == "additional_receiving"
+
+
+@pytest.mark.parametrize("field", ["adjustment", "unit_price", "discount", "tax"])
+@pytest.mark.asyncio
+async def test_split_receipts_do_not_drop_line_charges(field):
+    inputs = _split_line_item_inputs()
+    inputs["additional_receiving"][0]["line_items"][0][field] = "4"
+    with pytest.raises(NeedsContext):
+        await _reconcile(inputs)

@@ -586,6 +586,8 @@ _COMPACT_INVOICE_REQUEST = create_model(
     invoice_step_id=(Optional[str], None),
     purchase_order_step_id=(Optional[str], None),
     receiving_step_id=(Optional[str], None),
+    additional_receipt_steps=(
+        List[str], Field(default_factory=list, max_length=32)),
     currency=(Optional[str], None),
     reason=(_CompactExplanation, ""),
 )
@@ -1348,6 +1350,10 @@ def _adaptation_prompt(
             "the objective's named invoice and purchase order; do not ask "
             "the user while a matching candidate exists. If none matches, "
             "ask for the exact missing record.\n"
+            "For a split delivery, receiving_step_id remains the primary "
+            "receipt. additional_receipt_steps excludes the primary: "
+            "include there only the other confirmed receipts for this "
+            "delivery, all belonging to the same purchase order.\n"
             if typed else ""
         )
         + "- Do not invent source/action IDs or authority; do not remove "

@@ -128,6 +128,7 @@ def _evidence_ids(request: Any) -> List[str]:
                 request.invoice_step_id,
                 request.purchase_order_step_id,
                 request.receiving_step_id,
+                *(getattr(request, "additional_receipt_steps", []) or []),
                 request.vendor_step_id,
                 request.coa_step_id,
                 request.period_step_id,
@@ -1295,6 +1296,51 @@ def _invoice_patch(
             PURCHASE_ORDER_FIELD_DEFAULTS)
     receiving_fields = dict(
         request.receiving_fields) or dict(RECEIVING_FIELD_DEFAULTS)
+    additional_receipt_steps = list(
+        request.additional_receipt_steps)
+    if additional_receipt_steps:
+        primary_receiving_step_id = request.receiving_step_id
+        if not isinstance(primary_receiving_step_id, str):
+            raise WorkRequestCompileError(
+                "additional receiving steps require an explicit primary "
+                "receiving_step_id")
+        if not primary_receiving_step_id.strip():
+            raise WorkRequestCompileError(
+                "additional receiving steps require an explicit primary "
+                "receiving_step_id")
+        if primary_receiving_step_id != primary_receiving_step_id.strip() or any(
+                character.isspace()
+                for character in primary_receiving_step_id) or len(
+                    primary_receiving_step_id) > 80:
+            raise WorkRequestCompileError(
+                f"malformed primary receiving step ID "
+                f"{primary_receiving_step_id!r}")
+        if request.receiving_fields and dict(
+                request.receiving_fields) != dict(RECEIVING_FIELD_DEFAULTS):
+            raise WorkRequestCompileError(
+                "split deliveries do not support custom receiving_fields")
+        normalized_additional_receipt_steps = []
+        for raw_step_id in additional_receipt_steps:
+            if not isinstance(raw_step_id, str):
+                raise WorkRequestCompileError(
+                    "additional receiving step IDs must be strings")
+            step_id = raw_step_id.strip()
+            if not step_id:
+                raise WorkRequestCompileError(
+                    "additional receiving step IDs must not be blank")
+            if step_id != raw_step_id or any(
+                    character.isspace() for character in step_id):
+                raise WorkRequestCompileError(
+                    f"malformed additional receiving step ID {raw_step_id!r}")
+            if len(step_id) > 80:
+                raise WorkRequestCompileError(
+                    f"malformed additional receiving step ID {step_id!r}")
+            if step_id in normalized_additional_receipt_steps:
+                raise WorkRequestCompileError(
+                    f"duplicate additional receiving step ID {step_id!r}")
+            normalized_additional_receipt_steps.append(step_id)
+        additional_receipt_steps = (
+            normalized_additional_receipt_steps)
     invoice_step_id = _bind_invoice_role(
         assignment, request.invoice_step_id or "", invoice_fields,
         INVOICE_ROLE_REQUIREMENTS["invoice"], "invoice")
@@ -1304,6 +1350,24 @@ def _invoice_patch(
     receiving_step_id = _bind_invoice_role(
         assignment, request.receiving_step_id or "", receiving_fields,
         INVOICE_ROLE_REQUIREMENTS["receiving"], "receiving")
+    if additional_receipt_steps:
+        requested_step_ids = {
+            "invoice_step_id": request.invoice_step_id or "",
+            "purchase_order_step_id": request.purchase_order_step_id or "",
+            "receiving_step_id": request.receiving_step_id or "",
+        }
+        bound_step_ids = {
+            "invoice_step_id": invoice_step_id,
+            "purchase_order_step_id": purchase_order_step_id,
+            "receiving_step_id": receiving_step_id,
+        }
+        for field_name, requested_step_id in requested_step_ids.items():
+            bound_step_id = bound_step_ids[field_name]
+            if bound_step_id != requested_step_id:
+                raise WorkRequestCompileError(
+                    f"split deliveries must bind {field_name} exactly; "
+                    f"requested {requested_step_id!r}, bound "
+                    f"{bound_step_id!r}")
     for step_id in (
             invoice_step_id, purchase_order_step_id, receiving_step_id):
         _step_result(assignment, step_id)
@@ -1317,21 +1381,42 @@ def _invoice_patch(
     receiving_data = _invoice_evidence_shape(
         assignment, receiving_step_id, receiving_fields,
         receiving_fields, INVOICE_ROLE_REQUIREMENTS["receiving"], "receiving")
+    additional_receiving_data = []
+    for step_id in additional_receipt_steps:
+        _step_result(assignment, step_id)
+        _require_verified(assignment, step_id)
+        additional_receiving_data.append(_invoice_evidence_shape(
+            assignment, step_id, receiving_fields, receiving_fields,
+            INVOICE_ROLE_REQUIREMENTS["receiving"], "receiving"))
     line_modes = [
         _invoice_line_items(data) is not None
         for data in (invoice_data, po_data, receiving_data)
     ]
+    line_modes.extend(
+        _invoice_line_items(data) is not None
+        for data in additional_receiving_data)
     if any(line_modes) and not all(line_modes):
         raise WorkRequestCompileError(
             "invoice, purchase order and receiving evidence must all use "
             "line_items records or all use scalar records")
+    if additional_receipt_steps and not all(line_modes):
+        raise WorkRequestCompileError(
+            "split deliveries require invoice, purchase order and all "
+            "receiving evidence to use line_items records")
     if len({
             invoice_step_id, purchase_order_step_id,
             receiving_step_id}) != 3:
         raise WorkRequestCompileError(
             "invoice, purchase order and receiving must be bound to distinct "
             "evidence steps")
-    if any(line_modes) and request.bill_action:
+    if additional_receipt_steps and {
+            invoice_step_id, purchase_order_step_id,
+            receiving_step_id}.intersection(additional_receipt_steps):
+        raise WorkRequestCompileError(
+            "additional receiving steps must not reuse the invoice, purchase "
+            "order or primary receiving step")
+    if (any(line_modes) or additional_receipt_steps) and (
+            request.bill_action):
         raise WorkRequestCompileError(
             "bill creation is not supported for line_items invoices; "
             "review the reconciled evidence only")
@@ -1368,6 +1453,28 @@ def _invoice_patch(
             raise WorkRequestCompileError(
                 f"{label} belongs to purchase order {identity!r}, not the "
                 f"accepted purchase order {po_identity!r}")
+    if additional_receipt_steps:
+        canonical_po_identity = po_identity or str(
+            receiving_data.get(receiving_fields["po_id"]) or "").strip()
+        if not canonical_po_identity:
+            raise WorkRequestCompileError(
+                "split deliveries require receiving evidence with a purchase "
+                "order identity")
+        primary_receiving_po = str(
+            receiving_data.get(receiving_fields["po_id"]) or "").strip()
+        if primary_receiving_po != canonical_po_identity:
+            raise WorkRequestCompileError(
+                "primary receiving evidence must belong to purchase order "
+                f"{canonical_po_identity!r}")
+        for step_id, data in zip(
+                additional_receipt_steps, additional_receiving_data):
+            identity = str(
+                data.get(receiving_fields["po_id"]) or "").strip()
+            if identity != canonical_po_identity:
+                raise WorkRequestCompileError(
+                    f"additional receiving step {step_id!r} belongs to "
+                    f"purchase order {identity!r}, not the accepted purchase "
+                    f"order {canonical_po_identity!r}")
     if request.bill_action:
         from core.action_registry import action_registry
         from core.assignment_planner import _registered_action_effect
@@ -1385,12 +1492,16 @@ def _invoice_patch(
                 "bill creation requires outbound authority")
     reconcile_id = _unique_id(assignment, "invoice-reconcile")
     patch = _base_patch(assignment, request, context)
-    patch["observations"].append({
+    observation = {
         "kind": "resolved_invoice_evidence",
         "invoice_step_id": invoice_step_id,
         "purchase_order_step_id": purchase_order_step_id,
         "receiving_step_id": receiving_step_id,
-    })
+    }
+    if additional_receipt_steps:
+        observation["additional_receipt_steps"] = list(
+            additional_receipt_steps)
+    patch["observations"].append(observation)
     patch["add_steps"] = [{
         "step_id": reconcile_id,
         "title": "Reconcile invoice against purchase and receiving evidence",
@@ -1398,6 +1509,7 @@ def _invoice_patch(
         "adapter": "invoice.reconcile",
         "depends_on": list(dict.fromkeys([
             invoice_step_id, purchase_order_step_id, receiving_step_id,
+            *additional_receipt_steps,
             *([request.vendor_step_id] if request.vendor_step_id else []),
             *([request.coa_step_id] if request.coa_step_id else []),
             *([request.period_step_id] if request.period_step_id else []),
@@ -1421,12 +1533,18 @@ def _invoice_patch(
                     "received_quantity": "received_quantity",
                     "version": "version"}),
             "currency": request.currency or "",
+            **({
+                "additional_receiving": [
+                    f"${{{step_id}.data}}"
+                    for step_id in additional_receipt_steps],
+            } if additional_receipt_steps else {}),
         },
         "effect": "local",
         "requires": [
             {"kind": "receipt", "step_id": step_id, "require": "verified"}
             for step_id in (
-                invoice_step_id, purchase_order_step_id, receiving_step_id)
+                invoice_step_id, purchase_order_step_id, receiving_step_id,
+                *additional_receipt_steps)
         ],
         "required": True,
     }]

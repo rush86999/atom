@@ -24,7 +24,7 @@ The comparison checks supplied organization, vendor, order, item ID, SKU, unit a
 
 ## Review several items on one order
 
-Supply the invoice, order and receipt as three separate records with the same purchase order ID. Each needs a list of line items. Match the exact item IDs across records. The lines can arrive in any order.
+Supply the invoice, order and each receipt as separate records with the same purchase order ID. Each needs a list of line items. Match the exact item IDs across records. The lines can arrive in any order.
 
 | Item | Invoice and order | Received | Amount |
 | --- | --- | --- | --- |
@@ -33,7 +33,15 @@ Supply the invoice, order and receipt as three separate records with the same pu
 
 The two amounts add to CAD 35. With CAD 5 freight and CAD 3 separately stated tax, the expected invoice total is CAD 43. The review keeps kilograms and cases separate and shows each line in invoice order.
 
-Use one line per item ID on each document. A duplicate item, a partial delivery or a receipt still in transit requires review. Multi-line reconciliation produces a comparison only. It cannot create a bill.
+Use one line per item ID on each document. An item repeated within one receipt, an incomplete delivery or goods still in transit require review. Multi-line reconciliation produces a comparison only. It cannot create a bill.
+
+### When an order arrives in several deliveries
+
+Select the verified invoice, order and primary receipt by their exact step IDs. In the work request, list only the other confirmed receipt steps in `additional_receipt_steps` (up to 32). Each receipt needs its own unique `receive_id`. Include the source version when available. Keep unrelated receipts and alternative versions of the same record out of the selection.
+
+For example, if two receipts show 0.75 kg and 1.25 kg of the same item, check that the matched quantity is 2 kg. Open `receipt_contributions` in the calculation result to see which quantity came from each receipt. Compare each ID and version with the source before relying on the total. If a receipt is missing or wrong, correct the selection or the source, refresh the evidence and rerun the comparison. Retain the earlier result for review.
+
+### Preparing the records
 
 The input format uses `line_items` with `item_id` and `unit` on every line. Invoice and order lines require `quantity` and `unit_price`. Receipt lines require `received_quantity` and the receipt must be marked received. Include freight, currency and the stated total on the invoice. Keep line-level discounts, adjustments or tax allocations for separate review.
 

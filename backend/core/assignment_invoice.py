@@ -246,6 +246,223 @@ def _check_invoice_observations(invoice, purchase, receiving, fields,
     return coverage
 
 
+def _combine_receipts(receiving, additional, fields):
+    def fail(concept, reason, question):
+        raise NeedsContext(
+            {
+                "concept": concept,
+                "reason": reason,
+                "question": question,
+                "kind": "missing_evidence",
+            }
+        )
+
+    def ident(value):
+        if value is None or isinstance(value, (bool, dict, list, tuple)):
+            return ""
+        text = _text(value)
+        return text.strip() if isinstance(text, str) and text.strip() else ""
+
+    if not isinstance(receiving, Mapping) or not receiving:
+        fail(
+            "receiving_receipts",
+            "receiving evidence must be a non-empty object",
+            "Which receiving receipts should be combined?",
+        )
+    if not additional:
+        return receiving, []
+    if not isinstance(additional, (list, tuple)):
+        fail(
+            "receiving_receipts",
+            "additional receiving is not a list",
+            "Which receiving receipts should be combined?",
+        )
+    receipts = [receiving]
+    receipts.extend(additional)
+    seen_ids, seen_items, skus, top = set(), {}, {}, {}
+    po_id, contributions, merged, totals, templates = None, [], [], {}, {}
+    for receipt in receipts:
+        if not isinstance(receipt, Mapping):
+            fail(
+                "receiving_receipts",
+                "a receiving receipt is not an object",
+                "Which receiving receipts should be combined?",
+            )
+        rid, receipt_po = ident(receipt.get("receive_id")), ident(receipt.get("po_id"))
+        if not rid:
+            fail(
+                "receiving_receipt",
+                "a receiving receipt has no receive_id",
+                "Which receipt is this evidence from?",
+            )
+        if rid in seen_ids:
+            fail(
+                "receiving_receipt",
+                f"duplicate receive_id {rid}",
+                f"Which receipt {rid} is authoritative?",
+            )
+        seen_ids.add(rid)
+        for name in receipt:
+            token = "".join(ch for ch in str(name).casefold() if ch.isalpha())
+            if any(word in token for word in ("tax", "discount", "adjustment", "freight")):
+                fail(
+                    "receiving_receipt",
+                    f"receipt {rid} has {name} adjustments",
+                    f"Which normalized receipt {rid} is authoritative?",
+                )
+        if not receipt_po:
+            fail(
+                "receiving_receipt",
+                f"receipt {rid} has no po_id",
+                f"What purchase order does receipt {rid} belong to?",
+            )
+        if po_id is None:
+            po_id = receipt_po
+        elif po_id != receipt_po:
+            fail(
+                "receiving_receipt",
+                "receiving receipts have conflicting po_id values",
+                "Which purchase order is authoritative?",
+            )
+        for name in ("quantity", "received_quantity", "unit_price"):
+            if name in receipt:
+                fail(
+                    "receiving_receipt",
+                    f"receipt {rid} mixes scalar {name} with line items",
+                    f"Which line-item {name} is authoritative?",
+                )
+        statuses = [
+            _text(receipt.get(name)).casefold()
+            for name in ("status", "received_status")
+            if name in receipt and _text(receipt.get(name))
+        ]
+        if not statuses or any(status != "received" for status in statuses):
+            fail(
+                "receiving_receipt",
+                f"receipt {rid} is not explicitly received",
+                f"What received status applies to receipt {rid}?",
+            )
+        for name in (
+            "organization_id",
+            "vendor_id",
+            "currency",
+            "supplier_id",
+            "org_id",
+            "tenant_id",
+        ):
+            text = _text(receipt.get(name))
+            if not text:
+                continue
+            normalized = text.casefold() if name == "currency" else text
+            prior = top.get(name)
+            if prior and prior[0] != normalized:
+                fail(
+                    "receiving_identity",
+                    f"receiving receipts have conflicting {name} values",
+                    f"What is the authoritative {name}?",
+                )
+            top.setdefault(name, (normalized, text))
+        lines = receipt.get("line_items")
+        if not isinstance(lines, (list, tuple)) or not lines:
+            fail(
+                "receiving_line_items",
+                f"receipt {rid} has no line items",
+                f"Which line items belong to receipt {rid}?",
+            )
+        source, local = [], set()
+        for line in lines:
+            if not isinstance(line, Mapping):
+                fail(
+                    "receiving_line_item",
+                    "a receiving line item is not an object",
+                    "Which receiving line item is authoritative?",
+                )
+            for name in line:
+                if name not in ("item_id", "unit", "sku", "received_quantity"):
+                    fail(
+                        "receiving_line_item",
+                        f"receipt {rid} has unexpected line field {name}",
+                        "Which normalized receiving line item is authoritative?",
+                    )
+            item_id, unit = ident(line.get("item_id")), _text(line.get("unit"))
+            if not item_id or not unit:
+                fail(
+                    "receiving_line_item",
+                    f"receipt {rid} has a line without item_id or unit",
+                    "Which item and unit does this receiving line identify?",
+                )
+            if item_id in local:
+                fail(
+                    "receiving_line_item",
+                    f"receipt {rid} repeats item {item_id}",
+                    f"Which line for item {item_id} is authoritative?",
+                )
+            local.add(item_id)
+            quantity_text = _text(line.get("received_quantity"))
+            if not quantity_text:
+                fail(
+                    "receiving_line_item",
+                    f"receipt {rid} item {item_id} has no received_quantity",
+                    f"What quantity was received for item {item_id}?",
+                )
+            quantity = _decimal(quantity_text, "receiving line received_quantity")
+            if quantity <= 0:
+                fail(
+                    "receiving_line_item",
+                    f"receipt {rid} item {item_id} has nonpositive quantity",
+                    f"What quantity was received for item {item_id}?",
+                )
+            sku = ident(line.get("sku"))
+            prior = seen_items.get(item_id)
+            if prior is None:
+                seen_items[item_id] = {"unit": unit.casefold(), "sku": sku}
+            else:
+                if prior["unit"] != unit.casefold():
+                    fail(
+                        "receiving_identity",
+                        f"item {item_id} has conflicting units",
+                        f"What unit applies to item {item_id}?",
+                    )
+                if prior["sku"] and sku and prior["sku"] != sku:
+                    fail(
+                        "receiving_identity",
+                        f"item {item_id} has conflicting SKUs",
+                        f"What SKU applies to item {item_id}?",
+                    )
+                if not prior["sku"] and sku:
+                    prior["sku"] = sku
+                    templates[item_id]["sku"] = sku
+            if sku:
+                if skus.get(sku, item_id) != item_id:
+                    fail(
+                        "receiving_identity",
+                        f"SKU {sku} identifies multiple items",
+                        f"Which item does SKU {sku} identify?",
+                    )
+                skus[sku] = item_id
+            if item_id not in totals:
+                totals[item_id] = Decimal(0)
+                templates[item_id] = {"item_id": item_id, "unit": unit}
+                if sku:
+                    templates[item_id]["sku"] = sku
+                merged.append(templates[item_id])
+            totals[item_id] += quantity
+            source.append({"item_id": item_id, "unit": unit, "received_quantity": quantity_text})
+        contributions.append(
+            {
+                "receive_id": rid,
+                "version": _text(receipt.get("version")),
+                "po_id": receipt_po,
+                "line_items": source,
+            }
+        )
+    for row in merged:
+        row["received_quantity"] = str(totals[row["item_id"]])
+    result = {"po_id": po_id, "status": "received", "line_items": merged}
+    result.update({name: text for name, (_, text) in top.items()})
+    return result, contributions
+
+
 def _match_invoice_lines(invoice, purchase, receiving, fields, currency):
     mappings = fields if isinstance(fields, Mapping) else {}
 
@@ -555,6 +772,36 @@ async def _invoice_reconcile(
         "purchase": inputs.get("purchase_order_fields") or {},
         "receiving": inputs.get("receiving_fields") or {},
     }
+    split = "additional_receiving" in inputs
+    contributions = []
+    if split:
+        additional_receiving = inputs["additional_receiving"]
+        if (
+            not isinstance(additional_receiving, list)
+            or not additional_receiving
+            or len(additional_receiving) > 32
+        ):
+            raise NeedsContext({
+                "concept": "additional_receiving",
+                "reason": "additional_receiving must be a non-empty list of at most 32 receipts",
+                "question": "Which additional receiving receipts should be combined?",
+                "kind": "missing_evidence",
+            })
+        receiving_fields = fields["receiving"]
+        if not isinstance(receiving_fields, dict) or any(
+            not isinstance(key, str)
+            or not isinstance(value, str)
+            or value != key
+            for key, value in receiving_fields.items()
+        ):
+            raise NeedsContext({
+                "concept": "receiving_fields",
+                "reason": "additional_receiving requires string identity receiving_fields",
+                "question": "Which receiving field names identify the receiving fields?",
+                "kind": "missing_evidence",
+            })
+        receiving, contributions = _combine_receipts(
+            receiving, inputs["additional_receiving"], fields)
     multiline = any(
         key in payload
         for role, payload in (
@@ -866,6 +1113,8 @@ async def _invoice_reconcile(
             "unit_price": str(unit_price),
         }
         bill_entry = {"bill": bill}
+    if split:
+        summary = f"{summary} from {len(contributions)} receipts"
     return {
         "status": "applied",
         "result_label": result_label,
@@ -886,6 +1135,7 @@ async def _invoice_reconcile(
         "data": {
             "total": str(total),
             "currency": currency,
+            **({"receipt_contributions": contributions} if split else {}),
             **line_data,
             "freight": str(freight),
             "vendor_id": vendor_id,
@@ -900,6 +1150,12 @@ async def _invoice_reconcile(
             **tax_data,
         },
         "evidence_refs": [
+            *[
+                {"kind": "purchase_receive",
+                 "resource_id": contribution["receive_id"],
+                 "version": contribution["version"]}
+                for contribution in contributions
+            ],
             {"kind": "bookkeeping_reconciliation",
              "resource_id": _text(
                  _mapped(invoice, fields["invoice"], "resource_id"))

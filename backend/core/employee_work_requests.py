@@ -132,6 +132,8 @@ class InvoiceReconciliationRequest(BaseModel):
     invoice_step_id: Optional[str] = Field(default=None, max_length=80)
     purchase_order_step_id: Optional[str] = Field(default=None, max_length=80)
     receiving_step_id: Optional[str] = Field(default=None, max_length=80)
+    additional_receipt_steps: List[str] = Field(
+        default_factory=list, max_length=32)
     vendor_step_id: Optional[str] = Field(default=None, max_length=80)
     coa_step_id: Optional[str] = Field(default=None, max_length=80)
     period_step_id: Optional[str] = Field(default=None, max_length=80)
