@@ -583,6 +583,78 @@ def test_source_bound_price_renders_row_and_row_6_evidence():
     assert len(rows) == 1 and rows[0].strip().startswith("|")
 
 
+def test_paired_reply_quote_shows_mixed_line_discounts_without_private_marker():
+    result = calculate_line_items(
+        line_items=[
+            {
+                "item_id": "Service-A",
+                "description": "Service A",
+                "quantity": "1000",
+                "unit": "each",
+                "pack_size": "1",
+                "unit_price": "1.2345",
+                "price_basis": "contract",
+                "currency": "USD",
+                "discount_rate": "0.05",
+                "discount_authority": "private",
+            },
+            {
+                "item_id": "Service-B",
+                "description": "Service B",
+                "quantity": "1000",
+                "unit": "each",
+                "pack_size": "1",
+                "unit_price": "1.2345",
+                "price_basis": "contract",
+                "currency": "USD",
+            },
+        ],
+        currency="USD",
+        freight="0",
+        tax={"basis": "none"},
+        rounding="half_up",
+        scale=2,
+        rounding_authority="agreement:round-half-up-2dp",
+        discount_rules=[],
+    )
+
+    context = _paired_quote_context()
+    context["assignment"]["steps"][0]["result"] = result
+    context["previous_results"]["calculate"] = result
+    content = _compose_paired_reply_quote_content({}, context)
+
+    assert "Discount" in content
+    assert "5%" in content
+    assert "0%" in content
+    assert "1172.78" in content
+    assert "1234.50" in content
+    assert "private" not in content
+
+
+def test_paired_reply_quote_full_price_fixture_has_no_discount_column():
+    content = _compose_paired_reply_quote_content({}, _paired_quote_context())
+    assert "Discount" not in content
+
+
+@pytest.mark.parametrize(
+    "field, inconsistent_value",
+    [
+        ("gross", "999.00"),
+        ("discount_amount", "1.00"),
+        ("discount_rate", "0.05"),
+        ("unit_price", "341.00"),
+        ("quantity", "3"),
+    ],
+)
+def test_paired_reply_quote_rejects_inconsistent_line_fields(
+    field, inconsistent_value
+):
+    context = _paired_quote_context()
+    context["previous_results"]["calculate"]["rows"][0][field] = inconsistent_value
+    with pytest.raises(NeedsContext):
+        _compose_paired_reply_quote_content({}, context)
+
+
 def test_paired_reply_quote_document_uses_only_calculated_lines():
     context = _paired_quote_context()
     content = _compose_paired_reply_quote_content({}, context)

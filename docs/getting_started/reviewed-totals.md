@@ -44,6 +44,12 @@ unit and **4.00 USD** for the line before discounts. Unit prices keep the
 extra digits needed to reproduce the calculation. If an older document
 shows a rounded rate, prepare a fresh quote from the approved source.
 
+When a line has a discount, the paired quote shows a **Discount** column.
+For example, 1,000 units at 3.00 USD with a 5% discount give a line total
+of **2,850.00 USD**. Check the rate against the agreement. The reply draft
+still gives only the final total. If a line disagrees with the recorded
+calculation, check the source and prepare a new quote before using either file.
+
 The lookup needs a unique exact match for each item. If more than one row
 matches, confirm which entry applies before preparing another quote. If the
 currency differs, verify the source and terms. If the workbook changed,
