@@ -48,6 +48,21 @@ To supply a price yourself, turn off source pricing and enter the unit price.
 A manually entered price has no verified workbook row. Review both downloads
 before using either outside Atom.
 
+### Correct a missing price
+
+If one item has no verified price, the whole quote waits. The document
+and reply stay pending. Check the exact item code and the approved price
+sheet before proceeding.
+
+If the price is in a different workbook, select the corrected sheet in
+the open question and choose it for a new quote. This takes you to the
+assignment form. Check the item and price columns, currency, quantities,
+freight and tax before you start. The new quote uses one source version
+for all items.
+
+The earlier run stays in history with its original source. If you no longer
+need it, open that waiting run, verify its ID and choose **Cancel**.
+
 ### When a price column names the currency
 
 A service catalog might have **Code** and **EUR hourly rate** with no
