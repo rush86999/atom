@@ -54,7 +54,7 @@ jest.mock("@/lib/goal-run-api", () => ({
   teachAgentFromRun: jest.fn(),
 }));
 
-import GoalRunDetailPage from "@/pages/goal-runs/[id]";
+import GoalRunDetailPage, { guidanceFor } from "@/pages/goal-runs/[id]";
 import * as api from "@/lib/goal-run-api";
 import type { GoalRun } from "@/lib/goal-run-api";
 
@@ -237,6 +237,59 @@ describe("GoalRunDetailPage journey finish-line (2026-09-10)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("distill-button")).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: /advance/i })).toBeNull();
+  });
+});
+
+describe("GoalRunDetailPage override copy", () => {
+  it("guidance says overrides are logged and lessons are best effort", () => {
+    const pending = guidanceFor(run({
+      status: "paused_hitl",
+      pending_decision: {
+        ts: "", kind: "decision", decision: "ADVANCE", rationale: "review",
+      },
+    }));
+    expect(pending.text).toContain("recorded in the decision log");
+    expect(pending.text).toContain("whether the guidance was saved");
+    expect(pending.text).toContain("lessons on this page");
+    expect(pending.text).not.toMatch(/instant|very next decision/i);
+
+    const stopped = guidanceFor(run({ status: "failed" }));
+    expect(stopped.text).toContain("decision log");
+    expect(stopped.text).not.toMatch(/already taught/i);
+
+    const achieved = guidanceFor(run({ status: "achieved" }));
+    expect(achieved.text).toContain("queues for review");
+    expect(achieved.text).not.toMatch(/whole role learns/i);
+  });
+
+  it("confirms only that the override was recorded", async () => {
+    mockUseUserRole.mockReturnValue(supervisorRole);
+    getGoalRun.mockResolvedValue(run({
+      status: "paused_hitl",
+      pending_decision: {
+        decision: "ASK_HUMAN",
+        rationale: "unclear pricing",
+        decision_id: "dec-1",
+        decision_generation: 1,
+        decision_binding: "bind-1",
+      } as any,
+    }));
+    (toast.success as jest.Mock).mockClear();
+    render(<GoalRunDetailPage />);
+
+    const input = await waitFor(() => screen.getByTestId("guidance-input"));
+    const placeholder = input.getAttribute("placeholder") || "";
+    expect(placeholder).toContain("What should the agent do differently?");
+    expect(placeholder).not.toMatch(/instant/i);
+    fireEvent.change(input, {
+      target: { value: "check the FX rate first" },
+    });
+    fireEvent.click(screen.getByTestId("override-with-guidance"));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(
+      "Override recorded."));
+    expect(toast.success).not.toHaveBeenCalledWith(
+      expect.stringContaining("instant lesson"));
   });
 });
 
@@ -555,6 +608,271 @@ describe("GoalRunDetailPage assignment projection ownership", () => {
     await waitFor(() => screen.getByTestId("goal-run-detail"));
     expect(screen.queryByTestId("assignment-continuation")).toBeNull();
     expect(screen.getByRole("button", { name: /advance/i })).toBeInTheDocument();
+  });
+});
+
+describe("GoalRun native external wait conditions", () => {
+  const externalWait = (
+    event: string,
+    matchExact: Record<string, unknown>,
+    waitingOn: Record<string, unknown> = {},
+  ) => run({
+    status: "waiting",
+    waiting_on: {
+      event,
+      match_exact: matchExact,
+      ...waitingOn,
+    },
+  });
+
+  beforeEach(() => {
+    mockUseUserRole.mockReturnValue(supervisorRole);
+  });
+
+  it.each([
+    {
+      domain: "sales",
+      event: "quote.approved",
+      exact: { quote_id: "Q-00123", revision: 0, approved: false },
+    },
+    {
+      domain: "claims",
+      event: "claim.updated",
+      exact: { claim_id: "CLM-00042", attempt: 0, duplicate: false },
+    },
+  ])("renders the saved $domain event and exact identifiers", async ({ event, exact }) => {
+    getGoalRun.mockResolvedValue(externalWait(event, exact));
+    render(<GoalRunDetailPage />);
+
+    const conditions = await screen.findByTestId("waiting-conditions");
+    expect(conditions.textContent).toContain(event);
+    for (const [key, value] of Object.entries(exact)) {
+      expect(conditions.textContent).toContain(key);
+      expect(conditions.textContent).toContain(String(value));
+    }
+    // The waiting guidance names the same event the conditions show.
+    expect(screen.getByTestId("run-guidance").textContent).toContain(event);
+  });
+
+  it("says when no exact identifiers are configured", async () => {
+    getGoalRun.mockResolvedValue(externalWait("document.ready", {}));
+    render(<GoalRunDetailPage />);
+
+    const conditions = await screen.findByTestId("waiting-conditions");
+    expect(conditions.textContent).toContain("document.ready");
+    expect(conditions.textContent).toContain("No exact identifiers configured.");
+  });
+
+  it("keeps the wait section to known identifiers, not nested or full payloads", async () => {
+    getGoalRun.mockResolvedValue(run({
+      status: "waiting",
+      waiting_on: {
+        event: "quote.updated",
+        match_exact: {
+          quote_id: "Q-001",
+          nested: { secret: "nested-secret" },
+          tags: ["tag-secret"],
+          missing: null,
+        },
+        match: { secret: "match-secret" },
+        payload: { secret: "payload-secret" },
+      },
+    }));
+    render(<GoalRunDetailPage />);
+
+    const conditions = await screen.findByTestId("waiting-conditions");
+    expect(conditions.textContent).toContain("quote_id = Q-001");
+    expect(conditions.textContent).not.toContain("nested-secret");
+    expect(conditions.textContent).not.toContain("tag-secret");
+    expect(conditions.textContent).not.toContain("match-secret");
+    expect(conditions.textContent).not.toContain("payload-secret");
+    expect(conditions.textContent).not.toContain("[object Object]");
+  });
+
+  it("excludes assignment-owned, checkpoint and timer waits but shows external checkpoint.passed events", async () => {
+    getGoalRun.mockResolvedValue(run({
+      status: "waiting",
+      parameters: {
+        task_lifecycle: {
+          task_version: 2,
+          task_revision: { revision: 2 },
+          operations: [],
+        },
+      },
+      decision_log: [{ ts: "2026-11-02T00:00:00Z", kind: "task_created" }],
+      waiting_on: {
+        event: "quote.approved",
+        match_exact: { quote_id: "Q-001" },
+      },
+    }));
+    const assignment = render(<GoalRunDetailPage />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("assignment-continuation")).toBeInTheDocument());
+    expect(screen.queryByTestId("waiting-conditions")).toBeNull();
+    expect(screen.queryByTestId("external-wait")).toBeNull();
+    assignment.unmount();
+
+    getGoalRun.mockResolvedValue(externalWait("human_checkpoint", {
+      hitl_id: "hitl-1",
+    }));
+    const checkpoint = render(<GoalRunDetailPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("goal-run-detail")).toBeInTheDocument());
+    expect(screen.queryByTestId("external-wait")).toBeNull();
+    checkpoint.unmount();
+
+    getGoalRun.mockResolvedValue(externalWait("timer", {
+      due_at: "2026-12-12T10:00:00Z",
+    }));
+    const timer = render(<GoalRunDetailPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("goal-run-detail")).toBeInTheDocument());
+    expect(screen.queryByTestId("external-wait")).toBeNull();
+    timer.unmount();
+
+    // checkpoint.passed is an external event, not the reserved
+    // human_checkpoint wait, so it stays visible as configured conditions.
+    getGoalRun.mockResolvedValue(externalWait("checkpoint.passed", {
+      checkpoint_id: "chk-1",
+    }));
+    render(<GoalRunDetailPage />);
+    const externalCheckpoint = await screen.findByTestId("waiting-conditions");
+    expect(externalCheckpoint.textContent).toContain("checkpoint.passed");
+    expect(externalCheckpoint.textContent).toContain("checkpoint_id");
+    expect(externalCheckpoint.textContent).toContain("chk-1");
+  });
+
+  it("shows configured conditions on an explicit wait_for plan step", async () => {
+    getGoalRun.mockResolvedValue(run({
+      status: "active",
+      plan: [{
+        id: "wait-1",
+        kind: "wait_for",
+        title: "Wait for payment",
+        wait_spec: {
+          event: "invoice.paid",
+          match_exact: {
+            invoice_id: "INV-0007",
+            attempt: 0,
+            settled: false,
+          },
+        },
+      }] as any,
+      cursor: "wait-1",
+    }));
+    render(<GoalRunDetailPage />);
+
+    const conditions = await screen.findByTestId("plan-wait-conditions-wait-1");
+    expect(conditions.textContent).toContain("invoice.paid");
+    expect(conditions.textContent).toContain("invoice_id");
+    expect(conditions.textContent).toContain("INV-0007");
+    expect(conditions.textContent).toContain("attempt");
+    expect(conditions.textContent).toContain("0");
+    expect(conditions.textContent).toContain("settled");
+    expect(conditions.textContent).toContain("false");
+  });
+});
+
+describe("GoalRun rejected WAIT proposal", () => {
+  beforeEach(() => {
+    mockUseUserRole.mockReturnValue(supervisorRole);
+  });
+
+  it("separates the rejected proposal from the configured wait", async () => {
+    getGoalRun.mockResolvedValue(run({
+      status: "paused_hitl",
+      pending_decision: {
+        decision: "ASK_HUMAN",
+        rationale: "The agent needs a matching event before it can wait",
+        invalid_decision: {
+          decision: "WAIT",
+          reason: "missing exact identifiers",
+          wait_spec: {
+            event: "order.paid",
+            match_exact: { order_id: "ORD-0001" },
+          },
+        },
+        decision_id: "dec-wait",
+        decision_generation: 3,
+        decision_binding: "bind-wait",
+      } as any,
+      plan: [{
+        id: "wait-1",
+        kind: "wait_for",
+        title: "Wait for the configured order event",
+        wait_spec: {
+          event: "order.paid",
+          match_exact: { order_id: "ORD-0001", round: "02" },
+        },
+      }] as any,
+      cursor: "wait-1",
+    }));
+    render(<GoalRunDetailPage />);
+
+    const rejected = await screen.findByTestId("rejected-wait");
+    expect(rejected.textContent).toContain("Rejected proposal");
+    expect(rejected.textContent).toContain("WAIT");
+    expect(rejected.textContent).toContain("not a configured condition");
+    expect(rejected.textContent).toContain("Approving alone does not install");
+    expect(rejected.textContent).toContain("Override with guidance");
+
+    const proposed = screen.getByTestId("rejected-wait-proposed");
+    expect(proposed.textContent).toContain("order.paid");
+    expect(proposed.textContent).toContain("order_id");
+    expect(proposed.textContent).toContain("ORD-0001");
+    // Only the configured wait carries the round; the rejected proposal must
+    // not look like it already includes the server's configured condition.
+    expect(proposed.textContent).not.toContain("round");
+    expect(proposed.textContent).not.toContain("02");
+
+    const configured = screen.getByTestId("rejected-wait-configured");
+    expect(configured.textContent).toContain("order.paid");
+    expect(configured.textContent).toContain("order_id");
+    expect(configured.textContent).toContain("ORD-0001");
+    expect(configured.textContent).toContain("round");
+    expect(configured.textContent).toContain("02");
+
+    const planConditions = screen.getByTestId("plan-wait-conditions-wait-1");
+    expect(planConditions.textContent).toContain("order.paid");
+    expect(planConditions.textContent).toContain("ORD-0001");
+    expect(planConditions.textContent).toContain("round");
+
+    const guidance = screen.getByTestId("run-guidance");
+    expect(guidance.textContent).toContain("rejected");
+    expect(guidance.textContent).toContain("Override with guidance");
+  });
+
+  it("carries the current decision binding when the supervisor corrects it", async () => {
+    getGoalRun.mockResolvedValue(run({
+      status: "paused_hitl",
+      pending_decision: {
+        decision: "ASK_HUMAN",
+        rationale: "Rejected wait proposal",
+        invalid_decision: { decision: "WAIT" },
+        decision_id: "dec-wait",
+        decision_generation: 7,
+        decision_binding: "bind-wait",
+      } as any,
+    }));
+    render(<GoalRunDetailPage />);
+
+    await waitFor(() => screen.getByTestId("guidance-input"));
+    expect(screen.queryByTestId("waiting-conditions")).toBeNull();
+
+    fireEvent.change(screen.getByTestId("guidance-input"), {
+      target: { value: "wait for quote Q-00123 before approving" },
+    });
+    fireEvent.click(screen.getByTestId("override-with-guidance"));
+
+    await waitFor(() => expect(resumeGoalRun).toHaveBeenCalledWith(
+      "run-1", false, "wait for quote Q-00123 before approving", "global",
+      {
+        decision_id: "dec-wait",
+        decision_generation: 7,
+        decision_binding: "bind-wait",
+      },
+    ));
   });
 });
 

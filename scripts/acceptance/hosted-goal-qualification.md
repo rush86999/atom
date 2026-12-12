@@ -156,3 +156,20 @@ condition.
 
 This check depends on a structured plan. A task described only in prose,
 a wildcard event, or a step without exact identifiers has no such protection.
+
+### Review a wait in Atom
+
+Open the run in **Goal runs**. For a saved external wait, check the event
+and each exact identifier against the source record. An event name alone
+may cover several records. If Atom paused an invalid proposal, compare
+**Proposed wait** with **Configured on current step** when available.
+
+For a correction specific to this case, choose **This goal only**, enter
+the event and all required fields, then select **Override with guidance**.
+For example, ask the agent to wait for `panel.voted` with `grant_id` equal
+to `G/24` and `round` equal to `02`. Preserve leading zeros.
+
+Check the **Decision log** for the override. If the run has an assigned
+agent, check its lessons separately to confirm the guidance was saved.
+Before trusting the next wait, verify the identifiers again. Guidance
+does not directly edit the plan or install a new wait.
