@@ -11015,7 +11015,25 @@ async def _dataset_aggregate(
             "kind": "missing_evidence",
             "inputs": {"mapping": proposal},
         })
+    if "identity_column" in inputs:
+        identity_column = inputs.get("identity_column")
+        if (not isinstance(identity_column, str)
+                or not identity_column.strip()
+                or identity_column.strip() != identity_column
+                or identity_column.startswith("_")
+                or identity_column not in columns):
+            raise NeedsContext({
+                "concept": "identity_column",
+                "reason": (
+                    "the identity column must be the exact name of an "
+                    "existing non-internal frame column"),
+                "question": "Which column should identify each result row?",
+                "checked_evidence": [f"columns={columns[:40]}"],
+                "kind": "missing_evidence",
+            })
     roles = _infer_roles({"value_column": value_column}, columns)
+    if "identity_column" in inputs:
+        roles["identity_column"] = identity_column
     source = _connected_source_block(resolved, binding)
     source_label = _source_label(source)
     coverage = dict(source.get("coverage") or {})

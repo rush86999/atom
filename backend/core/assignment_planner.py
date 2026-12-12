@@ -174,6 +174,8 @@ def _source_step(
     if aggregate:
         inputs["operation"] = str(
             aggregate.get("operation") or "sum").strip().lower()
+        if "identity_column" in aggregate:
+            inputs["identity_column"] = aggregate["identity_column"]
         if aggregate.get("value_column"):
             inputs["value_column"] = str(aggregate["value_column"])
         if aggregate.get("filters") is not None:
@@ -231,6 +233,8 @@ def _aggregate_sources_step(
         "source_count": len(bindings),
         "operation": str(aggregate.get("operation") or "sum").strip().lower(),
     }
+    if "identity_column" in aggregate:
+        inputs["identity_column"] = aggregate["identity_column"]
     if aggregate.get("value_column"):
         inputs["value_column"] = str(aggregate["value_column"])
     if aggregate.get("filters") is not None:

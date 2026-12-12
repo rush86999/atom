@@ -825,6 +825,95 @@ test("non-sales expense report sum uses the requested total without quote fields
   expect(body.calculation.aggregate.filters).toBeUndefined();
 });
 
+test("row label column shows shareable labels and sends an explicit choice", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "expense-report",
+    sheet: "Expenses",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "expenses-1",
+    source_version: "v1",
+    columns: ["Article", "Stage", "__sheet_row", "__row_id"],
+    numeric_columns: [],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Count rows by article" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "__count__" },
+  });
+  const labelSelect = screen.getByTestId("assignment-row-label-column");
+  expect(within(labelSelect).getAllByRole("option")
+    .map((option) => option.textContent))
+    .toEqual(["Automatic", "Article", "Stage"]);
+  expect(within(labelSelect).queryByRole("option", { name: "__sheet_row" }))
+    .toBeNull();
+  expect(within(labelSelect).queryByRole("option", { name: "__row_id" }))
+    .toBeNull();
+  fireEvent.change(labelSelect, { target: { value: "Article" } });
+  expect(labelSelect).toHaveValue("Article");
+  expect(screen.getByText(/Selected label values appear in the report/))
+    .toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual({
+    aggregate: {
+      operation: "count",
+      identity_column: "Article",
+    },
+  });
+});
+
+test("row label identity column is omitted by default", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "expense-report",
+    sheet: "Expenses",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "expenses-1",
+    source_version: "v1",
+    columns: ["Article", "Stage", "__sheet_row", "Amount"],
+    numeric_columns: ["Amount"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Total expense amount" },
+  });
+  await screen.findByRole("option", { name: "Sum Amount" });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "Amount" },
+  });
+  expect(screen.getByTestId("assignment-row-label-column")).toHaveValue("");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual({
+    aggregate: {
+      operation: "sum",
+      value_column: "Amount",
+    },
+  });
+  expect(body.calculation.aggregate.identity_column).toBeUndefined();
+});
+
 test("scoped expense sum totals only exact matching rows", async () => {
   (listAssignmentSources as jest.Mock).mockResolvedValue([{
     dataset_name: "expense-report",

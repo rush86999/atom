@@ -515,6 +515,7 @@ export function AssignmentPanel({
   const [quotePriceCurrencyConfirmed, setQuotePriceCurrencyConfirmed] =
     useState(false);
   const [rowFilterColumn, setRowFilterColumn] = useState("");
+  const [rowLabelColumn, setRowLabelColumn] = useState("");
   const [rowFilterValue, setRowFilterValue] = useState("");
   const [pendingLaunch, setPendingLaunch] = useState<LaunchIntent | null>(null);
   const [launchReady, setLaunchReady] = useState(false);
@@ -629,6 +630,7 @@ export function AssignmentPanel({
 
   useEffect(() => {
     setRowFilterColumn("");
+    setRowLabelColumn("");
     setRowFilterValue("");
     setQuotePriceMapping({
       item_column: "",
@@ -783,6 +785,11 @@ export function AssignmentPanel({
     && (measure === "__count__"
       || (measure !== "" && measure !== "__custom__"
         && Boolean(selectedSource?.numeric_columns?.includes(measure))));
+  const rowLabelIdentityColumn = ordinaryAggregatePath
+    && rowLabelColumn !== ""
+    && rowScopeColumnOptions.includes(rowLabelColumn)
+      ? rowLabelColumn
+      : undefined;
   const rowScopeApplies = Boolean(selectedSource)
     && !startDraft.employeeDecides
     && !startDraft.discover
@@ -887,6 +894,7 @@ export function AssignmentPanel({
         });
         setCorrectsRunId("");
         setRowFilterColumn("");
+        setRowLabelColumn("");
         setRowFilterValue("");
         setQuotePriceCurrencyMode("column");
         setQuotePriceCurrencyConfirmed(false);
@@ -1039,11 +1047,17 @@ export function AssignmentPanel({
           aggregate: measureValue === "__count__"
             ? {
                 operation: "count",
+                ...(rowLabelIdentityColumn
+                  ? { identity_column: rowLabelIdentityColumn }
+                  : {}),
                 ...(aggregateFilters ? { filters: aggregateFilters } : {}),
               }
             : {
                 operation: "sum",
                 value_column: measureValue,
+                ...(rowLabelIdentityColumn
+                  ? { identity_column: rowLabelIdentityColumn }
+                  : {}),
                 ...(aggregateFilters ? { filters: aggregateFilters } : {}),
               },
         };
@@ -1121,6 +1135,7 @@ export function AssignmentPanel({
       setQuotePriceCurrencyMode("column");
       setQuotePriceCurrencyConfirmed(false);
       setRowFilterColumn("");
+      setRowLabelColumn("");
       setRowFilterValue("");
       setMeasure("");
       setCustomMeasure("");
@@ -1605,6 +1620,28 @@ export function AssignmentPanel({
                 />
               ) : null}
             </div>
+            {ordinaryAggregatePath ? (
+              <div className="space-y-1">
+                <select
+                  value={rowLabelColumn}
+                  onChange={(e) => setRowLabelColumn(e.target.value)}
+                  className="w-full rounded border px-1.5 py-1"
+                  aria-label="Row label column"
+                  data-testid="assignment-row-label-column"
+                >
+                  <option value="">Automatic</option>
+                  {rowScopeColumnOptions.map((column) => (
+                    <option key={column} value={column}>
+                      {column}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-muted-foreground">
+                  Selected label values appear in the report. Choose only
+                  shareable labels.
+                </p>
+              </div>
+            ) : null}
             <p
               className="text-[10px] text-muted-foreground"
               data-testid="assignment-row-scope-note"
