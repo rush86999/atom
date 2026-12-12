@@ -2345,10 +2345,15 @@ test("answers an open prerequisite with the selected authorized source", async (
 
 
 test("an open-question source choice stays independent of the new assignment draft", async () => {
+  const selectedFileName =
+    "quarterly-price-list-alpha-from-preferred-supplier-with-long-file-name.xlsx";
+  const answerFileName =
+    "quarterly-price-list-beta-from-alternate-supplier-with-long-file-name.xlsx";
   (listAssignmentSources as jest.Mock).mockResolvedValue([
     {
       dataset_name: "price-list-a",
       sheet: "Prices",
+      file_name: selectedFileName,
       kind: "workbook",
       source: "onedrive",
       external_id: "price-a",
@@ -2359,6 +2364,7 @@ test("an open-question source choice stays independent of the new assignment dra
     {
       dataset_name: "price-list-b",
       sheet: "Prices",
+      file_name: answerFileName,
       kind: "workbook",
       source: "onedrive",
       external_id: "price-b",
@@ -2402,6 +2408,10 @@ test("an open-question source choice stays independent of the new assignment dra
 
   expect(screen.getByTestId("assignment-answer-source-select"))
     .toHaveValue("price-list-b::Prices");
+  expect(screen.getByTestId("assignment-selected-source-name"))
+    .toHaveTextContent(`${selectedFileName} / Prices`);
+  expect(screen.getByTestId("assignment-answer-source-name"))
+    .toHaveTextContent(`${answerFileName} / Prices`);
   expect(screen.getByTestId("assignment-source-select"))
     .toHaveValue("price-list-a::Prices");
   expect(screen.getByTestId(
