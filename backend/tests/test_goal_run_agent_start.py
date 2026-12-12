@@ -31,7 +31,9 @@ os.environ.setdefault("TESTING", "1")
 
 import core.database as db_mod
 from core.action_registry import action_registry
-from core.models import AgentRegistry, GoalRun, GoalObjective, User, UserRole
+from core.models import (
+    AgentRegistry, Canvas, CanvasAudit, GoalRun, GoalObjective, User, UserRole)
+from tools.canvas_crud_tool import list_canvases, read_canvas
 
 WS = "ws-agent-run"
 CTX = {"workspace_id": WS, "tenant_id": "default",
@@ -136,6 +138,33 @@ class TestAgentStartsRun:
         assert any(d.get("kind") == "started_by_agent"
                    and d.get("agent_id") == "agent-sales"
                    for d in run.decision_log)
+
+    def test_goal_run_canvas_is_audited_and_tool_readable(self, env):
+        result = _start(env)
+        assert result["success"] is True
+        canvas_id = result["started"]["result"]["canvas_id"]
+
+        canvas = env.query(Canvas).filter(Canvas.id == canvas_id).one()
+        audit = env.query(CanvasAudit).filter(
+            CanvasAudit.canvas_id == canvas_id,
+            CanvasAudit.action_type == "goal_run_canvas_create").one()
+        assert audit.user_id == "u-owner"
+        assert audit.agent_id == "agent-sales"
+        assert audit.details_json["title"] == canvas.name
+        # The task instruction is input, never the agent's training output.
+        assert "content" not in audit.details_json
+
+        read = asyncio.run(read_canvas(
+            user_id="u-owner", canvas_id=canvas_id))
+        assert read["success"] is True
+        assert read["title"] == canvas.name
+        assert read["content"] == canvas.content
+
+        listed = asyncio.run(list_canvases(user_id="u-owner"))
+        assert listed["success"] is True
+        match = next(c for c in listed["canvases"]
+                     if c["canvas_id"] == canvas_id)
+        assert match["goal_run_id"] == result["id"]
 
     def test_role_explicit_beats_agent_derivation(self, env):
         result = _start(env, {"goal_id": "goal-a", "role": "field sales"})

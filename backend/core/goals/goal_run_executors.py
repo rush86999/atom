@@ -220,14 +220,19 @@ class GoalRunExecutors:
                 goal_run_id=run["id"],
                 goal_run_step_id=step_id,
             ))
+            # No "content" key here: audit entries attributed to an agent are
+            # treated as authored output for training, so content must only
+            # come from the Canvas fallback above, not this audit record.
             session.add(CanvasAudit(
                 canvas_id=canvas_id,
                 tenant_id=tenant_id,
                 action_type="goal_run_canvas_create",
                 agent_id=run.get("agent_id"),
+                user_id=run.get("created_by") or None,
                 canvas_type=canvas_type,
                 details_json={"goal_run_id": run["id"],
-                              "step_id": step_id},
+                              "step_id": step_id,
+                              "title": title[:255]},
             ))
             session.commit()
         return canvas_id
