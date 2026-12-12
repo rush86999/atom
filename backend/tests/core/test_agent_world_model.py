@@ -436,6 +436,36 @@ class TestBusinessFacts:
         assert facts[1].fact == "All expenses require manager approval"
 
     @pytest.mark.asyncio
+    async def test_get_relevant_business_facts_filters_before_applying_limit(self, world_model_service):
+        """Deleted and outdated facts are skipped before the requested limit is applied."""
+        rows = [
+            {"metadata": {"id": "deleted_fact", "fact": "Deleted packing unit rule", "verification_status": "Deleted"}},
+            {"metadata": {"id": "outdated_fact", "fact": "Outdated packing unit rule", "verification_status": "outdated"}},
+            {"metadata": {"id": "corrected_fact", "fact": "Corrected packing unit rule", "verification_status": "verified"}},
+            {"metadata": {"id": "live_fact", "fact": "Another live packing unit fact", "verification_status": "verified"}},
+            {"metadata": {"id": "extra_live_fact", "fact": "Extra live packing unit fact", "verification_status": "verified"}},
+        ]
+        world_model_service.db.search = Mock(side_effect=lambda **kwargs: rows[:kwargs["limit"]])
+
+        result = await world_model_service.get_relevant_business_facts("packing unit", limit=1)
+        assert [fact.id for fact in result] == ["corrected_fact"]
+        assert world_model_service.db.search.call_count == 1
+
+        world_model_service.db.search.reset_mock()
+        result = await world_model_service.get_relevant_business_facts("packing unit", limit=2)
+        assert [fact.id for fact in result] == ["corrected_fact", "live_fact"]
+        assert world_model_service.db.search.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_get_relevant_business_facts_skips_search_for_non_positive_limit(self, world_model_service):
+        """Zero and negative limits return no facts without searching."""
+        world_model_service.db.search = Mock()
+
+        assert await world_model_service.get_relevant_business_facts("packing unit", limit=0) == []
+        assert await world_model_service.get_relevant_business_facts("packing unit", limit=-1) == []
+        world_model_service.db.search.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_get_relevant_business_facts_empty(self, world_model_service):
         """Test retrieving facts when none found"""
         world_model_service.db.search = Mock(return_value=[])

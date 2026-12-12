@@ -650,13 +650,17 @@ class WorldModelService:
         A-G2: enforces the prompt sensitivity ceiling (default "confidential")
         — restricted-classified facts are filtered at recall time and never
         become prompt candidates."""
+        if limit <= 0:
+            return []
+
         try:
             from core.turn_fact_extractor import prompt_sensitivity_ceiling
 
             _ceiling = prompt_sensitivity_ceiling()
+            # Over-fetch so filtered rows don't consume the recall limit.
             results = await asyncio.to_thread(
                 self.db.search,
-                table_name=self.facts_table_name, query=query, limit=limit
+                table_name=self.facts_table_name, query=query, limit=limit * 3
             )
 
             facts = []
@@ -695,6 +699,8 @@ class WorldModelService:
                         verification_status=meta.get("verification_status", "unverified"),
                         metadata=meta
                     ))
+                    if len(facts) >= limit:
+                        break
                 except (TypeError, ValueError) as row_err:
                     logger.warning(f"Skipping malformed business fact row: {row_err}")
             return facts

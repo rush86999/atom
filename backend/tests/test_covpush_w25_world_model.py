@@ -322,7 +322,7 @@ class TestFacts:
         assert len(facts) == 1
         assert facts[0].fact == "Revenue is 50k MRR"
         assert facts[0].verification_status == "verified"
-        assert svc.db.search.call_args.kwargs["limit"] == 3
+        assert svc.db.search.call_args.kwargs["limit"] == 9  # Three candidates per requested fact before filtering.
 
     async def test_relevant_facts_exception(self, svc):
         svc.db.search.side_effect = RuntimeError("boom")
