@@ -1214,6 +1214,7 @@ def _supplier_review(message: str) -> Dict[str, Any]:
         "order is_inclusive_tax conflicts with bill": "order_is_inclusive_tax_mismatch",
         "order shipping_charge conflicts with bill": "order_shipping_charge_mismatch",
         "order total conflicts with bill": "order_total_mismatch",
+        "order received quantity does not match order quantity": "order_received_quantity_mismatch",
         "receipt bill link requires review": "receipt_bill_link_mismatch",
         "bill purchase order line link requires review": "bill_order_line_link",
         "receipt bill line link requires review": "receipt_bill_line_link",

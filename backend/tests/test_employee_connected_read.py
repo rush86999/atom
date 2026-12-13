@@ -264,6 +264,14 @@ def test_tax_included_in_review_total_and_bounded_fields():
     (44, {}, {}, {}, {}, "bill total does not reconcile", "bill_total_mismatch"),
     (43, {}, {"total": 44}, {}, {"total": 43},
      "order total conflicts with bill", "order_total_mismatch"),
+    (43, {}, {"line_items": [
+        {"item_id": "item-1", "unit": "pcs", "quantity": 10, "rate": 3.5,
+         "quantity_received": 9},
+    ]}, {}, {"line_items": [
+        {"item_id": "item-1", "unit": "pcs", "quantity": 10, "rate": 3.5,
+         "quantity_received": 10},
+    ]}, "order received quantity does not match order quantity",
+     "order_received_quantity_mismatch"),
     (43, {}, {"shipping_charge": 6}, {}, {"shipping_charge": 5},
      "order shipping_charge conflicts with bill", "order_shipping_charge_mismatch"),
     (43, {}, {"tax_total": 4}, {}, {"tax_total": 3},

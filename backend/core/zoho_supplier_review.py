@@ -262,6 +262,9 @@ def _currency(obj, context):
 _VOID_RECEIPT = "void supplier receipt or linked bill"
 _BILL_LINK_REVIEW = "receipt bill link requires review"
 _RECEIPT_QTY_TOTAL_REVIEW = "receipt quantity total requires review"
+_ORDER_RECEIVED_QTY_REVIEW = (
+    "order received quantity does not match order quantity"
+)
 _BILL_PO_LINE_LINK_REVIEW = "bill purchase order line link requires review"
 _RECEIPT_BILL_LINE_LINK_REVIEW = "receipt bill line link requires review"
 
@@ -392,6 +395,16 @@ def _map_lines(obj, context, meta=None):
         quantity_raw = item.get("quantity")
         rate_raw = _first_raw(item, _RATE_KEYS)
         quantity = _quantity(quantity_raw, line_context + " quantity")
+        if context == "order" and "quantity_received" in item:
+            try:
+                received = _quantity(
+                    item.get("quantity_received"),
+                    line_context + " quantity_received",
+                )
+            except ValueError:
+                raise ValueError(_ORDER_RECEIVED_QTY_REVIEW)
+            if received != quantity:
+                raise ValueError(_ORDER_RECEIVED_QTY_REVIEW)
         rate = _decimal_alias(item, _RATE_KEYS, line_context + " rate")
         _line_total(item, quantity, rate, line_context)
 

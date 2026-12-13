@@ -3022,6 +3022,7 @@ export function AssignmentPanel({
               ['order_is_inclusive_tax_mismatch', 'Purchase order tax treatment did not match the bill.'],
               ['order_shipping_charge_mismatch', 'Purchase order shipping charge did not match the bill.'],
               ['order_total_mismatch', 'Purchase order total did not match the bill.'],
+              ['order_received_quantity_mismatch', 'Check the received quantity on each purchase order line against the order and linked receipts.'],
               ['receipt_bill_link_mismatch', 'Receipt bill link requires review.'],
               ['bill_order_line_link', 'Check each bill line against its purchase order line.'],
               ['receipt_bill_line_link', 'Check each receipt line against its bill line.'],
