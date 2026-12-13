@@ -68,7 +68,7 @@ Edition](personal-edition.md).
    |---|---|
    | `POSTGRES_PASSWORD` | Strong database password for Standard/Production Compose. Do not keep the example default. |
    | `SECRET_KEY` | Backend session and signing secret. Generate with `openssl rand -hex 32`. |
-   | `JWT_SECRET_KEY` | Legacy compatibility name. The Production Compose file falls back to it only when `SECRET_KEY` is unset; prefer `SECRET_KEY`. |
+   | `JWT_SECRET_KEY` | Required by the Personal and Standard Compose files alongside `SECRET_KEY`. Set it to the same generated value. Production Compose prefers `SECRET_KEY` and accepts `JWT_SECRET_KEY` as a legacy fallback. |
    | `BYOK_ENCRYPTION_KEY` | Encryption key for stored AI-provider keys. Generate separately. |
    | `NEXTAUTH_SECRET` | Runtime web-auth secret. Generate separately; never bake it into an image. |
    | `NEXTAUTH_URL` | Public frontend origin used for web-auth callbacks. Use the actual scheme and host, not `localhost`, for a remote deployment. |
