@@ -35,11 +35,34 @@ clear request and an unrelated message from your own domain before adding
 connected actions. For example, a room booking and a report of a lost bag
 near the booking desk should take different paths.
 
-The two notification steps are editable. To adapt the workflow, keep the
-matching and unmatched conditions and choose the supported action you want
-on each branch. For instance, test a quote-review category with a notification
-to yourself before attaching a connected action. The starter runs manually
-and sends in-app notifications to its caller.
+### Send only one topic to a particular action
+
+The starter sends **both billing and support** to **Topic matched**.
+For a billing-only workflow, keep just `billing` in **Categories**. Test
+a support request as well as an invoice request before replacing either
+notification with a connected action.
+
+To give each topic a different destination, keep both categories and
+edit the condition on the existing matching connection. Add a separate
+connection for the second topic. For the starter step named `classify`,
+use these conditions.
+
+| Destination | Connection condition |
+| --- | --- |
+| Billing | `${classify.result.result.category} == "billing"` |
+| Support | `${classify.result.result.category} == "support"` |
+| Manual review | `not ${classify.result.result.matched}` |
+
+Replace the original broad match. Leaving it in place alongside a specific
+condition can run both actions. Manual review here catches messages with
+no matching category. A configured category without its own connection
+can go unhandled.
+
+Use the exact category spelling, including spaces. For example, a service
+team could use `quote review` and `service request`. Start with three
+notifications to yourself. Test one example for each destination and
+check that the downloaded receipt shows only the intended branch as
+matched. The starter runs manually until you configure an event source.
 
 ## Create a follow-up goal
 
