@@ -445,6 +445,102 @@ describe("CanvasCapabilityPanel guided decision rules", () => {
     expect(body.manifest.task_policy).toBe("Rule 1: APPROVE when Score is at least 90.");
   });
 
+  it("saves an explicitly selected currency column", async () => {
+    (apiClient.get as jest.Mock).mockResolvedValue({
+      data: { ...STATE, dataset: { columns: ["Ref", "Amount", "Status", "Currency"], row_count: 3 } },
+    });
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    fireEvent.change(screen.getByTestId("capability-guided-subject"), {
+      target: { value: "Ref" },
+    });
+    fireEvent.change(screen.getByTestId("capability-guided-measure"), {
+      target: { value: "Amount" },
+    });
+    fireEvent.change(screen.getByTestId("capability-guided-currency"), {
+      target: { value: "Currency" },
+    });
+    fireEvent.click(screen.getByTestId("capability-save-mappings"));
+
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1));
+    const [, body] = (apiClient.put as jest.Mock).mock.calls[0];
+    expect(body.manifest.data_binding).toMatchObject({
+      subject_field: "Ref",
+      measure_field: "Amount",
+      currency_field: "Currency",
+    });
+  });
+
+  it("displays a saved currency mapping and lets the user clear it", async () => {
+    const loaded = {
+      ...STATE,
+      manifest: {
+        ...STATE.manifest,
+        data_binding: { ...STATE.manifest.data_binding, currency_field: "Currency" },
+      },
+      dataset: { columns: ["Ref", "Amount", "Status", "Currency"], row_count: 3 },
+    };
+    (apiClient.get as jest.Mock).mockResolvedValue({ data: loaded });
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+
+    const currency = screen.getByTestId("capability-guided-currency");
+    expect(currency).toHaveValue("Currency");
+
+    fireEvent.change(currency, { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("capability-save-mappings"));
+
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1));
+    const [, body] = (apiClient.put as jest.Mock).mock.calls[0];
+    expect(body.manifest.data_binding.currency_field).toBe("");
+  });
+
+  it("saves column mappings without rules and leaves policy and assessment mode alone", async () => {
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+
+    const policyBefore = (screen.getByTestId("capability-guided-policy") as HTMLTextAreaElement).value;
+    fireEvent.change(screen.getByTestId("capability-guided-currency"), {
+      target: { value: "Amount" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save column mappings/i }));
+
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1));
+    const body = (apiClient.put as jest.Mock).mock.calls[0][1];
+    expect(body.manifest.data_binding).toMatchObject({
+      subject_field: "Ref",
+      measure_field: "Amount",
+      status_field: "Status",
+      currency_field: "Amount",
+    });
+    expect(body.manifest.decision_rules).toBeUndefined();
+    expect(body.manifest.assessment_mode).toBeUndefined();
+    expect(body.manifest.task_policy).toBe("policy");
+    expect(screen.getByTestId("capability-guided-policy")).toHaveValue(policyBefore);
+  });
+
+  it("keeps an unsaved guided rule when saving column mappings", async () => {
+    (apiClient.get as jest.Mock).mockResolvedValue({ data: deterministicState("policy") });
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+
+    const policyBefore = (screen.getByTestId("capability-guided-policy") as HTMLTextAreaElement).value;
+    fireEvent.change(screen.getByDisplayValue("Score threshold"), {
+      target: { value: "Unsaved basis" },
+    });
+    expect(screen.getByDisplayValue("Unsaved basis")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Save column mappings/i }));
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByDisplayValue("Unsaved basis")).toBeInTheDocument();
+    expect(screen.getByTestId("capability-guided-policy")).toHaveValue(policyBefore);
+  });
+
   it("reload presents updated policy after a stale export before retry", async () => {
     const snap = (version: string) => {
       const state = deterministicState(`policy ${version}`);

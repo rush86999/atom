@@ -309,6 +309,7 @@ function guidedStateFromManifest(manifest: Record<string, any> | undefined) {
             subject_field: String(binding.subject_field || ""),
             measure_field: String(binding.measure_field || ""),
             status_field: String(binding.status_field || ""),
+            currency_field: String(binding.currency_field || ""),
         },
         rules,
     };
@@ -623,7 +624,7 @@ export function CanvasCapabilityPanel({
         onChanged?.();
     }, [applyFetchedState, call, canvasId, onChanged]);
 
-    const saveManifest = async (manifest?: any) => {
+    const saveManifest = async (manifest?: any, mappingsOnly = false) => {
         let parsed = manifest;
         const fromAdvancedJson = manifest === undefined;
         if (fromAdvancedJson) {
@@ -634,18 +635,42 @@ export function CanvasCapabilityPanel({
         if (data) {
             setManifestText(JSON.stringify(data.manifest, null, 2));
             setState((prev) => ({ ...(prev || {}), manifest: data.manifest, operations: data.operations || prev?.operations, revision: data.revision, policy_revision: data.policy_revision }));
-            const guided = guidedStateFromManifest(data.manifest);
-            const policy = guidedPolicyFromManifest(data.manifest, guided.rules);
-            setGuidedMode(guided.mode);
-            setGuidedDecisions(guided.decisionsText);
-            setGuidedBinding(guided.binding);
-            setGuidedPolicy(policy.text);
-            setGuidedPolicyAuto(policy.automatic);
-            setGuidedEditable(Array.isArray(data.manifest?.editable_fields) ? data.manifest.editable_fields : []);
-            setGuidedRules(guided.rules);
+            if (!mappingsOnly) {
+                const guided = guidedStateFromManifest(data.manifest);
+                const policy = guidedPolicyFromManifest(data.manifest, guided.rules);
+                setGuidedMode(guided.mode);
+                setGuidedDecisions(guided.decisionsText);
+                setGuidedBinding(guided.binding);
+                setGuidedPolicy(policy.text);
+                setGuidedPolicyAuto(policy.automatic);
+                setGuidedEditable(Array.isArray(data.manifest?.editable_fields) ? data.manifest.editable_fields : []);
+                setGuidedRules(guided.rules);
+            }
             onChanged?.();
         }
         return data;
+    };
+
+    const saveColumnMappings = async () => {
+        if (!hasManifest || busy || !state?.manifest) return;
+        let currentManifest: any;
+        try {
+            currentManifest = JSON.parse(manifestText);
+        } catch {
+            setError("Manifest is not valid JSON");
+            return;
+        }
+        if (JSON.stringify(currentManifest) !== JSON.stringify(state.manifest)) {
+            setError("Cannot save column mappings with unsaved advanced JSON changes");
+            return;
+        }
+        await saveManifest({
+            ...state.manifest,
+            data_binding: {
+                ...(state.manifest.data_binding || {}),
+                ...guidedBinding,
+            },
+        }, true);
     };
 
     const addGuidedRule = () => {
@@ -816,6 +841,7 @@ export function CanvasCapabilityPanel({
                 subject_field: guidedBinding.subject_field,
                 measure_field: guidedBinding.measure_field,
                 status_field: guidedBinding.status_field,
+                currency_field: guidedBinding.currency_field,
             },
             editable_fields: guidedEditable.filter((field) => guidedFields.includes(field)),
             assessment_mode: "deterministic",
@@ -1243,11 +1269,12 @@ export function CanvasCapabilityPanel({
                                         className="mt-0.5 w-full rounded border border-zinc-200 dark:border-white/10 bg-transparent px-2 py-1 text-xs"
                                     />
                                 </label>
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1" data-testid="capability-guided-binding">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1" data-testid="capability-guided-binding">
                                     {([
                                         ["subject_field", "Row ID / subject", "capability-guided-subject"],
                                         ["measure_field", "Measure / amount", "capability-guided-measure"],
                                         ["status_field", "Status (optional)", "capability-guided-status"],
+                                        ["currency_field", "Currency (optional)", "capability-guided-currency"],
                                     ] as const).map(([key, label, testId]) => (
                                         <label key={key} className="text-[10px] text-zinc-500">
                                             {label}
@@ -1267,6 +1294,19 @@ export function CanvasCapabilityPanel({
                                         </label>
                                     ))}
                                 </div>
+                                <p className="text-[10px] text-zinc-500">For money, choose the currency column to keep totals separate.</p>
+                                    <div className="flex justify-end">
+                                        <Button
+                                            type="button"
+                                            onClick={saveColumnMappings}
+                                            disabled={!hasManifest || busy !== null}
+                                            data-testid="capability-save-mappings"
+                                            className="inline-flex items-center gap-1"
+                                        >
+                                            <Save className="h-3.5 w-3.5" />
+                                            Save column mappings
+                                        </Button>
+                                    </div>
                                 <label className="block text-[10px] text-zinc-500">
                                     Policy summary (shown to reviewers; generated from the rules if left blank)
                                     <textarea

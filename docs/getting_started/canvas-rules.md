@@ -132,6 +132,20 @@ again. Compare the draft with the expected groups before selecting
 Only D and E should change after the edits. The original CSV still has
 two blanks. The corrections belong to the Canvas snapshot.
 
+## Verify which workbook supplied the data
+
+For a connected table, open the exported XLSX file and select
+**Provenance**. Compare `upstream_provider`, `upstream_external_id`
+and `upstream_sheet_name` with the file and tab you intended to use.
+The `upstream_content_hash` identifies the connected data used at
+import. The `source_version` identifies the local Canvas snapshot.
+
+Save a copy before correcting a value. Export again after the edit.
+The snapshot version should change and the upstream hash should stay
+the same. A Canvas edit leaves the connected workbook untouched.
+If the source itself changed, refresh the binding and review the new
+rows before relying on the result.
+
 ## Check what an approval covers
 
 Before approving, compare the record IDs, decisions and evidence with
@@ -214,3 +228,26 @@ Both calculations should select the same two rows. Check their source
 references before using the result. A column name such as **Discount** or
 **Account Balance** can also be summed. Use the full column name and ask
 for one calculation at a time.
+
+## Keep currencies separate when calculating a sum
+
+Bind a CSV with these four columns to a table Canvas.
+
+```csv
+Ref,Amount,Currency,Status
+A,10.004,USD,Open
+B,10.004,USD,Open
+C,9.50,CAD,Open
+D,999.00,CAD,Closed
+```
+
+Under **Data operations**, set **Row ID / subject** to **Ref**,
+**Measure / amount** to **Amount**, **Status** to **Status** and
+**Currency** to **Currency**. Choose **Save column mappings**. You can
+save these fields without creating a decision rule.
+
+Enter `sum Amount for Open rows` and choose **Calculate**. Check for
+**USD 20.01** and **CAD 9.50**. The two USD amounts add up to 20.008
+before rounding. Row D is closed and contributes nothing. Atom does
+not convert currencies. If the source changes, check the mappings again
+before using a total.
