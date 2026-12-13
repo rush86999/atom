@@ -105,7 +105,12 @@ function canLinkCorrection(summary: AssignmentSummary): boolean {
     && summary.can_link_correction === true;
 }
 
-function sourceKey(source: AssignmentSource): string {
+type SourceKeyFields = Pick<
+  AssignmentSource,
+  "document_id" | "source" | "external_id" | "dataset_name" | "sheet"
+>;
+
+function sourceKey(source: SourceKeyFields): string {
   if (source.document_id) return `document:${source.document_id}`;
   const provider = typeof source.source === "string" ? source.source.trim() : "";
   const externalId = typeof source.external_id === "string" ? source.external_id.trim() : "";
@@ -282,6 +287,7 @@ type ReviewSource = {
   originalFileName: string | null;
   datasetName: string | null;
   sheet: string | null;
+  sourceReference: string | null;
   sourceVersion: string | null;
   rowCount: number | null;
 };
@@ -487,6 +493,26 @@ function reviewLessons(value: unknown): ReviewLesson[] {
   });
 }
 
+function sourceReferenceFor(fields: Record<string, unknown>): string | null {
+  const source = typeof fields.source === "string" ? fields.source : "";
+  const externalId = typeof fields.external_id === "string" ? fields.external_id : "";
+  const datasetName = typeof fields.dataset_name === "string" ? fields.dataset_name : "";
+  const sheet = typeof fields.sheet === "string" ? fields.sheet : "";
+  if (!source.trim() || !externalId.trim() || !datasetName.trim() || !sheet.trim()) {
+    return null;
+  }
+  const documentId = typeof fields.document_id === "string" ? fields.document_id : null;
+  return `#${shortFingerprint(
+    sourceKey({
+      document_id: documentId,
+      source,
+      external_id: externalId,
+      dataset_name: datasetName,
+      sheet,
+    }),
+  )}`;
+}
+
 function reviewSources(value: unknown): ReviewSource[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item) => {
@@ -499,6 +525,7 @@ function reviewSources(value: unknown): ReviewSource[] {
       originalFileName: textValue(fields.original_file_name),
       datasetName: textValue(fields.dataset_name),
       sheet: textValue(fields.sheet),
+      sourceReference: sourceReferenceFor(fields),
       sourceVersion: textValue(fields.source_version),
       rowCount: rowCountValue(fields.row_count),
     };
@@ -614,6 +641,12 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
                     ) : null}
                     {source.sheet ? (
                       <EvidenceField label="Sheet" value={source.sheet} />
+                    ) : null}
+                    {source.sourceReference ? (
+                      <EvidenceField
+                        label="Source reference"
+                        value={source.sourceReference}
+                      />
                     ) : null}
                     {source.sourceVersion ? (
                       <EvidenceField

@@ -3719,6 +3719,44 @@ async def advance_assignment(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+def _same_business_source(previous: Dict[str, Any], current: Dict[str, Any]) -> bool:
+    def text(binding: Dict[str, Any], keys: tuple) -> str:
+        return str(next((binding.get(key) for key in keys
+                         if binding.get(key)), "")).strip()
+    def name(binding: Dict[str, Any]) -> str:
+        return text(binding, ("original_file_name", "file_name")).lower()
+    def catalog(binding: Dict[str, Any]) -> bool:
+        return text(binding, ("representation",)) == "parquet_frame"
+    previous_catalog = catalog(previous)
+    if previous_catalog != catalog(current):
+        return False
+    previous_id = text(previous, ("resource_id",))
+    current_id = text(current, ("resource_id",))
+    same_id = bool(previous_id) and previous_id == current_id
+    if not previous_catalog:
+        previous_name = name(previous)
+        return same_id or (bool(previous_name)
+                           and previous_name == name(current))
+    if (text(previous, ("source", "provider")).lower()
+            != text(current, ("source", "provider")).lower()):
+        return False
+    previous_sheet = text(previous, ("sheet", "entity_name")).lower()
+    current_sheet = text(current, ("sheet", "entity_name")).lower()
+    if not previous_sheet or previous_sheet != current_sheet:
+        return False
+    previous_external = text(previous, ("external_id",))
+    current_external = text(current, ("external_id",))
+    if not previous_external or not current_external:
+        return same_id
+    if previous_external == current_external:
+        return True
+    if (previous_external.startswith("sha1:")
+            and current_external.startswith("sha1:")):
+        previous_name = name(previous)
+        return bool(previous_name) and previous_name == name(current)
+    return False
+
+
 @router.post("/{run_id}/sources")
 async def add_assignment_source(
     run_id: str,
@@ -3756,14 +3794,6 @@ async def add_assignment_source(
     # file uploaded as a new document version. Adding an unrelated authorized
     # source is not a change and must not make the employee repeat accepted
     # business work.
-    def _business_name(binding: Dict[str, Any]) -> str:
-        return str(
-            binding.get("original_file_name") or binding.get("file_name")
-            or "").strip().lower()
-
-    resolved_name = str(
-        resolved.get("original_file_name") or resolved.get("file_name")
-        or "").strip().lower()
     resolved_version = str(resolved.get("source_version") or "")
     same_resource_previous_version = False
     prior_source_step = None
@@ -3776,11 +3806,7 @@ async def add_assignment_source(
         previous_version = str(binding.get("source_version") or "")
         if previous_version and previous_version == resolved_version:
             continue
-        same_resource = str(binding.get("resource_id") or "") == str(
-            resolved.get("resource_id") or "")
-        same_name = bool(resolved_name) and _business_name(
-            binding) == resolved_name
-        if same_resource or same_name:
+        if _same_business_source(binding, resolved):
             same_resource_previous_version = True
             if previous_version and previous_version != resolved_version:
                 prior_source_step = existing_step

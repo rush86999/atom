@@ -3894,6 +3894,56 @@ test("review evidence shows full current identifiers without sensitive extras", 
   expect(content.queryByText("artifact_path")).not.toBeInTheDocument();
 });
 
+test("review evidence source references match colliding workbook option labels", async () => {
+  const evidenceDetail = JSON.parse(JSON.stringify(detail));
+  evidenceDetail.run_id = "run-workbook-source-reference";
+  const externalIds = ["workbook-binding-alpha", "workbook-binding-beta"];
+  const workbookBinding = (externalId: string) => ({
+    original_file_name: "supplier-prices.xlsx",
+    dataset_name: "supplier-prices",
+    sheet: "Prices",
+    source: "upload",
+    external_id: externalId,
+    source_version: "shared-version-2026-07-14",
+    row_count: 10,
+  });
+  const listSource = (externalId: string) => ({
+    ...workbookBinding(externalId),
+    file_name: "supplier-prices.xlsx",
+    kind: "workbook",
+  });
+  evidenceDetail.assignment.sources = [
+    { kind: "workbook", binding: workbookBinding(externalIds[0]) },
+    { kind: "workbook", binding: workbookBinding(externalIds[1]) },
+  ];
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    listSource(externalIds[0]),
+    listSource(externalIds[1]),
+  ]);
+  (getAssignment as jest.Mock).mockResolvedValue(evidenceDetail);
+
+  render(<AssignmentPanel linkedRunId="run-workbook-source-reference" />);
+  const review = await screen.findByTestId("assignment-review-evidence");
+  const sourceSelect = await screen.findByTestId("assignment-source-select");
+  const options = await within(sourceSelect).findAllByRole("option");
+
+  const optionReferences = options
+    .map((option) => (option.textContent ?? "").match(/#[0-9a-z]{7}/)?.[0] ?? "")
+    .filter(Boolean)
+    .sort();
+  const reviewReferences = (review.textContent ?? "")
+    .match(/#[0-9a-z]{7}/g)
+    ?.sort() ?? [];
+
+  expect(options).toHaveLength(2);
+  expect(optionReferences).toHaveLength(2);
+  expect(optionReferences).toEqual(reviewReferences);
+  for (const externalId of externalIds) {
+    expect(review.textContent ?? "").not.toContain(externalId);
+    expect(sourceSelect.textContent ?? "").not.toContain(externalId);
+  }
+});
+
 test("review evidence starts collapsed and resets when the run changes", async () => {
   const first = JSON.parse(JSON.stringify(detail));
   first.run_id = "run-a";
