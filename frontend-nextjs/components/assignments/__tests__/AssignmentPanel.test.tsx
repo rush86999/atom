@@ -4045,6 +4045,7 @@ test("completed assignment hides unfinished-work controls but keeps the result, 
     assignment: {
       ...detail.assignment,
       status: "completed",
+      teaching_revision: "untrained",
       mappings: [{
         concept: "amount",
         column: "Amount",
@@ -4072,8 +4073,34 @@ test("completed assignment hides unfinished-work controls but keeps the result, 
   expect(within(panel).queryByRole("button", { name: "Reassess teaching" })).not.toBeInTheDocument();
   expect(within(panel).queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   expect(within(panel).getByText(/Result: 42 USD/)).toBeInTheDocument();
+  expect(within(panel).getByText(/Plan revision/)).toBeInTheDocument();
+  expect(within(panel).queryByText(/teaching untrained/i)).not.toBeInTheDocument();
+  expect(within(panel).queryByTestId("teaching-snapshot-note")).not.toBeInTheDocument();
   expect(within(panel).getByTestId("assignment-download-doc-1")).toBeInTheDocument();
   expect(within(panel).getByTestId("mapping-correct-amount")).toBeInTheDocument();
+});
+
+test("completed assignment shows criteria met as the business outcome basis", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    employee_job: {
+      ...detail.employee_job,
+      business_outcome: {
+        state: "satisfied",
+        basis: "criteria_met",
+        verdict: null,
+      },
+    },
+    assignment: {
+      ...detail.assignment,
+      status: "completed",
+      teaching_revision: "untrained",
+    },
+  });
+  render(<AssignmentPanel />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  expect(within(panel).getByTestId("assignment-employee-job")).toHaveTextContent(/criteria met/i);
 });
 
 test("waiting assignment still offers cancellation", async () => {
