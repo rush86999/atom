@@ -433,3 +433,107 @@ def test_invalid_legacy_policy_forces_reassessment(db, user, approved):
 
     set_manifest(db, canvas, user, _manifest())
     assert _assess(db, canvas, user)["certified"] is True
+
+
+@pytest.mark.parametrize("op", ["gt", "gte", "lt", "lte", "eq", "ne"])
+def test_policy_revision_versions_numeric_comparisons(op):
+    from core.canvas_capability_service import _sha256_json, policy_revision
+
+    manifest = _manifest()
+    manifest["decision_rules"] = [{
+        "decision": "APPROVE",
+        "when": [{"field": "Amount", "op": op, "value": 100}],
+        "basis": "Numeric comparison.",
+    }]
+    legacy_policy = {
+        "task_policy": manifest.get("task_policy") or "",
+        "decision_options": manifest.get("decision_options") or [],
+        "teaching_context": manifest.get("teaching_context") or {},
+        "assessment_mode": "deterministic",
+        "decision_rules": manifest.get("decision_rules") or [],
+    }
+
+    assert policy_revision(manifest) != _sha256_json(legacy_policy)[:16]
+
+
+def test_policy_revision_tolerates_malformed_legacy_rules():
+    from core.canvas_capability_service import policy_revision
+
+    manifest = _manifest()
+    manifest["decision_rules"] = [
+        None,
+        "not-a-rule",
+        {"when": None},
+        {"when": [None, {"op": None}, {"op": "contains"}]},
+    ]
+
+    assert isinstance(policy_revision(manifest), str)
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_numeric_semantics_policy_revision_stales_assessment(
+        db, user, approved):
+    from core.canvas_capability_service import (
+        CapabilityError,
+        _sha256_json,
+        approve_assessment,
+        assessment_authorization,
+    )
+
+    canvas = _prepare(db, user)
+    result = _assess(db, canvas, user)
+    if approved:
+        approve_assessment(db, canvas, user, result["execution_id"])
+
+    content = deepcopy(canvas.content)
+    manifest = content["capability_manifest"]
+    legacy_policy = {
+        "task_policy": manifest.get("task_policy") or "",
+        "decision_options": manifest.get("decision_options") or [],
+        "teaching_context": manifest.get("teaching_context") or {},
+        "assessment_mode": manifest.get("assessment_mode") or "",
+        "decision_rules": manifest.get("decision_rules") or [],
+    }
+    content["assessment_review"]["policy_revision"] = _sha256_json(
+        legacy_policy)[:16]
+    canvas.content = content
+    db.commit()
+
+    auth = assessment_authorization(canvas, db=db)
+    assert auth["state"] == "stale_assessment"
+
+    with pytest.raises(CapabilityError) as exc_info:
+        approve_assessment(db, canvas, user, result["execution_id"])
+    assert exc_info.value.code == "stale_assessment"
+
+    fresh = _assess(db, canvas, user)
+    assert fresh["execution_id"] != result["execution_id"]
+    assert fresh["certified"] is True
+    assert fresh["authorized"] is False
+    db.expire_all()
+    auth = assessment_authorization(canvas, db=db)
+    assert auth["state"] != "stale_assessment"
+
+
+def test_malformed_numeric_amounts_require_review(db, user):
+    from core.canvas_capability_service import bind_dataset
+
+    canvas = _prepare(db, user)
+    bind_dataset(
+        db, canvas, user,
+        ["Ref", "Amount", "Status", "Note"],
+        [
+            ["R-1", "1__00", "Open", "alpha"],
+            ["R-2", "1e999", "Open", "beta"],
+            ["R-3", "1.50e2", "Open", "gamma"],
+        ],
+        source={"file_name": "numbers.csv", "sha256": "test-sha"},
+    )
+
+    result = _assess(db, canvas, user)
+    by_subject = {item["subject_id"]: item for item in result["assessments"]}
+    assert by_subject["R-1"]["decision"] == "REVIEW"
+    assert by_subject["R-1"]["unresolved_requirements"]
+    assert by_subject["R-2"]["decision"] == "REVIEW"
+    assert by_subject["R-2"]["unresolved_requirements"]
+    assert by_subject["R-3"]["decision"] == "APPROVE"

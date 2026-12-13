@@ -607,6 +607,7 @@ def manifest_revision(manifest: Dict[str, Any]) -> str:
 
 
 def policy_revision(manifest: Dict[str, Any]) -> str:
+    manifest = manifest if isinstance(manifest, dict) else {}
     policy = {
         "task_policy": manifest.get("task_policy") or "",
         "decision_options": manifest.get("decision_options") or [],
@@ -620,7 +621,27 @@ def policy_revision(manifest: Dict[str, Any]) -> str:
     # manifests intentionally keep the prior hash.
     if manifest.get("assessment_mode") == "deterministic":
         policy["assessment_mode"] = "deterministic"
-        policy["decision_rules"] = manifest.get("decision_rules") or []
+        decision_rules = manifest.get("decision_rules") or []
+        policy["decision_rules"] = decision_rules
+        # Numeric comparison semantics are part of the effective policy only
+        # when the rules actually use a comparison operator. Older manifests
+        # without one keep their prior revision.
+        numeric_ops = {"gt", "gte", "lt", "lte", "eq", "ne"}
+        if isinstance(decision_rules, list):
+            for rule in decision_rules:
+                if not isinstance(rule, dict):
+                    continue
+                conditions = rule.get("when")
+                if not isinstance(conditions, list):
+                    continue
+                if any(
+                    isinstance(condition, dict)
+                    and isinstance(condition.get("op"), str)
+                    and condition["op"].strip().lower() in numeric_ops
+                    for condition in conditions
+                ):
+                    policy["numeric_semantics_version"] = 1
+                    break
     return _sha256_json(policy)[:16]
 
 

@@ -120,6 +120,8 @@ def _decimal(value: Any) -> "tuple[Optional[Decimal], bool]":
     """Return (value, invalid). Non-finite/malformed input is invalid."""
     if _is_absent(value):
         return None, False
+    if not _is_finite_threshold(value):
+        return None, True
     try:
         parsed = Decimal(_text(value))
     except (InvalidOperation, ValueError):

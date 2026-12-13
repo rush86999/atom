@@ -95,6 +95,75 @@ def test_nan_does_not_match_a_text_rule_either():
     assert out["decision"] in {"APPROVE", "REVIEW"}
 
 
+@pytest.mark.parametrize("amount,threshold", [
+    ("1__00", 100), ("_200", 100), ("100_", 100),
+    ("2_5_0", 100), ("1e999", 100),
+    (100, "1__00"), (100, "_200"), (100, "100_"),
+    (100, "2_5_0"), (100, "1e999"),
+])
+def test_malformed_numeric_source_is_unknown(amount, threshold):
+    rules = [
+        {"decision": "APPROVE", "when": [
+            {"field": "Amount", "op": "gte", "value": threshold}],
+         "basis": "amount"},
+    ]
+    out = evaluate_row({"Amount": amount}, rules)
+    assert out["decision"] == "REVIEW"
+
+
+@pytest.mark.parametrize("amount", ["1__00", "_200", "100_", "2_5_0", "1e999"])
+def test_malformed_numeric_source_does_not_override_an_earlier_deny(amount):
+    rules = [
+        {"decision": "DENY", "when": [
+            {"field": "Amount", "op": "eq", "value": amount}],
+         "basis": "exact malformed id"},
+        {"decision": "APPROVE", "when": [
+            {"field": "Amount", "op": "gte", "value": 100}],
+         "basis": "amount"},
+    ]
+    out = evaluate_row({"Amount": amount}, rules)
+    assert out["decision"] != "APPROVE"
+
+
+@pytest.mark.parametrize("op,value,expected", [
+    ("gte", "1e2", "100"),
+    ("lt", "2.5e-1", "0.5"),
+    ("gt", "-1e2", "-200"),
+    ("lte", 0, "0"),
+])
+def test_numeric_comparisons_keep_zero_negative_and_scientific_notation(
+        op, value, expected):
+    rules = [
+        {"decision": "APPROVE", "when": [
+            {"field": "Amount", "op": op, "value": expected}],
+         "basis": "amount"},
+    ]
+    assert evaluate_row({"Amount": value}, rules)["decision"] == "APPROVE"
+
+
+@pytest.mark.parametrize("op,value,expected", [
+    ("eq", "100", "1e2"),
+    ("ne", "101", "1e2"),
+])
+def test_eq_ne_compare_canonical_thresholds_numerically(op, value, expected):
+    rules = [
+        {"decision": "APPROVE", "when": [
+            {"field": "Amount", "op": op, "value": expected}],
+         "basis": "amount"},
+    ]
+    assert evaluate_row({"Amount": value}, rules)["decision"] == "APPROVE"
+
+
+@pytest.mark.parametrize("label", ["gold", "nan", "1__00", "_200"])
+def test_eq_keeps_literal_text_labels(label):
+    rules = [
+        {"decision": "APPROVE", "when": [
+            {"field": "Code", "op": "eq", "value": label}],
+         "basis": "exact label"},
+    ]
+    assert evaluate_row({"Code": label}, rules)["decision"] == "APPROVE"
+
+
 def test_v3_blank_risk_does_not_abstain():
     out = evaluate_row(
         {"Ref": "Q-010", "Amount": 100, "Status": "Open", "Risk": "",
