@@ -14,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 from numbers import Number
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from core.method_operands import _KNOWN_CURRENCY_CODES
 from core.assignment_executor import (
     NeedsContext,
     register_assignment_adapter,
@@ -324,13 +325,28 @@ def price_term_columns(columns: Sequence[Any]) -> List[str]:
     ]
     return list(dict.fromkeys(selected))
 
-
 _NON_SELLING_QUOTE_PRICE_KEYS = frozenset({
     "cost", "unitcost", "costprice", "internalcost", "landedcost",
     "purchaseprice", "purchasecost", "vendorcost", "suppliercost",
     "wholesalecost", "total", "linetotal", "grandtotal", "subtotal",
     "extendedprice", "quantity", "qty", "tax", "taxrate", "discount",
     "freight", "shipping", "margin"})
+
+
+def _header_currency_codes_and_field_key(column: Any):
+    """Return distinct known currency codes and the remaining field key."""
+    if not isinstance(column, str):
+        return [], column
+    codes = []
+    field_tokens = []
+    for token in re.findall(r"[^\W_]+", column):
+        code = token.upper()
+        if code in _KNOWN_CURRENCY_CODES:
+            if code not in codes:
+                codes.append(code)
+        else:
+            field_tokens.append(token)
+    return codes, _field_key("".join(field_tokens))
 
 
 def is_quote_price_candidate(
@@ -360,9 +376,12 @@ def is_quote_price_candidate(
         if underscore_number is not None and int(number_text) < 2:
             break
         base = match.group(1)
-    if _field_key(base) in _NON_SELLING_QUOTE_PRICE_KEYS:
+    _, field_key = _header_currency_codes_and_field_key(base)
+    if not field_key:
+        return True
+    if field_key in _NON_SELLING_QUOTE_PRICE_KEYS:
         return False
-    if _price_term_kind(base, source):
+    if _price_term_kind(field_key):
         return False
     return True
 
@@ -1114,6 +1133,21 @@ def resolve_price_lookup_lines(
                 f"Which currency applies to {item_id}?",
                 subjects=[item_id])
         line_currency = line_currency.upper()
+        price_column_codes, _ = _header_currency_codes_and_field_key(
+            price_column)
+        if price_column_codes and set(price_column_codes) != {line_currency}:
+            raise _price_lookup_gap(
+                f"Price column {price_column!r} lists "
+                f"{', '.join(price_column_codes)}, but the quote for "
+                f"{item_id} uses {line_currency}.",
+                f"Which currency governs {item_id}?",
+                subjects=[item_id],
+                checked=[
+                    f"line={line_currency}",
+                    f"column={price_column!r}",
+                    f"column_currencies={','.join(price_column_codes)}",
+                    f"item={item_id}",
+                ])
         if confirmed_mode:
             if line_currency != confirmed_currency:
                 raise _price_lookup_gap(
@@ -1295,6 +1329,21 @@ def lines_from_rows(
                 "question": f"What currency applies to {item_id}?",
                 "affected_subjects": [item_id],
                 "kind": "missing_evidence",
+            })
+        line_currency = str(line["currency"]).strip().upper()
+        unit_price_codes, _ = _header_currency_codes_and_field_key(
+            mapped_unit_price)
+        if unit_price_codes and set(unit_price_codes) != {line_currency}:
+            raise NeedsContext({
+                "concept": "quote_row",
+                "reason": (
+                    f"Price column {mapped_unit_price!r} lists "
+                    f"{', '.join(unit_price_codes)}, but the quote for "
+                    f"{item_id} uses {line_currency}."
+                ),
+                "question": f"Which currency applies to {item_id}?",
+                "affected_subjects": [item_id],
+                "kind": "business_decision",
             })
         raw_discount = value("discount")
         if raw_discount not in (None, ""):

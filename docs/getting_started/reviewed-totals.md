@@ -221,6 +221,17 @@ no currency column, enter **EUR**, and confirm it applies to every selected
 service. For two hours at 28.50 EUR per hour, check for 57.00 EUR before
 tax or additional charges. Atom does not convert currencies.
 
+Check the price heading against the currency you intend to quote. For
+example, **Unit Price (CAD)** conflicts with a USD quote even if a separate
+**Currency** cell says USD. Atom holds the document and draft until you
+select a consistent source and start a corrected quote. A currency label
+also leaves **Unit Cost (USD)** and **USD Line Total** ineligible as selling
+prices. You can still use those columns for other calculations.
+
+This check recognizes standalone AUD, CAD, CHF, CNY, EUR, GBP, INR, JPY,
+NZD and USD codes. Check custom abbreviations and symbols yourself.
+A dollar sign alone does not identify the currency.
+
 Use the row currency when the sheet provides one. If the header or selling
 terms are ambiguous, check with the source owner before confirming.
 **Price source** records the confirmed currency alongside the row and

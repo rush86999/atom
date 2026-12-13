@@ -550,6 +550,23 @@ def test_quote_uses_confirmed_currency_without_a_currency_column():
     assert result["calculation_receipt"]["currency"] == "USD"
 
 
+def test_quote_rejects_cad_currency_conflicting_with_confirmed_usd():
+    rows = _confirmation_rows()
+    price_column = "Unit Price (CAD)"
+    for row in rows:
+        row[price_column] = row.pop("Price")
+    inputs = _confirmation_inputs()
+    inputs["price_lookup"]["price_column"] = price_column
+    with pytest.raises(NeedsContext) as error:
+        _calculate(
+            inputs,
+            _context(_read_result(rows=rows)),
+        )
+    gap = error.value.gap
+    assert "CAD" in str(gap)
+    assert "USD" in str(gap)
+
+
 def test_quote_rejects_mixed_currency_column_and_confirmation():
     inputs = _confirmation_inputs()
     inputs["price_lookup"]["currency_column"] = "Currency"

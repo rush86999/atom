@@ -11,6 +11,27 @@ from tests import test_assignment_routes as routes
 
 route_env = routes.route_env
 
+_MAPPED_PRICE_HEADERS = (
+    "Unit Cost",
+    "Purchase Price",
+    "Unit Cost (USD)",
+    "Purchase Price USD",
+    "USD Line Total",
+    "Quantity (USD)",
+    "Unit Price (CAD)",
+    "EUR Unit Price",
+    "Price USD/CAD",
+    "Unit Price (USD)",
+)
+_COST_PRICE_HEADERS = (
+    "Unit Cost",
+    "Purchase Price",
+    "Unit Cost (USD)",
+    "Purchase Price USD",
+    "USD Line Total",
+    "Quantity (USD)",
+)
+
 
 @pytest.mark.parametrize("unit,pack,basis,allowed,header,first,second,ext", [
     ("each", 1, "Contract", True, None, None, None, None),
@@ -89,6 +110,23 @@ route_env = routes.route_env
     ("each", 1, "contract", False, "Unit Cost", 6.25, None, "xlsx"),
     ("each", 1, "contract", False, "Purchase Price", 6.25, None, "csv"),
     ("each", 1, "contract", False, "Purchase Price", 6.25, None, "xlsx"),
+    ("each", 1, "contract", False, "Unit Cost (USD)", 6.25, None, "csv"),
+    ("each", 1, "contract", False, "Unit Cost (USD)", 6.25, None, "xlsx"),
+    ("each", 1, "contract", False, "Purchase Price USD", 6.25, None, "csv"),
+    ("each", 1, "contract", False, "Purchase Price USD", 6.25, None, "xlsx"),
+    ("each", 1, "contract", False, "USD Line Total", 12.5, None, "csv"),
+    ("each", 1, "contract", False, "USD Line Total", 12.5, None, "xlsx"),
+    ("each", 1, "contract", False, "Quantity (USD)", 99, None, "csv"),
+    ("each", 1, "contract", False, "Quantity (USD)", 99, None, "xlsx"),
+    # Currency-labelled selling prices are eligible but conflict with USD.
+    ("each", 1, "contract", False, "Unit Price (CAD)", 10, None, "csv"),
+    ("each", 1, "contract", False, "Unit Price (CAD)", 10, None, "xlsx"),
+    ("each", 1, "contract", False, "EUR Unit Price", 10, None, "csv"),
+    ("each", 1, "contract", False, "EUR Unit Price", 10, None, "xlsx"),
+    ("each", 1, "contract", False, "Price USD/CAD", 10, None, "csv"),
+    ("each", 1, "contract", False, "Price USD/CAD", 10, None, "xlsx"),
+    ("each", 1, "contract", True, "Unit Price (USD)", 10, None, "csv"),
+    ("each", 1, "contract", True, "Unit Price (USD)", 10, None, "xlsx"),
 ])
 def test_quote_draft_requires_consistent_selling_terms(
         route_env, tmp_path, monkeypatch, unit, pack, basis, allowed,
@@ -121,9 +159,9 @@ def test_quote_draft_requires_consistent_selling_terms(
     entry.content_hash = hashlib.sha256(path.read_bytes()).hexdigest()
     route_env["db"].commit()
     price_column = (
-        header if header in ("Unit Cost", "Purchase Price") else "Unit Price")
+        header if header in _MAPPED_PRICE_HEADERS else "Unit Price")
     client = route_env["client"]
-    if header in ("Unit Cost", "Purchase Price"):
+    if header in _MAPPED_PRICE_HEADERS:
         sources_response = client.get("/api/assignments/sources")
         assert sources_response.status_code == 200, sources_response.text
         sources_payload = sources_response.json()
@@ -136,7 +174,10 @@ def test_quote_draft_requires_consistent_selling_terms(
             item for item in sources
             if item.get("dataset_name") == entry.dataset_name)
         assert header in source["numeric_columns"]
-        assert header not in source["quote_price_columns"]
+        if header in _COST_PRICE_HEADERS:
+            assert header not in source["quote_price_columns"]
+        else:
+            assert header in source["quote_price_columns"]
         assert "Unit Price" in source["quote_price_columns"]
     response = client.post("/api/assignments", json={
         "objective": "Quote two SC-1 items at the contract price and draft a reply",
@@ -398,6 +439,10 @@ def _columns_for(column):
     "margin",
     "freight",
     "discount",
+    "Pack Size USD",
+    "CAD MOQ",
+    "Order Multiple (CAD)",
+    "Unit Cost (USD).1",
 ])
 def test_is_quote_price_candidate_rejects_non_selling_columns(column):
     assert not quote_rows.is_quote_price_candidate(
@@ -408,6 +453,8 @@ def test_is_quote_price_candidate_rejects_non_selling_columns(column):
     "Customer Rate",
     "Unit Price",
     "Cost Plus Price",
+    "Cost Plus Price (CAD)",
+    "Customer USDOT Rate",
 ])
 def test_is_quote_price_candidate_accepts_selling_price_columns(column):
     assert quote_rows.is_quote_price_candidate(column, [column])
@@ -444,3 +491,88 @@ def test_lines_from_rows_refuses_cost_mapped_as_unit_price():
     with pytest.raises(assignment_executor.NeedsContext):
         quote_rows.lines_from_rows(
             rows=[row], columns=columns, defaults=defaults)
+
+
+USD_UNIT_PRICE_HEADERS = [
+    "USD unit price",
+    "Unit Price (USD)",
+    "Unit Price USD/CAD",
+    "unit_price_usd",
+]
+
+
+@pytest.mark.parametrize("unit_price_header", USD_UNIT_PRICE_HEADERS)
+def test_lines_from_rows_refuses_conflicting_currency(unit_price_header):
+    row = {
+        "Item Number": "SC-1",
+        "Description": "Widget",
+        unit_price_header: 10,
+        "Quantity": 1,
+        "Unit": "each",
+        "Pack Size": 1,
+        "Price Basis": "contract",
+        "Currency": "CAD",
+    }
+    columns = {
+        "item_id": "Item Number",
+        "description": "Description",
+        "unit_price": unit_price_header,
+        "quantity": "Quantity",
+        "unit": "Unit",
+        "pack_size": "Pack Size",
+        "price_basis": "Price Basis",
+        "currency": "Currency",
+    }
+    defaults = {
+        "quantity": 1,
+        "unit": "each",
+        "pack_size": 1,
+        "price_basis": "contract",
+        "currency": "USD",
+    }
+    with pytest.raises(assignment_executor.NeedsContext) as exc_info:
+        quote_rows.lines_from_rows(
+            rows=[row], columns=columns, defaults=defaults)
+
+    reason = exc_info.value.gap["reason"]
+    assert "USD" in reason
+    assert "CAD" in reason
+
+
+def test_lines_from_rows_row_currency_overrides_usd_default():
+    row = {
+        "Item Number": "SC-1",
+        "Description": "Widget",
+        "Unit Price (CAD)": 10,
+        "Quantity": 1,
+        "Unit": "each",
+        "Pack Size": 1,
+        "Price Basis": "contract",
+        "Currency": "CAD",
+    }
+    columns = {
+        "item_id": "Item Number",
+        "description": "Description",
+        "unit_price": "Unit Price (CAD)",
+        "quantity": "Quantity",
+        "unit": "Unit",
+        "pack_size": "Pack Size",
+        "price_basis": "Price Basis",
+        "currency": "Currency",
+    }
+    defaults = {
+        "quantity": 1,
+        "unit": "each",
+        "pack_size": 1,
+        "price_basis": "contract",
+        "currency": "USD",
+    }
+
+    lines = quote_rows.lines_from_rows(
+        rows=[row], columns=columns, defaults=defaults)
+
+    line = lines[0]
+    if isinstance(line, dict):
+        assert line["currency"] == "CAD"
+    else:
+        assert line.currency == "CAD"
