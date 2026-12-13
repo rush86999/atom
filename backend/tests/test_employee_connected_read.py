@@ -4,7 +4,7 @@ import copy
 import pytest
 
 from tests import test_assignment_routes as assignment_fixtures
-from tests.test_zoho_supplier_review import _bill, _order, _patch_reads
+from tests.test_zoho_supplier_review import _bill, _order, _patch_reads, _receipt
 
 route_env = assignment_fixtures.route_env
 
@@ -259,23 +259,31 @@ def test_tax_included_in_review_total_and_bounded_fields():
         assert _review_breakdown({**fields, **invalid}, "40.00") is None
 
 
-@pytest.mark.parametrize("bill_total, order_values, correction, message, review_code", [
-    (44, {}, {}, "bill total does not reconcile", "bill_total_mismatch"),
-    (43, {"total": 44}, {"total": 43},
+@pytest.mark.parametrize(
+    "bill_total, order_values, receipt_values, correction, message, review_code", [
+    (44, {}, {}, {}, "bill total does not reconcile", "bill_total_mismatch"),
+    (43, {"total": 44}, {}, {"total": 43},
      "order total conflicts with bill", "order_total_mismatch"),
-    (43, {"shipping_charge": 6}, {"shipping_charge": 5},
+    (43, {"shipping_charge": 6}, {}, {"shipping_charge": 5},
      "order shipping_charge conflicts with bill", "order_shipping_charge_mismatch"),
-    (43, {"tax_total": 4}, {"tax_total": 3},
+    (43, {"tax_total": 4}, {}, {"tax_total": 3},
      "order tax_total conflicts with bill", "order_tax_total_mismatch"),
-    (43, {"is_inclusive_tax": True}, {"is_inclusive_tax": False},
+    (43, {"is_inclusive_tax": True}, {}, {"is_inclusive_tax": False},
      "order is_inclusive_tax conflicts with bill", "order_is_inclusive_tax_mismatch"),
+    (43, {}, {"bills": [{"bill_id": "999"}]}, {"bills": [{"bill_id": "501"}]},
+     "receipt bill link requires review", "receipt_bill_link_mismatch"),
+    (43, {}, {"is_void": True}, {"is_void": False},
+     "void supplier receipt or linked bill", "receipt_void"),
 ])
 def test_corrected_bill_rechecks_original_records(
-        route_env, monkeypatch, bill_total, order_values, correction, message, review_code):
+        route_env, monkeypatch, bill_total, order_values, receipt_values,
+        correction, message, review_code):
     bill = _bill(total=bill_total)
     order = _order()
     order.update(order_values)
-    reads = _patch_reads(monkeypatch, bill=bill, order=order)
+    receipt = _receipt()
+    receipt.update(receipt_values)
+    reads = _patch_reads(monkeypatch, bill=bill, order=order, receipts={"11": receipt})
 
     async def propose(context, **kwargs):
         return {"proposal": _proposal(ARGS), "source": "controlled_proposal",
@@ -300,7 +308,9 @@ def test_corrected_bill_rechecks_original_records(
     stale = client.post(path, json=dict(body, expected_operation_id="wrong"))
     assert stale.status_code == 409
     assert len(reads) == 3
-    if order_values:
+    if receipt_values:
+        receipt.update(correction)
+    elif order_values:
         order.update(correction)
     else:
         bill["total"] = 43

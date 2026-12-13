@@ -1213,6 +1213,8 @@ def _supplier_review(message: str) -> Dict[str, Any]:
         "order is_inclusive_tax conflicts with bill": "order_is_inclusive_tax_mismatch",
         "order shipping_charge conflicts with bill": "order_shipping_charge_mismatch",
         "order total conflicts with bill": "order_total_mismatch",
+        "receipt bill link requires review": "receipt_bill_link_mismatch",
+        "void supplier receipt or linked bill": "receipt_void",
     }.get(message)
     if review_code is not None:
         result["review_code"] = review_code

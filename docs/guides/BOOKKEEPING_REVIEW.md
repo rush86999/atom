@@ -40,9 +40,13 @@ For manually supplied invoice evidence, Atom checks an explicit `item_subtotal`,
 
 If a single connected read fails, check the reason under **Check source records**. Compare the original bill, order and receiving records. For example, if the components add to CAD 43 and the bill says CAD 44, investigate the unexplained dollar before accepting a correction.
 
+Check the bill links on each [Inventory receipt](https://www.zoho.com/inventory/api/v1/purchasereceives/). A receipt for the same order can belong to a different bill. If the receipt lists several bills, review the allocation manually. If it is marked billed but lacks a bill link, ask the record owner to confirm the allocation. A receipt with no billing information can support the quantity comparison but cannot establish which bill used it.
+
+If the receipt or its linked bill was voided, find the replacement record before continuing. Keep the old record ID with the reason for the change.
+
 Once the record owner has corrected the evidence at the source, choose **Recheck records**. Atom reads the same IDs again on the same assignment. If an ID itself was wrong, start a new review with the correct IDs. The recheck does not edit the source or post a bill.
 
-Expand **Read history** to distinguish the earlier failed attempt from the new one. Each has its own operation ID. For new reviews, the failed attempt also identifies a mismatch in the bill total, either subtotal, or the order’s tax amount, tax inclusion, freight or total when Atom detected one of those discrepancies. Earlier attempts and other failure types may show only the status and ID. Keep the original source documents and correction notes for the exact figures. A successful read confirms access to the record. Check the calculation and sources separately before approving any business action.
+Expand **Read history** to distinguish the earlier failed attempt from the new one. Each has its own operation ID. For new reviews, the failed attempt also identifies a mismatch in the bill total, either subtotal, or the order’s tax amount, tax inclusion, freight or total when Atom detected one of those discrepancies. The history also distinguishes a bill link that needs review from a voided receipt or linked bill. Earlier attempts and other failure types may show only the status and ID. Keep the original source documents and correction notes for the exact figures. A successful read confirms access to the record. Check the calculation and sources separately before approving any business action.
 
 ### Calling the action directly
 

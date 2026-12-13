@@ -175,20 +175,58 @@ def _check_org(obj, organization_id, context):
             raise ValueError("organization conflict in %s" % context)
 
 
-def _reject_void(obj, context):
+def _reject_void(obj, context, *, void_message=None):
     for key in ("status", "bill_status", "order_status"):
         if _present(obj.get(key)):
             status = _text(obj.get(key), context + " status").strip().lower()
             if status in ("void", "voided", "canceled", "cancelled"):
-                raise ValueError("void %s" % context)
+                raise ValueError(void_message or "void %s" % context)
     for key in ("is_void", "is_voided", "void", "voided", "is_deleted", "deleted"):
         value = obj.get(key)
         if value is not None and _bool(value, context + " " + key):
-            raise ValueError("void %s" % context)
+            raise ValueError(void_message or "void %s" % context)
 
 
 def _currency(obj, context):
     return _alias_text(obj, ("currency_code", "currency"), context + " currency")
+
+
+_VOID_RECEIPT = "void supplier receipt or linked bill"
+_BILL_LINK_REVIEW = "receipt bill link requires review"
+
+
+def _check_receipt_bills(receipt, context, bill_id, organization_id):
+    try:
+        is_billed = _bool(receipt.get("is_billed"), context + " is_billed")
+    except ValueError:
+        raise ValueError(_BILL_LINK_REVIEW)
+
+    bills = receipt.get("bills", [])
+    if not isinstance(bills, list):
+        raise ValueError(_BILL_LINK_REVIEW)
+
+    for linked in bills:
+        if not isinstance(linked, dict):
+            raise ValueError(_BILL_LINK_REVIEW)
+        _reject_void(linked, context, void_message=_VOID_RECEIPT)
+
+    if not bills:
+        if is_billed:
+            raise ValueError(_BILL_LINK_REVIEW)
+        return
+    if "is_billed" in receipt and not is_billed:
+        raise ValueError(_BILL_LINK_REVIEW)
+    if len(bills) != 1:
+        raise ValueError(_BILL_LINK_REVIEW)
+
+    linked = bills[0]
+    try:
+        linked_bill_id = _text(linked.get("bill_id"), "bill_id")
+        _check_org(linked, organization_id, context)
+    except ValueError:
+        raise ValueError(_BILL_LINK_REVIEW)
+    if linked_bill_id != bill_id:
+        raise ValueError(_BILL_LINK_REVIEW)
 
 
 def _bool(value, field):
@@ -312,7 +350,7 @@ def _check_order_financials(order, tax_total, total, inclusive, shipping):
 
 def _map_receipts(
     receipts, order_po_id, organization_id, order_vendor_id, order_currency,
-    order_lines,
+    order_lines, bill_id,
 ):
     order_by_item = {line["item_id"]: line for line in order_lines}
     mapped = []
@@ -322,6 +360,8 @@ def _map_receipts(
         receipt = _as_dict(raw, context)
         _reject_envelopes(receipt, context)
         _check_org(receipt, organization_id, context)
+        _reject_void(receipt, context, void_message=_VOID_RECEIPT)
+        _check_receipt_bills(receipt, context, bill_id, organization_id)
         _reject_unexpected(receipt, context)
 
         receipt_vendor = _alias_text(
@@ -525,7 +565,7 @@ def normalize_supplier_evidence(bill, order, receipts, organization_id):
 
     receiving = _map_receipts(
         receipts, order_po_id, organization_id, order_vendor_id, currency,
-        order_lines,
+        order_lines, bill_id,
     )
 
     result = {

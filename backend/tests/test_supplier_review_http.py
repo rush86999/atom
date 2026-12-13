@@ -11,8 +11,34 @@ from integrations.zoho_inventory_service import zoho_inventory_service as invent
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("second_quantity", [1.25, 1])
-async def test_supplier_review_reads_both_services(monkeypatch, second_quantity):
+@pytest.mark.parametrize(
+    "second_quantity, second_fields, expected_review_code",
+    [
+        (1.25, {}, None),
+        (1, {}, None),
+        (1.25, {"is_billed": True,
+                "bills": [{"bill_id": "11", "organization_id": "99"}]}, None),
+        (1.25, {"is_billed": False, "bills": []}, None),
+        (1.25, {"is_void": True}, "receipt_void"),
+        (1.25, {"deleted": True}, "receipt_void"),
+        (1.25, {"bills": [{"bill_id": "11", "organization_id": "99",
+                           "status": "void"}]}, "receipt_void"),
+        (1.25, {"bills": [{"bill_id": "12", "organization_id": "99"}]},
+         "receipt_bill_link_mismatch"),
+        (1.25, {"bills": [{"bill_id": "11", "organization_id": "99"},
+                          {"bill_id": "11", "organization_id": "99"}]},
+         "receipt_bill_link_mismatch"),
+        (1.25, {"bills": [{}]}, "receipt_bill_link_mismatch"),
+        (1.25, {"bills": "not-a-list"}, "receipt_bill_link_mismatch"),
+        (1.25, {"bills": [{"bill_id": "11", "organization_id": "98"}]},
+         "receipt_bill_link_mismatch"),
+        (1.25, {"is_billed": True}, "receipt_bill_link_mismatch"),
+        (1.25, {"is_billed": True, "bills": []},
+         "receipt_bill_link_mismatch"),
+    ],
+)
+async def test_supplier_review_reads_both_services(
+        monkeypatch, second_quantity, second_fields, expected_review_code):
     shared = {"vendor_id": "42", "currency_code": "CAD"}
     product = {"item_id": "21", "unit": "kg"}
     lines = [dict(product, quantity=2, rate=17.50, item_total=35)]
@@ -24,10 +50,13 @@ async def test_supplier_review_reads_both_services(monkeypatch, second_quantity)
         "/inventory/v1/purchaseorders/22": {"purchaseorder": order},
     }
     for rid, qty in [("33", 0.75), ("44", second_quantity)]:
+        receive = dict(
+            receive_id=rid, purchaseorder_id="22", status="received",
+            vendor_id="42", line_items=[dict(product, quantity=qty, rate=17.5)])
+        if rid == "44":
+            receive.update(second_fields)
         records[f"/inventory/v1/purchasereceives/{rid}"] = {
-            "purchase_receive": dict(
-                receive_id=rid, purchaseorder_id="22", status="received",
-                vendor_id="42", line_items=[dict(product, quantity=qty, rate=17.5)])}
+            "purchase_receive": receive}
     seen = []
 
     def respond(request):
@@ -54,7 +83,12 @@ async def test_supplier_review_reads_both_services(monkeypatch, second_quantity)
             dict(user_id="user", tenant_id="tenant", workspace_id="workspace",
                  organization_id="99"))
     assert sorted(seen) == sorted(records)
-    if second_quantity == 1:
+    if expected_review_code is not None:
+        assert result["status"] == "error"
+        assert result["error_kind"] == "review_required"
+        assert result["review_code"] == expected_review_code
+        assert not result.get("read_receipt")
+    elif second_quantity == 1:
         assert result["status"] == "error"
         assert result["error_kind"] == "review_required"
         assert not result.get("read_receipt")
