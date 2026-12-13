@@ -231,12 +231,21 @@ export function topicRoutingWarnings(
     const unconditionalCount = conditions.filter(
       (condition) => condition.kind === 'unconditional',
     ).length;
+    const notMatchedCount = conditions.filter(
+      (condition) => condition.kind === 'notMatched',
+    ).length;
     const broadCount = matchedCount + unconditionalCount;
     const hasBroadRoute = broadCount > 0;
     const hasBroadConflict = broadCount > 1;
 
     if (hasBroadConflict) {
       warnings.push(`${warningPrefix(classifier)}: multiple broad routes`);
+    }
+
+    if (notMatchedCount > 0 && notMatchedCount + unconditionalCount > 1) {
+      warnings.push(
+        `${warningPrefix(classifier)}: multiple actions for unmatched items`,
+      );
     }
 
     for (const category of classifier.categories) {

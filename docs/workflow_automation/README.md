@@ -96,6 +96,13 @@ is unknown, compare the quoted label with the current category list,
 including spaces inside the quotes. For a category with no route, add a
 connection to its destination or remove the category if it is obsolete.
 
+If the editor reports **multiple actions for unmatched items**, check
+each connection that handles a missing match. An empty condition runs
+for every item, including ones routed to manual review. For example, if
+you want only the reviewer to receive an unclassified request, restore
+the category condition on the other action. Save, reopen and test with
+an unrelated request, then confirm only the review action ran.
+
 Warnings are advisory. They do not change the workflow or block saving.
 The check covers fixed category lists and direct connections using the
 starter match flag or simple category equality. Dynamic categories and

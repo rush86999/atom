@@ -59,6 +59,33 @@ describe('topicRoutingWarnings', () => {
     expect(topicRoutingWarnings([makeNode()], edges)).toEqual([]);
   });
 
+  it('warns when two unmatched items and a matched item have actions', () => {
+    const edges = [
+      makeEdge('${classify.result.result.matched}'),
+      makeEdge('not ${classify.result.result.matched}'),
+      makeEdge('not ${classify.result.result.matched}'),
+    ];
+
+    expect(topicRoutingWarnings([makeNode()], edges)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('multiple actions for unmatched items'),
+      ]),
+    );
+  });
+
+  it('warns for an unconditional action and a nested unmatched condition', () => {
+    const edges = [
+      makeEdge(),
+      makeDataEdge('not ${classify.result.result.matched}'),
+    ];
+
+    expect(topicRoutingWarnings([makeNode()], edges)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('multiple actions for unmatched items'),
+      ]),
+    );
+  });
+
   it('warns about stale categories after a routing rename', () => {
     const edges = [
       makeEdge('${classify.result.result.category} == "Billing"'),
