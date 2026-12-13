@@ -18,6 +18,8 @@ A supplier billed two units at CAD 50 each, with no freight. The warehouse recei
 
 In Assignments, select **Let the employee decide the next supported work**, then **Add a connected read**. Choose **Books · Review supplier bill** and **Answer only (no document)**. Selecting a read lets the employee use that operation for this assignment. Opening the list does not fetch any business records.
 
+For a review using only Zoho records, leave all files unchecked. Choosing a connected read clears the automatic first-file selection, including the onboarding sample. Files you explicitly checked stay selected. Adding a spreadsheet creates a separate step and can make **Recheck records** unavailable.
+
 For a dedicated read-only test setup, use the [bill read permission](https://www.zoho.com/books/api/v3/bills/) `ZohoBooks.bills.READ`, [order read permission](https://www.zoho.com/inventory/api/v1/purchaseorders/) `ZohoInventory.purchaseorders.READ` and [receipt read permission](https://www.zoho.com/inventory/api/v1/purchasereceives/) `ZohoInventory.purchasereceives.READ`. Access to WorkDrive alone does not cover these records. Atom’s default Zoho connection requests broader access. An administrator can set `ZOHO_OAUTH_SCOPES` to the three comma-separated permissions in an isolated setup before starting Atom and connecting Zoho. Reconnecting a shared setup can replace the permissions other Zoho integrations use.
 
 Include the exact record IDs in your objective. For example, try this wording with your own IDs.

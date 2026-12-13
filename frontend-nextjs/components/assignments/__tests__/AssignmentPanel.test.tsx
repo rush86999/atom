@@ -3766,6 +3766,167 @@ test("employee opts into exactly one connected read and can clear the choice", a
   expect(body.sources).toEqual([]);
 });
 
+test("a connected read ignores the populated workspace default source", async () => {
+  const action = "connected.books.review_supplier_bill";
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "supplier-invoices",
+      sheet: "Invoices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "invoice-drive-1",
+      source_version: "v1",
+    },
+    {
+      dataset_name: "price-list",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-drive-1",
+      source_version: "v1",
+    },
+  ]);
+  (apiClient.get as jest.Mock).mockImplementation(async (path) =>
+    path === "/api/assignments/connected-reads"
+      ? { data: { actions: [{ action }] } }
+      : { data: { scope: launchScope } });
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  const user = userEvent.setup();
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() => expect(screen.getByTestId("assignment-source-select"))
+    .toHaveValue("supplier-invoices::Invoices"));
+  await user.type(screen.getByTestId("assignment-objective-input"),
+    "Review supplier bill 501 against receipt 11");
+  await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  const checklist = await screen.findByTestId("assignment-source-checklist");
+  const checkboxStates = () => within(checklist).getAllByRole("checkbox")
+    .map((checkbox) => (checkbox as HTMLInputElement).checked);
+  expect(checkboxStates()).toEqual([true, false]);
+
+  await user.click(screen.getByRole("button", { name: "Add a connected read" }));
+  const picker = await screen.findByLabelText("Connected read");
+  await user.selectOptions(picker, action);
+  expect(checkboxStates()).toEqual([false, false]);
+
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-start-button")).toBeEnabled());
+  await user.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
+  const [path, body] = (apiClient.post as jest.Mock).mock.calls[0];
+  expect(path).toBe("/api/assignments/from-objective");
+  expect(body.sources).toEqual([]);
+  expect(body.authorized_actions).toEqual(["retrieve", "calculate", action]);
+});
+
+test("a connected read preserves explicit choices and manual deselection across refresh and a fresh task", async () => {
+  const action = "connected.books.review_supplier_bill";
+  const first = {
+    dataset_name: "first-report",
+    sheet: "Main",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "first-1",
+    source_version: "v1",
+  };
+  const second = {
+    dataset_name: "second-report",
+    sheet: "Main",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "second-1",
+    source_version: "v1",
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([first, second]);
+  (apiClient.get as jest.Mock).mockImplementation(async (path) =>
+    path === "/api/assignments/connected-reads"
+      ? { data: { actions: [{ action }] } }
+      : { data: { scope: launchScope } });
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  const sourceCheckbox = (name: string) =>
+    screen.getByTestId(`assignment-source-checkbox-${name}`) as HTMLInputElement;
+  const waitForCatalog = () =>
+    waitFor(() => expect(screen.getByRole(
+      "button", { name: "Refresh data" })).toBeEnabled());
+  const user = userEvent.setup();
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() => expect(screen.getByTestId("assignment-source-select"))
+    .toHaveValue("first-report::Main"));
+  await user.type(screen.getByTestId("assignment-objective-input"),
+    "Review the chosen supplier files");
+  await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  await screen.findByTestId("assignment-source-checklist");
+  expect(sourceCheckbox("first-report")).toBeChecked();
+  expect(sourceCheckbox("second-report")).not.toBeChecked();
+
+  await user.click(sourceCheckbox("second-report"));
+  expect(sourceCheckbox("first-report")).toBeChecked();
+  expect(sourceCheckbox("second-report")).toBeChecked();
+
+  await user.click(screen.getByRole("button", { name: "Add a connected read" }));
+  const picker = await screen.findByLabelText("Connected read");
+  await user.selectOptions(picker, action);
+  expect(sourceCheckbox("first-report")).not.toBeChecked();
+  expect(sourceCheckbox("second-report")).toBeChecked();
+
+  let resolveRefresh!: (rows: any[]) => void;
+  (listAssignmentSources as jest.Mock).mockReturnValueOnce(
+    new Promise<any[]>((resolve) => { resolveRefresh = resolve; }));
+  await user.click(screen.getByRole("button", { name: "Refresh data" }));
+  await act(async () => { resolveRefresh([first, second]); });
+  await waitForCatalog();
+  expect(sourceCheckbox("first-report")).not.toBeChecked();
+  expect(sourceCheckbox("second-report")).toBeChecked();
+
+  await user.click(sourceCheckbox("second-report"));
+  expect(sourceCheckbox("second-report")).not.toBeChecked();
+
+  let resolveDeselectRefresh!: (rows: any[]) => void;
+  (listAssignmentSources as jest.Mock).mockReturnValueOnce(
+    new Promise<any[]>((resolve) => { resolveDeselectRefresh = resolve; }));
+  await user.click(screen.getByRole("button", { name: "Refresh data" }));
+  await act(async () => { resolveDeselectRefresh([first, second]); });
+  await waitForCatalog();
+  expect(sourceCheckbox("first-report")).not.toBeChecked();
+  expect(sourceCheckbox("second-report")).not.toBeChecked();
+
+  await user.click(sourceCheckbox("second-report"));
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-start-button")).toBeEnabled());
+  await user.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
+  const firstBody = (apiClient.post as jest.Mock).mock.calls[0][1];
+  expect(firstBody.sources).toEqual([
+    expect.objectContaining({ dataset_name: "second-report", sheet: "Main" }),
+  ]);
+
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-objective-input")).toHaveValue(""));
+  await user.type(screen.getByTestId("assignment-objective-input"),
+    "Start a fresh connected review");
+  await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  await user.click(screen.getByRole("button", { name: "Add a connected read" }));
+  const freshPicker = await screen.findByLabelText("Connected read");
+  await user.selectOptions(freshPicker, action);
+  expect(sourceCheckbox("first-report")).not.toBeChecked();
+  expect(sourceCheckbox("second-report")).not.toBeChecked();
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-start-button")).toBeEnabled());
+  await user.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(2));
+  const nextBody = (apiClient.post as jest.Mock).mock.calls[1][1];
+  expect(nextBody.sources).toEqual([]);
+});
+
 test("read review shows the amount with optional source versions", async () => {
   const reviewed = JSON.parse(JSON.stringify(detail));
   delete reviewed.assignment.steps[0].result_breakdown;

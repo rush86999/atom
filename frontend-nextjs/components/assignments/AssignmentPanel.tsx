@@ -635,6 +635,7 @@ export function AssignmentPanel({
   const sourceRequest = useRef(0);
   const [selectedSourceKey, setSelectedSourceKey] = useState("");
   const [selectedSourceKeys, setSelectedSourceKeys] = useState<string[]>([]);
+  const [defaultSourceExcluded, setDefaultSourceExcluded] = useState(false);
   const [defaultAnswerSourceKey, setDefaultAnswerSourceKey] = useState("");
   const [answerSourceKeys, setAnswerSourceKeys] = useState<
     Record<string, string>
@@ -751,8 +752,7 @@ export function AssignmentPanel({
       });
       setSelectedSourceKeys((current) => {
         const available = rows.map(sourceKey);
-        const kept = current.filter((key) => available.includes(key));
-        return kept.length ? kept : (available[0] ? [available[0]] : []);
+        return current.filter((key) => available.includes(key));
       });
     } catch (err) {
       if (request === sourceRequest.current) {
@@ -916,6 +916,19 @@ export function AssignmentPanel({
 
   const selectedSource =
     sources.find((source) => sourceKey(source) === selectedSourceKey) || null;
+  const defaultSourceKey = sources[0] ? sourceKey(sources[0]) : "";
+  const employeeSourceKeys = (() => {
+    if (!startDraft.employeeDecides) return selectedSourceKeys;
+    const includeDefault = Boolean(
+      defaultSourceKey && !defaultSourceExcluded && !connectedRead,
+    );
+    return includeDefault
+      ? [
+          defaultSourceKey,
+          ...selectedSourceKeys.filter((key) => key !== defaultSourceKey),
+        ]
+      : selectedSourceKeys;
+  })();
   const completedSummaries = summaries.filter(
     (item) =>
       item.assignment.state === "completed" || item.status === "completed"
@@ -1026,7 +1039,7 @@ export function AssignmentPanel({
         return;
       }
       const chosenSources = startDraft.employeeDecides
-        ? selectedSourceKeys
+        ? employeeSourceKeys
             .map((key) => sources.find(
               (source) => sourceKey(source) === key))
             .filter((source): source is AssignmentSource => Boolean(source))
@@ -1110,6 +1123,8 @@ export function AssignmentPanel({
           employeeDecides: false,
         });
         setConnectedRead("");
+        setSelectedSourceKeys([]);
+        setDefaultSourceExcluded(false);
         setCorrectsRunId("");
         setRowFilterColumn("");
         setRowFilterValue("");
@@ -1333,6 +1348,8 @@ export function AssignmentPanel({
         employeeDecides: false,
       });
       setCorrectsRunId("");
+      setSelectedSourceKeys([]);
+      setDefaultSourceExcluded(false);
       setQuoteMode("guided");
       setQuoteLines([emptyQuoteLine()]);
       setQuoteCurrency("");
@@ -1668,14 +1685,18 @@ export function AssignmentPanel({
                     type="checkbox"
                     data-testid={`assignment-source-checkbox-${testIdPart(
                       source.file_name || source.dataset_name || key)}`}
-                    checked={selectedSourceKeys.includes(key)}
-                    onChange={(event) =>
+                    checked={employeeSourceKeys.includes(key)}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
                       setSelectedSourceKeys((current) =>
-                        event.target.checked
+                        checked
                           ? Array.from(new Set([...current, key]))
                           : current.filter((item) => item !== key)
-                      )
-                    }
+                      );
+                      if (key === defaultSourceKey) {
+                        setDefaultSourceExcluded(!checked);
+                      }
+                    }}
                   />
                   <span>
                     {source.file_name || source.dataset_name}
