@@ -87,6 +87,21 @@ Use the exact category spelling, including spaces. When you rename a
 category, update its connection condition too. Start with notifications
 to yourself and check the run receipt for each destination.
 
+### Review a routing warning
+
+The visual editor shows **Check topic routing** when simple connections
+from a classification step overlap or leave a category uncovered. If you
+see multiple actions, check whether you want them all to run. If a category
+is unknown, compare the quoted label with the current category list,
+including spaces inside the quotes. For a category with no route, add a
+connection to its destination or remove the category if it is obsolete.
+
+Warnings are advisory. They do not change the workflow or block saving.
+The check covers fixed category lists and direct connections using the
+starter match flag or simple category equality. Dynamic categories and
+custom expressions need separate testing. Run each case with internal
+notifications and inspect the receipt before enabling connected actions.
+
 ### Test a message that mentions the right topic but asks for something else
 
 “Please move the quote review meeting to Friday” asks for a schedule
