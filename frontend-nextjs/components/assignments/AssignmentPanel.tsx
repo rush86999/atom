@@ -613,6 +613,79 @@ function FreightGuidanceAudit({
   );
 }
 
+function QuantityGuidanceAudit({
+  stepId,
+  quantity,
+}: {
+  stepId: string;
+  quantity?: AssignmentStep["reviewed_quantity"];
+}) {
+  if (!quantity) return null;
+  const auditText = (value: unknown): string | null =>
+    typeof value === "number" && Number.isFinite(value)
+      ? String(value)
+      : textValue(value);
+  const amount = auditText(quantity.quantity)
+    || auditText(quantity.output_quantity)
+    || auditText(quantity.amount);
+  const unit = auditText(quantity.unit) || auditText(quantity.output_unit);
+  const lessonId = auditText(quantity.lesson_id);
+  const lessonRevision = quantity.lesson_revision === undefined
+    || quantity.lesson_revision === null
+    ? null
+    : String(quantity.lesson_revision).trim() || null;
+  const workbookRevision = auditText(quantity.workbook_revision);
+  const sourceStepId = auditText(quantity.source_step_id);
+  const resourceId = auditText(quantity.resource_id);
+  const outputRole = auditText(quantity.output_role);
+  if (!amount && !unit && !lessonId && !workbookRevision) return null;
+  const amountText = [amount, unit].filter(Boolean).join(" ");
+  return (
+    <details
+      className="ml-1 mt-0.5 inline-block text-[10px] text-muted-foreground"
+      data-testid={`assignment-quantity-guidance-${stepId}`}
+      aria-label="Reviewed inventory quantity audit for mentor review"
+    >
+      <summary
+        className="cursor-pointer break-words font-medium [overflow-wrap:anywhere]"
+        data-testid={`assignment-reviewed-quantity-${stepId}`}
+      >
+        Reviewed quantity guidance · Inventory replenishment (mentor review) ·{" "}
+        <span className="font-mono">{amountText || "recorded"}</span>
+      </summary>
+      <dl className="mt-0.5 grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[auto,minmax(0,1fr)]">
+        {amount ? (
+          <EvidenceField label="Quantity" value={amount} />
+        ) : null}
+        {unit ? (
+          <EvidenceField label="Output unit" value={unit} />
+        ) : null}
+        {lessonId ? (
+          <EvidenceField label="Lesson"
+            value={lessonRevision
+              ? `${lessonId} · revision ${lessonRevision}`
+              : lessonId} />
+        ) : null}
+        {workbookRevision ? (
+          <EvidenceField label="Workbook revision" value={workbookRevision} />
+        ) : null}
+        {sourceStepId ? (
+          <EvidenceField label="Source step" value={sourceStepId} />
+        ) : null}
+        {resourceId ? (
+          <EvidenceField label="Resource" value={resourceId} />
+        ) : null}
+        {outputRole ? (
+          <EvidenceField label="Output role" value={outputRole} />
+        ) : null}
+      </dl>
+      <p className="mt-0.5">
+        Calculation only; no external effect.
+      </p>
+    </details>
+  );
+}
+
 function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
   const assignment = detail.assignment;
   const runId = textValue(detail.run_id);
@@ -772,6 +845,7 @@ function FormulaGuidanceControl({
     unit: "",
     maximum: "",
     output_currency: "",
+    output_unit: "",
     output_role: "freight_amount",
   }));
   const [submitting, setSubmitting] = useState(false);
@@ -781,24 +855,55 @@ function FormulaGuidanceControl({
   if (!formula || step.historical_result || canReview !== true) return null;
   const update = (key: keyof typeof draft, value: string) =>
     setDraft((current) => ({ ...current, [key]: value }));
-  const complete = Object.values(draft).every((value) => value.trim());
+  const replenishmentQuantity =
+    draft.output_role === "replenishment_quantity";
+  const complete =
+    Boolean(draft.task.trim())
+    && Boolean(draft.category.trim())
+    && Boolean(draft.measurement_cell.trim())
+    && Boolean(draft.unit.trim())
+    && Boolean(draft.maximum.trim())
+    && (replenishmentQuantity
+      ? Boolean(draft.output_unit.trim())
+      : Boolean(draft.output_currency.trim()));
   const fields: Array<[keyof typeof draft, string, string]> = [
     ["task", "Task label", "task"],
     ["category", "Item category", "category"],
     ["measurement_cell", "Measurement cell", "cell"],
     ["unit", "Measurement unit", "unit"],
     ["maximum", "Exclusive maximum", "maximum"],
-    ["output_currency", "Output currency", "currency"],
   ];
+  if (replenishmentQuantity) {
+    fields.push(["output_unit", "Output unit", "output-unit"]);
+  } else {
+    fields.push(["output_currency", "Output currency", "currency"]);
+  }
   const id = step.step_id;
   const submit = async () => {
     setSubmitting(true);
     try {
-      await onSubmit({
+      const base = {
         source_step_id: id,
-        ...draft,
+        task: draft.task,
+        category: draft.category,
+        measurement_cell: draft.measurement_cell,
+        unit: draft.unit,
+        maximum: draft.maximum,
         expected_task_version: taskVersion,
-      });
+      };
+      const payload: Parameters<typeof approveFormulaGuidance>[1] =
+        replenishmentQuantity
+          ? {
+              ...base,
+              output_role: "replenishment_quantity",
+              output_unit: draft.output_unit,
+            }
+          : {
+              ...base,
+              output_role: "freight_amount",
+              output_currency: draft.output_currency,
+            };
+      await onSubmit(payload);
     } finally {
       setSubmitting(false);
     }
@@ -840,6 +945,7 @@ function FormulaGuidanceControl({
           data-testid={`assignment-formula-guidance-role-${id}`}
         >
           <option value="freight_amount">Freight amount</option>
+          <option value="replenishment_quantity">Replenishment quantity</option>
         </select>
         <Button
           size="sm"
@@ -954,6 +1060,9 @@ export function AssignmentPanel({
   const [formulaRow, setFormulaRow] = useState("");
   const [formulaCategory, setFormulaCategory] = useState("");
   const [formulaUnit, setFormulaUnit] = useState("");
+  const [formulaInventoryQuantity, setFormulaInventoryQuantity] =
+    useState(false);
+  const [formulaOutputUnit, setFormulaOutputUnit] = useState("");
   const [pendingLaunch, setPendingLaunch] = useState<LaunchIntent | null>(null);
   const [launchReady, setLaunchReady] = useState(false);
   const refreshLaunch = useCallback(async () => {
@@ -1128,6 +1237,8 @@ export function AssignmentPanel({
     setFormulaRow("");
     setFormulaCategory("");
     setFormulaUnit("");
+    setFormulaInventoryQuantity(false);
+    setFormulaOutputUnit("");
     setMeasurementUnitColumn("");
     setMeasurementUnit("");
     setQuotePriceMapping({
@@ -1328,11 +1439,13 @@ export function AssignmentPanel({
   const rowScopeIncomplete = rowScopeApplies
     && (rowFilterColumn !== "" || rowFilterValue !== "")
     && (!rowFilterColumn || !rowFilterValue.trim());
-  const formulaCandidates = startDraft.employeeDecides && !startDraft.discover
-    ? selectedSourceKeys
-        .map((key) => sources.find((source) => sourceKey(source) === key))
-        .filter((source): source is AssignmentSource => Boolean(source))
-    : [];
+  const formulaCandidates = startDraft.discover || isDocumentReply
+    ? []
+    : startDraft.employeeDecides
+      ? selectedSourceKeys
+          .map((key) => sources.find((source) => sourceKey(source) === key))
+          .filter((source): source is AssignmentSource => Boolean(source))
+      : (selectedSource ? [selectedSource] : []);
   const formulaSource = formulaCandidates.length === 1
     && isWorkDriveXlsxSheet(formulaCandidates[0])
       ? formulaCandidates[0]
@@ -1342,24 +1455,39 @@ export function AssignmentPanel({
   const formulaRowNumber = exactExcelRow(formulaRow);
   const formulaScopeCategory = formulaCategory.trim();
   const formulaScopeUnit = formulaUnit.trim();
+  const formulaScopeOutputUnit = formulaOutputUnit.trim();
+  const inventoryQuantityChoiceAvailable = Boolean(formulaSource)
+    && !startDraft.employeeDecides
+    && !startDraft.discover
+    && !isDocumentReply;
+  const inventoryQuantityChosen = inventoryQuantityChoiceAvailable
+    && formulaInventoryQuantity;
   const formulaFieldsTouched = Boolean(formulaColumn)
     || formulaRow.trim() !== ""
     || formulaScopeCategory !== ""
-    || formulaScopeUnit !== "";
+    || formulaScopeUnit !== ""
+    || formulaInventoryQuantity
+    || formulaScopeOutputUnit !== "";
   const formulaReady = Boolean(formulaSource)
     && formulaColumnOptions.includes(formulaColumn)
     && formulaRowNumber !== null
     && Boolean(formulaScopeCategory)
     && Boolean(formulaScopeUnit);
+  const reviewedQuantityReady = formulaReady
+    && inventoryQuantityChosen
+    && Boolean(formulaScopeOutputUnit);
   const formulaIncomplete = Boolean(formulaSource)
     && formulaFieldsTouched
-    && !formulaReady;
+    && (!formulaReady
+      || (inventoryQuantityChosen && !formulaScopeOutputUnit));
 
   useEffect(() => {
     setFormulaColumn("");
     setFormulaRow("");
     setFormulaCategory("");
     setFormulaUnit("");
+    setFormulaInventoryQuantity(false);
+    setFormulaOutputUnit("");
   }, [formulaSourceKey]);
 
   const start = async () => {
@@ -1376,7 +1504,11 @@ export function AssignmentPanel({
       }
       if (formulaIncomplete) {
         setError(
-          "Complete all quote formula details, or clear them before starting."
+          inventoryQuantityChosen
+            ? "Complete the reviewed inventory quantity formula details, "
+              + "including the reviewed output unit, or clear them before "
+              + "starting."
+            : "Complete all quote formula details, or clear them before starting."
         );
         setBusy(false);
         return;
@@ -1433,7 +1565,9 @@ export function AssignmentPanel({
         ...(formulaReady
           ? {
               formula_scope: {
-                task: "quote",
+                task: reviewedQuantityReady
+                  ? "inventory_replenishment"
+                  : "quote",
                 category: formulaScopeCategory,
                 unit: formulaScopeUnit,
               },
@@ -1489,6 +1623,8 @@ export function AssignmentPanel({
         setFormulaRow("");
         setFormulaCategory("");
         setFormulaUnit("");
+        setFormulaInventoryQuantity(false);
+        setFormulaOutputUnit("");
         setQuotePriceCurrencyMode("column");
         setQuotePriceCurrencyConfirmed(false);
         setSelected(result.run_id);
@@ -1520,6 +1656,9 @@ export function AssignmentPanel({
               content: startDraft.content.trim() || undefined,
             }],
         task_context: taskContext,
+        ...(reviewedQuantityReady
+          ? { authorized_actions: ["retrieve", "calculate"] }
+          : {}),
         ...(selectedCorrectsRunId
           ? { corrects_run_id: selectedCorrectsRunId }
           : {}),
@@ -1630,6 +1769,14 @@ export function AssignmentPanel({
             },
           };
         }
+      } else if (reviewedQuantityReady) {
+        payload.calculation = {
+          reviewed_quantity: {
+            source_step_id: "source-1",
+            output_role: "replenishment_quantity",
+            output_unit: formulaScopeOutputUnit,
+          },
+        };
       } else if (startDraft.lineItems.trim()) {
         try {
           const parsed = JSON.parse(startDraft.lineItems);
@@ -1673,7 +1820,7 @@ export function AssignmentPanel({
           bindings: {},
         };
       }
-      if (!isDocumentReply) {
+      if (!isDocumentReply && !reviewedQuantityReady) {
         if (startDraft.correlation.trim()) {
           payload.wait = {
             correlation_id: startDraft.correlation.trim(),
@@ -1747,6 +1894,8 @@ export function AssignmentPanel({
       setFormulaRow("");
       setFormulaCategory("");
       setFormulaUnit("");
+      setFormulaInventoryQuantity(false);
+      setFormulaOutputUnit("");
       setMeasure("");
       setCustomMeasure("");
       setQualification("");
@@ -2160,12 +2309,13 @@ export function AssignmentPanel({
             aria-label="Quote freight workbook formula"
           >
             <summary className="cursor-pointer text-[10px] font-medium">
-              Quote freight formula (optional)
+              Workbook formula (optional)
             </summary>
             <div className="mt-1 space-y-1">
               <p className="text-[10px] text-muted-foreground">
                 Enter the original Excel row and the category and measurement
-                unit that apply to this quote.
+                unit that apply to this workbook formula. For an inventory
+                quantity, also choose the reviewed output unit below.
               </p>
               <select
                 value={formulaColumn}
@@ -2212,14 +2362,56 @@ export function AssignmentPanel({
                   data-testid="assignment-formula-unit-input"
                 />
               </div>
+              {inventoryQuantityChoiceAvailable ? (
+                <div
+                  className="space-y-1 rounded border border-emerald-200 bg-emerald-50 p-1"
+                  data-testid="assignment-formula-inventory-quantity-choice"
+                >
+                  <label className="flex items-start gap-1">
+                    <input
+                      type="checkbox"
+                      checked={formulaInventoryQuantity}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setFormulaInventoryQuantity(checked);
+                        if (!checked) setFormulaOutputUnit("");
+                      }}
+                      data-testid="assignment-formula-inventory-quantity"
+                    />
+                    <span>Inventory quantity for replenishment</span>
+                  </label>
+                  <p className="text-[10px] text-muted-foreground">
+                    Retrieve and calculate only; no external effect.
+                  </p>
+                  {formulaInventoryQuantity ? (
+                    <label className="block">
+                      <span className="block text-[10px] font-medium">
+                        Reviewed output unit
+                      </span>
+                      <input
+                        value={formulaOutputUnit}
+                        onChange={(e) => setFormulaOutputUnit(e.target.value)}
+                        placeholder="For example: ea"
+                        className="w-full rounded border px-1.5 py-1"
+                        aria-label="Reviewed output unit"
+                        data-testid="assignment-formula-output-unit"
+                      />
+                    </label>
+                  ) : null}
+                </div>
+              ) : null}
               {formulaIncomplete ? (
                 <p
                   className="text-[10px] text-rose-700"
                   data-testid="assignment-formula-incomplete"
                 >
-                  Choose a formula column, enter an exact Excel row from 1 to
-                  1048576, and enter the category and measurement unit. Or
-                  clear all four fields.
+                  {inventoryQuantityChosen
+                    ? "Enter the formula column, exact Excel row, category, "
+                      + "measurement unit and reviewed output unit, or clear "
+                      + "the inventory quantity choice."
+                    : "Choose a formula column, enter an exact Excel row from 1 to "
+                      + "1048576, and enter the category and measurement unit. Or "
+                      + "clear all four fields."}
                 </p>
               ) : null}
             </div>
@@ -2267,6 +2459,8 @@ export function AssignmentPanel({
               }));
               if (deliverableKind === "document_reply") {
                 setQuoteMode("guided");
+                setFormulaInventoryQuantity(false);
+                setFormulaOutputUnit("");
               }
               if (deliverableKind === "document_reply"
                   && (measure === "__count__" || measure === "__custom__")) {
@@ -2863,6 +3057,8 @@ export function AssignmentPanel({
             checked={startDraft.employeeDecides}
             onChange={(e) => {
               setCorrectsRunId("");
+              setFormulaInventoryQuantity(false);
+              setFormulaOutputUnit("");
               setStartDraft((d) => ({
                 ...d,
                 employeeDecides: e.target.checked,
@@ -3721,11 +3917,13 @@ export function AssignmentPanel({
               ) : null}
             </ul>
             {detail.assignment.steps.some(
-              (s) => s.status === "applied" && (s.result_value || s.formula_proof)
+              (s) => s.status === "applied"
+                && (s.result_value || s.formula_proof || s.reviewed_quantity)
             ) ? (
               <ul className="mt-1 space-y-0.5" data-testid="assignment-results">
                 {detail.assignment.steps
-                  .filter((s) => s.status === "applied" && (s.result_value || s.formula_proof))
+                  .filter((s) => s.status === "applied"
+                    && (s.result_value || s.formula_proof || s.reviewed_quantity))
                   .map((s) => (
                     <li
                       key={`${s.step_id}-result`}
@@ -3739,6 +3937,10 @@ export function AssignmentPanel({
                         </span>
                       ) : null}
                       <FreightGuidanceAudit stepId={s.step_id} freight={s.reviewed_freight} />
+                      <QuantityGuidanceAudit
+                        stepId={s.step_id}
+                        quantity={s.reviewed_quantity}
+                      />
                       {s.result_measure
                       && s.result_measure.trim() !== (s.result_unit || "").trim() ? (
                         <span className="text-muted-foreground">
