@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 
+from tests.test_promotion_evidence_gate import _grant_qualification, _seed_episodes
 from core.student_training_service import (
     StudentTrainingService,
     TrainingDurationEstimate,
@@ -42,6 +43,50 @@ def _training_supervisors(db_session):
                 workspace_id=None,
             ))
     db_session.commit()
+
+
+def _record_work(db_session, agent, successes, failures):
+    _seed_episodes(
+        db_session,
+        agent.id,
+        successes,
+        failures,
+        started_at=datetime.now(),
+    )
+
+
+def _qualify(db_session, agent):
+    if db_session.get(User, "qualification-reviewer") is None:
+        db_session.add(User(
+            id="qualification-reviewer", email="reviewer@example.invalid",
+            hashed_password="h", first_name="Qualification",
+            last_name="Reviewer", role="admin", status="active",
+            is_active=True, tenant_id=None, workspace_id=None,
+        ))
+        db_session.commit()
+    _grant_qualification(
+        db_session,
+        agent,
+        requester="test_user",
+    )
+
+
+async def _finish_history_round(service, db_session, agent, session):
+    _record_work(db_session, agent, 3, 0)
+    outcome = TrainingOutcome(
+        performance_score=0.3,
+        supervisor_feedback="Completed history round",
+        errors_count=7,
+        tasks_completed=3,
+        total_tasks=10,
+        capabilities_developed=["task_execution"],
+        capability_gaps_remaining=["context_understanding"],
+    )
+    await service.complete_training_session(
+        session.id,
+        outcome,
+        actor_id="test_user",
+    )
 
 
 class TestTrainingDurationEstimation:
@@ -365,13 +410,11 @@ class TestTrainingCompletion:
 
     @pytest.mark.asyncio
     async def test_complete_training_session_updates_confidence(self, db_session: Session, monkeypatch):
-        # Round 86 evidence gate off here — this suite tests confidence
-        # mechanics, not the promotion evidence requirements.
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "0")
         """
         Test completing training session updates agent confidence.
         """
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "10")
         # Arrange
         agent = AgentRegistry(
             user_id="test_user",
@@ -417,6 +460,8 @@ class TestTrainingCompletion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
+        _qualify(db_session, agent)
         result = await service.complete_training_session(
             session_id=session.id,
             outcome=outcome
@@ -484,6 +529,7 @@ class TestTrainingCompletion:
             capability_gaps_remaining=["advanced_task", "context_understanding"]
         )
 
+        _record_work(db_session, agent, 3, 7)
         result = await service.complete_training_session(
             session_id=session.id,
             outcome=outcome
@@ -499,13 +545,11 @@ class TestTrainingCompletion:
 
     @pytest.mark.asyncio
     async def test_complete_training_excellent_performance_large_boost(self, db_session: Session, monkeypatch):
-        # Round 86 evidence gate off here — this suite tests confidence
-        # mechanics, not the promotion evidence requirements.
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "0")
         """
         Test excellent training performance results in larger confidence boost.
         """
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "10")
         # Arrange
         agent = AgentRegistry(
             user_id="test_user",
@@ -550,6 +594,8 @@ class TestTrainingCompletion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 10, 0)
+        _qualify(db_session, agent)
         result = await service.complete_training_session(
             session_id=session.id,
             outcome=outcome
@@ -612,6 +658,7 @@ class TestTrainingHistory:
             capabilities_developed=["task1"],
             capability_gaps_remaining=[]
         )
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session1.id, outcome)
 
         # Act
@@ -2171,11 +2218,9 @@ class TestTrainingCompletionPromotion:
 
     @pytest.mark.asyncio
     async def test_agent_promoted_to_intern_when_confidence_reaches_05(self, db_session: Session, monkeypatch):
-        # Round 86 evidence gate off here — this suite tests confidence
-        # mechanics, not the promotion evidence requirements.
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "0")
         """Test agent promoted to INTERN when confidence reaches 0.5 (exact threshold)"""
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "10")
         # Arrange
         agent = AgentRegistry(
             user_id="test_user",
@@ -2220,6 +2265,8 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
+        _qualify(db_session, agent)
         result = await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2275,6 +2322,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=["advanced_task"]
         )
 
+        _record_work(db_session, agent, 6, 4)
         result = await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2327,6 +2375,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 5, 0)
         result = await service.complete_training_session(session.id, outcome)
 
         # Assert - Should not promote again
@@ -2378,6 +2427,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 5, 0)
         result = await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2432,6 +2482,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 8, 2)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2487,6 +2538,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 8, 2)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2545,6 +2597,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 8, 2)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2601,6 +2654,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 8, 2)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2661,6 +2715,7 @@ class TestBlockedTriggerResolution:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2716,6 +2771,7 @@ class TestBlockedTriggerResolution:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2770,6 +2826,7 @@ class TestBlockedTriggerResolution:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2824,6 +2881,7 @@ class TestBlockedTriggerResolution:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2832,11 +2890,9 @@ class TestBlockedTriggerResolution:
 
     @pytest.mark.asyncio
     async def test_blocked_trigger_resolution_outcome_includes_promoted_status(self, db_session: Session, monkeypatch):
-        # Round 86 evidence gate off here — this suite tests confidence
-        # mechanics, not the promotion evidence requirements.
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "0")
         """Test blocked trigger resolution_outcome includes promoted status"""
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "10")
         # Arrange
         agent = AgentRegistry(
             user_id="test_user",
@@ -2881,12 +2937,20 @@ class TestBlockedTriggerResolution:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
+        _qualify(db_session, agent)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
         db_session.refresh(blocked_trigger)
         assert "Promoted to INTERN:" in blocked_trigger.resolution_outcome
         assert "True" in blocked_trigger.resolution_outcome
+
+        db_session.refresh(session)
+        assert session.promoted_to_intern is True
+
+        db_session.refresh(proposal)
+        assert proposal.supervision_metadata["promoted_to_intern"] is True
 
     @pytest.mark.asyncio
     async def test_proposal_status_updated_to_executed(self, db_session: Session):
@@ -2935,6 +2999,7 @@ class TestBlockedTriggerResolution:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -3046,6 +3111,7 @@ class TestCompletionErrorHandling:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 8, 2)
         result = await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -3908,6 +3974,9 @@ class TestTrainingHistoryDetailed:
 
             proposal = await service.create_training_proposal(blocked_trigger)
             session = await service.approve_training(proposal.id, "test_user", None)
+            await _finish_history_round(service, db_session, agent, session)
+            db_session.refresh(session)
+            assert session.status == "completed"
             proposals.append(proposal)
 
         # Act
@@ -4057,6 +4126,7 @@ class TestTrainingHistoryDetailed:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session.id, outcome)
 
         # Act
@@ -4104,7 +4174,10 @@ class TestTrainingHistoryDetailed:
             db_session.commit()
 
             proposal = await service.create_training_proposal(blocked_trigger)
-            await service.approve_training(proposal.id, "test_user", None)
+            session = await service.approve_training(proposal.id, "test_user", None)
+            await _finish_history_round(service, db_session, agent, session)
+            db_session.refresh(session)
+            assert session.status == "completed"
 
         # Act - Request only 3
         history = await service.get_training_history(agent_id=agent.id, limit=3)

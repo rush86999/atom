@@ -1319,6 +1319,15 @@ After completing this training, the agent will be able to handle similar tasks a
             }
             proposal.execution_result = proposal.supervision_metadata  # legacy alias
 
+        def _format_trigger_resolution_outcome(promoted: bool) -> str:
+            return (
+                f"Training completed. Performance: {effective_score:.2f} "
+                f"(evidence ratio {evidence['success_ratio']:.2f} over "
+                f"{evidence['episodes']} recorded run(s)), "
+                f"Confidence boost: {actual_boost:.3f}, "
+                f"Promoted to INTERN: {promoted}"
+            )
+
         # Resolve blocked trigger if exists
         blocked_trigger = self.db.query(BlockedTriggerContext).filter(
             BlockedTriggerContext.proposal_id == session.proposal_id
@@ -1326,12 +1335,8 @@ After completing this training, the agent will be able to handle similar tasks a
         if blocked_trigger:
             blocked_trigger.resolved = True
             blocked_trigger.resolved_at = datetime.now()
-            blocked_trigger.resolution_outcome = (
-                f"Training completed. Performance: {effective_score:.2f} "
-                f"(evidence ratio {evidence['success_ratio']:.2f} over "
-                f"{evidence['episodes']} recorded run(s)), "
-                f"Confidence boost: {actual_boost:.3f}, "
-                f"Promoted to INTERN: {promoted_to_intern}"
+            blocked_trigger.resolution_outcome = _format_trigger_resolution_outcome(
+                promoted_to_intern
             )
 
         self.db.commit()
@@ -1363,10 +1368,25 @@ After completing this training, the agent will be able to handle similar tasks a
                 "verified", "already_applied")
             if promoted_to_intern:
                 session.promoted_to_intern = True
+                if blocked_trigger:
+                    blocked_trigger.resolution_outcome = (
+                        _format_trigger_resolution_outcome(promoted_to_intern)
+                    )
+                if proposal:
+                    proposal.supervision_metadata = {
+                        **(proposal.supervision_metadata or {}),
+                        "promoted_to_intern": True,
+                    }
+                    proposal.execution_result = proposal.supervision_metadata
                 try:
                     self.db.commit()
                 except Exception:
                     self.db.rollback()
+                    logger.exception(
+                        "Failed to persist verified training promotion for session %s",
+                        session_id,
+                    )
+                    raise
             self.db.refresh(agent)
 
         logger.info(
