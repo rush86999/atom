@@ -14,10 +14,9 @@ the next assignment.
 
 ## Try Atom locally
 
-**Get a completed quote without a generative AI model, API key, or connected
-account.** The included sample reads a local CSV, applies the taught pricing
-rules, and creates a Word document. You can check the calculation and edit the
-agent’s lessons after you see the result.
+**Turn five fictional prices into a Word document you can check.** Start
+without a generative AI model, API key or connected account. Atom saves the
+sample spreadsheet and assignment in your workspace. Nothing is emailed.
 
 You’ll need Git, Make, Python **3.11–3.13** (3.11 recommended), Node.js **20.9+**,
 and npm. Setup downloads dependencies. After setup, the sample quote can
@@ -32,18 +31,25 @@ PYTHON=python3.11 make setup
 make dev
 ~~~
 
-In a second terminal, from the same checkout, run `make sample`. Open
-**http://localhost:3001** and sign in as `admin@example.com` with the generated
-password in `backend/logs/bootstrap_admin_password.txt`.
+1. Open [Atom](http://localhost:3001) and sign in as `admin@example.com`
+   with the generated password in `backend/logs/bootstrap_admin_password.txt`.
+2. During setup, choose **Set up without a model** → **Create sample document**
+   → **Open sample assignment**.
+3. Check **232,990.00 USD** against the [five prices in the CSV](sample-workspace/sample_quote.csv).
+   Expand **Review evidence** to see which sheet Atom used, then download
+   the Word document.
 
-Open **Assignments** to find the completed quote and download its DOCX. The
-expected total from the [sample CSV](sample-workspace/sample_quote.csv) is
-**232,990.00**. Find the editable pricing rules under
-**Agents → Sample Quote Analyst → Training**.
+![Completed sample showing the CSV calculation, USD 232,990.00 total and Word download](docs/demo/evidence/browser-sample-result.png)
 
-![Atom’s welcome screen over the completed sample quote assignment](docs/demo/evidence/first-use-assignments.png)
+[See the expanded evidence](docs/demo/evidence/browser-sample-evidence.png)
+to compare the source version, row count and document checksum.
 
-The sample uses a deterministic workflow and sends no email. For install
+**Want to teach an employee?** Run `make sample` in a second terminal from
+the same checkout. This also creates **Sample Quote Analyst** and editable
+lessons under **Agents → Sample Quote Analyst → Training**. You can use this
+route if you already finished setup.
+
+For install
 options, alternate ports, and a reproducible checkout, see the [quick start](docs/getting_started/quick-start.md),
 [workflow walkthrough](docs/demo/VERIFIED_WORKFLOWS.md#first-use-target--15-minutes),
 and [first-use test record](docs/demo/FIRST_USE_TEST_2026-11-01.md).
