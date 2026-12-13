@@ -708,7 +708,7 @@ async def get_canvas_training_context(
 
     def _session_payload(s: TrainingSession) -> Dict[str, Any]:
         guidance = s.supervisor_guidance if isinstance(s.supervisor_guidance, dict) else {}
-        return {
+        payload = {
             "id": s.id,
             "agent_id": s.agent_id,
             "status": s.status,
@@ -721,6 +721,17 @@ async def get_canvas_training_context(
             "performance_score": s.performance_score,
             "evidence": StudentTrainingService(db).get_session_evidence(s),
         }
+        feedback = s.supervisor_feedback
+        if (
+            viewer_is_supervisor
+            and s.status == "completed"
+            and s.supervisor_id
+            and str(s.supervisor_id) == str(current_user.id)
+            and isinstance(feedback, str)
+            and feedback.strip()
+        ):
+            payload["supervisor_feedback"] = feedback
+        return payload
 
     def _proposal_payload(p: AgentProposal) -> Dict[str, Any]:
         data: Dict[str, Any] = p.proposal_data if isinstance(p.proposal_data, dict) else {}

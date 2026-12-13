@@ -11,7 +11,7 @@ Tests student training service including:
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from core.student_training_service import (
@@ -19,7 +19,11 @@ from core.student_training_service import (
     TrainingDurationEstimate,
     TrainingOutcome
 )
+from tests.test_training_lifecycle_manual_start import _student, db
 from core.models import (
+    AgentEpisode,
+    User,
+    UserRole,
     AgentRegistry,
     AgentStatus,
     AgentProposal,
@@ -218,111 +222,119 @@ class TestTrainingProposalCreation:
             await service.create_training_proposal(mock_blocked_trigger)
 
 
+def _seed_training_supervisor(db):
+    if db.get(User, "supervisor-1") is None:
+        db.add(User(
+            id="supervisor-1", email="supervisor-1@example.invalid",
+            hashed_password="h", first_name="Supervisor", last_name="One",
+            role=UserRole.TEAM_LEAD.value, status="active", is_active=True,
+            tenant_id="default", workspace_id="default",
+        ))
+        db.commit()
+
+
+def _seed_qualification_reviewer(db):
+    if db.get(User, "qualification-reviewer") is None:
+        db.add(User(
+            id="qualification-reviewer",
+            email="qualification-reviewer@example.invalid",
+            hashed_password="h", first_name="Qualification", last_name="Reviewer",
+            role=UserRole.ADMIN.value, status="active", is_active=True,
+            tenant_id="default", workspace_id="default",
+        ))
+        db.commit()
+
+
+def _add_successful_episodes(db, count=3):
+    for index in range(count):
+        db.add(AgentEpisode(
+            id=f"ep-{index}", agent_id="student-1", tenant_id="default",
+            maturity_at_time="student", outcome="success", success=True,
+            status="completed", started_at=datetime.now(timezone.utc),
+        ))
+    db.commit()
+
+
 class TestTrainingSessionLifecycle:
     """Test training session lifecycle management"""
 
     @pytest.fixture
-    def mock_db(self):
-        """Mock database session."""
-        db = Mock(spec=Session)
+    def training_db(self, db):
+        """Real DB with the active supervisor required by the lifecycle."""
+        _seed_training_supervisor(db)
         return db
 
-    @pytest.fixture
-    def mock_proposal(self):
-        """Mock training proposal."""
-        proposal = Mock(spec=AgentProposal)
-        proposal.id = "proposal-001"
-        proposal.agent_id = "agent-001"
-        proposal.agent_name = "Test Agent"
-        proposal.proposal_type = "analysis"
-        proposal.title = "Training Proposal"
-        proposal.proposal_data = {
-            "learning_objectives": ["Learn task execution"],
-            "capability_gaps": ["task_execution"],
-            "estimated_duration_hours": 40.0,
-            "duration_estimation_confidence": 0.8,
-            # Service writes override/limit keys here on approval; seeded as
-            # absent so the service adds them via dict mutation.
-        }
-        proposal.status = "pending_approval"  # Service expects this from ProposalStatus enum
-        proposal.user_id = "user-001"
-        proposal.tenant_id = "tenant-001"
-        proposal.approved_by = None
-        proposal.approver_id = None
-        return proposal
-
     @pytest.mark.asyncio
-    async def test_approve_training_success(self, mock_db, mock_proposal):
+    async def test_approve_training_success(self, training_db):
         """Training proposal approved and session created successfully."""
-        mock_db.query.return_value.filter.return_value.first.return_value = mock_proposal
-        mock_db.add = Mock()
-        mock_db.commit = Mock()
-        mock_db.refresh = Mock()
+        _student(training_db)
+        service = StudentTrainingService(training_db)
 
-        service = StudentTrainingService(mock_db)
+        proposal = await service.start_training(
+            "student-1", "supervisor-1", reason="onboarding")
+        session = await service.approve_training(proposal.id, "supervisor-1")
 
-        session = await service.approve_training(
-            proposal_id="proposal-001",
-            user_id="user-001"
-        )
-
-        assert session.agent_id == "agent-001"
+        assert session.agent_id == "student-1"
         assert session.status == "scheduled"
-        assert session.supervisor_id == "user-001"
-        assert mock_proposal.status == ProposalStatus.APPROVED.value
-        assert mock_proposal.approved_by == "user-001"
-        mock_db.add.assert_called_once()
-        mock_db.commit.assert_called()
+        assert session.supervisor_id == "supervisor-1"
+        assert session.supervisor_guidance.get("lesson_plan")
+        assert session.supervisor_guidance["lesson_plan"].get("tasks")
+        assert proposal.status == ProposalStatus.APPROVED.value
+        assert proposal.approved_by == "supervisor-1"
+        persisted = training_db.query(TrainingSession).filter(
+            TrainingSession.id == session.id).first()
+        assert persisted is not None
 
     @pytest.mark.asyncio
-    async def test_approve_training_with_modifications(self, mock_db, mock_proposal):
-        """Training approved with duration modifications."""
-        mock_db.query.return_value.filter.return_value.first.return_value = mock_proposal
-        mock_db.add = Mock()
-        mock_db.commit = Mock()
-        mock_db.refresh = Mock()
+    async def test_approve_training_with_modifications(self, training_db):
+        """Training approved with duration modifications persisted."""
+        _student(training_db)
+        service = StudentTrainingService(training_db)
 
-        service = StudentTrainingService(mock_db)
-
+        proposal = await service.start_training(
+            "student-1", "supervisor-1", reason="onboarding")
         modifications = {
             "duration_override_hours": 50.0,
             "hours_per_day_limit": 4.0
         }
 
         session = await service.approve_training(
-            proposal_id="proposal-001",
-            user_id="user-001",
-            modifications=modifications
-        )
+            proposal.id, "supervisor-1", modifications=modifications)
 
-        assert mock_proposal.proposal_data["user_override_duration_hours"] == 50.0
-        assert mock_proposal.proposal_data["hours_per_day_limit"] == 4.0
+        stored = training_db.query(AgentProposal).filter(
+            AgentProposal.id == proposal.id).first()
+        assert stored.proposal_data["user_override_duration_hours"] == 50.0
+        assert stored.proposal_data["hours_per_day_limit"] == 4.0
+        assert session.status == "scheduled"
 
     @pytest.mark.asyncio
-    async def test_approve_training_proposal_not_found(self, mock_db):
+    async def test_approve_training_proposal_not_found(self, training_db):
         """Training approval fails when proposal not found."""
-        mock_db.query.return_value.filter.return_value.first.return_value = None
-
-        service = StudentTrainingService(mock_db)
+        service = StudentTrainingService(training_db)
 
         with pytest.raises(ValueError, match="Proposal .* not found"):
             await service.approve_training(
                 proposal_id="invalid-proposal",
-                user_id="user-001"
+                user_id="supervisor-1"
             )
 
     @pytest.mark.asyncio
-    async def test_approve_training_invalid_status(self, mock_db, mock_proposal):
+    async def test_approve_training_invalid_status(self, training_db):
         """Training approval fails when proposal not in PENDING_APPROVAL status."""
-        mock_proposal.status = ProposalStatus.APPROVED.value
-        mock_db.query.return_value.filter.return_value.first.return_value = mock_proposal
+        _student(training_db)
+        service = StudentTrainingService(training_db)
 
-        service = StudentTrainingService(mock_db)
+        proposal = await service.start_training(
+            "student-1", "supervisor-1", reason="onboarding")
+        proposal.status = ProposalStatus.APPROVED.value
+        training_db.commit()
 
-        with pytest.raises(ValueError, match="Proposal must be in PENDING_APPROVAL status"):
+        with pytest.raises(
+                ValueError,
+                match="Proposal must be in PENDING_APPROVAL status"):
             await service.approve_training(
-                proposal_id="proposal-001",
-                user_id="user-001"
+                proposal_id=proposal.id,
+                user_id="supervisor-1"
             )
 
 
@@ -336,83 +348,97 @@ class TestTrainingCompletion:
         return _arm_evidence_queries(db)
 
     @pytest.fixture
-    def mock_session(self):
-        """Mock training session."""
-        session = TrainingSession(
-            id="session-001",
-            proposal_id="proposal-001",
-            agent_id="agent-001",
-            agent_name="Test Agent",
-            status="in_progress",
-            supervisor_id="user-001",
-            started_at=datetime.now(),
-            total_tasks=10
-        )
-        return session
+    def training_db(self, db):
+        """Real DB with the active supervisor required by completion."""
+        _seed_training_supervisor(db)
+        return db
 
-    @pytest.fixture
-    def mock_agent(self):
-        """Mock agent."""
-        agent = AgentRegistry(
-            id="agent-001",
-            name="Test Agent",
-            category="Finance",
-            status=AgentStatus.STUDENT.value,
-            confidence_score=0.35
-        )
-        return agent
+    @pytest.mark.asyncio
+    async def test_complete_training_promotes_to_intern(
+            self, training_db):
+        """Agent promoted to INTERN after successful training completion."""
+        from tests.test_promotion_evidence_gate import _grant_qualification
 
-    @pytest.fixture
-    def mock_outcome(self):
-        """Mock training outcome."""
-        return TrainingOutcome(
+        student = _student(training_db)
+        _seed_qualification_reviewer(training_db)
+        service = StudentTrainingService(training_db)
+
+        proposal = await service.start_training(
+            "student-1", "supervisor-1", reason="onboarding")
+        session = await service.approve_training(proposal.id, "supervisor-1")
+
+        # The hire must actually perform supervised work inside the session
+        # window; completion grades the ledger, not the typed score.
+        _add_successful_episodes(training_db)
+        _grant_qualification(
+            training_db, student, requester="supervisor-1")
+
+        outcome = TrainingOutcome(
             performance_score=0.85,
             supervisor_feedback="Excellent progress",
-            errors_count=2,
-            tasks_completed=9,
-            total_tasks=10,
+            errors_count=1,
+            tasks_completed=3,
+            total_tasks=3,
             capabilities_developed=["task_execution", "decision_making"],
             capability_gaps_remaining=[]
         )
-
-    @pytest.mark.asyncio
-    async def test_complete_training_promotes_to_intern(self, mock_db, mock_session, mock_agent, mock_outcome):
-        """Agent promoted to INTERN after successful training completion."""
-        mock_db.query.return_value.filter.return_value.first.side_effect = [mock_session, mock_agent, None, None]
-        mock_db.commit = Mock()
-        mock_db.refresh = Mock()
-
-        service = StudentTrainingService(mock_db)
-
         result = await service.complete_training_session(
-            session_id="session-001",
-            outcome=mock_outcome
+            session.id,
+            outcome,
+            actor_id="supervisor-1",
         )
 
+        assert result["evidence"]["episodes"] == 3
         assert result["promoted_to_intern"] is True
-        assert mock_agent.status == AgentStatus.INTERN.value
-        assert mock_agent.confidence_score >= 0.5
-        assert mock_session.status == "completed"
-        assert mock_session.performance_score == 0.85
+        agent = training_db.query(AgentRegistry).filter(
+            AgentRegistry.id == "student-1").first()
+        assert agent.status == AgentStatus.INTERN.value
+        assert agent.confidence_score >= 0.5
+        stored_session = training_db.query(TrainingSession).filter(
+            TrainingSession.id == session.id).first()
+        assert stored_session.status == "completed"
+        assert stored_session.performance_score == 0.85
 
     @pytest.mark.asyncio
-    async def test_complete_training_confidence_boost(self, mock_db, mock_session, mock_agent, mock_outcome):
+    async def test_complete_training_confidence_boost(
+            self, training_db):
         """Agent confidence score boosted after training completion."""
-        mock_db.query.return_value.filter.return_value.first.side_effect = [mock_session, mock_agent, None, None]
-        mock_db.commit = Mock()
-        mock_db.refresh = Mock()
+        from tests.test_promotion_evidence_gate import _grant_qualification
 
-        service = StudentTrainingService(mock_db)
+        student = _student(training_db)
+        _seed_qualification_reviewer(training_db)
+        service = StudentTrainingService(training_db)
 
-        old_confidence = mock_agent.confidence_score
+        proposal = await service.start_training(
+            "student-1", "supervisor-1", reason="onboarding")
+        session = await service.approve_training(proposal.id, "supervisor-1")
+
+        _add_successful_episodes(training_db)
+        _grant_qualification(
+            training_db, student, requester="supervisor-1")
+
+        outcome = TrainingOutcome(
+            performance_score=0.85,
+            supervisor_feedback="Good progress",
+            errors_count=2,
+            tasks_completed=3,
+            total_tasks=3,
+            capabilities_developed=["task_execution"],
+            capability_gaps_remaining=[]
+        )
+        old_confidence = student.confidence_score
         result = await service.complete_training_session(
-            session_id="session-001",
-            outcome=mock_outcome
+            session.id,
+            outcome,
+            actor_id="supervisor-1",
         )
 
+        agent = training_db.query(AgentRegistry).filter(
+            AgentRegistry.id == "student-1").first()
         assert result["confidence_boost"] > 0
         assert result["new_confidence"] > old_confidence
-        assert mock_agent.confidence_score <= 1.0
+        assert result["new_confidence"] == agent.confidence_score
+        assert agent.confidence_score <= 1.0
 
     @pytest.mark.asyncio
     async def test_complete_training_session_not_found(self, mock_db):

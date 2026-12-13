@@ -36,6 +36,16 @@ existing session before trying again. A canvas failure can leave the approved
 session intact. Use the session ID to match the lesson, its review canvas
 and any role-specific canvases with the audit entries.
 
+When the Training panel shows a completed session, the assigned supervisor
+can expand **Supervisor feedback** below the score to read the saved note.
+A repeated completion request preserves the original feedback. If a newer
+session is active, the panel shows that session instead.
+
+For example, a note might say “Use the quantity received when checking a
+supplier bill.” To change how the employee handles future work, teach the
+rule separately and check it on a new example. Recording feedback alone
+does not make it a standing instruction.
+
 Completing the lesson records performance. Before relying on a higher level
 of autonomy, check the employee’s current maturity and the qualification
 decision for the intended work. A successful comparison alone does not
