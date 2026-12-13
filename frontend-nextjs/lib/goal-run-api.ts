@@ -102,7 +102,12 @@ export interface DecisionEntry {
   kind: string; // decision | wake | held_for_approval | override | approved | wake | goal_achieved | run_done | cancelled | checkpoint_created
   decision?: string;
   rationale?: string;
+  /** Applied parameter changes recorded in the decision log. */
   parameter_diff?: Record<string, unknown>;
+  /** Proposed parameter changes awaiting review, not yet applied. */
+  proposed_parameter_diff?: Record<string, unknown>;
+  /** Top-level parameter changes carried by a held native decision. */
+  parameter_updates?: Record<string, unknown>;
   step_id?: string;
   canvas_id?: string;
   event?: string;

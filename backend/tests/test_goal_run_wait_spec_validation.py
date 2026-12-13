@@ -1556,3 +1556,409 @@ def test_final_approval_holds_late_parameter_updates(backend, initial):
     assert run["parameters"] == {}
     assert run["waiting_on"] is None
     assert run["pending_decision"] is None
+
+
+# ------------------------------- held parameter proposals at the public API
+
+_ORIGINAL_PARAMETERS = {
+    "bill": {"currency": "CAD", "amount": 35},
+    "notes": "verified",
+}
+_PROPOSED_PARAMETER_UPDATES = {
+    "bill": {"amount": 85},
+    "note": "proposed",
+}
+
+
+def _create_with_parameters(client, *, mode, parameters):
+    resp = client.post("/api/goal-runs", json={
+        "goal_id": "goal-1", "parameters": parameters,
+        "supervision_mode": mode})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["id"]
+
+
+def _decision_entries(run, kind="decision"):
+    return [entry for entry in run["decision_log"] if entry["kind"] == kind]
+
+
+@pytest.mark.parametrize("mode,kind", [
+    ("training", "WAIT"),
+    ("shadow", "ASK_HUMAN"),
+])
+@pytest.mark.parametrize("approved", [True, False])
+def test_public_held_parameter_updates_apply_only_on_approval(
+        route_world, monkeypatch, mode, kind, approved):
+    """A held proposal stays on the pending decision and off run.parameters.
+
+    Approval applies the one-level merge with the existing siblings intact;
+    an override leaves the reviewed parameters exactly as they were.
+    """
+    decision = {
+        "decision": kind,
+        "rationale": "Check the changed bill before it lands",
+        "confidence": 0.91,
+        "parameter_updates": dict(_PROPOSED_PARAMETER_UPDATES),
+    }
+    if kind == "WAIT":
+        decision["wait_spec"] = {
+            "event": "receipt.verified", "match_exact": {"id": "001"}}
+    _script_default_router(monkeypatch, decision)
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_with_parameters(
+        client, mode=mode, parameters=dict(_ORIGINAL_PARAMETERS))
+    url = f"/api/goal-runs/{run_id}"
+
+    route_world.expire_all()
+    held = client.get(url).json()
+    pending = held["pending_decision"]
+    assert pending["parameter_updates"] == _PROPOSED_PARAMETER_UPDATES
+    assert held["parameters"] == _ORIGINAL_PARAMETERS
+    decision_entry = _decision_entries(held)[-1]
+    assert decision_entry["proposed_parameter_diff"] == (
+        _PROPOSED_PARAMETER_UPDATES)
+    assert "parameter_diff" not in decision_entry
+
+    body = {
+        "approved": approved,
+        "decision_id": pending["decision_id"],
+        "decision_binding": pending["decision_binding"],
+    }
+    if not approved:
+        body["guidance"] = "Retain the original amount until confirmed"
+    resumed = client.post(f"{url}/resume", json=body)
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["resumed"] is True
+
+    route_world.expire_all()
+    after = client.get(url).json()
+    if approved:
+        assert after["parameters"] == {
+            "bill": {"currency": "CAD", "amount": 85},
+            "notes": "verified",
+            "note": "proposed",
+        }
+        approved_entry = _decision_entries(after, "approved")[-1]
+        assert approved_entry["parameter_diff"] == (
+            _PROPOSED_PARAMETER_UPDATES)
+    else:
+        assert after["parameters"] == _ORIGINAL_PARAMETERS
+        override_entry = _decision_entries(after, "override")[-1]
+        assert "parameter_diff" not in override_entry
+    assert after["pending_decision"] is None
+
+
+def test_public_stale_and_retried_approval_never_apply_held_updates_twice(
+        route_world, monkeypatch):
+    decision = {
+        "decision": "WAIT",
+        "rationale": "Check the changed bill before it lands",
+        "confidence": 0.91,
+        "parameter_updates": dict(_PROPOSED_PARAMETER_UPDATES),
+        "wait_spec": {"event": "receipt.verified",
+                      "match_exact": {"id": "001"}},
+    }
+    _script_default_router(monkeypatch, decision)
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_with_parameters(
+        client, mode="training", parameters=dict(_ORIGINAL_PARAMETERS))
+    url = f"/api/goal-runs/{run_id}"
+
+    route_world.expire_all()
+    held = client.get(url).json()
+    pending = held["pending_decision"]
+    body = {
+        "approved": True,
+        "decision_id": pending["decision_id"],
+        "decision_binding": pending["decision_binding"],
+    }
+
+    # A stale binding is rejected before the claim, so nothing lands.
+    stale = client.post(f"{url}/resume", json={
+        **body, "decision_binding": "0" * 64})
+    assert stale.status_code != 200 or not stale.json().get("resumed")
+    route_world.expire_all()
+    still_held = client.get(url).json()
+    assert still_held["parameters"] == _ORIGINAL_PARAMETERS
+    assert still_held["pending_decision"]["decision_id"] == (
+        pending["decision_id"])
+    assert _decision_entries(still_held, "approved") == []
+
+    # The reviewed approval applies the proposal exactly once.
+    first = client.post(f"{url}/resume", json=body)
+    assert first.status_code == 200, first.text
+    assert first.json()["resumed"] is True
+    route_world.expire_all()
+    approved_run = client.get(url).json()
+    expected = {
+        "bill": {"currency": "CAD", "amount": 85},
+        "notes": "verified",
+        "note": "proposed",
+    }
+    assert approved_run["parameters"] == expected
+    assert len(_decision_entries(approved_run, "approved")) == 1
+
+    # Retrying the same reviewed decision cannot execute or log again.
+    retry = client.post(f"{url}/resume", json=body)
+    assert retry.status_code != 200 or not retry.json().get("resumed")
+    route_world.expire_all()
+    retried = client.get(url).json()
+    assert retried["parameters"] == expected
+    assert len(_decision_entries(retried, "approved")) == 1
+    assert retried["pending_decision"] is None
+
+
+def test_public_automatic_parameter_updates_still_apply_immediately(
+        route_world, monkeypatch):
+    _script_default_router(monkeypatch, {
+        "decision": "WAIT",
+        "rationale": "Wait for the receipt",
+        "confidence": 0.9,
+        "wait_spec": {"event": "receipt.verified",
+                      "match_exact": {"id": "001"}},
+        "parameter_updates": dict(_PROPOSED_PARAMETER_UPDATES),
+    })
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_with_parameters(
+        client, mode="shadow", parameters=dict(_ORIGINAL_PARAMETERS))
+    url = f"/api/goal-runs/{run_id}"
+
+    route_world.expire_all()
+    detail = client.get(url).json()
+    assert detail["status"] == "waiting"
+    assert detail["parameters"] == {
+        "bill": {"currency": "CAD", "amount": 85},
+        "notes": "verified",
+        "note": "proposed",
+    }
+    decision_entries = _decision_entries(detail)
+    assert len(decision_entries) == 1
+    decision_entry = decision_entries[0]
+    assert decision_entry["proposed_parameter_diff"] == (
+        _PROPOSED_PARAMETER_UPDATES)
+    assert "parameter_diff" not in decision_entry
+
+    applied_entries = _decision_entries(detail, "parameters_applied")
+    assert len(applied_entries) == 1
+    applied_entry = applied_entries[0]
+    assert applied_entry["decision"] == "WAIT"
+    assert applied_entry["parameter_diff"] == _PROPOSED_PARAMETER_UPDATES
+    assert "proposed_parameter_diff" not in applied_entry
+
+
+def test_nested_original_replay_does_not_overwrite_approved_outer_parameters(
+        route_world, monkeypatch):
+    _script_default_router(monkeypatch, {
+        "decision": "ASK_HUMAN",
+        "rationale": "Check the proposed amount",
+        "confidence": 0.95,
+        "parameter_updates": {"amount": 85},
+        "original_decision": {
+            "decision": "WAIT",
+            "wait_spec": {"event": "receipt.verified",
+                          "match_exact": {"id": "001"}},
+            "parameter_updates": {"amount": 999},
+        },
+    })
+    client = _make_client(route_world, "gr-lead")
+    root = "/api/goal-runs"
+    created = client.post(root, json={
+        "goal_id": "goal-1", "parameters": {"amount": 35},
+        "supervision_mode": "shadow"})
+    assert created.status_code == 200, created.text
+    url = f"{root}/{created.json()['id']}"
+
+    route_world.expire_all()
+    pending = client.get(url).json()["pending_decision"]
+    assert pending["parameter_updates"] == {"amount": 85}
+
+    resumed = client.post(f"{url}/resume", json={
+        "approved": True,
+        "decision_id": pending["decision_id"],
+        "decision_binding": pending["decision_binding"]})
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["resumed"] is True
+
+    route_world.expire_all()
+    detail = client.get(url).json()
+    assert detail["parameters"]["amount"] == 85
+    assert _decision_entries(detail, "approved")[-1]["parameter_diff"] == {
+        "amount": 85}
+    assert _decision_entries(detail, "parameters_applied") == []
+
+
+# ------------------------------------- public late-hold parameter proposals
+
+_LATE_HOLD_UPDATES = {"amount": 85}
+_LATE_HOLD_PLAN = [
+    {"id": step_id, "kind": "canvas_work", "title": "review " + step_id}
+    for step_id in ("first", "second", "third")
+]
+
+
+def _late_hold_decision(kind):
+    decision = {
+        "decision": kind,
+        "rationale": "propose a late change",
+        "parameter_updates": dict(_LATE_HOLD_UPDATES),
+        "confidence": 0.95,
+    }
+    if kind == "WAIT":
+        decision["wait_spec"] = {}
+    elif kind == "REPLAN":
+        decision["new_plan"] = [
+            {"id": "replacement", "kind": "canvas_work", "title": "new task"}]
+    elif kind == "BROKEN_PLAN":
+        decision.update(decision="REPLAN", new_plan=[])
+    return decision
+
+
+def _create_late_hold_run(client, mode):
+    resp = client.post("/api/goal-runs", json={
+        "goal_id": "goal-1",
+        "parameters": {"amount": 35},
+        "plan": _LATE_HOLD_PLAN,
+        "supervision_mode": mode,
+    })
+    assert resp.status_code == 200, resp.text
+    return resp.json()["id"]
+
+
+def _fresh_run_detail(route_world, client, url):
+    route_world.expire_all()
+    resp = client.get(url)
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _has_applied_amount(detail, amount):
+    return any(
+        isinstance(entry.get("parameter_diff"), dict)
+        and entry["parameter_diff"].get("amount") == amount
+        for entry in detail["decision_log"])
+
+
+@pytest.mark.parametrize("kind", ["WAIT", "REPLAN", "BROKEN_PLAN", "DONE"])
+@pytest.mark.parametrize("approve", [False, True])
+def test_public_late_hold_parameter_proposal_applies_only_after_approval(
+        route_world, monkeypatch, kind, approve):
+    decision = _late_hold_decision(kind)
+    _script_default_router(monkeypatch, decision)
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_late_hold_run(client, "shadow")
+    url = f"/api/goal-runs/{run_id}"
+
+    held = _fresh_run_detail(route_world, client, url)
+    pending = held["pending_decision"]
+    assert pending, held["status"]
+    assert held["status"] == "paused_hitl"
+    assert held["parameters"]["amount"] == 35
+    assert not _has_applied_amount(held, 85)
+
+    if kind in ("WAIT", "BROKEN_PLAN"):
+        assert pending["decision"] == "ASK_HUMAN"
+        assert pending["invalid_decision"]["decision"] == (
+            "WAIT" if kind == "WAIT" else "REPLAN")
+        assert pending["invalid_decision"]["parameter_updates"] == (
+            _LATE_HOLD_UPDATES)
+        assert "parameter_updates" not in pending
+        assert "original_decision" not in pending
+        assert pending["validation_errors"]
+    else:
+        assert pending["decision"] == "ASK_HUMAN"
+        assert pending["original_decision"]["decision"] == kind
+        assert pending["parameter_updates"] == _LATE_HOLD_UPDATES
+
+    resumed = client.post(f"{url}/resume", json={
+        "approved": approve,
+        "guidance": "Reviewed the late proposal.",
+        "decision_id": pending["decision_id"],
+        "decision_binding": pending["decision_binding"],
+    })
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["resumed"] is True
+    after = _fresh_run_detail(route_world, client, url)
+    assert after["pending_decision"] is None
+    expected = (85 if approve and kind in ("DONE", "REPLAN") else 35)
+    assert after["parameters"]["amount"] == expected
+
+    if kind in ("WAIT", "BROKEN_PLAN"):
+        assert not _has_applied_amount(after, 85)
+    elif approve:
+        assert _has_applied_amount(after, 85)
+        if kind == "DONE":
+            assert after["status"] == "achieved"
+    else:
+        assert not _has_applied_amount(after, 85)
+        assert after["status"] != "achieved"
+
+
+@pytest.mark.parametrize("kind", ["WAIT", "BROKEN_PLAN"])
+@pytest.mark.parametrize("approve", [False, True])
+def test_public_training_invalid_concrete_proposal_keeps_updates_unapplied(
+        route_world, monkeypatch, kind, approve):
+    decision = _late_hold_decision(kind)
+    _script_default_router(monkeypatch, decision)
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_late_hold_run(client, "training")
+    url = f"/api/goal-runs/{run_id}"
+
+    held = _fresh_run_detail(route_world, client, url)
+    pending = held["pending_decision"]
+    assert pending, held["status"]
+    assert held["status"] == "paused_hitl"
+    assert held["parameters"]["amount"] == 35
+    assert pending["decision"] == "ASK_HUMAN"
+    assert pending["invalid_decision"]["decision"] == (
+        "WAIT" if kind == "WAIT" else "REPLAN")
+    assert pending["invalid_decision"]["parameter_updates"] == (
+        _LATE_HOLD_UPDATES)
+    assert "parameter_updates" not in pending
+    assert "original_decision" not in pending
+    assert pending["validation_errors"]
+
+    resumed = client.post(f"{url}/resume", json={
+        "approved": approve,
+        "guidance": "The invalid proposal stands rejected.",
+        "decision_id": pending["decision_id"],
+        "decision_binding": pending["decision_binding"],
+    })
+    assert resumed.status_code == 200, resumed.text
+    after = _fresh_run_detail(route_world, client, url)
+    assert after["parameters"]["amount"] == 35
+    assert after["pending_decision"] is None
+    assert not _has_applied_amount(after, 85)
+
+
+def test_public_training_true_done_approval_is_fresh_after_cas(
+        route_world, monkeypatch):
+    _script_default_router(monkeypatch, {
+        "decision": "DONE",
+        "rationale": "the work is complete",
+        "parameter_updates": dict(_LATE_HOLD_UPDATES),
+        "confidence": 0.95,
+    })
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_late_hold_run(client, "training")
+    url = f"/api/goal-runs/{run_id}"
+
+    held = _fresh_run_detail(route_world, client, url)
+    pending = held["pending_decision"]
+    assert pending, held["status"]
+    assert pending["decision"] == "DONE"
+    assert held["parameters"]["amount"] == 35
+    assert not _has_applied_amount(held, 85)
+
+    resumed = client.post(f"{url}/resume", json={
+        "approved": True,
+        "guidance": "Human-verified DONE.",
+        "decision_id": pending["decision_id"],
+        "decision_binding": pending["decision_binding"],
+    })
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["resumed"] is True
+    after = _fresh_run_detail(route_world, client, url)
+    assert after["status"] == "achieved"
+    assert after["parameters"]["amount"] == 85
+    assert after["pending_decision"] is None
+    assert _has_applied_amount(after, 85)

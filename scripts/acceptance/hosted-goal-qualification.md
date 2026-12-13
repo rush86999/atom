@@ -205,6 +205,39 @@ review. The other tasks covered shipping, education, loans and volunteer
 scheduling. These were independent router inputs, not live deliveries.
 Keep human review enabled. No hosted model was scored in this comparison.
 
+A December 2026 local MLX check with Qwen3.5-4B-4bit passed all four
+independent router inputs across bookkeeping and theatre scheduling.
+The same model made a mistake with the full review history. After a
+supervisor correction it proposed `bill.verified` even though the prompt
+specified `receipt.verified`. Both record identifiers were correct. The
+reviewer withheld approval. In the theatre case the approved wait survived
+a fresh database session, ignored four incomplete or mismatched events,
+and woke once on the correct event. A duplicate did nothing.
+
+For a new setup, keep training mode on and rehearse a correction with
+synthetic records from your workflow. Compare the event name and every
+identifier before approving. If the model changes either, repeat the full
+exercise with a more capable model, including a hosted one if appropriate.
+A passing standalone prompt is insufficient evidence for unattended work.
+
+### Verify a proposed change before approval
+
+Use a new training run with a synthetic amount of 35 and currency CAD.
+Have the next decision propose 85 for the amount alone. In the goal detail
+view, compare the current and proposed values. Reload before deciding.
+The stored amount must still be 35. Reject the change and check again.
+
+Repeat on a fresh run and approve. The amount should become 85, the
+currency should remain CAD, and a second submission of the same review
+must have no effect. Check that the history distinguishes proposed fields
+from applied fields. A proposal alone is no evidence of a write. An invalid
+wait or replacement plan should have no actionable changes to approve.
+
+This check covers native goal parameters. Verify external writes separately
+using the provider receipt. For reviews already open before upgrading,
+check the current values independently. Earlier versions could apply a
+proposal before review, and rejecting it does not restore the old values.
+
 ### Verify the handoff after a planned event
 
 Put a named `wait_for` step with exact identifiers immediately before a
