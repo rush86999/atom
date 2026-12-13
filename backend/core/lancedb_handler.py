@@ -2033,6 +2033,7 @@ class LanceDBHandler:
         filter_str: str = None,
         include_stale: bool = False,
         raise_on_error: bool = False,
+        _query_embeddings: dict = None,
     ) -> list[dict[str, Any]]:
         """Search for documents in memory with optional user filtering.
 
@@ -2062,8 +2063,16 @@ class LanceDBHandler:
             if table is None:
                 return []
 
-            # Generate embedding for query
-            query_vector = self.embed_text(query)
+            # Reuse the caller's per-call scratch embedding when supplied.
+            # Compare against None explicitly — embeddings may be numpy arrays,
+            # whose truth value is ambiguous.
+            query_vector = None
+            if _query_embeddings is not None:
+                query_vector = _query_embeddings.get(query)
+            if query_vector is None:
+                query_vector = self.embed_text(query)
+                if _query_embeddings is not None:
+                    _query_embeddings[query] = query_vector
             if query_vector is None:
                 if raise_on_error:
                     raise DocumentSearchUnavailable(
@@ -2173,6 +2182,7 @@ class LanceDBHandler:
                         filter_str=filter_str,
                         include_stale=include_stale,
                         raise_on_error=raise_on_error,
+                        _query_embeddings=_query_embeddings,
                     )
                 except Exception as retry_err:  # noqa: BLE001 — degrade, don't raise
                     logger.error(

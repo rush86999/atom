@@ -11,7 +11,7 @@ Focuses on UNcovered regions where undetected bugs hide:
 
 import sys
 import json
-from unittest.mock import MagicMock, AsyncMock, patch
+from unittest.mock import MagicMock, AsyncMock, patch, call
 from datetime import datetime, timezone
 
 import pytest
@@ -763,3 +763,79 @@ def test_embed_text_no_service_returns_none():
 async def test_async_embed_text_no_service_returns_none():
     h = _make_handler()
     assert await h.async_embed_text("hello") is None
+
+
+def _search_query(search_call):
+    if search_call.args:
+        return search_call.args[0]
+    for key in ("query", "vector", "embedding"):
+        if key in search_call.kwargs:
+            return search_call.kwargs[key]
+    raise AssertionError(f"table.search called without a query: {search_call!r}")
+
+
+def _where_expression(where_call):
+    if where_call.args:
+        return str(where_call.args[0])
+    return str(where_call.kwargs)
+
+
+def test_search_reuses_embedding_only_within_one_widening_scratch():
+    import numpy as np
+
+    h = _make_handler()
+    h.db = MagicMock()
+    empty_df = pd.DataFrame()
+
+    fake_table = MagicMock()
+    table_query = MagicMock()
+    table_query.limit.return_value = table_query
+    table_query.where.return_value = table_query
+    table_query.to_pandas.return_value = empty_df
+    fake_table.search.return_value = table_query
+
+    embedding = np.array([0.1, 0.2])
+    scratch = {}
+
+    with patch.object(h, "get_table", return_value=fake_table), \
+         patch.object(h, "embed_text", return_value=embedding) as embed_text, \
+         patch("core.lancedb_handler.pd", create=True) as mock_pd:
+        # Keep the module's pd name mocked, while returning an empty real frame.
+        mock_pd.DataFrame.return_value = empty_df
+
+        h.search("docs", "q", limit=3, _query_embeddings=scratch)
+        h.search("docs", "q", limit=12, _query_embeddings=scratch)
+
+        embed_text.assert_called_once_with("q")
+        assert len(scratch) == 1
+        cached = next(iter(scratch.values()))
+        assert np.array_equal(np.asarray(cached), embedding)
+
+        assert fake_table.search.call_count == 2
+        for search_call in fake_table.search.call_args_list:
+            vector = _search_query(search_call)
+            assert isinstance(vector, list)
+            assert vector == [0.1, 0.2]
+
+        assert table_query.limit.call_args_list == [call(3), call(12)]
+        where_expressions = [
+            _where_expression(where_call)
+            for where_call in table_query.where.call_args_list
+        ]
+        workspace_expressions = [
+            expression
+            for expression in where_expressions
+            if "workspace_id" in expression
+        ]
+        assert len(workspace_expressions) == 2
+        for expression in workspace_expressions:
+            assert "ws1" in expression
+        assert workspace_expressions[0] == workspace_expressions[1]
+
+        # A fresh scratch must not reuse the first scratch's embedding.
+        h.search("docs", "q", limit=3, _query_embeddings={})
+        assert embed_text.call_count == 2
+
+        # A default call (no scratch) must also embed afresh.
+        h.search("docs", "q", limit=3)
+        assert embed_text.call_count == 3

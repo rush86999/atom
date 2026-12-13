@@ -701,35 +701,41 @@ class WorldModelService:
             from core.turn_fact_extractor import prompt_sensitivity_ceiling
 
             _ceiling = prompt_sensitivity_ceiling()
-            # Over-fetch so filtered rows don't consume the recall limit.
-            results = await asyncio.to_thread(
-                self.db.search,
-                table_name=self.facts_table_name, query=query, limit=limit * 3
-            )
+            # Fresh scratch embeddings per recall; widening retries reuse the
+            # query vector without introducing a global cache.
+            _query_embeddings: dict = {}
+            _candidate_limit = limit * 3
+            _max_candidates = max(_candidate_limit, 192)
 
-            facts = []
-            for res in results:
+            def _parse_row(res):
+                # Skip malformed rows so one bad entry cannot lose the whole
+                # response.
+                if not isinstance(res, dict):
+                    return None
+                meta = res.get("metadata")
+                if meta is None:
+                    meta = {}
+                elif not isinstance(meta, dict):
+                    return None
                 # A-G2: above-ceiling rows are skipped BEFORE parsing — they
                 # must not become prompt candidates.
                 if not _passes_prompt_ceiling(res, _ceiling):
-                    continue
+                    return None
                 # Isolate per-row failures: one legacy/corrupt row (missing
                 # metadata, unparseable timestamp) must not nuke the whole
                 # result set for the query.
                 try:
-                    # `or {}` — the key can exist with a None value (legacy row)
-                    meta = res.get("metadata") or {}
                     verification_status = str(meta.get("verification_status") or "").strip().lower()
                     if verification_status in {"deleted", "outdated"}:
-                        continue
+                        return None
                     row_id = meta.get("id")
                     row_fact = meta.get("fact")
                     # Rows without an id/fact are unidentifiable junk — skip
                     # them rather than constructing empty BusinessFacts.
                     if not row_id or not row_fact:
                         logger.warning("Skipping business fact row without id/fact")
-                        continue
-                    facts.append(BusinessFact(
+                        return None
+                    return BusinessFact(
                         id=row_id,
                         fact=row_fact,
                         citations=meta.get("citations", []),
@@ -742,12 +748,43 @@ class WorldModelService:
                         last_verified=datetime.fromisoformat(meta["last_verified"]) if meta.get("last_verified") else datetime.now(timezone.utc),
                         verification_status=meta.get("verification_status", "unverified"),
                         metadata=meta
-                    ))
-                    if len(facts) >= limit:
-                        break
+                    )
                 except (TypeError, ValueError) as row_err:
                     logger.warning(f"Skipping malformed business fact row: {row_err}")
-            return facts
+                    return None
+
+            while True:
+                # Over-fetch so filtered rows don't consume the recall limit.
+                results = await asyncio.to_thread(
+                    self.db.search,
+                    table_name=self.facts_table_name,
+                    query=query,
+                    limit=_candidate_limit,
+                    _query_embeddings=_query_embeddings,
+                )
+
+                # Rebuild from this response only; never merge prior batches.
+                facts_by_id: dict = {}
+                for res in results:
+                    fact = _parse_row(res)
+                    if fact is None:
+                        continue
+                    # Results are relevance-ordered, so the first valid hit for
+                    # an id is the best one.
+                    if fact.id not in facts_by_id:
+                        facts_by_id[fact.id] = fact
+                        if len(facts_by_id) >= limit:
+                            break
+
+                facts = list(facts_by_id.values())
+                if len(facts) >= limit:
+                    return facts[:limit]
+                # A short response means there are no more candidates to fetch.
+                if len(results) < _candidate_limit:
+                    return facts
+                if _candidate_limit >= _max_candidates:
+                    return facts
+                _candidate_limit = min(_candidate_limit * 4, _max_candidates)
         except Exception as e:
             logger.warning(f"Failed to retrieve business facts: {e}")
             return []
