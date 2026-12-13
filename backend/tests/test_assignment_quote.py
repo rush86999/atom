@@ -63,6 +63,74 @@ def _calculate(lines=None, **overrides):
     return calculate_line_items(**payload)
 
 
+def test_discount_dates_projection_emits_unique_valid_windows_only():
+    from core.assignment_plan import _projected_discount_dates
+
+    rules = [
+        {"effective_from": "2026-01-01", "effective_to": "2026-01-31"},
+        {"effective_from": "2026-01-01", "effective_to": "2026-01-31"},
+        {"effective_from": "2026-02-01"},
+        {"effective_to": "2026-01-01"},
+        {"category": "B"},
+    ]
+    step = {
+        "status": "applied",
+        "adapter": "quote.calculate",
+        "result": {
+            "calculation_receipt": {
+                "discount_as_of": "2026-01-15",
+                "discount_rules": rules,
+            },
+        },
+    }
+
+    assert _projected_discount_dates({**step, "status": "skipped"}) is None
+    too_many = {
+        **step,
+        "result": {
+            "calculation_receipt": {
+                "discount_as_of": "2026-01-15",
+                "discount_rules": rules * 5,
+            },
+        },
+    }
+    assert _projected_discount_dates(too_many) is None
+    assert _projected_discount_dates(step) == {
+        "as_of": "2026-01-15",
+        "windows": [
+            {"effective_from": "2026-01-01", "effective_to": "2026-01-31"},
+            {"effective_from": "2026-02-01"},
+            {"effective_to": "2026-01-01"},
+        ],
+    }
+
+
+def test_discount_dates_projection_rejects_malformed_rules():
+    from core.assignment_plan import _projected_discount_dates
+
+    def projection_for(rules):
+        return _projected_discount_dates({
+            "status": "applied",
+            "adapter": "quote.calculate",
+            "result": {
+                "calculation_receipt": {
+                    "discount_as_of": "2026-01-15",
+                    "discount_rules": rules,
+                },
+            },
+        })
+
+    assert projection_for([
+        {"effective_from": "2026-03-01", "effective_to": "2026-02-01"},
+    ]) is None
+    assert projection_for([
+        {"effective_from": "not-a-date", "effective_to": "2026-01-31"},
+    ]) is None
+    assert projection_for([{"effective_to": "not-a-date"}]) is None
+    assert projection_for(["not-a-rule"]) is None
+    assert projection_for([{"category": "B"}]) is None
+
+
 def test_exact_362_50_fixture_with_discount_only_on_b():
     result = _calculate()
     assert result["value"] == "362.50"

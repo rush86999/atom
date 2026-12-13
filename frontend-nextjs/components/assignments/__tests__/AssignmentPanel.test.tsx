@@ -2446,6 +2446,61 @@ test("resolving a gap posts the answer and resumes through the backend", async (
   );
 });
 
+test("scope effective date gap shows the item and windows and blocks invalid dates", async () => {
+  const scoped = JSON.parse(JSON.stringify(detail));
+  scoped.open_gaps = [
+    {
+      question_id: "q-1",
+      question: "What effective date applies?",
+      inputs: {
+        quote_discount: {
+          mode: "scope",
+          line_item_id: "LI-42",
+          missing_fields: ["effective_date"],
+          candidate_rules: [
+            {
+              effective_from: "2026-01-01",
+              effective_to: "2026-12-31",
+            },
+            {
+              effective_from: "2026-01-01",
+              effective_to: "2026-12-31",
+            },
+            {
+              effective_from: "2027-01-01",
+              effective_to: "2027-12-31",
+            },
+          ],
+        },
+      },
+    },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+  render(<AssignmentPanel />);
+  expect(await screen.findByText("LI-42")).toBeInTheDocument();
+  expect(screen.getAllByText("2026-01-01 → 2026-12-31")).toHaveLength(1);
+  expect(screen.getByText("2027-01-01 → 2027-12-31")).toBeInTheDocument();
+  const input = await screen.findByLabelText("Effective date (YYYY-MM-DD)");
+  const button = screen.getByRole("button", {
+    name: /Resolve gap: What effective date applies/i,
+  });
+  fireEvent.change(input, { target: { value: "" } });
+  fireEvent.click(button);
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: "2026-04-31" } });
+  fireEvent.click(button);
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: "2026-05-15" } });
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(resolveAssignmentGap).toHaveBeenCalledWith(
+      "run-1",
+      "q-1",
+      "2026-05-15"
+    )
+  );
+});
+
 test("uncertain effect reconciliation sends evidence and verdict", async () => {
   const uncertain = JSON.parse(JSON.stringify(detail));
   uncertain.assignment.steps[1].status = "uncertain";
@@ -4187,6 +4242,41 @@ test("historical applied results are shown as previous results without current t
   const previousWork = within(panel).getByText("Previous").closest("li");
   expect(previousWork).toHaveTextContent("Render response");
   expect(previousWork?.querySelector(".text-emerald-600")).toBeNull();
+});
+
+test("applied results show discount dates as considered agreement windows", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      steps: detail.assignment.steps.map((step) =>
+        step.step_id === "send"
+          ? {
+              ...step,
+              status: "applied",
+              result_value: "95.00",
+              adapter: "quote.calculate",
+              discount_dates: {
+                as_of: "2026-01-15",
+                windows: [
+                  { effective_from: "2026-01-01", effective_to: "2026-01-31" },
+                  { effective_from: "2026-02-01" },
+                ],
+              },
+            }
+          : step
+      ),
+    },
+  });
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-send");
+  expect(result.querySelector("details")).not.toHaveAttribute("open");
+  expect(result).toHaveTextContent("Discount dates");
+  expect(result).toHaveTextContent("Pricing date: 2026-01-15");
+  expect(result).toHaveTextContent("Agreement window: 2026-01-01 to 2026-01-31");
+  expect(result).toHaveTextContent("Agreement window: From 2026-02-01");
+  expect(result).toHaveTextContent("Check the line totals to see which discounts applied.");
 });
 
 test("outdated artifacts show guidance instead of a download while valid artifacts remain downloadable", async () => {

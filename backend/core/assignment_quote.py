@@ -229,6 +229,19 @@ def _rule_specificity(rule: Dict[str, Any]) -> int:
                 if str(key).strip() and not _is_missing(value)])
 
 
+def _parse_iso_date(field: str, value: str) -> date:
+    try:
+        parsed = date.fromisoformat(value)
+    except (TypeError, ValueError) as exc:
+        raise QuoteInputError(
+            f"{field} must be a valid calendar date in strict "
+            f"YYYY-MM-DD format, got {value!r}") from exc
+    if parsed.isoformat() != value:
+        raise QuoteInputError(
+            f"{field} must use strict YYYY-MM-DD format, got {value!r}")
+    return parsed
+
+
 def _effective_state(rule: Dict[str, Any], as_of: str) -> str:
     """Applicability of a dated rule: true, false or unknown.
 
@@ -236,18 +249,6 @@ def _effective_state(rule: Dict[str, Any], as_of: str) -> str:
     as "not effective" or "effective", because either assumption could pick
     the wrong governing discount.
     """
-    def parse_iso_date(field: str, value: str) -> date:
-        try:
-            parsed = date.fromisoformat(value)
-        except (TypeError, ValueError) as exc:
-            raise QuoteInputError(
-                f"{field} must be a valid calendar date in strict "
-                f"YYYY-MM-DD format, got {value!r}") from exc
-        if parsed.isoformat() != value:
-            raise QuoteInputError(
-                f"{field} must use strict YYYY-MM-DD format, got {value!r}")
-        return parsed
-
     effective_from = _text(rule.get("effective_from"))
     effective_to = _text(rule.get("effective_to"))
     if not effective_from and not effective_to:
@@ -255,11 +256,11 @@ def _effective_state(rule: Dict[str, Any], as_of: str) -> str:
     as_of_text = _text(as_of)
     if not as_of_text:
         return "unknown"
-    as_of_date = parse_iso_date("as_of", as_of_text)
-    if effective_from and as_of_date < parse_iso_date(
+    as_of_date = _parse_iso_date("as_of", as_of_text)
+    if effective_from and as_of_date < _parse_iso_date(
             "effective_from", effective_from):
         return "false"
-    if effective_to and as_of_date > parse_iso_date(
+    if effective_to and as_of_date > _parse_iso_date(
             "effective_to", effective_to):
         return "false"
     return "true"
@@ -1065,6 +1066,15 @@ def _answer_values(
     if len(fields) == 1:
         return {fields[0]: text}
     return {field: text for field in fields}
+
+
+def validate_effective_date_answer(
+        binding: Dict[str, Any], value: str) -> str:
+    """Return the validated effective date from a scope answer."""
+    values = _answer_values(binding, value)
+    effective_date = _text(values.get("effective_date", value))
+    _parse_iso_date("effective date", effective_date)
+    return effective_date
 
 
 def _conflict_rate(

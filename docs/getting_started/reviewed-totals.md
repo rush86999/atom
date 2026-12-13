@@ -154,6 +154,7 @@ calculation, check the source and prepare a new quote before using either file.
 
 For a dated discount, check the date the agreement says to use for pricing.
 If Atom asks when the discount applies, enter the full date as YYYY-MM-DD.
+An invalid date leaves the question open. Correct it on the same assignment.
 A discount valid from 2028-02-01 through 2028-02-29 includes both dates.
 If either date is invalid or the end comes before the start, correct the
 rule against the agreement and recalculate. Check the resulting rate and
@@ -161,9 +162,10 @@ total in the new quote before using the reply.
 
 When the employee reads a written agreement, keep the rate, scope and dates
 together in one sentence. For example, “Category B lines carry a 5% discount
-valid from 2026-04-01 through 2026-04-30.” The calculation receipt records
-the date used and the discount window. Check both against the original
-agreement. If the document says “valid for 30 days”, confirm the start and
+valid from 2026-04-01 through 2026-04-30.” Under **Completed work**, expand
+**Discount dates** below the total to compare the pricing date and the
+windows Atom considered with the original agreement. Check the discount
+on each quote line to see which rates applied. If the document says “valid for 30 days”, confirm the start and
 end dates before relying on a total. Atom can miss conditions written in a
 separate paragraph or expressed in an unfamiliar way.
 

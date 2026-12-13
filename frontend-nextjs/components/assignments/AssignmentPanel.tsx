@@ -3324,6 +3324,32 @@ export function AssignmentPanel({
                           {" "}· {s.result_measure}
                         </span>
                       ) : null}
+                      {s.discount_dates ? (
+                        <details
+                          className="mt-1 text-xs text-muted-foreground"
+                          data-testid={`assignment-result-discount-dates-${s.step_id}`}
+                        >
+                          <summary className="cursor-pointer">Discount dates</summary>
+                          <div className="mt-1 space-y-1">
+                            <p>Pricing date: {s.discount_dates.as_of}</p>
+                            <p>Check the line totals to see which discounts applied.</p>
+                            {s.discount_dates.windows.length > 0 ? (
+                              <ul className="list-disc pl-4">
+                                {s.discount_dates.windows.map((window, index) => (
+                                  <li key={index}>
+                                    Agreement window:{" "}
+                                    {window.effective_from && window.effective_to
+                                      ? `${window.effective_from} to ${window.effective_to}`
+                                      : window.effective_from
+                                        ? `From ${window.effective_from}`
+                                        : `Through ${window.effective_to}`}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
+                          </div>
+                        </details>
+                      ) : null}
                       {s.row_scope ? (
                         <span
                           className="text-muted-foreground"
@@ -3663,6 +3689,49 @@ export function AssignmentPanel({
                   ? mapping.candidates
                   : [];
                 const pinnedPriceGap = isVerifiedPriceLookupGap(gap);
+                const discount = gap?.inputs?.quote_discount;
+                const scopeDateGap =
+                  discount?.mode === "scope" &&
+                  Array.isArray(discount?.missing_fields) &&
+                  discount.missing_fields.length === 1 &&
+                  discount.missing_fields[0] === "effective_date";
+                const lineItemIdCandidate =
+                  discount?.line_item_id ??
+                  discount?.item?.line_item_id ??
+                  gap?.inputs?.line_item_id;
+                const lineItemId =
+                  typeof lineItemIdCandidate === "string"
+                    ? lineItemIdCandidate
+                    : undefined;
+                const windows: string[] = scopeDateGap
+                  ? Array.from(
+                      new Set<string>(
+                        (Array.isArray(discount?.candidate_rules)
+                          ? discount.candidate_rules
+                          : []
+                        )
+                          .map((rule: any) => {
+                            const from = rule?.effective_from;
+                            const through = rule?.effective_to;
+                            if (from && through) return `${from} → ${through}`;
+                            if (from) return `From ${from}`;
+                            if (through) return `Through ${through}`;
+                            return "";
+                          })
+                          .filter(Boolean)
+                      )
+                    )
+                  : [];
+                const draft = gapDrafts[gap.question_id] || "";
+                const validDate = (() => {
+                  if (!/^\d{4}-\d{2}-\d{2}$/.test(draft)) return false;
+                  if (draft.slice(0, 4) === "0000") return false;
+                  const date = new Date(`${draft}T00:00:00Z`);
+                  return (
+                    !Number.isNaN(date.getTime()) &&
+                    date.toISOString().slice(0, 10) === draft
+                  );
+                })();
                 return (
                 <div
                   key={gap.question_id}
@@ -3878,6 +3947,81 @@ export function AssignmentPanel({
                         }
                       >
                         None of these
+                      </Button>
+                    </div>
+                  ) : scopeDateGap ? (
+                    <div className="mt-1 space-y-1">
+                      <p className="text-xs">
+                        Item:{" "}
+                        <span data-testid="scope-line-item">
+                          {lineItemId || "—"}
+                        </span>
+                      </p>
+                      {windows.length > 0 && (
+                        <ul
+                          className="text-xs"
+                          aria-label="Candidate effective windows"
+                        >
+                          {windows.map((window) => (
+                            <li key={window}>{window}</li>
+                          ))}
+                        </ul>
+                      )}
+                      <p className="text-[10px] text-muted-foreground">
+                        Use the pricing date from the agreement. No date is
+                        selected automatically.
+                      </p>
+                      <label
+                        htmlFor={`effective-date-${gap.question_id}`}
+                        className="text-xs"
+                      >
+                        Effective date (YYYY-MM-DD)
+                      </label>
+                      <input
+                        id={`effective-date-${gap.question_id}`}
+                        type="text"
+                        pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}"
+                        placeholder="YYYY-MM-DD"
+                        value={draft}
+                        onChange={(e) =>
+                          setGapDrafts((d) => ({
+                            ...d,
+                            [gap.question_id]: e.target.value,
+                          }))
+                        }
+                        aria-describedby={`effective-date-help-${gap.question_id}`}
+                        aria-invalid={draft ? !validDate : undefined}
+                        className="min-w-0 flex-1 rounded border px-1.5 py-1"
+                      />
+                      <p
+                        id={`effective-date-help-${gap.question_id}`}
+                        className="text-[10px] text-muted-foreground"
+                      >
+                        Enter a calendar date in YYYY-MM-DD format.
+                      </p>
+                      {draft && !validDate && (
+                        <p role="alert" className="text-[10px] text-red-600">
+                          Enter a valid calendar date.
+                        </p>
+                      )}
+                      <Button
+                        size="sm"
+                        aria-label={`Resolve gap: ${gap.question}`}
+                        disabled={busy || !validDate}
+                        onClick={() => {
+                          if (!validDate) return;
+                          act(
+                            () =>
+                              resolveAssignmentGap(
+                                detail.run_id,
+                                gap.question_id,
+                                draft
+                              ),
+                            detail.run_id
+                          );
+                        }}
+                      >
+                        <Send className="h-3 w-3" />
                       </Button>
                     </div>
                   ) : (
