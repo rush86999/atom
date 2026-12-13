@@ -1475,6 +1475,10 @@ export function AssignmentPanel({
   const uncertain = detail?.assignment.steps.find(
     (s) => s.status === "uncertain"
   );
+  const employeeJobOutcome = detail?.employee_job?.business_outcome;
+  const waitingForYourAnswer = Boolean(
+    detail?.employee_job?.open_obligations?.length
+  ) && employeeJobOutcome?.basis === "criteria_not_met";
   const uncertainOperation = uncertain
     ? (detail?.operations || []).find(
         (operation) =>
@@ -1488,10 +1492,6 @@ export function AssignmentPanel({
   const invoiceCommitmentSteps = detail
     ? detail.assignment.steps.filter(isAppliedInvoiceReplyStep)
     : [];
-  const employeeJobOutcome = detail?.employee_job?.business_outcome;
-  const waitingForYourAnswer = Boolean(
-    detail?.employee_job?.open_obligations?.length
-  ) && employeeJobOutcome?.basis === "criteria_not_met";
 
   return (
     <div className={`space-y-3 text-xs ${className}`} data-testid="assignment-panel">

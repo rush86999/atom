@@ -160,8 +160,10 @@ sheet before proceeding.
 
 A typed answer or incoming reply cannot change the price, quantity or
 source of a quote tied to a verified sheet. The original question remains
-open. Record the original run ID in the new objective if you need a
-reference. **Link a correction** only lists completed assignments.
+open. Keep its run ID for comparison. After choosing the source, check
+**Link a correction** for that exact ID. If it is missing, the new quote
+will have a separate history. Mentioning an ID in the objective does
+not create a link.
 
 If the price is in a different workbook, select the corrected sheet in
 the open question and choose it for a new quote. This takes you to the
