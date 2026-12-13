@@ -35749,10 +35749,14 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
     def _is_no_action_instruction(message: Optional[str]) -> bool:
         """True when the turn contains a standalone no-action sentence.
 
-        Only sentence boundaries and newlines split the turn, so quoted
-        titles and ordinary requests that merely mention these words keep
-        their normal route.
+        The shared no-tools check also recognizes comma-delimited clauses.
+        Other no-action instructions still require a sentence boundary
+        or newline to avoid matching ordinary requests and titles.
         """
+        from core.chat_tool_planner import _explicit_no_tools_requested
+
+        if _explicit_no_tools_requested(message):
+            return True
         _qualifier = r"(?:any\s+|further\s+|additional\s+|more\s+|external\s+)?"
         _action = r"(?:actions?|changes?|tool\s+calls?|anything)"
         _sentence = re.compile(

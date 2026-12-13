@@ -181,6 +181,9 @@ class TestExplicitNoActionInstructionIsVetoed:
             "take any action.",
             "Draft a reminder for the team. No external actions.",
             "Give two revised options. No tools or external actions.",
+            "Separate fictional request, no tools or external actions. "
+            "Earlier prices do not apply.",
+            "No tools.",
         ],
     )
     async def test_no_action_never_reaches_a_handler_or_the_agent(
@@ -199,6 +202,9 @@ class TestExplicitNoActionInstructionIsVetoed:
         "message",
         [
             "Create a reminder titled 'take no action until Friday'.",
+            "Create a reminder titled 'No tools or external actions'.",
+            "Create a reminder titled 'No tools, or external actions'.",
+            'Create a reminder titled "No tools".',
             "Create a reminder to take no action.",
             "No action items",
             "Draft a note for the team. Create a reminder titled "

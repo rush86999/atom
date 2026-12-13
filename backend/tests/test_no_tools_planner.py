@@ -97,3 +97,31 @@ async def test_no_tools_in_history_does_not_suppress_current_lookup(monkeypatch)
             user_id="user-1",
             llm_service=object(),
         )
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Separate fictional request, no tools or external actions. "
+        "Earlier prices do not apply.",
+        "For this exercise only, do not use any tools.",
+        "No tools.",
+        "No tools or external actions.",
+    ],
+)
+def test_inline_and_plain_no_tools_controls_are_recognized(message):
+    assert planner._explicit_no_tools_requested(message)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        'The task is titled "No tools or external actions" — find the matching email.',
+        "Create a reminder titled 'No tools'.",
+        "Create a reminder titled 'No tools, or external actions'.",
+        "Look up the memo titled No Tools.",
+        "Find invoices for clients with no tools coverage.",
+    ],
+)
+def test_quoted_and_prose_no_tools_controls_are_ignored(message):
+    assert not planner._explicit_no_tools_requested(message)

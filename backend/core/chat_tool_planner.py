@@ -1566,7 +1566,9 @@ def _explicit_no_tools_requested(message: Optional[str]) -> bool:
     """Return whether THIS message explicitly prohibits tool use."""
     if not isinstance(message, str) or not message:
         return False
-    parts = re.split(r"(?<=[.!?;])\s+|\n+", _NO_TOOLS_QUOTED_SPAN.sub(" ", message))
+    parts = re.split(
+        r"(?<=[.!?;])\s+|\n+|,\s*", _NO_TOOLS_QUOTED_SPAN.sub(" ", message)
+    )
     return any(_NO_TOOLS_DIRECTIVE.fullmatch(part) for part in parts)
 
 
