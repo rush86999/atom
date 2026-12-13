@@ -24,9 +24,16 @@ from sqlalchemy.orm import sessionmaker
 
 os.environ.setdefault("TESTING", "1")
 
-from core.assignment_executor import AssignmentExecutor
-from core.assignment_planner import plan_assignment
-from core.assignment_resources import resolve_assignment_source
+from core.assignment_executor import (
+    AssignmentExecutor,
+    NeedsContext,
+    _dataset_aggregate,
+)
+from core.assignment_planner import AssignmentPlanError, plan_assignment
+from core.assignment_resources import (
+    resolve_assignment_source,
+    resource_binding,
+)
 from core.goals.goal_run_service import GoalRunService
 from core.goals.goal_service import GoalService
 from core.models import (
@@ -509,3 +516,62 @@ def test_multi_source_aggregate_without_currency_keeps_small_amounts(
         if item["kind"] == "document")
     text = _document_text(Path(artifact["artifact_path"]))
     assert "0.008" in text, text
+
+
+@pytest.mark.parametrize("operation", ["sum", "count"])
+def test_planner_rejects_repeated_resource_sheet_before_summing_it(
+        tmp_path, operation):
+    """The same resolved binding twice must not double the total or count."""
+    source = _planner_source(tmp_path, "Data01")
+    with pytest.raises(AssignmentPlanError) as rejected:
+        _plan(
+            [source, dict(source)], tmp_path,
+            calculation={"aggregate": {
+                "operation": operation, "value_column": "Total"}})
+    message = str(rejected.value)
+    assert "Data01" in message, message
+    assert "positions 1 and 2" in message, message
+    assert "remove the repeated sheet" in message.lower(), message
+
+
+def test_planner_keeps_distinct_sheets_sharing_a_workbook_hash(tmp_path):
+    """Sharing a file name, hash or version is not a duplicate source."""
+    first = _planner_source(tmp_path, "Data01")
+    second = _planner_source(tmp_path, "Data02")
+    assert first["external_id"] == second["external_id"] == (
+        f"sha1:{WORKBOOK_HASH}")
+    assert first["source_version"] == second["source_version"] == WORKBOOK_HASH
+    assert first["original_file_name"] == second["original_file_name"] == (
+        FILE_NAME)
+    assert first["resource_id"] != second["resource_id"]
+
+    plan = _plan(
+        [first, second], tmp_path,
+        calculation={"aggregate": {"operation": "sum",
+                                   "value_column": "Total"}})
+    step = next(item for item in plan["steps"]
+                if item["adapter"] == "dataset.aggregate")
+    bindings = step["inputs"]["resource_bindings"]
+    assert [binding["sheet"] for binding in bindings] == ["Data01", "Data02"]
+    assert step["inputs"]["source_count"] == 2
+
+
+def test_executor_rechecks_repeated_binding_without_planner(
+        env, tmp_path, monkeypatch):
+    """A stored/resumed plan cannot bypass the duplicate-sheet guard."""
+    _db, sources = _catalog(tmp_path, monkeypatch, {"Data01": [85.0]})
+    binding = resource_binding(dict(sources[0]))
+    inputs = {
+        "resource_bindings": [binding, dict(binding)],
+        "source_count": 2,
+        "operation": "sum",
+        "value_column": "Total",
+    }
+    with pytest.raises(NeedsContext) as raised:
+        asyncio.run(_dataset_aggregate(inputs, {}))
+    gap = raised.value.gap
+    assert gap["kind"] == "missing_evidence", gap
+    assert gap["concept"] == "resource_binding", gap
+    assert "Data01" in gap["reason"], gap
+    assert "positions 1 and 2" in gap["reason"], gap
+    assert gap["question"], gap

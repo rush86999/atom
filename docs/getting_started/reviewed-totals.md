@@ -1,8 +1,9 @@
 # Prepare a document and a reply for review
 
-Run the [sample workspace](quick-start.md) first. In **Assignments**, select
-**Sample Quote Analyst** and **sample_quote.csv**. Choose **Document + total
-reply**. This creates two separate downloads. Atom does not select a recipient,
+Run `make sample` as described in the [quick start](quick-start.md) to
+create **Sample Quote Analyst**. Open the completed assignment and check
+**Review evidence** for the file, sheet and source version. In **Assignments**,
+select that employee and the same sheet. Choose **Document + total reply**. This creates two separate downloads. Atom does not select a recipient,
 attach the document or send a message.
 
 ## Find a sheet outside the initial list
@@ -53,6 +54,19 @@ subtotal because its final amount includes tax.
 For measurements such as energy use, choose **Document** and sum a column
 whose values all use the same unit. For a record count, choose **Document**
 and **Count rows**. The paired reply requires a monetary total.
+
+### Check which sheets count
+
+For a combined total, include each sheet once. If Atom flags a repeated
+sheet, remove the extra reference and resubmit. Two references can point
+to the same sheet even when one uses a dataset name and the other uses
+a connected file ID. Separate sheets from one workbook can contribute
+to the same total. Check for overlapping rows across sheets yourself.
+
+When calling the API, omit `calculation.source_index` to include every
+selected sheet. To calculate from just one sheet, use its position starting
+at zero. For example, `1` selects the second source. Invalid positions
+stop the calculation.
 
 ### Find missing values in a sum
 

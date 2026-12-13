@@ -446,6 +446,31 @@ def resource_binding(source: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def duplicate_resource_binding_positions(bindings):
+    """Return the first repeated resource/sheet pair as 1-based positions.
+
+    Only an exact, nonempty canonical ``resource_id`` + ``sheet`` pair marks a
+    repeated binding in a multi-source aggregate. File name, content hash,
+    normalized display label, version and row values are never identity:
+    different sheets from one workbook remain separate sources.
+
+    Returns ``(first_position, repeated_position)`` or ``None`` when every
+    binding is distinct.
+    """
+    positions: Dict[Any, int] = {}
+    for position, binding in enumerate(bindings or [], start=1):
+        data = binding or {}
+        resource_id = str(data.get("resource_id") or "").strip()
+        sheet = str(data.get("sheet") or "").strip()
+        if not resource_id or not sheet:
+            continue
+        key = (resource_id, sheet)
+        if key in positions:
+            return positions[key], position
+        positions[key] = position
+    return None
+
+
 def recheck_resource_access(
     db,
     user: Any,

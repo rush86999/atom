@@ -11221,6 +11221,27 @@ async def _aggregate_across_sources(
     across every source so each contributing sheet is represented, and the
     result names both the retained count and the full selected population.
     """
+    from core.assignment_resources import (
+        duplicate_resource_binding_positions,
+    )
+    duplicate = duplicate_resource_binding_positions(bindings)
+    if duplicate is not None:
+        first_position, repeated_position = duplicate
+        repeated = dict(bindings[repeated_position - 1] or {})
+        repeated_sheet = str(repeated.get("sheet") or "")
+        raise NeedsContext({
+            "concept": "resource_binding",
+            "kind": "missing_evidence",
+            "reason": (
+                "the stored aggregate repeats sheet "
+                f"{repeated_sheet!r} at source positions {first_position} and "
+                f"{repeated_position}; each sheet may be aggregated only once"
+            ),
+            "question": (
+                "Which single binding for this sheet should be aggregated? "
+                "Remove the repeated sheet from the stored plan and resume."
+            ),
+        })
     base = {key: value for key, value in inputs.items()
             if key not in ("resource_bindings", "resource_binding")}
     parts: List[Dict[str, Any]] = []
