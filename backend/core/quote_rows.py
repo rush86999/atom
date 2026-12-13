@@ -33,6 +33,7 @@ _PRICE_DATE_FIELDS = {
     # or nothing at all, so Price Valid Until/PriceValidUntil both match.
     "pricevalidfrom": "from",
     "priceeffectivefrom": "from",
+    "priceeffectivedate": "from",
     "pricevaliduntil": "to",
     "pricevalidto": "to",
     "priceeffectiveto": "to",
@@ -1248,6 +1249,8 @@ def lines_from_rows(
             "kind": "business_decision",
         })
     identity_scope = dict(source_identity or source_ref or {})
+    for date_field in ("evaluated_date", "valid_from", "valid_to"):
+        identity_scope.pop(date_field, None)
     if source_identity and source_ref:
         for field in ("resource_id", "version", "sha256"):
             supplied = _text(source_ref.get(field))
@@ -1265,6 +1268,7 @@ def lines_from_rows(
                     "kind": "missing_evidence",
                 })
     lines: List[Dict[str, Any]] = []
+    today = _utc_today()
     for index, row in enumerate(list(rows or [])[:MAX_ROWS], start=1):
         if not isinstance(row, dict):
             continue
@@ -1300,6 +1304,17 @@ def lines_from_rows(
                 "affected_subjects": [item_id],
                 "kind": "missing_evidence",
             })
+        _require_selected_row_status(
+            row,
+            item_id=item_id,
+            declared_columns=list(columns.values()),
+        )
+        date_provenance = _require_selected_row_dates(
+            row,
+            item_id=item_id,
+            declared_columns=list(columns.values()),
+            today=today,
+        )
         line = {
             "item_id": item_id,
             "description": _text(value("description")) or item_id,
@@ -1317,6 +1332,7 @@ def lines_from_rows(
                 "version": identity_scope.get("version")
                 or row.get("version"),
                 "row": row.get("__row"),
+                **(date_provenance or {}),
             },
             "evidence": [{
                 **identity_scope,
@@ -1325,6 +1341,7 @@ def lines_from_rows(
                 "version": identity_scope.get("version")
                 or row.get("version"),
                 "row": row.get("__row"),
+                **(date_provenance or {}),
             }],
         }
         if not line["currency"]:

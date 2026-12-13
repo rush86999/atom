@@ -154,12 +154,17 @@ For example, a rate valid until 30 June is usable on 30 June UTC.
 
 | Date | Recognized headers |
 | --- | --- |
-| First day | Price Valid From, Price Effective From |
+| First day | Price Valid From, Price Effective From, Price Effective Date |
 | Last day | Price Valid Until, Price Valid To, Price Effective To, Price Expiry Date, Price Expiration Date |
 
 Use `YYYY-MM-DD` or an Excel date without a time of day. If a recognized
 column exists, fill it in for every selected row. An unreadable or conflicting
 date needs review. For an open-ended price list, omit the end column.
+
+When the AI employee maps workbook rows into quote lines, it checks the
+same price dates and statuses. An **Active** supplier row with an expired
+rate still needs review. Confirm the current rate with the source owner
+and use the corrected workbook for the new calculation.
 
 Open **Price source** on the result to review a dated rate. **Checked on**
 shows the UTC day Atom calculated the result. Match each row number to the

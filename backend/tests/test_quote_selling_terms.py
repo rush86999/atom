@@ -672,3 +672,78 @@ def test_employee_lines_reject_conflicting_duplicate_quantity_terms(
     row = _employee_term_row(**{column: 3, alias: 4})
     with pytest.raises(assignment_executor.NeedsContext):
         quote_rows.lines_from_rows(**_employee_term_args([row]))
+
+
+@pytest.fixture
+def employee_date_today(monkeypatch):
+    today = quote_rows._parse_price_date("2024-06-15")
+    monkeypatch.setattr(quote_rows, "_utc_today", lambda: today)
+    return today.isoformat()
+
+
+@pytest.mark.parametrize("value", [
+    "not-a-date",
+    "2024-02-30",
+    "2024-06-15T12:00:00Z",
+])
+def test_employee_lines_reject_malformed_price_dates(value):
+    row = _employee_term_row(**{"Price Effective Date": value})
+    with pytest.raises(assignment_executor.NeedsContext):
+        quote_rows.lines_from_rows(**_employee_term_args([row]))
+
+
+def test_employee_lines_reject_blank_price_dates():
+    row = _employee_term_row(**{"Price Expiry Date": " "})
+    with pytest.raises(assignment_executor.NeedsContext):
+        quote_rows.lines_from_rows(**_employee_term_args([row]))
+
+
+@pytest.mark.parametrize("column,value", [
+    ("Price Effective Date", "2024-06-16"),
+    ("Price Expiry Date", "2024-06-14"),
+])
+def test_employee_lines_reject_future_and_expired_price_dates(
+    employee_date_today, column, value,
+):
+    row = _employee_term_row(**{column: value})
+    with pytest.raises(assignment_executor.NeedsContext):
+        quote_rows.lines_from_rows(**_employee_term_args([row]))
+
+
+def test_employee_lines_reject_explicit_inactive_price_status():
+    row = _employee_term_row(**{"Price Status": "inactive"})
+    with pytest.raises(assignment_executor.NeedsContext):
+        quote_rows.lines_from_rows(**_employee_term_args([row]))
+
+
+def test_employee_lines_accept_boundary_price_dates_and_record_evidence(
+    employee_date_today,
+):
+    row = _employee_term_row(**{
+        "Price Effective Date": employee_date_today,
+        "Price Expiry Date": employee_date_today,
+    })
+    [line] = quote_rows.lines_from_rows(
+        **_employee_term_args([row]),
+        source_ref={
+            "evaluated_date": "1999-01-01",
+            "valid_from": "1999-01-02",
+            "valid_to": "1999-01-03",
+        },
+    )
+    expected = {
+        "evaluated_date": employee_date_today,
+        "valid_from": employee_date_today,
+        "valid_to": employee_date_today,
+    }
+    assert {key: line["source_ref"][key] for key in expected} == expected
+    assert {key: line["evidence"][0][key] for key in expected} == expected
+
+
+def test_employee_lines_without_price_dates_leave_evidence_unchanged():
+    [line] = quote_rows.lines_from_rows(
+        **_employee_term_args([_employee_term_row()]))
+    assert line["source_ref"] == line["evidence"][0]
+    for key in ("evaluated_date", "valid_from", "valid_to"):
+        assert key not in line["source_ref"]
+        assert key not in line["evidence"][0]
