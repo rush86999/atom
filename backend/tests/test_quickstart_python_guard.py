@@ -10,6 +10,7 @@ copy of the predicate. The first-use sample test guards its upload boundary.
 """
 from __future__ import annotations
 
+import json
 import os
 import runpy
 import stat
@@ -130,6 +131,7 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
     lessons = []
     submitted_keys = []
     uploads = []
+    upload_names = []
     runs = {}
 
     def request(_session, method, url, **kwargs):
@@ -144,6 +146,7 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
             from hashlib import sha1
             name, data, _ = kwargs["files"]["file"]
             uploads.append(data)
+            upload_names.append(name)
             entry = {"file_name": name, "source_version": sha1(data).hexdigest(),
                      "dataset_name": "sample", "external_id": "fixture"}
             if entry not in catalog:
@@ -172,6 +175,7 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
     assert main() == 0
     assert main() == 0
     assert len(uploads) == 2
+    assert upload_names == ["sample_quote.csv", "sample_quote.csv"]
     assert len(catalog) == 1 and len(lessons) == 2 and len(runs) == 1
     assert submitted_keys[0] == submitted_keys[1]
 
@@ -179,6 +183,176 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
     assert main() == 0
     assert len(catalog) == 2 and len(lessons) == 2 and len(runs) == 2
     assert submitted_keys[2] != submitted_keys[0]
+    assert upload_names == ["sample_quote.csv"] * 3
+
+
+BUNDLED_STEP = {
+    "step_id": "source-1",
+    "result_measure": "Price",
+    "result_unit": "USD",
+    "result_value": "232990.00",
+}
+BUNDLED_STEP_WITHOUT_VALUE = {
+    key: value for key, value in BUNDLED_STEP.items() if key != "result_value"
+}
+
+
+def _load_strict_json(text):
+    def reject_constant(constant):
+        raise AssertionError(f"non-standard JSON constant {constant}")
+    return json.loads(text, parse_constant=reject_constant)
+
+
+def _run_bundled_sample(monkeypatch, capsys, *, rows=5, steps=(BUNDLED_STEP,),
+                        run_id="bundled-run", frontend="http://sample.test",
+                        capture=None):
+    from hashlib import sha1
+
+    sample = runpy.run_path(str(REPO_ROOT / "scripts" / "load_sample_workspace.py"))
+    main = sample["main"]
+    base = "http://sample.test"
+    bundled = REPO_ROOT / "sample-workspace" / "sample_quote.csv"
+    catalog = []
+    lessons = []
+    uploads = []
+
+    def request(_session, method, url, **kwargs):
+        path = url.removeprefix(base)
+        if path == "/api/auth/login":
+            return 200, {"access_token": "fixture"}
+        if path == "/api/auth/me":
+            return 200, {"workspace_id": "sample"}
+        if path == "/api/assignments/sources":
+            return 200, catalog
+        if path == "/api/documents/upload":
+            name, data, _ = kwargs["files"]["file"]
+            uploads.append((name, data))
+            entry = {"file_name": name, "source_version": sha1(data).hexdigest(),
+                     "dataset_name": "sample", "external_id": "fixture",
+                     "row_count": rows}
+            if entry not in catalog:
+                catalog.append(entry)
+            return 201, {}
+        if path == "/api/agents/":
+            return 200, {"data": [{"id": "sample-agent",
+                                   "name": "Sample Quote Analyst"}]}
+        if path == "/api/maturity/agents/sample-agent/lessons":
+            return 200, {"lessons": lessons}
+        if path == "/api/agents/sample-agent/teach":
+            lessons.append({"scope": "global", **kwargs["json"]})
+            return 200, {}
+        if path == "/api/assignments" and method == "POST":
+            return 200, {"run_id": run_id}
+        if path.startswith(f"/api/assignments/{run_id}"):
+            return 200, {"assignment": {"status": "completed",
+                                        "steps": steps}}
+        pytest.fail(f"Unexpected request {method} {path}")
+
+    monkeypatch.setitem(main.__globals__, "request", request)
+    monkeypatch.setitem(main.__globals__, "verify_sample_document",
+                        lambda *_: {"sha256": "fixture"})
+    monkeypatch.setattr(sys, "argv", [
+        "load_sample_workspace.py", "--backend", base, "--frontend", frontend,
+        "--csv", str(bundled), "--password", "fixture-password"])
+    code = main()
+    output = _load_strict_json(capsys.readouterr().out)
+    if capture is not None:
+        capture["catalog"] = catalog
+        capture["lessons"] = lessons
+        capture["uploads"] = uploads
+    return code, output
+
+
+def test_sample_bundled_upload_uses_collision_free_filename(monkeypatch, capsys):
+    from hashlib import sha1
+
+    base = "http://sample.test"
+    bundled = REPO_ROOT / "sample-workspace" / "sample_quote.csv"
+    assert sha1(bundled.read_bytes()).hexdigest() == (
+        "1e02e1384baa9af5c53d37b0ab7d993ff1f87182")
+    capture = {}
+    code, output = _run_bundled_sample(
+        monkeypatch, capsys, frontend=base, capture=capture)
+    assert code == 0
+    assert output["status"] == "passed"
+    assert output["open_in_ui"] == f"{base}/assignments?run=bundled-run"
+    uploads = capture["uploads"]
+    assert [name for name, _ in uploads] == ["atom_sample_1e02e1384baa.csv"]
+    assert uploads[0][1] == bundled.read_bytes()
+    assert capture["catalog"][0]["file_name"] == "atom_sample_1e02e1384baa.csv"
+
+
+@pytest.mark.parametrize("rows,steps,error_fragment", [
+    (None, [BUNDLED_STEP], "five source rows"),
+    (4, [BUNDLED_STEP], "five source rows"),
+    (6, [BUNDLED_STEP], "five source rows"),
+    (5, [], "source-1"),
+    (5, [BUNDLED_STEP, BUNDLED_STEP], "exactly one source-1"),
+    (5, [{**BUNDLED_STEP, "result_measure": "Revenue"}], "Price"),
+    (5, [{**BUNDLED_STEP, "result_unit": "EUR"}], "USD"),
+    (5, [{**BUNDLED_STEP, "result_value": "232990.01"}], "232990.00"),
+    (5, [BUNDLED_STEP_WITHOUT_VALUE], "result_value"),
+    (5, [{**BUNDLED_STEP, "result_value": True}], "result_value"),
+    (5, [{**BUNDLED_STEP, "result_value": "not-a-number"}], "result_value"),
+    (5, [{**BUNDLED_STEP, "result_value": float("nan")}], "result_value"),
+    (5, [{**BUNDLED_STEP, "result_value": float("inf")}], "result_value"),
+])
+def test_sample_bundled_facts_fail_even_with_verified_download(
+        monkeypatch, capsys, rows, steps, error_fragment):
+    code, output = _run_bundled_sample(
+        monkeypatch, capsys, rows=rows, steps=steps)
+    assert code == 1
+    assert output["status"] == "failed"
+    assert output["assignment_status"] == "completed"
+    assert output["artifacts"] == [{"sha256": "fixture"}]
+    assert error_fragment in output["error"]
+    assert output["open_in_ui"] == (
+        "http://sample.test/assignments?run=bundled-run")
+
+
+@pytest.mark.parametrize("value", [
+    True,
+    "not-a-number",
+    "NaN",
+    "Infinity",
+    "-Infinity",
+    float("nan"),
+    float("inf"),
+    float("-inf"),
+])
+def test_sample_bundled_malformed_result_value_is_json_null(
+        monkeypatch, capsys, value):
+    code, output = _run_bundled_sample(
+        monkeypatch, capsys, steps=[{**BUNDLED_STEP, "result_value": value}])
+    assert code == 1
+    assert output["status"] == "failed"
+    assert output["result_value"] is None
+
+
+@pytest.mark.parametrize("steps", [
+    5,
+    "source-1",
+    {"step_id": "source-1"},
+    None,
+])
+def test_sample_bundled_bad_steps_collection_is_reported_without_raising(
+        monkeypatch, capsys, steps):
+    code, output = _run_bundled_sample(monkeypatch, capsys, steps=steps)
+    assert code == 1
+    assert output["status"] == "failed"
+    assert output["result_value"] is None
+    assert "source-1" in output["error"]
+
+
+@pytest.mark.parametrize("frontend", ["http://ui.test", "http://ui.test/"])
+def test_sample_open_in_ui_is_an_encoded_deep_link(monkeypatch, capsys, frontend):
+    code, output = _run_bundled_sample(
+        monkeypatch, capsys, run_id="run 1/2?x=1", frontend=frontend)
+    assert code == 0
+    assert output["status"] == "passed"
+    assert output["open_in_ui"] == (
+        "http://ui.test/assignments?run=run+1%2F2%3Fx%3D1")
+
 
 def test_sample_source_uses_the_uploaded_revision(monkeypatch):
     sample = runpy.run_path(str(REPO_ROOT / "scripts" / "load_sample_workspace.py"))

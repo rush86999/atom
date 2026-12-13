@@ -2731,6 +2731,7 @@ export function AssignmentPanel({
             <p className="text-[10px] text-muted-foreground">
               Plan revision {detail.assignment.plan_revision}
               {detail.assignment.teaching_revision
+              && detail.assignment.teaching_revision !== "untrained"
                 ? ` · teaching ${detail.assignment.teaching_revision}`
                 : ""}
             </p>
@@ -2811,7 +2812,13 @@ export function AssignmentPanel({
                         {employeeJobOutcome?.state || "unresolved"}
                       </span>
                       {employeeJobOutcome?.basis
-                        ? ` · ${employeeJobOutcome.basis}`
+                        ? ` · ${
+                            employeeJobOutcome.basis === "criteria_met"
+                              ? "criteria met"
+                              : employeeJobOutcome.basis === "criteria_unknown"
+                                ? "criteria unknown"
+                                : employeeJobOutcome.basis
+                          }`
                         : ""}
                     </>
                   )}
@@ -3097,14 +3104,16 @@ export function AssignmentPanel({
                 {(detail.assignment.standing_authority.recipients || []).join(", ")}
               </p>
             ) : null}
-            <p
-              className="text-[10px] text-muted-foreground"
-              data-testid="teaching-snapshot-note"
-            >
-              Teaching is snapshotted at start. Later teaching changes apply to
-              new work; this assignment keeps its accepted revision until an
-              explicit reassessment.
-            </p>
+            {detail.assignment.teaching_revision !== "untrained" ? (
+              <p
+                className="text-[10px] text-muted-foreground"
+                data-testid="teaching-snapshot-note"
+              >
+                Teaching is snapshotted at start. Later teaching changes apply to
+                new work; this assignment keeps its accepted revision until an
+                explicit reassessment.
+              </p>
+            ) : null}
             <ReviewEvidence key={detail.run_id} detail={detail} />
           </div>
 
@@ -3435,34 +3444,38 @@ export function AssignmentPanel({
               />
               <ul className="space-y-0.5">
                 {detail.assignment.deliverables.map((d) => (
-                  <li key={d.deliverable_id} className="flex items-center gap-1">
-                    <FileText className="h-3 w-3" />
-                    <span>{d.description || d.kind}</span>
-                    <Badge variant="outline" className="text-[9px]">
-                      {d.status}
-                    </Badge>
-                    {d.status !== "outdated"
-                    && (d.kind === "email_draft"
-                      ? detail.can_download_email_drafts && d.status === "applied"
-                      : d.artifact_path) ? (
-                      <button
-                        type="button"
-                        className="ml-auto inline-flex items-center gap-1 text-[10px] text-indigo-600 underline"
-                        disabled={busy}
-                        onClick={() => downloadArtifact(d.deliverable_id)}
-                        data-testid={`assignment-download-${testIdPart(d.deliverable_id)}`}
-                      >
-                        <Download className="h-3 w-3" /> {d.kind === "email_draft" ? "Download draft" : "Download"}
-                      </button>
-                    ) : null}
-                    {d.status === "outdated" ? (
-                      <span
-                        className="ml-auto text-[10px] text-muted-foreground"
-                        data-testid={`assignment-outdated-guidance-${testIdPart(d.deliverable_id)}`}
-                      >
-                        Source changed. Review the updated result before downloading.
-                      </span>
-                    ) : null}
+                  <li key={d.deliverable_id} className="flex flex-wrap items-center gap-1">
+                    <div className="flex w-full min-w-0 items-start gap-1 sm:w-auto sm:flex-1">
+                      <FileText className="mt-0.5 h-3 w-3 shrink-0" />
+                      <span className="min-w-0 break-words">{d.description || d.kind}</span>
+                    </div>
+                    <div className="flex w-full flex-wrap items-center gap-1 sm:ml-auto sm:w-auto">
+                      <Badge variant="outline" className="shrink-0 text-[9px]">
+                        {d.status}
+                      </Badge>
+                      {d.status !== "outdated"
+                      && (d.kind === "email_draft"
+                        ? detail.can_download_email_drafts && d.status === "applied"
+                        : d.artifact_path) ? (
+                        <button
+                          type="button"
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 text-[10px] text-indigo-600 underline sm:min-h-0 sm:w-auto"
+                          disabled={busy}
+                          onClick={() => downloadArtifact(d.deliverable_id)}
+                          data-testid={`assignment-download-${testIdPart(d.deliverable_id)}`}
+                        >
+                          <Download className="h-3 w-3" /> {d.kind === "email_draft" ? "Download draft" : "Download"}
+                        </button>
+                      ) : null}
+                      {d.status === "outdated" ? (
+                        <span
+                          className="w-full text-[10px] text-muted-foreground sm:w-auto"
+                          data-testid={`assignment-outdated-guidance-${testIdPart(d.deliverable_id)}`}
+                        >
+                          Source changed. Review the updated result before downloading.
+                        </span>
+                      ) : null}
+                    </div>
                   </li>
                 ))}
               </ul>
