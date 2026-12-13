@@ -471,6 +471,15 @@ finance work even when the agent and its capability have reached Autonomous.
 Work outside that rule continues through the ordinary authority and budget
 checks. Approval covers the specific execution and current rule revision.
 
+For example, suppose you require approval for extracting records and
+also for finance work. Atom recognizes an extraction task but cannot
+determine its domain. The review identifies the extraction rule as a
+match and explains that the finance rule may apply. The approval records
+both rule revisions. If someone changes the finance rule while the task
+is waiting, Atom checks it again before resuming. If the revised rule
+still applies or the domain is still unknown, the earlier approval
+cannot cover that change.
+
 The assessment policy above governs admission to a maturity tier. Runtime
 rules govern whether the particular task can proceed without human review.
 
