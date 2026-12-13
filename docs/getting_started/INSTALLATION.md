@@ -29,9 +29,12 @@ For setup and then launch, from the repository root:
 
 ```bash
 PYTHON=python3.11 make setup
-# Configure backend/.env for an authorized provider or local Ollama route.
-bash scripts/dev.sh
+make dev
 ```
+
+Wait for **Atom is running!**. In a second terminal in the same checkout,
+run [`make sample`](quick-start.md#4-load-the-sample). No model or connector
+is required for the sample.
 
 Setup installs backend/frontend dependencies and prepares private configuration
 when missing. Keep existing configuration, databases and signing/encryption
