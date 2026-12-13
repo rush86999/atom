@@ -104,6 +104,26 @@ function sourceKey(source: AssignmentSource): string {
   return `${source.dataset_name || ""}::${source.sheet || ""}`;
 }
 
+function SelectedSourceName({
+  source,
+  testId,
+}: {
+  source?: AssignmentSource | null;
+  testId: string;
+}) {
+  const name = source?.file_name || source?.dataset_name;
+  if (!name) return null;
+  return (
+    <p
+      className="min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere] text-[10px] text-muted-foreground"
+      data-testid={testId}
+    >
+      {name}
+      {source?.sheet ? ` / ${source.sheet}` : ""}
+    </p>
+  );
+}
+
 function answerSelectionScopeKey(runId: string, questionId: string): string {
   return `${runId}::${questionId}`;
 }
@@ -683,6 +703,7 @@ export function AssignmentPanel({
   const [quotePriceCurrencyConfirmed, setQuotePriceCurrencyConfirmed] =
     useState(false);
   const [rowFilterColumn, setRowFilterColumn] = useState("");
+  const [rowLabelColumn, setRowLabelColumn] = useState("");
   const [rowFilterValue, setRowFilterValue] = useState("");
   const [pendingLaunch, setPendingLaunch] = useState<LaunchIntent | null>(null);
   const [launchReady, setLaunchReady] = useState(false);
@@ -848,6 +869,7 @@ export function AssignmentPanel({
 
   useEffect(() => {
     setRowFilterColumn("");
+    setRowLabelColumn("");
     setRowFilterValue("");
     setQuotePriceMapping({
       item_column: "",
@@ -1002,6 +1024,11 @@ export function AssignmentPanel({
     && (measure === "__count__"
       || (measure !== "" && measure !== "__custom__"
         && Boolean(selectedSource?.numeric_columns?.includes(measure))));
+  const rowLabelIdentityColumn = ordinaryAggregatePath
+    && rowLabelColumn !== ""
+    && rowScopeColumnOptions.includes(rowLabelColumn)
+      ? rowLabelColumn
+      : undefined;
   const rowScopeApplies = Boolean(selectedSource)
     && !startDraft.employeeDecides
     && !startDraft.discover
@@ -1106,6 +1133,7 @@ export function AssignmentPanel({
         });
         setCorrectsRunId("");
         setRowFilterColumn("");
+        setRowLabelColumn("");
         setRowFilterValue("");
         setQuotePriceCurrencyMode("column");
         setQuotePriceCurrencyConfirmed(false);
@@ -1258,11 +1286,17 @@ export function AssignmentPanel({
           aggregate: measureValue === "__count__"
             ? {
                 operation: "count",
+                ...(rowLabelIdentityColumn
+                  ? { identity_column: rowLabelIdentityColumn }
+                  : {}),
                 ...(aggregateFilters ? { filters: aggregateFilters } : {}),
               }
             : {
                 operation: "sum",
                 value_column: measureValue,
+                ...(rowLabelIdentityColumn
+                  ? { identity_column: rowLabelIdentityColumn }
+                  : {}),
                 ...(aggregateFilters ? { filters: aggregateFilters } : {}),
               },
         };
@@ -1340,6 +1374,7 @@ export function AssignmentPanel({
       setQuotePriceCurrencyMode("column");
       setQuotePriceCurrencyConfirmed(false);
       setRowFilterColumn("");
+      setRowLabelColumn("");
       setRowFilterValue("");
       setMeasure("");
       setCustomMeasure("");
@@ -1692,7 +1727,7 @@ export function AssignmentPanel({
             setSelectedSourceKey(e.target.value);
             setMeasure("");
           }}
-          className="w-full rounded border px-1.5 py-1"
+          className="w-full min-w-0 max-w-full rounded border px-1.5 py-1"
           aria-label="Authorized data source"
           data-testid="assignment-source-select"
           disabled={startDraft.discover || sourcesLoading || !sources.length}
@@ -1713,6 +1748,12 @@ export function AssignmentPanel({
           ))}
         </select>
         )}
+        {!startDraft.employeeDecides && !startDraft.discover ? (
+          <SelectedSourceName
+            source={selectedSource}
+            testId="assignment-selected-source-name"
+          />
+        ) : null}
         {!sourcesLoading && !sources.length ? (
           <p className="text-[10px] text-muted-foreground" data-testid="assignment-empty-source-notice">
             {startDraft.employeeDecides ? "When available, upload a CSV or workbook in " : "Upload a CSV or workbook in "}
@@ -1882,6 +1923,28 @@ export function AssignmentPanel({
                 />
               ) : null}
             </div>
+            {ordinaryAggregatePath ? (
+              <div className="space-y-1">
+                <select
+                  value={rowLabelColumn}
+                  onChange={(e) => setRowLabelColumn(e.target.value)}
+                  className="w-full rounded border px-1.5 py-1"
+                  aria-label="Row label column"
+                  data-testid="assignment-row-label-column"
+                >
+                  <option value="">Automatic</option>
+                  {rowScopeColumnOptions.map((column) => (
+                    <option key={column} value={column}>
+                      {column}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-muted-foreground">
+                  Selected label values appear in the report. Choose only
+                  shareable labels.
+                </p>
+              </div>
+            ) : null}
             <p
               className="text-[10px] text-muted-foreground"
               data-testid="assignment-row-scope-note"
@@ -2659,7 +2722,7 @@ export function AssignmentPanel({
                           ...current,
                           [answerScopeKey]: e.target.value,
                         }))}
-                      className="w-full rounded border px-1.5 py-1"
+                      className="w-full min-w-0 max-w-full rounded border px-1.5 py-1"
                       aria-label="Source that answers the open question"
                       data-testid="assignment-answer-source-select"
                     >
@@ -2673,15 +2736,10 @@ export function AssignmentPanel({
                         </option>
                       ))}
                     </select>
-                    {answerSource ? (
-                      <p
-                        className="break-words text-[10px] text-muted-foreground"
-                        data-testid="assignment-answer-source-summary"
-                      >
-                        {answerSource.file_name || answerSource.dataset_name}
-                        {answerSource.sheet ? ` / ${answerSource.sheet}` : ""}
-                      </p>
-                    ) : null}
+                    <SelectedSourceName
+                      source={answerSource}
+                      testId="assignment-answer-source-name"
+                    />
                     {pricePinnedGap ? (
                       <>
                         <p
@@ -2697,6 +2755,7 @@ export function AssignmentPanel({
                         <Button
                           size="sm"
                           variant="outline"
+                          className="h-auto min-h-9 whitespace-normal py-1.5 max-w-full"
                           data-testid="assignment-use-source-for-new-quote"
                           disabled={busy || !answerSource}
                           onClick={() => {
@@ -2747,6 +2806,7 @@ export function AssignmentPanel({
                       <Button
                         size="sm"
                         variant="outline"
+                        className="h-auto min-h-9 whitespace-normal py-1.5 max-w-full"
                         data-testid="assignment-use-source"
                         disabled={busy || !answerSource}
                         onClick={() =>
@@ -3024,8 +3084,21 @@ export function AssignmentPanel({
                 .filter((s) => s.status === "applied")
                 .map((s) => (
                   <li key={s.step_id} className="flex items-center gap-1">
-                    <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                    <span>{s.title}</span>
+                    {s.historical_result ? (
+                      <CheckCircle2 className="h-3 w-3 text-muted-foreground" />
+                    ) : (
+                      <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                    )}
+                    <span
+                      className={s.historical_result ? "text-muted-foreground" : undefined}
+                    >
+                      {s.title}
+                    </span>
+                    {s.historical_result ? (
+                      <span className="text-[9px] text-muted-foreground">
+                        Previous
+                      </span>
+                    ) : null}
                   </li>
                 ))}
               {detail.assignment.steps.every((s) => s.status !== "applied") ? (
@@ -3045,7 +3118,8 @@ export function AssignmentPanel({
                       className="text-xs"
                     >
                       <span className="font-medium">
-                        Result: {s.result_value} {s.result_unit || ""}
+                        {s.historical_result ? "Previous result" : "Result"}:{" "}
+                        {s.result_value} {s.result_unit || ""}
                       </span>
                       {s.result_measure
                       && s.result_measure.trim() !== (s.result_unit || "").trim() ? (
@@ -3148,7 +3222,8 @@ export function AssignmentPanel({
                     <Badge variant="outline" className="text-[9px]">
                       {d.status}
                     </Badge>
-                    {(d.kind === "email_draft"
+                    {d.status !== "outdated"
+                    && (d.kind === "email_draft"
                       ? detail.can_download_email_drafts && d.status === "applied"
                       : d.artifact_path) ? (
                       <button
@@ -3160,6 +3235,14 @@ export function AssignmentPanel({
                       >
                         <Download className="h-3 w-3" /> {d.kind === "email_draft" ? "Download draft" : "Download"}
                       </button>
+                    ) : null}
+                    {d.status === "outdated" ? (
+                      <span
+                        className="ml-auto text-[10px] text-muted-foreground"
+                        data-testid={`assignment-outdated-guidance-${testIdPart(d.deliverable_id)}`}
+                      >
+                        Source changed. Review the updated result before downloading.
+                      </span>
                     ) : null}
                   </li>
                 ))}

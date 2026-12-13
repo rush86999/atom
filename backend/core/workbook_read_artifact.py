@@ -495,19 +495,11 @@ def _select_value_columns(
     }
 
 
-_HEADER_TERM_RE = re.compile(
-    r"id|name|code|sku|item|model|part|product|description|date|time|"
-    r"status|state|version|revision|release|quantity|qty|stock|weight|"
-    r"mass|price|cost|amount|value|rate|lead|delivery|expiry|expiration|"
-    r"certification|organization|company|manufacturer|supplier|owner|"
-    r"category|region|location|unit|minimum|maximum|required|available",
-    re.IGNORECASE,
-)
-
-
 def _header_candidate(
     values: Sequence[Any], *, require_label: bool = False,
 ) -> bool:
+    from core.header_terms import has_header_label
+
     nonempty = [_cell_text(value) for value in values if _cell_text(value)]
     if len(nonempty) < 2:
         return False
@@ -517,7 +509,7 @@ def _header_candidate(
     )
     if numeric > max(1, int(len(nonempty) * 0.4)):
         return False
-    if require_label and not any(_HEADER_TERM_RE.search(value) for value in nonempty):
+    if require_label and not has_header_label(nonempty, extended=True):
         return False
     return True
 

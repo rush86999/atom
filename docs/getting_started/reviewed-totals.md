@@ -34,6 +34,12 @@ and whether the source has finished syncing.
 4. Start the assignment. Check that the result shows one matching row and
    **340.00 USD**. Download the document and compare it with the reply draft.
 
+Keep the two files together when you compare corrections. For example,
+`equipment-expenses-0a1b2c3d.docx` pairs with
+`equipment-expenses-0a1b2c3d-reply.txt`. A new assignment gets its own
+filename. If you see `email-draft.txt`, check the assignment and total
+before matching it to a document. Always review both files before sending.
+
 The objective describes the job. The selected column and exact value control
 which rows count. Capitalization matters. A sum includes every matching row,
 including duplicates. An unmatched sum waits for clarification. Selecting
@@ -214,6 +220,21 @@ Start the assignment. Check that the result shows **2 matching rows**.
 Open the document and compare rows **2** and **4** with the source revision.
 The count measures records. If a person has completed two courses, both
 records count. To count people, first use a source with one row per person.
+
+### Show a label beside each matching row
+
+For a document that counts rows or sums a numeric column, choose a row
+label in the same section as **All rows**. For the training example,
+choose **Course** instead of **Automatic**. Check that the findings show
+Writing on row 2 and Music on row 4. A label helps you find a record.
+Two rows with the same label still count twice.
+
+Choose a column whose values you can share with the report’s readers.
+For example, use a case number if names should stay private. **Automatic**
+keeps the existing choice of identifier or source row number. Review the
+download before sharing it. A blank label falls back to the source row.
+When a report retains only a sample, use the source revision to check
+the remaining matches.
 
 ### Verify a zero count
 

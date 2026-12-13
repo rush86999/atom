@@ -60,4 +60,10 @@ def resolve_review_envelope(
         # A required review outside its clock is not success, even when the
         # provisional same-turn envelope already looked successful.
         return False, "failed", "turn_objective_not_met"
+    if current_success is False and current_error_code == "model_busy":
+        # Provider contention is retryable and must survive a required review
+        # that never produced a certified assessment, regardless of whether
+        # the provisional outcome is absent or optimistic. Do not turn it into
+        # the terminal objective failure.
+        return False, "failed", "model_busy"
     return False, "failed", "turn_objective_not_met"
