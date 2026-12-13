@@ -1,10 +1,12 @@
 # Prepare a document and a reply for review
 
 Run `make sample` as described in the [quick start](quick-start.md) to
-create **Sample Quote Analyst**. Open the completed assignment and check
-**Review evidence** for the file, sheet and source version. In **Assignments**,
-select that employee and the same sheet. Choose **Document + total reply**. This creates two separate downloads. Atom does not select a recipient,
-attach the document or send a message.
+create **Sample Quote Analyst**. Atom uploads the bundled
+[sample_quote.csv](../../sample-workspace/sample_quote.csv) as `atom_sample_1e02e1384baa.csv`.
+Open the completed assignment and check **Review evidence** for the file,
+sheet and source version. In **Assignments**, select that employee and the
+same sheet. Choose **Document + total reply**. This creates two separate
+downloads. Atom does not select a recipient, attach the document or send a message.
 
 ## Find a sheet outside the initial list
 
