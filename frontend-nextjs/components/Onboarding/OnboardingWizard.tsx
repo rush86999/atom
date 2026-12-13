@@ -15,6 +15,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { useToast } from "../ui/use-toast";
+import { ProviderUsageNote } from "@/components/Onboarding/ProviderUsageNote";
 import { cn } from "../../lib/utils";
 import {
     initialSampleModel,
@@ -807,6 +808,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                         onChange={(e) => setApiKeyValue(e.target.value)}
                                     />
                                 </div>
+                                <ProviderUsageNote providerId={apiKeyProvider} />
                                 <div className="mt-3 flex justify-end">
                                     <Button
                                         type="button"
@@ -961,6 +963,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                 and may incur provider usage. It needs no
                                                 user data.
                                             </p>
+                                            <ProviderUsageNote providerId={savedProvider.id} />
                                             <p className="text-xs text-muted-foreground">
                                                 Testing another model here does not
                                                 change your default.

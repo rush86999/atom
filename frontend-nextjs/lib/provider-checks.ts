@@ -420,3 +420,14 @@ export const parseStarterCheckResponse = (
     // Anything else that is not a complete, exact pass gets generic recovery.
     return { kind: "malformed", provider, model };
 };
+
+export function providerUsageNote(providerId: string): string | null {
+  switch (providerId) {
+    case "opencode-go":
+      return "OpenCode Go is designed for coding agents. Check your plan before using it for business tasks.";
+    case "opencode":
+      return "This route uses OpenCode Zen by default. Usage may be billed separately from Go.";
+    default:
+      return null;
+  }
+}

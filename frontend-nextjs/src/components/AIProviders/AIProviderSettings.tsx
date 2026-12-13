@@ -1,3 +1,4 @@
+import { ProviderUsageNote } from "@/components/Onboarding/ProviderUsageNote";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useToast } from "@/components/ui/use-toast";
 import { authHeaders } from "@/lib/auth-headers";
@@ -1065,6 +1066,8 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                   <p className="provider-description">
                     {status.provider_info.description}
                   </p>
+
+                  <ProviderUsageNote providerId={provider} />
 
                   <div className="provider-details">
                     <div className="detail">

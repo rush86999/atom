@@ -1050,4 +1050,33 @@ describe("AIProviderSettings", () => {
       screen.queryByLabelText("Sample model for openai")
     ).not.toBeInTheDocument();
   });
+
+  test('shows the OpenCode notes on their matching provider cards', async () => {
+    (global.fetch as jest.Mock) = jest.fn((url: string) =>
+      Promise.resolve({
+        ok: true,
+        json: async () =>
+          String(url).includes('/ai/providers')
+            ? { success: true, data: {
+                providers: [['opencode-go', 'OpenCode Go'], ['opencode', 'OpenCode'], ['openai', 'OpenAI']].map(([id, name]) => ({
+                  provider: { id, name, description: '', base_url: null, supported_tasks: ['coding'], model: 'default' },
+                  has_api_keys: false, status: 'inactive', usage: {},
+                })),
+                total_providers: 3,
+              } }
+            : { api_key: 'sat' },
+      })
+    );
+
+    renderSettings();
+    await screen.findByRole('heading', { name: 'OpenCode Go' });
+
+    const goCard = screen.getByText("OpenCode Go").closest(".provider-card")!;
+    const opencodeCard = screen.getByText("OpenCode").closest(".provider-card")!;
+
+    expect(goCard.textContent).toMatch(/Go is designed for coding agents/i);
+    expect(goCard.textContent).not.toMatch(/billed separately from Go/i);
+    expect(opencodeCard.textContent).toMatch(/billed separately from Go/i);
+    expect(opencodeCard.textContent).not.toMatch(/Go is designed for coding agents/i);
+  });
 });

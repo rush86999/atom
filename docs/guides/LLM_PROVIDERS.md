@@ -54,8 +54,14 @@ unlimited-performance promise.
 
 ### OpenCode Go and other subscriptions
 
-OpenCode documents model-specific access, usage limits, privacy settings and
-endpoints. Consult the [current Go documentation](https://opencode.ai/docs/console/go/)
+[OpenCode Go](https://opencode.ai/docs/console/go/#where-can-i-use-it)
+is designed for coding agents. For office tasks, choose a provider approved
+for your workflow and data. Atom's `opencode-go` and `opencode` routes
+share an environment variable but use different default endpoints. The
+second route uses Zen and may incur separate charges. Review
+[workspace billing](https://opencode.ai/docs/console/billing/) and
+[Atom's provider settings](OPENCODE_GO_PROVIDER.md) before testing.
+Consult the [current Go documentation](https://opencode.ai/docs/console/go/)
 for the account you are using. A model appearing in a catalogue does not imply
 that every subscription or API key can serve it. No fixed savings percentage,
 unlimited usage or permanently available free model is promised here.

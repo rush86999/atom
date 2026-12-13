@@ -1405,3 +1405,11 @@ def test_live_flags_are_rejected_on_the_preflight_path(
         "--live-upstream-url", "http://127.0.0.1:9/v1",
     ])
     assert code == 2
+
+
+def test_zen_billing_phrase_only_on_trusted_live(driver):
+    phrase = "Zen usage may be billed separately"
+    assert phrase in str(driver._live_labels({"upstream_kind": "trusted_live"}))
+    assert phrase not in str(
+        driver._live_labels({"upstream_kind": "synthetic_loopback"})
+    )
