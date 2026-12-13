@@ -16,6 +16,10 @@ _MAPPED_PRICE_HEADERS = (
     "Purchase Price",
     "Unit Cost (USD)",
     "Purchase Price USD",
+    "Purchase Rate",
+    "Last Purchase Price",
+    "Vendor Price",
+    "Selling Price",
     "USD Line Total",
     "Quantity (USD)",
     "Unit Price (CAD)",
@@ -28,6 +32,9 @@ _COST_PRICE_HEADERS = (
     "Purchase Price",
     "Unit Cost (USD)",
     "Purchase Price USD",
+    "Purchase Rate",
+    "Last Purchase Price",
+    "Vendor Price",
     "USD Line Total",
     "Quantity (USD)",
 )
@@ -118,6 +125,16 @@ _COST_PRICE_HEADERS = (
     ("each", 1, "contract", False, "USD Line Total", 12.5, None, "xlsx"),
     ("each", 1, "contract", False, "Quantity (USD)", 99, None, "csv"),
     ("each", 1, "contract", False, "Quantity (USD)", 99, None, "xlsx"),
+    # Explicit procurement price and rate aliases are not selling prices.
+    ("each", 1, "contract", False, "Purchase Rate", 6.25, None, "csv"),
+    ("each", 1, "contract", False, "Purchase Rate", 6.25, None, "xlsx"),
+    ("each", 1, "contract", False, "Last Purchase Price", 6.25, None, "csv"),
+    ("each", 1, "contract", False, "Last Purchase Price", 6.25, None, "xlsx"),
+    ("each", 1, "contract", False, "Vendor Price", 6.25, None, "csv"),
+    ("each", 1, "contract", False, "Vendor Price", 6.25, None, "xlsx"),
+    # A plain selling price remains eligible.
+    ("each", 1, "contract", True, "Selling Price", 10, None, "csv"),
+    ("each", 1, "contract", True, "Selling Price", 10, None, "xlsx"),
     # Currency-labelled selling prices are eligible but conflict with USD.
     ("each", 1, "contract", False, "Unit Price (CAD)", 10, None, "csv"),
     ("each", 1, "contract", False, "Unit Price (CAD)", 10, None, "xlsx"),
@@ -443,6 +460,9 @@ def _columns_for(column):
     "CAD MOQ",
     "Order Multiple (CAD)",
     "Unit Cost (USD).1",
+    "Purchase Rate",
+    "Last Purchase Price",
+    "Vendor Price",
 ])
 def test_is_quote_price_candidate_rejects_non_selling_columns(column):
     assert not quote_rows.is_quote_price_candidate(
@@ -452,6 +472,7 @@ def test_is_quote_price_candidate_rejects_non_selling_columns(column):
 @pytest.mark.parametrize("column", [
     "Customer Rate",
     "Unit Price",
+    "Selling Price",
     "Cost Plus Price",
     "Cost Plus Price (CAD)",
     "Customer USDOT Rate",

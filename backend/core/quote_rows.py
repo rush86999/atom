@@ -327,10 +327,12 @@ def price_term_columns(columns: Sequence[Any]) -> List[str]:
 
 _NON_SELLING_QUOTE_PRICE_KEYS = frozenset({
     "cost", "unitcost", "costprice", "internalcost", "landedcost",
-    "purchaseprice", "purchasecost", "vendorcost", "suppliercost",
-    "wholesalecost", "total", "linetotal", "grandtotal", "subtotal",
-    "extendedprice", "quantity", "qty", "tax", "taxrate", "discount",
-    "freight", "shipping", "margin"})
+    "purchaseprice", "purchasecost", "purchaserate",
+    "lastpurchaseprice", "lastpurchaserate", "vendorprice",
+    "vendorcost", "vendorrate", "supplierprice", "suppliercost",
+    "supplierrate", "wholesalecost", "total", "linetotal", "grandtotal",
+    "subtotal", "extendedprice", "quantity", "qty", "tax", "taxrate",
+    "discount", "freight", "shipping", "margin"})
 
 
 def _header_currency_codes_and_field_key(column: Any):

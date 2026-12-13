@@ -96,9 +96,11 @@ price is approved for a particular customer from an item match alone.
 5. Check the document for **680.00 USD** in goods plus freight and tax.
    The document and **Download draft** should both show **788.40 USD**.
 
-If the sheet also contains **Unit Cost**, **Quantity** or **Total**, those
-columns remain available for other calculations. The quote price picker
-excludes these common headings. For example, when a unit costs you USD 6.25
+Choose the approved selling price even when a purchasing column shows the
+same amount. The quote price picker excludes common purchasing fields such
+as **Purchase Rate**, **Last Purchase Price**, **Vendor Price** and **Unit Cost**,
+along with **Quantity** and **Total**. Other calculations can still use them.
+For example, when a unit costs you USD 6.25
 and the contract price is USD 10, two units should show USD 20 before tax
 and freight. Verify the selected column in **Price source** before sharing
 either file. A custom heading alone cannot establish what the amount means.
