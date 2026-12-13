@@ -194,6 +194,38 @@ def test_connected_bind_preserves_snapshot_and_upstream_identity(world, monkeypa
         }
 
 
+def test_connected_export_after_edit(world, monkeypatch, tmp_path):
+    import openpyxl
+    from core.canvas_capability_service import edit_operation, export_operation
+
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path / "office"))
+    bound, entry, canvas, user = _bind(world, monkeypatch)
+    with SessionLocal() as db:
+        canvas = db.query(Canvas).filter(Canvas.id == canvas.id).one()
+        before = export_operation(db, canvas, user)
+        book = openpyxl.load_workbook(before["artifact"]["file_path"], data_only=True)
+        prov = dict(book["Provenance"].values)
+        assert book["Data"]["B3"].value == 20
+        assert prov["upstream_provider"] == "onedrive"
+        assert prov["upstream_external_id"] == "item-connected"
+        assert prov["upstream_sheet_name"] == "Parts"
+        assert prov["upstream_content_hash"] == entry["content_hash"]
+        edit_operation(
+            db, canvas, user,
+            [{"row": 3, "column": "Amount", "value": 25}],
+            expected_revision=bound["revision"],
+        )
+        after = export_operation(db, canvas, user)
+        book = openpyxl.load_workbook(after["artifact"]["file_path"], data_only=True)
+        prov2 = dict(book["Provenance"].values)
+        assert book["Data"]["B3"].value == 25
+        assert prov2["upstream_provider"] == "onedrive"
+        assert prov2["upstream_external_id"] == "item-connected"
+        assert prov2["upstream_sheet_name"] == "Parts"
+        assert prov2["upstream_content_hash"] == entry["content_hash"]
+        assert prov2["source_version"] != prov["source_version"]
+
+
 def test_connected_refresh_rebinds_and_invalidates_reuse(world, monkeypatch):
     from core.canvas_capability_service import bind_connected_dataset, set_manifest
 
