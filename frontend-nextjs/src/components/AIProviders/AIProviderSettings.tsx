@@ -515,7 +515,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
       if (isStale()) return;
 
       const parsed = parseProviderCheckResponse(
-        testResponse.ok, testResponse.status, testData);
+        testResponse.ok, testResponse.status, testData, provider);
       const data = testData?.data;
       const strictSuccess = testResponse.ok
         && testData?.success === true

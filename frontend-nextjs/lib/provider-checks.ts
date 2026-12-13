@@ -177,7 +177,8 @@ const readModelMetadata = (data: any) => {
 export const parseProviderCheckResponse = (
     httpOk: boolean,
     httpStatus: number,
-    body: any
+    body: any,
+    expectedProvider: string
 ): ProviderCheckState => {
     const envelope = body && typeof body === "object" ? body : null;
     const data =
@@ -219,6 +220,13 @@ export const parseProviderCheckResponse = (
     }
 
     if (!data) {
+        return { kind: "malformed", models: [], modelCount: null, configuredModel: null };
+    }
+
+    if (
+        Object.prototype.hasOwnProperty.call(data, "provider") &&
+        data.provider !== expectedProvider
+    ) {
         return { kind: "malformed", models: [], modelCount: null, configuredModel: null };
     }
 

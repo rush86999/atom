@@ -431,7 +431,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             }
 
             if (providerCheckRequestRef.current !== requestId) return;
-            const nextCheck = parseProviderCheckResponse(res.ok, res.status, body);
+            const nextCheck = parseProviderCheckResponse(res.ok, res.status, body, providerId);
             setProviderCheck(nextCheck);
             // Only catalogue models are selectable. The configured model is
             // offered only if it is already a confirmed member of that list.

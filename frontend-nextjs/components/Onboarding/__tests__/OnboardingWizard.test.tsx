@@ -646,6 +646,45 @@ describe('OnboardingWizard', () => {
     expect(screen.getByText('Connect Your Intelligence')).toBeInTheDocument();
   });
 
+  it.each([['ollama'], [''], [null], [42]])(
+    'rejects a mismatched catalogue provider value %p',
+    async (provider) => {
+      mockFetch([
+        { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+        {
+          match: '/api/ai/providers/openai/test',
+          res: () => ({
+            ok: true,
+            json: {
+              success: true,
+              data: {
+                ok: true,
+                status: 'ok',
+                message: 'ok',
+                provider,
+                model: 'gpt-4o-mini',
+                sample_models: ['foreign-model'],
+              },
+            },
+          }),
+        },
+      ]);
+
+      await goToReadyWithApiKey();
+
+      fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+      expect(await screen.findByText('Unexpected provider response')).toBeInTheDocument();
+      expect(screen.queryByLabelText(/model for the sample check/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/foreign-model/)).not.toBeInTheDocument();
+
+      const fetchMock = global.fetch as jest.Mock;
+      expect(
+        fetchMock.mock.calls.some(([url]) => String(url).includes('/starter-check'))
+      ).toBe(false);
+    }
+  );
+
   it('checks the saved provider only when asked and confirms a nonempty catalogue', async () => {
     mockFetch([
       { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
