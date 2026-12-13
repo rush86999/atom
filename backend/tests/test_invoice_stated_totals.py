@@ -587,3 +587,35 @@ async def test_split_receipts_do_not_drop_line_charges(field):
     inputs["additional_receiving"][0]["line_items"][0][field] = "4"
     with pytest.raises(NeedsContext):
         await _reconcile(inputs)
+
+
+@pytest.mark.asyncio
+async def test_matching_item_subtotal_is_accepted_for_both_paths() -> None:
+    single = await _reconcile(_inputs(_invoice(item_subtotal="100")))
+    _assert_total(single, "113.00")
+
+    multiline = await _reconcile(
+        _line_item_inputs(_line_item_invoice(subtotal="35")))
+    assert multiline["value"] == "43.00"
+    assert multiline["data"]["item_subtotal"] == "35.00"
+
+    mapped = await _reconcile(_inputs(
+        _invoice_without("item_subtotal", net="100"),
+        {"item_subtotal": "net"},
+    ))
+    _assert_total(mapped, "113.00")
+
+
+@pytest.mark.parametrize("alias", ["item_subtotal", "sub_total", "subtotal"])
+@pytest.mark.asyncio
+async def test_item_subtotal_mismatch_requires_context(alias: str) -> None:
+    with pytest.raises(NeedsContext) as single:
+        await _reconcile(_inputs(_invoice(**{alias: "99"})))
+    assert single.value.gap["concept"] == "invoice_item_subtotal"
+    assert "item subtotal" in single.value.gap["reason"]
+
+    with pytest.raises(NeedsContext) as multiline:
+        await _reconcile(
+            _line_item_inputs(_line_item_invoice(**{alias: "34"})))
+    assert multiline.value.gap["concept"] == "invoice_item_subtotal"
+    assert "item subtotal" in multiline.value.gap["reason"]

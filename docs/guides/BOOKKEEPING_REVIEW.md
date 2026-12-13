@@ -30,6 +30,10 @@ For a successful comparison, expand **Verify sources** beside the amount to chec
 
 ### Correct a mismatch
 
+Check the item subtotal before freight. For example, ten units at CAD 3.50 add up to CAD 35. If the bill or purchase order in Zoho lists a different subtotal, Atom asks for review even if the final bill total matches. Check the quantities, rates and whether prices include tax. If the supplier uses a different subtotal convention, ask the record owner to explain it before proceeding. Keep the original figures with the explanation.
+
+For manually supplied invoice evidence, Atom checks an explicit `item_subtotal`, `sub_total` or `subtotal` against the line items. If no subtotal is supplied, the displayed item subtotal is calculated from the lines.
+
 If a single connected read fails, check the reason under **Check source records**. Compare the original bill, order and receiving records. For example, if the components add to CAD 43 and the bill says CAD 44, investigate the unexplained dollar before accepting a correction.
 
 Once the record owner has corrected the evidence at the source, choose **Recheck records**. Atom reads the same IDs again on the same assignment. If an ID itself was wrong, start a new review with the correct IDs. The recheck does not edit the source or post a bill.

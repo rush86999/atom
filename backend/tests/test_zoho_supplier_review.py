@@ -408,6 +408,59 @@ async def test_wrong_total_requires_review(monkeypatch):
     assert calls
 
 
+@pytest.mark.parametrize(
+    "target, overrides, expected",
+    [
+        ("bill", {"sub_total": 35}, "success"),
+        ("order", {"sub_total": 35}, "success"),
+        ("bill", {"subtotal": "35.00"}, "success"),
+        ("order", {"subtotal": "35.00"}, "success"),
+        ("bill", {"sub_total": 999}, "review"),
+        ("order", {"sub_total": 999}, "review"),
+        ("bill", {"subtotal": "35.001"}, "review"),
+        ("order", {"subtotal": "35.001"}, "review"),
+        ("bill", {"sub_total": "invalid"}, "review"),
+        ("order", {"sub_total": "invalid"}, "review"),
+        ("bill", {"sub_total": 35, "subtotal": 999}, "review"),
+        ("order", {"sub_total": 35, "subtotal": 999}, "review"),
+    ],
+)
+async def test_declared_item_subtotal_must_match_lines(
+    monkeypatch, target, overrides, expected
+):
+    bill, order = _bill(), _order()
+    (bill if target == "bill" else order).update(overrides)
+    calls = _patch_reads(monkeypatch, bill=bill, order=order)
+
+    result = await _execute(
+        _args(receive_ids=(RECEIVE_ID,)),
+        _context(),
+    )
+
+    if expected == "success":
+        _assert_success(result, [RECEIVE_ID])
+    else:
+        _assert_review(result)
+    assert calls
+
+
+@pytest.mark.parametrize("target", ["bill", "order"])
+async def test_declared_item_subtotal_disagreement_fails_closed_when_inclusive(
+    monkeypatch, target
+):
+    bill, order = _bill(total=40), _order()
+    bill["is_inclusive_tax"] = True
+    (bill if target == "bill" else order)["sub_total"] = 999
+    _patch_reads(monkeypatch, bill=bill, order=order)
+
+    result = await _execute(
+        _args(receive_ids=(RECEIVE_ID,)),
+        _context(),
+    )
+
+    _assert_review(result)
+
+
 async def test_transit_receipt_requires_review(monkeypatch):
     receipts = {
         RECEIVE_ID: _receipt(RECEIVE_ID, 10, status="transit"),

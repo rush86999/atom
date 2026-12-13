@@ -11,6 +11,7 @@ _MISSING = object()
 _DIRECT_PO_KEYS = ("purchaseorder_id", "purchase_order_id", "po_id")
 _LIST_PO_KEYS = ("purchaseorders", "purchase_orders")
 _RATE_KEYS = ("rate", "unit_price", "unitprice", "unit_price_amount")
+_SUBTOTAL_KEYS = ("sub_total", "subtotal")
 
 
 def _present(value):
@@ -260,6 +261,27 @@ def _map_lines(obj, context):
     return mapped
 
 
+def _mapped_subtotal(lines, context):
+    return sum(
+        _decimal(line.get("quantity"), context + " line quantity")
+        * _decimal(line.get("unit_price"), context + " line rate")
+        for line in lines
+    )
+
+
+def _declared_subtotal(record, context, lines):
+    computed = _mapped_subtotal(lines, context)
+    declared = _decimal_alias(
+        record, _SUBTOTAL_KEYS, context + " sub_total", required=False
+    )
+    if declared is _MISSING:
+        return computed
+    _require_cents(declared, context + " sub_total")
+    if declared != computed:
+        raise ValueError("%s sub_total does not match line items" % context)
+    return computed
+
+
 def _map_receipts(
     receipts, order_po_id, organization_id, order_vendor_id, order_currency,
     order_lines,
@@ -444,17 +466,15 @@ def normalize_supplier_evidence(bill, order, receipts, organization_id):
     invoice_lines = _map_lines(bill, "bill")
     order_lines = _map_lines(order, "order")
 
+    subtotal = _declared_subtotal(bill, "bill", invoice_lines)
+    _declared_subtotal(order, "order", order_lines)
+
     tax_total = _decimal_alias(
         bill, ("tax_total", "tax_amount"), "tax_total"
     )
     total = _decimal_alias(bill, ("total", "total_amount"), "total")
     inclusive = _bool(bill.get("is_inclusive_tax"), "is_inclusive_tax")
 
-    subtotal = sum(
-        _decimal(line.get("quantity"), "line quantity")
-        * _decimal(line.get("unit_price"), "line rate")
-        for line in invoice_lines
-    )
     net = subtotal if inclusive else subtotal + tax_total
 
     shipping = _decimal_alias(

@@ -980,6 +980,30 @@ async def _invoice_reconcile(
         base = subtotal + freight
     else:
         base = invoice_qty * unit_price + freight
+    item_subtotal = base - freight
+    stated_item_subtotal = _declared(
+        invoice, invoice_fields, "item_subtotal",
+        ("sub_total", "subtotal"), "invoice item subtotal",
+        "invoice_item_subtotal")
+    if stated_item_subtotal is not None:
+        _require_cent(
+            stated_item_subtotal, "invoice item subtotal",
+            "invoice_item_subtotal")
+        if stated_item_subtotal != item_subtotal:
+            raise NeedsContext({
+                "concept": "invoice_item_subtotal",
+                "reason": (
+                    f"the invoice item subtotal {stated_item_subtotal} does "
+                    f"not match quantity x unit price {item_subtotal} before "
+                    "freight"),
+                "question": (
+                    "What is the authoritative invoice item subtotal?"),
+                "checked_evidence": [
+                    f"item_subtotal={stated_item_subtotal}",
+                    f"calculated={item_subtotal}",
+                ],
+                "kind": "missing_evidence",
+            })
     tax_for_total = tax if tax is not None else Decimal("0")
 
     def _raise_total_context(reason, question, checked_evidence=None):
