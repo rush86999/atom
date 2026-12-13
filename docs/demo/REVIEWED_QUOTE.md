@@ -9,7 +9,11 @@ recording uses fictional data. Keep the real customer trial separate.
 Use a clean demo workspace. Follow the [quick start](../getting_started/quick-start.md)
 and run `make sample` in a second terminal from the same checkout. Confirm
 **Sample Quote Analyst** and [sample_quote.csv](../../sample-workspace/sample_quote.csv)
-are available. The setup sample adds all five prices. The customer wants two
+are available. In the source picker, choose `atom_sample_1e02e1384baa.csv`,
+the name Atom gives this file on upload. Check the revision against the
+sample assignment under **Review evidence**.
+
+The setup sample adds all five prices. The customer wants two
 of **one** item, so start a new assignment.
 
 Keep the CSV open beside Atom. Hide notifications, browser profiles and

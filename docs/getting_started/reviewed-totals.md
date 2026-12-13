@@ -1,7 +1,9 @@
 # Prepare a document and a reply for review
 
 Run the [sample workspace](quick-start.md) first. In **Assignments**, select
-**Sample Quote Analyst** and **sample_quote.csv**. Choose **Document + total
+**Sample Quote Analyst** and **atom_sample_1e02e1384baa.csv**. This is the
+workspace name for the bundled [sample_quote.csv](../../sample-workspace/sample_quote.csv).
+Choose **Document + total
 reply**. This creates two separate downloads. Atom does not select a recipient,
 attach the document or send a message.
 
