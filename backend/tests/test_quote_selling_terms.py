@@ -807,3 +807,125 @@ def test_employee_lines_without_price_dates_leave_evidence_unchanged():
     for key in ("evaluated_date", "valid_from", "valid_to"):
         assert key not in line["source_ref"]
         assert key not in line["evidence"][0]
+
+
+@pytest.mark.parametrize("ext", ["csv", "xlsx"])
+@pytest.mark.parametrize(
+    "sale,total,subtotal",
+    [(10.50, "47.00", "42.00"), (11.25, "50.00", "45.00"),
+     (None, None, None)],
+)
+def test_quote_exports_omit_internal_columns_and_require_selling_price(
+        route_env, tmp_path, monkeypatch, ext, sale, total, subtotal):
+    """Quote exports omit internal columns and require a selling price."""
+    entry = routes._scotch_catalog(route_env, tmp_path, monkeypatch)
+    path = Path(entry.parquet_path)
+    frame = pd.read_parquet(path)
+    frame["Currency"] = "CAD"
+    frame["Unit Price"] = [sale, 20, 5]
+    frame["Internal Notes"] = "PRIVATE-VENDOR-23"
+    frame["Quantity"] = [4, 3, 1]
+    frame["Total"] = [None if sale is None else 4 * sale, 60, 5]
+    frame["Purchase Cost"] = 6.25
+    frame = frame.drop(columns=["__sheet_row"])
+    buffer = io.BytesIO()
+    if ext == "xlsx":
+        frame.to_excel(buffer, index=False)
+    else:
+        frame.to_csv(buffer, index=False)
+    from core.sheet_dataset_service import _extract_sheet_frames
+    frame = _extract_sheet_frames(buffer.getvalue(), ext, "file." + ext)[0][1]
+    frame.to_parquet(path, index=False)
+    entry.columns_json = {
+        **entry.columns_json,
+        "columns": [
+            {"name": key, "samples": frame[key].tolist()}
+            for key in frame.columns
+        ],
+    }
+    entry.column_count = len(frame.columns)
+    entry.content_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+    route_env["db"].commit()
+
+    client = route_env["client"]
+    response = client.post("/api/assignments", json={
+        "objective":
+            "Quote four SC-1 items at the contract price and draft a reply",
+        "agent_id": routes._teaching_agent(
+            route_env, "Quote analyst", "Arial", "reviewer"),
+        "idempotency_key": f"test-selling-terms-{ext}-{sale}",
+        "sources": [{
+            "kind": "workbook",
+            "dataset_name": entry.dataset_name,
+            "sheet": entry.entity_name,
+        }],
+        "calculation": {
+            "line_items": [{
+                "item_id": "SC-1", "quantity": 4, "unit": "each",
+                "price_basis": "contract", "pack_size": 1,
+                "currency": "CAD",
+            }],
+            "price_lookup": {
+                "item_column": "Item Number", "price_column": "Unit Price",
+                "currency_column": "Currency",
+            },
+            "currency": "CAD", "freight": "5", "tax": {"basis": "none"},
+        },
+        "deliverables": [
+            {"kind": "document", "description": "Quote"},
+            {"kind": "email_draft", "description": "Reply for review",
+             "subject": "Your quote", "reply_from_total": True},
+        ],
+        "task_context": {"audience": "reviewer"},
+    })
+    assert response.status_code in (200, 201), response.text
+    run_id = response.json()["run_id"]
+    plan = client.get(f"/api/assignments/{run_id}").json()["assignment"]
+    assert route_env["calls"]["send"] == 0
+    assert len(plan["deliverables"]) == 2
+    files = {
+        item["kind"]: client.get(
+            f"/api/assignments/{run_id}/deliverables/"
+            f"{item['deliverable_id']}/download")
+        for item in plan["deliverables"]
+    }
+    assert set(files) == {"email_draft", "document"}
+
+    if total is None:
+        assert plan["status"] == "waiting"
+        assert all(r.status_code == 404 for r in files.values())
+        return
+
+    assert plan["status"] == "completed", plan.get("open_gaps")
+    document, draft = files["document"], files["email_draft"]
+    assert document.status_code == draft.status_code == 200
+
+    import zipfile
+    from docx import Document
+    forbidden = ("6.25", "PRIVATE-VENDOR-23", "Purchase Cost",
+                 "Internal Notes", "30 days")
+    for deliverable in (document, draft):
+        if deliverable.content.startswith(b"PK"):
+            with zipfile.ZipFile(io.BytesIO(deliverable.content)) as archive:
+                for name in archive.namelist():
+                    if name.endswith(".xml"):
+                        xml = archive.read(name).decode("utf-8", "ignore")
+                        for term in forbidden:
+                            assert term not in xml, (name, term)
+        else:
+            for term in forbidden:
+                assert term not in deliverable.text, term
+
+    rows = [[cell.text.strip() for cell in row.cells]
+            for table in Document(io.BytesIO(document.content)).tables
+            for row in table.rows]
+    expected_rows = [
+        ["SC-1", "4 each", f"{sale:.2f} CAD", f"{subtotal} CAD"],
+        ["Subtotal", f"{subtotal} CAD"],
+        ["Freight", "5.00 CAD"],
+        ["Tax amount", "0.00 CAD"],
+        ["Total", f"{total} CAD"],
+    ]
+    assert all(row in rows for row in expected_rows)
+
+    assert f"The total for your quote is {total} CAD." in draft.text
