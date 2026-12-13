@@ -331,8 +331,16 @@ _NON_SELLING_QUOTE_PRICE_KEYS = frozenset({
     "purchaseprice", "purchasecost", "purchaserate",
     "lastpurchaseprice", "lastpurchaserate", "vendorprice",
     "vendorcost", "vendorrate", "supplierprice", "suppliercost",
-    "supplierrate", "wholesalecost", "total", "linetotal", "grandtotal",
-    "subtotal", "extendedprice", "quantity", "qty", "tax", "taxrate",
+    "supplierrate", "purchaseunitprice", "purchaseunitcost",
+    "purchaseunitrate", "vendorunitprice", "vendorunitcost",
+    "vendorunitrate", "supplierunitprice", "supplierunitcost",
+    "supplierunitrate", "lastpurchasecost", "lastpurchaseunitprice",
+    "lastpurchaseunitcost", "lastpurchaseunitrate", "averagecost",
+    "averageunitcost", "costperunit", "purchasecostperunit",
+    "vendorcostperunit", "suppliercostperunit",
+    "lastpurchasecostperunit", "averagecostperunit", "wholesalecost",
+    "total", "linetotal", "grandtotal", "subtotal", "extendedprice",
+    "quantity", "qty", "tax", "taxrate",
     "discount", "freight", "shipping", "margin"})
 
 

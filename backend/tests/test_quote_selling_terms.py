@@ -26,6 +26,12 @@ _MAPPED_PRICE_HEADERS = (
     "EUR Unit Price",
     "Price USD/CAD",
     "Unit Price (USD)",
+    "Purchase Unit Price",
+    "Last Purchase Cost",
+    "Cost per Unit",
+    "Vendor Unit Cost",
+    "Supplier Unit Price",
+    "Average Cost",
 )
 _COST_PRICE_HEADERS = (
     "Unit Cost",
@@ -37,6 +43,12 @@ _COST_PRICE_HEADERS = (
     "Vendor Price",
     "USD Line Total",
     "Quantity (USD)",
+    "Purchase Unit Price",
+    "Last Purchase Cost",
+    "Cost per Unit",
+    "Vendor Unit Cost",
+    "Supplier Unit Price",
+    "Average Cost",
 )
 
 
@@ -132,6 +144,19 @@ _COST_PRICE_HEADERS = (
     ("each", 1, "contract", False, "Last Purchase Price", 6.25, None, "xlsx"),
     ("each", 1, "contract", False, "Vendor Price", 6.25, None, "csv"),
     ("each", 1, "contract", False, "Vendor Price", 6.25, None, "xlsx"),
+    # Additional procurement cost aliases are numeric but not selling prices.
+    ("each", 1, "contract", False, "Purchase Unit Price", 6.25, None, "csv"),
+    ("each", 1, "contract", False, "Purchase Unit Price", 6.25, None, "xlsx"),
+    ("each", 1, "contract", False, "Last Purchase Cost", 6.25, None, "csv"),
+    ("each", 1, "contract", False, "Last Purchase Cost", 6.25, None, "xlsx"),
+    ("each", 1, "contract", False, "Cost per Unit", 6.25, None, "csv"),
+    ("each", 1, "contract", False, "Cost per Unit", 6.25, None, "xlsx"),
+    ("each", 1, "contract", False, "Vendor Unit Cost", 6.25, None, "csv"),
+    ("each", 1, "contract", False, "Vendor Unit Cost", 6.25, None, "xlsx"),
+    ("each", 1, "contract", False, "Supplier Unit Price", 6.25, None, "csv"),
+    ("each", 1, "contract", False, "Supplier Unit Price", 6.25, None, "xlsx"),
+    ("each", 1, "contract", False, "Average Cost", 6.25, None, "csv"),
+    ("each", 1, "contract", False, "Average Cost", 6.25, None, "xlsx"),
     # A plain selling price remains eligible.
     ("each", 1, "contract", True, "Selling Price", 10, None, "csv"),
     ("each", 1, "contract", True, "Selling Price", 10, None, "xlsx"),
@@ -463,6 +488,34 @@ def _columns_for(column):
     "Purchase Rate",
     "Last Purchase Price",
     "Vendor Price",
+    "Purchase Unit Price",
+    "Purchase Unit Price (USD)",
+    "Purchase Unit Price.1",
+    "Purchase Unit Cost",
+    "Purchase Unit Rate",
+    "Last Purchase Cost",
+    "Last Purchase Cost (CAD)",
+    "Last Purchase Cost.1",
+    "Last Purchase Unit Cost",
+    "Cost per Unit",
+    "Cost per Unit (USD)",
+    "Cost per Unit_2",
+    "Vendor Unit Cost",
+    "Vendor Unit Cost USD",
+    "Vendor Unit Cost.1",
+    "Vendor Unit Price",
+    "Vendor Unit Rate",
+    "Supplier Unit Price",
+    "Supplier Unit Price (CAD)",
+    "Supplier Unit Price.1",
+    "Supplier Unit Cost",
+    "Supplier Unit Rate",
+    "Average Cost",
+    "Average Cost (USD)",
+    "Average Cost.1",
+    "Average Unit Cost",
+    "Vendor Cost per Unit",
+    "Average Cost per Unit",
 ])
 def test_is_quote_price_candidate_rejects_non_selling_columns(column):
     assert not quote_rows.is_quote_price_candidate(
@@ -471,10 +524,17 @@ def test_is_quote_price_candidate_rejects_non_selling_columns(column):
 
 @pytest.mark.parametrize("column", [
     "Customer Rate",
+    "Average Unit Price",
+    "Average Unit Rate",
     "Unit Price",
     "Selling Price",
     "Cost Plus Price",
     "Cost Plus Price (CAD)",
+    "Cost Plus Price (USD)",
+    "Cost Plus Price.1",
+    "Customer Unit Price",
+    "Customer Unit Price (USD)",
+    "Customer Unit Price.1",
     "Customer USDOT Rate",
 ])
 def test_is_quote_price_candidate_accepts_selling_price_columns(column):

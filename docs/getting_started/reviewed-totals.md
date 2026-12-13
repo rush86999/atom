@@ -98,12 +98,16 @@ price is approved for a particular customer from an item match alone.
 
 Choose the approved selling price even when a purchasing column shows the
 same amount. The quote price picker excludes common purchasing fields such
-as **Purchase Rate**, **Last Purchase Price**, **Vendor Price** and **Unit Cost**,
-along with **Quantity** and **Total**. Other calculations can still use them.
-For example, when a unit costs you USD 6.25
-and the contract price is USD 10, two units should show USD 20 before tax
-and freight. Verify the selected column in **Price source** before sharing
-either file. A custom heading alone cannot establish what the amount means.
+as **Purchase Unit Price**, **Last Purchase Cost**, **Vendor Unit Cost**,
+**Supplier Unit Price**, **Cost per Unit** and **Average Cost**. You can
+still use them for other calculations. A custom heading alone cannot
+establish what the amount means.
+
+For example, if a unit costs you USD 6.25 and the contract price is USD 10,
+two units should show USD 20 before tax and freight. Check the column in
+**Price source** and inspect both files before sharing. If you only have
+the purchase cost, ask for the selling price. Never carry a price from an
+unrelated request into the new quote.
 
 If a saved mapping points to a cost or total, check the approved selling
 price with the record owner. Start a new quote with the correct column and
