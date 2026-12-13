@@ -15,6 +15,23 @@ export interface ProviderCheckState {
     configuredModel: string | null;
 }
 
+export const SAMPLE_MODEL_UNCONFIRMED_GUIDANCE =
+    "Choose a model for this sample. The provider did not confirm your configured model.";
+
+export function initialSampleModel(check: ProviderCheckState): string {
+    if (check.kind !== "success") {
+        return "";
+    }
+
+    if (check.configuredModel) {
+        return check.models.includes(check.configuredModel)
+            ? check.configuredModel
+            : "";
+    }
+
+    return check.models.length > 0 ? check.models[0] : "";
+}
+
 export const PROVIDER_CHECK_COPY: Record<
     ProviderCheckKind,
     { title: string; description: string; className: string }

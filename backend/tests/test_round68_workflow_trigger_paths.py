@@ -653,7 +653,12 @@ class TestAtomAgentEndpoints:
 
 class TestWorkflowTemplateRoutes:
     def _patch_manager(self, workflow_definition):
+        from types import SimpleNamespace
+
         manager = MagicMock()
+        manager.get_template = MagicMock(
+            return_value=SimpleNamespace(**workflow_definition)
+        )
         manager.create_workflow_from_template = MagicMock(
             return_value={
                 "workflow_id": "workflow_abc",
@@ -703,20 +708,23 @@ class TestWorkflowTemplateRoutes:
             resp = client.post("/api/workflow-templates/tpl_benign/execute", json={})
         assert resp.status_code == 200
 
-    def test_execute_mock_without_workflow_definition_stays_green(self):
+    def test_execute_empty_catalog_steps_refused_422(self):
         from api.workflow_template_routes import router
 
-        manager = MagicMock()
-        manager.create_workflow_from_template = MagicMock(return_value={"workflow_id": "workflow_abc"})
+        manager = self._patch_manager({"steps": []})
         orch = make_orchestrator(workflows={})
         orch.execute_workflow = AsyncMock(return_value=_ctx())
         client = make_client(router, role="member")
         with patch("api.workflow_template_routes.get_template_manager", return_value=manager), patch(
             "advanced_workflow_orchestrator.get_orchestrator", return_value=orch
         ):
-            resp = client.post("/api/workflow-templates/tpl_no_def/execute", json={})
-        assert resp.status_code == 200
-        orch.execute_workflow.assert_called_once()
+            resp = client.post("/api/workflow-templates/tpl_empty/execute", json={})
+        assert resp.status_code == 422
+        blockers = resp.json()["detail"]["blockers"]
+        assert len(blockers) == 1
+        assert blockers[0]["step_id"] == "template"
+        assert blockers[0]["code"] == "no_steps"
+        orch.execute_workflow.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
