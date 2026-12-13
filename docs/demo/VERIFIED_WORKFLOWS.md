@@ -1,5 +1,7 @@
 # Atom in practice — verified local workflows
 
+[Rehearse a quote and draft reply](REVIEWED_QUOTE.md) with fictional prices and an independent check of both downloads.
+
 For the current app, follow the [quick start](../getting_started/quick-start.md).
 
 **November 2026 snapshot for reproduction** — `successor-first-use-2026-11-01`.

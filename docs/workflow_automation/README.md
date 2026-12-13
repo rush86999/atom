@@ -17,6 +17,18 @@ Only connected event triggers need an incoming event source.
 4. Inspect the execution and choose **Download run receipt** to keep a record
    of which branch ran.
 
+### Correct a category list
+
+Enter one to 50 categories separated by commas. Each label can contain up
+to 100 characters, including spaces. For example, use `quote review, service
+request`. Remove a trailing comma or duplicate label before saving.
+`Quote Review` and `quote review` count as the same category.
+
+If Atom rejects an edit, the saved rule stays in place. Correct the indicated
+step and save again. After renaming a category, update any connections that
+compare its exact text and test both branches. Categories supplied by an
+earlier step are checked when their values become available during the run.
+
 ### Check both branches before connecting actions
 
 Keep the starter unchanged for the first run. The invoice request should
@@ -35,11 +47,85 @@ clear request and an unrelated message from your own domain before adding
 connected actions. For example, a room booking and a report of a lost bag
 near the booking desk should take different paths.
 
-The two notification steps are editable. To adapt the workflow, keep the
-matching and unmatched conditions and choose the supported action you want
-on each branch. For instance, test a quote-review category with a notification
-to yourself before attaching a connected action. The starter runs manually
-and sends in-app notifications to its caller.
+### Check ambiguous requests before enabling a workflow
+
+Try these checks with internal notifications first. With categories
+`quote review` and `service request`, “Please move the quote review meeting
+to Friday” should take the unmatched path. The requested action is scheduling.
+Reverse the category order and repeat. The destination should stay the same.
+
+Try two equally important requests in one message, each matching a different
+category. Atom asks the model to return `null` for that case. Connect the
+unmatched path to a person who can split the work. A model can still choose
+the wrong category, so check **Step Results** and keep approval on for
+consequential actions.
+
+### Send only one topic to a particular action
+
+The starter sends **both billing and support** to **Topic matched**.
+For a billing-only workflow, keep just `billing` in **Categories**. Test
+a support request as well as an invoice request before replacing either
+notification with a connected action.
+
+To give each topic a different destination, keep both categories and
+edit the condition on the existing matching connection. Add a separate
+connection for the second topic. For the starter step named `classify`,
+use these conditions.
+
+| Destination | Connection condition |
+| --- | --- |
+| Billing | `${classify.result.result.category} == "billing"` |
+| Support | `${classify.result.result.category} == "support"` |
+| Manual review | `not ${classify.result.result.matched}` |
+
+Replace the original broad match. Leaving it in place alongside a specific
+condition can run both actions. Manual review here catches messages with
+no matching category. A configured category without its own connection
+can go unhandled.
+
+Use the exact category spelling, including spaces. When you rename a
+category, update its connection condition too. Start with notifications
+to yourself and check the run receipt for each destination.
+
+### Review a routing warning
+
+The visual editor shows **Check topic routing** when simple connections
+from a classification step overlap or leave a category uncovered. If you
+see multiple actions, check whether you want them all to run. If a category
+is unknown, compare the quoted label with the current category list,
+including spaces inside the quotes. For a category with no route, add a
+connection to its destination or remove the category if it is obsolete.
+
+If the editor reports **multiple actions for unmatched items**, check
+each connection that handles a missing match. An empty condition runs
+for every item, including ones routed to manual review. For example, if
+you want only the reviewer to receive an unclassified request, restore
+the category condition on the other action. Save, reopen and test with
+an unrelated request, then confirm only the review action ran.
+
+Warnings are advisory. They do not change the workflow or block saving.
+The check covers fixed category lists and direct connections using the
+starter match flag or simple category equality. Dynamic categories and
+custom expressions need separate testing. Run each case with internal
+notifications and inspect the receipt before enabling connected actions.
+
+### Test a message that mentions the right topic but asks for something else
+
+“Please move the quote review meeting to Friday” asks for a schedule
+change. In a synthetic test, DeepSeek Flash classified a message like this
+as `quote review`. With the more specific labels below, it sent the
+meeting request to review and recognized both business requests.
+
+| Try this request | Expected category |
+| --- | --- |
+| Check the price and terms in my draft quote before I reply. | `check prices and terms in a draft quote` |
+| Arrange service for our leaking pump. The quote was approved last month. | `arrange equipment service` |
+| Move the quote review meeting to Friday. No changes to the quote are needed. | No match, send to manual review |
+
+These examples used the workflow prompt through the OpenCode Go CLI.
+Test your configured model with your own examples before enabling a
+connected action. Check the category as well as the branch. A valid
+category can still be the wrong choice.
 
 ### Editing a step
 

@@ -312,6 +312,94 @@ describe("ApprovalsPage", () => {
     );
   });
 
+  it("appends the sent task to the lesson and keeps it in the local draft", async () => {
+    const suggestion = "Qualify the Northline lead over email";
+    const appendedTask = `Supervisor task: ${suggestion}`;
+    const guidanceBodies: any[] = [];
+    mockFetch.mockImplementation((url: any, init?: any) => {
+      const u = String(url);
+      if (u.includes("/maturity/training/proposals")) {
+        return Promise.resolve(okJson({ proposals: [activeTrainingProposal] }));
+      }
+      if (u.includes("/api/chat/message")) {
+        return Promise.resolve(okJson({ success: true }));
+      }
+      if (u.includes("/maturity/training/sessions/sess-1/guidance")) {
+        const body = JSON.parse(init?.body || "{}");
+        guidanceBodies.push(body);
+        if (body.append_task) {
+          return Promise.resolve(okJson({
+            success: true,
+            lesson_plan: {
+              ...activeTrainingProposal.lesson_plan,
+              tasks: [...activeTrainingProposal.lesson_plan.tasks, appendedTask],
+            },
+          }));
+        }
+        return Promise.resolve(okJson({ success: true, lesson_plan: body.lesson_plan }));
+      }
+      return Promise.resolve(okJson([]));
+    });
+
+    render(<ApprovalsPage />);
+    const input = await screen.findByPlaceholderText(/Suggest a training task/i);
+    fireEvent.change(input, { target: { value: suggestion } });
+    fireEvent.click(screen.getByRole("button", { name: "Suggest task" }));
+
+    expect(await screen.findByText(/Task sent to/i)).toBeInTheDocument();
+    await waitFor(() => expect(guidanceBodies).toHaveLength(1));
+    expect(guidanceBodies[0]).toEqual({
+      append_task: appendedTask,
+      supervisor_note: `Supervisor suggested task: ${suggestion}`,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save lesson" }));
+    await waitFor(() => expect(guidanceBodies).toHaveLength(2));
+    expect(guidanceBodies[1].lesson_plan.tasks).toEqual([
+      "Classify one ticket",
+      appendedTask,
+    ]);
+  });
+
+  it("warns that a sent task was not saved and lets Save lesson persist it", async () => {
+    const suggestion = "Follow up with the Northline lead";
+    const appendedTask = `Supervisor task: ${suggestion}`;
+    let saveBody: any = null;
+    mockFetch.mockImplementation((url: any, init?: any) => {
+      const u = String(url);
+      if (u.includes("/maturity/training/proposals")) {
+        return Promise.resolve(okJson({ proposals: [activeTrainingProposal] }));
+      }
+      if (u.includes("/api/chat/message")) {
+        return Promise.resolve(okJson({ success: true }));
+      }
+      if (u.includes("/maturity/training/sessions/sess-1/guidance")) {
+        const body = JSON.parse(init?.body || "{}");
+        if (body.append_task) {
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            json: async () => ({ success: false }),
+          });
+        }
+        saveBody = body;
+        return Promise.resolve(okJson({ success: true, lesson_plan: body.lesson_plan }));
+      }
+      return Promise.resolve(okJson([]));
+    });
+
+    render(<ApprovalsPage />);
+    const input = await screen.findByPlaceholderText(/Suggest a training task/i);
+    fireEvent.change(input, { target: { value: suggestion } });
+    fireEvent.click(screen.getByRole("button", { name: "Suggest task" }));
+
+    expect(await screen.findByText(/Task sent but not saved.*Use Save lesson.*do not resend/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save lesson" }));
+    await waitFor(() => expect(saveBody).not.toBeNull());
+    expect(saveBody.lesson_plan.tasks).toEqual(["Classify one ticket", appendedTask]);
+  });
+
   it("does not announce promotion when completion returns a blocked readiness object", async () => {
     mockFetch.mockImplementation((url: any) => {
       const u = String(url);

@@ -15,16 +15,48 @@ from tests.test_workflow_event_source_http import http_world, setup_source
 from tests.test_workflow_event_source_registration import source_world
 
 
-@pytest.mark.parametrize("route_condition", [
-    "${classify.result.result.matched}",
-    '${classify.result.result.category} == "procurement"',
-])
-@pytest.mark.parametrize("response, expected", [
-    ('{"category":"procurement"}', "Routed"),
-    ('{"category":null}', "Review"),
+MATCH_BRANCHES = [
+    {"id": "matched", "target": "route", "title": "Routed",
+     "condition": "${classify.result.result.matched}"},
+    {"id": "unmatched", "target": "review", "title": "Review",
+     "condition": "not ${classify.result.result.matched}"},
+]
+CATEGORY_BRANCHES = [
+    {"id": "matched", "target": "route", "title": "Routed",
+     "condition": '${classify.result.result.category} == "procurement"'},
+    {"id": "unmatched", "target": "review", "title": "Review",
+     "condition": "not ${classify.result.result.matched}"},
+]
+THREE_WAY_BRANCHES = [
+    {"id": "quote-review", "target": "quote", "title": "Quote review",
+     "condition": '${classify.result.result.category} == "quote review"'},
+    {"id": "service-request", "target": "service", "title": "Service request",
+     "condition": '${classify.result.result.category} == "service request"'},
+    {"id": "unmatched", "target": "review", "title": "Review",
+     "condition": "not ${classify.result.result.matched}"},
+]
+
+
+@pytest.mark.parametrize("response, expected, chosen, categories, route_branches", [
+    # Existing two-way cases: boolean match, then exact-category match.
+    ('{"category":"procurement"}', "Routed", "route",
+     ["procurement", "support"], MATCH_BRANCHES),
+    ('{"category":null}', "Review", "review",
+     ["procurement", "support"], MATCH_BRANCHES),
+    ('{"category":"procurement"}', "Routed", "route",
+     ["procurement", "support"], CATEGORY_BRANCHES),
+    ('{"category":null}', "Review", "review",
+     ["procurement", "support"], CATEGORY_BRANCHES),
+    # Three-way exact multiword categories; null falls through to review.
+    ('{"category":"quote review"}', "Quote review", "quote",
+     ["quote review", "service request"], THREE_WAY_BRANCHES),
+    ('{"category":"service request"}', "Service request", "service",
+     ["quote review", "service request"], THREE_WAY_BRANCHES),
+    ('{"category":null}', "Review", "review",
+     ["quote review", "service request"], THREE_WAY_BRANCHES),
 ])
 def test_topic_routing_at_workflow_boundary(
-    http_world, monkeypatch, response, expected, route_condition,
+    http_world, monkeypatch, response, expected, chosen, categories, route_branches,
 ):
     client, factory, provider, principal, _ = http_world
     completion = AsyncMock(return_value={
@@ -54,16 +86,19 @@ def test_topic_routing_at_workflow_boundary(
                 "enabled": True,
             }),
             node("classify", "action", "ai", "classify_text", parameters={
-                "text": "${input.event.payload.subject}", "categories": ["procurement", "support"],
+                "text": "${input.event.payload.subject}", "categories": categories,
             }),
-            notify("route", "Routed"), notify("review", "Review"),
+            *[notify(branch["target"], branch["title"]) for branch in route_branches],
         ],
         "connections": [
             {"id": "source", "source": "source-trigger", "target": "classify"},
-            {"id": "matched", "source": "classify", "target": "route",
-             "condition": route_condition},
-            {"id": "unmatched", "source": "classify", "target": "review",
-             "condition": "not ${classify.result.result.matched}"},
+            *[
+                {
+                    "id": branch["id"], "source": "classify", "target": branch["target"],
+                    "condition": branch["condition"],
+                }
+                for branch in route_branches
+            ],
         ],
     })
     assert saved.status_code == 200, saved.text
@@ -80,7 +115,6 @@ def test_topic_routing_at_workflow_boundary(
         await asyncio.gather(*list(engine._background_tasks))
 
     asyncio.run(asyncio.wait_for(drain(), timeout=30))
-    routed = response == '{"category":"procurement"}'
     with factory() as db:
         record = db.query(Notification).one()
         assert record.title == expected
@@ -88,39 +122,34 @@ def test_topic_routing_at_workflow_boundary(
         assert execution.execution_id.startswith("evt_")
         assert execution.status.lower() == "completed"
         steps = json.loads(execution.steps)
-        assert ("route" if routed else "review") in steps
-        assert ("review" if routed else "route") not in steps
+        targets = [branch["target"] for branch in route_branches]
+        assert chosen in steps
+        assert all(target not in steps for target in targets if target != chosen)
         assert all(
             str(step.get("status") or "").upper() == "COMPLETED"
             for step in steps.values())
+        expected_decisions = [
+            {
+                "ordinal": ordinal,
+                "connection_id": branch["id"],
+                "source": "classify",
+                "target": branch["target"],
+                "outcome": "matched" if branch["target"] == chosen else "not_matched",
+            }
+            for ordinal, branch in enumerate(route_branches, 1)
+        ]
         context = json.loads(execution.context)
         assert context["_atom_branch_decisions"] == [
-            {"ordinal": 1, "outcome": "matched" if routed else "not_matched"},
-            {"ordinal": 2, "outcome": "not_matched" if routed else "matched"},
+            {"ordinal": decision["ordinal"], "outcome": decision["outcome"]}
+            for decision in expected_decisions
         ]
         receipt = _export_event_receipt_contract(execution)
     assert receipt["steps"] == [
         {"step_id": step_id, "status": "completed"} for step_id in steps]
-    assert receipt["branch_decisions"] == [
-        {
-            "ordinal": 1,
-            "connection_id": "matched",
-            "source": "classify",
-            "target": "route",
-            "outcome": "matched" if routed else "not_matched",
-        },
-        {
-            "ordinal": 2,
-            "connection_id": "unmatched",
-            "source": "classify",
-            "target": "review",
-            "outcome": "not_matched" if routed else "matched",
-        },
-    ]
+    assert receipt["branch_decisions"] == expected_decisions
     completion.assert_awaited_once()
     assert completion.call_args.kwargs["tenant_id"] == "tenant"
     assert completion.call_args.kwargs["workspace_id"] == "workspace"
-
 
 _ABSENT_CATEGORY = object()
 

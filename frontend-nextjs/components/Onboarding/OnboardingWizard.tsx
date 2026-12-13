@@ -1,6 +1,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
+import { ModelTaskCheck } from "@/components/Onboarding/ModelTaskCheck";
 import { FaRobot, FaCheckCircle, FaRocket, FaPlug, FaKey } from "react-icons/fa";
 import {
     Dialog,
@@ -14,6 +15,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { useToast } from "../ui/use-toast";
+import { ProviderUsageNote } from "@/components/Onboarding/ProviderUsageNote";
 import { cn } from "../../lib/utils";
 import {
     initialSampleModel,
@@ -466,7 +468,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             }
 
             if (providerCheckRequestRef.current !== requestId) return;
-            const nextCheck = parseProviderCheckResponse(res.ok, res.status, body);
+            const nextCheck = parseProviderCheckResponse(res.ok, res.status, body, providerId);
             setProviderCheck(nextCheck);
             // Only catalogue models are selectable. The configured model is
             // offered only if it is already a confirmed member of that list.
@@ -855,7 +857,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                     {ollamaStatus === "empty" && (
                                         <div className="text-xs text-muted-foreground space-y-2">
                                             <p>
-                                                Ollama is running, but no compatible model is installed. Install a compatible model first, then check again.
+                                                Ollama is running, but no chat model was found. Embedding models cannot answer questions. Install a chat model and check again, or continue without a model.
                                             </p>
                                             <Button type="button" size="sm" onClick={probeOllama}>
                                                 Check again
@@ -929,6 +931,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                         onChange={(e) => setApiKeyValue(e.target.value)}
                                     />
                                 </div>
+                                <ProviderUsageNote providerId={apiKeyProvider} />
                                 <div className="mt-3 flex justify-end">
                                     <Button
                                         type="button"
@@ -1083,6 +1086,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                 and may incur provider usage. It needs no
                                                 user data.
                                             </p>
+                                            <ProviderUsageNote providerId={savedProvider.id} />
                                             <p className="text-xs text-muted-foreground">
                                                 Testing another model here does not
                                                 change your default.
@@ -1160,6 +1164,14 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                     )}
                                                 </div>
                                             )}
+                                            {starterResult?.kind === "passed" &&
+                                              starterResult.provider &&
+                                              starterResult.model && (
+                                                <ModelTaskCheck
+                                                  provider={starterResult.provider}
+                                                  model={starterResult.model}
+                                                />
+                                              )}
                                         </div>
                                     )}
                                     </>

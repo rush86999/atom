@@ -10,6 +10,7 @@ import ReactFlow, {
     useEdgesState,
     ReactFlowProvider,
 } from 'reactflow';
+import { topicRoutingWarnings } from './topicRoutingWarnings';
 import 'reactflow/dist/style.css';
 import { nodeTypes } from './CustomNodes';
 import AddStepEdge from './AddStepEdge';
@@ -64,6 +65,10 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
     const [saveReason, setSaveReason] = useState('');
     const [isSaving, setIsSaving] = useState(false);
     const saveInFlightRef = useRef(false);
+    const routingWarnings = React.useMemo(
+        () => topicRoutingWarnings(nodes, edges),
+        [nodes, edges]
+    );
 
     // Undo/Redo Hook
     const { undo, redo, takeSnapshot, canUndo, canRedo, history } = useUndoRedo({ nodes, edges });
@@ -916,6 +921,32 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
                     </Button>
                 </div>
             </div>
+
+            {routingWarnings.length > 0 && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    aria-labelledby="topic-routing-warnings-heading"
+                    className="mx-4 mt-2 max-h-32 overflow-y-auto rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-100"
+                >
+                    <h3
+                        id="topic-routing-warnings-heading"
+                        className="mb-1 text-xs font-semibold"
+                    >
+                        Check topic routing
+                    </h3>
+                    <ul className="list-disc space-y-0.5 pl-4">
+                        {routingWarnings.map((warning, index) => (
+                            <li
+                                key={`${warning}-${index}`}
+                                className="break-words [overflow-wrap:anywhere]"
+                            >
+                                {warning}
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
 
             {/* Main Content Area */}
             <div className="flex-1 flex min-h-0">

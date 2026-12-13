@@ -199,6 +199,64 @@ _CLASSIFY_NO_MODEL_FAILURE_REASONS = frozenset({
 })
 
 
+def _validate_classify_text_categories(
+    raw_categories: Any,
+    *,
+    allow_variables: bool = False,
+) -> "tuple[Optional[List[str]], Optional[str]]":
+    """Validate and normalize ``classify_text`` categories.
+
+    Runtime validation requires a nonempty list of literal labels. Save-time
+    validation also accepts a single ``${...}`` reference that resolves to a
+    list and defers labels containing references until runtime. Literal
+    siblings and the list limit are still enforced, and errors never include
+    the private label text.
+    """
+    if isinstance(raw_categories, str):
+        if (
+            allow_variables
+            and WorkflowEngine.var_pattern.fullmatch(raw_categories)
+        ):
+            return [], None
+        if allow_variables:
+            return None, (
+                "classify_text 'categories' must be a list or a single "
+                "${...} reference")
+        return None, "classify_text requires a nonempty 'categories' list"
+    if not isinstance(raw_categories, list) or not raw_categories:
+        return None, "classify_text requires a nonempty 'categories' list"
+    if len(raw_categories) > _CLASSIFY_MAX_CATEGORIES:
+        return None, (
+            "classify_text accepts at most "
+            f"{_CLASSIFY_MAX_CATEGORIES} categories")
+    categories: List[str] = []
+    seen = set()
+    for index, raw_label in enumerate(raw_categories):
+        if not isinstance(raw_label, str):
+            return None, (
+                f"Category {index + 1} in categories must be a string")
+        label = raw_label.strip()
+        if allow_variables and WorkflowEngine.var_pattern.search(label):
+            categories.append(label)
+            continue
+        if not label:
+            return None, (
+                f"Category {index + 1} in categories must not be blank")
+        if len(label) > _CLASSIFY_MAX_LABEL_CHARS:
+            return None, (
+                f"Category {index + 1} in categories exceeds "
+                f"{_CLASSIFY_MAX_LABEL_CHARS} characters")
+        folded = label.casefold()
+        if folded in seen:
+            return None, (
+                "classify_text categories must be unique; "
+                f"Category {index + 1} in categories duplicates an earlier "
+                "label")
+        seen.add(folded)
+        categories.append(label)
+    return categories, None
+
+
 def _classify_text_request(
     params: Dict[str, Any],
 ) -> "tuple[Optional[List[Dict[str, str]]], Optional[List[str]], Optional[str]]":
@@ -211,35 +269,10 @@ def _classify_text_request(
     text = params.get("text")
     if not isinstance(text, str) or not text.strip():
         return None, None, "classify_text requires a nonblank 'text' parameter"
-    raw_categories = params.get("categories")
-    if not isinstance(raw_categories, list) or not raw_categories:
-        return None, None, (
-            "classify_text requires a nonempty 'categories' list")
-    if len(raw_categories) > _CLASSIFY_MAX_CATEGORIES:
-        return None, None, (
-            "classify_text accepts at most "
-            f"{_CLASSIFY_MAX_CATEGORIES} categories")
-    categories: List[str] = []
-    seen = set()
-    for index, raw_label in enumerate(raw_categories):
-        if not isinstance(raw_label, str):
-            return None, None, (
-                f"classify_text categories[{index}] must be a string")
-        label = raw_label.strip()
-        if not label:
-            return None, None, (
-                f"classify_text categories[{index}] must not be blank")
-        if len(label) > _CLASSIFY_MAX_LABEL_CHARS:
-            return None, None, (
-                f"classify_text categories[{index}] exceeds "
-                f"{_CLASSIFY_MAX_LABEL_CHARS} characters")
-        folded = label.casefold()
-        if folded in seen:
-            return None, None, (
-                "classify_text categories must be unique; "
-                f"'{label}' is duplicated")
-        seen.add(folded)
-        categories.append(label)
+    categories, error = _validate_classify_text_categories(
+        params.get("categories"))
+    if error is not None:
+        return None, None, error
 
     lines = [
         "You are a text classifier. Classify the input text into exactly one "
@@ -255,14 +288,20 @@ def _classify_text_request(
         "location or context. If no category describes the main point, "
         "return null.",
         "",
+        "For requests, classify what the user wants done, not what a meeting "
+        "or discussion is about, and not a negated or previous task.",
+        "If two independent main requests fit different categories equally "
+        "well, return null for human review.",
+        "",
         "Configured categories:",
     ]
     lines.extend(f"- {json.dumps(category)}" for category in categories)
     lines.extend([
         "",
-        "Example output:",
-        '{"category": ' + json.dumps(categories[0]) + '}',
-        "or",
+        "Example output shape (replace the placeholder with one configured "
+        "category, copied exactly):",
+        '{"category": ' + json.dumps("<configured category>") + '}',
+        "or, when no category fits:",
         '{"category": null}',
         "",
         "A category mentioned only as a landmark, venue or background detail "

@@ -1785,6 +1785,14 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                 repeat with your own examples.
               </li>
             </ol>
+            <p>
+              Topic matched includes both
+              billing and support. For a billing-only action, keep billing as the
+              only category, or edit the matching connection to use{' '}
+              <code className="break-all whitespace-pre-wrap">{'${classify.result.result.category} == "billing"'}</code>.
+              Route other categories separately. The review branch runs only when
+              no category matches.
+            </p>
             <Button
               size="sm"
               variant="outline"

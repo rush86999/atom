@@ -36,6 +36,26 @@ existing session before trying again. A canvas failure can leave the approved
 session intact. Use the session ID to match the lesson, its review canvas
 and any role-specific canvases with the audit entries.
 
+The **Original training plan** shows the lesson as it was assigned.
+Open **Training** to see the current lesson, evidence and review controls.
+
+As the assigned supervisor, use **Save lesson** to update a scheduled or
+in-progress lesson. Sending a task in Canvas or Approvals sends it to the
+training chat and adds it to the saved plan. Save any other edits separately.
+If the task reached chat but the lesson save failed, check the task list
+and use **Save lesson** while the session is active. Sending it again could
+give the agent the same assignment twice. Completed and cancelled lessons
+are locked. Editing a lesson does not count as evidence of completed work.
+
+New sessions use UTC for the evidence window. A work run that started before
+approval or has a future start time does not count toward the current grade.
+
+After completion, the panel shows the counts stored with the grade. Adding a
+work record later does not rewrite that decision. For older sessions without
+saved counts, Atom calculates the counts from the recorded time window.
+If an older installation mixed local and UTC timestamps, check the original
+work records before relying on a reconstructed count.
+
 When the Training panel shows a completed session, the assigned supervisor
 can expand **Supervisor feedback** below the score to read the saved note.
 A repeated completion request preserves the original feedback. If a newer
