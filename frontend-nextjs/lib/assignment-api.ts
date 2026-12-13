@@ -407,7 +407,10 @@ export async function resolveAssignmentGap(
 ): Promise<AssignmentDetail> {
   const { data } = await apiClient.post<AssignmentDetail>(
     `/api/assignments/${encodeURIComponent(runId)}/gaps/${encodeURIComponent(questionId)}/resolve`,
-    { resolution, evidence }
+    { resolution, evidence },
+    // Resolution may run the bounded server-side model continuation. Never
+    // retry a timed-out mutation; a duplicate POST can report already_resolved.
+    { timeout: 300000, retry: false },
   );
   return data;
 }

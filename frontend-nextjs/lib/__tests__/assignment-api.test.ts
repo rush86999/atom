@@ -1,4 +1,4 @@
-import { recheckAssignmentRead, downloadAssignmentDeliverable, listAssignmentReplySources } from "../assignment-api";
+import { recheckAssignmentRead, downloadAssignmentDeliverable, listAssignmentReplySources, resolveAssignmentGap } from "../assignment-api";
 import { apiClient } from "../api-client";
 
 jest.mock("../api-client", () => ({ apiClient: { get: jest.fn(), post: jest.fn() } }));
@@ -54,5 +54,17 @@ test("rechecks one operation without automatic transport retries", async () => {
     "/api/assignments/a%2Fb/retry/x%3Fy",
     expect.objectContaining({expected_operation_id: "op-1"}),
     expect.objectContaining({retry: false}),
+  );
+});
+
+test("resolves one gap without duplicate requests after a model continuation", async () => {
+  (apiClient.post as jest.Mock).mockClear();
+  (apiClient.post as jest.Mock).mockResolvedValue({ data: { run_id: "a/b" } });
+  await resolveAssignmentGap("a/b", "q?1", "Answered", "evidence-1");
+  expect(apiClient.post).toHaveBeenCalledTimes(1);
+  expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/a%2Fb/gaps/q%3F1/resolve",
+    { resolution: "Answered", evidence: "evidence-1" },
+    { timeout: 300000, retry: false },
   );
 });
