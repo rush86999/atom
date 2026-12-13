@@ -5,7 +5,8 @@ type ProviderCheckKind =
     | "auth"
     | "quota"
     | "malformed"
-    | "configured_unavailable";
+    | "configured_unavailable"
+    | "no_sample_target";
 
 export interface ProviderCheckState {
     kind: ProviderCheckKind;
@@ -15,7 +16,7 @@ export interface ProviderCheckState {
 }
 
 export const SAMPLE_MODEL_UNCONFIRMED_GUIDANCE =
-    "Choose a model for this sample. The provider did not confirm your configured model.";
+    "Choose a model for this sample. The provider did not confirm your configured model for this text sample.";
 
 export function initialSampleModel(check: ProviderCheckState): string {
     if (check.kind !== "success") {
@@ -84,6 +85,13 @@ export const PROVIDER_CHECK_COPY: Record<
         className:
             "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
     },
+    no_sample_target: {
+        title: "No model available for the sample",
+        description:
+            "Choose a specific model in Settings → AI: a chat model that supports structured text. Then check again, or continue without one. Embedding and other non-chat models cannot run the text sample.",
+        className:
+            "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
+    },
 };
 
 // Backend statuses are the source of truth. Fall back to transport/HTTP
@@ -133,8 +141,11 @@ const classifyProviderCheckFailure = (
 };
 
 // POST /api/ai/providers/{id}/test returns
-// {success, data: {ok, status, message, model?, model_count?, configured_model_available?, sample_models?}}.
-// model_count and configured_model_available are optional on older APIs.
+// {success, data: {ok, status, message, model?, model_count?, configured_model_available?, configured_model_sample_eligible?, sample_models?}}.
+// model_count, configured_model_available, and configured_model_sample_eligible
+// are optional on older APIs. When configured_model_sample_eligible is false,
+// the configured model is present but cannot run text samples (for example an
+// embedding model), so it must never be offered as a sample option.
 // Only a nonempty sample_models catalogue confirms that models are available;
 // it never proves that the configured model itself can run.
 const readModelMetadata = (data: any) => {
@@ -151,20 +162,35 @@ const readModelMetadata = (data: any) => {
         typeof data?.configured_model_available === "boolean"
             ? data.configured_model_available
             : null;
-    return { modelCount, configuredModel, configuredModelAvailable };
+    const configuredModelSampleEligible =
+        typeof data?.configured_model_sample_eligible === "boolean"
+            ? data.configured_model_sample_eligible
+            : null;
+    return {
+        modelCount,
+        configuredModel,
+        configuredModelAvailable,
+        configuredModelSampleEligible,
+    };
 };
 
 export const parseProviderCheckResponse = (
     httpOk: boolean,
     httpStatus: number,
-    body: any
+    body: any,
+    expectedProvider: string
 ): ProviderCheckState => {
     const envelope = body && typeof body === "object" ? body : null;
     const data =
         envelope?.data && typeof envelope.data === "object" && !Array.isArray(envelope.data)
             ? envelope.data
             : null;
-    const { modelCount, configuredModel, configuredModelAvailable } = readModelMetadata(data);
+    const {
+        modelCount,
+        configuredModel,
+        configuredModelAvailable,
+        configuredModelSampleEligible,
+    } = readModelMetadata(data);
     const status = typeof data?.status === "string" ? data.status.toLowerCase() : "";
     // Structured backend failure categories are authoritative even if the
     // envelope did not also set ok/success to false.
@@ -197,13 +223,28 @@ export const parseProviderCheckResponse = (
         return { kind: "malformed", models: [], modelCount: null, configuredModel: null };
     }
 
+    if (
+        Object.prototype.hasOwnProperty.call(data, "provider") &&
+        data.provider !== expectedProvider
+    ) {
+        return { kind: "malformed", models: [], modelCount: null, configuredModel: null };
+    }
+
     const catalogue = data.sample_models;
-    const models = Array.isArray(catalogue)
+    const configuredModelIneligible = configuredModelSampleEligible === false;
+    const sampleModels = Array.isArray(catalogue)
         ? (catalogue as unknown[])
               .filter((model): model is string => typeof model === "string")
               .map((model) => model.trim())
               .filter((model) => model.length > 0)
         : [];
+    // An ineligible configured model stays visible via configuredModel for
+    // context, but it is never a selectable sample target, even when the
+    // provider's sample catalogue happens to include it.
+    const models =
+        configuredModelIneligible && configuredModel
+            ? sampleModels.filter((model) => model !== configuredModel)
+            : sampleModels;
     const metadata = { modelCount, configuredModel };
 
     // The backend explicitly says the configured model is not in the catalogue.
@@ -212,13 +253,30 @@ export const parseProviderCheckResponse = (
     }
 
     // A confirmed configured model is a vetted selector option even when the
-    // short catalogue sample omits it. Unknown availability never adds it.
+    // short catalogue sample omits it. Unknown or ineligible availability
+    // never adds it.
     const vettedModels =
         configuredModelAvailable === true &&
+        !configuredModelIneligible &&
         configuredModel &&
         !models.includes(configuredModel)
             ? [...models, configuredModel]
             : models;
+
+    if (catalogue !== undefined && catalogue !== null) {
+        if (!Array.isArray(catalogue)) {
+            return { kind: "malformed", models: [], ...metadata };
+        }
+        if (!catalogue.every((model: unknown) => typeof model === "string")) {
+            return { kind: "malformed", models: [], ...metadata };
+        }
+    }
+
+    // The configured model exists but cannot run the text sample. If it was
+    // the only candidate, there is no eligible sample target to offer.
+    if (configuredModelIneligible && vettedModels.length === 0) {
+        return { kind: "no_sample_target", models: [], ...metadata };
+    }
 
     if (catalogue === undefined || catalogue === null) {
         // Older APIs may omit sample_models; a positive model_count still
@@ -228,11 +286,14 @@ export const parseProviderCheckResponse = (
         }
         return { kind: "empty", models: [], ...metadata };
     }
-    if (!Array.isArray(catalogue)) {
-        return { kind: "malformed", models: [], ...metadata };
-    }
-    if (!catalogue.every((model: unknown) => typeof model === "string")) {
-        return { kind: "malformed", models: [], ...metadata };
+
+    if (
+        vettedModels.length === 0 &&
+        catalogue.length === 0 &&
+        modelCount !== null &&
+        modelCount > 0
+    ) {
+        return { kind: "no_sample_target", models: [], ...metadata };
     }
 
     if (vettedModels.length === 0) return { kind: "empty", models: [], ...metadata };
@@ -261,7 +322,7 @@ export const STARTER_CHECK_COPY: Record<
     passed: {
         title: "Sample passed",
         description:
-            "One synthetic sample passed. This does not qualify a task or verify other settings. To check any domain safely, run the same synthetic task twice with actions off, first with a known answer then with one fact missing. Expect the model to ask rather than guess. Before sending a draft, review each fact against its source.",
+            "One synthetic sample passed. This does not qualify a task or verify other settings. Before connecting business apps, try a fictional task with a known answer, correct one fact, then try a new request with a key detail missing. Expect the model to ask rather than guess. Before sending a draft, review each fact against its source.",
         className:
             "border-green-200 bg-green-50 text-green-900 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200",
     },
@@ -296,7 +357,7 @@ export const STARTER_CHECK_COPY: Record<
     timeout: {
         title: "Sample check timed out",
         description:
-            "Model did not answer in time. If it is warming up, try again when ready.",
+            "The model did not answer in time. Try again if it is still loading. If timeouts continue, choose another model or continue without one using the sample document.",
         className:
             "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
     },
@@ -367,3 +428,14 @@ export const parseStarterCheckResponse = (
     // Anything else that is not a complete, exact pass gets generic recovery.
     return { kind: "malformed", provider, model };
 };
+
+export function providerUsageNote(providerId: string): string | null {
+  switch (providerId) {
+    case "opencode-go":
+      return "OpenCode Go is designed for coding agents. Check your plan before using it for business tasks.";
+    case "opencode":
+      return "This route uses OpenCode Zen by default. Usage may be billed separately from Go.";
+    default:
+      return null;
+  }
+}

@@ -4828,6 +4828,10 @@ class AssignmentExecutor:
         original resolve_gap implementation.
         """
         question_id = str(question.get("question_id") or "")
+        if str(question.get("concept") or "") == "verified_price_lookup":
+            raise AssignmentError(
+                "This is an existing quote tied to the original price sheet; "
+                "start a new quote with corrected terms or a verified source.")
         mapping = dict((question.get("inputs") or {}).get("mapping") or {})
         plan: Dict[str, Any] = {
             "question_id": question_id,
@@ -5056,6 +5060,19 @@ class AssignmentExecutor:
                 record, record.get("assignment") or {}, question,
                 _step_for_gap_question(record.get("assignment") or {}, question)):
             raise AssignmentError("The question's declared step/operation binding is unavailable")
+        quote_binding = (question.get("inputs") or {}).get(
+            "quote_discount") or {}
+        if (quote_binding.get("mode") == "scope"
+                and "effective_date" in (
+                    quote_binding.get("missing_fields") or [])):
+            from core import assignment_quote as quote
+            try:
+                quote.validate_effective_date_answer(
+                    quote_binding, resolution)
+            except quote.QuoteInputError as exc:
+                raise AssignmentError(
+                    "Enter the effective date as a calendar date in "
+                    "YYYY-MM-DD format, for example 2026-04-15.") from exc
         freight_answer = None
         if (question.get("inputs") or {}).get("answer_contract") == "quote_freight_amount_v1":
             amount_match = re.fullmatch(
@@ -5755,6 +5772,15 @@ class AssignmentExecutor:
         resolution_text = str(response or "")
         if not resolution_text.strip() and value not in (None, ""):
             resolution_text = str(value)
+        if str(question.get("concept") or "") == "verified_price_lookup":
+            raise _ExternalReplyStop({
+                "status": "unmatched",
+                "message": (
+                    "This is an existing quote tied to the original price "
+                    "sheet; start a new quote with corrected terms or a "
+                    "verified source. The response was not used to resume "
+                    "work."),
+            })
         plan = self._build_gap_resolution_plan(
             record, question, resolution=resolution_text)
         if plan.get("outcome") != "resolved":

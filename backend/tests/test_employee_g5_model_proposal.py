@@ -19,6 +19,10 @@ from core.employee_proposal import context_from_record
 from core.employee_work_requests import (
     MoneyTerm, QuoteCalculationRequest, TaxTerm,
 )
+from tests.source_authority_fixtures import (
+    bind_applied_read,
+    install_source_authority,
+)
 from tests.test_assignment_executor import env  # noqa: F401
 
 
@@ -26,7 +30,11 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-def _assignment_with_evidence(env):
+def _assignment_with_evidence(env, tmp_path, monkeypatch):
+    source_authority = install_source_authority(
+        monkeypatch, tmp_path,
+        user_id="employee-1", workspace_id="ws_assign",
+        tenant_id="tenant_assign")
     read = new_step(
         step_id="read", title="Read held-out quote rows",
         operation_type="retrieve", adapter="workbook.read",
@@ -48,6 +56,7 @@ def _assignment_with_evidence(env):
             "version": "heldout-v1",
             "coverage": {"complete": True, "truncated": False}},
     }
+    read = bind_applied_read(read, source_authority, "heldout-prices.json")
     teaching = new_teaching_snapshot(revision="g5-seam-terms-1")
     teaching["terms"] = {
         "currency": "USD", "freight": "20.00", "tax_basis": "none",
@@ -76,8 +85,9 @@ def _work_request():
         reason="compute the exact total from the accepted rows")
 
 
-def test_model_proposed_work_request_is_compiled_and_executed(env):
-    run_id = _assignment_with_evidence(env)
+def test_model_proposed_work_request_is_compiled_and_executed(
+        env, tmp_path, monkeypatch):
+    run_id = _assignment_with_evidence(env, tmp_path, monkeypatch)
     record = env["lifecycle"].get_task(run_id)
     context = context_from_record(
         record,
@@ -139,8 +149,9 @@ def test_model_proposed_work_request_is_compiled_and_executed(env):
     assert status["assignment"]["status"] == "completed"
 
 
-def test_followup_transport_contract_and_repair_feedback(env):
-    run_id = _assignment_with_evidence(env)
+def test_followup_transport_contract_and_repair_feedback(
+        env, tmp_path, monkeypatch):
+    run_id = _assignment_with_evidence(env, tmp_path, monkeypatch)
     record = env["lifecycle"].get_task(run_id)
     context = context_from_record(record)
 

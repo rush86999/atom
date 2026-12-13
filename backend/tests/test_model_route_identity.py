@@ -757,10 +757,10 @@ class TestFallbackRouteRanking:
         assert routes == [("openrouter", "deepseek/deepseek-v4-flash")], (
             "unservable identifiers were kept in the ladder")
 
-    def test_when_nothing_is_servable_the_ranking_is_kept_but_flagged(
+    def test_fresh_catalogue_misses_are_excluded_even_when_all_miss(
             self, monkeypatch, catalog, caplog):
-        """Availability guard: an empty ladder fails the turn instantly, so an
-        entirely-unverified ranking is used — loudly, not silently."""
+        """A fresh catalogue that lacks the identifier is evidence, not
+        uncertainty: the pair must not be dispatched."""
         handler = bh.BYOKHandler.__new__(bh.BYOKHandler)
         handler.clients = {"deepseek": object()}
         monkeypatch.setattr(
@@ -772,9 +772,9 @@ class TestFallbackRouteRanking:
         import logging as _logging
         with caplog.at_level(_logging.WARNING):
             routes = handler.get_fallback_routes("cx", "m0")
-        assert routes == [("deepseek", "deepseek/deepseek-reasoner")]
-        assert "UNKNOWN, not confirmed" in caplog.text, (
-            "the uncertainty was not stated")
+        assert routes == []
+        assert "UNKNOWN, not confirmed" not in caplog.text
+        assert "no ranked route remains" in caplog.text
 
     def test_unverified_everything_falls_back_to_the_ranking_loudly(
             self, monkeypatch, catalog, caplog):
@@ -788,6 +788,20 @@ class TestFallbackRouteRanking:
             handler, "get_ranked_providers",
             lambda *a, **k: [("alpha", "m1")])
         assert handler.get_fallback_routes("cx", "m0") == [("alpha", "m1")]
+
+    def test_mixed_fresh_miss_and_unknown_keeps_only_the_unknown(
+            self, monkeypatch, catalog):
+        """A fresh catalogue miss is removed; an undiscovered provider is
+        still kept by the availability guard."""
+        handler = bh.BYOKHandler.__new__(bh.BYOKHandler)
+        handler.clients = {"alpha": object(), "beta": object()}
+        monkeypatch.setattr(
+            handler, "get_ranked_providers",
+            lambda *a, **k: [("alpha", "m1"), ("beta", "m2")])
+        import core.llm.model_route_registry as mrr
+        monkeypatch.setattr(mrr, "_CATALOG", catalog)
+        catalog.record_discovery("alpha", ["m9"])
+        assert handler.get_fallback_routes("cx", "m0") == [("beta", "m2")]
 
     def test_names_api_still_works(self, monkeypatch, catalog):
         handler = bh.BYOKHandler.__new__(bh.BYOKHandler)

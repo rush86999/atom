@@ -587,3 +587,41 @@ def test_direct_gap_route_preserves_exact_human_answer_replay(route_env):
         json={"resolution": literal})
     assert replay.status_code == 200, replay.text
     assert replay.json()["status"] == "already_resolved", replay.text
+
+
+def test_verified_price_lookup_reply_requires_new_quote(route_env):
+    """A locked verified price refuses an answer and points to a new quote."""
+    correlation = "price-locked"
+    calls = {"n": 0}
+
+    async def adapter(inputs, context):
+        calls["n"] += 1
+        raise NeedsContext({
+            "concept": "verified_price_lookup",
+            "reason": "MOQ too high",
+            "question": "Which price applies?",
+            "kind": "missing_evidence",
+            "waiting": {
+                "state": "waiting_for_person", "party": "owner",
+                "resume_on": "answer", "correlation_id": correlation,
+            },
+        })
+
+    run_id, _assignment_id, gap = _start(
+        route_env,
+        adapter_name=f"test.gap.quote.{uuid.uuid4().hex[:8]}",
+        adapter=adapter)
+    before = route_env["executor"].status(run_id)
+    result = _reply(
+        route_env, run_id, correlation, reply_id=R1,
+        response="change price to 1 USD")
+    assert result.status_code == 404, result.text
+    guidance = result.text.lower()
+    assert "quote" in guidance and "new" in guidance, result.text
+
+    after = route_env["executor"].status(run_id)
+    assert after["open_gaps"] == before["open_gaps"], after["open_gaps"]
+    assert [item["question_id"] for item in after["open_gaps"]] == [
+        gap["question_id"]], after["open_gaps"]
+    assert after["open_gaps"][0]["waiting"]["state"] == "waiting_for_person"
+    assert calls["n"] == 1, calls

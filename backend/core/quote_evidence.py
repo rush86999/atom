@@ -12,6 +12,7 @@ Boundary shape follows the shared Brennan contract:
 """
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
@@ -244,25 +245,116 @@ def validate_quote_evidence(
         item for item in current
         if str(item.get("price_basis") or "").lower() not in (
             "supplier_cost", "cost")]
-    requested_date = str(requested.get("effective_date") or "")
-    dated = [item for item in current
-             if not requested_date
-             or not item.get("effective_date")
-             or str(item["effective_date"]) <= requested_date]
-    dated = dated or current
-    if not dated:
-        supplier_only = any(
-            str(item.get("price_basis") or "").lower() in (
-                "supplier_cost", "cost") for item in readable)
-        obligations.append(_obligation(
-            "price_basis",
-            "Which customer agreement or list price governs this quote?",
-            "a supplier cost sheet is not a customer selling-price basis"
-            if supplier_only else "no governing agreement matched"))
+
+    def _strict_iso_date(value: Any) -> Optional[date]:
+        if value in (None, ""):
+            return None
+        text = str(value)
+        try:
+            parsed = date.fromisoformat(text)
+        except (TypeError, ValueError):
+            return None
+        return parsed if parsed.isoformat() == text else None
+
+    def _agreement_dates(item: Dict[str, Any]):
+        fields = item.get("fields")
+        nested = fields.get("effective_date") \
+            if isinstance(fields, dict) else None
+        top_level = item.get("effective_date")
+        if top_level not in (None, ""):
+            chosen = top_level
+        elif nested not in (None, ""):
+            chosen = nested
+        else:
+            chosen = None
+        return top_level, nested, chosen
+
+    requirement_requested = None
+    for item in requirements:
+        if item.get("key") == "effective_date":
+            value = item.get("requested_value")
+            if value not in (None, ""):
+                requirement_requested = value
+                break
+    requested_value = requested.get("effective_date")
+    if requested_value in (None, ""):
+        requested_value = requirement_requested
+    explicit_request = requested_value not in (None, "")
+    requested_date = _strict_iso_date(requested_value) \
+        if explicit_request else None
+    requested_date_invalid = explicit_request and requested_date is None
+
+    resolved = []
+    for item in current:
+        top_level, nested, chosen = _agreement_dates(item)
+        parsed = _strict_iso_date(chosen) if chosen not in (None, "") else None
+        resolved.append((item, top_level, nested, chosen, parsed))
+
+    explained_current = set()
+    for item, top_level, nested, chosen, parsed in resolved:
+        if chosen not in (None, "") and parsed is None:
+            excluded.append({
+                **_receipt_ref(item),
+                "reason": "invalid_effective_date",
+            })
+            explained_current.add(id(item))
+    if explicit_request and not requested_date_invalid:
+        for item, top_level, nested, chosen, parsed in resolved:
+            if parsed is not None and parsed > requested_date:
+                excluded.append({
+                    **_receipt_ref(item),
+                    "reason": "effective_after_requested_date",
+                })
+                explained_current.add(id(item))
+            elif parsed is None and chosen in (None, ""):
+                excluded.append({
+                    **_receipt_ref(item),
+                    "reason": "effective_date_missing",
+                })
+                explained_current.add(id(item))
+
+    if requested_date_invalid:
+        top = []
     else:
-        latest = max(str(item.get("effective_date") or "") for item in dated)
-        top = [item for item in dated
-               if str(item.get("effective_date") or "") == latest]
+        dated_candidates = [
+            (parsed, item) for item, top_level, nested, chosen, parsed
+            in resolved
+            if parsed is not None
+            and (not explicit_request or parsed <= requested_date)]
+        undated_candidates = [
+            item for item, top_level, nested, chosen, parsed in resolved
+            if parsed is None and chosen in (None, "")]
+        if dated_candidates:
+            latest = max(parsed for parsed, _ in dated_candidates)
+            top = [item for parsed, item in dated_candidates
+                   if parsed == latest]
+        elif explicit_request:
+            top = []
+        else:
+            top = undated_candidates
+
+    if not top:
+        if requested_date_invalid:
+            obligations.append(_obligation(
+                "effective_date",
+                "Provide a valid effective date for this quote.",
+                f"requested effective date '{requested_value}' is not a "
+                "valid ISO calendar date"))
+        elif explicit_request:
+            obligations.append(_obligation(
+                "effective_date",
+                "Which agreement is effective for the requested date?",
+                "no agreement is effective on or before the requested date"))
+        else:
+            supplier_only = any(
+                str(item.get("price_basis") or "").lower() in (
+                    "supplier_cost", "cost") for item in readable)
+            obligations.append(_obligation(
+                "price_basis",
+                "Which customer agreement or list price governs this quote?",
+                "a supplier cost sheet is not a customer selling-price basis"
+                if supplier_only else "no governing agreement matched"))
+    else:
         distinct = {(str(item.get("resource_id") or ""),
                      str(item.get("version") or "")) for item in top}
         if len(distinct) > 1:
@@ -272,31 +364,43 @@ def validate_quote_evidence(
                 top[:5]))
         else:
             agreement = top[0]
-            basis = str(agreement.get("price_basis") or "").lower()
-            if basis not in ("customer_contract", "list", "selling",
-                             "contract", "customer"):
-                obligations.append(_obligation(
-                    "price_basis",
-                    "Confirm the price basis for this customer.",
-                    f"agreement basis '{basis or 'missing'}' is not a "
-                    "customer selling basis"))
+            top_level, nested, chosen = _agreement_dates(agreement)
+            if (top_level not in (None, "")
+                    and nested not in (None, "")
+                    and str(top_level) != str(nested)):
+                conflicts.append(_conflict(
+                    "effective_date",
+                    "agreement states conflicting effective dates; "
+                    "confirm which governs",
+                    [agreement]))
             else:
-                selected.append(agreement)
-                packet["agreement"] = _receipt_ref(agreement)
-                packet["agreement"]["price_basis"] = basis
-                excluded.extend({
-                    **_receipt_ref(item),
-                    "reason": "not_the_governing_version",
-                } for item in current if item is not agreement)
-            for field in ("currency", "effective_date", "discount_policy",
-                          "freight", "tax_treatment", "delivery_terms",
-                          "validity"):
-                value = agreement.get("fields", {}).get(field) \
-                    if isinstance(agreement.get("fields"), dict) else None
-                if value in (None, ""):
-                    value = agreement.get(field)
-                if value not in (None, ""):
-                    packet[field] = value
+                basis = str(agreement.get("price_basis") or "").lower()
+                if basis not in ("customer_contract", "list", "selling",
+                                 "contract", "customer"):
+                    obligations.append(_obligation(
+                        "price_basis",
+                        "Confirm the price basis for this customer.",
+                        f"agreement basis '{basis or 'missing'}' is not a "
+                        "customer selling basis"))
+                else:
+                    selected.append(agreement)
+                    packet["agreement"] = _receipt_ref(agreement)
+                    packet["agreement"]["price_basis"] = basis
+                    excluded.extend({
+                        **_receipt_ref(item),
+                        "reason": "not_the_governing_version",
+                    } for item in current
+                        if item is not agreement
+                        and id(item) not in explained_current)
+                for field in ("currency", "effective_date", "discount_policy",
+                              "freight", "tax_treatment", "delivery_terms",
+                              "validity"):
+                    value = agreement.get("fields", {}).get(field) \
+                        if isinstance(agreement.get("fields"), dict) else None
+                    if value in (None, ""):
+                        value = agreement.get(field)
+                    if value not in (None, ""):
+                        packet[field] = value
 
     # Line rows: group by SKU, detect pack/unit conflicts before arithmetic.
     line_receipts = [item for item in readable
@@ -452,8 +556,6 @@ def validate_quote_evidence(
     conflict_keys = {item["key"] for item in conflicts}
     obligation_keys = {item["key"] for item in obligations
                        if item["key"] not in conflict_keys}
-    status = ("conflict" if conflicts
-              else "needs_clarification" if obligations else "ready")
     requirement_rows = []
     for item in requirements:
         row = dict(item)
@@ -480,6 +582,8 @@ def validate_quote_evidence(
                     item["key"], f"Provide {item['label'].lower()}.",
                     "requirement was not satisfied by the read evidence"))
         requirement_rows.append(row)
+    status = ("conflict" if conflicts
+              else "needs_clarification" if obligations else "ready")
     return {
         "schema": "quote-evidence-1",
         "status": status,

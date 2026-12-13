@@ -28,6 +28,7 @@ def _handler(clients=("opencode-go", "openai"), serves=None,
              provider_cooldown=lambda p: False):
     h = BYOKHandler.__new__(BYOKHandler)
     h.clients = {c: object() for c in clients}
+    h._local_routes = {}
     served = serves or (lambda p, m: True)
     h._provider_serves_model = served
     h._ranked_model_is_known_unserved = lambda p, m: not served(p, m)

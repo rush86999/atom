@@ -550,6 +550,23 @@ def test_quote_uses_confirmed_currency_without_a_currency_column():
     assert result["calculation_receipt"]["currency"] == "USD"
 
 
+def test_quote_rejects_cad_currency_conflicting_with_confirmed_usd():
+    rows = _confirmation_rows()
+    price_column = "Unit Price (CAD)"
+    for row in rows:
+        row[price_column] = row.pop("Price")
+    inputs = _confirmation_inputs()
+    inputs["price_lookup"]["price_column"] = price_column
+    with pytest.raises(NeedsContext) as error:
+        _calculate(
+            inputs,
+            _context(_read_result(rows=rows)),
+        )
+    gap = error.value.gap
+    assert "CAD" in str(gap)
+    assert "USD" in str(gap)
+
+
 def test_quote_rejects_mixed_currency_column_and_confirmation():
     inputs = _confirmation_inputs()
     inputs["price_lookup"]["currency_column"] = "Currency"
@@ -958,3 +975,47 @@ def test_unrelated_dates_and_undated_rows_are_unchanged():
     assert "valid_to" not in result["rows"][1]["source_ref"]
     assert "evaluated_date" not in result["rows"][1]["source_ref"]
     assert result["value"] == "29.00"
+
+
+@pytest.mark.parametrize("header,wrong", [
+    ("Unit", "case"), ("UOM", "EA"), ("Unit of measure", ""),
+    ("Selling_Unit", None), ("Price-Unit", "box"), ("Pack Size", 12),
+    ("UnitsPerPack", True), ("Price basis", "cost"), ("price_basis", "list"),
+])
+def test_selected_selling_terms_must_match_before_pricing(tmp_path, header, wrong):
+    steps = _planned_steps(tmp_path, _source(columns=["Item", "Price", "Currency", header]))
+    rows = _rows()
+    for row in rows:
+        row[header] = "ea" if "unit" in header.lower() or header == "UOM" else "list"
+    if header in ("Pack Size", "UnitsPerPack"):
+        rows[0][header] = 1
+    rows[1][header] = wrong
+    with pytest.raises(NeedsContext) as caught:
+        _calculate(steps["calculate"]["inputs"], _context(
+            _read_result(rows=_project(rows, steps["source-1"]))))
+    assert caught.value.gap["concept"] == "verified_price_lookup"
+    assert caught.value.gap["affected_subjects"] == ["B-2"]
+
+
+def test_selling_terms_keep_all_aliases_and_hold_on_missing_projected_field(tmp_path):
+    terms = ["Unit", "Price Basis", "Pack Size", "UOM"]
+    steps = _planned_steps(tmp_path, _source(columns=["Item", "Price", "Currency", *terms]))
+    assert steps["source-1"]["inputs"]["columns"] == ["Item", "Price", "Currency", *terms]
+    rows = _rows()
+    for row, basis in zip(rows, ["LIST", "contract"]):
+        row.update({"Unit": "ea", "Price Basis": basis, "Pack Size": "1.00", "UOM": "ea"})
+    inputs = steps["calculate"]["inputs"]
+    assert _calculate(inputs, _context(_read_result(rows=rows)))["value"] == "29.00"
+    rows[1]["UOM"] = "case"
+    with pytest.raises(NeedsContext):
+        _calculate(inputs, _context(_read_result(rows=rows)))
+    del rows[1]["UOM"]
+    with pytest.raises(NeedsContext):
+        _calculate(inputs, _context(_read_result(rows=rows)))
+
+
+def test_selling_terms_apply_to_confirmed_currency_too():
+    rows = _confirmation_rows()
+    rows[0]["Pack Size"] = 10
+    with pytest.raises(NeedsContext):
+        _calculate(_confirmation_inputs(), _context(_read_result(rows=rows)))
