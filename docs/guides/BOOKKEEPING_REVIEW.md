@@ -32,6 +32,8 @@ For a successful comparison, expand **Verify sources** beside the amount to chec
 
 Check the item subtotal before freight. For example, ten units at CAD 3.50 add up to CAD 35. If the bill or purchase order in Zoho lists a different subtotal, Atom asks for review even if the final bill total matches. Check the quantities, rates and whether prices include tax. If the supplier uses a different subtotal convention, ask the record owner to explain it before proceeding. Keep the original figures with the explanation.
 
+When a [Zoho receipt](https://www.zoho.com/inventory/api/v1/purchasereceives/) states a total quantity, compare it with the lines on that receipt. For example, if two deliveries contain 0.75 kg and 1.25 kg, the second receipt should show 1.25 kg. The combined 2 kg belongs to the order. Atom requests review when the stated receipt quantity is invalid, differs from its lines or combines different units. If the total is absent, Atom checks the individual lines.
+
 For a whole-order Zoho comparison, check the tax amount, whether tax is included, freight and total on both records. Atom holds a difference in any of these fields when the order supplies it. A missing order amount remains unconfirmed. A stated zero counts as a figure to compare.
 
 For example, a CAD 43 bill and a CAD 43 order can still disagree. If the order lists CAD 5 tax and CAD 3 freight while the bill lists CAD 3 tax and CAD 5 freight, ask the record owner to explain the difference. Keep the original documents and the explanation. If the difference is legitimate, leave the case for manual review. Only correct a source that is actually wrong.

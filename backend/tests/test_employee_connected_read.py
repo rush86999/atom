@@ -274,6 +274,8 @@ def test_tax_included_in_review_total_and_bounded_fields():
      "receipt bill link requires review", "receipt_bill_link_mismatch"),
     (43, {}, {"is_void": True}, {"is_void": False},
      "void supplier receipt or linked bill", "receipt_void"),
+    (43, {}, {"total_quantity_received": 9}, {"total_quantity_received": 10},
+     "receipt quantity total requires review", "receipt_quantity_total_mismatch"),
 ])
 def test_corrected_bill_rechecks_original_records(
         route_env, monkeypatch, bill_total, order_values, receipt_values,

@@ -35,6 +35,17 @@ from integrations.zoho_inventory_service import zoho_inventory_service as invent
         (1.25, {"is_billed": True}, "receipt_bill_link_mismatch"),
         (1.25, {"is_billed": True, "bills": []},
          "receipt_bill_link_mismatch"),
+        (1.25, {"total_quantity_received": "1.250"}, None),
+        (1.25, {"total_quantity_received": 2},
+         "receipt_quantity_total_mismatch"),
+        (1.25, {"total_quantity_received": "not-a-number"},
+         "receipt_quantity_total_mismatch"),
+        (1.25, {"total_quantity_received": None},
+         "receipt_quantity_total_mismatch"),
+        (1.25, {"total_quantity_received": True},
+         "receipt_quantity_total_mismatch"),
+        (1.25, {"total_quantity_received": 0},
+         "receipt_quantity_total_mismatch"),
     ],
 )
 async def test_supplier_review_reads_both_services(

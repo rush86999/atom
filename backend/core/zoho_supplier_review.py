@@ -193,6 +193,7 @@ def _currency(obj, context):
 
 _VOID_RECEIPT = "void supplier receipt or linked bill"
 _BILL_LINK_REVIEW = "receipt bill link requires review"
+_RECEIPT_QTY_TOTAL_REVIEW = "receipt quantity total requires review"
 
 
 def _check_receipt_bills(receipt, context, bill_id, organization_id):
@@ -402,6 +403,8 @@ def _map_receipts(
             raise ValueError("bad receipt status in %s" % context)
 
         lines = []
+        quantities = []
+        units = []
         for line_index, item in enumerate(_get_lines(receipt, context)):
             line_context = "%s line %d" % (context, line_index + 1)
             item = _as_dict(item, line_context)
@@ -433,6 +436,8 @@ def _map_receipts(
             effective_raw = (
                 received_raw if received is not _MISSING else quantity_raw
             )
+            quantities.append(effective)
+            units.append(unit)
 
             rate = _decimal_alias(
                 item, _RATE_KEYS, line_context + " rate", required=False
@@ -457,6 +462,19 @@ def _map_receipts(
                 line["sku"] = _preserve(item.get("sku"))
             line["received_quantity"] = _preserve(effective_raw)
             lines.append(line)
+
+        if "total_quantity_received" in receipt:
+            try:
+                declared_total = _quantity(
+                    receipt.get("total_quantity_received"),
+                    context + " total_quantity_received",
+                )
+            except ValueError:
+                raise ValueError(_RECEIPT_QTY_TOTAL_REVIEW)
+            if len(set(units)) > 1:
+                raise ValueError(_RECEIPT_QTY_TOTAL_REVIEW)
+            if declared_total != sum(quantities, Decimal("0")):
+                raise ValueError(_RECEIPT_QTY_TOTAL_REVIEW)
 
         mapped.append({
             "receive_id": receive_id,

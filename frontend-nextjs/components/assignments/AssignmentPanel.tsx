@@ -3023,6 +3023,7 @@ export function AssignmentPanel({
               ['order_total_mismatch', 'Purchase order total did not match the bill.'],
               ['receipt_bill_link_mismatch', 'Receipt bill link requires review.'],
               ['receipt_void', 'Supplier receipt or linked bill is void.'],
+              ['receipt_quantity_total_mismatch', 'Check the receipt total against its line quantities.'],
             ]);
 
             return (
