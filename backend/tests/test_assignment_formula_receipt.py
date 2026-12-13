@@ -238,6 +238,18 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     assert quote["result"]["value"] == "159.00"
     freight = quote["inputs"]["term_receipt"]["freight"]
     assert freight["source_refs"][0]["id"] == lesson_id
+    displayed = client.get(f"/api/assignments/{next_quote['run_id']}")
+    assert displayed.status_code == 200, displayed.text
+    reviewed, = [
+        item["reviewed_freight"] for item in displayed.json()["assignment"]["steps"]
+        if item.get("reviewed_freight")
+    ]
+    assert reviewed == {
+        "amount": "99.00", "currency": "USD",
+        "lesson_id": lesson_id, "lesson_revision": "1",
+        "source_step_id": "source-1", "resource_id": str(entry.id),
+        "workbook_revision": entry.content_hash,
+    }
 
     parts = start(4, "parts")
     parts_question, = open_unresolved_questions(parts)

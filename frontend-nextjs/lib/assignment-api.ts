@@ -50,6 +50,15 @@ export interface AssignmentStep {
       source: string;
     }>;
   };
+  reviewed_freight?: {
+    amount: string;
+    currency: string;
+    lesson_id: string;
+    lesson_revision: string;
+    source_step_id: string;
+    resource_id: string;
+    workbook_revision: string;
+  };
   prior_result_count?: number;
   historical_result?: boolean;
   artifact_revision: string | null;

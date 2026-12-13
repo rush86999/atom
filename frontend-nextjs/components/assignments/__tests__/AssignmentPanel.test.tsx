@@ -5054,3 +5054,27 @@ test("quote launch pins the exact WorkDrive formula cell and supplied scope", as
     }), { timeout: 300000, retry: false }
   ));
 });
+
+test("the resulting quote identifies the saved mentor guidance", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  const step = reviewed.assignment.steps[0];
+  step.result_value = "159.00";
+  step.result_unit = "USD";
+  step.reviewed_freight = {
+    amount: "99.00",
+    currency: "USD",
+    lesson_id: "mentor-lesson-1",
+    lesson_revision: "1",
+    source_step_id: "source-1",
+    resource_id: "workbook-1",
+    workbook_revision: "revision-1",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const guidance = within(result).getByText(/freight guidance/i);
+  expect(guidance).toHaveTextContent("99.00 USD");
+  fireEvent.click(guidance);
+  expect(within(result).getByText(/mentor-lesson-1/)).toBeVisible();
+  expect(within(result).getByText(/revision-1/)).toBeVisible();
+});

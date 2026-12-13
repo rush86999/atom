@@ -584,6 +584,35 @@ function EvidenceField({
   );
 }
 
+function FreightGuidanceAudit({
+  stepId,
+  freight,
+}: {
+  stepId: string;
+  freight?: AssignmentStep["reviewed_freight"];
+}) {
+  if (!freight || Object.values(freight).some(
+    (value) => typeof value !== "string" || !value.trim()
+  )) return null;
+  return (
+    <details
+      className="ml-1 mt-0.5 inline-block text-[10px] text-muted-foreground"
+      data-testid={`assignment-freight-guidance-${stepId}`}
+      aria-label="Freight guidance audit for mentor review"
+    >
+      <summary className="cursor-pointer break-words font-medium [overflow-wrap:anywhere]">
+        Freight guidance (mentor review) ·{" "}
+        <span className="font-mono">{freight.amount} {freight.currency}</span>
+      </summary>
+      <dl className="mt-0.5 grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[auto,minmax(0,1fr)]">
+        <EvidenceField label="Lesson"
+          value={`${freight.lesson_id} · revision ${freight.lesson_revision}`} />
+        <EvidenceField label="Workbook revision" value={freight.workbook_revision} />
+      </dl>
+    </details>
+  );
+}
+
 function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
   const assignment = detail.assignment;
   const runId = textValue(detail.run_id);
@@ -3653,6 +3682,7 @@ export function AssignmentPanel({
                           {s.result_value} {s.result_unit || ""}
                         </span>
                       ) : null}
+                      <FreightGuidanceAudit stepId={s.step_id} freight={s.reviewed_freight} />
                       {s.result_measure
                       && s.result_measure.trim() !== (s.result_unit || "").trim() ? (
                         <span className="text-muted-foreground">

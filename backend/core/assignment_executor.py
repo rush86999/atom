@@ -9478,6 +9478,7 @@ class AssignmentExecutor:
             "values": result.get("values"),
             "subtotals": result.get("subtotals"),
             "calculation_receipt": result.get("calculation_receipt"),
+            "freight_guidance_receipt": result.get("freight_guidance_receipt"),
             "source": result.get("source"),
             "sources": result.get("sources"),
             "per_source": result.get("per_source"),
