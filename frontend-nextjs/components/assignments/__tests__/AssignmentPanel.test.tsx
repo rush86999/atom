@@ -2990,11 +2990,13 @@ test("a delayed source search cannot re-add results after Refresh data", async (
   fireEvent.click(screen.getByRole("button", { name: "Refresh data" }));
 
   await waitFor(() => expect(optionValues(sourceSelect)).toEqual([
+    "",
     sourceOptionKey("refreshed-report", "Current", "onedrive", "refreshed-1"),
   ]));
+  expect(sourceSelect).toHaveValue("");
   await act(async () => { resolveSearch([staleFound]); });
-  expect(optionValues(sourceSelect)).toEqual([sourceOptionKey("refreshed-report", "Current", "onedrive", "refreshed-1")]);
-  expect(sourceSelect).toHaveValue(sourceOptionKey("refreshed-report", "Current", "onedrive", "refreshed-1"));
+  expect(optionValues(sourceSelect)).toEqual(["", sourceOptionKey("refreshed-report", "Current", "onedrive", "refreshed-1")]);
+  expect(sourceSelect).toHaveValue("");
 });
 
 
@@ -4528,84 +4530,159 @@ describe("assignment saved price warning", () => {
   });
 });
 
-test("repeated refresh clears removed same-named selections in both selects", async () => {
-  const fileName = "shared-price-list.xlsx";
-  const first = {
-    dataset_name: "shared-price-list",
-    sheet: "Prices",
-    file_name: fileName,
-    kind: "workbook",
-    source: "onedrive",
-    external_id: "price-a",
-    source_version: "v1",
-    columns: ["Item", "Price", "Currency"],
-    numeric_columns: ["Price"],
-  };
-  const second = {
-    ...first,
-    external_id: "price-b",
-  };
-  (listAssignmentSources as jest.Mock)
-    .mockResolvedValueOnce([first])
-    .mockResolvedValueOnce([second])
-    .mockResolvedValueOnce([first])
-    .mockResolvedValueOnce([first]);
-  (getAssignment as jest.Mock).mockResolvedValue({
-    ...detail,
-    employee_job: {
-      ...detail.employee_job,
-      open_obligations: [{
-        question_id: "q-source",
-        question: "Which source contains the price?",
-        kind: "missing_evidence",
-      }],
-    },
-  });
-  const firstKey = sourceOptionKey(
-    first.dataset_name, first.sheet, first.source, first.external_id);
-  const secondKey = sourceOptionKey(
-    second.dataset_name, second.sheet, second.source, second.external_id);
-  const optionValues = (select: HTMLElement) =>
-    within(select).getAllByRole("option").map(
-      (option) => (option as HTMLOptionElement).value);
+test.each([
+  [
+    "same second file, dataset, and sheet",
+    "shared-price-list.xlsx",
+    "shared-price-list",
+    "Prices",
+  ],
+  [
+    "different second file, dataset, and sheet",
+    "autumn-price-list.xlsx",
+    "autumn-price-list",
+    "Autumn Prices",
+  ],
+])(
+  "repeated refresh clears removed selections for %s in both selects",
+  async (_variant, secondFileName, secondDatasetName, secondSheet) => {
+    const fileName = "shared-price-list.xlsx";
+    const first = {
+      dataset_name: "shared-price-list",
+      sheet: "Prices",
+      file_name: fileName,
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-a",
+      source_version: "v1",
+      columns: ["Item", "Price", "Currency"],
+      numeric_columns: ["Price"],
+    };
+    const second = {
+      ...first,
+      dataset_name: secondDatasetName,
+      sheet: secondSheet,
+      file_name: secondFileName,
+      external_id: "price-b",
+    };
+    (listAssignmentSources as jest.Mock)
+      .mockResolvedValueOnce([first])
+      .mockResolvedValueOnce([second])
+      .mockResolvedValueOnce([first])
+      .mockResolvedValueOnce([first]);
+    (getAssignment as jest.Mock).mockResolvedValue({
+      ...detail,
+      employee_job: {
+        ...detail.employee_job,
+        open_obligations: [{
+          question_id: "q-source",
+          question: "Which source contains the price?",
+          kind: "missing_evidence",
+        }],
+      },
+    });
+    const firstKey = sourceOptionKey(
+      first.dataset_name, first.sheet, first.source, first.external_id);
+    const secondKey = sourceOptionKey(
+      second.dataset_name, second.sheet, second.source, second.external_id);
+    const optionValues = (select: HTMLElement) =>
+      within(select).getAllByRole("option").map(
+        (option) => (option as HTMLOptionElement).value);
 
-  render(<AssignmentPanel />);
-  const sourceSelect = await screen.findByTestId("assignment-source-select");
-  await waitFor(() => expect(sourceSelect).toHaveValue(firstKey));
+    render(<AssignmentPanel />);
+    const sourceSelect = await screen.findByTestId("assignment-source-select");
+    await waitFor(() => expect(sourceSelect).toHaveValue(firstKey));
 
-  fireEvent.change(screen.getByTestId("assignment-source-query"), {
-    target: { value: "price-b" },
-  });
-  fireEvent.click(screen.getByTestId("assignment-source-search"));
-  const answerSelect = await screen.findByTestId(
-    "assignment-answer-source-select",
-  );
-  await waitFor(() => expect(optionValues(sourceSelect)).toEqual([
-    firstKey, secondKey,
-  ]));
+    fireEvent.change(screen.getByTestId("assignment-source-query"), {
+      target: { value: "price-b" },
+    });
+    fireEvent.click(screen.getByTestId("assignment-source-search"));
+    const answerSelect = await screen.findByTestId(
+      "assignment-answer-source-select",
+    );
+    await waitFor(() => expect(optionValues(sourceSelect)).toEqual([
+      firstKey, secondKey,
+    ]));
 
-  fireEvent.change(sourceSelect, { target: { value: secondKey } });
-  fireEvent.change(answerSelect, { target: { value: secondKey } });
-  expect(sourceSelect).toHaveValue(secondKey);
-  expect(answerSelect).toHaveValue(secondKey);
+    fireEvent.change(sourceSelect, { target: { value: secondKey } });
+    fireEvent.change(answerSelect, { target: { value: secondKey } });
+    expect(sourceSelect).toHaveValue(secondKey);
+    expect(answerSelect).toHaveValue(secondKey);
 
-  const refresh = screen.getByRole("button", { name: /refresh data/i });
-  fireEvent.click(refresh);
-  await waitFor(() => expect(listAssignmentSources).toHaveBeenCalledTimes(3));
-  await waitFor(() => expect(sourceSelect).toHaveValue(""));
-  await waitFor(() => expect(answerSelect).toHaveValue(""));
-  expect(screen.getByText("Choose a data source")).toBeInTheDocument();
-  expect(screen.getByText("Choose a source")).toBeInTheDocument();
+    const refresh = screen.getByRole("button", { name: /refresh data/i });
+    fireEvent.click(refresh);
+    await waitFor(() => expect(listAssignmentSources).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(sourceSelect).toHaveValue(""));
+    await waitFor(() => expect(answerSelect).toHaveValue(""));
+    expect(screen.getByText("Choose a data source")).toBeInTheDocument();
+    expect(screen.getByText("Choose a source")).toBeInTheDocument();
 
-  fireEvent.click(refresh);
-  await waitFor(() => expect(listAssignmentSources).toHaveBeenCalledTimes(4));
-  await waitFor(() => expect(sourceSelect).toHaveValue(""));
-  await waitFor(() => expect(answerSelect).toHaveValue(""));
-  expect(screen.getByText("Choose a data source")).toBeInTheDocument();
-  expect(screen.getByText("Choose a source")).toBeInTheDocument();
+    fireEvent.click(refresh);
+    await waitFor(() => expect(listAssignmentSources).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(sourceSelect).toHaveValue(""));
+    await waitFor(() => expect(answerSelect).toHaveValue(""));
+    expect(screen.getByText("Choose a data source")).toBeInTheDocument();
+    expect(screen.getByText("Choose a source")).toBeInTheDocument();
 
-  fireEvent.change(sourceSelect, { target: { value: firstKey } });
-  fireEvent.change(answerSelect, { target: { value: firstKey } });
-  expect(sourceSelect).toHaveValue(firstKey);
-  expect(answerSelect).toHaveValue(firstKey);
-});
+    fireEvent.change(sourceSelect, { target: { value: firstKey } });
+    fireEvent.change(answerSelect, { target: { value: firstKey } });
+    expect(sourceSelect).toHaveValue(firstKey);
+    expect(answerSelect).toHaveValue(firstKey);
+  },
+);
+
+test.each(["none", "reorder", "removed"])(
+  "checklist selection stays intentional on %s",
+  async (scenario) => {
+    const a = {
+      dataset_name: "spring",
+      sheet: "Main",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "first",
+      source_version: "v1",
+    };
+    const b = {
+      ...a,
+      dataset_name: "autumn",
+      external_id: "second",
+    };
+    (listAssignmentSources as jest.Mock)
+      .mockResolvedValueOnce([a, b])
+      .mockResolvedValue(scenario === "removed" ? [b] : [b, a]);
+
+    render(<AssignmentPanel />);
+    await screen.findByTestId("assignment-source-select");
+    fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+
+    const first = await screen.findByTestId(
+      "assignment-source-checkbox-spring",
+    );
+    expect(first).toBeChecked();
+    if (scenario === "none") {
+      fireEvent.click(first);
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: /refresh data/i }));
+    await waitFor(() => expect(listAssignmentSources).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /refresh data/i }),
+      ).toBeEnabled(),
+    );
+
+    expect(
+      screen.getByTestId("assignment-source-checkbox-autumn"),
+    ).not.toBeChecked();
+    if (scenario === "reorder") {
+      expect(
+        screen.getByTestId("assignment-source-checkbox-spring"),
+      ).toBeChecked();
+    }
+    if (scenario === "removed") {
+      expect(
+        screen.getByText(/Some selected sources are no longer available/i),
+      ).toBeVisible();
+    }
+  },
+);

@@ -747,8 +747,7 @@ export function AssignmentPanel({
   const [answerSourceKeys, setAnswerSourceKeys] = useState<
     Record<string, string>
   >({});
-  const answerSourceLabels = useRef<Record<string, string>>({});
-  const sourceLabelsByKey = useRef<Record<string, string>>({});
+  const selectedSourceKeysInitialized = useRef(false);
   const newAssignmentSourceRef = useRef<HTMLSelectElement>(null);
   const focusNewAssignmentSourceRef = useRef(false);
   const [selectedAgentId, setSelectedAgentId] = useState("");
@@ -857,38 +856,15 @@ export function AssignmentPanel({
     try {
       const rows = await listAssignmentSources();
       if (request !== sourceRequest.current) return;
-      const previousSources = sourcesRef.current;
-      previousSources.forEach((source) => {
-        sourceLabelsByKey.current[sourceKey(source)] = sourceBaseLabel(source);
-      });
-      rows.forEach((source) => {
-        sourceLabelsByKey.current[sourceKey(source)] = sourceBaseLabel(source);
-      });
-      const hasSameNameSibling = (key: string) => {
-        const previousLabel = sourceLabelsByKey.current[key];
-        if (!previousLabel) return false;
-        return rows.some(
-          (source) => sourceKey(source) !== key
-            && sourceBaseLabel(source) === previousLabel,
-        );
-      };
       setSources(rows);
       sourcesRef.current = rows;
-      setDefaultAnswerSourceKey(rows[0] ? sourceKey(rows[0]) : "");
-      setSelectedSourceKey((current) => {
-        if (current && rows.some((row) => sourceKey(row) === current)) {
-          return current;
-        }
-        if (current && hasSameNameSibling(current)) return current;
-        return rows[0] ? sourceKey(rows[0]) : "";
-      });
-      setSelectedSourceKeys((current) => {
-        const available = rows.map(sourceKey);
-        const kept = current.filter(
-          (key) => available.includes(key) || hasSameNameSibling(key),
-        );
-        return kept.length ? kept : (available[0] ? [available[0]] : []);
-      });
+      const firstKey = rows[0] ? sourceKey(rows[0]) : "";
+      setDefaultAnswerSourceKey((current) => current || firstKey);
+      setSelectedSourceKey((current) => current || firstKey);
+      if (firstKey && !selectedSourceKeysInitialized.current) {
+        selectedSourceKeysInitialized.current = true;
+        setSelectedSourceKeys([firstKey]);
+      }
     } catch (err) {
       if (request === sourceRequest.current) {
         setError(userFacingError(err, "Could not load the data catalog"));
@@ -1598,22 +1574,7 @@ export function AssignmentPanel({
   const storedAnswerSourceKey = answerScopeKey
     ? answerSourceKeys[answerScopeKey] || ""
     : "";
-  const storedAnswerSourceLabel = answerScopeKey
-    ? answerSourceLabels.current[answerScopeKey] || ""
-    : "";
-  const storedAnswerSourceAvailable = Boolean(storedAnswerSourceKey) && (
-    sources.some((source) => sourceKey(source) === storedAnswerSourceKey)
-    || (Boolean(storedAnswerSourceLabel) && sources.some(
-      (source) => sourceKey(source) !== storedAnswerSourceKey
-        && sourceBaseLabel(source) === storedAnswerSourceLabel,
-    ))
-  );
-  const answerSourceKey = storedAnswerSourceAvailable
-    ? storedAnswerSourceKey
-    : (defaultAnswerSourceKey
-      && sources.some((source) => sourceKey(source) === defaultAnswerSourceKey)
-      ? defaultAnswerSourceKey
-      : "");
+  const answerSourceKey = storedAnswerSourceKey || defaultAnswerSourceKey;
   const answerSource = sources.find(
     (source) => sourceKey(source) === answerSourceKey
   ) || null;
@@ -2928,12 +2889,6 @@ export function AssignmentPanel({
                       value={answerSource ? answerSourceKey : ""}
                       onChange={(e) => {
                         const key = e.target.value;
-                        const source = sources.find(
-                          (item) => sourceKey(item) === key,
-                        );
-                        answerSourceLabels.current[answerScopeKey] = source
-                          ? sourceBaseLabel(source)
-                          : "";
                         setAnswerSourceKeys((current) => ({
                           ...current,
                           [answerScopeKey]: key,
