@@ -63,6 +63,79 @@ def _calculate(lines=None, **overrides):
     return calculate_line_items(**payload)
 
 
+@pytest.mark.parametrize(
+    "line_unit, rule_unit",
+    [
+        ("mW", "MW"),
+        ("MW", "mW"),
+        ("mg", "Mg"),
+        ("Mg", "mg"),
+        ("mL", "ML"),
+        ("ML", "mL"),
+    ],
+)
+def test_discount_unit_match_is_case_sensitive(line_unit, rule_unit):
+    result = _calculate(
+        lines=[_line(unit=line_unit)],
+        discount_rules=[dict(when={"unit": rule_unit}, rate="0.5")],
+    )
+    assert result["value"] == "220.00"
+
+
+@pytest.mark.parametrize("unit", ["mW", "MW", "mg", "Mg", "mL", "ML"])
+def test_discount_unit_match_requires_exact_unit(unit):
+    result = _calculate(
+        lines=[_line(unit=unit)],
+        discount_rules=[dict(when={"unit": unit}, rate="0.5")],
+    )
+    assert result["value"] == "120.00"
+
+
+def test_duplicate_item_mismatched_units_requires_packaging_identity():
+    with pytest.raises(NeedsContext) as exc_info:
+        _calculate(
+            lines=[
+                _line(item_id="A", unit="mg"),
+                _line(item_id="A", unit="Mg"),
+            ],
+        )
+    assert exc_info.value.gap["concept"] == "packaging_identity"
+
+
+@pytest.mark.parametrize(
+    "when",
+    [
+        None,
+        [],
+        {"": "A"},
+        {" ": "A"},
+        {"unit": ""},
+        {"unit": "   "},
+        {"unit": None},
+        {"unit": ["each"]},
+        {"unit": {"name": "each"}},
+    ],
+)
+def test_invalid_discount_when_raises_quote_input_error(when):
+    with pytest.raises(QuoteInputError):
+        _calculate(
+            lines=[_line()],
+            discount_rules=[dict(when=when, rate="0.5")],
+        )
+
+
+@pytest.mark.parametrize(
+    "discount_rule",
+    [
+        {"rate": "0.5"},
+        {"when": {}, "rate": "0.5"},
+    ],
+)
+def test_absent_or_empty_when_is_unconditional(discount_rule):
+    result = _calculate(lines=[_line()], discount_rules=[discount_rule])
+    assert result["value"] == "120.00"
+
+
 def test_discount_dates_projection_emits_unique_valid_windows_only():
     from core.assignment_plan import _projected_discount_dates
 

@@ -152,6 +152,13 @@ of **2,850.00 USD**. Check the rate against the agreement. The reply draft
 still gives only the final total. If a line disagrees with the recorded
 calculation, check the source and prepare a new quote before using either file.
 
+Check the selling unit on the discount agreement as well as the price sheet.
+A discount for `MW` does not apply to `mW`. If the same product appears
+twice with different units, confirm which unit applies before continuing.
+When entering a conditional discount, provide each condition in full.
+A blank condition needs correction. Omitting all conditions makes a rate
+general, so use that option only for a discount that applies to every line.
+
 For a dated discount, check the date the agreement says to use for pricing.
 If Atom asks when the discount applies, enter the full date as YYYY-MM-DD.
 An invalid date leaves the question open. Correct it on the same assignment.

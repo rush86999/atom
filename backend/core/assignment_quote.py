@@ -153,6 +153,25 @@ def validate_discount_rules(rules: Sequence[Dict[str, Any]]) -> None:
                 f"discount rule {rule_name!r} uses unsupported material "
                 f"field(s): {', '.join(unknown)}. Only a simple rate is "
                 "implemented.")
+        if "when" in raw:
+            when = raw["when"]
+            if not isinstance(when, dict):
+                raise QuoteInputError(
+                    f"discount rule {rule_name!r} condition 'when' must be "
+                    "an object mapping condition names to scalar values.")
+            for raw_key, expected in when.items():
+                if not isinstance(raw_key, str) or not raw_key.strip():
+                    raise QuoteInputError(
+                        f"discount rule {rule_name!r} condition keys must be "
+                        "nonblank strings.")
+                if isinstance(expected, (dict, list, tuple, set, frozenset)):
+                    raise QuoteInputError(
+                        f"discount rule {rule_name!r} condition "
+                        f"{raw_key!r} must be a scalar value, not a collection.")
+                if _is_missing(expected):
+                    raise QuoteInputError(
+                        f"discount rule {rule_name!r} condition "
+                        f"{raw_key!r} must have a nonblank scalar value.")
         for field in ("type", "basis", "discount_type"):
             value = _text(raw.get(field)).lower()
             if value and value not in _SUPPORTED_RATE_TYPES:
@@ -279,14 +298,15 @@ def _rule_state(
     missing: List[str] = []
     for raw_key, expected in when.items():
         key = str(raw_key)
-        if not key.strip() or _is_missing(expected):
-            continue
         actual = line.get(key)
         if _is_missing(actual):
             if key not in missing:
                 missing.append(key)
             continue
-        if _text(actual).casefold() != _text(expected).casefold():
+        if key == "unit":
+            if _text(actual) != _text(expected):
+                return "false", []
+        elif _text(actual).casefold() != _text(expected).casefold():
             return "false", []
     effective = _effective_state(rule, as_of)
     if effective == "false":
@@ -594,7 +614,7 @@ def calculate_line_items(
                     f"line {index + 1} requires an item_id/sku")
             identity_key = item_id.lower()
             identity = {
-                "unit": str(line.get("unit") or "").strip().lower(),
+                "unit": _text(line.get("unit")),
                 "pack_size": str(line.get("pack_size") or "").strip(),
             }
             previous = seen_identity.get(identity_key)
