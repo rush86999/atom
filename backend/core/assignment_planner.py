@@ -19,7 +19,12 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from core.assignment_executor import default_adapter_registry
 import core.assignment_quote  # noqa: F401,E402  (registers quote.calculate)
 import core.quote_rows  # noqa: F401,E402  (registers quote.lines_from_rows)
-from core.quote_rows import price_date_columns, price_status_columns, price_term_columns
+from core.quote_rows import (
+    price_date_columns,
+    price_status_columns,
+    price_term_columns,
+    repeated_columns,
+)
 from core.assignment_resources import resource_binding
 from core.assignment_plan import (
     ASSIGNMENT_SCHEMA_VERSION,
@@ -792,6 +797,7 @@ def plan_assignment(
     price_lookup_version = ""
     price_lookup_status_columns: List[str] = []
     price_lookup_date_columns: List[str] = []
+    price_lookup_headers: Dict[str, List[str]] = {}
     if price_lookup is not None:
         price_lookup_item_ids = _price_lookup_line_items(
             line_items, calculation, price_lookup)
@@ -799,12 +805,19 @@ def plan_assignment(
             _price_lookup_source(sources))
         _validate_price_lookup_source_columns(
             price_lookup, price_lookup_source)
-        price_lookup_status_columns = price_status_columns(
-            price_lookup_source.get("columns") or [])
-        price_lookup_date_columns = price_date_columns(
-            price_lookup_source.get("columns") or [])
-        price_lookup_term_columns = price_term_columns(
-            price_lookup_source.get("columns") or [])
+        source_columns = list(price_lookup_source.get("columns") or [])
+        price_lookup_headers = {
+            "item": repeated_columns(
+                price_lookup["item_column"], source_columns),
+            "price": repeated_columns(
+                price_lookup["price_column"], source_columns),
+        }
+        if "confirmed_price_currency" not in price_lookup:
+            price_lookup_headers["currency"] = repeated_columns(
+                price_lookup["currency_column"], source_columns)
+        price_lookup_status_columns = price_status_columns(source_columns)
+        price_lookup_date_columns = price_date_columns(source_columns)
+        price_lookup_term_columns = price_term_columns(source_columns)
     aggregate_index = 0
     aggregate_all_sources = False
     if aggregate is not None:
@@ -847,12 +860,15 @@ def plan_assignment(
         # confirmation mode the price column is the only currency authority,
         # so no fabricated currency column is projected.
         source_inputs = source_steps[0]["inputs"]
-        projected_columns = [
-            price_lookup["item_column"],
-            price_lookup["price_column"],
-        ]
-        if "confirmed_price_currency" not in price_lookup:
-            projected_columns.append(price_lookup["currency_column"])
+        projected_columns: List[str] = []
+        for kind in ("item", "price", "currency"):
+            if kind == "currency" and "confirmed_price_currency" in price_lookup:
+                continue
+            headers = price_lookup_headers.get(kind) or [
+                price_lookup[f"{kind}_column"]]
+            for column in headers:
+                if column not in projected_columns:
+                    projected_columns.append(column)
         for column in price_lookup_status_columns:
             if column not in projected_columns:
                 projected_columns.append(column)
@@ -964,6 +980,13 @@ def plan_assignment(
             if price_lookup_term_columns:
                 lookup_inputs["term_columns"] = list(
                     price_lookup_term_columns)
+            if any(len(headers) > 1
+                   for headers in price_lookup_headers.values()):
+                lookup_inputs["mapped_columns"] = {
+                    kind: list(headers)
+                    for kind, headers in price_lookup_headers.items()
+                    if headers
+                }
             calculation_inputs["price_lookup"] = lookup_inputs
             calculation_inputs["source_binding"] = dict(
                 price_lookup_binding or {})

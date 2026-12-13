@@ -87,6 +87,8 @@ When the sheet lists a selling unit, pack size or price basis, compare those fie
 
 Check repeated headings before quoting. For example, a CSV may show two **Unit** columns as `Unit` and `Unit.1`, and an Excel import may show `Unit` and `Unit_2`. If one says “each” and the other says “case”, both downloads wait for clarification. Confirm the correct selling unit with the source owner, correct the workbook and select the updated version. Atom also checks repeated pack size, price basis, price status and price validity fields.
 
+The same check applies to the columns you choose for item ID, unit price and currency, even when you choose the second copy. If one price says 10.00 and the other says 99.00 for the same item, confirm the price with the source owner. Correct the sheet and start a linked correction from the original assignment. Check both downloads before using the reply. The original stays on hold so reviewers can see why the quote changed.
+
 If a recognized field is blank, absent from a selected row or contradictory, the quote and draft wait for clarification. Check the approved source and correct the selection before starting a new quote. If the sheet has none of these columns, confirm the terms yourself before sharing the quote.
 
 ### When a price has a status or validity period

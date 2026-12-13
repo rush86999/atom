@@ -1471,6 +1471,28 @@ def _apply_verified_price_lookup(
                 "the verified price lookup term columns for unit, pack size and price basis are invalid",
                 "Which explicit term columns for unit, pack size and price basis apply to these rows?")
         lookup["term_columns"] = list(term_columns)
+    mapped_columns = raw_lookup.get("mapped_columns")
+    if mapped_columns is not None:
+        if not isinstance(mapped_columns, dict):
+            raise _price_lookup_gap(
+                "the verified price lookup repeated column groups are invalid",
+                "Which repeated item, price and currency columns apply?")
+        cleaned_mapped: Dict[str, List[str]] = {}
+        for kind in ("item", "price", "currency"):
+            headers = mapped_columns.get(kind)
+            if headers is None:
+                continue
+            if (not isinstance(headers, (list, tuple))
+                    or any(not isinstance(column, str) or not column
+                           for column in headers)):
+                raise _price_lookup_gap(
+                    "the verified price lookup repeated column groups are "
+                    "invalid",
+                    "Which repeated item, price and currency columns apply?")
+            if headers:
+                cleaned_mapped[kind] = list(headers)
+        if cleaned_mapped:
+            lookup["mapped_columns"] = cleaned_mapped
     resource_id = _text(
         raw_lookup.get("resource_id") or source_binding.get("resource_id"))
     version = _text(

@@ -32,6 +32,22 @@ route_env = routes.route_env
     ("each", 1, "contract", True, "Unit", "each", "each", "xlsx"),
     ("each", 1, "contract", True, "Unit_2", "case", None, "csv"),
     ("each", 1, "contract", True, "Unit_2", "case", None, "xlsx"),
+    ("each", 1, "contract", False, "Unit Price", 99, None, "csv"),
+    ("each", 1, "contract", False, "Unit Price", 99, None, "xlsx"),
+    ("each", 1, "contract", False, "Currency", "CAD", None, "csv"),
+    ("each", 1, "contract", False, "Currency", "CAD", None, "xlsx"),
+    ("each", 1, "contract", False, "Item Number", "OTHER", None, "csv"),
+    ("each", 1, "contract", False, "Item Number", "OTHER", None, "xlsx"),
+    ("each", 1, "contract", True, "Unit Price", 10, None, "csv"),
+    ("each", 1, "contract", True, "Unit Price", 10, None, "xlsx"),
+    ("each", 1, "contract", True, "Currency", "USD", None, "csv"),
+    ("each", 1, "contract", True, "Currency", "USD", None, "xlsx"),
+    ("each", 1, "contract", True, "Item Number", "SC-1", None, "csv"),
+    ("each", 1, "contract", True, "Item Number", "SC-1", None, "xlsx"),
+    ("each", 1, "contract", False, "Item Number", "sc-1", None, "csv"),
+    ("each", 1, "contract", True, "Currency", "usd", None, "csv"),
+    ("each", 1, "contract", True, "Unit Price", 10, 10, "csv"),
+    ("each", 1, "contract", True, "Unit Price", 10, 10, "xlsx"),
 ])
 def test_quote_draft_requires_consistent_selling_terms(
         route_env, tmp_path, monkeypatch, unit, pack, basis, allowed,
@@ -157,3 +173,124 @@ def test_quote_unit_mismatch_question_omits_unsafe_or_long_values(
         f"test-unit-question-unsafe-{len(unit)}")
     assert unit not in question
     assert "sheet unit is" not in question
+
+
+_ARBITRARY_MAPPING = {
+    "item_column": "SKU Code",
+    "price_column": "Net Price",
+    "currency_column": "Money",
+}
+
+
+def _run_arbitrary_mapped_duplicate(
+        route_env, tmp_path, monkeypatch, header, first, second, ext,
+        allowed, use_suffix, idempotency_key):
+    entry = routes._scotch_catalog(route_env, tmp_path, monkeypatch)
+    path = Path(entry.parquet_path)
+    frame = pd.read_parquet(path)
+    frame = frame.drop(columns=["__sheet_row"]).rename(columns={
+        "Item Number": _ARBITRARY_MAPPING["item_column"],
+        "Unit Price": _ARBITRARY_MAPPING["price_column"],
+        "Currency": _ARBITRARY_MAPPING["currency_column"],
+    })
+    item_column = _ARBITRARY_MAPPING["item_column"]
+    original_items = frame[item_column].tolist()
+    sku_matching = header == item_column and first in original_items
+    sku_conflict_suffix = (
+        header == item_column and use_suffix and not sku_matching)
+    if sku_matching:
+        repeated = list(original_items)
+    elif sku_conflict_suffix:
+        repeated = list(original_items)
+        frame.loc[frame[item_column] == "SC-1", item_column] = first
+    else:
+        repeated = first
+    frame.insert(len(frame.columns), header, repeated, allow_duplicates=True)
+    if second is not None:
+        frame.insert(
+            len(frame.columns), header, second, allow_duplicates=True)
+    buffer = io.BytesIO()
+    if ext == "xlsx":
+        frame.to_excel(buffer, index=False)
+    else:
+        frame.to_csv(buffer, index=False)
+    from core.sheet_dataset_service import _extract_sheet_frames
+    frame = _extract_sheet_frames(
+        buffer.getvalue(), ext, "file." + ext)[0][1]
+
+    mapping = dict(_ARBITRARY_MAPPING)
+    if use_suffix:
+        target = header + (".1" if ext == "csv" else "_2")
+        assert target in frame.columns
+        for key, value in list(mapping.items()):
+            if value == header:
+                mapping[key] = target
+
+    frame.to_parquet(path, index=False)
+    entry.columns_json = {**entry.columns_json, "columns": [
+        {"name": key, "samples": frame[key].tolist()} for key in frame.columns]}
+    entry.column_count = len(frame.columns)
+    entry.content_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+    route_env["db"].commit()
+    client = route_env["client"]
+    response = client.post("/api/assignments", json={
+        "objective": "Quote two SC-1 items at the contract price and draft a reply",
+        "agent_id": routes._teaching_agent(route_env, "Quote analyst", "Arial", "reviewer"),
+        "idempotency_key": idempotency_key,
+        "sources": [{"kind": "workbook", "dataset_name": entry.dataset_name,
+                     "sheet": entry.entity_name}],
+        "calculation": {
+            "line_items": [{"item_id": "SC-1", "quantity": 2, "unit": "each",
+                            "price_basis": "contract", "pack_size": 1, "currency": "USD"}],
+            "price_lookup": mapping,
+            "currency": "USD", "freight": "0", "tax": {"basis": "none"}},
+        "deliverables": [{"kind": "document", "description": "Quote"},
+                         {"kind": "email_draft", "description": "Reply for review",
+                          "subject": "Your quote", "reply_from_total": True}],
+        "task_context": {"audience": "reviewer"}})
+    assert response.status_code in (200, 201), response.text
+    run_id = response.json()["run_id"]
+    detail = client.get(f"/api/assignments/{run_id}").json()
+    plan = detail["assignment"]
+    files = {d["kind"]: client.get(
+        f"/api/assignments/{run_id}/deliverables/{d['deliverable_id']}/download")
+        for d in plan["deliverables"]}
+    if allowed:
+        assert all(f.status_code == 200 for f in files.values())
+        assert "20.00 USD" in files["email_draft"].text
+        assert plan["status"] == "completed", detail.get("open_gaps")
+    else:
+        assert [f.status_code for f in files.values()] == [404, 404]
+        assert plan["status"] == "waiting", plan["status"]
+        gap = next(q for q in detail["open_gaps"]
+                   if q["concept"] == "verified_price_lookup")
+        assert header in gap["reason"] or header in gap["question"]
+
+
+@pytest.mark.parametrize("header,first,second,ext,allowed,use_suffix", [
+    ("Net Price", 99, None, "csv", False, False),
+    ("Net Price", 99, None, "xlsx", False, False),
+    ("Money", "CAD", None, "csv", False, False),
+    ("Money", "CAD", None, "xlsx", False, False),
+    ("SKU Code", "OTHER", None, "csv", False, False),
+    ("SKU Code", "OTHER", None, "xlsx", False, False),
+    ("Net Price", "10.00", None, "csv", True, False),
+    ("Money", "USD", None, "xlsx", True, False),
+    ("SKU Code", "SC-1", None, "csv", True, False),
+    ("SKU Code", "OTHER", None, "csv", False, True),
+    ("SKU Code", "OTHER", None, "xlsx", False, True),
+    ("Net Price", 99, None, "csv", False, True),
+    ("Money", "CAD", None, "csv", False, True),
+    ("Net Price", "10.00", None, "csv", True, True),
+    ("Money", "USD", None, "csv", True, True),
+    ("SKU Code", "SC-1", None, "csv", True, True),
+    ("SKU Code", "SC-1", None, "xlsx", True, True),
+])
+def test_quote_duplicate_mapped_headers_support_arbitrary_labels(
+        route_env, tmp_path, monkeypatch, header, first, second, ext,
+        allowed, use_suffix):
+    _run_arbitrary_mapped_duplicate(
+        route_env, tmp_path, monkeypatch, header, first, second, ext,
+        allowed, use_suffix,
+        "test-arbitrary-mapped-{}-{}-{}-{}".format(
+            header.replace(" ", "-"), first, ext, use_suffix))

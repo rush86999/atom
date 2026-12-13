@@ -89,6 +89,27 @@ def _source_header(
         current = base
 
 
+def repeated_columns(
+    column: Any, columns: Optional[Sequence[Any]] = None,
+) -> List[str]:
+    """Every real header that is the same mapped field as ``column``.
+
+    Generated duplicate suffixes (``Header.1``/``Header_2``) are grouped with
+    their base, so a mapping may name either spelling and still cover every
+    repeated copy. A standalone numbered header with no matching base remains
+    unrelated to the field its prefix resembles.
+    """
+    source = [item for item in (columns or []) if isinstance(item, str)]
+    if not isinstance(column, str) or not column:
+        return []
+    base = _source_header(column, source)
+    selected: List[str] = []
+    for candidate in source:
+        if candidate not in selected and _source_header(candidate, source) == base:
+            selected.append(candidate)
+    return selected
+
+
 def _status_field(
     column: Any, columns: Optional[Sequence[Any]] = None,
 ) -> str:
@@ -638,15 +659,21 @@ def resolve_price_lookup_lines(
         raise _price_lookup_gap(
             "the verified price read returned no rows",
             "Can the authorized price dataset be read again?")
-    real_columns = set()
+    real_columns: List[str] = []
+    real_column_set = set()
     for row in rows:
         if isinstance(row, Mapping):
-            real_columns.update(str(key) for key in row)
+            for key in row:
+                name = str(key)
+                if name not in real_column_set:
+                    real_column_set.add(name)
+                    real_columns.append(name)
         else:
             raise _price_lookup_gap(
                 "the verified price read returned a non-row value",
                 "Can the authorized price dataset be read again?")
-    missing_columns = [column for column in columns if column not in real_columns]
+    missing_columns = [
+        column for column in columns if column not in real_column_set]
     if confirmed_mode and any(
             _obvious_currency_header(column) for column in real_columns):
         raise _price_lookup_gap(
@@ -663,13 +690,72 @@ def resolve_price_lookup_lines(
             checked=missing_columns)
 
     item_column, price_column = columns[0], columns[1]
+    declared_mapped = lookup.get("mapped_columns")
+    if not isinstance(declared_mapped, dict):
+        declared_mapped = {}
+
+    def mapped_headers(kind: str, literal: str) -> List[str]:
+        headers: List[str] = []
+        declared = declared_mapped.get(kind)
+        if isinstance(declared, (list, tuple)):
+            for column in declared:
+                if (isinstance(column, str) and column
+                        and column not in headers):
+                    headers.append(column)
+        for column in repeated_columns(literal, real_columns):
+            if column not in headers:
+                headers.append(column)
+        if literal and literal not in headers and literal in real_column_set:
+            headers.insert(0, literal)
+        return headers
+
+    item_headers = mapped_headers("item", item_column)
+    price_headers = mapped_headers("price", price_column)
+    currency_headers = (
+        [] if confirmed_mode else mapped_headers("currency", currency_column))
+
+    requested_item_ids = {
+        _text(raw.get("item_id"))
+        for raw in line_items
+        if isinstance(raw, dict) and _text(raw.get("item_id"))
+    }
     rows_by_item: Dict[str, Mapping[str, Any]] = {}
     for row in rows:
         raw_item = row.get(item_column)
         if not isinstance(raw_item, str) or not raw_item:
             raise _price_lookup_gap(
                 f"a verified price row has no exact string {item_column}",
-                f"Which item does the {item_column} value identify?")
+                f"Which item does the {item_column} value identify?",
+                checked=[f"{item_column}=<missing>"])
+        if raw_item in requested_item_ids:
+            sheet_location = row.get("__sheet_row")
+            row_reference = (
+                f"row {sheet_location} ({raw_item!r})"
+                if type(sheet_location) is int and sheet_location >= 1
+                else f"item {raw_item!r}")
+            for header in item_headers:
+                if header == item_column:
+                    continue
+                if header not in row:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} is missing "
+                        f"repeated item column {header!r}",
+                        f"Which exact item in column {header!r} applies to the "
+                        f"{item_column!r} value {raw_item!r}?",
+                        subjects=[raw_item],
+                        checked=[f"{header}=<missing>",
+                                 f"{item_column}={raw_item}"])
+                value = row.get(header)
+                if not isinstance(value, str) or value != raw_item:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} has "
+                        f"conflicting repeated item columns: "
+                        f"{item_column}={raw_item!r}, {header}={value!r}",
+                        f"Which exact item applies to the verified price row "
+                        f"for {raw_item!r}?",
+                        subjects=[raw_item],
+                        checked=[f"{item_column}={raw_item}",
+                                 f"{header}={value}"])
         if raw_item in rows_by_item:
             raise _price_lookup_gap(
                 f"the verified price read returned duplicate rows for {raw_item!r}",
@@ -746,6 +832,112 @@ def resolve_price_lookup_lines(
                 "__sheet_row",
                 f"Can the original sheet row for {item_id} be read again?",
                 subjects=[item_id])
+        row_reference = (
+            f"row {sheet_row} ({item_id!r})" if sheet_row >= 1
+            else f"item {item_id!r}")
+
+        price_entries: List[Tuple[str, Decimal, str]] = []
+        if len(price_headers) > 1:
+            for header in price_headers:
+                if header not in row:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} is missing "
+                        f"repeated price column {header!r}",
+                        f"What is the verified price in column {header!r} for "
+                        f"item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}=<missing>",
+                                 f"{item_column}={item_id}"])
+                price_text = _text(row.get(header))
+                if not price_text:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} has a "
+                        f"blank repeated price column {header!r}",
+                        f"What is the verified price in column {header!r} for "
+                        f"item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}=<blank>",
+                                 f"{item_column}={item_id}"])
+                try:
+                    price_number = Decimal(price_text)
+                except (InvalidOperation, ValueError) as exc:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} has a "
+                        f"non-numeric repeated price column {header!r}: "
+                        f"{price_text!r}",
+                        f"What is the verified price in column {header!r} for "
+                        f"item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}={price_text}",
+                                 f"{item_column}={item_id}"]) from exc
+                if not price_number.is_finite():
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} has a "
+                        f"non-finite repeated price column {header!r}: "
+                        f"{price_text!r}",
+                        f"What is the verified price in column {header!r} for "
+                        f"item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}={price_text}",
+                                 f"{item_column}={item_id}"])
+                price_entries.append((header, price_number, price_text))
+            reference_price = next(
+                (entry for entry in price_entries
+                 if entry[0] == price_column),
+                price_entries[0])
+            if any(entry[1] != reference_price[1]
+                   for entry in price_entries):
+                evidence = ", ".join(
+                    f"{header}={text}" for header, _, text in price_entries)
+                raise _price_lookup_gap(
+                    f"the verified price row at {row_reference} has "
+                    f"conflicting repeated price columns: {evidence}",
+                    f"Which verified price applies to item {item_id!r}?",
+                    subjects=[item_id],
+                    checked=[f"{header}={text}"
+                             for header, _, text in price_entries])
+
+        row_currency: Optional[str] = None
+        if not confirmed_mode and len(currency_headers) > 1:
+            currency_entries: List[Tuple[str, str]] = []
+            for header in currency_headers:
+                if header not in row:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} is missing "
+                        f"repeated currency column {header!r}",
+                        f"Which currency in column {header!r} applies to "
+                        f"item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}=<missing>",
+                                 f"{item_column}={item_id}"])
+                currency_text = _text(row.get(header))
+                if not currency_text:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} has a "
+                        f"blank repeated currency column {header!r}",
+                        f"Which currency in column {header!r} applies to "
+                        f"item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}=<blank>",
+                                 f"{item_column}={item_id}"])
+                currency_entries.append((header, currency_text.upper()))
+            if currency_entries:
+                if len({value for _, value in currency_entries}) > 1:
+                    evidence = ", ".join(
+                        f"{header}={value}"
+                        for header, value in currency_entries)
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} has "
+                        f"conflicting repeated currency columns: {evidence}",
+                        f"Which currency applies to item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}={value}"
+                                 for header, value in currency_entries])
+                row_currency = next(
+                    (value for header, value in currency_entries
+                     if header == currency_column),
+                    currency_entries[0][1])
+
         line_currency = _text(line.get("currency"))
         if not line_currency:
             raise _price_lookup_gap(
@@ -765,7 +957,8 @@ def resolve_price_lookup_lines(
                         f"confirmed={confirmed_currency}",
                     ])
         else:
-            row_currency = _text(row.get(currency_column)).upper()
+            if row_currency is None:
+                row_currency = _text(row.get(currency_column)).upper()
             if not row_currency:
                 raise _price_lookup_gap(
                     f"the verified price row for {item_id} has no currency",
