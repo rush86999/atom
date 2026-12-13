@@ -7357,8 +7357,24 @@ class AssignmentExecutor:
         self, record: Dict[str, Any], assignment: Dict[str, Any],
     ) -> Dict[str, Any]:
         """Reconcile plan state with durable operation state after a crash."""
+        from core.employee_patch import same_source_revision
+
         updated = copy.deepcopy(assignment)
         changed = False
+
+        def replaced_source(step):
+            pointer = step.get("historical_source_replaced_by")
+            if (step.get("status") != "superseded"
+                    or step.get("required") is not False
+                    or not pointer or pointer == step.get("step_id")):
+                return False
+            replacement = next(
+                (candidate for candidate in updated.get("steps") or []
+                 if candidate.get("step_id") == pointer), None)
+            if replacement is None:
+                return False
+            return same_source_revision(step, replacement)
+
         for step in updated.get("steps") or []:
             operation_id = _operation_id_for_step(record, step)
             if not operation_id:
@@ -7385,6 +7401,7 @@ class AssignmentExecutor:
             if (status == "pending"
                     and self._accepted_wait_continuation(step) == "admitted"):
                 target = "pending"
+            keep_replaced = status == "applied" and replaced_source(step)
             if target and step.get("status") != target:
                 # A current source gap is a live wait, not an older applied
                 # receipt. Keep the immutable operation result for audit but
@@ -7397,8 +7414,9 @@ class AssignmentExecutor:
                     and target == "applied")
                 if current_source_gap:
                     pass
-                elif not (step.get("status") == "applied"
-                          and target != "applied"):
+                elif not keep_replaced and not (
+                        step.get("status") == "applied"
+                        and target != "applied"):
                     step["status"] = target
                     changed = True
             if status == "applied":
