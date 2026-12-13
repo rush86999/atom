@@ -357,7 +357,7 @@ export const STARTER_CHECK_COPY: Record<
     timeout: {
         title: "Sample check timed out",
         description:
-            "Model did not answer in time. If it is warming up, try again when ready.",
+            "The model did not answer in time. Try again if it is still loading. If timeouts continue, choose another model or continue without one using the sample document.",
         className:
             "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
     },

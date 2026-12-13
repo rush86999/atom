@@ -1180,7 +1180,7 @@ describe('OnboardingWizard', () => {
     ['route_mismatch', /did not come from the selected provider and model/i],
     ['unavailable', /selected model was unavailable for this request/i],
     ['refused', /declined the sample request/i],
-    ['timeout', /Model did not answer in time\. If it is warming up, try again when ready\./],
+    ['timeout', /The model did not answer in time\. Try again if it is still loading\. If timeouts continue, choose another model or continue without one using the sample document\./],
     ['malformed_response', /Choose a different model/i],
   ])(
     'shows generic recovery for a %s result without echoing backend text',
