@@ -556,7 +556,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
         toast({
           title: "Connection checked",
           description: parsed.kind === "no_sample_target"
-            ? "Provider connected. Choose a specific model and check again before running the sample."
+            ? "Provider connected. Choose a chat model that supports structured text and check again before running the sample."
             : configuredUnavailable
               ? `Configured model unavailable for ${provider}. Update the model or provider, then recheck. Testing another model does not change your default.`
               : `${provider} answered a bounded models-list check at ${checkedAt}.`,

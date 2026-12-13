@@ -77,6 +77,13 @@ This asks for a list of models. If a sample model selector appears, pick
 the model you intend to use and choose **Run sample check**. This sends a
 synthetic request and may incur charges. The choice is for this check only.
 
+Choose a **chat model that supports structured text**. A provider can
+also list models for embeddings, transcription or image generation.
+These count toward the catalogue total. Atom leaves known incompatible
+models out of the sample choices. If the list is empty, enable a chat
+model with your provider and check again. You can still make the sample
+document without a model.
+
 If the provider did not confirm the configured model, check the model
 name before running a sample. A partial list can omit a working model.
 Choose an available model explicitly for the test and record its name.

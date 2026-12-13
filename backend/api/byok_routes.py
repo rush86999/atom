@@ -1505,6 +1505,19 @@ def _is_non_concrete_model_id(model_id: str) -> bool:
     return lowered.endswith(_MODEL_ALIAS_SUFFIXES)
 
 
+def _is_known_non_chat_model_id(model_id: str) -> bool:
+    """True when the final id component is an exact/anchored non-chat family."""
+    name = str(model_id or "").rsplit("/", 1)[-1].strip().lower()
+    name = name.split(":", 1)[0]
+    families = (
+        "text-embedding", "whisper-1", "tts-1", "dall-e", "gpt-image",
+        "nomic-embed-text", "mxbai-embed", "rerank", "embed",
+        "omni-moderation",
+    )
+    return any(
+        name == family or name.startswith(f"{family}-") for family in families)
+
+
 def _catalogue_field(container: Any, *names: str) -> Any:
     """Read the first present field from a dict or SDK response object."""
     if container is None:
@@ -1582,10 +1595,12 @@ def _inspect_model_catalogue(payload: Any) -> Dict[str, Any]:
             "sample_models": [],
             "model_count": 0,
             "complete": False,
+            "excluded_ids": set(),
         }
 
     ids: List[str] = []
     seen = set()
+    excluded_ids: set = set()
     malformed = False
     for entry in data:
         raw_id = entry if isinstance(entry, str) else _catalogue_field(entry, "id")
@@ -1593,12 +1608,20 @@ def _inspect_model_catalogue(payload: Any) -> Dict[str, Any]:
         if model_id is None:
             malformed = True
             continue
+        mode = None if isinstance(entry, str) else _catalogue_field(entry, "mode")
+        if _is_known_non_chat_model_id(model_id) or (
+            str(mode or "").strip().lower()
+            in {"embedding", "image_generation", "audio_transcription", "rerank"}
+        ):
+            excluded_ids.add(model_id)
         if model_id not in seen:
             seen.add(model_id)
             ids.append(model_id)
 
     sample_models: List[str] = []
     for model_id in ids:
+        if model_id in excluded_ids:
+            continue
         if normalize_model_build_identity(model_id) is None:
             continue
         sample_models.append(model_id)
@@ -1610,6 +1633,7 @@ def _inspect_model_catalogue(payload: Any) -> Dict[str, Any]:
         "sample_models": sample_models,
         "model_count": len(ids),
         "complete": _catalogue_is_complete(container, data) and not malformed,
+        "excluded_ids": excluded_ids,
     }
 
 
@@ -1690,6 +1714,9 @@ async def test_provider_key(
                 "ok": True,
                 "sample_models": catalogue["sample_models"],
                 "model_count": catalogue["model_count"],
+                "configured_model_sample_eligible": (
+                    _coerce_catalogue_model_id(getattr(provider, "model", None))
+                    not in catalogue.get("excluded_ids", set())),
                 "configured_model_available": _configured_model_availability(
                     getattr(provider, "model", None), catalogue),
             }
@@ -1903,6 +1930,15 @@ async def starter_model_check(
             model=model,
             passed=False,
             message="No starter sample was run: the model id is not concrete.",
+        )
+
+    if _is_known_non_chat_model_id(model):
+        return _starter_check_response(
+            status=_STARTER_STATUS_REFUSED,
+            provider_id=provider_id,
+            model=model,
+            passed=False,
+            message="No starter sample was run: the model id is not chat-compatible.",
         )
 
     workspace_id = str(getattr(current_user, "workspace_id", None) or "default")

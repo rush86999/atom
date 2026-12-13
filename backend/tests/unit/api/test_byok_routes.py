@@ -453,6 +453,86 @@ class TestProviderCatalogueProbe:
         assert usage.last_check_ok is True
         assert usage.last_check_model == "model-6"
 
+    def test_mixed_catalogue_filters_known_non_chat_before_sample_cap(
+            self, catalogue_client):
+        """Known non-chat families never consume the five-entry sample."""
+        client, manager = catalogue_client
+        entries = [
+            _model_entry("openai/text-embedding-3-small"),
+            _model_entry("nomic-ai/nomic-embed-text:v1.5"),
+            _model_entry("whisper-1"),
+            _model_entry("tts-1"),
+            _model_entry("dall-e-3"),
+            _model_entry("gpt-image-1"),
+            _model_entry("cohere/rerank-english-v3.0"),
+            _model_entry("acme-private-chat"),
+            _model_entry("acme-embedding-tuned-chat"),
+            _model_entry("acme-private-chat-2"),
+        ]
+
+        response = _probe_with_payload(
+            client, manager, "acme-private-chat-2", _complete_payload(entries)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == [
+            "acme-private-chat",
+            "acme-embedding-tuned-chat",
+            "acme-private-chat-2",
+        ]
+        assert data["model_count"] == len(entries)
+        assert data["configured_model_available"] is True
+        assert data["configured_model_sample_eligible"] is True
+
+    def test_configured_embedding_stays_available_but_not_sample_eligible(
+            self, catalogue_client):
+        """Filtering the sample does not change availability or the count."""
+        client, manager = catalogue_client
+        entries = [_model_entry("text-embedding-3-large")]
+        entries.extend(_model_entry(f"chat-{i}") for i in range(1, 7))
+
+        response = _probe_with_payload(
+            client, manager, "text-embedding-3-large",
+            _complete_payload(entries),
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == [f"chat-{i}" for i in range(1, 6)]
+        assert data["model_count"] == 7
+        assert data["configured_model_available"] is True
+        assert data["configured_model_sample_eligible"] is False
+
+    def test_explicit_non_text_mode_applies_to_duplicate_ids(
+            self, catalogue_client):
+        """A duplicate entry's explicit non-text mode still excludes the ID."""
+        client, manager = catalogue_client
+        entries = [
+            {"id": "private-embedding-mode", "mode": "chat"},
+            {"id": "private-embedding-mode", "mode": "embedding"},
+            _model_entry("private-chat"),
+            _model_entry("private-chat-2"),
+        ]
+
+        response = _probe_with_payload(
+            client, manager, "private-embedding-mode",
+            _complete_payload(entries),
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == ["private-chat", "private-chat-2"]
+        assert data["model_count"] == 3
+        assert data["configured_model_available"] is True
+        assert data["configured_model_sample_eligible"] is False
+
     def test_sample_models_skip_mixed_case_placeholders(self, catalogue_client):
         """Placeholders are filtered before the five-entry sample is taken."""
         client, manager = catalogue_client
@@ -793,6 +873,30 @@ class TestStarterModelCheck:
         payload.update(body)
         return client.post(
             "/api/ai/providers/openai/starter-check", json=payload)
+
+    def test_known_non_chat_model_is_refused_without_service_call(
+            self, client, monkeypatch):
+        routes = self._routes()
+        calls = self._install(monkeypatch, result=self._expected(routes))
+
+        for model in (
+            "text-embedding-3-small",
+            "nomic-embed-text:v1.5",
+            "openai/whisper-1",
+            "tts-1",
+            "dall-e-3",
+            "gpt-image-1",
+            "rerank-english-v3.0",
+        ):
+            response = self._post(client, model=model)
+
+            assert response.status_code == 200
+            data = response.json()["data"]
+            assert data["status"] == "refused"
+            assert data["passed"] is False
+            assert data["model"] == model
+
+        assert calls == {}
 
     def test_passes_with_accepted_verified_transport_and_expected_result(
             self, client, monkeypatch):

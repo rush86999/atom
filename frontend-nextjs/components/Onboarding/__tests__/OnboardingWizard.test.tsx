@@ -808,6 +808,84 @@ describe('OnboardingWizard', () => {
     expect(modelSelect.value).toBe('gpt-5');
   });
 
+  it('does not offer an ineligible configured model and requires choosing an eligible one', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: 'text-embedding-3-small',
+              model_count: 2,
+              configured_model_available: true,
+              configured_model_sample_eligible: false,
+              sample_models: ['text-embedding-3-small', 'gpt-4o-mini'],
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithApiKey();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+    expect(await screen.findByText('Model catalogue available')).toBeInTheDocument();
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    const values = Array.from(modelSelect.querySelectorAll('option')).map(
+      (option) => option.value
+    );
+    expect(values).toContain('gpt-4o-mini');
+    expect(values).not.toContain('text-embedding-3-small');
+    expect(modelSelect.value).toBe('');
+    expect(
+      screen.getByRole('button', { name: /Run one sample check/i })
+    ).toBeDisabled();
+  });
+
+  it('asks for a structured text chat model when no eligible sample model exists', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: 'text-embedding-3-small',
+              model_count: 1,
+              configured_model_available: true,
+              configured_model_sample_eligible: false,
+              sample_models: ['text-embedding-3-small'],
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithApiKey();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+    expect(
+      await screen.findByText('No model available for the sample')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/chat model that supports structured text/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/model for the sample check/i)
+    ).not.toBeInTheDocument();
+  });
+
   it('keeps the user moving when the provider catalogue is empty', async () => {
     mockFetch([
       { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },

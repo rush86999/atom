@@ -16,7 +16,7 @@ export interface ProviderCheckState {
 }
 
 export const SAMPLE_MODEL_UNCONFIRMED_GUIDANCE =
-    "Choose a model for this sample. The provider did not confirm your configured model.";
+    "Choose a model for this sample. The provider did not confirm your configured model for this text sample.";
 
 export function initialSampleModel(check: ProviderCheckState): string {
     if (check.kind !== "success") {
@@ -88,7 +88,7 @@ export const PROVIDER_CHECK_COPY: Record<
     no_sample_target: {
         title: "No model available for the sample",
         description:
-            "Choose a specific model in Settings → AI and check again, or continue without one.",
+            "Choose a specific model in Settings → AI: a chat model that supports structured text. Then check again, or continue without one. Embedding and other non-chat models cannot run the text sample.",
         className:
             "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
     },
@@ -141,8 +141,11 @@ const classifyProviderCheckFailure = (
 };
 
 // POST /api/ai/providers/{id}/test returns
-// {success, data: {ok, status, message, model?, model_count?, configured_model_available?, sample_models?}}.
-// model_count and configured_model_available are optional on older APIs.
+// {success, data: {ok, status, message, model?, model_count?, configured_model_available?, configured_model_sample_eligible?, sample_models?}}.
+// model_count, configured_model_available, and configured_model_sample_eligible
+// are optional on older APIs. When configured_model_sample_eligible is false,
+// the configured model is present but cannot run text samples (for example an
+// embedding model), so it must never be offered as a sample option.
 // Only a nonempty sample_models catalogue confirms that models are available;
 // it never proves that the configured model itself can run.
 const readModelMetadata = (data: any) => {
@@ -159,7 +162,16 @@ const readModelMetadata = (data: any) => {
         typeof data?.configured_model_available === "boolean"
             ? data.configured_model_available
             : null;
-    return { modelCount, configuredModel, configuredModelAvailable };
+    const configuredModelSampleEligible =
+        typeof data?.configured_model_sample_eligible === "boolean"
+            ? data.configured_model_sample_eligible
+            : null;
+    return {
+        modelCount,
+        configuredModel,
+        configuredModelAvailable,
+        configuredModelSampleEligible,
+    };
 };
 
 export const parseProviderCheckResponse = (
@@ -172,7 +184,12 @@ export const parseProviderCheckResponse = (
         envelope?.data && typeof envelope.data === "object" && !Array.isArray(envelope.data)
             ? envelope.data
             : null;
-    const { modelCount, configuredModel, configuredModelAvailable } = readModelMetadata(data);
+    const {
+        modelCount,
+        configuredModel,
+        configuredModelAvailable,
+        configuredModelSampleEligible,
+    } = readModelMetadata(data);
     const status = typeof data?.status === "string" ? data.status.toLowerCase() : "";
     // Structured backend failure categories are authoritative even if the
     // envelope did not also set ok/success to false.
@@ -206,12 +223,20 @@ export const parseProviderCheckResponse = (
     }
 
     const catalogue = data.sample_models;
-    const models = Array.isArray(catalogue)
+    const configuredModelIneligible = configuredModelSampleEligible === false;
+    const sampleModels = Array.isArray(catalogue)
         ? (catalogue as unknown[])
               .filter((model): model is string => typeof model === "string")
               .map((model) => model.trim())
               .filter((model) => model.length > 0)
         : [];
+    // An ineligible configured model stays visible via configuredModel for
+    // context, but it is never a selectable sample target, even when the
+    // provider's sample catalogue happens to include it.
+    const models =
+        configuredModelIneligible && configuredModel
+            ? sampleModels.filter((model) => model !== configuredModel)
+            : sampleModels;
     const metadata = { modelCount, configuredModel };
 
     // The backend explicitly says the configured model is not in the catalogue.
@@ -220,13 +245,30 @@ export const parseProviderCheckResponse = (
     }
 
     // A confirmed configured model is a vetted selector option even when the
-    // short catalogue sample omits it. Unknown availability never adds it.
+    // short catalogue sample omits it. Unknown or ineligible availability
+    // never adds it.
     const vettedModels =
         configuredModelAvailable === true &&
+        !configuredModelIneligible &&
         configuredModel &&
         !models.includes(configuredModel)
             ? [...models, configuredModel]
             : models;
+
+    if (catalogue !== undefined && catalogue !== null) {
+        if (!Array.isArray(catalogue)) {
+            return { kind: "malformed", models: [], ...metadata };
+        }
+        if (!catalogue.every((model: unknown) => typeof model === "string")) {
+            return { kind: "malformed", models: [], ...metadata };
+        }
+    }
+
+    // The configured model exists but cannot run the text sample. If it was
+    // the only candidate, there is no eligible sample target to offer.
+    if (configuredModelIneligible && vettedModels.length === 0) {
+        return { kind: "no_sample_target", models: [], ...metadata };
+    }
 
     if (catalogue === undefined || catalogue === null) {
         // Older APIs may omit sample_models; a positive model_count still
@@ -235,12 +277,6 @@ export const parseProviderCheckResponse = (
             return { kind: "success", models: vettedModels, ...metadata };
         }
         return { kind: "empty", models: [], ...metadata };
-    }
-    if (!Array.isArray(catalogue)) {
-        return { kind: "malformed", models: [], ...metadata };
-    }
-    if (!catalogue.every((model: unknown) => typeof model === "string")) {
-        return { kind: "malformed", models: [], ...metadata };
     }
 
     if (

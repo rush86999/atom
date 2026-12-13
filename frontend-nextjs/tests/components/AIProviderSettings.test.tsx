@@ -799,7 +799,7 @@ describe("AIProviderSettings", () => {
     await waitFor(() => expect(mockToast).toHaveBeenCalled());
     expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
       title: "Connection checked",
-      description: "Provider connected. Choose a specific model and check again before running the sample.",
+      description: "Provider connected. Choose a chat model that supports structured text and check again before running the sample.",
     }));
     expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
   });
@@ -954,6 +954,55 @@ describe("AIProviderSettings", () => {
     expect(option).not.toBeDisabled();
     await chooseWhenReady(select, (option as HTMLOptionElement).value);
     expect(select).toHaveValue((option as HTMLOptionElement).value);
+  });
+
+  test("does not offer an ineligible configured model and requires an eligible choice", async () => {
+    const test = providerTestResult({
+      model: "text-embedding-3-small",
+      model_count: 2,
+      sample_models: ["text-embedding-3-small", "gpt-5.3"],
+      configured_model_available: true,
+      configured_model_sample_eligible: false,
+    });
+    setupFetch({ test });
+
+    renderSettings();
+    const { select } = await revealSampleChoices();
+
+    const values = Array.from(select.querySelectorAll("option")).map(
+      (option) => (option as HTMLOptionElement).value
+    );
+    expect(values).toContain("gpt-5.3");
+    expect(values).not.toContain("text-embedding-3-small");
+    expect(select).toHaveValue("");
+  });
+
+  test("explains when the configured model cannot run the text sample", async () => {
+    const test = providerTestResult({
+      model: "text-embedding-3-small",
+      model_count: 1,
+      sample_models: ["text-embedding-3-small"],
+      configured_model_available: true,
+      configured_model_sample_eligible: false,
+    });
+    const fetchMock = setupFetch({ test });
+
+    renderSettings();
+    const card = await findProviderCard();
+    await clickWhenReady(testButton(card));
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Connection checked",
+      description: "Provider connected. Choose a chat model that supports structured text and check again before running the sample.",
+    }));
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+    expect(
+      screen.queryByLabelText("Sample model for openai")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Run sample check" })
+    ).not.toBeInTheDocument();
   });
 
   test("clears the prior sample result when the API key is updated", async () => {
