@@ -602,6 +602,70 @@ export function CanvasCapabilityPanel({
             setError("Add at least one decision rule");
             return;
         }
+
+        const numericOperators = ["gt", "gte", "lt", "lte"];
+        const numericTextPattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+        const validationErrors: string[] = [];
+
+        guidedRules.forEach((rule, ruleIndex) => {
+            const ruleLabel = `Rule ${ruleIndex + 1}`;
+            if (!String(rule.decision ?? "").trim()) {
+                validationErrors.push(`${ruleLabel}: choose a decision.`);
+            }
+            if (!Array.isArray(rule.when) || rule.when.length === 0) {
+                validationErrors.push(`${ruleLabel}: add at least one condition.`);
+                return;
+            }
+
+            rule.when.forEach((condition, conditionIndex) => {
+                const conditionLabel = `${ruleLabel}, condition ${conditionIndex + 1}`;
+                const field = String(condition.field ?? "").trim();
+                const op = String(condition.op ?? "").trim();
+
+                if (!field) {
+                    validationErrors.push(`${conditionLabel}: choose a field.`);
+                }
+                if (!op) {
+                    validationErrors.push(`${conditionLabel}: choose an operator.`);
+                    return;
+                }
+                if (op === "blank" || op === "not_blank") {
+                    return;
+                }
+
+                const valueText = String(condition.value ?? "");
+
+                if (op === "in") {
+                    if (!valueText.trim()) {
+                        validationErrors.push(`${conditionLabel}: enter at least one list value.`);
+                        return;
+                    }
+                    const members = valueText.split(",").map((item) => item.trim());
+                    if (members.some((item) => !item)) {
+                        validationErrors.push(`${conditionLabel}: remove empty list values.`);
+                    }
+                    return;
+                }
+
+                if (!valueText.trim()) {
+                    validationErrors.push(`${conditionLabel}: enter a value.`);
+                    return;
+                }
+
+                if (numericOperators.includes(op)) {
+                    const numericText = valueText.trim();
+                    if (!numericTextPattern.test(numericText) || !Number.isFinite(Number(numericText))) {
+                        validationErrors.push(`${conditionLabel}: enter a finite number.`);
+                    }
+                }
+            });
+        });
+
+        if (validationErrors.length) {
+            setError(validationErrors.join(" "));
+            return;
+        }
+
         const decisions = labelsFromText(guidedDecisions);
         if (!decisions.includes("REVIEW")) decisions.push("REVIEW");
         const rules = guidedRules.map((rule, index) => ({
@@ -611,7 +675,7 @@ export function CanvasCapabilityPanel({
                 const clean: Record<string, any> = { field: condition.field, op: condition.op };
                 if (condition.op !== "blank" && condition.op !== "not_blank") {
                     clean.value = condition.op === "in"
-                        ? condition.value.split(",").map((item) => item.trim()).filter(Boolean)
+                        ? String(condition.value).split(",").map((item) => item.trim())
                         : condition.value;
                 }
                 return clean;

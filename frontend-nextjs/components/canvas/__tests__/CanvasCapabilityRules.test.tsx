@@ -120,6 +120,114 @@ describe("CanvasCapabilityPanel guided decision rules", () => {
     await waitFor(() => expect(screen.getByTestId("capability-result")).toHaveTextContent("manifest"));
   });
 
+  it("blocks incomplete guided controls and keeps the draft for correction", async () => {
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    fireEvent.click(screen.getByTestId("capability-rule-add"));
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-field"), {
+      target: { value: "Amount" },
+    });
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-op"), {
+      target: { value: "gte" },
+    });
+    fireEvent.click(screen.getByTestId("capability-guided-save"));
+
+    await waitFor(() => expect(screen.getByText(/Rule 1, condition 1: enter a value/i)).toBeInTheDocument());
+    expect(apiClient.put).not.toHaveBeenCalled();
+    expect(screen.getByTestId("capability-rule-0-condition-0-field")).toHaveValue("Amount");
+    expect(screen.getByTestId("capability-rule-0-condition-0-op")).toHaveValue("gte");
+    expect(screen.getByTestId("capability-rule-0-condition-0-value")).toHaveValue("");
+  });
+
+  it("allows a corrected numeric threshold and preserves zero", async () => {
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    fireEvent.click(screen.getByTestId("capability-rule-add"));
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-field"), {
+      target: { value: "Amount" },
+    });
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-op"), {
+      target: { value: "gte" },
+    });
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-value"), {
+      target: { value: "not-a-number" },
+    });
+    fireEvent.click(screen.getByTestId("capability-guided-save"));
+
+    await waitFor(() => expect(screen.getByText(/Rule 1, condition 1: enter a finite number/i)).toBeInTheDocument());
+    expect(apiClient.put).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-value"), {
+      target: { value: "0" },
+    });
+    fireEvent.click(screen.getByTestId("capability-guided-save"));
+
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1));
+    const [, body] = (apiClient.put as jest.Mock).mock.calls[0];
+    expect(body.manifest.decision_rules[0].when).toEqual([
+      { field: "Amount", op: "gte", value: "0" },
+    ]);
+  });
+
+  it("rejects malformed comma list members instead of silently dropping them", async () => {
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    fireEvent.click(screen.getByTestId("capability-rule-add"));
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-field"), {
+      target: { value: "Amount" },
+    });
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-op"), {
+      target: { value: "in" },
+    });
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-value"), {
+      target: { value: "0, ,10" },
+    });
+    fireEvent.click(screen.getByTestId("capability-guided-save"));
+
+    await waitFor(() => expect(screen.getByText(/Rule 1, condition 1: remove empty list values/i)).toBeInTheDocument());
+    expect(apiClient.put).not.toHaveBeenCalled();
+    expect(screen.getByTestId("capability-rule-0-condition-0-value")).toHaveValue("0, ,10");
+  });
+
+  it("preserves zero list members and blank operators in valid controls", async () => {
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    fireEvent.click(screen.getByTestId("capability-rule-add"));
+    fireEvent.click(screen.getByTestId("capability-rule-add"));
+
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-field"), {
+      target: { value: "Amount" },
+    });
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-op"), {
+      target: { value: "in" },
+    });
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-value"), {
+      target: { value: "0, 10" },
+    });
+
+    fireEvent.change(screen.getByTestId("capability-rule-1-condition-0-field"), {
+      target: { value: "Status" },
+    });
+    fireEvent.change(screen.getByTestId("capability-rule-1-condition-0-op"), {
+      target: { value: "blank" },
+    });
+
+    fireEvent.click(screen.getByTestId("capability-guided-save"));
+
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1));
+    const [, body] = (apiClient.put as jest.Mock).mock.calls[0];
+    expect(body.manifest.decision_rules[0].when).toEqual([
+      { field: "Amount", op: "in", value: ["0", "10"] },
+    ]);
+    expect(body.manifest.decision_rules[1].when).toEqual([
+      { field: "Status", op: "blank" },
+    ]);
+  });
+
   it("adds the required REVIEW fallback when the labels omit it", async () => {
     render(<CanvasCapabilityPanel canvasId="canvas-1" />);
     await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
