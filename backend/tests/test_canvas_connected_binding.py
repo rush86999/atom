@@ -194,6 +194,38 @@ def test_connected_bind_preserves_snapshot_and_upstream_identity(world, monkeypa
         }
 
 
+def test_connected_export_after_edit(world, monkeypatch, tmp_path):
+    import openpyxl
+    from core.canvas_capability_service import edit_operation, export_operation
+
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path / "office"))
+    bound, entry, canvas, user = _bind(world, monkeypatch)
+    with SessionLocal() as db:
+        canvas = db.query(Canvas).filter(Canvas.id == canvas.id).one()
+        before = export_operation(db, canvas, user)
+        book = openpyxl.load_workbook(before["artifact"]["file_path"], data_only=True)
+        prov = dict(book["Provenance"].values)
+        assert book["Data"]["B3"].value == 20
+        assert prov["upstream_provider"] == "onedrive"
+        assert prov["upstream_external_id"] == "item-connected"
+        assert prov["upstream_sheet_name"] == "Parts"
+        assert prov["upstream_content_hash"] == entry["content_hash"]
+        edit_operation(
+            db, canvas, user,
+            [{"row": 3, "column": "Amount", "value": 25}],
+            expected_revision=bound["revision"],
+        )
+        after = export_operation(db, canvas, user)
+        book = openpyxl.load_workbook(after["artifact"]["file_path"], data_only=True)
+        prov2 = dict(book["Provenance"].values)
+        assert book["Data"]["B3"].value == 25
+        assert prov2["upstream_provider"] == "onedrive"
+        assert prov2["upstream_external_id"] == "item-connected"
+        assert prov2["upstream_sheet_name"] == "Parts"
+        assert prov2["upstream_content_hash"] == entry["content_hash"]
+        assert prov2["source_version"] != prov["source_version"]
+
+
 def test_connected_refresh_rebinds_and_invalidates_reuse(world, monkeypatch):
     from core.canvas_capability_service import bind_connected_dataset, set_manifest
 
@@ -409,3 +441,132 @@ def test_duplicate_subjects_cannot_be_assessed(world, monkeypatch):
                 db, canvas, user, "all rows", llm_service=object(), max_subjects=10,
             ))
     assert getattr(exc.value, "code", "") == "duplicate_subject_mapping"
+
+
+def _materialize_parts(filename, external_id, rows):
+    materialized = materialize_sheet_bytes_sync(
+        _workbook(rows), filename, "onedrive",
+        user_id="connected-user", workspace_id="ws-connected",
+        external_id=external_id,
+    )
+    assert materialized["status"] == "materialized"
+    return next(
+        e for e in materialized["datasets"] if e["entity_name"] == "Parts"
+    )
+
+
+def test_scoped_lookup_full_reference_selects_colliding_name_both_ways(world):
+    first = _materialize_parts(
+        "shared.xlsx", "item-first", [["A-1", 10, "Open"]],
+    )
+    second = _materialize_parts(
+        "shared.xlsx", "item-second", [["B-1", 20, "Open"]],
+    )
+    assert first["dataset_name"] == second["dataset_name"]
+
+    selected_first = resolve_dataset_entry_scoped_sync(
+        first["dataset_name"],
+        workspace_id="ws-connected",
+        source="onedrive",
+        external_id="item-first",
+    )
+    selected_second = resolve_dataset_entry_scoped_sync(
+        second["dataset_name"],
+        workspace_id="ws-connected",
+        source="onedrive",
+        external_id="item-second",
+    )
+
+    assert selected_first["state"] == "active"
+    assert selected_first["entry"]["external_id"] == "item-first"
+    assert selected_second["state"] == "active"
+    assert selected_second["entry"]["external_id"] == "item-second"
+
+
+def test_scoped_lookup_rejects_mismatched_name_or_external_id(world):
+    alpha = _materialize_parts(
+        "alpha.xlsx", "item-alpha", [["A-1", 10, "Open"]],
+    )
+    beta = _materialize_parts(
+        "beta.xlsx", "item-beta", [["B-1", 20, "Open"]],
+    )
+    assert alpha["dataset_name"] != beta["dataset_name"]
+
+    mismatched_name = resolve_dataset_entry_scoped_sync(
+        alpha["dataset_name"],
+        workspace_id="ws-connected",
+        source="onedrive",
+        external_id="item-beta",
+    )
+    mismatched_id = resolve_dataset_entry_scoped_sync(
+        alpha["dataset_name"],
+        workspace_id="ws-connected",
+        source="onedrive",
+        external_id="item-missing",
+    )
+
+    assert mismatched_name["state"] == "not_found"
+    assert mismatched_name["entry"] is None
+    assert mismatched_id["state"] == "not_found"
+    assert mismatched_id["entry"] is None
+
+
+def test_scoped_lookup_name_only_remains_ambiguous_for_collision(world):
+    first = _materialize_parts(
+        "shared.xlsx", "item-one", [["A-1", 10, "Open"]],
+    )
+    _materialize_parts(
+        "shared.xlsx", "item-two", [["B-1", 20, "Open"]],
+    )
+
+    result = resolve_dataset_entry_scoped_sync(
+        first["dataset_name"], workspace_id="ws-connected",
+    )
+
+    assert result["state"] == "ambiguous"
+    assert result["entry"] is None
+    assert {c["external_id"] for c in result["candidates"]} == {
+        "item-one", "item-two",
+    }
+
+
+def test_sha1_upload_does_not_supersede_same_named_stable(world):
+    stable = materialize_sheet_bytes_sync(
+        _workbook([["A-1", 10, "Open"]]), "shared.xlsx", "onedrive",
+        user_id="connected-user", workspace_id="ws-connected",
+        external_id="stable-item",
+    )
+    stable_hash = next(
+        e["content_hash"] for e in stable["datasets"]
+        if e["entity_name"] == "Parts"
+    )
+    first = materialize_sheet_bytes_sync(
+        _workbook([["A-2", 20, "Open"]]), "shared.xlsx", "onedrive",
+        user_id="connected-user", workspace_id="ws-connected",
+    )
+    first_hash = next(
+        e["content_hash"] for e in first["datasets"]
+        if e["entity_name"] == "Parts"
+    )
+    second = materialize_sheet_bytes_sync(
+        _workbook([["A-3", 30, "Closed"]]), "shared.xlsx", "onedrive",
+        user_id="connected-user", workspace_id="ws-connected",
+    )
+    second_hash = next(
+        e["content_hash"] for e in second["datasets"]
+        if e["entity_name"] == "Parts"
+    )
+
+    with SessionLocal() as db:
+        rows = db.query(DatasetEntry).filter(
+            DatasetEntry.file_name == "shared.xlsx",
+            DatasetEntry.workspace_id == "ws-connected",
+            DatasetEntry.source == "onedrive",
+        ).all()
+        statuses = {}
+        for row in rows:
+            statuses.setdefault(row.content_hash, set()).add(row.status)
+
+    assert statuses[stable_hash] == {"active"}
+    assert statuses[first_hash] == {"superseded"}
+    assert statuses[second_hash] == {"active"}

@@ -17,6 +17,7 @@ from core.assignment_executor import (
     _validated_reply_total,
 )
 from core.assignment_planner import AssignmentPlanError, plan_assignment
+from core.assignment_quote import calculate_line_items
 
 
 def _source(tmp_path):
@@ -494,6 +495,167 @@ def _paired_quote_context(receipt=True):
     }
 
 
+@pytest.mark.parametrize(
+    "unit_price, scale, expected_unit_price, total",
+    [
+        ("0.004", 2, "0.004", "4.00"),
+        ("1.2345", 2, "1.2345", "1234.50"),
+        ("3", 2, "3.00", "3000.00"),
+        ("0.125", 0, "0.125", "125"),
+    ],
+)
+def test_paired_reply_quote_uses_actual_calculated_line_items(
+    unit_price, scale, expected_unit_price, total
+):
+    result = calculate_line_items(
+        line_items=[
+            {
+                "item_id": "Service",
+                "description": "Service",
+                "quantity": "1000",
+                "unit": "each",
+                "pack_size": "1",
+                "unit_price": unit_price,
+                "price_basis": "contract",
+                "currency": "USD",
+            }
+        ],
+        currency="USD",
+        freight="0",
+        tax={"basis": "none"},
+        rounding="half_up",
+        scale=scale,
+        rounding_authority=f"agreement:round-half-up-{scale}dp",
+        discount_rules=[],
+    )
+
+    row = result["rows"][0]
+    assert row["unit_price"] == expected_unit_price
+    assert result["expression"] == f"1000*{expected_unit_price} + freight"
+    assert result["calculation_receipt"]["total"] == total
+
+    context = _paired_quote_context()
+    context["assignment"]["steps"][0]["result"] = result
+    context["previous_results"]["calculate"] = result
+    content = _compose_paired_reply_quote_content({}, context)
+    assert (
+        f"| Service | 1000 each | {expected_unit_price} USD | {total} USD |" in content
+    )
+
+
+def test_source_bound_price_renders_row_and_row_6_evidence():
+    from core.quote_rows import resolve_price_lookup_lines
+
+    context = _paired_quote_context()
+    lines = resolve_price_lookup_lines(
+        line_items=[
+            dict(
+                item_id="Service",
+                quantity="1000",
+                unit="each",
+                pack_size=1,
+                currency="USD",
+                price_basis="contract",
+            )
+        ],
+        rows=[dict(Item="Service", Price="0.004", Currency="USD", __sheet_row=6)],
+        lookup=dict(
+            item_column="Item", price_column="Price", currency_column="Currency"
+        ),
+        resource_id="example",
+        version="rev3",
+        sheet="Rates",
+    )
+    result = calculate_line_items(
+        line_items=lines, currency="USD", freight="0", tax={"basis": "none"}
+    )
+    assert (
+        result["calculation_receipt"]["line_evidence"][0]["source_ref"]["sheet_row"]
+        == 6
+    )
+    context["assignment"]["steps"][0]["result"] = result
+    context["previous_results"]["calculate"] = result
+    content = _compose_paired_reply_quote_content({}, context)
+    rows = [
+        line
+        for line in content.splitlines()
+        if "0.004 USD" in line and "4.00 USD" in line
+    ]
+    assert len(rows) == 1 and rows[0].strip().startswith("|")
+
+
+def test_paired_reply_quote_shows_mixed_line_discounts_without_private_marker():
+    result = calculate_line_items(
+        line_items=[
+            {
+                "item_id": "Service-A",
+                "description": "Service A",
+                "quantity": "1000",
+                "unit": "each",
+                "pack_size": "1",
+                "unit_price": "1.2345",
+                "price_basis": "contract",
+                "currency": "USD",
+                "discount_rate": "0.05",
+                "discount_authority": "private",
+            },
+            {
+                "item_id": "Service-B",
+                "description": "Service B",
+                "quantity": "1000",
+                "unit": "each",
+                "pack_size": "1",
+                "unit_price": "1.2345",
+                "price_basis": "contract",
+                "currency": "USD",
+            },
+        ],
+        currency="USD",
+        freight="0",
+        tax={"basis": "none"},
+        rounding="half_up",
+        scale=2,
+        rounding_authority="agreement:round-half-up-2dp",
+        discount_rules=[],
+    )
+
+    context = _paired_quote_context()
+    context["assignment"]["steps"][0]["result"] = result
+    context["previous_results"]["calculate"] = result
+    content = _compose_paired_reply_quote_content({}, context)
+
+    assert "Discount" in content
+    assert "5%" in content
+    assert "0%" in content
+    assert "1172.78" in content
+    assert "1234.50" in content
+    assert "private" not in content
+
+
+def test_paired_reply_quote_full_price_fixture_has_no_discount_column():
+    content = _compose_paired_reply_quote_content({}, _paired_quote_context())
+    assert "Discount" not in content
+
+
+@pytest.mark.parametrize(
+    "field, inconsistent_value",
+    [
+        ("gross", "999.00"),
+        ("discount_amount", "1.00"),
+        ("discount_rate", "0.05"),
+        ("unit_price", "341.00"),
+        ("quantity", "3"),
+    ],
+)
+def test_paired_reply_quote_rejects_inconsistent_line_fields(
+    field, inconsistent_value
+):
+    context = _paired_quote_context()
+    context["previous_results"]["calculate"]["rows"][0][field] = inconsistent_value
+    with pytest.raises(NeedsContext):
+        _compose_paired_reply_quote_content({}, context)
+
+
 def test_paired_reply_quote_document_uses_only_calculated_lines():
     context = _paired_quote_context()
     content = _compose_paired_reply_quote_content({}, context)
@@ -639,6 +801,93 @@ def test_total_body_rejects_malformed_total(value):
         _compose_reply_total_body(
             _reply_inputs(), _context("dataset.aggregate", result)
         )
+
+
+def test_reply_body_accepts_consistent_calculation_receipt():
+    body = _compose_reply_total_body(_reply_inputs(), _paired_quote_context())
+    assert "The total for your quote is 788.40 USD." in body
+
+
+def test_reply_body_accepts_gross_margin_selling_subtotal():
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["gross_margin"] = "0.2"
+    receipt["selling_subtotal"] = "688.40"
+    receipt["subtotal"] = "540.00"
+    receipt["freight"] = "10.72"
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "788.40 USD" in body
+
+
+def test_reply_body_requires_gross_margin_selling_subtotal():
+    context = _paired_quote_context()
+    context["previous_results"]["calculate"]["calculation_receipt"][
+        "gross_margin"] = "0.2"
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)
+
+
+def test_reply_body_rejects_malformed_gross_margin_selling_subtotal():
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["gross_margin"] = "0.2"
+    receipt["selling_subtotal"] = "not-a-number"
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)
+
+
+def test_reply_body_rejects_stale_durable_step_result():
+    context = _paired_quote_context()
+    stale = dict(context["previous_results"]["calculate"])
+    stale["value"] = "700.00"
+    context["assignment"]["steps"][0]["result"] = stale
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)
+
+
+@pytest.mark.parametrize("basis,amount,freight", [
+    ("rate", "100.00", "8.40"),
+    ("none", "0", "108.40"),
+    ("zero", "0", "108.40"),
+    ("exempt", "0", "108.40"),
+])
+def test_reply_body_accepts_non_amount_tax_basis(basis, amount, freight):
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["tax"] = {"basis": basis, "amount": amount}
+    receipt["freight"] = freight
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "The total for your quote is 788.40 USD." in body
+
+
+@pytest.mark.parametrize("field,value", [
+    ("total", "789.40"),
+    ("currency", "CAD"),
+    ("subtotal", "681.00"),
+    ("freight", "9.40"),
+    ("freight", "not-a-number"),
+    ("tax", {"basis": "amount", "amount": "99.00"}),
+    ("tax", {"basis": "amount", "amount": "not-a-number"}),
+    ("tax", {}),
+])
+def test_reply_body_rejects_contradictory_calculation_receipt(field, value):
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt[field] = value
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("calculation_receipt", "not-a-receipt"),
+    ("calculation_receipt", None),
+    ("currency", "CAD"),
+])
+def test_reply_body_rejects_malformed_quote_detail(field, value):
+    context = _paired_quote_context()
+    context["previous_results"]["calculate"][field] = value
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)
 
 
 def _count_result():

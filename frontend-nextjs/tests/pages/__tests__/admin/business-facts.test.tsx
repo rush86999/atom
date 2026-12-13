@@ -31,6 +31,7 @@ const mockFacts = [
     verification_status: "verified",
     created_at: "2026-01-01T00:00:00Z",
     last_verified: "2026-01-02T00:00:00Z",
+    revision: "rev-1",
   },
   {
     id: "fact-2",
@@ -41,6 +42,7 @@ const mockFacts = [
     verification_status: "unverified",
     created_at: "2026-02-01T00:00:00Z",
     last_verified: "2026-02-02T00:00:00Z",
+    revision: "rev-2",
   },
 ];
 
@@ -201,8 +203,14 @@ describe("BusinessFactsPage", () => {
       clickDeleteButton();
 
       await waitFor(() => {
-        expect(businessFactsAPI.deleteFact).toHaveBeenCalledWith("fact-1");
+        expect(businessFactsAPI.deleteFact).toHaveBeenCalledWith(
+          "fact-1",
+          "rev-1"
+        );
       });
+      expect(window.confirm).toHaveBeenCalledWith(
+        expect.stringContaining("Acme Corp was founded in 1998")
+      );
       expect(mockToast).toHaveBeenCalledWith(
         expect.objectContaining({ title: "Fact deleted" })
       );
@@ -219,6 +227,76 @@ describe("BusinessFactsPage", () => {
       clickDeleteButton();
 
       expect(businessFactsAPI.deleteFact).not.toHaveBeenCalled();
+    });
+
+    it("should require a revision, show reload toast, and refetch when it is missing", async () => {
+      const factsWithoutRevision = [
+        {
+          ...mockFacts[0],
+          revision: undefined,
+        },
+      ];
+      (businessFactsAPI.listFacts as jest.Mock).mockResolvedValue({
+        data: { facts: factsWithoutRevision },
+      });
+
+      render(<BusinessFactsPageWrapper />);
+
+      await waitFor(() => {
+        expect(screen.getByText("Acme Corp was founded in 1998")).toBeInTheDocument();
+      });
+
+      const callsBefore = (businessFactsAPI.listFacts as jest.Mock).mock.calls.length;
+      clickDeleteButton();
+
+      await waitFor(() => {
+        expect(mockToast).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: "Reload required",
+            variant: "destructive",
+          })
+        );
+      });
+      expect(businessFactsAPI.deleteFact).not.toHaveBeenCalled();
+      expect(window.confirm).not.toHaveBeenCalled();
+      await waitFor(() => {
+        expect((businessFactsAPI.listFacts as jest.Mock).mock.calls.length).toBeGreaterThan(callsBefore);
+      });
+    });
+
+    it("should not retry on 409 conflict, show a changed toast, and refetch", async () => {
+      (businessFactsAPI.deleteFact as jest.Mock).mockRejectedValue({
+        response: { status: 409 },
+        userMessage: "Revision conflict",
+      });
+      render(<BusinessFactsPageWrapper />);
+
+      await waitFor(() => {
+        expect(screen.getByText("Acme Corp was founded in 1998")).toBeInTheDocument();
+      });
+
+      const callsBefore = (businessFactsAPI.listFacts as jest.Mock).mock.calls.length;
+      clickDeleteButton();
+
+      await waitFor(() => {
+        expect(mockToast).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: "Fact changed",
+            variant: "destructive",
+          })
+        );
+      });
+      await waitFor(() => {
+        expect((businessFactsAPI.listFacts as jest.Mock).mock.calls.length).toBeGreaterThan(callsBefore);
+      });
+
+      // The conflict is surfaced to the user and the list is refreshed, but
+      // the delete is never automatically retried.
+      expect(businessFactsAPI.deleteFact).toHaveBeenCalledTimes(1);
+      expect(businessFactsAPI.deleteFact).toHaveBeenCalledWith(
+        "fact-1",
+        "rev-1"
+      );
     });
 
     it("should show error toast when delete fails", async () => {

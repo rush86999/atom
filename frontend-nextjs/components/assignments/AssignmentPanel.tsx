@@ -120,17 +120,68 @@ function canLinkCorrection(summary: AssignmentSummary): boolean {
     && summary.can_link_correction === true;
 }
 
-function sourceKey(source: AssignmentSource): string {
+type SourceKeyFields = Pick<
+  AssignmentSource,
+  "document_id" | "source" | "external_id" | "dataset_name" | "sheet"
+>;
+
+function sourceKey(source: SourceKeyFields): string {
   if (source.document_id) return `document:${source.document_id}`;
+  const provider = typeof source.source === "string" ? source.source.trim() : "";
+  const externalId = typeof source.external_id === "string" ? source.external_id.trim() : "";
+  if (provider && externalId) {
+    return JSON.stringify([source.dataset_name || "", source.sheet || "", source.source, source.external_id]);
+  }
   return `${source.dataset_name || ""}::${source.sheet || ""}`;
+}
+
+function sourceBaseLabel(source: AssignmentSource): string {
+  const name = source.file_name || source.dataset_name || "";
+  return source.sheet ? `${name} / ${source.sheet}` : name;
+}
+
+function shortFingerprint(value: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+  }
+  return (hash >>> 0).toString(36).padStart(7, "0");
+}
+
+function collisionLabel(source: AssignmentSource): string {
+  const raw = typeof source.source === "string" ? source.source.trim() : "";
+  const provider = /^https?:\/\//i.test(raw) ? "" : raw.replace(/[_-]+/g, " ");
+  const date = source.ingested_at ? new Date(source.ingested_at) : null;
+  const time = date && !Number.isNaN(date.getTime()) ? date.toISOString().slice(0, 16).replace("T", " ") : "";
+  return [provider, time, `#${shortFingerprint(sourceKey(source))}`].filter(Boolean).join(" · ");
+}
+
+function sourceDisplayLabels(sources: AssignmentSource[]): Map<string, string> {
+  const groups = new Map<string, AssignmentSource[]>();
+  for (const source of sources) {
+    const label = sourceBaseLabel(source);
+    const group = groups.get(label);
+    if (group) group.push(source);
+    else groups.set(label, [source]);
+  }
+  const labels = new Map<string, string>();
+  for (const [label, group] of groups) {
+    for (const source of group) {
+      const display = group.length < 2 ? label : `${label} · ${collisionLabel(source)}`;
+      labels.set(sourceKey(source), display);
+    }
+  }
+  return labels;
 }
 
 function SelectedSourceName({
   source,
   testId,
+  label,
 }: {
   source?: AssignmentSource | null;
   testId: string;
+  label?: string;
 }) {
   const name = source?.file_name || source?.dataset_name;
   if (!name) return null;
@@ -139,8 +190,12 @@ function SelectedSourceName({
       className="min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere] text-[10px] text-muted-foreground"
       data-testid={testId}
     >
-      {name}
-      {source?.sheet ? ` / ${source.sheet}` : ""}
+      {label || (
+        <>
+          {name}
+          {source?.sheet ? ` / ${source.sheet}` : ""}
+        </>
+      )}
     </p>
   );
 }
@@ -247,6 +302,7 @@ type ReviewSource = {
   originalFileName: string | null;
   datasetName: string | null;
   sheet: string | null;
+  sourceReference: string | null;
   sourceVersion: string | null;
   rowCount: number | null;
 };
@@ -452,6 +508,26 @@ function reviewLessons(value: unknown): ReviewLesson[] {
   });
 }
 
+function sourceReferenceFor(fields: Record<string, unknown>): string | null {
+  const source = typeof fields.source === "string" ? fields.source : "";
+  const externalId = typeof fields.external_id === "string" ? fields.external_id : "";
+  const datasetName = typeof fields.dataset_name === "string" ? fields.dataset_name : "";
+  const sheet = typeof fields.sheet === "string" ? fields.sheet : "";
+  if (!source.trim() || !externalId.trim() || !datasetName.trim() || !sheet.trim()) {
+    return null;
+  }
+  const documentId = typeof fields.document_id === "string" ? fields.document_id : null;
+  return `#${shortFingerprint(
+    sourceKey({
+      document_id: documentId,
+      source,
+      external_id: externalId,
+      dataset_name: datasetName,
+      sheet,
+    }),
+  )}`;
+}
+
 function reviewSources(value: unknown): ReviewSource[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item) => {
@@ -464,6 +540,7 @@ function reviewSources(value: unknown): ReviewSource[] {
       originalFileName: textValue(fields.original_file_name),
       datasetName: textValue(fields.dataset_name),
       sheet: textValue(fields.sheet),
+      sourceReference: sourceReferenceFor(fields),
       sourceVersion: textValue(fields.source_version),
       rowCount: rowCountValue(fields.row_count),
     };
@@ -580,6 +657,12 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
                     {source.sheet ? (
                       <EvidenceField label="Sheet" value={source.sheet} />
                     ) : null}
+                    {source.sourceReference ? (
+                      <EvidenceField
+                        label="Source reference"
+                        value={source.sourceReference}
+                      />
+                    ) : null}
                     {source.sourceVersion ? (
                       <EvidenceField
                         label="Source version"
@@ -661,6 +744,7 @@ export function AssignmentPanel({
   const [responseDraft, setResponseDraft] = useState("");
   const [resolutionValue, setResolutionValue] = useState("");
   const [sources, setSources] = useState<AssignmentSource[]>([]);
+  const sourcesRef = useRef<AssignmentSource[]>([]);
   const [agents, setAgents] = useState<AssignmentAgent[]>([]);
   const [sourcesLoading, setSourcesLoading] = useState(true);
   const [sourceQuery, setSourceQuery] = useState("");
@@ -674,11 +758,12 @@ export function AssignmentPanel({
   const sourceRequest = useRef(0);
   const [selectedSourceKey, setSelectedSourceKey] = useState("");
   const [selectedSourceKeys, setSelectedSourceKeys] = useState<string[]>([]);
-  const [defaultSourceExcluded, setDefaultSourceExcluded] = useState(false);
+  const [automaticSourceKey, setAutomaticSourceKey] = useState("");
   const [defaultAnswerSourceKey, setDefaultAnswerSourceKey] = useState("");
   const [answerSourceKeys, setAnswerSourceKeys] = useState<
     Record<string, string>
   >({});
+  const selectedSourceKeysInitialized = useRef(false);
   const newAssignmentSourceRef = useRef<HTMLSelectElement>(null);
   const focusNewAssignmentSourceRef = useRef(false);
   const [selectedAgentId, setSelectedAgentId] = useState("");
@@ -707,7 +792,9 @@ export function AssignmentPanel({
     employeeDecides: false,
   });
   const [correctsRunId, setCorrectsRunId] = useState("");
-  const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum" | "count">("guided");
+  const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum" | "count" | "measurement">("guided");
+  const [measurementUnitColumn, setMeasurementUnitColumn] = useState("");
+  const [measurementUnit, setMeasurementUnit] = useState("");
   const [quoteLines, setQuoteLines] = useState<QuoteLineDraft[]>([
     emptyQuoteLine(),
   ]);
@@ -790,20 +877,18 @@ export function AssignmentPanel({
       const rows = await listAssignmentSources();
       if (request !== sourceRequest.current) return;
       setSources(rows);
-      setDefaultAnswerSourceKey(rows[0] ? sourceKey(rows[0]) : "");
-      setSelectedSourceKey((current) => {
-        if (current && rows.some((row) => sourceKey(row) === current)) {
-          return current;
-        }
-        return rows[0] ? sourceKey(rows[0]) : "";
-      });
-      setSelectedSourceKeys((current) => {
-        const available = rows.map(sourceKey);
-        return current.filter((key) => available.includes(key));
-      });
+      sourcesRef.current = rows;
+      const firstKey = rows[0] ? sourceKey(rows[0]) : "";
+      setDefaultAnswerSourceKey((current) => current || firstKey);
+      setSelectedSourceKey((current) => current || firstKey);
+      if (firstKey && !selectedSourceKeysInitialized.current) {
+        selectedSourceKeysInitialized.current = true;
+        setSelectedSourceKeys([firstKey]);
+        setAutomaticSourceKey(firstKey);
+      }
     } catch (err) {
       if (request === sourceRequest.current) {
-        setError(userFacingError(err, "Could not load the data catalog"));
+        setSourceSearchError(userFacingError(err, "Could not load the data catalog"));
       }
     } finally {
       if (request === sourceRequest.current) setSourcesLoading(false);
@@ -831,7 +916,9 @@ export function AssignmentPanel({
           known.add(key);
           return true;
         });
-        return additions.length ? [...current, ...additions] : current;
+        const next = additions.length ? [...current, ...additions] : current;
+        sourcesRef.current = next;
+        return next;
       });
       setSourceSearchNotice(
         rows.length
@@ -900,6 +987,8 @@ export function AssignmentPanel({
     setRowFilterColumn("");
     setRowLabelColumn("");
     setRowFilterValue("");
+    setMeasurementUnitColumn("");
+    setMeasurementUnit("");
     setQuotePriceMapping({
       item_column: "",
       price_column: "",
@@ -964,19 +1053,17 @@ export function AssignmentPanel({
 
   const selectedSource =
     sources.find((source) => sourceKey(source) === selectedSourceKey) || null;
-  const defaultSourceKey = sources[0] ? sourceKey(sources[0]) : "";
-  const employeeSourceKeys = (() => {
-    if (!startDraft.employeeDecides) return selectedSourceKeys;
-    const includeDefault = Boolean(
-      defaultSourceKey && !defaultSourceExcluded && !connectedRead,
-    );
-    return includeDefault
-      ? [
-          defaultSourceKey,
-          ...selectedSourceKeys.filter((key) => key !== defaultSourceKey),
-        ]
-      : selectedSourceKeys;
-  })();
+  const employeeSourceKeys = connectedRead
+    ? selectedSourceKeys.filter((key) => key !== automaticSourceKey)
+    : selectedSourceKeys;
+  const availableSourceKeys = new Set(sources.map(sourceKey));
+  const hasStaleSelectedSources = employeeSourceKeys.some(
+    (key) => !availableSourceKeys.has(key),
+  );
+  const sourceLabels = useMemo(
+    () => sourceDisplayLabels(sources),
+    [sources],
+  );
   const correctionSummaries = summaries.filter(canLinkCorrection);
   const selectedCorrectsRunId = correctionSummaries.some(
     (item) => item.run_id === correctsRunId
@@ -1053,17 +1140,26 @@ export function AssignmentPanel({
     && isNonNegativeNumber(quoteFreight)
     && isNonNegativeNumber(quoteTax)
     && quotePriceMappingReady;
+  const measurementUnitColumnValid = Boolean(measurementUnitColumn)
+    && realSourceColumns(selectedSource).includes(measurementUnitColumn)
+    && measurementUnitColumn !== measure
+    && measurementUnit.toLowerCase() !== "rows";
+  const measurementUnitValid = measurementUnit.length <= 24
+    && /^[A-Za-zµ°][A-Za-z0-9µ°²³/]*$/.test(measurementUnit);
   const documentReplyCalculationReady = quoteMode === "guided"
     ? quoteGuidedReady
     : quoteMode === "json"
       ? documentReplyLineItemsReady
       : quoteMode === "count"
         ? Boolean(selectedSource) && !startDraft.discover
-        : documentReplySum;
+        : quoteMode === "measurement"
+          ? documentReplySum && measurementUnitColumnValid && measurementUnitValid
+          : documentReplySum;
   const documentReplySubject =
     quoteMode === "count"
       ? "Requested row count"
-      : quoteMode === "sum" ? "Requested total" : "Your quote";
+      : quoteMode === "sum" || quoteMode === "measurement"
+        ? "Requested total" : "Your quote";
   const rowScopeColumnOptions = realSourceColumns(selectedSource);
   const ordinaryAggregatePath = !isDocumentReply
     && !startDraft.lineItems.trim()
@@ -1081,7 +1177,7 @@ export function AssignmentPanel({
   const rowScopeApplies = Boolean(selectedSource)
     && !startDraft.employeeDecides
     && !startDraft.discover
-    && ((isDocumentReply && (quoteMode === "sum" || quoteMode === "count"))
+    && ((isDocumentReply && (quoteMode === "sum" || quoteMode === "count" || quoteMode === "measurement"))
       || ordinaryAggregatePath);
   const rowScopeIncomplete = rowScopeApplies
     && (rowFilterColumn !== "" || rowFilterValue !== "")
@@ -1196,8 +1292,9 @@ export function AssignmentPanel({
           employeeDecides: false,
         });
         setConnectedRead("");
-        setSelectedSourceKeys([]);
-        setDefaultSourceExcluded(false);
+        const firstKey = sources[0] ? sourceKey(sources[0]) : "";
+        setAutomaticSourceKey(firstKey);
+        setSelectedSourceKeys(firstKey ? [firstKey] : []);
         setCorrectsRunId("");
         setRowFilterColumn("");
         setRowLabelColumn("");
@@ -1335,6 +1432,10 @@ export function AssignmentPanel({
             aggregate: {
               operation: "sum",
               value_column: measure,
+              ...(quoteMode === "measurement" ? {
+                unit_column: measurementUnitColumn,
+                measurement_unit: measurementUnit,
+              } : {}),
               ...(aggregateFilters ? { filters: aggregateFilters } : {}),
             },
           };
@@ -1437,8 +1538,9 @@ export function AssignmentPanel({
         employeeDecides: false,
       });
       setCorrectsRunId("");
-      setSelectedSourceKeys([]);
-      setDefaultSourceExcluded(false);
+      const firstKey = sources[0] ? sourceKey(sources[0]) : "";
+      setAutomaticSourceKey(firstKey);
+      setSelectedSourceKeys(firstKey ? [firstKey] : []);
       setQuoteMode("guided");
       setQuoteLines([emptyQuoteLine()]);
       setQuoteCurrency("");
@@ -1532,13 +1634,7 @@ export function AssignmentPanel({
   const storedAnswerSourceKey = answerScopeKey
     ? answerSourceKeys[answerScopeKey] || ""
     : "";
-  const answerSourceKey = storedAnswerSourceKey
-    && sources.some((source) => sourceKey(source) === storedAnswerSourceKey)
-    ? storedAnswerSourceKey
-    : (defaultAnswerSourceKey
-      && sources.some((source) => sourceKey(source) === defaultAnswerSourceKey)
-      ? defaultAnswerSourceKey
-      : "");
+  const answerSourceKey = storedAnswerSourceKey || defaultAnswerSourceKey;
   const answerSource = sources.find(
     (source) => sourceKey(source) === answerSourceKey
   ) || null;
@@ -1758,16 +1854,18 @@ export function AssignmentPanel({
             type="file"
             data-testid="assignment-source-upload"
             aria-label="Upload an authorized source"
+            disabled={busy}
             onChange={async (event) => {
               const file = event.target.files?.[0];
               if (!file) return;
+              setNotice(null);
               setBusy(true);
               setError(null);
               try {
                 await uploadAssignmentSource(file);
                 await refreshSources();
                 setNotice(
-                  `Uploaded ${file.name}; it is now selectable.`);
+                  `Uploaded ${file.name}. Check the selected file and sheet before starting. If missing, refresh or search for it.`);
               } catch (err) {
                 setError(userFacingError(err, "Source upload failed"));
               } finally {
@@ -1786,6 +1884,7 @@ export function AssignmentPanel({
           >
             {sources.map((source) => {
               const key = sourceKey(source);
+              const label = sourceLabels.get(key) || sourceBaseLabel(source);
               return (
                 <label key={key} className="flex items-center gap-1 text-[10px]">
                   <input
@@ -1795,29 +1894,35 @@ export function AssignmentPanel({
                     checked={employeeSourceKeys.includes(key)}
                     onChange={(event) => {
                       const checked = event.target.checked;
-                      setSelectedSourceKeys((current) =>
-                        checked
-                          ? Array.from(new Set([...current, key]))
-                          : current.filter((item) => item !== key)
-                      );
-                      if (key === defaultSourceKey) {
-                        setDefaultSourceExcluded(!checked);
-                      }
+                      if (key === automaticSourceKey) setAutomaticSourceKey("");
+                      setSelectedSourceKeys((current) => {
+                        const currentAvailable = current.filter(
+                          (item) => availableSourceKeys.has(item),
+                        );
+                        return checked
+                          ? Array.from(new Set([...currentAvailable, key]))
+                          : currentAvailable.filter((item) => item !== key);
+                      });
                     }}
                   />
                   <span>
-                    {source.file_name || source.dataset_name}
-                    {source.sheet ? ` / ${source.sheet}` : ""}
+                    {label}
                     {source.row_count ? ` · ${source.row_count} rows` : ""}
                   </span>
                 </label>
               );
             })}
+            {hasStaleSelectedSources ? (
+              <p className="text-[10px] text-amber-700">
+                Some selected sources are no longer available. Reselect to
+                continue.
+              </p>
+            ) : null}
           </div>
         ) : (
         <select
           ref={newAssignmentSourceRef}
-          value={selectedSourceKey}
+          value={selectedSource ? selectedSourceKey : ""}
           onChange={(e) => {
             setSelectedSourceKey(e.target.value);
             setMeasure("");
@@ -1831,22 +1936,29 @@ export function AssignmentPanel({
             <option value="">
               {sourcesLoading ? "Loading data…" : "No data available yet"}
             </option>
-          ) : !selectedSourceKey ? (
+          ) : !selectedSource ? (
             <option value="">Choose a data source</option>
           ) : null}
-          {sources.map((source) => (
-            <option key={sourceKey(source)} value={sourceKey(source)}>
-              {source.file_name || source.dataset_name}
-              {source.sheet ? ` / ${source.sheet}` : ""}
-              {source.row_count ? ` · ${source.row_count} rows` : ""}
-            </option>
-          ))}
+          {sources.map((source) => {
+            const key = sourceKey(source);
+            const label = sourceLabels.get(key) || sourceBaseLabel(source);
+            return (
+              <option key={key} value={key}>
+                {label}
+                {source.row_count ? ` · ${source.row_count} rows` : ""}
+              </option>
+            );
+          })}
         </select>
         )}
         {!startDraft.employeeDecides && !startDraft.discover ? (
           <SelectedSourceName
             source={selectedSource}
             testId="assignment-selected-source-name"
+            label={selectedSource
+              ? sourceLabels.get(sourceKey(selectedSource))
+                || sourceBaseLabel(selectedSource)
+              : undefined}
           />
         ) : null}
         {!sourcesLoading && !sources.length ? (
@@ -1925,9 +2037,13 @@ export function AssignmentPanel({
               <span className="sr-only">Total source</span>
               <select
                 value={quoteMode}
-                onChange={(e) =>
-                  setQuoteMode(e.target.value as "guided" | "json" | "sum" | "count")
-                }
+                onChange={(e) => {
+                  setQuoteMode(
+                    e.target.value as "guided" | "json" | "sum" | "count" | "measurement"
+                  );
+                  setMeasurementUnitColumn("");
+                  setMeasurementUnit("");
+                }}
                 className="min-w-0 flex-1 rounded border px-1.5 py-1"
                 aria-label="Total source"
                 data-testid="assignment-quote-mode-select"
@@ -1935,6 +2051,7 @@ export function AssignmentPanel({
                 <option value="guided">Quote line items</option>
                 <option value="sum">Sum source rows</option>
                 <option value="count">Count source rows</option>
+                <option value="measurement">Sum measurements</option>
                 <option value="json">Advanced quote JSON</option>
               </select>
             </>
@@ -1957,30 +2074,62 @@ export function AssignmentPanel({
             </select>
           )}
         </div>
-        {isDocumentReply && quoteMode === "sum" ? (
-          <select
-            value={measure}
-            onChange={(e) => {
-              const nextMeasure = e.target.value;
-              if (nextMeasure === "__count__"
-                  || nextMeasure === "__custom__") return;
-              setMeasure(nextMeasure);
-            }}
-            className="w-full rounded border px-1.5 py-1"
-            aria-label="Calculation"
-            data-testid="assignment-measure-select"
-          >
-            <option value="">Choose a source column to sum</option>
-            <option value="__count__" disabled>Count rows</option>
-            {(selectedSource?.numeric_columns || []).map((column) => (
-              <option key={column} value={column}>
-                Sum {column}
+        {isDocumentReply && (quoteMode === "sum" || quoteMode === "measurement") ? (
+          <>
+            <select
+              value={measure}
+              onChange={(e) => {
+                const nextMeasure = e.target.value;
+                if (nextMeasure === "__count__"
+                    || nextMeasure === "__custom__") return;
+                setMeasure(nextMeasure);
+                setMeasurementUnitColumn("");
+                setMeasurementUnit("");
+              }}
+              className="w-full rounded border px-1.5 py-1"
+              aria-label="Calculation"
+              data-testid="assignment-measure-select"
+            >
+              <option value="">Choose a source column to sum</option>
+              <option value="__count__" disabled>Count rows</option>
+              {(selectedSource?.numeric_columns || []).map((column) => (
+                <option key={column} value={column}>
+                  Sum {column}
+                </option>
+              ))}
+              <option value="__custom__" disabled>
+                Other business concept…
               </option>
-            ))}
-            <option value="__custom__" disabled>
-              Other business concept…
-            </option>
-          </select>
+            </select>
+            {quoteMode === "measurement" ? (
+              <>
+                <select
+                  value={measurementUnitColumn}
+                  onChange={(e) => setMeasurementUnitColumn(e.target.value)}
+                  className="w-full rounded border px-1.5 py-1"
+                  aria-label="Unit column"
+                  data-testid="assignment-unit-column-select"
+                >
+                  <option value="">Choose a unit column</option>
+                  {realSourceColumns(selectedSource)
+                    .filter((column) => column !== measure)
+                    .map((column) => (
+                      <option key={column} value={column}>
+                        {column}
+                      </option>
+                    ))}
+                </select>
+                <input
+                  value={measurementUnit}
+                  onChange={(e) => setMeasurementUnit(e.target.value)}
+                  className="w-full rounded border px-1.5 py-1"
+                  placeholder="Expected unit, e.g. kWh"
+                  aria-label="Expected unit"
+                  data-testid="assignment-expected-unit-input"
+                />
+              </>
+            ) : null}
+          </>
         ) : null}
         {measure === "__custom__" && !isDocumentReply ? (
           <input
@@ -2383,7 +2532,18 @@ export function AssignmentPanel({
                 {rowFilterColumn
                   ? "Check the selected rows before using the total. "
                   : "Sum covers the whole source: every selected row is included. "}
-                A reply needs one currency across all selected rows. For measurements without a currency, choose Document.
+                This reply needs one currency across all selected rows.
+                For a sheet with a unit column, choose Sum measurements.
+              </p>
+            ) : null}
+            {quoteMode === "measurement" ? (
+              <p data-testid="assignment-document-reply-measurement-warning">
+                {rowFilterColumn
+                  ? "Check the selected rows before using the total. "
+                  : "Sum covers the whole source: every selected row is included. "}
+                Choose the unit column and enter the exact unit, including
+                capitalization. Blank or mixed units and currency columns
+                will stop the calculation.
               </p>
             ) : null}
             {quoteMode === "count" ? (
@@ -2599,6 +2759,8 @@ export function AssignmentPanel({
             !startDraft.objective.trim() ||
             (!startDraft.discover && !startDraft.employeeDecides
               && !selectedSource) ||
+            (startDraft.employeeDecides && !startDraft.discover
+              && hasStaleSelectedSources) ||
             (startDraft.discover && !startDraft.scopeQuery.trim()) ||
             (isDocumentReply && !documentReplyCalculationReady) ||
             rowScopeIncomplete
@@ -2711,6 +2873,7 @@ export function AssignmentPanel({
             <p className="text-[10px] text-muted-foreground">
               Plan revision {detail.assignment.plan_revision}
               {detail.assignment.teaching_revision
+              && detail.assignment.teaching_revision !== "untrained"
                 ? ` · teaching ${detail.assignment.teaching_revision}`
                 : ""}
             </p>
@@ -2785,7 +2948,13 @@ export function AssignmentPanel({
                     {detail.employee_job.business_outcome?.state || "unresolved"}
                   </span>
                   {detail.employee_job.business_outcome?.basis
-                    ? ` · ${detail.employee_job.business_outcome.basis}`
+                    ? ` · ${
+                        detail.employee_job.business_outcome.basis === "criteria_met"
+                          ? "criteria met"
+                          : detail.employee_job.business_outcome.basis === "criteria_unknown"
+                            ? "criteria unknown"
+                            : detail.employee_job.business_outcome.basis
+                      }`
                     : ""}
                 </p>
                 {detail.employee_job.routing_notice ? (
@@ -2866,29 +3035,39 @@ export function AssignmentPanel({
                     {businessDecisionGap ? null : (
                     <>
                     <select
-                      value={answerSourceKey}
-                      onChange={(e) =>
+                      value={answerSource ? answerSourceKey : ""}
+                      onChange={(e) => {
+                        const key = e.target.value;
                         setAnswerSourceKeys((current) => ({
                           ...current,
-                          [answerScopeKey]: e.target.value,
-                        }))}
+                          [answerScopeKey]: key,
+                        }));
+                      }}
                       className="w-full min-w-0 max-w-full rounded border px-1.5 py-1"
                       aria-label="Source that answers the open question"
                       data-testid="assignment-answer-source-select"
                     >
-                      {!answerSourceKey && sources.length ? (
+                      {!answerSource && sources.length ? (
                         <option value="">Choose a source</option>
                       ) : null}
-                      {sources.map((source) => (
-                        <option key={sourceKey(source)} value={sourceKey(source)}>
-                          {source.file_name || source.dataset_name}
-                          {source.sheet ? ` / ${source.sheet}` : ""}
-                        </option>
-                      ))}
+                      {sources.map((source) => {
+                        const key = sourceKey(source);
+                        const label = sourceLabels.get(key)
+                          || sourceBaseLabel(source);
+                        return (
+                          <option key={key} value={key}>
+                            {label}
+                          </option>
+                        );
+                      })}
                     </select>
                     <SelectedSourceName
                       source={answerSource}
                       testId="assignment-answer-source-name"
+                      label={answerSource
+                        ? sourceLabels.get(sourceKey(answerSource))
+                          || sourceBaseLabel(answerSource)
+                        : undefined}
                     />
                     </>
                     )}
@@ -3061,14 +3240,16 @@ export function AssignmentPanel({
                 {(detail.assignment.standing_authority.recipients || []).join(", ")}
               </p>
             ) : null}
-            <p
-              className="text-[10px] text-muted-foreground"
-              data-testid="teaching-snapshot-note"
-            >
-              Teaching is snapshotted at start. Later teaching changes apply to
-              new work; this assignment keeps its accepted revision until an
-              explicit reassessment.
-            </p>
+            {detail.assignment.teaching_revision !== "untrained" ? (
+              <p
+                className="text-[10px] text-muted-foreground"
+                data-testid="teaching-snapshot-note"
+              >
+                Teaching is snapshotted at start. Later teaching changes apply to
+                new work; this assignment keeps its accepted revision until an
+                explicit reassessment.
+              </p>
+            ) : null}
             <ReviewEvidence key={detail.run_id} detail={detail} />
           </div>
 
@@ -3459,6 +3640,37 @@ export function AssignmentPanel({
                           {s.row_scope.selected_count === 1 ? "row" : "rows"}.
                         </span>
                       ) : null}
+                      {s.aggregate_proof ? (
+                        <details
+                          className="mt-0.5 text-[10px] text-muted-foreground"
+                          data-testid={`assignment-aggregate-proof-${s.step_id}`}
+                        >
+                          <summary className="cursor-pointer font-medium">
+                            Calculation sources
+                          </summary>{" "}
+                          <span>{s.aggregate_proof.operation}</span>
+                          {s.aggregate_proof.unit_column ? (
+                            <>
+                              {" "}· Unit column:{" "}
+                              {s.aggregate_proof.unit_column}
+                            </>
+                          ) : null}
+                          {s.aggregate_proof.sources.map((source, index) => (
+                            <span
+                              key={`${source.sheet}-${source.version}-${index}`}
+                              className="block"
+                            >
+                              {" "}· {source.sheet} ·{" "}
+                              {source.selected_count}{" "}
+                              {source.selected_count === 1 ? "row" : "rows"} ·{" "}
+                              Revision:{" "}
+                              <span className="break-all">
+                                {source.version}
+                              </span>
+                            </span>
+                          ))}
+                        </details>
+                      ) : null}
                       {s.price_proof ? (
                         <details
                           className="mt-0.5 text-[10px] text-muted-foreground"
@@ -3538,34 +3750,38 @@ export function AssignmentPanel({
               />
               <ul className="space-y-0.5">
                 {detail.assignment.deliverables.map((d) => (
-                  <li key={d.deliverable_id} className="flex items-center gap-1">
-                    <FileText className="h-3 w-3" />
-                    <span>{d.description || d.kind}</span>
-                    <Badge variant="outline" className="text-[9px]">
-                      {d.status}
-                    </Badge>
-                    {d.status !== "outdated"
-                    && (d.kind === "email_draft"
-                      ? detail.can_download_email_drafts && d.status === "applied"
-                      : d.artifact_path) ? (
-                      <button
-                        type="button"
-                        className="ml-auto inline-flex items-center gap-1 text-[10px] text-indigo-600 underline"
-                        disabled={busy}
-                        onClick={() => downloadArtifact(d.deliverable_id)}
-                        data-testid={`assignment-download-${testIdPart(d.deliverable_id)}`}
-                      >
-                        <Download className="h-3 w-3" /> {d.kind === "email_draft" ? "Download draft" : "Download"}
-                      </button>
-                    ) : null}
-                    {d.status === "outdated" ? (
-                      <span
-                        className="ml-auto text-[10px] text-muted-foreground"
-                        data-testid={`assignment-outdated-guidance-${testIdPart(d.deliverable_id)}`}
-                      >
-                        Source changed. Review the updated result before downloading.
-                      </span>
-                    ) : null}
+                  <li key={d.deliverable_id} className="flex flex-wrap items-center gap-1">
+                    <div className="flex w-full min-w-0 items-start gap-1 sm:w-auto sm:flex-1">
+                      <FileText className="mt-0.5 h-3 w-3 shrink-0" />
+                      <span className="min-w-0 break-words">{d.description || d.kind}</span>
+                    </div>
+                    <div className="flex w-full flex-wrap items-center gap-1 sm:ml-auto sm:w-auto">
+                      <Badge variant="outline" className="shrink-0 text-[9px]">
+                        {d.status}
+                      </Badge>
+                      {d.status !== "outdated"
+                      && (d.kind === "email_draft"
+                        ? detail.can_download_email_drafts && d.status === "applied"
+                        : d.artifact_path) ? (
+                        <button
+                          type="button"
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 text-[10px] text-indigo-600 underline sm:min-h-0 sm:w-auto"
+                          disabled={busy}
+                          onClick={() => downloadArtifact(d.deliverable_id)}
+                          data-testid={`assignment-download-${testIdPart(d.deliverable_id)}`}
+                        >
+                          <Download className="h-3 w-3" /> {d.kind === "email_draft" ? "Download draft" : "Download"}
+                        </button>
+                      ) : null}
+                      {d.status === "outdated" ? (
+                        <span
+                          className="w-full text-[10px] text-muted-foreground sm:w-auto"
+                          data-testid={`assignment-outdated-guidance-${testIdPart(d.deliverable_id)}`}
+                        >
+                          Source changed. Review the updated result before downloading.
+                        </span>
+                      ) : null}
+                    </div>
                   </li>
                 ))}
               </ul>

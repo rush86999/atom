@@ -472,22 +472,68 @@ async def update_training_guidance(
     part before running the supervised pass.
     """
     _require_supervisor(db, current_user)
-    session = db.query(TrainingSession).filter(TrainingSession.id == session_id).first()
-    if not session:
-        raise HTTPException(status_code=404, detail=f"Session {session_id} not found")
     try:
         body = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="Body must be JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Body must be a JSON object")
 
-    guidance = session.supervisor_guidance if isinstance(session.supervisor_guidance, dict) else {}
+    has_lesson = "lesson_plan" in body
+    has_note = "supervisor_note" in body
+    has_append = "append_task" in body
     lesson = body.get("lesson_plan")
-    if lesson is not None:
-        if not isinstance(lesson, dict):
-            raise HTTPException(status_code=400, detail="lesson_plan must be an object")
+    note = body.get("supervisor_note")
+    append_task = body.get("append_task")
+
+    if has_lesson and not isinstance(lesson, dict):
+        raise HTTPException(status_code=400, detail="lesson_plan must be an object")
+    if has_note and not isinstance(note, str):
+        raise HTTPException(status_code=400, detail="supervisor_note must be a string")
+    if has_append and (not isinstance(append_task, str) or not append_task.strip()):
+        raise HTTPException(status_code=400, detail="append_task must be a string")
+    if has_lesson and has_append:
+        raise HTTPException(
+            status_code=400,
+            detail="append_task cannot be combined with lesson_plan",
+        )
+    if not (has_lesson or has_note or has_append):
+        raise HTTPException(status_code=400, detail="No guidance fields supplied")
+
+    session = (
+        db.query(TrainingSession)
+        .filter(TrainingSession.id == session_id)
+        .with_for_update()
+        .populate_existing()
+        .first()
+    )
+    if not session:
+        raise HTTPException(status_code=404, detail=f"Session {session_id} not found")
+    if session.supervisor_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the assigned supervisor can update this session",
+        )
+    if session.status not in _ACTIVE_SESSION_STATUSES:
+        raise HTTPException(status_code=409, detail="Session is no longer active")
+
+    stored = session.supervisor_guidance if isinstance(session.supervisor_guidance, dict) else {}
+    guidance = dict(stored)
+    if has_lesson:
         guidance["lesson_plan"] = lesson
-    if "supervisor_note" in body and isinstance(body["supervisor_note"], str):
-        guidance["supervisor_note"] = body["supervisor_note"]
+    if has_append:
+        current_plan = guidance.get("lesson_plan")
+        current_tasks = current_plan.get("tasks") if isinstance(current_plan, dict) else None
+        if not isinstance(current_tasks, list):
+            raise HTTPException(
+                status_code=400,
+                detail="append_task requires an existing lesson_plan tasks list",
+            )
+        plan = dict(current_plan)
+        plan["tasks"] = [*current_tasks, append_task]
+        guidance["lesson_plan"] = plan
+    if has_note:
+        guidance["supervisor_note"] = note
     session.supervisor_guidance = guidance
     db.commit()
     return {"success": True, "lesson_plan": guidance.get("lesson_plan")}
@@ -708,7 +754,7 @@ async def get_canvas_training_context(
 
     def _session_payload(s: TrainingSession) -> Dict[str, Any]:
         guidance = s.supervisor_guidance if isinstance(s.supervisor_guidance, dict) else {}
-        return {
+        payload = {
             "id": s.id,
             "agent_id": s.agent_id,
             "status": s.status,
@@ -721,6 +767,17 @@ async def get_canvas_training_context(
             "performance_score": s.performance_score,
             "evidence": StudentTrainingService(db).get_session_evidence(s),
         }
+        feedback = s.supervisor_feedback
+        if (
+            viewer_is_supervisor
+            and s.status == "completed"
+            and s.supervisor_id
+            and str(s.supervisor_id) == str(current_user.id)
+            and isinstance(feedback, str)
+            and feedback.strip()
+        ):
+            payload["supervisor_feedback"] = feedback
+        return payload
 
     def _proposal_payload(p: AgentProposal) -> Dict[str, Any]:
         data: Dict[str, Any] = p.proposal_data if isinstance(p.proposal_data, dict) else {}

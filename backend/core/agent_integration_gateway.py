@@ -486,13 +486,16 @@ class AgentIntegrationGateway:
         limit = params.get("limit", 5)
         
         try:
+            import asyncio
             from core.formula_memory import get_formula_manager
             manager = get_formula_manager(workspace_id)
             
-            formulas = manager.search_formulas(
+            formulas = await asyncio.to_thread(
+                manager.search_formulas,
                 query=query,
                 domain=domain,
-                limit=limit
+                limit=limit,
+                include_definition=True
             )
             
             if formulas:

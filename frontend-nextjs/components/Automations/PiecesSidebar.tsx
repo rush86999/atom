@@ -618,7 +618,7 @@ const PIECES: Piece[] = [
                     categories: {
                         type: 'ARRAY',
                         displayName: 'Categories',
-                        description: 'Categories to classify the text into',
+                        description: 'Use specific labels. In a manual draft with notifications only, test a clear match and a message that mentions the topic in passing. Check that the second goes to review before enabling automatic actions.',
                         placeholder: 'Category 1, Category 2...',
                         required: true,
                     },

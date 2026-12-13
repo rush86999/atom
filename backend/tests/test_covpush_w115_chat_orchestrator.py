@@ -1313,6 +1313,36 @@ class TestUpdateSession:
         assert session_row.thread_id == "th-1"
         assert db.add.call_count == 2
 
+    def test_assistant_metadata_records_failure_error_code(self):
+        import json
+
+        orch = _make_orch()
+        db = MagicMock()
+        session_row = MagicMock()
+        session_row.channel_id = None
+        session_row.thread_id = None
+        db.query.return_value.filter.return_value.first.return_value = session_row
+        cm = MagicMock()
+        cm.__enter__.return_value = db
+        with patch("core.database.get_db_session", return_value=cm):
+            orch._update_session(
+                {"id": "s3", "channel_id": "ch-1", "thread_id": "th-1", "history": []},
+                "what failed?",
+                {
+                    "message": "The turn objective was not met.",
+                    "success": False,
+                    "error_code": "turn_objective_not_met",
+                    "failure_reason": "raw internal reason",
+                },
+                {"primary_intent": co.ChatIntent.SEARCH_REQUEST},
+            )
+        assistant_row = db.add.call_args_list[-1].args[0]
+        metadata = json.loads(assistant_row.metadata_json)
+        assert isinstance(metadata, dict)
+        assert metadata["success"] is False
+        assert metadata["error_code"] == "turn_objective_not_met"
+        assert "failure_reason" not in metadata
+
     def test_append_history_and_response_string(self):
         orch = _make_orch()
         session = {"id": "s2", "history": []}

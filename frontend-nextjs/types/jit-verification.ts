@@ -17,6 +17,22 @@ export interface CitationVerificationResult {
 }
 
 /**
+ * Business fact revision history entry
+ *
+ * Revision is an ISO timestamp. History is returned newest first.
+ */
+export interface BusinessFactRevision {
+  action: string;
+  actor: string;
+  revision: string;
+  fact: string;
+  domain: string;
+  reason: string;
+  verification_status: string;
+  citations: string[];
+}
+
+/**
  * Business fact with verification status
  */
 export interface BusinessFact {
@@ -28,6 +44,7 @@ export interface BusinessFact {
   verification_status: "verified" | "unverified" | "outdated" | "deleted";
   created_at: string; // ISO datetime
   last_verified: string; // ISO datetime
+  revision?: string;
 }
 
 /**
@@ -178,6 +195,7 @@ export interface UpdateBusinessFactRequest {
   reason?: string;
   domain?: string;
   verification_status?: "verified" | "unverified" | "outdated";
+  expected_revision?: string;
 }
 
 /**

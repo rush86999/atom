@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -272,3 +274,266 @@ def test_deterministic_reassessment_uses_new_policy_revision(db, user):
     assert second["execution_id"] != first["execution_id"]
     by_subject = {item["subject_id"]: item for item in second["assessments"]}
     assert by_subject["R-1"]["decision"] == "REVIEW"
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        {"field": "Status", "op": "eq"},
+        {"field": "Status", "op": "eq", "value": None},
+        {"field": "Status", "op": "eq", "value": ""},
+        {"field": "Status", "op": "eq", "value": "   "},
+        {"field": "Status", "op": "ne", "value": None},
+        {"field": "Status", "op": "ne", "value": ""},
+        {"field": "Status", "op": "ne", "value": [1]},
+        {"field": "Note", "op": "contains", "value": None},
+        {"field": "Note", "op": "contains", "value": ""},
+        {"field": "Note", "op": "contains", "value": "   "},
+        {"field": "Note", "op": "contains", "value": ("a", "b")},
+        {"field": "Amount", "op": "eq", "value": [1, 2]},
+        {"field": "Amount", "op": "ne", "value": {"value": 1}},
+        {"field": "Amount", "op": "gt", "value": float("nan")},
+        {"field": "Amount", "op": "gte", "value": float("inf")},
+        {"field": "Amount", "op": "lt", "value": Decimal("NaN")},
+        {"field": "Amount", "op": "lte", "value": "not-a-number"},
+        {"field": "Amount", "op": "gte", "value": "1__2"},
+        {"field": "Amount", "op": "gt", "value": "1e999"},
+        {"field": "Amount", "op": "gt", "value": None},
+        {"field": "Amount", "op": "gte", "value": ""},
+        {"field": "Amount", "op": "lt", "value": []},
+        {"field": "Status", "op": "in", "value": []},
+        {"field": "Status", "op": "in", "value": ()},
+        {"field": "Status", "op": "in", "value": set()},
+        {"field": "Status", "op": "in", "value": {}},
+        {"field": "Status", "op": "in", "value": [None]},
+        {"field": "Status", "op": "in", "value": ["Open", ""]},
+        {"field": "Status", "op": "in", "value": ["Open", "   "]},
+        {"field": "Status", "op": "in", "value": ["Open", ["Closed"]]},
+    ],
+)
+def test_invalid_rule_operands_are_rejected_with_1_based_locations(
+        condition):
+    from core.assessment_rules import validate_decision_rules
+
+    rules = [{
+        "decision": "APPROVE",
+        "when": [condition],
+        "basis": "Regression fixture",
+    }]
+    with pytest.raises(ValueError) as exc:
+        validate_decision_rules(
+            rules, columns=["Status", "Amount", "Note"],
+            decisions=["APPROVE", "REVIEW", "DENY"])
+
+    message = str(exc.value)
+    assert "rule 1" in message
+    assert "condition 1" in message
+    assert repr(condition.get("value")) not in message
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        {"field": "Status", "op": "eq", "value": "Closed"},
+        {"field": "Status", "op": "ne", "value": "Closed"},
+        {"field": "Status", "op": "eq", "value": 0},
+        {"field": "Amount", "op": "eq", "value": Decimal("0")},
+        {"field": "Amount", "op": "gte", "value": 0},
+        {"field": "Amount", "op": "gte", "value": "100"},
+        {"field": "Amount", "op": "gte", "value": "-.5e+1"},
+        {"field": "Status", "op": "eq", "value": "INF"},
+        {"field": "Amount", "op": "lte", "value": Decimal("99.50")},
+        {"field": "Status", "op": "eq", "value": True},
+        {"field": "Status", "op": "ne", "value": False},
+        {"field": "Status", "op": "blank"},
+        {"field": "Status", "op": "not_blank"},
+        {"field": "Status", "op": "in", "value": "Closed"},
+        {"field": "Status", "op": "in", "value": ["Open", "Closed"]},
+        {"field": "Status", "op": "in", "value": (0, False)},
+        {"field": "Note", "op": "contains", "value": "pen"},
+    ],
+)
+def test_valid_rule_operands_are_accepted(condition):
+    from core.assessment_rules import validate_decision_rules
+
+    rules = [{
+        "decision": "APPROVE",
+        "when": [condition],
+        "basis": "Regression fixture",
+    }]
+    cleaned = validate_decision_rules(
+        rules, columns=["Status", "Amount", "Note"],
+        decisions=["APPROVE", "REVIEW", "DENY"])
+
+    assert cleaned[0]["when"][0]["op"] == condition["op"]
+    assert cleaned[0]["decision"] == "APPROVE"
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        {"field": "Status", "op": "ne", "value": None},
+        {"field": "Note", "op": "contains", "value": ""},
+        {"field": "Status", "op": "in", "value": []},
+        {"field": "Amount", "op": "gte", "value": float("nan")},
+        {"field": "Amount", "op": "lt", "value": "not-a-number"},
+    ],
+)
+def test_manifest_save_maps_invalid_operands_to_invalid_manifest(
+        db, user, condition):
+    from core.canvas_capability_service import CapabilityError, set_manifest
+
+    canvas = _prepare(db, user)
+    manifest = _manifest()
+    manifest["decision_rules"][1]["when"][0] = condition
+
+    with pytest.raises(CapabilityError) as exc:
+        set_manifest(db, canvas, user, manifest)
+
+    assert exc.value.code == "invalid_manifest"
+    assert "rule 2" in exc.value.message
+    assert "condition 1" in exc.value.message
+    assert repr(condition.get("value")) not in exc.value.message
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_invalid_legacy_policy_forces_reassessment(db, user, approved):
+    from core.canvas_capability_service import (
+        CapabilityError,
+        approve_assessment,
+        assessment_authorization,
+        policy_revision,
+        set_manifest,
+    )
+
+    canvas = _prepare(db, user)
+    result = _assess(db, canvas, user)
+    if approved:
+        approve_assessment(db, canvas, user, result["execution_id"])
+
+    content = deepcopy(canvas.content)
+    manifest = content["capability_manifest"]
+    manifest["decision_rules"][0]["when"][0] = {
+        "field": "Status", "op": "contains", "value": ""}
+    content["assessment_review"]["policy_revision"] = policy_revision(manifest)
+    canvas.content = content
+    db.commit()
+
+    auth = assessment_authorization(canvas, db=db)
+    assert auth["state"] == "stale_assessment"
+    assert auth["reason"] == (
+        "Correct the invalid decision rule, save it and run a new assessment.")
+
+    with pytest.raises(CapabilityError) as error:
+        approve_assessment(db, canvas, user, result["execution_id"])
+    assert error.value.code == "stale_assessment"
+    with pytest.raises(CapabilityError) as error:
+        _assess(db, canvas, user)
+    assert error.value.code == "invalid_manifest"
+
+    set_manifest(db, canvas, user, _manifest())
+    assert _assess(db, canvas, user)["certified"] is True
+
+
+@pytest.mark.parametrize("op", ["gt", "gte", "lt", "lte", "eq", "ne"])
+def test_policy_revision_versions_numeric_comparisons(op):
+    from core.canvas_capability_service import _sha256_json, policy_revision
+
+    manifest = _manifest()
+    manifest["decision_rules"] = [{
+        "decision": "APPROVE",
+        "when": [{"field": "Amount", "op": op, "value": 100}],
+        "basis": "Numeric comparison.",
+    }]
+    legacy_policy = {
+        "task_policy": manifest.get("task_policy") or "",
+        "decision_options": manifest.get("decision_options") or [],
+        "teaching_context": manifest.get("teaching_context") or {},
+        "assessment_mode": "deterministic",
+        "decision_rules": manifest.get("decision_rules") or [],
+    }
+
+    assert policy_revision(manifest) != _sha256_json(legacy_policy)[:16]
+
+
+def test_policy_revision_tolerates_malformed_legacy_rules():
+    from core.canvas_capability_service import policy_revision
+
+    manifest = _manifest()
+    manifest["decision_rules"] = [
+        None,
+        "not-a-rule",
+        {"when": None},
+        {"when": [None, {"op": None}, {"op": "contains"}]},
+    ]
+
+    assert isinstance(policy_revision(manifest), str)
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_numeric_semantics_policy_revision_stales_assessment(
+        db, user, approved):
+    from core.canvas_capability_service import (
+        CapabilityError,
+        _sha256_json,
+        approve_assessment,
+        assessment_authorization,
+    )
+
+    canvas = _prepare(db, user)
+    result = _assess(db, canvas, user)
+    if approved:
+        approve_assessment(db, canvas, user, result["execution_id"])
+
+    content = deepcopy(canvas.content)
+    manifest = content["capability_manifest"]
+    legacy_policy = {
+        "task_policy": manifest.get("task_policy") or "",
+        "decision_options": manifest.get("decision_options") or [],
+        "teaching_context": manifest.get("teaching_context") or {},
+        "assessment_mode": manifest.get("assessment_mode") or "",
+        "decision_rules": manifest.get("decision_rules") or [],
+    }
+    content["assessment_review"]["policy_revision"] = _sha256_json(
+        legacy_policy)[:16]
+    canvas.content = content
+    db.commit()
+
+    auth = assessment_authorization(canvas, db=db)
+    assert auth["state"] == "stale_assessment"
+
+    with pytest.raises(CapabilityError) as exc_info:
+        approve_assessment(db, canvas, user, result["execution_id"])
+    assert exc_info.value.code == "stale_assessment"
+
+    fresh = _assess(db, canvas, user)
+    assert fresh["execution_id"] != result["execution_id"]
+    assert fresh["certified"] is True
+    assert fresh["authorized"] is False
+    db.expire_all()
+    auth = assessment_authorization(canvas, db=db)
+    assert auth["state"] != "stale_assessment"
+
+
+def test_malformed_numeric_amounts_require_review(db, user):
+    from core.canvas_capability_service import bind_dataset
+
+    canvas = _prepare(db, user)
+    bind_dataset(
+        db, canvas, user,
+        ["Ref", "Amount", "Status", "Note"],
+        [
+            ["R-1", "1__00", "Open", "alpha"],
+            ["R-2", "1e999", "Open", "beta"],
+            ["R-3", "1.50e2", "Open", "gamma"],
+        ],
+        source={"file_name": "numbers.csv", "sha256": "test-sha"},
+    )
+
+    result = _assess(db, canvas, user)
+    by_subject = {item["subject_id"]: item for item in result["assessments"]}
+    assert by_subject["R-1"]["decision"] == "REVIEW"
+    assert by_subject["R-1"]["unresolved_requirements"]
+    assert by_subject["R-2"]["decision"] == "REVIEW"
+    assert by_subject["R-2"]["unresolved_requirements"]
+    assert by_subject["R-3"]["decision"] == "APPROVE"

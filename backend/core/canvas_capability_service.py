@@ -607,6 +607,7 @@ def manifest_revision(manifest: Dict[str, Any]) -> str:
 
 
 def policy_revision(manifest: Dict[str, Any]) -> str:
+    manifest = manifest if isinstance(manifest, dict) else {}
     policy = {
         "task_policy": manifest.get("task_policy") or "",
         "decision_options": manifest.get("decision_options") or [],
@@ -620,7 +621,27 @@ def policy_revision(manifest: Dict[str, Any]) -> str:
     # manifests intentionally keep the prior hash.
     if manifest.get("assessment_mode") == "deterministic":
         policy["assessment_mode"] = "deterministic"
-        policy["decision_rules"] = manifest.get("decision_rules") or []
+        decision_rules = manifest.get("decision_rules") or []
+        policy["decision_rules"] = decision_rules
+        # Numeric comparison semantics are part of the effective policy only
+        # when the rules actually use a comparison operator. Older manifests
+        # without one keep their prior revision.
+        numeric_ops = {"gt", "gte", "lt", "lte", "eq", "ne"}
+        if isinstance(decision_rules, list):
+            for rule in decision_rules:
+                if not isinstance(rule, dict):
+                    continue
+                conditions = rule.get("when")
+                if not isinstance(conditions, list):
+                    continue
+                if any(
+                    isinstance(condition, dict)
+                    and isinstance(condition.get("op"), str)
+                    and condition["op"].strip().lower() in numeric_ops
+                    for condition in conditions
+                ):
+                    policy["numeric_semantics_version"] = 1
+                    break
     return _sha256_json(policy)[:16]
 
 
@@ -1305,7 +1326,7 @@ def validate_manifest(manifest: Any) -> Dict[str, Any]:
             raise CapabilityError(
                 "invalid_manifest",
                 "deterministic assessment requires decision_rules.")
-        from core.assessment_rules import OPS
+        from core.assessment_rules import OPS, validate_condition_operand
 
         if "REVIEW" not in {
                 str(item).strip().upper() for item in decisions}:
@@ -1314,26 +1335,43 @@ def validate_manifest(manifest: Any) -> Dict[str, Any]:
                 "deterministic assessment requires a REVIEW fallback "
                 "decision.")
         for index, rule in enumerate(rules):
+            rule_number = index + 1
             if not isinstance(rule, dict):
                 raise CapabilityError(
                     "invalid_manifest",
-                    f"decision_rules[{index}] must be an object.")
+                    f"decision rule {rule_number} must be an object.")
             if str(rule.get("decision") or "").strip().upper() not in {
                     str(item).strip().upper() for item in decisions}:
                 raise CapabilityError(
                     "invalid_manifest",
-                    f"decision_rules[{index}] decision is not allowed.")
+                    f"decision rule {rule_number} decision is not allowed.")
             conditions = rule.get("when")
             if not isinstance(conditions, list) or not conditions:
                 raise CapabilityError(
                     "invalid_manifest",
-                    f"decision_rules[{index}] requires conditions.")
-            for condition in conditions:
-                if (not isinstance(condition, dict)
-                        or str(condition.get("op") or "").lower() not in OPS):
+                    f"decision rule {rule_number} requires conditions.")
+            for condition_number, condition in enumerate(
+                    conditions, start=1):
+                if not isinstance(condition, dict):
                     raise CapabilityError(
                         "invalid_manifest",
-                        f"decision_rules[{index}] has an invalid condition.")
+                        f"decision rule {rule_number} condition "
+                        f"{condition_number} must be an object.")
+                op = str(condition.get("op") or "").lower()
+                if op not in OPS:
+                    raise CapabilityError(
+                        "invalid_manifest",
+                        f"decision rule {rule_number} condition "
+                        f"{condition_number} has unsupported op '{op}'.")
+                try:
+                    validate_condition_operand(
+                        op, condition,
+                        rule_number=rule_number,
+                        condition_number=condition_number,
+                    )
+                except ValueError as exc:
+                    raise CapabilityError(
+                        "invalid_manifest", str(exc)) from exc
     typed_fields: List[Dict[str, Any]] = []
     typed_actions: List[Dict[str, Any]] = []
     if version == 2:
@@ -1395,6 +1433,7 @@ def sanitize_capability_copy(content: Any, new_canvas_id: str) -> Any:
         "subject_field": (manifest.get("data_binding") or {}).get("subject_field", ""),
         "measure_field": (manifest.get("data_binding") or {}).get("measure_field", ""),
         "status_field": (manifest.get("data_binding") or {}).get("status_field", ""),
+        "currency_field": (manifest.get("data_binding") or {}).get("currency_field", ""),
         "resource_id": f"canvas:{new_canvas_id}",
         "source_version": "",
     }
@@ -2438,7 +2477,6 @@ def calculate_operation(db, canvas: Canvas, user: Any, ask: str) -> Dict[str, An
         )
     # Calculation is over the COMPLETE eligible dataset, never the displayed
     # page. The display cap remains for selection rendering only.
-    selected, _resolved = _select(df, columns, ask_text, max_rows=len(df))
     physical = [c for c in columns if c != "__sheet_row"]
     measure = "" if is_count else _resolve_measure(physical, ask_text, manifest)
     if not is_count and not measure:
@@ -2447,15 +2485,38 @@ def calculate_operation(db, canvas: Canvas, user: Any, ask: str) -> Dict[str, An
             "Name the numeric measure to sum explicitly; no column was guessed.",
             columns=physical,
         )
+    binding = manifest.get("data_binding") or {}
+    currency_field = str(binding.get("currency_field") or "")
+    if not is_count and currency_field and currency_field not in physical:
+        raise CapabilityError(
+            "missing_currency_field",
+            f"The configured currency field '{currency_field}' is not in this "
+            "dataset. Update the data binding to a real currency column or clear "
+            "the mapping; no total was computed.",
+            columns=physical,
+        )
+    # The selection projection only keeps the columns the ask named. Sums also
+    # need every role column so currency, status, and identity are not dropped.
+    required_columns = None
+    if not is_count:
+        required_columns = [
+            measure,
+            str(binding.get("subject_field") or ""),
+            currency_field,
+            str(binding.get("status_field") or ""),
+        ]
+    selected, _resolved = _select(
+        df, columns, ask_text, max_rows=len(df),
+        required_columns=required_columns,
+    )
     records = [
         {"__sheet_row": row.get("row"), **(row.get("cells") or {})}
         for row in (selected.get("rows") or [])
     ]
-    binding = manifest.get("data_binding") or {}
     roles = {
         "identity_column": str(binding.get("subject_field") or ""),
         "status_column": str(binding.get("status_field") or ""),
-        "currency_column": str(binding.get("currency_field") or ""),
+        "currency_column": currency_field,
     }
     source = _dataset_source(canvas)
     upstream = source.get("upstream") or {}
@@ -4700,21 +4761,22 @@ def _canvas_cas_predicates(
     if dialect == "postgresql":
         predicates = [
             func.coalesce(
-                Canvas.content["capability_revision"].astext, "0")
+                Canvas.content["capability_revision"].as_string(), "0")
             == str(revision),
         ]
         if source_version:
             predicates.append(
-                Canvas.content["dataset"]["source"]["source_version"].astext
+                Canvas.content["dataset"]["source"][
+                    "source_version"].as_string()
                 == str(source_version))
         if manifest_revision:
             predicates.append(
                 Canvas.content["capability_manifest"][
-                    "manifest_revision"].astext == str(manifest_revision))
+                    "manifest_revision"].as_string() == str(manifest_revision))
         if clarification_id:
             predicates.append(
                 Canvas.content["capability_derive_clarification"][
-                    "id"].astext == str(clarification_id))
+                    "id"].as_string() == str(clarification_id))
         return predicates
     raise CapabilityError(
         "cas_unsupported",
@@ -4794,10 +4856,12 @@ def _assessment_cas_predicates(
         )
     if dialect == "postgresql":
         return (
-            Canvas.content["capability_revision"].astext == str(revision),
-            Canvas.content["assessment_review"]["execution_id"].astext
+            Canvas.content["capability_revision"].as_string()
+            == str(revision),
+            Canvas.content["assessment_review"]["execution_id"].as_string()
             == execution_id,
-            Canvas.content["assessment_review"]["assessment_revision"].astext
+            Canvas.content["assessment_review"][
+                "assessment_revision"].as_string()
             == str(assessment_revision),
         )
     return None
@@ -4905,6 +4969,17 @@ def _assessment_authorization_state(
         }
 
     binding = _assessment_binding(record, digest)
+    if str(manifest.get("assessment_mode") or "model").strip().lower() == "deterministic":
+        try:
+            validate_manifest(manifest)
+        except CapabilityError:
+            return {
+                "state": "stale_assessment",
+                "reason": (
+                    "Correct the invalid decision rule, save it and run a new assessment."
+                ),
+                "binding": binding,
+            }
     # Current authority is re-evaluated from live state, never from the
     # assessment's stored review_required flag. Qualification, task scope AND
     # the owner's present autonomy gate must all still permit this operation.
@@ -5426,10 +5501,66 @@ def decisions_operation(canvas: Canvas, db=None, user: Any = None) -> Dict[str, 
     }
 
 
-def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
+def _safe_measure_value(value: Any) -> Any:
+    import re
+    from decimal import Decimal, InvalidOperation
+
+    if isinstance(value, bool) or not (
+            isinstance(value, str) or type(value) in (int, float)):
+        return value
+    is_text = isinstance(value, str)
+    text = value if is_text else str(value)
+    stripped = text.strip()
+    unsafe = value if is_text else text
+    if is_text and (stripped.startswith("+") or "e" in stripped.lower()):
+        return unsafe
+    if "," in stripped:
+        if not re.fullmatch(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?", stripped):
+            return unsafe
+        stripped = stripped.replace(",", "")
+    elif not re.fullmatch(
+            r"-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+            if not is_text else
+            r"-?(?:\d+(?:\.\d*)?|\.\d+)",
+            stripped):
+        return unsafe
+    try:
+        number = Decimal(stripped)
+    except (InvalidOperation, ValueError):
+        return unsafe
+    if not number.is_finite():
+        return unsafe
+    significant = list(number.as_tuple().digits)
+    while len(significant) > 1 and significant[-1] == 0:
+        significant.pop()
+    if len(significant) > 15:
+        return unsafe
+    if number and not -307 <= number.adjusted() <= 307:
+        return unsafe
+    try:
+        if Decimal(format(float(number), ".16g")) != number:
+            return unsafe
+    except (InvalidOperation, ValueError, OverflowError):
+        return unsafe
+    if number == number.to_integral_value():
+        return int(number)
+    return float(number)
+
+
+def export_operation(
+    db,
+    canvas: Canvas,
+    user: Any,
+    *,
+    expected_revision=None,
+    manifest_revision_value=None,
+    source_version=None,
+) -> Dict[str, Any]:
     import openpyxl
     from core.office_service import _validate_office_path
 
+    canvas = _reload_canvas(db, canvas)
+    original_content = copy.deepcopy(_canvas_content(canvas))
     manifest = _require_effective(canvas, "export")
     _require_approval(canvas, manifest, "export", user)
     _assert_bound_source_access(db, canvas, user)
@@ -5440,6 +5571,32 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     columns = list(dataset.get("columns") or [])
     rows = dataset.get("rows") or []
     source = _dataset_source(canvas)
+    if expected_revision is not None:
+        if int(expected_revision) != current_revision(canvas):
+            raise CapabilityError(
+                "stale_revision",
+                f"Expected revision {expected_revision} but canvas is at "
+                f"{current_revision(canvas)}. Nothing was exported.",
+                409,
+            )
+    if manifest_revision_value is not None:
+        if str(manifest_revision_value or "") != str(
+                manifest.get("manifest_revision") or ""):
+            raise CapabilityError(
+                "stale_manifest",
+                "The typed fields or rules changed after this export was "
+                "prepared. Reload the manifest and try again.",
+                409,
+            )
+    if source_version is not None:
+        if str(source_version or "") != str(
+                source.get("source_version") or ""):
+            raise CapabilityError(
+                "stale_source",
+                "The source data changed after this export was prepared. "
+                "Reload the dataset and try again.",
+                409,
+            )
     binding = manifest.get("teaching_binding") or {}
     teaching = {}
     if binding.get("agent_id"):
@@ -5486,14 +5643,15 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     office_dir = resolve_local_path(os.getenv("ATOM_OFFICE_DIR") or os.path.join("data", "office"))
     office_dir.mkdir(parents=True, exist_ok=True)
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in canvas.name)[:50] or "canvas"
-    target = _validate_office_path(str(office_dir / f"{safe}-{canvas.id[:8]}.xlsx"))
+    target = _validate_office_path(
+        str(office_dir / f"{safe}-{canvas.id[:8]}-{uuid.uuid4().hex}.xlsx")
+    )
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Data"
     ws.append(columns)
     measure_field = str((manifest.get("data_binding") or {}).get("measure_field") or "")
     numeric_fields = {measure_field} if measure_field else set()
-    import re as _re
     for row in rows:
         ws.append(list(row))
         excel_row = ws.max_row
@@ -5505,12 +5663,12 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
                 cell.value = value
                 cell.data_type = "s"
                 continue
-            if column in numeric_fields and isinstance(value, str):
-                text = value.strip().replace(",", "")
-                if _re.fullmatch(r"-?\d+", text):
-                    cell.value = int(text)
-                elif _re.fullmatch(r"-?\d*\.\d+", text):
-                    cell.value = float(text)
+            if column in numeric_fields and not isinstance(value, bool) and (
+                    isinstance(value, str) or type(value) in (int, float)):
+                converted = _safe_measure_value(value)
+                cell.value = converted
+                if isinstance(converted, str):
+                    cell.data_type = "s"
     spreadsheet_spec = (teaching or {}).get("spec") or {}
     if spreadsheet_spec:
         from openpyxl.styles import Font
@@ -5534,34 +5692,85 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     meta.append(["source_resource_id", source.get("resource_id")])
     meta.append(["source_file", source.get("file_name")])
     meta.append(["source_version", source.get("source_version")])
+    upstream = source.get("upstream")
+    if isinstance(upstream, dict):
+        for label, key in (
+            ("upstream_provider", "provider"),
+            ("upstream_external_id", "external_id"),
+            ("upstream_sheet_name", "sheet_name"),
+            ("upstream_content_hash", "content_hash"),
+        ):
+            value = upstream.get(key)
+            if value is None:
+                continue
+            meta.append([label, str(value)])
+            meta.cell(row=meta.max_row, column=2).data_type = "s"
     meta.append(["manifest_revision", manifest.get("manifest_revision")])
+    meta.append([
+        "capability_revision",
+        int(original_content.get("capability_revision") or 0),
+    ])
     meta.append(["policy_revision", policy_revision(manifest)])
     meta.append(["exported_at", _now().isoformat()])
-    wb.save(target)
-    content = _canvas_content(canvas)
-    exports = [str(p) for p in (content.get("capability_exports") or [])]
-    if str(target) not in exports:
-        exports.append(str(target))
-    content["capability_exports"] = exports[-10:]
-    canvas.content = content
-    _audit(db, canvas, user, "capability_export", {
-        "artifact": target,
-        "source_version": source.get("source_version"),
-        "rows": len(rows),
-        "teaching": teaching,
-    })
-    db.commit()
+    created = False
+    try:
+        with open(target, "xb") as handle:
+            created = True
+            wb.save(handle)
+        sha256 = hashlib.sha256(Path(target).read_bytes()).hexdigest()
+        content = copy.deepcopy(original_content)
+        exports = [str(p) for p in (content.get("capability_exports") or [])]
+        if str(target) not in exports:
+            exports.append(str(target))
+        content["capability_exports"] = exports[-10:]
+        _audit(db, canvas, user, "capability_export", {
+            "artifact": target,
+            "sha256": sha256,
+            "capability_revision":
+                int(original_content.get("capability_revision") or 0),
+            "manifest_revision": manifest.get("manifest_revision"),
+            "source_version": source.get("source_version"),
+            "content": content,
+            "rows": len(rows),
+            "teaching": teaching,
+        })
+        result = db.execute(
+            update(Canvas)
+            .where(Canvas.id == canvas.id, Canvas.content == original_content)
+            .values(content=content)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            raise CapabilityError(
+                "concurrent_edit",
+                "Canvas changed during export. Refresh and export again.",
+                409,
+            )
+    except Exception:
+        db.rollback()
+        if created:
+            try:
+                Path(target).unlink()
+            except OSError:
+                pass
+        raise
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return {
         "success": True,
         "operation": "export",
         "canvas_id": canvas.id,
+        "revision": int(original_content.get("capability_revision") or 0),
         "artifact": {
             "file_path": target,
             "file_name": Path(target).name,
             "format": "xlsx",
             "rows": len(rows),
             "columns": columns,
-            "sha256": hashlib.sha256(Path(target).read_bytes()).hexdigest(),
+            "sha256": sha256,
         },
         "source": source,
         "manifest_revision": manifest.get("manifest_revision"),

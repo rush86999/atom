@@ -21,6 +21,7 @@ import {
   isQualificationReviewPending,
   qualificationStateLabel,
   requestQualificationReview,
+  appendTrainingTask,
   SelfDirectedAgentProgress,
   rejectTrainingProposal,
   teachAgent,
@@ -553,7 +554,7 @@ export function TrainingPanel({
   };
 
   const handleSaveLesson = async () => {
-    if (!session) return;
+    if (!session || lessonBusy || taskBusy) return;
     setLessonBusy(true);
     setError(null);
     setNotice(null);
@@ -575,13 +576,16 @@ export function TrainingPanel({
   // over the training chat (session id keys the recorded episode) and lands
   // in the lesson plan for the training record.
   const handleSuggestTask = async () => {
-    if (!session || !agent || !taskText.trim()) return;
+    if (!session || !agent || !taskText.trim() || taskBusy || lessonBusy) return;
+    const task = taskText.trim();
+    const taskLine = `Supervisor task: ${task}`;
+    const supervisorNote = `Supervisor suggested task: ${task}`;
     setTaskBusy(true);
     setError(null);
     setNotice(null);
     try {
       const resp = await apiClient.post("/api/chat/message", {
-        message: `Supervisor task: ${taskText.trim()}`,
+        message: taskLine,
         user_id: getCurrentUserId(),
         session_id: `training-chat-${session.id}`,
         agent_id: agent.id,
@@ -594,17 +598,29 @@ export function TrainingPanel({
         retry: false,
       });
       if ((resp as any)?.status === 403 || (resp as any)?.status === 401) throw new Error("Not allowed");
-      const plan = { ...(session.lesson_plan ?? {}) } as Record<string, unknown>;
-      const tasks = Array.isArray(plan.tasks) ? [...(plan.tasks as string[])] : [];
-      tasks.push(`Supervisor task: ${taskText.trim()}`);
-      plan.tasks = tasks;
+      const status = (resp as any)?.status;
+      if (typeof status === "number" && (status < 200 || status >= 300)) {
+        throw new Error(`Task send failed (${status})`);
+      }
+      if ((resp as any)?.data?.success === false) {
+        throw new Error("Task send was not accepted");
+      }
+      // The task is already delivered: keep it in the local draft even if
+      // persisting it to the lesson plan fails below.
+      setLessonDraft((draft) => ({
+        ...draft,
+        tasks: draft.tasks ? `${draft.tasks}\n${taskLine}` : taskLine,
+      }));
+      setTaskText("");
       try {
-        await updateTrainingGuidance(session.id, plan, `Supervisor suggested task: ${taskText.trim()}`);
+        await appendTrainingTask(session.id, taskLine, supervisorNote);
       } catch {
-        /* lesson persistence is best-effort, same as /approvals */
+        setError(
+          `Task sent to ${agent.name} — but it was not saved to the lesson plan. Use Save lesson to save it. Do not resend the task.`
+        );
+        return;
       }
       setNotice(`Task sent to ${agent.name} — it will work it in the training chat.`);
-      setTaskText("");
       await load();
     } catch (e) {
       setError(`Task send failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -893,7 +909,7 @@ export function TrainingPanel({
                     aria-label="Lesson tasks"
                     data-testid="lesson-tasks-input"
                   />
-                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleSaveLesson} disabled={lessonBusy} data-testid="lesson-save">
+                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleSaveLesson} disabled={lessonBusy || taskBusy} data-testid="lesson-save">
                     {lessonBusy ? "Saving…" : "Save lesson"}
                   </Button>
                 </div>
@@ -913,6 +929,14 @@ export function TrainingPanel({
                   {typeof session.performance_score === "number" && ` Score: ${(session.performance_score * 100).toFixed(0)}%.`}
                 </p>
               )}
+              {session.status === "completed" && isSupervisor && session.supervisor_feedback?.trim() && (
+                <details className="mt-1 text-[11px] text-muted-foreground" data-testid="supervisor-feedback">
+                  <summary className="cursor-pointer">Supervisor feedback</summary>
+                  <p className="mt-1 whitespace-pre-wrap break-words" data-testid="supervisor-feedback-text">
+                    {session.supervisor_feedback}
+                  </p>
+                </details>
+              )}
 
               {/* Suggest a task → training chat (records the supervised pass) */}
               {isSupervisor && sessionActive && (
@@ -927,7 +951,7 @@ export function TrainingPanel({
                       data-testid="suggest-task-input"
                       onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), handleSuggestTask())}
                     />
-                    <Button size="sm" className="h-7 text-xs" onClick={handleSuggestTask} disabled={taskBusy || !taskText.trim()} data-testid="suggest-task-send">
+                    <Button size="sm" className="h-7 text-xs" onClick={handleSuggestTask} disabled={taskBusy || lessonBusy || !taskText.trim()} data-testid="suggest-task-send">
                       {taskBusy ? "…" : "Send"}
                     </Button>
                   </div>

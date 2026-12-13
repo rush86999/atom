@@ -19,6 +19,7 @@ jest.mock("@/lib/assignment-api", () => ({
   recordAssignmentResponse: jest.fn(),
   approveAssignmentStep: jest.fn(),
   reconcileAssignmentStep: jest.fn(),
+  uploadAssignmentSource: jest.fn(),
 }));
 
 import {
@@ -35,6 +36,7 @@ import {
   recordAssignmentResponse,
   resolveAssignmentGap,
   resumeAssignment,
+  uploadAssignmentSource,
   recheckAssignmentRead,
 } from "@/lib/assignment-api";
 import { AssignmentPanel } from "../AssignmentPanel";
@@ -48,6 +50,12 @@ function launchResult(request: any): any {
     launch_operation_id: "assignment-launch:original",
     launch_verification: { status: "already_applied", effect: "committed", audit_id: "assignment-launch:original" } } };
 }
+const sourceOptionKey = (
+  datasetName: string | undefined,
+  sheet: string | undefined,
+  source: string,
+  externalId: string,
+) => JSON.stringify([datasetName || "", sheet || "", source, externalId]);
 function connectedReadPlanningError(
   shape: "direct" | "technical" | "detail" | "technical-detail",
   status = 422,
@@ -231,6 +239,109 @@ beforeEach(() => {
   (resumeAssignment as jest.Mock).mockResolvedValue(detail);
   (cancelAssignment as jest.Mock).mockResolvedValue(detail);
   (reconcileAssignmentStep as jest.Mock).mockResolvedValue(detail);
+});
+
+const makeUploadFile = (name = "new.xlsx", content = "name,value\nnew,1") =>
+  new File([content], name, {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+
+test("uploads a new assignment source and keeps the catalog selection unchanged", async () => {
+  render(<AssignmentPanel />);
+
+  const uploadInput = (await screen.findByTestId("assignment-source-upload")) as HTMLInputElement;
+  const sourceSelect = (await screen.findByTestId("assignment-source-select")) as HTMLSelectElement;
+  await waitFor(() => expect(sourceSelect.value).not.toBe(""));
+  const originalSourceValue = sourceSelect.value;
+
+  (uploadAssignmentSource as jest.Mock).mockResolvedValue({});
+
+  expect(uploadInput.files).toHaveLength(0);
+  expect(sourceSelect.value).toBe(originalSourceValue);
+
+  fireEvent.change(uploadInput, { target: { files: [makeUploadFile()] } });
+
+  await waitFor(() => {
+    expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
+      "Uploaded new.xlsx. Check the selected file and sheet before starting. If missing, refresh or search for it.",
+    );
+  });
+  await waitFor(() => expect(uploadInput).toBeEnabled());
+
+  expect(sourceSelect.value).toBe(originalSourceValue);
+});
+
+test("shows a catalog refresh error after upload and clears it when Refresh data succeeds", async () => {
+  const user = userEvent.setup();
+  const catalog = [{
+    dataset_name: "supplier-invoices",
+    sheet: "Invoices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "invoice-drive-1",
+    source_version: "v1",
+  }];
+  (listAssignmentSources as jest.Mock)
+    .mockResolvedValueOnce(catalog)
+    .mockRejectedValueOnce(new Error("catalog refresh failed"))
+    .mockResolvedValue(catalog);
+  (uploadAssignmentSource as jest.Mock).mockResolvedValue({});
+
+  render(<AssignmentPanel />);
+
+  const uploadInput = (await screen.findByTestId("assignment-source-upload")) as HTMLInputElement;
+  const sourceSelect = (await screen.findByTestId("assignment-source-select")) as HTMLSelectElement;
+  await waitFor(() => expect(sourceSelect.value).not.toBe(""));
+  const originalSourceValue = sourceSelect.value;
+
+  fireEvent.change(uploadInput, { target: { files: [makeUploadFile()] } });
+
+  await waitFor(() => {
+    expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
+      "Uploaded new.xlsx. Check the selected file and sheet before starting. If missing, refresh or search for it.",
+    );
+    expect(screen.getByTestId("assignment-source-search-error")).toBeInTheDocument();
+  });
+  await waitFor(() => expect(uploadInput).toBeEnabled());
+
+  await user.click(screen.getByRole("button", { name: /refresh data/i }));
+
+  await waitFor(() => {
+    expect(screen.queryByTestId("assignment-source-search-error")).not.toBeInTheDocument();
+  });
+  await waitFor(() => expect(uploadInput).toBeEnabled());
+
+  expect(sourceSelect.value).toBe(originalSourceValue);
+});
+
+test("clears the previous upload notice when a second upload fails", async () => {
+  (uploadAssignmentSource as jest.Mock)
+    .mockResolvedValueOnce({})
+    .mockRejectedValueOnce(new Error("second upload failed"));
+
+  render(<AssignmentPanel />);
+
+  const uploadInput = (await screen.findByTestId("assignment-source-upload")) as HTMLInputElement;
+
+  fireEvent.change(uploadInput, { target: { files: [makeUploadFile()] } });
+
+  await waitFor(() => {
+    expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
+      "Uploaded new.xlsx. Check the selected file and sheet before starting. If missing, refresh or search for it.",
+    );
+  });
+  await waitFor(() => expect(uploadInput).toBeEnabled());
+
+  fireEvent.change(uploadInput, {
+    target: { files: [makeUploadFile("failed.xlsx", "name,value\nfailed,1")] },
+  });
+
+  await waitFor(() => {
+    expect(screen.getByText(/second upload failed/i)).toBeInTheDocument();
+    const notice = screen.queryByTestId("assignment-notice");
+    expect(notice?.textContent ?? "").not.toContain("Uploaded new.xlsx");
+  });
+  await waitFor(() => expect(uploadInput).toBeEnabled());
 });
 
 test("duplicated summary objectives show local time with dateTime and a short run label", async () => {
@@ -767,7 +878,7 @@ test("explicit sum mode warns that the sum covers the whole source", async () =>
   expect(warning.textContent).toContain("whole source");
   expect(warning.textContent).toContain("every selected row");
   expect(warning.textContent).toContain("one currency across all selected rows");
-  expect(warning.textContent).toContain("without a currency, choose Document.");
+  expect(warning.textContent).toContain("unit column, choose Sum measurements.");
   expect(screen.queryByTestId("assignment-guided-quote"))
     .not.toBeInTheDocument();
   await screen.findByRole("option", { name: "Sum Total" });
@@ -820,6 +931,7 @@ test("non-sales expense report sum uses the requested total without quote fields
       "Quote line items",
       "Sum source rows",
       "Count source rows",
+      "Sum measurements",
       "Advanced quote JSON",
     ]);
   fireEvent.change(modeSelect, { target: { value: "sum" } });
@@ -1008,6 +1120,80 @@ test("scoped expense sum totals only exact matching rows", async () => {
     },
   });
   expect(body.calculation.line_items).toBeUndefined();
+});
+
+test("filtered measurement sum requires an expected unit and sends unit details without sending", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "energy-list",
+    sheet: "Usage",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "usage-1",
+    source_version: "v1",
+    columns: ["Status", "Usage", "Unit"],
+    numeric_columns: ["Usage"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Sum open usage measurements for review" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  expect(screen.getByRole("option", { name: "Document + total reply" }))
+    .toBeInTheDocument();
+  const modeSelect = screen.getByLabelText("Total source");
+  expect(within(modeSelect).getByRole("option", { name: "Sum measurements" }))
+    .toBeInTheDocument();
+  fireEvent.change(modeSelect, { target: { value: "measurement" } });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-column"), {
+    target: { value: "Status" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-value"), {
+    target: { value: "Open" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "Usage" },
+  });
+  fireEvent.change(screen.getByLabelText("Unit column"), {
+    target: { value: "Unit" },
+  });
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Expected unit"), {
+    target: { value: "kWh" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.deliverables).toEqual([
+    { kind: "document", description: "Sum open usage measurements for review" },
+    {
+      kind: "email_draft",
+      description: "Reply for review",
+      subject: "Requested total",
+      reply_from_total: true,
+    },
+  ]);
+  expect(body.calculation).toEqual({
+    aggregate: {
+      operation: "sum",
+      value_column: "Usage",
+      unit_column: "Unit",
+      measurement_unit: "kWh",
+      filters: [{ column: "Status", operator: "eq", value: "Open" }],
+    },
+  });
+  expect((apiClient.post as jest.Mock).mock.calls.some(
+    ([path]) => path !== "/api/assignments" && /send/i.test(String(path))))
+    .toBe(false);
 });
 
 test("filtered document_reply count with no numeric columns uses the requested row count without sending", async () => {
@@ -1202,14 +1388,14 @@ test("row scope resets on source change and successful launch", async () => {
     target: { value: "Travel" },
   });
   fireEvent.change(screen.getByTestId("assignment-source-select"), {
-    target: { value: "other-report::Other" },
+    target: { value: sourceOptionKey("other-report", "Other", "onedrive", "other-1") },
   });
   await waitFor(() =>
     expect(screen.getByTestId("assignment-row-scope-column")).toHaveValue(""));
   expect(screen.queryByTestId("assignment-row-scope-value"))
     .not.toBeInTheDocument();
   fireEvent.change(screen.getByTestId("assignment-source-select"), {
-    target: { value: "expense-report::Expenses" },
+    target: { value: sourceOptionKey("expense-report", "Expenses", "onedrive", "expenses-1") },
   });
   await screen.findByRole("option", { name: "Sum Amount" });
   fireEvent.change(screen.getByTestId("assignment-measure-select"), {
@@ -1241,6 +1427,63 @@ test("row scope resets on source change and successful launch", async () => {
   expect(screen.getByTestId("assignment-row-scope-column")).toHaveValue("");
   expect(screen.queryByTestId("assignment-row-scope-value"))
     .not.toBeInTheDocument();
+});
+
+test("applied aggregate shows calculation sources without exposing raw data", async () => {
+  const scoped = JSON.parse(JSON.stringify(detail));
+  const step = scoped.assignment.steps[0];
+  step.step_id = "step-aggregate";
+  step.result_value = "1";
+  step.status = "applied";
+  step.aggregate_proof = {
+    operation: "sum",
+    unit_column: "Unit",
+    sources: [
+      {
+        sheet: "Usage",
+        version: "usage-2026-12-12T00:00:00.000Z-full",
+        selected_count: 0,
+      },
+      {
+        sheet: "Charges",
+        version: "charges-2026-12-12T00:00:00.000Z-full",
+        selected_count: 1,
+      },
+    ],
+    filter_values: ["secret-filter"],
+    raw_rows: [{ secret: "secret-row" }],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const proof = await screen.findByTestId(
+    "assignment-aggregate-proof-step-aggregate",
+  );
+
+  expect(proof.hasAttribute("open")).toBe(false);
+  expect(proof.textContent).toContain("Calculation sources");
+  expect(proof.textContent).toContain("sum");
+  expect(proof.textContent).toContain("Unit column: Unit");
+  expect(proof.textContent).toContain("Usage");
+  expect(proof.textContent).toContain("0 rows");
+  expect(proof.textContent).toContain("Charges");
+  expect(proof.textContent).toContain("1 row");
+  expect(proof.textContent).toContain(
+    "usage-2026-12-12T00:00:00.000Z-full",
+  );
+  expect(proof.textContent).toContain(
+    "charges-2026-12-12T00:00:00.000Z-full",
+  );
+  expect(proof.textContent).not.toContain("secret-filter");
+  expect(proof.textContent).not.toContain("secret-row");
+  expect(
+    Array.from(proof.querySelectorAll(".break-all")).map(
+      (node) => node.textContent,
+    ),
+  ).toEqual([
+    "usage-2026-12-12T00:00:00.000Z-full",
+    "charges-2026-12-12T00:00:00.000Z-full",
+  ]);
 });
 
 test("applied result shows an exact row scope match without exposing the value", async () => {
@@ -1550,7 +1793,7 @@ test("source price mapping resets on source change and successful launch", async
     { target: { value: "Currency" } });
 
   fireEvent.change(screen.getByTestId("assignment-source-select"), {
-    target: { value: "price-list-b::Prices" },
+    target: { value: sourceOptionKey("price-list-b", "Prices", "onedrive", "price-b") },
   });
   await waitFor(() =>
     expect(screen.getByTestId(
@@ -1777,7 +2020,7 @@ test("header currency price lookup requires explicit confirmation and resets on 
   await waitFor(() =>
     expect(screen.getByTestId("assignment-source-select")).toBeEnabled());
   fireEvent.change(screen.getByTestId("assignment-source-select"), {
-    target: { value: "price-list-b::Prices" },
+    target: { value: sourceOptionKey("price-list-b", "Prices", "onedrive", "price-b") },
   });
   await waitFor(() => expect(screen.getByTestId(
     "assignment-quote-price-lookup-item-column")).toHaveValue(""));
@@ -2745,19 +2988,19 @@ test("an open-question source choice stays independent of the new assignment dra
     { target: { value: "Currency" } });
 
   expect(screen.getByTestId("assignment-source-select"))
-    .toHaveValue("price-list-a::Prices");
+    .toHaveValue(sourceOptionKey("price-list-a", "Prices", "onedrive", "price-a"));
   fireEvent.change(screen.getByTestId("assignment-answer-source-select"), {
-    target: { value: "price-list-b::Prices" },
+    target: { value: sourceOptionKey("price-list-b", "Prices", "onedrive", "price-b") },
   });
 
   expect(screen.getByTestId("assignment-answer-source-select"))
-    .toHaveValue("price-list-b::Prices");
+    .toHaveValue(sourceOptionKey("price-list-b", "Prices", "onedrive", "price-b"));
   expect(screen.getByTestId("assignment-selected-source-name"))
     .toHaveTextContent(`${selectedFileName} / Prices`);
   expect(screen.getByTestId("assignment-answer-source-name"))
     .toHaveTextContent(`${answerFileName} / Prices`);
   expect(screen.getByTestId("assignment-source-select"))
-    .toHaveValue("price-list-a::Prices");
+    .toHaveValue(sourceOptionKey("price-list-a", "Prices", "onedrive", "price-a"));
   expect(screen.getByTestId(
     "assignment-quote-price-lookup-item-column")).toHaveValue("Item");
   expect(screen.getByTestId(
@@ -2815,9 +3058,9 @@ test("finding an older worksheet keeps selections, draft and row scope and does 
   render(<AssignmentPanel />);
   const sourceSelect = await screen.findByTestId("assignment-source-select");
   await waitFor(() =>
-    expect(sourceSelect).toHaveValue("current-report::Current"));
+    expect(sourceSelect).toHaveValue(sourceOptionKey("current-report", "Current", "onedrive", "current-1")));
   fireEvent.change(sourceSelect, {
-    target: { value: "other-report::Other" },
+    target: { value: sourceOptionKey("other-report", "Other", "onedrive", "other-1") },
   });
   fireEvent.change(screen.getByTestId("assignment-objective-input"), {
     target: { value: "Keep this draft" },
@@ -2837,7 +3080,7 @@ test("finding an older worksheet keeps selections, draft and row scope and does 
   const answerSelect = await screen.findByTestId(
     "assignment-answer-source-select");
   fireEvent.change(answerSelect, {
-    target: { value: "other-report::Other" },
+    target: { value: sourceOptionKey("other-report", "Other", "onedrive", "other-1") },
   });
 
   expect(listAssignmentSources).toHaveBeenCalledTimes(1);
@@ -2851,7 +3094,7 @@ test("finding an older worksheet keeps selections, draft and row scope and does 
   expect(screen.getByTestId("assignment-source-search-status").textContent)
     .toContain("Choose a result in the source lists below");
   expect((listAssignmentSources as jest.Mock).mock.calls[1]).toEqual(["older"]);
-  expect(sourceSelect).toHaveValue("other-report::Other");
+  expect(sourceSelect).toHaveValue(sourceOptionKey("other-report", "Other", "onedrive", "other-1"));
   expect(screen.getByTestId("assignment-objective-input"))
     .toHaveValue("Keep this draft");
   expect(screen.getByTestId("assignment-deliverable-kind"))
@@ -2861,7 +3104,7 @@ test("finding an older worksheet keeps selections, draft and row scope and does 
     .toHaveValue("Category");
   expect(screen.getByTestId("assignment-row-scope-value"))
     .toHaveValue("Travel");
-  expect(answerSelect).toHaveValue("other-report::Other");
+  expect(answerSelect).toHaveValue(sourceOptionKey("other-report", "Other", "onedrive", "other-1"));
   expect(listAssignmentSources).toHaveBeenCalledTimes(2);
   expect(apiClient.post).not.toHaveBeenCalled();
   expect(addAssignmentSource).not.toHaveBeenCalled();
@@ -2916,7 +3159,7 @@ test("source search appends unique results to every source picker in order", asy
   render(<AssignmentPanel />);
   const sourceSelect = await screen.findByTestId("assignment-source-select");
   await waitFor(() => expect(optionValues(sourceSelect)).toEqual([
-    "first-report::Main", "second-report::Main",
+    sourceOptionKey("first-report", "Main", "onedrive", "first-1"), sourceOptionKey("second-report", "Main", "onedrive", "second-1"),
   ]));
   fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
   const checklist = await screen.findByTestId("assignment-source-checklist");
@@ -2937,18 +3180,116 @@ test("source search appends unique results to every source picker in order", asy
     (checkbox) => (checkbox as HTMLInputElement).checked,
   )).toEqual([true, false, false]);
   expect(screen.getByTestId("assignment-answer-source-select"))
-    .toHaveValue("first-report::Main");
+    .toHaveValue(sourceOptionKey("first-report", "Main", "onedrive", "first-1"));
   expect(optionValues(
     screen.getByTestId("assignment-answer-source-select"))).toEqual([
-    "first-report::Main", "second-report::Main", "found-report::Old",
+    sourceOptionKey("first-report", "Main", "onedrive", "first-1"), sourceOptionKey("second-report", "Main", "onedrive", "second-1"), sourceOptionKey("found-report", "Old", "onedrive", "found-1"),
   ]);
   fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
   const primary = await screen.findByTestId("assignment-source-select");
-  expect(primary).toHaveValue("first-report::Main");
+  expect(primary).toHaveValue(sourceOptionKey("first-report", "Main", "onedrive", "first-1"));
   expect(optionValues(primary)).toEqual([
-    "first-report::Main", "second-report::Main", "found-report::Old",
+    sourceOptionKey("first-report", "Main", "onedrive", "first-1"), sourceOptionKey("second-report", "Main", "onedrive", "second-1"), sourceOptionKey("found-report", "Old", "onedrive", "found-1"),
   ]);
   expect(listAssignmentSources).toHaveBeenCalledTimes(2);
+});
+
+test("same-named sources stay distinct across search, labels, selection and checklist", async () => {
+  const fileName = "shared-price-list.xlsx";
+  const first = {
+    dataset_name: "shared-price-list",
+    sheet: "Prices",
+    file_name: fileName,
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "price-a",
+    source_version: "v1",
+    columns: ["Item", "Price", "Currency"],
+    numeric_columns: ["Price"],
+  };
+  const second = {
+    ...first,
+    external_id: "price-b",
+  };
+  (listAssignmentSources as jest.Mock)
+    .mockResolvedValueOnce([first])
+    .mockResolvedValueOnce([second]);
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    employee_job: {
+      ...detail.employee_job,
+      open_obligations: [{
+        question_id: "q-source",
+        question: "Which source contains the price?",
+        kind: "missing_evidence",
+      }],
+    },
+  });
+  (addAssignmentSource as jest.Mock).mockResolvedValue({
+    status: "applied", resolved_question_ids: ["q-source"],
+  });
+  const firstKey = sourceOptionKey(
+    first.dataset_name, first.sheet, first.source, first.external_id);
+  const secondKey = sourceOptionKey(
+    second.dataset_name, second.sheet, second.source, second.external_id);
+  const optionValues = (select: HTMLElement) =>
+    within(select).getAllByRole("option").map(
+      (option) => (option as HTMLOptionElement).value);
+  const optionLabels = (select: HTMLElement) =>
+    within(select).getAllByRole("option").map(
+      (option) => option.textContent?.trim() || "");
+
+  render(<AssignmentPanel />);
+  const sourceSelect = await screen.findByTestId("assignment-source-select");
+  await waitFor(() => expect(sourceSelect).toHaveValue(firstKey));
+
+  fireEvent.change(screen.getByTestId("assignment-source-query"), {
+    target: { value: "price-b" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-source-search"));
+
+  await waitFor(() => expect(optionValues(sourceSelect)).toEqual([
+    firstKey, secondKey,
+  ]));
+  const labels = optionLabels(sourceSelect);
+  expect(labels).toHaveLength(2);
+  expect(labels[0]).not.toBe(labels[1]);
+  expect(labels[0]).toContain(fileName);
+  expect(labels[1]).toContain(fileName);
+
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  const checklist = await screen.findByTestId("assignment-source-checklist");
+  const checkboxes = within(checklist).getAllByRole("checkbox");
+  expect(checkboxes).toHaveLength(2);
+  expect(checkboxes[0]).toBeChecked();
+  expect(checkboxes[1]).not.toBeChecked();
+  fireEvent.click(checkboxes[1]);
+  expect(checkboxes[0]).toBeChecked();
+  expect(checkboxes[1]).toBeChecked();
+  fireEvent.click(checkboxes[0]);
+  expect(checkboxes[0]).not.toBeChecked();
+  expect(checkboxes[1]).toBeChecked();
+
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  await screen.findByTestId("assignment-source-select");
+  const answerSelect = screen.getByTestId("assignment-answer-source-select");
+  expect(optionValues(answerSelect)).toEqual([firstKey, secondKey]);
+  fireEvent.change(answerSelect, { target: { value: secondKey } });
+  expect(answerSelect).toHaveValue(secondKey);
+  fireEvent.click(screen.getByTestId("assignment-use-source"));
+  await waitFor(() => expect(addAssignmentSource).toHaveBeenCalledWith(
+    "run-1",
+    expect.objectContaining({
+      dataset_name: "shared-price-list",
+      sheet: "Prices",
+      source: "onedrive",
+      external_id: "price-b",
+      source_version: "v1",
+    }),
+    expect.stringContaining("open question"),
+  ));
+  expect((addAssignmentSource as jest.Mock).mock.calls[0][1].external_id)
+    .toBe("price-b");
 });
 
 test("source search with no matches explains the result and keeps existing options", async () => {
@@ -2979,7 +3320,7 @@ test("source search with no matches explains the result and keeps existing optio
     'No files or sheets matched "absent".'));
   expect(status.textContent).toContain("Existing source options are unchanged.");
   expect(within(sourceSelect).getAllByRole("option")).toHaveLength(1);
-  expect(sourceSelect).toHaveValue("current-report::Current");
+  expect(sourceSelect).toHaveValue(sourceOptionKey("current-report", "Current", "onedrive", "current-1"));
   expect(apiClient.post).not.toHaveBeenCalled();
 });
 
@@ -2998,7 +3339,7 @@ test("source search errors keep existing options and do not launch", async () =>
   render(<AssignmentPanel />);
   const sourceSelect = await screen.findByTestId("assignment-source-select");
   await waitFor(() =>
-    expect(sourceSelect).toHaveValue("current-report::Current"));
+    expect(sourceSelect).toHaveValue(sourceOptionKey("current-report", "Current", "onedrive", "current-1")));
 
   fireEvent.change(screen.getByTestId("assignment-source-query"), {
     target: { value: "older" },
@@ -3011,7 +3352,7 @@ test("source search errors keep existing options and do not launch", async () =>
   expect(searchError.textContent).toContain(
     "Existing source options are unchanged.");
   expect(within(sourceSelect).getAllByRole("option")).toHaveLength(1);
-  expect(sourceSelect).toHaveValue("current-report::Current");
+  expect(sourceSelect).toHaveValue(sourceOptionKey("current-report", "Current", "onedrive", "current-1"));
   expect(apiClient.post).not.toHaveBeenCalled();
   expect(addAssignmentSource).not.toHaveBeenCalled();
 });
@@ -3054,7 +3395,7 @@ test("a late obsolete source query does not merge after a newer search", async (
   render(<AssignmentPanel />);
   const sourceSelect = await screen.findByTestId("assignment-source-select");
   await waitFor(() =>
-    expect(sourceSelect).toHaveValue("current-report::Current"));
+    expect(sourceSelect).toHaveValue(sourceOptionKey("current-report", "Current", "onedrive", "current-1")));
   const query = screen.getByTestId("assignment-source-query");
   fireEvent.change(query, { target: { value: "old" } });
   fireEvent.click(screen.getByTestId("assignment-source-search"));
@@ -3063,11 +3404,11 @@ test("a late obsolete source query does not merge after a newer search", async (
 
   await act(async () => { resolveNew([newFound]); });
   await waitFor(() => expect(optionValues(sourceSelect)).toEqual([
-    "current-report::Current", "new-found::New",
+    sourceOptionKey("current-report", "Current", "onedrive", "current-1"), sourceOptionKey("new-found", "New", "onedrive", "new-found-1"),
   ]));
   await act(async () => { resolveOld([oldFound]); });
   expect(optionValues(sourceSelect)).toEqual([
-    "current-report::Current", "new-found::New",
+    sourceOptionKey("current-report", "Current", "onedrive", "current-1"), sourceOptionKey("new-found", "New", "onedrive", "new-found-1"),
   ]);
   expect((listAssignmentSources as jest.Mock).mock.calls.slice(1))
     .toEqual([["old"], ["new"]]);
@@ -3110,7 +3451,7 @@ test("a delayed source search cannot re-add results after Refresh data", async (
   render(<AssignmentPanel />);
   const sourceSelect = await screen.findByTestId("assignment-source-select");
   await waitFor(() =>
-    expect(sourceSelect).toHaveValue("current-report::Current"));
+    expect(sourceSelect).toHaveValue(sourceOptionKey("current-report", "Current", "onedrive", "current-1")));
   fireEvent.change(screen.getByTestId("assignment-source-query"), {
     target: { value: "stale" },
   });
@@ -3118,11 +3459,13 @@ test("a delayed source search cannot re-add results after Refresh data", async (
   fireEvent.click(screen.getByRole("button", { name: "Refresh data" }));
 
   await waitFor(() => expect(optionValues(sourceSelect)).toEqual([
-    "refreshed-report::Current",
+    "",
+    sourceOptionKey("refreshed-report", "Current", "onedrive", "refreshed-1"),
   ]));
+  expect(sourceSelect).toHaveValue("");
   await act(async () => { resolveSearch([staleFound]); });
-  expect(optionValues(sourceSelect)).toEqual(["refreshed-report::Current"]);
-  expect(sourceSelect).toHaveValue("refreshed-report::Current");
+  expect(optionValues(sourceSelect)).toEqual(["", sourceOptionKey("refreshed-report", "Current", "onedrive", "refreshed-1")]);
+  expect(sourceSelect).toHaveValue("");
 });
 
 
@@ -3171,7 +3514,7 @@ test("a verified price lookup gap chooses its source for a new quote without lau
   const answerSource = await screen.findByTestId(
     "assignment-answer-source-select");
   fireEvent.change(answerSource, {
-    target: { value: "price-list-b::Prices" },
+    target: { value: sourceOptionKey("price-list-b", "Prices", "onedrive", "price-b") },
   });
   fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
     target: { value: "document_reply" },
@@ -3205,7 +3548,7 @@ test("a verified price lookup gap chooses its source for a new quote without lau
   fireEvent.click(choose);
 
   const newSource = screen.getByTestId("assignment-source-select");
-  expect(newSource).toHaveValue("price-list-b::Prices");
+  expect(newSource).toHaveValue(sourceOptionKey("price-list-b", "Prices", "onedrive", "price-b"));
   expect(newSource).toHaveFocus();
   expect(screen.getByTestId(
     "assignment-quote-price-lookup-item-column")).toHaveValue("");
@@ -3214,7 +3557,7 @@ test("a verified price lookup gap chooses its source for a new quote without lau
   expect(screen.getByTestId(
     "assignment-quote-price-lookup-currency-column")).toHaveValue("");
   expect(screen.getByTestId("assignment-answer-source-select"))
-    .toHaveValue("price-list-b::Prices");
+    .toHaveValue(sourceOptionKey("price-list-b", "Prices", "onedrive", "price-b"));
   expect(addAssignmentSource).not.toHaveBeenCalled();
   expect(cancelAssignment).not.toHaveBeenCalled();
   expect(apiClient.post).not.toHaveBeenCalled();
@@ -4022,6 +4365,56 @@ test("review evidence shows full current identifiers without sensitive extras", 
   expect(content.queryByText("artifact_path")).not.toBeInTheDocument();
 });
 
+test("review evidence source references match colliding workbook option labels", async () => {
+  const evidenceDetail = JSON.parse(JSON.stringify(detail));
+  evidenceDetail.run_id = "run-workbook-source-reference";
+  const externalIds = ["workbook-binding-alpha", "workbook-binding-beta"];
+  const workbookBinding = (externalId: string) => ({
+    original_file_name: "supplier-prices.xlsx",
+    dataset_name: "supplier-prices",
+    sheet: "Prices",
+    source: "upload",
+    external_id: externalId,
+    source_version: "shared-version-2026-07-14",
+    row_count: 10,
+  });
+  const listSource = (externalId: string) => ({
+    ...workbookBinding(externalId),
+    file_name: "supplier-prices.xlsx",
+    kind: "workbook",
+  });
+  evidenceDetail.assignment.sources = [
+    { kind: "workbook", binding: workbookBinding(externalIds[0]) },
+    { kind: "workbook", binding: workbookBinding(externalIds[1]) },
+  ];
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    listSource(externalIds[0]),
+    listSource(externalIds[1]),
+  ]);
+  (getAssignment as jest.Mock).mockResolvedValue(evidenceDetail);
+
+  render(<AssignmentPanel linkedRunId="run-workbook-source-reference" />);
+  const review = await screen.findByTestId("assignment-review-evidence");
+  const sourceSelect = await screen.findByTestId("assignment-source-select");
+  const options = await within(sourceSelect).findAllByRole("option");
+
+  const optionReferences = options
+    .map((option) => (option.textContent ?? "").match(/#[0-9a-z]{7}/)?.[0] ?? "")
+    .filter(Boolean)
+    .sort();
+  const reviewReferences = (review.textContent ?? "")
+    .match(/#[0-9a-z]{7}/g)
+    ?.sort() ?? [];
+
+  expect(options).toHaveLength(2);
+  expect(optionReferences).toHaveLength(2);
+  expect(optionReferences).toEqual(reviewReferences);
+  for (const externalId of externalIds) {
+    expect(review.textContent ?? "").not.toContain(externalId);
+    expect(sourceSelect.textContent ?? "").not.toContain(externalId);
+  }
+});
+
 test("review evidence starts collapsed and resets when the run changes", async () => {
   const first = JSON.parse(JSON.stringify(detail));
   first.run_id = "run-a";
@@ -4277,6 +4670,7 @@ test("completed assignment hides unfinished-work controls but keeps the result, 
     assignment: {
       ...detail.assignment,
       status: "completed",
+      teaching_revision: "untrained",
       mappings: [{
         concept: "amount",
         column: "Amount",
@@ -4304,8 +4698,34 @@ test("completed assignment hides unfinished-work controls but keeps the result, 
   expect(within(panel).queryByRole("button", { name: "Reassess teaching" })).not.toBeInTheDocument();
   expect(within(panel).queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   expect(within(panel).getByText(/Result: 42 USD/)).toBeInTheDocument();
+  expect(within(panel).getByText(/Plan revision/)).toBeInTheDocument();
+  expect(within(panel).queryByText(/teaching untrained/i)).not.toBeInTheDocument();
+  expect(within(panel).queryByTestId("teaching-snapshot-note")).not.toBeInTheDocument();
   expect(within(panel).getByTestId("assignment-download-doc-1")).toBeInTheDocument();
   expect(within(panel).getByTestId("mapping-correct-amount")).toBeInTheDocument();
+});
+
+test("completed assignment shows criteria met as the business outcome basis", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    employee_job: {
+      ...detail.employee_job,
+      business_outcome: {
+        state: "satisfied",
+        basis: "criteria_met",
+        verdict: null,
+      },
+    },
+    assignment: {
+      ...detail.assignment,
+      status: "completed",
+      teaching_revision: "untrained",
+    },
+  });
+  render(<AssignmentPanel />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  expect(within(panel).getByTestId("assignment-employee-job")).toHaveTextContent(/criteria met/i);
 });
 
 test("waiting assignment still offers cancellation", async () => {
@@ -4606,6 +5026,162 @@ describe("assignment saved price warning", () => {
   });
 });
 
+test.each([
+  [
+    "same second file, dataset, and sheet",
+    "shared-price-list.xlsx",
+    "shared-price-list",
+    "Prices",
+  ],
+  [
+    "different second file, dataset, and sheet",
+    "autumn-price-list.xlsx",
+    "autumn-price-list",
+    "Autumn Prices",
+  ],
+])(
+  "repeated refresh clears removed selections for %s in both selects",
+  async (_variant, secondFileName, secondDatasetName, secondSheet) => {
+    const fileName = "shared-price-list.xlsx";
+    const first = {
+      dataset_name: "shared-price-list",
+      sheet: "Prices",
+      file_name: fileName,
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-a",
+      source_version: "v1",
+      columns: ["Item", "Price", "Currency"],
+      numeric_columns: ["Price"],
+    };
+    const second = {
+      ...first,
+      dataset_name: secondDatasetName,
+      sheet: secondSheet,
+      file_name: secondFileName,
+      external_id: "price-b",
+    };
+    (listAssignmentSources as jest.Mock)
+      .mockResolvedValueOnce([first])
+      .mockResolvedValueOnce([second])
+      .mockResolvedValueOnce([first])
+      .mockResolvedValueOnce([first]);
+    (getAssignment as jest.Mock).mockResolvedValue({
+      ...detail,
+      employee_job: {
+        ...detail.employee_job,
+        open_obligations: [{
+          question_id: "q-source",
+          question: "Which source contains the price?",
+          kind: "missing_evidence",
+        }],
+      },
+    });
+    const firstKey = sourceOptionKey(
+      first.dataset_name, first.sheet, first.source, first.external_id);
+    const secondKey = sourceOptionKey(
+      second.dataset_name, second.sheet, second.source, second.external_id);
+    const optionValues = (select: HTMLElement) =>
+      within(select).getAllByRole("option").map(
+        (option) => (option as HTMLOptionElement).value);
+
+    render(<AssignmentPanel />);
+    const sourceSelect = await screen.findByTestId("assignment-source-select");
+    await waitFor(() => expect(sourceSelect).toHaveValue(firstKey));
+
+    fireEvent.change(screen.getByTestId("assignment-source-query"), {
+      target: { value: "price-b" },
+    });
+    fireEvent.click(screen.getByTestId("assignment-source-search"));
+    const answerSelect = await screen.findByTestId(
+      "assignment-answer-source-select",
+    );
+    await waitFor(() => expect(optionValues(sourceSelect)).toEqual([
+      firstKey, secondKey,
+    ]));
+
+    fireEvent.change(sourceSelect, { target: { value: secondKey } });
+    fireEvent.change(answerSelect, { target: { value: secondKey } });
+    expect(sourceSelect).toHaveValue(secondKey);
+    expect(answerSelect).toHaveValue(secondKey);
+
+    const refresh = screen.getByRole("button", { name: /refresh data/i });
+    fireEvent.click(refresh);
+    await waitFor(() => expect(listAssignmentSources).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(sourceSelect).toHaveValue(""));
+    await waitFor(() => expect(answerSelect).toHaveValue(""));
+    expect(screen.getByText("Choose a data source")).toBeInTheDocument();
+    expect(screen.getByText("Choose a source")).toBeInTheDocument();
+
+    fireEvent.click(refresh);
+    await waitFor(() => expect(listAssignmentSources).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(sourceSelect).toHaveValue(""));
+    await waitFor(() => expect(answerSelect).toHaveValue(""));
+    expect(screen.getByText("Choose a data source")).toBeInTheDocument();
+    expect(screen.getByText("Choose a source")).toBeInTheDocument();
+
+    fireEvent.change(sourceSelect, { target: { value: firstKey } });
+    fireEvent.change(answerSelect, { target: { value: firstKey } });
+    expect(sourceSelect).toHaveValue(firstKey);
+    expect(answerSelect).toHaveValue(firstKey);
+  },
+);
+
+test.each(["none", "reorder", "removed"])(
+  "checklist selection stays intentional on %s",
+  async (scenario) => {
+    const a = {
+      dataset_name: "spring",
+      sheet: "Main",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "first",
+      source_version: "v1",
+    };
+    const b = {
+      ...a,
+      dataset_name: "autumn",
+      external_id: "second",
+    };
+    (listAssignmentSources as jest.Mock)
+      .mockResolvedValueOnce([a, b])
+      .mockResolvedValue(scenario === "removed" ? [b] : [b, a]);
+
+    render(<AssignmentPanel />);
+    await screen.findByTestId("assignment-source-select");
+    fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+
+    const first = await screen.findByTestId(
+      "assignment-source-checkbox-spring",
+    );
+    expect(first).toBeChecked();
+    if (scenario === "none") {
+      fireEvent.click(first);
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: /refresh data/i }));
+    await waitFor(() => expect(listAssignmentSources).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /refresh data/i }),
+      ).toBeEnabled(),
+    );
+
+    expect(
+      screen.getByTestId("assignment-source-checkbox-autumn"),
+    ).not.toBeChecked();
+    if (scenario === "reorder") {
+      expect(
+        screen.getByTestId("assignment-source-checkbox-spring"),
+      ).toBeChecked();
+    }
+    if (scenario === "removed") {
+      expect(
+        screen.getByText(/Some selected sources are no longer available/i),
+      ).toBeVisible();
+    }
+  },
+);
 test("employee opts into exactly one connected read and can clear the choice", async () => {
   const action = "connected.books.review_supplier_bill";
   (listAssignmentSources as jest.Mock).mockResolvedValue([]);
@@ -4677,7 +5253,7 @@ test("a connected read ignores the populated workspace default source", async ()
   render(<AssignmentPanel />);
   await screen.findByTestId("assignment-start");
   await waitFor(() => expect(screen.getByTestId("assignment-source-select"))
-    .toHaveValue("supplier-invoices::Invoices"));
+    .toHaveValue(sourceOptionKey("supplier-invoices", "Invoices", "onedrive", "invoice-drive-1")));
   await user.type(screen.getByTestId("assignment-objective-input"),
     "Review supplier bill 501 against receipt 11");
   await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));
@@ -4738,7 +5314,7 @@ test("a connected read preserves explicit choices and manual deselection across 
   render(<AssignmentPanel />);
   await screen.findByTestId("assignment-start");
   await waitFor(() => expect(screen.getByTestId("assignment-source-select"))
-    .toHaveValue("first-report::Main"));
+    .toHaveValue(sourceOptionKey(first.dataset_name, first.sheet, first.source, first.external_id)));
   await user.type(screen.getByTestId("assignment-objective-input"),
     "Review the chosen supplier files");
   await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));

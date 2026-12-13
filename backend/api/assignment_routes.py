@@ -53,6 +53,7 @@ from core.assignment_plan import (
     normalize_standing_authority,
 )
 from core.task_lifecycle import TaskLifecycleError
+from core.assignment_resources import same_business_source as _same_business_source
 from core.assignment_resources import (
     AssignmentResourceError,
     allocate_output_path,
@@ -3816,14 +3817,6 @@ async def add_assignment_source(
     # file uploaded as a new document version. Adding an unrelated authorized
     # source is not a change and must not make the employee repeat accepted
     # business work.
-    def _business_name(binding: Dict[str, Any]) -> str:
-        return str(
-            binding.get("original_file_name") or binding.get("file_name")
-            or "").strip().lower()
-
-    resolved_name = str(
-        resolved.get("original_file_name") or resolved.get("file_name")
-        or "").strip().lower()
     resolved_version = str(resolved.get("source_version") or "")
     same_resource_previous_version = False
     prior_source_step = None
@@ -3836,11 +3829,7 @@ async def add_assignment_source(
         previous_version = str(binding.get("source_version") or "")
         if previous_version and previous_version == resolved_version:
             continue
-        same_resource = str(binding.get("resource_id") or "") == str(
-            resolved.get("resource_id") or "")
-        same_name = bool(resolved_name) and _business_name(
-            binding) == resolved_name
-        if same_resource or same_name:
+        if _same_business_source(binding, resolved):
             same_resource_previous_version = True
             if previous_version and previous_version != resolved_version:
                 prior_source_step = existing_step

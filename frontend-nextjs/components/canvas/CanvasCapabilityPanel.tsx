@@ -64,6 +64,45 @@ function withAuthoritativeState(previous: CapabilityState, data: any): Capabilit
     };
 }
 
+const EXPORT_STALE_CODES = new Set(["stale_revision", "stale_source", "stale_manifest", "concurrent_edit"]);
+const EXPORT_STALE_GUIDANCE =
+    "The data or rules changed since this screen was reviewed. Reload, check the updated data and rules, then click Export again.";
+
+function isNonNegativeInteger(value: any): value is number {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function exportEvidence(state: CapabilityState | null) {
+    const manifestRevision = state?.manifest?.manifest_revision;
+    const sourceVersion = state?.dataset?.source?.source_version;
+    const manifestBound = manifestRevision !== undefined
+        && manifestRevision !== null
+        && String(manifestRevision).trim() !== "";
+    const sourceBound = sourceVersion !== undefined
+        && sourceVersion !== null
+        && String(sourceVersion).trim() !== "";
+    return {
+        ready: isNonNegativeInteger(state?.revision) && manifestBound && sourceBound,
+        expectedRevision: state?.revision,
+        manifestRevision,
+        sourceVersion,
+    };
+}
+
+function staleExportError(error: any): boolean {
+    const code = String(
+        error?.response?.data?.error?.code
+        ?? error?.response?.data?.code
+        ?? error?.response?.data?.error_code
+        ?? error?.data?.error?.code
+        ?? error?.data?.code
+        ?? error?.data?.error_code
+        ?? error?.code
+        ?? "",
+    ).trim();
+    return EXPORT_STALE_CODES.has(code);
+}
+
 type GuidedCondition = { field: string; op: string; value: string };
 type GuidedRule = { decision: string; when: GuidedCondition[]; basis: string };
 
@@ -270,6 +309,7 @@ function guidedStateFromManifest(manifest: Record<string, any> | undefined) {
             subject_field: String(binding.subject_field || ""),
             measure_field: String(binding.measure_field || ""),
             status_field: String(binding.status_field || ""),
+            currency_field: String(binding.currency_field || ""),
         },
         rules,
     };
@@ -379,6 +419,16 @@ export function CanvasCapabilityPanel({
     const [artifactKind, setArtifactKind] = useState("");
     const [result, setResult] = useState<any>(null);
     const [error, setError] = useState<string | null>(null);
+    const [guidedError, setGuidedError] = useState<{
+        message: string;
+        ruleIndex: number;
+        conditionIndex: number;
+        control: "field" | "op" | "value";
+        id: string;
+        guidedRules: GuidedRule[];
+        canvasId: string;
+    } | null>(null);
+    const guidedErrorId = React.useId();
     const [busy, setBusy] = useState<string | null>(null);
     const [editRow, setEditRow] = useState("");
     const [editColumn, setEditColumn] = useState("");
@@ -389,6 +439,7 @@ export function CanvasCapabilityPanel({
     const [decisions, setDecisions] = useState<Record<string, string> | null>(null);
     const [reopened, setReopened] = useState<PersistedAuthorization | null>(null);
     const [decisionOutstanding, setDecisionOutstanding] = useState<string[]>([]);
+    const [exportStale, setExportStale] = useState(false);
     const fileRef = useRef<HTMLInputElement | null>(null);
     const activeCanvasRef = useRef(canvasId);
     const lastCanvasRef = useRef(canvasId);
@@ -397,8 +448,44 @@ export function CanvasCapabilityPanel({
     const decisionsSeqRef = useRef(0);
     activeCanvasRef.current = canvasId;
 
+    const guidedControlRefs = useRef<Record<string, HTMLInputElement | HTMLSelectElement | null>>({});
+    const activeGuidedError = guidedError && guidedError.guidedRules === guidedRules && guidedError.canvasId === canvasId ? guidedError : null;
+    const guidedErrorFor = (ruleIndex: number, conditionIndex: number) => (
+        activeGuidedError && activeGuidedError.ruleIndex === ruleIndex && activeGuidedError.conditionIndex === conditionIndex
+            ? activeGuidedError
+            : null
+    );
+    const registerGuidedControl = (ruleIndex: number, conditionIndex: number, control: "field" | "op" | "value") => (
+        element: HTMLInputElement | HTMLSelectElement | null
+    ) => {
+        guidedControlRefs.current[`${ruleIndex}:${conditionIndex}:${control}`] = element;
+    };
+    useEffect(() => {
+        if (guidedError && (guidedError.guidedRules !== guidedRules || guidedError.canvasId !== canvasId)) {
+            setGuidedError(null);
+        }
+    }, [guidedError, guidedRules, canvasId]);
+
     const effective = useMemo(() => new Set(state?.operations?.effective || []), [state]);
     const generatedPolicy = useMemo(() => generatedPolicyFromRules(guidedRules), [guidedRules]);
+
+    const applyFetchedState = useCallback((data: any, canvasAtStart: string) => {
+        setState(data);
+        setManifestText(JSON.stringify(data.manifest || DEFAULT_MANIFEST, null, 2));
+        const guided = guidedStateFromManifest(data.manifest || DEFAULT_MANIFEST);
+        const policy = guidedPolicyFromManifest(data.manifest || DEFAULT_MANIFEST, guided.rules);
+        setGuidedMode(guided.mode);
+        setGuidedDecisions(guided.decisionsText);
+        setGuidedBinding(guided.binding);
+        setGuidedPolicy(policy.text);
+        setGuidedPolicyAuto(policy.automatic);
+        setGuidedEditable(Array.isArray(data.manifest?.editable_fields) ? data.manifest.editable_fields : []);
+        setGuidedRules(guided.rules);
+        setResult(null);
+        setDecisions(null);
+        setDecisionOutstanding([]);
+        setReopened(authorizedBindingFromCapability(data, canvasAtStart));
+    }, []);
 
     useEffect(() => {
         if (guidedPolicyAuto) setGuidedPolicy(generatedPolicy);
@@ -438,6 +525,7 @@ export function CanvasCapabilityPanel({
             setDecisions(null);
             setDecisionOutstanding([]);
             setReopened(null);
+            setExportStale(false);
         }
         let cancelled = false;
         (async () => {
@@ -446,27 +534,13 @@ export function CanvasCapabilityPanel({
                 if (cancelled || activeCanvasRef.current !== canvasAtStart) return;
                 if (res.data?.success === false) return;
                 if (workVersionRef.current !== workAtStart) return;
-                setState(res.data);
-                setManifestText(JSON.stringify(res.data.manifest || DEFAULT_MANIFEST, null, 2));
-                const guided = guidedStateFromManifest(res.data.manifest || DEFAULT_MANIFEST);
-                const policy = guidedPolicyFromManifest(res.data.manifest || DEFAULT_MANIFEST, guided.rules);
-                setGuidedMode(guided.mode);
-                setGuidedDecisions(guided.decisionsText);
-                setGuidedBinding(guided.binding);
-                setGuidedPolicy(policy.text);
-                setGuidedPolicyAuto(policy.automatic);
-                setGuidedEditable(Array.isArray(res.data.manifest?.editable_fields) ? res.data.manifest.editable_fields : []);
-                setGuidedRules(guided.rules);
-                const restored = authorizedBindingFromCapability(res.data, canvasAtStart);
-                setReopened(restored);
-                setDecisions(null);
-                setDecisionOutstanding([]);
+                applyFetchedState(res.data, canvasAtStart);
             } catch {
                 // Not a capability canvas yet — the Enable action stays available.
             }
         })();
         return () => { cancelled = true; };
-    }, [canvasId]);
+    }, [applyFetchedState, canvasId]);
 
     const call = useCallback(async (path: string, body?: any, method: "get" | "post" | "put" = "post") => {
         const canvasAtStart = canvasId;
@@ -486,9 +560,17 @@ export function CanvasCapabilityPanel({
             if (canvasAtStart !== activeCanvasRef.current || requestId !== requestSeqRef.current) return null;
             if (res.data?.success === false) {
                 setResult(res.data);
-                throw new Error(res.data?.error?.message || "Operation refused");
+                const refusal = new Error(res.data?.error?.message || "Operation refused") as Error & { code?: string };
+                refusal.code = String(
+                    res.data?.error?.code
+                    ?? res.data?.error_code
+                    ?? res.data?.code
+                    ?? "",
+                ).trim() || undefined;
+                throw refusal;
             }
             setResult(res.data);
+            if (String(path).includes("/capability/export")) setExportStale(false);
             if (String(path).includes("/capability/assess") && !String(path).includes("/clarify")) {
                 setClarificationAnswers({});
                 setClarificationNotice(null);
@@ -510,7 +592,13 @@ export function CanvasCapabilityPanel({
         } catch (e: any) {
             if (canvasAtStart !== activeCanvasRef.current || requestId !== requestSeqRef.current) return null;
             const msg = e?.response?.data?.error?.message || e?.response?.data?.detail || e?.message || "Operation failed";
-            setError(msg);
+            if (String(path).includes("/capability/export") && staleExportError(e)) {
+                setExportStale(true);
+                setError(`${msg} ${EXPORT_STALE_GUIDANCE}`);
+            } else {
+                if (String(path).includes("/capability/export")) setExportStale(false);
+                setError(msg);
+            }
             return null;
         } finally {
             if (canvasAtStart === activeCanvasRef.current && requestId === requestSeqRef.current) setBusy(null);
@@ -522,11 +610,21 @@ export function CanvasCapabilityPanel({
         if (data) {
             setState(data);
             setManifestText(JSON.stringify(data.manifest || DEFAULT_MANIFEST, null, 2));
+            setExportStale(false);
             onChanged?.();
         }
     }, [call, canvasId, onChanged]);
 
-    const saveManifest = async (manifest?: any) => {
+    const reloadForExport = useCallback(async () => {
+        const canvasAtStart = canvasId;
+        const data = await call(`/api/canvas/${canvasId}/capability`, undefined, "get");
+        if (!data || canvasAtStart !== activeCanvasRef.current) return;
+        applyFetchedState(data, canvasAtStart);
+        setExportStale(false);
+        onChanged?.();
+    }, [applyFetchedState, call, canvasId, onChanged]);
+
+    const saveManifest = async (manifest?: any, mappingsOnly = false) => {
         let parsed = manifest;
         const fromAdvancedJson = manifest === undefined;
         if (fromAdvancedJson) {
@@ -537,18 +635,42 @@ export function CanvasCapabilityPanel({
         if (data) {
             setManifestText(JSON.stringify(data.manifest, null, 2));
             setState((prev) => ({ ...(prev || {}), manifest: data.manifest, operations: data.operations || prev?.operations, revision: data.revision, policy_revision: data.policy_revision }));
-            const guided = guidedStateFromManifest(data.manifest);
-            const policy = guidedPolicyFromManifest(data.manifest, guided.rules);
-            setGuidedMode(guided.mode);
-            setGuidedDecisions(guided.decisionsText);
-            setGuidedBinding(guided.binding);
-            setGuidedPolicy(policy.text);
-            setGuidedPolicyAuto(policy.automatic);
-            setGuidedEditable(Array.isArray(data.manifest?.editable_fields) ? data.manifest.editable_fields : []);
-            setGuidedRules(guided.rules);
+            if (!mappingsOnly) {
+                const guided = guidedStateFromManifest(data.manifest);
+                const policy = guidedPolicyFromManifest(data.manifest, guided.rules);
+                setGuidedMode(guided.mode);
+                setGuidedDecisions(guided.decisionsText);
+                setGuidedBinding(guided.binding);
+                setGuidedPolicy(policy.text);
+                setGuidedPolicyAuto(policy.automatic);
+                setGuidedEditable(Array.isArray(data.manifest?.editable_fields) ? data.manifest.editable_fields : []);
+                setGuidedRules(guided.rules);
+            }
             onChanged?.();
         }
         return data;
+    };
+
+    const saveColumnMappings = async () => {
+        if (!hasManifest || busy || !state?.manifest) return;
+        let currentManifest: any;
+        try {
+            currentManifest = JSON.parse(manifestText);
+        } catch {
+            setError("Manifest is not valid JSON");
+            return;
+        }
+        if (JSON.stringify(currentManifest) !== JSON.stringify(state.manifest)) {
+            setError("Cannot save column mappings with unsaved advanced JSON changes");
+            return;
+        }
+        await saveManifest({
+            ...state.manifest,
+            data_binding: {
+                ...(state.manifest.data_binding || {}),
+                ...guidedBinding,
+            },
+        }, true);
     };
 
     const addGuidedRule = () => {
@@ -602,6 +724,100 @@ export function CanvasCapabilityPanel({
             setError("Add at least one decision rule");
             return;
         }
+
+        const numericOperators = ["gt", "gte", "lt", "lte"];
+        const numericTextPattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+        const ruleValidationErrors: string[] = [];
+        const conditionIssues: {
+            message: string;
+            ruleIndex: number;
+            conditionIndex: number;
+            control: "field" | "op" | "value";
+        }[] = [];
+
+        const addRuleError = (message: string) => {
+            ruleValidationErrors.push(message);
+        };
+        const addConditionError = (message: string, ruleIndex: number, conditionIndex: number, control: "field" | "op" | "value") => {
+            conditionIssues.push({ message, ruleIndex, conditionIndex, control });
+        };
+
+        guidedRules.forEach((rule, ruleIndex) => {
+            const ruleLabel = `Rule ${ruleIndex + 1}`;
+            if (!String(rule.decision ?? "").trim()) {
+                addRuleError(`${ruleLabel}: choose a decision.`);
+            }
+            if (!Array.isArray(rule.when) || rule.when.length === 0) {
+                addRuleError(`${ruleLabel}: add at least one condition.`);
+                return;
+            }
+
+            rule.when.forEach((condition, conditionIndex) => {
+                const conditionLabel = `${ruleLabel}, condition ${conditionIndex + 1}`;
+                const field = String(condition.field ?? "").trim();
+                const op = String(condition.op ?? "").trim();
+
+                if (!field) {
+                    addConditionError(`${conditionLabel}: choose a field.`, ruleIndex, conditionIndex, "field");
+                }
+                if (!op) {
+                    addConditionError(`${conditionLabel}: choose an operator.`, ruleIndex, conditionIndex, "op");
+                    return;
+                }
+                if (op === "blank" || op === "not_blank") {
+                    return;
+                }
+
+                const valueText = String(condition.value ?? "");
+
+                if (op === "in") {
+                    if (!valueText.trim()) {
+                        addConditionError(`${conditionLabel}: enter at least one list value.`, ruleIndex, conditionIndex, "value");
+                        return;
+                    }
+                    const members = valueText.split(",").map((item) => item.trim());
+                    if (members.some((item) => !item)) {
+                        addConditionError(`${conditionLabel}: remove empty list values.`, ruleIndex, conditionIndex, "value");
+                    }
+                    return;
+                }
+
+                if (!valueText.trim()) {
+                    addConditionError(`${conditionLabel}: enter a value.`, ruleIndex, conditionIndex, "value");
+                    return;
+                }
+
+                if (numericOperators.includes(op)) {
+                    const numericText = valueText.trim();
+                    if (!numericTextPattern.test(numericText) || !Number.isFinite(Number(numericText))) {
+                        addConditionError(`${conditionLabel}: enter a finite number.`, ruleIndex, conditionIndex, "value");
+                    }
+                }
+            });
+        });
+
+        const firstIssue = conditionIssues[0];
+
+        setError(ruleValidationErrors.length ? ruleValidationErrors.join(" ") : null);
+        if (ruleValidationErrors.length || firstIssue) {
+            if (firstIssue) {
+                setGuidedError({
+                    ...firstIssue,
+                    id: guidedErrorId,
+                    guidedRules,
+                    canvasId,
+                });
+                const control = guidedControlRefs.current[`${firstIssue.ruleIndex}:${firstIssue.conditionIndex}:${firstIssue.control}`];
+                if (control) {
+                    control.focus();
+                    control.scrollIntoView?.({ block: "center" });
+                }
+            }
+            return;
+        }
+        setGuidedError(null);
+        setError(null);
+
         const decisions = labelsFromText(guidedDecisions);
         if (!decisions.includes("REVIEW")) decisions.push("REVIEW");
         const rules = guidedRules.map((rule, index) => ({
@@ -611,7 +827,7 @@ export function CanvasCapabilityPanel({
                 const clean: Record<string, any> = { field: condition.field, op: condition.op };
                 if (condition.op !== "blank" && condition.op !== "not_blank") {
                     clean.value = condition.op === "in"
-                        ? condition.value.split(",").map((item) => item.trim()).filter(Boolean)
+                        ? String(condition.value).split(",").map((item) => item.trim())
                         : condition.value;
                 }
                 return clean;
@@ -625,6 +841,7 @@ export function CanvasCapabilityPanel({
                 subject_field: guidedBinding.subject_field,
                 measure_field: guidedBinding.measure_field,
                 status_field: guidedBinding.status_field,
+                currency_field: guidedBinding.currency_field,
             },
             editable_fields: guidedEditable.filter((field) => guidedFields.includes(field)),
             assessment_mode: "deterministic",
@@ -668,13 +885,24 @@ export function CanvasCapabilityPanel({
     };
 
     const exportArtifact = async () => {
-        const data = await call(`/api/canvas/${canvasId}/capability/export`);
-        if (!data?.artifact?.file_path) return;
+        const canvasAtStart = canvasId;
+        const evidence = exportEvidence(state);
+        if (!evidence.ready || exportStale) {
+            setError(`Export needs a checked revision, manifest revision, and source version. ${EXPORT_STALE_GUIDANCE}`);
+            return;
+        }
+        const data = await call(`/api/canvas/${canvasAtStart}/capability/export`, {
+            expected_revision: evidence.expectedRevision,
+            manifest_revision: evidence.manifestRevision,
+            source_version: evidence.sourceVersion,
+        });
+        if (!data?.artifact?.file_path || canvasAtStart !== activeCanvasRef.current) return;
         try {
             const res = await apiClient.get("/api/v1/office/download", {
-                params: { file_path: data.artifact.file_path, canvas_id: canvasId },
+                params: { file_path: data.artifact.file_path, canvas_id: canvasAtStart },
                 responseType: "blob",
             });
+            if (canvasAtStart !== activeCanvasRef.current) return;
             const url = URL.createObjectURL(res.data as Blob);
             const a = document.createElement("a");
             a.href = url;
@@ -682,6 +910,7 @@ export function CanvasCapabilityPanel({
             a.click();
             URL.revokeObjectURL(url);
         } catch (e: any) {
+            if (canvasAtStart !== activeCanvasRef.current) return;
             setError(e?.message || "Artifact download failed");
         }
     };
@@ -879,6 +1108,7 @@ export function CanvasCapabilityPanel({
     };
 
     const hasManifest = !!state?.manifest && Object.keys(state.manifest).length > 0;
+    const exportReady = exportEvidence(state).ready;
     const columns: string[] = useMemo(
         () => state?.dataset?.columns || [],
         [state?.dataset?.columns],
@@ -988,6 +1218,27 @@ export function CanvasCapabilityPanel({
 
             {error && <p role="alert" className="text-[11px] text-red-600" data-testid="capability-error">{error}</p>}
 
+            {exportStale && (
+                <div className="mt-1 flex items-center gap-2 flex-wrap" data-testid="capability-export-stale">
+                    <span className="text-[11px] text-amber-700">
+                        Export is paused.
+                    </span>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        disabled={busy !== null}
+                        data-testid="capability-export-reload"
+                        onClick={() => { void reloadForExport(); }}
+                    >
+                        Reload
+                    </Button>
+                    <span className="text-[10px] text-muted-foreground">
+                        Unsaved rule edits are replaced when you reload.
+                    </span>
+                </div>
+            )}
+
             {open && (
                 <div className="mt-2 space-y-2">
                     <div className="grid gap-2 lg:grid-cols-2">
@@ -1018,11 +1269,12 @@ export function CanvasCapabilityPanel({
                                         className="mt-0.5 w-full rounded border border-zinc-200 dark:border-white/10 bg-transparent px-2 py-1 text-xs"
                                     />
                                 </label>
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1" data-testid="capability-guided-binding">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1" data-testid="capability-guided-binding">
                                     {([
                                         ["subject_field", "Row ID / subject", "capability-guided-subject"],
                                         ["measure_field", "Measure / amount", "capability-guided-measure"],
                                         ["status_field", "Status (optional)", "capability-guided-status"],
+                                        ["currency_field", "Currency (optional)", "capability-guided-currency"],
                                     ] as const).map(([key, label, testId]) => (
                                         <label key={key} className="text-[10px] text-zinc-500">
                                             {label}
@@ -1042,6 +1294,19 @@ export function CanvasCapabilityPanel({
                                         </label>
                                     ))}
                                 </div>
+                                <p className="text-[10px] text-zinc-500">For money, choose the currency column to keep totals separate.</p>
+                                    <div className="flex justify-end">
+                                        <Button
+                                            type="button"
+                                            onClick={saveColumnMappings}
+                                            disabled={!hasManifest || busy !== null}
+                                            data-testid="capability-save-mappings"
+                                            className="inline-flex items-center gap-1"
+                                        >
+                                            <Save className="h-3.5 w-3.5" />
+                                            Save column mappings
+                                        </Button>
+                                    </div>
                                 <label className="block text-[10px] text-zinc-500">
                                     Policy summary (shown to reviewers; generated from the rules if left blank)
                                     <textarea
@@ -1113,45 +1378,62 @@ export function CanvasCapabilityPanel({
                                                 <Trash2 className="h-3 w-3" />
                                             </Button>
                                         </div>
-                                        {rule.when.map((condition, conditionIndex) => (
-                                            <div key={conditionIndex} className="flex items-center gap-1 flex-wrap" data-testid={`capability-rule-${ruleIndex}-condition-${conditionIndex}`}>
-                                                <select
-                                                    value={condition.field}
-                                                    onChange={(e) => updateGuidedCondition(ruleIndex, conditionIndex, { field: e.target.value })}
-                                                    aria-label={`Rule ${ruleIndex + 1} condition ${conditionIndex + 1} field`}
-                                                    data-testid={`capability-rule-${ruleIndex}-condition-${conditionIndex}-field`}
-                                                    className="h-7 rounded border border-zinc-200 dark:border-white/10 bg-transparent px-1 text-xs"
-                                                >
-                                                    <option value="">Select field</option>
-                                                    {guidedFields.map((field) => <option key={field} value={field}>{field}</option>)}
-                                                    {condition.field && !guidedFields.includes(condition.field) && (
-                                                        <option value={condition.field}>{condition.field}</option>
+                                        {rule.when.map((condition, conditionIndex) => {
+                                            const conditionError = guidedErrorFor(ruleIndex, conditionIndex);
+                                            return (
+                                                <div key={conditionIndex} className="flex items-center gap-1 flex-wrap" data-testid={`capability-rule-${ruleIndex}-condition-${conditionIndex}`}>
+                                                    <select
+                                                        value={condition.field}
+                                                        onChange={(e) => updateGuidedCondition(ruleIndex, conditionIndex, { field: e.target.value })}
+                                                        ref={registerGuidedControl(ruleIndex, conditionIndex, "field")}
+                                                        aria-label={`Rule ${ruleIndex + 1} condition ${conditionIndex + 1} field`}
+                                                        aria-invalid={conditionError?.control === "field" ? true : undefined}
+                                                        aria-describedby={conditionError?.control === "field" ? conditionError.id : undefined}
+                                                        data-testid={`capability-rule-${ruleIndex}-condition-${conditionIndex}-field`}
+                                                        className="h-7 rounded border border-zinc-200 dark:border-white/10 bg-transparent px-1 text-xs"
+                                                    >
+                                                        <option value="">Select field</option>
+                                                        {guidedFields.map((field) => <option key={field} value={field}>{field}</option>)}
+                                                        {condition.field && !guidedFields.includes(condition.field) && (
+                                                            <option value={condition.field}>{condition.field}</option>
+                                                        )}
+                                                    </select>
+                                                    <select
+                                                        value={condition.op}
+                                                        onChange={(e) => updateGuidedCondition(ruleIndex, conditionIndex, { op: e.target.value })}
+                                                        ref={registerGuidedControl(ruleIndex, conditionIndex, "op")}
+                                                        aria-label={`Rule ${ruleIndex + 1} condition ${conditionIndex + 1} operator`}
+                                                        aria-invalid={conditionError?.control === "op" ? true : undefined}
+                                                        aria-describedby={conditionError?.control === "op" ? conditionError.id : undefined}
+                                                        data-testid={`capability-rule-${ruleIndex}-condition-${conditionIndex}-op`}
+                                                        className="h-7 rounded border border-zinc-200 dark:border-white/10 bg-transparent px-1 text-xs"
+                                                    >
+                                                        {GUIDED_OPS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                                                    </select>
+                                                    {condition.op === "blank" || condition.op === "not_blank" ? (
+                                                        <span className="text-[10px] text-zinc-400">no value needed</span>
+                                                    ) : (
+                                                        <input
+                                                            value={condition.value}
+                                                            onChange={(e) => updateGuidedCondition(ruleIndex, conditionIndex, { value: e.target.value })}
+                                                            ref={registerGuidedControl(ruleIndex, conditionIndex, "value")}
+                                                            placeholder={condition.op === "in" ? "comma-separated values" : "value"}
+                                                            aria-label={`Rule ${ruleIndex + 1} condition ${conditionIndex + 1} value`}
+                                                            aria-invalid={conditionError?.control === "value" ? true : undefined}
+                                                            aria-describedby={conditionError?.control === "value" ? conditionError.id : undefined}
+                                                            data-testid={`capability-rule-${ruleIndex}-condition-${conditionIndex}-value`}
+                                                            className="h-7 min-w-[8rem] flex-1 rounded border border-zinc-200 dark:border-white/10 bg-transparent px-2 text-xs"
+                                                        />
                                                     )}
-                                                </select>
-                                                <select
-                                                    value={condition.op}
-                                                    onChange={(e) => updateGuidedCondition(ruleIndex, conditionIndex, { op: e.target.value })}
-                                                    aria-label={`Rule ${ruleIndex + 1} condition ${conditionIndex + 1} operator`}
-                                                    data-testid={`capability-rule-${ruleIndex}-condition-${conditionIndex}-op`}
-                                                    className="h-7 rounded border border-zinc-200 dark:border-white/10 bg-transparent px-1 text-xs"
-                                                >
-                                                    {GUIDED_OPS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                                                </select>
-                                                {condition.op === "blank" || condition.op === "not_blank" ? (
-                                                    <span className="text-[10px] text-zinc-400">no value needed</span>
-                                                ) : (
-                                                    <input
-                                                        value={condition.value}
-                                                        onChange={(e) => updateGuidedCondition(ruleIndex, conditionIndex, { value: e.target.value })}
-                                                        placeholder={condition.op === "in" ? "comma-separated values" : "value"}
-                                                        aria-label={`Rule ${ruleIndex + 1} condition ${conditionIndex + 1} value`}
-                                                        data-testid={`capability-rule-${ruleIndex}-condition-${conditionIndex}-value`}
-                                                        className="h-7 min-w-[8rem] flex-1 rounded border border-zinc-200 dark:border-white/10 bg-transparent px-2 text-xs"
-                                                    />
-                                                )}
-                                                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => removeGuidedCondition(ruleIndex, conditionIndex)} aria-label={`Remove rule ${ruleIndex + 1} condition ${conditionIndex + 1}`}>×</Button>
-                                            </div>
-                                        ))}
+                                                    <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => removeGuidedCondition(ruleIndex, conditionIndex)} aria-label={`Remove rule ${ruleIndex + 1} condition ${conditionIndex + 1}`}>×</Button>
+                                                    {conditionError && (
+                                                        <p id={conditionError.id} role="alert" className="basis-full text-[10px] text-red-600">
+                                                            {conditionError.message}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
                                         <Button size="sm" variant="ghost" className="h-6 px-1 text-[10px]" onClick={() => addGuidedCondition(ruleIndex)} data-testid={`capability-rule-${ruleIndex}-condition-add`}>
                                             <Plus className="h-3 w-3" /> Add condition
                                         </Button>
@@ -1274,7 +1556,7 @@ export function CanvasCapabilityPanel({
                                 <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!effective.has("assess") || busy !== null} onClick={() => call(`/api/canvas/${canvasId}/capability/assess`, { ask })} data-testid="capability-assess">
                                     Assess
                                 </Button>
-                                <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!effective.has("export") || busy !== null} onClick={exportArtifact} data-testid="capability-export">
+                                <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!effective.has("export") || busy !== null || !exportReady || exportStale} onClick={exportArtifact} data-testid="capability-export">
                                     <Download className="h-3 w-3" /> Export XLSX
                                 </Button>
                             </div>

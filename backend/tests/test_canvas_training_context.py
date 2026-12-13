@@ -136,6 +136,115 @@ def _audit(db, canvas_id, session_id=None, agent_id=None,
 
 
 class TestTrainingCanvasResolution:
+    def test_guidance_patch_survives_expire_and_updates_context(self, supervisor_client, db_session):
+        agent = _agent(db_session)
+        proposal = _proposal(db_session, agent, status=ProposalStatus.APPROVED.value)
+        session = _session(db_session, proposal, agent, guidance={
+            "canvas_id": "cv-patch",
+            "lesson_plan": {"objective": "Old objective", "tasks": ["old-task"]},
+            "lessons_taught": ["earlier lesson"],
+        })
+        session_id = session.id
+        _canvas(db_session, "cv-patch", content={
+            "type": "training_session",
+            "student": {"id": agent.id, "name": agent.name},
+            "session_id": session_id,
+        })
+        _audit(db_session, "cv-patch", session_id=session_id, agent_id=agent.id,
+               action_type="training_session_started")
+
+        resp = supervisor_client.patch(
+            f"/api/maturity/training/sessions/{session_id}/guidance",
+            json={"lesson_plan": {"objective": "New objective", "tasks": ["new-task"]}},
+        )
+        assert resp.status_code == 200
+
+        db_session.expire_all()
+        resp = supervisor_client.get("/api/maturity/training/context", params={"canvas_id": "cv-patch"})
+        assert resp.status_code == 200
+        linked = resp.json()["linked_session"]
+        assert linked["lesson_plan"] == {"objective": "New objective", "tasks": ["new-task"]}
+
+        db_session.expire_all()
+        stored = db_session.get(TrainingSession, session_id)
+        assert stored.supervisor_guidance["canvas_id"] == "cv-patch"
+        assert stored.supervisor_guidance["lessons_taught"] == ["earlier lesson"]
+
+    def test_guidance_append_task_preserves_existing_guidance(self, supervisor_client, db_session):
+        agent = _agent(db_session)
+        proposal = _proposal(db_session, agent, status=ProposalStatus.APPROVED.value)
+        session = _session(db_session, proposal, agent, guidance={
+            "canvas_id": "cv-append",
+            "lesson_plan": {
+                "objective": "Triage inbox",
+                "tasks": ["existing-task"],
+                "draft_note": "keep draft edits",
+            },
+            "lessons_taught": ["earlier lesson"],
+            "supervisor_note": "existing note",
+        })
+        session_id = session.id
+
+        resp = supervisor_client.patch(
+            f"/api/maturity/training/sessions/{session_id}/guidance",
+            json={"append_task": "Follow up: review queue"},
+        )
+        assert resp.status_code == 200
+
+        db_session.expire_all()
+        stored = db_session.get(TrainingSession, session_id)
+        guidance = stored.supervisor_guidance
+        assert guidance["lesson_plan"]["tasks"] == ["existing-task", "Follow up: review queue"]
+        assert guidance["lesson_plan"]["objective"] == "Triage inbox"
+        assert guidance["lesson_plan"]["draft_note"] == "keep draft edits"
+        assert guidance["supervisor_note"] == "existing note"
+        assert guidance["lessons_taught"] == ["earlier lesson"]
+        assert guidance["canvas_id"] == "cv-append"
+
+    def test_guidance_patch_rejects_malformed_payloads(self, supervisor_client, db_session):
+        agent = _agent(db_session)
+        proposal = _proposal(db_session, agent, status=ProposalStatus.APPROVED.value)
+        session = _session(db_session, proposal, agent, guidance={
+            "lesson_plan": {"objective": "Keep", "tasks": ["keep-task"]},
+        })
+        session_id = session.id
+        path = f"/api/maturity/training/sessions/{session_id}/guidance"
+
+        for payload in (
+            {"lesson_plan": "not-an-object"},
+            {"supervisor_note": 123},
+            {"append_task": 123},
+            {"append_task": "   "},
+            {"lesson_plan": {"tasks": []}, "append_task": "Follow up: nope"},
+            [],
+        ):
+            resp = supervisor_client.patch(path, json=payload)
+            assert resp.status_code == 400
+
+        db_session.expire_all()
+        stored = db_session.get(TrainingSession, session_id)
+        assert stored.supervisor_guidance["lesson_plan"] == {"objective": "Keep", "tasks": ["keep-task"]}
+
+    def test_guidance_patch_rejects_closed_sessions(self, supervisor_client, db_session):
+        agent = _agent(db_session)
+        session_ids = []
+        for status in ("completed", "cancelled"):
+            proposal = _proposal(db_session, agent, status=ProposalStatus.APPROVED.value)
+            session = _session(db_session, proposal, agent, status=status, guidance={
+                "lesson_plan": {"objective": "Keep", "tasks": ["keep-task"]},
+            })
+            session_ids.append(session.id)
+            resp = supervisor_client.patch(
+                f"/api/maturity/training/sessions/{session.id}/guidance",
+                json={"lesson_plan": {"objective": "Nope", "tasks": ["nope"]}},
+            )
+            assert resp.status_code == 409
+
+        db_session.expire_all()
+        for session_id in session_ids:
+            session = db_session.get(TrainingSession, session_id)
+            assert session.supervisor_guidance["lesson_plan"]["objective"] == "Keep"
+
     def test_training_canvas_resolves_agent_and_session(self, supervisor_client, db_session):
         """The training mini-canvas (audit stamp + content.student) resolves
         both the trainee and its session in one read."""
@@ -191,6 +300,94 @@ class TestTrainingCanvasResolution:
         resp = supervisor_client.get("/api/maturity/training/context", params={"canvas_id": "cv-guid"})
         assert resp.status_code == 200
         assert resp.json()["linked_session"]["id"] == session.id
+
+    def test_completed_session_includes_persisted_supervisor_feedback(
+        self, supervisor_client, db_session
+    ):
+        agent = _agent(db_session)
+        proposal = _proposal(db_session, agent, status=ProposalStatus.EXECUTED.value)
+        _canvas(db_session, "cv-feedback")
+        session = _session(
+            db_session,
+            proposal,
+            agent,
+            status="completed",
+            guidance={
+                "canvas_id": "cv-feedback",
+                "supervisor_feedback": "DECOY guidance note that must be ignored.",
+            },
+        )
+        session.supervisor_feedback = "Strong triage.\nKeep the momentum."
+        db_session.commit()
+        db_session.expire_all()
+
+        resp = supervisor_client.get(
+            "/api/maturity/training/context", params={"canvas_id": "cv-feedback"}
+        )
+        assert resp.status_code == 200
+        payload = resp.json()["linked_session"]
+        assert payload["id"] == session.id
+        assert payload["supervisor_feedback"] == "Strong triage.\nKeep the momentum."
+
+    def test_feedback_omitted_when_viewer_is_not_assigned_supervisor(
+        self, supervisor_client, db_session
+    ):
+        agent = _agent(db_session)
+        proposal = _proposal(db_session, agent, status=ProposalStatus.EXECUTED.value)
+        _canvas(db_session, "cv-other-supervisor")
+        session = _session(
+            db_session,
+            proposal,
+            agent,
+            status="completed",
+            guidance={
+                "canvas_id": "cv-other-supervisor",
+                "supervisor_feedback": "DECOY guidance note that must be ignored.",
+            },
+        )
+        session.supervisor_feedback = "Only for the assigned supervisor."
+        session.supervisor_id = "ctx-other-lead"
+        db_session.commit()
+        db_session.expire_all()
+
+        resp = supervisor_client.get(
+            "/api/maturity/training/context",
+            params={"canvas_id": "cv-other-supervisor"},
+        )
+        assert resp.status_code == 200
+        payload = resp.json()["linked_session"]
+        assert payload["id"] == session.id
+        assert "supervisor_feedback" not in payload
+
+    def test_feedback_omitted_for_active_round(
+        self, supervisor_client, db_session
+    ):
+        agent = _agent(db_session)
+        proposal = _proposal(db_session, agent, status=ProposalStatus.APPROVED.value)
+        _canvas(db_session, "cv-active-feedback")
+        session = _session(
+            db_session,
+            proposal,
+            agent,
+            status="in_progress",
+            guidance={
+                "canvas_id": "cv-active-feedback",
+                "supervisor_feedback": "DECOY guidance note that must be ignored.",
+            },
+        )
+        session.supervisor_feedback = "Not ready for the student yet."
+        db_session.commit()
+        db_session.expire_all()
+
+        resp = supervisor_client.get(
+            "/api/maturity/training/context",
+            params={"canvas_id": "cv-active-feedback"},
+        )
+        assert resp.status_code == 200
+        payload = resp.json()["linked_session"]
+        assert payload["id"] == session.id
+        assert payload["status"] == "in_progress"
+        assert "supervisor_feedback" not in payload
 
     def test_completed_round_yields_to_newer_active_session(self, supervisor_client, db_session):
         """A canvas tied to a COMPLETED round must show the agent's newer

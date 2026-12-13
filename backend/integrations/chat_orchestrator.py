@@ -1962,6 +1962,20 @@ def _is_reserved_model_stream_error_frame(text: Any) -> bool:
     )
 
 
+def _final_response_fact_extraction_eligible(
+        response: Any, final_message: Any) -> bool:
+    """Whether a finalized response may start durable fact extraction."""
+    if not isinstance(response, dict) or response.get("success") is not True:
+        return False
+    if response.get("cancelled") or response.get("error_code"):
+        return False
+    if response.get("outcome") in ("failed", "incomplete"):
+        return False
+    if not isinstance(final_message, str) or not final_message.strip():
+        return False
+    return not _is_reserved_model_stream_error_frame(final_message)
+
+
 def _apply_model_busy_envelope(
         response: Dict[str, Any]) -> Dict[str, Any]:
     """Project the busy frame as a retryable failure with no billing URL."""
@@ -19260,6 +19274,11 @@ class ChatOrchestrator:
                             _fallback_outcome.get("state"),
                             str(_canvas_id_from_context(context))[:8],
                             str(_execution_id)[:8])
+                    elif (main_message == ChatOrchestrator._FALLBACK_FAILED_REPLY
+                          and not feature_responses):
+                        _fallback_outcome = {"state": "failed"}
+                        if isinstance(session, dict):
+                            session["_recorded_outcome"] = _fallback_outcome
                 except Exception:  # noqa: BLE001 — additive
                     pass
 
@@ -19926,20 +19945,6 @@ class ChatOrchestrator:
                     "stage": "legacy-fallback-skipped",
                 }
 
-            # Durable fact extraction on the chat path (P0, memory unification
-            # plan): fire-and-forget, same extractor the meta agent uses. Chat
-            # must not be a memory black hole; a slow write never blocks the
-            # user-facing turn.
-            if (
-                not budget_failure
-                and not _legacy_skipped_reason
-                and main_message
-                and not _is_reserved_model_stream_error_frame(main_message)
-            ):
-                self._dispatch_turn_fact_extraction(
-                    message, main_message, session_id, user_id
-                )
-
             # ONE FINAL RESOLUTION before persistence: a validated review
             # that was committed before the deadline outranks a provisional
             # fallback envelope. A review that arrives after cancellation
@@ -20123,6 +20128,22 @@ class ChatOrchestrator:
             )
             # Update session with the FINAL response.
             self._update_session(session, message, response, intent_analysis)
+
+            # Durable fact extraction on the chat path (P0, memory unification
+            # plan): fire-and-forget, same extractor the meta agent uses. Run
+            # only once the turn is finalized and use the final response, never
+            # the provisional main_message; a failed review must not occupy the
+            # model with memory writes.
+            _final_response_message = response.get("message")
+            if (
+                not budget_failure
+                and not _legacy_skipped_reason
+                and _final_response_fact_extraction_eligible(
+                    response, _final_response_message)
+            ):
+                self._dispatch_turn_fact_extraction(
+                    message, _final_response_message, session_id, user_id
+                )
             return response
 
         except Exception as e:
@@ -20199,10 +20220,10 @@ class ChatOrchestrator:
     ) -> None:
         """Fire-and-forget durable-fact extraction for a completed chat turn."""
         try:
+            from core.turn_fact_extractor import extraction_enabled
             from core.turn_fact_extractor import get_turn_fact_extractor
-            from core.turn_fact_extractor import TURN_FACT_EXTRACTION_ENABLED
 
-            if not TURN_FACT_EXTRACTION_ENABLED:
+            if not extraction_enabled():
                 return
             # The TURN's validated scope (not the singleton default):
             # extraction dispatched from "default" hit "No eligible LLM
@@ -20215,14 +20236,28 @@ class ChatOrchestrator:
                 workspace_id=_fx_scope["workspace_id"],
                 tenant_id=_fx_scope["tenant_id"],
             )
-            task = asyncio.create_task(
-                extractor.extract_from_turn(
-                    user_request=user_request,
-                    final_answer=final_answer,
-                    session_id=session_id,
-                    user_id=user_id,
+
+            async def _extract_in_background() -> None:
+                # Only the child task becomes background; the parent turn
+                # stays interactive so its own provider calls keep the
+                # interactive classification and rate reserve.
+                from core.llm.interactive_context import (
+                    mark_background_execution,
+                    reset_interactive_chat,
                 )
-            )
+
+                token = mark_background_execution()
+                try:
+                    await extractor.extract_from_turn(
+                        user_request=user_request,
+                        final_answer=final_answer,
+                        session_id=session_id,
+                        user_id=user_id,
+                    )
+                finally:
+                    reset_interactive_chat(token)
+
+            task = asyncio.create_task(_extract_in_background())
             task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
         except Exception as e:
             logger.debug(f"turn-fact extraction dispatch failed: {e}")
@@ -35735,6 +35770,48 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
             "feature": "agent",
         }
 
+    _FALLBACK_FAILED_REPLY = (
+        "The answer could not be completed, and no task was created "
+        "by the fallback. The fallback did not take any action."
+    )
+
+    @staticmethod
+    def _is_no_action_instruction(message: Optional[str]) -> bool:
+        """True when the turn contains a standalone no-action sentence.
+
+        The shared no-tools check also recognizes comma-delimited clauses.
+        Other no-action instructions still require a sentence boundary
+        or newline to avoid matching ordinary requests and titles.
+        """
+        from core.chat_tool_planner import _explicit_no_tools_requested
+
+        if _explicit_no_tools_requested(message):
+            return True
+        _qualifier = r"(?:any\s+|further\s+|additional\s+|more\s+|external\s+)?"
+        _action = r"(?:actions?|changes?|tool\s+calls?|anything)"
+        _sentence = re.compile(
+            r"(?:(?:please|kindly|could\s+you\s+please|would\s+you\s+please|"
+            r"can\s+you\s+please)\s*[,;:]?\s*)?"
+            r"(?:"
+            r"(?:do\s+not|don['’]t)\s+(?:take|perform|carry\s+out|do|make)\s+"
+            + _qualifier + _action +
+            r"|not\s+(?:take|perform|carry\s+out|do|make)\s+"
+            + _qualifier + _action +
+            r"|(?:take|perform|carry\s+out)\s+no\s+"
+            r"(?:further\s+|additional\s+|external\s+)?"
+            r"(?:actions?|changes?)"
+            r"|no\s+(?:further\s+|additional\s+)?actions?"
+            r"|no\s+(?:tools?|tool\s+calls?)\s+or\s+external\s+actions?"
+            r"|no\s+external\s+actions?"
+            r")\s*[.!?;:,]*\s*"
+            r"(?:(?:please|thanks|thank\s+you)\s*[.!?;:,]*)?",
+            re.IGNORECASE,
+        )
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", message or ""):
+            if _sentence.fullmatch(sentence.strip()):
+                return True
+        return False
+
     async def _route_to_features(
         self,
         message: str,
@@ -35753,6 +35830,15 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         merely because the legacy label says SEARCH_REQUEST. Multi-source
         requests keep the mapped features.
         """
+        # An explicit standalone no-action sentence must not be fanned out
+        # to the legacy handlers or the agent fallback. Quoted titles and
+        # ordinary requests that merely mention these words still route.
+        if ChatOrchestrator._is_no_action_instruction(message):
+            logger.info(
+                "[feature-routing] explicit no-action turn; legacy feature "
+                "fan-out and agent fallback skipped")
+            return {}
+
         feature_responses = {}
         primary_intent = intent_analysis["primary_intent"]
 
@@ -36138,7 +36224,13 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         feature_responses: Dict[FeatureType, Any]
     ) -> str:
         """Generate main response message based on feature responses"""
-        
+
+        # A vetoed turn has no feature responses, so the agent fallback did
+        # not run. Say that honestly instead of promising a later action.
+        if (not feature_responses
+                and ChatOrchestrator._is_no_action_instruction(message)):
+            return ChatOrchestrator._FALLBACK_FAILED_REPLY
+
         # Check if Agent handled the request (e.g. fallback or direct request)
         if FeatureType.AGENT in feature_responses:
             agent_resp = feature_responses[FeatureType.AGENT]
@@ -39757,6 +39849,11 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                 _msg_meta["model"] = str(response.get("model"))[:120]
                             if response.get("provider"):
                                 _msg_meta["provider"] = str(response.get("provider"))[:120]
+                            if response.get("success") is False:
+                                _msg_meta["success"] = False
+                                _error_code = response.get("error_code")
+                                if isinstance(_error_code, str) and _error_code.strip():
+                                    _msg_meta["error_code"] = _error_code.strip()[:120]
                             # ANSWER AUTHORSHIP rides the SAME durable carrier
                             # as model/provider. ``agent_id`` is the effective
                             # registered persona that authored a DIRECT reply

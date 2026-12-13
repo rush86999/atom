@@ -342,3 +342,96 @@ def test_audit_omits_unrelated_steps_and_ignores_malformed_filters(kind):
     assert "- Exact match on Status · 1 matching row." in text
     assert "Region" not in text
     assert "PRIVATE" not in text
+
+
+def _step(operation="sum", bindings=None, evidence=None, status="applied",
+          selected_count=None, result=None, **inputs):
+    bindings, evidence = bindings or [], evidence or []
+    if selected_count is None:
+        selected_count = sum(e["selected_count"] for e in evidence)
+    step = _aggregate_step(
+        status=status, selected_count=selected_count,
+        result={"operation": operation, "evidence": evidence, **(result or {})},
+    )
+    step["inputs"].update(operation=operation, resource_bindings=bindings, **inputs)
+    return step
+
+
+def _binding(rid="r1", sheet="Usage", version="v1"):
+    return {"resource_id": rid, "sheet": sheet, "source_version": version}
+
+
+def _evidence(rid="r1", sheet="Usage", version="v1", operation="sum", count=2):
+    return {"kind": "connected_aggregate", "resource_id": rid, "sheet": sheet,
+            "source_version": version, "operation": operation, "selected_count": count}
+
+
+def test_single_aggregate_proof():
+    step = _step(bindings=[_binding()], evidence=[_evidence()],
+                 result={"source_version": "v1"})
+    assert _projected_step(step)["aggregate_proof"] == {
+        "operation": "sum",
+        "sources": [{"sheet": "Usage", "version": "v1", "selected_count": 2}],
+    }
+
+
+def test_two_sheets_keep_zero_and_one():
+    step = _step(
+        bindings=[_binding("r1", "Usage", "v1"), _binding("r2", "Billing", "v2")],
+        evidence=[_evidence("r1", "Usage", "v1", count=0),
+                  _evidence("r2", "Billing", "v2", count=1)],
+        result={"source_version": ""},
+    )
+    assert _projected_step(step)["aggregate_proof"]["sources"] == [
+        {"sheet": "Usage", "version": "v1", "selected_count": 0},
+        {"sheet": "Billing", "version": "v2", "selected_count": 1},
+    ]
+
+
+def test_version_mismatch_is_hidden():
+    assert "aggregate_proof" not in _projected_step(
+        _step(bindings=[_binding()], evidence=[_evidence()],
+              result={"source_version": "v2"}))
+    assert "aggregate_proof" not in _projected_step(
+        _step(bindings=[_binding(version="v2")], evidence=[_evidence()],
+              result={"source_version": "v1"}))
+
+
+def test_inconsistent_count_is_hidden():
+    step = _step(bindings=[_binding()], evidence=[_evidence(count=3)],
+                 selected_count=2)
+    assert "aggregate_proof" not in _projected_step(step)
+
+
+def test_duplicate_identity_is_hidden():
+    step = _step(bindings=[_binding(), _binding()],
+                 evidence=[_evidence(count=2), _evidence(count=2)],
+                 selected_count=4)
+    assert "aggregate_proof" not in _projected_step(step)
+
+
+def test_waiting_is_hidden():
+    step = _step(bindings=[_binding()], evidence=[_evidence()], status="waiting")
+    assert "aggregate_proof" not in _projected_step(step)
+
+
+def test_extra_keys_are_hidden():
+    step = _step(
+        bindings=[_binding()], evidence=[_evidence()],
+        result={"source_version": "v1", "unit": "kWh",
+                "raw_rows": [[1]], "path": "/x"},
+        measurement_unit="kWh", unit_column="Unit",
+        filters={"region": "EU"},
+    )
+    assert _projected_step(step)["aggregate_proof"] == {
+        "operation": "sum",
+        "sources": [{"sheet": "Usage", "version": "v1", "selected_count": 2}],
+        "unit_column": "Unit",
+    }
+
+
+def test_unit_column_requires_agreement():
+    step = _step(bindings=[_binding()], evidence=[_evidence()],
+                 result={"source_version": "v1", "unit": "kg"},
+                 measurement_unit="kWh", unit_column="Unit")
+    assert "unit_column" not in _projected_step(step)["aggregate_proof"]

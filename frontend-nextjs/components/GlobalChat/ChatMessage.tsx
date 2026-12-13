@@ -201,11 +201,33 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                 </Avatar>
                 <div className="flex flex-col max-w-[80%] items-start">
                     <Card className="border-amber-200 bg-amber-50 shadow-sm">
-                        <CardContent className="p-3 text-sm whitespace-pre-wrap text-amber-900">
+                        <CardContent className="p-3 text-sm whitespace-pre-wrap text-amber-900 break-words [overflow-wrap:anywhere]">
                             <Badge variant="outline" className="text-[10px] h-5 mb-2 border-amber-300 text-amber-700">
                                 Error
                             </Badge>
-                            <div>{message.content}</div>
+                            {message.errorCode === 'turn_objective_not_met' ? (
+                                <>
+                                    <div className="font-bold mb-1">Request incomplete</div>
+                                    <div className="mb-2 break-words [overflow-wrap:anywhere]">
+                                        Do not rely on this answer yet. Check the source and decision rules, then retry.
+                                    </div>
+                                    <div className="border-t border-amber-200 pt-2 mt-2 break-words [overflow-wrap:anywhere]">
+                                        {message.content}
+                                    </div>
+                                </>
+                            ) : message.errorCode === 'outcome_unconfirmed' ? (
+                                <>
+                                    <div className="font-bold mb-1">Result unconfirmed</div>
+                                    <div className="mb-2 break-words [overflow-wrap:anywhere]">
+                                        Check the destination before retrying to avoid a duplicate.
+                                    </div>
+                                    <div className="border-t border-amber-200 pt-2 mt-2 break-words [overflow-wrap:anywhere]">
+                                        {message.content}
+                                    </div>
+                                </>
+                            ) : (
+                                <div>{message.content}</div>
+                            )}
                         </CardContent>
                     </Card>
                 </div>
@@ -337,11 +359,14 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                     </details>
                 )}
 
-                <span className="text-[10px] text-muted-foreground mt-1 px-1 flex items-center gap-1.5">
-                    {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    {!isUser && message.model && (
+                <div className="text-[10px] text-muted-foreground mt-1 px-1 flex flex-wrap items-center gap-1.5">
+                    <span>
+                        {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                    {!isUser && typeof message.model === 'string' && message.model.trim() && (
                         <span
-                            className="inline-flex items-center rounded-md bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground"
+                            className="inline-flex max-w-full items-center rounded-md bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground break-words [overflow-wrap:anywhere]"
+                            style={{ overflowWrap: 'anywhere' }}
                             title="Actual answering provider/model"
                         >
                             via {message.provider
@@ -349,7 +374,34 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                                 : message.model}
                         </span>
                     )}
-                </span>
+                    {message.type === 'assistant' &&
+                        typeof message.model === 'string' &&
+                        message.model.trim() && (
+                            <details className="min-w-0 max-w-full">
+                                <summary className="cursor-pointer select-none py-1.5 text-xs font-medium text-muted-foreground">
+                                    Check answer
+                                </summary>
+                                <div className="mt-1 max-w-xs space-y-1 text-sm leading-relaxed text-foreground">
+                                    <p>
+                                        Compare the record ID, version and units with your original input.
+                                        Recalculate the totals. If something differs, reply with the corrected
+                                        input and ask for a revised answer.
+                                    </p>
+                                    <p>
+                                        See{' '}
+                                        <Link
+                                            href="/assignments"
+                                            prefetch={false}
+                                            className="underline underline-offset-2"
+                                        >
+                                            Assignments
+                                        </Link>{' '}
+                                        for source-based calculations and correction history.
+                                    </p>
+                                </div>
+                            </details>
+                        )}
+                </div>
 
                 {/* Memory transparency (UI gap #5): what the agent recalled to
                     answer this turn. Collapsed by default. */}

@@ -30,6 +30,7 @@
  */
 
 import React from 'react';
+import userEvent from '@testing-library/user-event';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import NodeConfigSidebar from '../NodeConfigSidebar';
@@ -318,6 +319,40 @@ describe('NodeConfigSidebar', () => {
       })
     );
   });
+  it('syncs classify_text category drafts across node and config updates', async () => {
+    const user = userEvent.setup();
+    const node = (id: string, categories: string[]) => ({
+      id, type: 'action',
+      data: {
+        service: 'Atom AI', serviceId: 'ai', action: 'classify_text', label: 'Classify Text',
+        config: { categories },
+      },
+    });
+    const first = node('ai-1', []), second = node('ai-2', ['history']);
+    const view = (selectedNode: typeof first) => (
+      <NodeConfigSidebar selectedNode={selectedNode} allNodes={[first, second]} onClose={onClose} onUpdateNode={onUpdateNode} />
+    );
+    const { rerender } = render(view(first));
+    expect(screen.getByText(/test a clear match/i)).toBeInTheDocument();
+    let input = screen.getAllByRole('textbox')[1];
+    await user.click(input);
+    await user.type(input, 'course enrollment, library access ');
+    expect(input).toHaveValue('course enrollment, library access ');
+    expect(onUpdateNode).toHaveBeenLastCalledWith('ai-1', expect.objectContaining({
+      config: expect.objectContaining({ categories: ['course enrollment', 'library access'] }),
+    }));
+    rerender(view(node('ai-1', ['course enrollment', 'library access'])));
+    expect(screen.getAllByRole('textbox')[1]).toHaveValue('course enrollment, library access ');
+    await user.tab();
+    expect(screen.getAllByRole('textbox')[1]).toHaveValue('course enrollment, library access');
+    rerender(view(node('ai-1', ['science', 'math'])));
+    expect(screen.getAllByRole('textbox')[1]).toHaveValue('science, math');
+    await user.type(screen.getAllByRole('textbox')[1], ', art ');
+    rerender(view(second));
+    input = screen.getAllByRole('textbox')[1];
+    expect(input).toHaveValue('history');
+  });
+
   it('renders and saves the native Atom AI classify_text inputs without bridge metadata', async () => {
     const nativeNode = {
       id: 'ai-1',
@@ -1019,7 +1054,7 @@ describe('NodeConfigSidebar', () => {
     expect(screen.getByDisplayValue('hello')).toBeInTheDocument();
   });
 
-  it('closes via the Cancel and Save Step buttons', async () => {
+  it('shows draft guidance and closes via the Close step settings and Done buttons', async () => {
     fetchSpy.mockResolvedValue(jsonResponse(metadata));
     render(
       <NodeConfigSidebar
@@ -1031,11 +1066,18 @@ describe('NodeConfigSidebar', () => {
     );
     await waitForMetadata();
 
-    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    expect(
+      screen.getByText('Edits stay in this draft. Select Save in the workflow toolbar to keep them.')
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /close step settings/i }));
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: /save step/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
     expect(onClose).toHaveBeenCalledTimes(2);
+
+    expect(screen.queryByRole('button', { name: /cancel/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save step/i })).not.toBeInTheDocument();
   });
 
   it('opens the manage connections modal and wires onConnectionsUpdated', async () => {

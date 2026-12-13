@@ -373,3 +373,185 @@ describe("CanvasCapabilityPanel typed derive", () => {
     await waitFor(() => expect(screen.getByTestId("capability-assignment")).toHaveTextContent("awaiting_approval"));
   });
 });
+
+describe("CanvasCapabilityPanel checked export", () => {
+  const EXPORT_STATE = {
+    ...STATE,
+    operations: {
+      ...STATE.operations,
+      effective: ["read", "derive", "export", "bind"],
+      declared: ["read", "derive", "export", "bind"],
+    },
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (apiClient.get as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).includes("/api/v1/office/download")) {
+        return { data: new Blob(["xlsx"]) };
+      }
+      return { data: EXPORT_STATE };
+    });
+    (apiClient.post as jest.Mock).mockResolvedValue({
+      data: {
+        success: true,
+        artifact: { file_path: "/tmp/export.xlsx", file_name: "export.xlsx" },
+      },
+    });
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: jest.fn(() => "blob:export"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: jest.fn(),
+    });
+    Object.defineProperty(HTMLAnchorElement.prototype, "click", {
+      configurable: true,
+      value: jest.fn(),
+    });
+  });
+
+  it("sends the reviewed revision, manifest revision, and source version", async () => {
+    render(<CanvasCapabilityPanel canvasId="canvas-export-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    const exportButton = await screen.findByTestId("capability-export");
+    expect(exportButton).not.toBeDisabled();
+
+    fireEvent.click(exportButton);
+
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
+    const [url, body] = (apiClient.post as jest.Mock).mock.calls[0];
+    expect(url).toBe("/api/canvas/canvas-export-1/capability/export");
+    expect(body).toEqual({
+      expected_revision: 3,
+      manifest_revision: "manifest-3",
+      source_version: "source-1",
+    });
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith(
+      "/api/v1/office/download",
+      expect.objectContaining({
+        params: { file_path: "/tmp/export.xlsx", canvas_id: "canvas-export-1" },
+      }),
+    ));
+  });
+
+  it("keeps export disabled when reviewed evidence is missing", async () => {
+    (apiClient.get as jest.Mock).mockResolvedValue({
+      data: {
+        ...EXPORT_STATE,
+        manifest: { ...EXPORT_STATE.manifest, manifest_revision: undefined },
+        dataset: { ...EXPORT_STATE.dataset, source: {} },
+      },
+    });
+    render(<CanvasCapabilityPanel canvasId="canvas-export-2" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    const exportButton = await screen.findByTestId("capability-export");
+    expect(exportButton).toBeDisabled();
+
+    fireEvent.click(exportButton);
+
+    expect(apiClient.post).not.toHaveBeenCalled();
+  });
+
+  it.each([-1, 1.5])("keeps export disabled for revision %p", async (revision) => {
+    (apiClient.get as jest.Mock).mockResolvedValue({
+      data: { ...EXPORT_STATE, revision },
+    });
+    render(<CanvasCapabilityPanel canvasId="canvas-export-invalid" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    const exportButton = await screen.findByTestId("capability-export");
+    expect(exportButton).toBeDisabled();
+
+    fireEvent.click(exportButton);
+
+    expect(apiClient.post).not.toHaveBeenCalled();
+  });
+
+  it("does not download a stale export and retries only after a manual reload", async () => {
+    const initial = {
+      ...EXPORT_STATE,
+      revision: 0,
+      manifest: { ...EXPORT_STATE.manifest, manifest_revision: "manifest-0" },
+      dataset: { ...EXPORT_STATE.dataset, source: { source_version: "source-0" } },
+    };
+    const updated = {
+      ...initial,
+      revision: 1,
+      manifest: { ...initial.manifest, manifest_revision: "manifest-1" },
+      dataset: { ...initial.dataset, source: { source_version: "source-1" } },
+    };
+    let capabilityLoads = 0;
+    (apiClient.get as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).includes("/api/v1/office/download")) {
+        return { data: new Blob(["xlsx"]) };
+      }
+      capabilityLoads += 1;
+      return { data: capabilityLoads === 1 ? initial : updated };
+    });
+    let exportCalls = 0;
+    (apiClient.post as jest.Mock).mockImplementation(async () => {
+      exportCalls += 1;
+      if (exportCalls === 1) {
+        return {
+          data: {
+            success: false,
+            error: { code: "stale_revision", message: "Export refused" },
+          },
+        };
+      }
+      return {
+        data: {
+          success: true,
+          artifact: { file_path: "/tmp/export-new.xlsx", file_name: "export-new.xlsx" },
+        },
+      };
+    });
+
+    render(<CanvasCapabilityPanel canvasId="canvas-export-3" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    fireEvent.click(await screen.findByTestId("capability-export"));
+
+    await waitFor(() => expect(screen.getByTestId("capability-error")).toHaveTextContent(
+      "The data or rules changed since this screen was reviewed",
+    ));
+    expect(screen.getByTestId("capability-export-reload")).toBeInTheDocument();
+    expect(screen.getByTestId("capability-export")).toBeDisabled();
+    expect(apiClient.post).toHaveBeenCalledTimes(1);
+    expect((apiClient.post as jest.Mock).mock.calls[0][1]).toEqual({
+      expected_revision: 0,
+      manifest_revision: "manifest-0",
+      source_version: "source-0",
+    });
+    expect(apiClient.get).toHaveBeenCalledTimes(1);
+    expect((apiClient.get as jest.Mock).mock.calls.some(
+      ([url]) => String(url).includes("/api/v1/office/download"),
+    )).toBe(false);
+
+    fireEvent.click(screen.getByTestId("capability-export-reload"));
+
+    await waitFor(() => expect(screen.getByTestId("capability-revision")).toHaveTextContent("revision 1"));
+    await waitFor(() => expect(screen.queryByTestId("capability-export-reload")).not.toBeInTheDocument());
+    expect(screen.getByTestId("capability-export")).not.toBeDisabled();
+    expect(apiClient.post).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("capability-export"));
+
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(2));
+    expect((apiClient.post as jest.Mock).mock.calls[1][1]).toEqual({
+      expected_revision: 1,
+      manifest_revision: "manifest-1",
+      source_version: "source-1",
+    });
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith(
+      "/api/v1/office/download",
+      expect.objectContaining({
+        params: { file_path: "/tmp/export-new.xlsx", canvas_id: "canvas-export-3" },
+      }),
+    ));
+  });
+});

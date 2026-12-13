@@ -204,3 +204,63 @@ with a populated wait condition after inspection, so Atom requested
 review. The other tasks covered shipping, education, loans and volunteer
 scheduling. These were independent router inputs, not live deliveries.
 Keep human review enabled. No hosted model was scored in this comparison.
+
+A December 2026 local MLX check with Qwen3.5-4B-4bit passed all four
+independent router inputs across bookkeeping and theatre scheduling.
+The same model made a mistake with the full review history. After a
+supervisor correction it proposed `bill.verified` even though the prompt
+specified `receipt.verified`. Both record identifiers were correct. The
+reviewer withheld approval. In the theatre case the approved wait survived
+a fresh database session, ignored four incomplete or mismatched events,
+and woke once on the correct event. A duplicate did nothing.
+
+For a new setup, keep training mode on and rehearse a correction with
+synthetic records from your workflow. Compare the event name and every
+identifier before approving. If the model changes either, repeat the full
+exercise with a more capable model, including a hosted one if appropriate.
+A passing standalone prompt is insufficient evidence for unattended work.
+
+### Verify a proposed change before approval
+
+Use a new training run with a synthetic amount of 35 and currency CAD.
+Have the next decision propose 85 for the amount alone. In the goal detail
+view, compare the current and proposed values. Reload before deciding.
+The stored amount must still be 35. Reject the change and check again.
+
+Repeat on a fresh run and approve. The amount should become 85, the
+currency should remain CAD, and a second submission of the same review
+must have no effect. Check that the history distinguishes proposed fields
+from applied fields. A proposal alone is no evidence of a write. An invalid
+wait or replacement plan should have no actionable changes to approve.
+
+This check covers native goal parameters. Verify external writes separately
+using the provider receipt. For reviews already open before upgrading,
+check the current values independently. Earlier versions could apply a
+proposal before review, and rejecting it does not restore the old values.
+
+### Verify the handoff after a planned event
+
+Put a named `wait_for` step with exact identifiers immediately before a
+human checkpoint. Use an isolated workflow. Try both a model WAIT that
+matches the plan and an ADVANCE that starts the planned wait. While the
+run is waiting, the cursor can point to the next step. Check the active
+wait and run status to see what still needs to happen.
+
+1. Deliver a different record. Confirm that the run still waits for the
+   original event and that no review has opened.
+2. Deliver the exact record. With an ordinary ADVANCE on receipt, verify
+   that the active wait now names the human checkpoint. Seeing the run
+   in the list of woken runs alone is insufficient.
+3. Deliver the original record again. Confirm that the same review remains
+   pending and no second review appears.
+
+A proposal to skip the required wait, branch away, revise it or redirect
+execution to a different step needs review. Inspect the proposed action
+and the plan before continuing. Approving this hold does not perform
+the rejected action. Choose a normal advance or a matching wait instead.
+
+If the exact wait is the final step, check that the matching event marks
+that step done and records its step ID in the wake history. A further
+ADVANCE or WAIT on that completed step should request human review.
+Verify the goal outcome separately. For example, receipt of a proof
+confirms delivery but says nothing about whether the proof was accepted.

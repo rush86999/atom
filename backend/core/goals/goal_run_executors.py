@@ -193,7 +193,16 @@ class GoalRunExecutors:
             return self._human_checkpoint(run, step or {})
         if kind == "wait_for":
             spec = (step or {}).get("wait_spec") or {"event": "timer"}
-            self.service.set_wait(run["id"], spec)
+            plan = run.get("plan") or []
+            step_id = (step or {}).get("id")
+            final_step = plan[-1] if plan else None
+            if (step_id and isinstance(final_step, dict)
+                    and final_step.get("id") == step_id
+                    and step_id == run.get("cursor")):
+                self.service.set_wait(
+                    run["id"], spec, planned_wait_id=step_id)
+            else:
+                self.service.set_wait(run["id"], spec)
             return {"wait": spec}
         # Assignment task_lifecycle plans store a read-only operation
         # projection in the shared GoalRun row. It is not a native goal step

@@ -6,7 +6,7 @@ preserves **143 original claim identities**, **18 canonical goals**, the
 historical **111/123 functional result (90.2%)**, and `app_complete: false`.
 No readiness percentage is invented, no claim is re-scored, and no bounded test
 is promoted to whole-goal acceptance. The
-[December 12 checkpoint](#december-12-controlled-verification-checkpoint)
+[December 13 checkpoint](#december-13-controlled-verification-checkpoint)
 separates merged changes from work under review.
 
 When this map was created, the current-tense banner in
@@ -15,6 +15,37 @@ still named the #972 release cut and described #932/#919 as drafts after both
 had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
+
+## December 13 controlled verification checkpoint
+
+**Merged through `d03f770d0`.** [Business fact recall](https://github.com/rush86999/atom/pull/1514)
+keeps reviewed corrections consistent across agent prompts.
+[Canvas exports](https://github.com/rush86999/atom/pull/1510) retain evidence
+through corrections. [Workflow categories](https://github.com/rush86999/atom/pull/1504)
+preserve multiword labels. The [goal review flow](https://github.com/rush86999/atom/pull/1493)
+keeps proposed changes pending until approval.
+
+**Local verification with pending changes.** A signed-in browser on a
+390-pixel viewport created a sample document without selecting a model
+using [onboarding](https://github.com/rush86999/atom/pull/1518) and
+[workbook selection](https://github.com/rush86999/atom/pull/1526).
+The USD 232,990.00 sample matched the terminal result. The document
+downloaded identically after reload. A separate same-named spreadsheet
+remained editable. A component check using the recorded sample binding
+matched the picker reference to the review panel at 390 and 1280 pixels.
+
+In a separate isolated API exercise, two fictional suppliers used the
+same workbook and sheet names. Both CSV and Excel cases rejected the
+outdated revision. A linked correction changed the document and reply
+from USD 20.00 to USD 27.50, left the originals intact and produced no
+duplicate run on replay. Nothing was sent. See the
+[review guide](../getting_started/reviewed-totals.md#distinguish-workbooks-with-matching-names).
+
+**Still open.** The customer pilot needs approved pricing and terms.
+The supplier-bill workflow needs a live read with matching Books and
+Inventory records. The shared WorkDrive replay does not cover the
+separate registered benchmark. Live Outlook intake, model qualification,
+production recovery and the other acceptance gaps below remain open.
 
 ## December 12 controlled verification checkpoint
 

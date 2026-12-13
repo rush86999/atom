@@ -6,6 +6,32 @@ for verified workflows and remaining release checks.
 
 ---
 
+## Correct a decision rule
+
+In **Data operations**, select **Save decision rules**. If a condition is
+incomplete, the editor identifies the rule and condition by number and keeps
+your draft. Correct the indicated value and save again.
+
+- To check for a missing value, use `blank`. To require a value, use `not_blank`.
+  An empty `contains` condition is invalid.
+- For `in`, enter a comma-separated list without gaps, such as `Open, Pending`.
+- For numeric comparisons, enter a finite number. Zero is a valid threshold.
+
+For example, if a rule requires an amount of at least 100, a cell containing
+`1__00` needs review. Check the source record before correcting the amount.
+If the column is editable, save the correction in Canvas. Otherwise correct
+the source and refresh the data. Run the assessment again, check which rows
+changed, and approve the new result only after reviewing it.
+
+After upgrading, rerun older rule-based assessments that use equality,
+inequality or numeric comparisons. Their earlier decisions remain in the
+history, but the current review requires the updated number checks.
+
+If an older assessment used an invalid rule, correct the rule and run a fresh
+assessment before approving it. Check at least one matching record and one
+that should be excluded. A suggested APPROVE decision still needs any human
+review required by your policy.
+
 ## Quick Start
 
 ### Basic Usage

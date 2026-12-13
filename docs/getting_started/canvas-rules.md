@@ -132,6 +132,20 @@ again. Compare the draft with the expected groups before selecting
 Only D and E should change after the edits. The original CSV still has
 two blanks. The corrections belong to the Canvas snapshot.
 
+## Verify which workbook supplied the data
+
+For a connected table, open the exported XLSX file and select
+**Provenance**. Compare `upstream_provider`, `upstream_external_id`
+and `upstream_sheet_name` with the file and tab you intended to use.
+The `upstream_content_hash` identifies the connected data used at
+import. The `source_version` identifies the local Canvas snapshot.
+
+Save a copy before correcting a value. Export again after the edit.
+The snapshot version should change and the upstream hash should stay
+the same. A Canvas edit leaves the connected workbook untouched.
+If the source itself changed, refresh the binding and review the new
+rows before relying on the result.
+
 ## Check what an approval covers
 
 Before approving, compare the record IDs, decisions and evidence with
@@ -150,6 +164,37 @@ operations** before trying again. **Use decisions** reads the current
 authorized assessment. Check its execution reference against the assessment
 you reviewed. If the source, rules or assessment changed, review the new
 result before using it.
+
+## Keep a workbook before and after a correction
+
+Export the table as XLSX before editing, then export it again after the
+correction. Each export has its own file and download link. Compare the
+two **Data** sheets. On each **Provenance** sheet, compare the Canvas
+revision, source version and manifest revision. The manifest identifies the
+fields and rules in effect when the workbook was created. The export audit entry includes the file’s SHA-256 digest, the
+Canvas revision and the source and manifest versions.
+
+Check the measure column before using Excel’s SUM. Canvas keeps ordinary
+amounts numeric and stores values that would lose precision as text.
+For example, a reading of `0.123456789012345678` stays exact, but Excel
+skips text cells in a range sum. Compare totals with the original data
+before relying on them.
+
+If another reviewer changes the data or rules after you open the Canvas,
+**Export XLSX** can stop before creating a file. Reload the Canvas, check
+the updated values and rules, then choose **Export XLSX** again. Reloading
+alone never starts a download.
+
+For API clients, send the revision from the capability response as
+`expected_revision`, the manifest’s `manifest_revision` and the dataset
+source’s `source_version` in the export request. A conflict returns HTTP 409.
+Older clients that send no body export the current saved state, which may
+have changed since the reviewer opened it.
+
+Canvas recognizes the ten most recent export links per table. Save any
+copies you need for longer-term review in your records system. Expiring a
+link does not delete the file from server storage. Operators should include
+the Office directory in storage monitoring and retention planning.
 
 ## Trace a correction after reopening the Canvas
 
@@ -183,3 +228,26 @@ Both calculations should select the same two rows. Check their source
 references before using the result. A column name such as **Discount** or
 **Account Balance** can also be summed. Use the full column name and ask
 for one calculation at a time.
+
+## Keep currencies separate when calculating a sum
+
+Bind a CSV with these four columns to a table Canvas.
+
+```csv
+Ref,Amount,Currency,Status
+A,10.004,USD,Open
+B,10.004,USD,Open
+C,9.50,CAD,Open
+D,999.00,CAD,Closed
+```
+
+Under **Data operations**, set **Row ID / subject** to **Ref**,
+**Measure / amount** to **Amount**, **Status** to **Status** and
+**Currency** to **Currency**. Choose **Save column mappings**. You can
+save these fields without creating a decision rule.
+
+Enter `sum Amount for Open rows` and choose **Calculate**. Check for
+**USD 20.01** and **CAD 9.50**. The two USD amounts add up to 20.008
+before rounding. Row D is closed and contributes nothing. Atom does
+not convert currencies. If the source changes, check the mappings again
+before using a total.

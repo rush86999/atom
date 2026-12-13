@@ -906,6 +906,27 @@ def _extract_sheet_frames(content: bytes, file_ext: str, file_name: str) -> List
     ext = (file_ext or "").lower().lstrip(".")
     if ext == "csv":
         df = pd.read_csv(io.BytesIO(content))
+        # read_csv infers a zero-padded code ("00123") as the integer 123.
+        # Only when the raw CSV has a field that looks like such a code AND a
+        # column was inferred numeric, do one capped text parse. Keep raw text
+        # for just the columns that actually contain a padded code; every
+        # other column keeps pandas' normal inference.
+        numeric_cols = list(df.select_dtypes(include="number").columns)
+        if numeric_cols and re.search(
+            rb"(?<![0-9A-Za-z_.])0[0-9]+(?![0-9A-Za-z_.])", content
+        ):
+            raw = pd.read_csv(
+                io.BytesIO(content), dtype=str, nrows=_MAX_ROWS_PER_SHEET
+            )
+            for col in numeric_cols:
+                if col not in raw.columns:
+                    continue
+                raw_col = raw[col]
+                if raw_col.map(
+                    lambda value: isinstance(value, str)
+                    and re.fullmatch(r"0[0-9]+", value.strip()) is not None
+                ).any():
+                    df[col] = raw_col.reindex(df.index)
         return [(_sheet_stem(file_name), _frame_with_sheet_rows(df))]
     if ext not in _SHEET_EXTENSIONS:
         return []
@@ -1674,6 +1695,12 @@ def materialize_sheet_bytes_sync(
             _version_filters += [
                 DatasetEntry.file_name == file_name,
                 DatasetEntry.workspace_id == ws_id,
+                DatasetEntry.source == source,
+                (
+                    DatasetEntry.external_id.is_(None)
+                    | (DatasetEntry.external_id == "")
+                    | DatasetEntry.external_id.startswith("sha1:")
+                ),
             ]
         else:
             _version_filters += [
@@ -2000,6 +2027,15 @@ def resolve_dataset_entry_scoped_sync(
         q = db.query(DatasetEntry)
         if name:
             q = q.filter(DatasetEntry.dataset_name == name)
+            # A full reference narrows the name match before the row limit;
+            # otherwise a same-name file with different external ids is
+            # reported as a false ambiguity.
+            if src and ext:
+                q = q.filter(
+                    DatasetEntry.source_kind == "file",
+                    DatasetEntry.source == src,
+                    DatasetEntry.external_id == ext,
+                )
         elif src and ext:
             q = q.filter(
                 DatasetEntry.source_kind == "file",

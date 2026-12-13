@@ -20,6 +20,7 @@ const mockApi = {
   fetchSelfDirectedProgress: jest.fn(),
   teachAgent: jest.fn(),
   updateTrainingGuidance: jest.fn(),
+  appendTrainingTask: jest.fn(),
   updateTeachingPoint: jest.fn(),
   deleteTeachingPoint: jest.fn(),
   completeTrainingSession: jest.fn(),
@@ -251,7 +252,10 @@ describe('TrainingPanel', () => {
   });
 
   test('suggested task goes to the training chat and lands in the lesson plan', async () => {
-    mockApi.updateTrainingGuidance.mockResolvedValue({ success: true });
+    mockApi.appendTrainingTask.mockResolvedValue({
+      success: true,
+      lesson_plan: { tasks: ['Read the inbox', 'Supervisor task: Triage today’s inbox'] },
+    });
     render(<TrainingPanel canvasId="cv-1" />);
     await waitFor(() => screen.getByTestId('suggest-task-input'));
 
@@ -273,14 +277,105 @@ describe('TrainingPanel', () => {
       { timeout: 120000, retry: false }
     ));
     await waitFor(() =>
-      expect(mockApi.updateTrainingGuidance).toHaveBeenCalledWith(
+      expect(mockApi.appendTrainingTask).toHaveBeenCalledWith(
         'sess-1',
-        expect.objectContaining({
-          tasks: ['Read the inbox', 'Supervisor task: Triage today’s inbox'],
-        }),
+        'Supervisor task: Triage today’s inbox',
         expect.stringContaining('Triage today’s inbox')
       )
     );
+  });
+
+  test('suggested task stays in the draft when the lesson append fails after delivery', async () => {
+    mockApi.appendTrainingTask.mockRejectedValue(new Error('append failed'));
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => screen.getByTestId('suggest-task-input'));
+
+    fireEvent.change(screen.getByTestId('lesson-tasks-input'), {
+      target: { value: 'Read the inbox\nUnsaved lesson edit' },
+    });
+    fireEvent.change(screen.getByTestId('suggest-task-input'), {
+      target: { value: 'Triage today’s inbox' },
+    });
+    fireEvent.click(screen.getByTestId('suggest-task-send'));
+
+    await waitFor(() => expect(screen.getByTestId('suggest-task-input')).toHaveValue(''));
+    await waitFor(() =>
+      expect(screen.getByTestId('lesson-tasks-input')).toHaveValue(
+        'Read the inbox\nUnsaved lesson edit\nSupervisor task: Triage today’s inbox'
+      )
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Task sent to .* but it was not saved to the lesson plan/i)
+      ).toBeInTheDocument()
+    );
+
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockApi.appendTrainingTask).toHaveBeenCalledTimes(1);
+  });
+
+  test('a rejected task response keeps the typed task and does not append', async () => {
+    mockPost.mockResolvedValueOnce({ status: 200, data: { success: false } });
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => screen.getByTestId('suggest-task-input'));
+
+    fireEvent.change(screen.getByTestId('suggest-task-input'), {
+      target: { value: 'Triage today’s inbox' },
+    });
+    fireEvent.click(screen.getByTestId('suggest-task-send'));
+
+    await waitFor(() =>
+      expect(screen.getByText(/Task send failed/i)).toBeInTheDocument()
+    );
+    expect(screen.getByTestId('suggest-task-input')).toHaveValue('Triage today’s inbox');
+    expect(screen.getByTestId('lesson-tasks-input')).toHaveValue('Read the inbox');
+    expect(mockApi.appendTrainingTask).not.toHaveBeenCalled();
+  });
+
+  test('supervisor feedback expands from the completed summary', async () => {
+    const feedback = 'Strong triage.\nThiswordisverylongandshouldwrapinsidethepanelwithoutoverflowing.';
+    mockApi.getCanvasTrainingContext.mockResolvedValue(
+      makeContext({
+        linked_session: {
+          ...makeContext().linked_session!,
+          status: 'completed',
+          supervisor_feedback: feedback,
+        },
+      })
+    );
+    render(<TrainingPanel canvasId="cv-1" />);
+
+    const summary = await screen.findByText('Supervisor feedback');
+    const details = summary.closest('details');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+
+    summary.click();
+    expect(details).toHaveAttribute('open');
+
+    const feedbackText = screen.getByTestId('supervisor-feedback-text');
+    expect(feedbackText.textContent).toBe(feedback);
+    expect(feedbackText.className).toContain('whitespace-pre-wrap');
+    expect(feedbackText.className).toContain('break-words');
+  });
+
+  test('non-supervisor does not see supervisor feedback', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(
+      makeContext({
+        viewer_is_supervisor: false,
+        linked_session: {
+          ...makeContext().linked_session!,
+          status: 'completed',
+          supervisor_feedback: 'Private supervisor note.',
+        },
+      })
+    );
+    render(<TrainingPanel canvasId="cv-1" />);
+
+    await waitFor(() => screen.getByTestId('training-agent-name'));
+    expect(screen.queryByTestId('supervisor-feedback')).not.toBeInTheDocument();
+    expect(screen.queryByText('Supervisor feedback')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Private supervisor note/)).not.toBeInTheDocument();
   });
 
   test('completion is gated on recorded evidence', async () => {

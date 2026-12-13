@@ -20,6 +20,11 @@ export interface AssignmentStep {
   result_sources?: Array<{ kind: string; resource_id: string; version: string }>;
   result_breakdown?: { item_subtotal: string; freight: string; tax_amount: string; tax_treatment: "added" | "included" };
   row_scope?: { column: string; selected_count: number };
+  aggregate_proof?: {
+    operation: "sum" | "count";
+    unit_column?: string;
+    sources: { sheet: string; version: string; selected_count: number }[];
+  };
   price_proof?: {
     sheet: string;
     version: string;

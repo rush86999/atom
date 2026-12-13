@@ -12,13 +12,14 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Edit, Trash2, FileText, Globe, Calendar } from "lucide-react";
 import { CitationViewer } from "./CitationViewer";
+import { FactHistory } from "./FactHistory";
 import { VerificationStatusBadge } from "./VerificationStatusBadge";
 import type { BusinessFact } from "@/types/jit-verification";
 
 interface BusinessFactsTableProps {
   facts: BusinessFact[];
   onEdit: (fact: BusinessFact) => void;
-  onDelete: (factId: string) => void;
+  onDelete: (fact: BusinessFact) => void;
 }
 
 /**
@@ -49,8 +50,10 @@ export const BusinessFactsTable: React.FC<BusinessFactsTableProps> = ({
     );
   }
 
-  const formatDate = (dateStr: string): string => {
-    const date = new Date(dateStr);
+  const formatDate = (value?: string | null): string => {
+    if (!value) return "Unknown";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Unknown";
     return date.toLocaleDateString("en-US", {
       year: "numeric",
       month: "short",
@@ -68,23 +71,31 @@ export const BusinessFactsTable: React.FC<BusinessFactsTableProps> = ({
               <TableHead>Domain</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Citations</TableHead>
-              <TableHead>Last Verified</TableHead>
+              <TableHead>Last updated</TableHead>
               <TableHead>Created</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {facts.map((fact) => (
-              <>
+              <React.Fragment key={fact.id}>
                 <TableRow
-                  key={fact.id}
                   className="cursor-pointer hover:bg-muted/50"
                   onClick={() => setExpandedRow(expandedRow === fact.id ? null : fact.id)}
                 >
                   <TableCell className="max-w-md">
                     <div className="flex items-start gap-2">
                       <FileText className="h-4 w-4 mt-1 flex-shrink-0 text-muted-foreground" />
-                      <p className="text-sm line-clamp-2">{fact.fact}</p>
+                      <button
+                        type="button"
+                        aria-expanded={expandedRow === fact.id}
+                        title={fact.fact}
+                        className={`block w-full text-left text-sm whitespace-normal break-words ${
+                          fact.fact.length > 90 && expandedRow !== fact.id ? "line-clamp-2" : ""
+                        }`}
+                      >
+                        {fact.fact}
+                      </button>
                     </div>
                   </TableCell>
                   <TableCell>
@@ -104,7 +115,7 @@ export const BusinessFactsTable: React.FC<BusinessFactsTableProps> = ({
                   <TableCell>
                     <div className="flex items-center gap-1 text-xs text-muted-foreground">
                       <Calendar className="h-3 w-3" />
-                      {formatDate(fact.last_verified)}
+                      {formatDate(fact.revision)}
                     </div>
                   </TableCell>
                   <TableCell>
@@ -114,28 +125,36 @@ export const BusinessFactsTable: React.FC<BusinessFactsTableProps> = ({
                     </div>
                   </TableCell>
                   <TableCell className="text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onEdit(fact);
-                        }}
-                      >
-                        <Edit className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDelete(fact.id);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
-                    </div>
+                    {fact.verification_status === "deleted" ? (
+                      <span className="px-2 text-xs text-muted-foreground">
+                        Deleted
+                      </span>
+                    ) : (
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label="Edit fact"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEdit(fact);
+                          }}
+                        >
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label="Delete fact"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDelete(fact);
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                      </div>
+                    )}
                   </TableCell>
                 </TableRow>
 
@@ -149,11 +168,16 @@ export const BusinessFactsTable: React.FC<BusinessFactsTableProps> = ({
                           <p className="text-sm text-muted-foreground">{fact.reason}</p>
                         </div>
                         <CitationViewer citations={fact.citations} factId={fact.id} />
+                        <FactHistory
+                          key={`${fact.id}:${fact.revision ?? ""}`}
+                          factId={fact.id}
+                          currentRevision={fact.revision}
+                        />
                       </div>
                     </TableCell>
                   </TableRow>
                 )}
-              </>
+              </React.Fragment>
             ))}
           </TableBody>
         </Table>

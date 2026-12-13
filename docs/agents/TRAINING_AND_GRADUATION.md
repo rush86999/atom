@@ -21,6 +21,56 @@ The `AUTONOMOUS` maturity label alone does not establish that the agent can
 carry out that broader responsibility. The [current goal map](../engineering/CURRENT_GOAL_MAP_2026_11_17.md)
 tracks which steps have been demonstrated and what still needs verification.
 
+## Start a supervised training session
+
+If a Student encounters an automated task, the task stays blocked. Atom uses
+the employee’s assigned owner for the training proposal. If that owner is
+missing, inactive or outside the employee’s scope, a supervisor in the same
+workspace can start training manually. A manual proposal records the
+supervisor who requested it. Starting a session still requires approval.
+
+For example, ask a trainee to compare a supplier bill with an order and
+receiving records. Have the supervisor check the proposed lesson and the
+evidence for each discrepancy. If a training canvas is missing, check the
+existing session before trying again. A canvas failure can leave the approved
+session intact. Use the session ID to match the lesson, its review canvas
+and any role-specific canvases with the audit entries.
+
+The **Original training plan** shows the lesson as it was assigned.
+Open **Training** to see the current lesson, evidence and review controls.
+
+As the assigned supervisor, use **Save lesson** to update a scheduled or
+in-progress lesson. Sending a task in Canvas or Approvals sends it to the
+training chat and adds it to the saved plan. Save any other edits separately.
+If the task reached chat but the lesson save failed, check the task list
+and use **Save lesson** while the session is active. Sending it again could
+give the agent the same assignment twice. Completed and cancelled lessons
+are locked. Editing a lesson does not count as evidence of completed work.
+
+New sessions use UTC for the evidence window. A work run that started before
+approval or has a future start time does not count toward the current grade.
+
+After completion, the panel shows the counts stored with the grade. Adding a
+work record later does not rewrite that decision. For older sessions without
+saved counts, Atom calculates the counts from the recorded time window.
+If an older installation mixed local and UTC timestamps, check the original
+work records before relying on a reconstructed count.
+
+When the Training panel shows a completed session, the assigned supervisor
+can expand **Supervisor feedback** below the score to read the saved note.
+A repeated completion request preserves the original feedback. If a newer
+session is active, the panel shows that session instead.
+
+For example, a note might say “Use the quantity received when checking a
+supplier bill.” To change how the employee handles future work, teach the
+rule separately and check it on a new example. Recording feedback alone
+does not make it a standing instruction.
+
+Completing the lesson records performance. Before relying on a higher level
+of autonomy, check the employee’s current maturity and the qualification
+decision for the intended work. A successful comparison alone does not
+authorize posting or payment.
+
 ## From training to responsibility
 
 1. **Teach the work.** Save accepted lessons, mappings, terms and output

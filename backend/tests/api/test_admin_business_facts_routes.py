@@ -668,8 +668,9 @@ class TestBusinessFactsUpdate:
             assert fact["domain"] == update_data["domain"]
             assert fact["verification_status"] == update_data["verification_status"]
 
-            # Verify update_fact_verification was called
-            mock_world_model_service.update_fact_verification.assert_called_once()
+            mock_world_model_service.record_business_fact.assert_awaited_once()
+            assert mock_world_model_service.record_business_fact.await_args.kwargs["replace_existing"] is True
+            assert mock_world_model_service.record_business_fact.await_args.args[0].verification_status == 'verified'
 
     def test_update_fact_partial(
         self,
@@ -715,11 +716,9 @@ class TestBusinessFactsUpdate:
 
             assert response.status_code == status.HTTP_200_OK
 
-            # Verify update_fact_verification called
-            mock_world_model_service.update_fact_verification.assert_called_once_with(
-                sample_business_fact.id,
-                "outdated"
-            )
+            mock_world_model_service.record_business_fact.assert_awaited_once()
+            assert mock_world_model_service.record_business_fact.await_args.kwargs["replace_existing"] is True
+            assert mock_world_model_service.record_business_fact.await_args.args[0].verification_status == 'outdated'
 
     def test_update_fact_not_found(
         self,
@@ -751,6 +750,7 @@ class TestBusinessFactsDelete:
 
     def test_delete_fact_success(
         self,
+        admin_user,
         authenticated_admin_client: TestClient,
         mock_world_model_service: AsyncMock,
         sample_business_fact: BusinessFact
@@ -768,7 +768,7 @@ class TestBusinessFactsDelete:
 
             # Verify delete_fact was called
             mock_world_model_service.delete_fact.assert_called_once_with(
-                sample_business_fact.id
+                sample_business_fact.id, actor_id=str(admin_user.id)
             )
 
     def test_delete_fact_not_found(
@@ -778,6 +778,7 @@ class TestBusinessFactsDelete:
     ):
         """Test deleting non-existent fact."""
         mock_world_model_service.delete_fact.return_value = False
+        mock_world_model_service.get_fact_by_id.return_value = None
 
         with patch('api.admin.business_facts_routes.WorldModelService', return_value=mock_world_model_service):
             response = authenticated_admin_client.delete(
@@ -1018,6 +1019,7 @@ class TestBusinessFactsVerify:
 
     def test_verify_citation_s3_exists(
         self,
+        admin_user,
         authenticated_admin_client: TestClient,
         mock_world_model_service: AsyncMock,
         mock_storage_service: MagicMock,
@@ -1046,7 +1048,7 @@ class TestBusinessFactsVerify:
             # Verify update_fact_verification called
             mock_world_model_service.update_fact_verification.assert_called_once_with(
                 sample_business_fact.id,
-                "verified"
+                "verified", actor_id=str(admin_user.id)
             )
 
     def test_verify_citation_s3_missing(

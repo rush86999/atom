@@ -1,9 +1,12 @@
 # Prepare a document and a reply for review
 
-Run the [sample workspace](quick-start.md) first. In **Assignments**, select
-**Sample Quote Analyst** and **sample_quote.csv**. Choose **Document + total
-reply**. This creates two separate downloads. Atom does not select a recipient,
-attach the document or send a message.
+Run `make sample` as described in the [quick start](quick-start.md) to
+create **Sample Quote Analyst**. Atom uploads the bundled
+[sample_quote.csv](../../sample-workspace/sample_quote.csv) as `atom_sample_1e02e1384baa.csv`.
+Open the completed assignment and check **Review evidence** for the file,
+sheet and source version. In **Assignments**, select that employee and the
+same sheet. Choose **Document + total reply**. This creates two separate
+downloads. Atom does not select a recipient, attach the document or send a message.
 
 ## Find a sheet outside the initial list
 
@@ -25,6 +28,38 @@ For example, search for `料金表` to find a sheet with that name. The picker
 returns up to 50 matching sheets. For uploaded documents, search for part
 of the filename, including accents. If nothing appears, check the spelling
 and whether the source has finished syncing.
+
+### Distinguish workbooks with matching names
+
+If two choices show the same file and sheet, check the provider, import
+time when available, and short reference beginning with `#`. If you cannot
+tell which copy is approved, confirm it with the owner before starting.
+When a refresh drops your selection and leaves a same-named copy, choose
+the intended source again. For a checklist, review every remaining choice.
+
+Open **Review evidence** on the result. Compare **Source reference** with
+the picker, then check **Source version** against the approved revision.
+The short reference helps distinguish files. It can stay the same when a
+price changes. Older records without a complete binding can lack a reference.
+
+For a revised customer quote, choose the updated workbook first. Use
+**Link a correction** to select the original run and prepare a new document
+and reply. Check both totals, currency and terms before sharing either file.
+The original downloads remain part of the original run. A linked correction
+does not recall a message or cancel outstanding work.
+
+### Check identifiers with leading zeros
+
+Keep item numbers, postal codes and other identifiers as text in the
+original workbook. For example, `00123` and `123` can refer to different
+items. Check the exact characters in the source and the downloaded document.
+A spreadsheet format that displays zeros around a stored number may lose
+them during export.
+
+If a previous CSV import dropped zeros, create a corrected workbook with
+the identifiers stored as text and import it as a new source. Uploading
+identical bytes can reuse the earlier copy. Check the new source reference
+and link a correction to the earlier assignment before sharing a result.
 
 ## Check one item in a report
 
@@ -50,8 +85,35 @@ reported sum with the subtotal for that currency. If they disagree, Atom
 holds the reply for clarification. A quote can have a different pre-tax
 subtotal because its final amount includes tax.
 
-For measurements such as energy use, choose **Document** and sum a column
-whose values all use the same unit.
+## Check the source of a sum or count
+
+Expand **Calculation sources** beside the result. Compare each sheet's
+revision and matching row count with the source you intended to use.
+For a measurement, check the unit column too. A revision identifies the
+saved input used for that run. The workbook may have changed since then.
+
+After a correction, open the original and corrected assignments and
+compare their revisions and downloads. If source details are missing,
+check the workbook directly before using the result. Atom omits the
+section when it cannot match the saved evidence to the selected sources.
+
+## Report a measurement
+
+Use **Document + total reply** and **Sum measurements** when the sheet
+records a unit next to each reading. For example, a facilities team can
+total energy use for active meters.
+
+1. Choose **Sum Reading** and select **Unit** as the unit column.
+2. Enter `kWh` as the expected unit. Choose **Status** and enter `Active`
+   to include only active meters.
+3. Check the selected rows and compare both downloads. Two readings of
+   0.004 kWh should give **0.008 kWh** in the report and in the draft.
+
+Atom checks the exact unit on every matching row. A blank unit or a
+different label such as `MWh` holds the calculation for review. Atom
+doesn't convert units. Use a sheet without a currency column for this
+mode. Only add values that make sense to total, such as energy consumed
+during separate intervals.
 
 ## Report how many records match
 
@@ -65,6 +127,25 @@ Three completed courses for one employee count as three rows. If you need
 the number of people, use a source with one record per person. A count
 of zero means no rows matched the selected filter. Check the spelling and
 capitalization before relying on that result.
+
+### Check which sheets count
+
+For a combined total, include each sheet once. If Atom flags a repeated
+sheet, remove the extra reference and resubmit. Two references can point
+to the same sheet even when one uses a dataset name and the other uses
+a connected file ID. Separate sheets from one workbook can contribute
+to the same total. Check for overlapping rows across sheets yourself.
+
+For a monetary sum across sheets, Atom adds the source amounts before
+rounding each currency total to two decimal places. For example, two USD
+amounts of 10.004 on different sheets add up to 20.008, displayed as
+**20.01 USD**. Keep the original precision when checking the calculation.
+A reply draft requires a single currency.
+
+When calling the API, omit `calculation.source_index` to include every
+selected sheet. To calculate from just one sheet, use its position starting
+at zero. For example, `1` selects the second source. Invalid positions
+stop the calculation.
 
 ### Find missing values in a sum
 
@@ -95,6 +176,26 @@ price is approved for a particular customer from an item match alone.
    price column, row **6** and revision with your source.
 5. Check the document for **680.00 USD** in goods plus freight and tax.
    The document and **Download draft** should both show **788.40 USD**.
+
+Compare the unit price with the source even when the total looks right.
+For example, 1,000 units at 0.004 USD each should show **0.004 USD** per
+unit and **4.00 USD** for the line before discounts. Unit prices keep the
+extra digits needed to reproduce the calculation. If an older document
+shows a rounded rate, prepare a fresh quote from the approved source.
+
+When a line has a discount, the paired quote shows a **Discount** column.
+For example, 1,000 units at 3.00 USD with a 5% discount give a line total
+of **2,850.00 USD**. Check the rate against the agreement. The reply draft
+still gives only the final total. If a line disagrees with the recorded
+calculation, check the source and prepare a new quote before using either file.
+
+Before using a reply, compare the final amount and currency with the quote.
+When a detailed calculation receipt is available, Atom checks its figures
+against the reply total. For the sample, 680.00 in goods plus 20.00 freight
+and 88.40 tax gives 788.40 USD. If the saved calculation and reply figures
+disagree, reopen the assignment and check the price source, freight and tax.
+Keep the original for review and prepare a corrected quote from the verified
+inputs. Editing only the downloaded reply leaves the discrepancy unresolved.
 
 The lookup needs a unique exact match for each item. If more than one row
 matches, confirm which entry applies before preparing another quote. If the

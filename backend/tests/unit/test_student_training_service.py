@@ -146,7 +146,8 @@ def test_agent(db):
         status="student",
         confidence_score=0.4,
         role="agent",
-        type="personal"
+        type="personal",
+        user_id="admin-user",
     )
     db.add(agent)
     db.commit()
@@ -769,6 +770,19 @@ class TestRealTimeGovernanceCacheInvalidation:
 
         test_agent.confidence_score = 0.8
         db.commit()
+        if db.get(User, "qualification-reviewer") is None:
+            db.add(User(
+                id="qualification-reviewer", email="reviewer@example.invalid",
+                hashed_password="h", first_name="Qualification",
+                last_name="Reviewer", role="admin", status="active",
+                is_active=True, tenant_id=None, workspace_id=None,
+            ))
+            db.commit()
+
+        from tests.test_promotion_evidence_gate import _grant_qualification
+
+        _grant_qualification(db, test_agent, requester=test_agent.user_id)
+
         invalidated = []
 
         class _Cache:
@@ -777,8 +791,6 @@ class TestRealTimeGovernanceCacheInvalidation:
 
         monkeypatch.setattr(gc_mod, "get_governance_cache", lambda: _Cache())
 
-        import asyncio
-
         service = AgentGraduationService(db)
         with patch.object(
             service,
@@ -786,7 +798,7 @@ class TestRealTimeGovernanceCacheInvalidation:
             new=AsyncMock(return_value={"ready": True, "gaps": []}),
         ), patch("core.agent_graduation_service.POMDP_AVAILABLE", False):
             get_event_loop().run_until_complete(
-                service.promote_agent(test_agent.id, "INTERN", "supervisor-1")
+                service.promote_agent(test_agent.id, "INTERN", test_agent.user_id)
             )
         assert set(invalidated) == {test_agent.id}
         db.refresh(test_agent)

@@ -154,6 +154,100 @@ def _orch_with_handlers():
     return orch, calls, _agent
 
 
+class TestExplicitNoActionInstructionIsVetoed:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "intent",
+        [
+            chat.ChatIntent.TASK_MANAGEMENT,
+            chat.ChatIntent.MULTI_STEP_PROCESS,
+            chat.ChatIntent.WORKFLOW_CREATION,
+        ],
+    )
+    @pytest.mark.parametrize(
+        "message",
+        [
+            "Do not take any action.",
+            "Please don’t take any action!",
+            "No external actions",
+            "No tools or external actions.",
+            "Take no action.",
+            "PLEASE\nDO NOT TAKE ANY ACTION",
+            "Could you please not take any action?",
+            "Kindly, take no action, please.",
+            "Correction for this exercise only. The count for Pine-71 is 12. "
+            "Keep the same threshold and the other count unchanged. Give both "
+            "codes, counts and updated decisions in two short lines. Do not "
+            "take any action.",
+            "Draft a reminder for the team. No external actions.",
+            "Give two revised options. No tools or external actions.",
+            "Separate fictional request, no tools or external actions. "
+            "Earlier prices do not apply.",
+            "No tools.",
+        ],
+    )
+    async def test_no_action_never_reaches_a_handler_or_the_agent(
+            self, intent, message):
+        orch, calls, _agent = _orch_with_handlers()
+        with patch.object(chat, "agent_service", MagicMock(
+                execute_task=AsyncMock(return_value={"id": "t", "status": "q"}))) as svc:
+            responses = await orch._route_to_features(
+                message, {"primary_intent": intent}, {}, {})
+        assert responses == {}
+        assert calls == []
+        svc.execute_task.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "message",
+        [
+            "Create a reminder titled 'take no action until Friday'.",
+            "Create a reminder titled 'No tools or external actions'.",
+            "Create a reminder titled 'No tools, or external actions'.",
+            'Create a reminder titled "No tools".',
+            "Create a reminder to take no action.",
+            "No action items",
+            "Draft a note for the team. Create a reminder titled "
+            "'take no action until Friday'.",
+        ],
+    )
+    async def test_no_action_words_inside_a_request_are_not_vetoed(self, message):
+        orch, calls, _agent = _orch_with_handlers()
+        await orch._route_to_features(
+            message,
+            {"primary_intent": chat.ChatIntent.TASK_MANAGEMENT},
+            {},
+            {},
+        )
+        assert any(name == "tasks" for name, _ in calls)
+
+    def test_an_ordinary_read_request_is_not_vetoed(self):
+        assert not chat.ChatOrchestrator._is_no_action_instruction(
+            "What are my action items?")
+
+
+class TestVetoedTurnHasAnHonestMessage:
+    def test_no_responses_never_promises_a_later_action(self):
+        orch, _calls, _agent = _orch_with_handlers()
+        ia = {"primary_intent": chat.ChatIntent.TASK_MANAGEMENT}
+        msg = orch._generate_main_message(
+            "Give two revised options. No tools or external actions.", ia, {})
+        assert "could not be completed" in msg
+        assert "no task was created by the fallback" in msg.lower()
+        assert "no action was taken" not in msg.lower()
+        assert "I'll" not in msg
+        assert "working on" not in msg
+
+    def test_existing_results_are_not_overridden(self):
+        orch, _calls, _agent = _orch_with_handlers()
+        ia = {"primary_intent": chat.ChatIntent.SEARCH_REQUEST}
+        responses = {chat.FeatureType.SEARCH: {
+            "data": {"results": ["one"]}}}
+        msg = orch._generate_main_message(
+            "Do not take any action.", ia, responses)
+        assert msg == "I found 1 results for your search."
+
+
 class TestTaskLaneIsNotOfferedForASetEdit:
     @pytest.mark.asyncio
     async def test_a_set_edit_never_creates_a_task_row(self):

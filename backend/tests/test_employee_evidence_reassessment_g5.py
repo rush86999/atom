@@ -16,10 +16,13 @@ from tests.test_assignment_routes import _scotch_catalog, route_env  # noqa: F40
 
 
 @pytest.mark.parametrize(
+    "version_mode", ["in_place", "new_row"],
+    ids=["in_place", "new_row"])
+@pytest.mark.parametrize(
     "reassessment_failure", [False, True],
     ids=["completed_reassessment", "failed_reassessment"])
 def test_new_source_version_triggers_model_chosen_reassessment(
-        route_env, tmp_path, monkeypatch, reassessment_failure):
+        route_env, tmp_path, monkeypatch, reassessment_failure, version_mode):
     import docx
     import pandas as pd
 
@@ -31,6 +34,23 @@ def test_new_source_version_triggers_model_chosen_reassessment(
     monkeypatch.setenv("ATOM_ASSIGNMENT_ALLOW_INTERNAL_PATHS", "1")
     monkeypatch.setenv("ATOM_ASSIGNMENT_INTERNAL_FIXTURE_ROOT", str(tmp_path))
     entry = _scotch_catalog(route_env, tmp_path, monkeypatch)
+
+    def next_source_version(version_id, parquet):
+        nonlocal entry
+        if version_mode == "new_row":
+            original = entry
+            original.status = "superseded"
+            entry = type(original)(**{
+                col.key: getattr(original, col.key)
+                for col in original.__table__.columns
+                if col.key not in ("id", "parquet_path")
+            })
+            entry.id = version_id
+            entry.status = "active"
+            parquet = parquet.parent / f"{version_id}.parquet"
+            entry.parquet_path = str(parquet)
+            route_env["db"].add(entry)
+        return entry, parquet
 
     async def fake_work(context, **_kwargs):
         source = next(
@@ -142,6 +162,7 @@ def test_new_source_version_triggers_model_chosen_reassessment(
     frame = pd.read_parquet(parquet)
     frame.loc[0, "Unit Price"] = 40.0
     frame.loc[0, "Total"] = 80.0
+    entry, parquet = next_source_version("revision-c", parquet)
     frame.to_parquet(parquet, index=False)
     entry.content_hash = "c" * 40
     route_env["db"].commit()
@@ -300,6 +321,7 @@ def test_new_source_version_triggers_model_chosen_reassessment(
     frame = pd.read_parquet(parquet)
     frame.loc[0, "Unit Price"] = 50.0
     frame.loc[0, "Total"] = 100.0
+    entry, parquet = next_source_version("revision-d", parquet)
     frame.to_parquet(parquet, index=False)
     entry.content_hash = "d" * 40
     route_env["db"].commit()

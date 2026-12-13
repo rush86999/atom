@@ -180,6 +180,10 @@ def _source_step(
             inputs["value_column"] = str(aggregate["value_column"])
         if aggregate.get("filters") is not None:
             inputs["filters"] = aggregate["filters"]
+        if "unit_column" in aggregate:
+            inputs["unit_column"] = aggregate["unit_column"]
+        if "measurement_unit" in aggregate:
+            inputs["measurement_unit"] = aggregate["measurement_unit"]
         display_name = str(
             source.get("original_file_name") or source.get("file_name")
             or source.get("resource_id") or "").strip()
@@ -223,6 +227,19 @@ def _aggregate_sources_step(
     calculation with a named gap instead of being dropped.
     """
     bindings = [resource_binding(dict(source)) for source in sources]
+    from core.assignment_resources import (
+        duplicate_resource_binding_positions,
+    )
+    duplicate = duplicate_resource_binding_positions(bindings)
+    if duplicate is not None:
+        first_position, repeated_position = duplicate
+        repeated_sheet = str(
+            bindings[repeated_position - 1].get("sheet") or "")
+        raise AssignmentPlanError(
+            "The multi-source aggregate repeats sheet "
+            f"{repeated_sheet!r} at source positions {first_position} and "
+            f"{repeated_position}. Each sheet can be aggregated only once; "
+            "remove the repeated sheet and re-plan.")
     file_names = {
         str(source.get("original_file_name") or source.get("file_name") or "")
         for source in sources
@@ -239,6 +256,10 @@ def _aggregate_sources_step(
         inputs["value_column"] = str(aggregate["value_column"])
     if aggregate.get("filters") is not None:
         inputs["filters"] = aggregate["filters"]
+    if "unit_column" in aggregate:
+        inputs["unit_column"] = aggregate["unit_column"]
+    if "measurement_unit" in aggregate:
+        inputs["measurement_unit"] = aggregate["measurement_unit"]
     requires: List[str] = []
     for source in sources:
         for item in source.get("requires") or []:
@@ -783,6 +804,13 @@ def plan_assignment(
         if price_lookup is not None:
             raise AssignmentPlanError(
                 "price_lookup cannot be combined with a connected aggregate")
+        if "unit_column" in aggregate or "measurement_unit" in aggregate:
+            from core.assignment_executor import valid_measurement_spec
+
+            if not valid_measurement_spec(aggregate):
+                raise AssignmentPlanError(
+                    "aggregate measurement requires an explicit sum "
+                    "operation and measurement fields")
     line_items = (
         list(calculation.get("line_items") or [])
         if calculation and isinstance(calculation.get("line_items"), list)
@@ -818,10 +846,21 @@ def plan_assignment(
         if aggregate_all_sources:
             aggregate_indexes = list(range(len(sources or [])))
         else:
-            aggregate_index = max(0, int(requested_index or 0))
+            if requested_index is None:
+                aggregate_index = 0
+            elif type(requested_index) is int and requested_index >= 0:
+                aggregate_index = requested_index
+            elif (isinstance(requested_index, str) and requested_index.isascii()
+                  and requested_index.isdigit()
+                  and len(requested_index.lstrip("0") or "0") <= 19):
+                aggregate_index = int(requested_index.lstrip("0") or "0")
+            else:
+                raise AssignmentPlanError(
+                    "source_index must be a non-negative integer or a "
+                    "decimal integer string")
             if aggregate_index >= len(sources or []):
                 raise AssignmentPlanError(
-                    "the aggregate names a source that is not in the accepted "
+                    "source_index names a source that is not in the accepted "
                     "source scope")
             aggregate_indexes = [aggregate_index]
         for index in aggregate_indexes:

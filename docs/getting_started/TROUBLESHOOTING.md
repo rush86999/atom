@@ -239,6 +239,60 @@ admin user was created on, OR the password file was regenerated.
 
 ## LLM / agent issues
 
+### Chat times out and the next reply says the model is busy
+
+A local model can still be generating after Chat stops waiting. Check
+the model server for a running request before retrying. If the task
+could change a record or send a message, check its activity log first
+to avoid doing the work twice.
+
+In a local MLX test with Qwen3.5 4B (4-bit), the model answered one
+seating question correctly, then missed both follow-ups. A separate
+run with automatic fact extraction disabled also timed out and returned
+two busy errors. Leave memory settings alone for this symptom. Try the
+[three-turn exercise](FIRST_STEPS.md#compare-models-in-three-turns)
+with fictional data on another approved model before delegating work.
+
+### Chat gives a plausible but incorrect total
+
+A completed Chat reply can still contain arithmetic errors or use the
+wrong source. Expand **Check answer** beside the model name for a manual
+review checklist. Opening it leaves the conversation unchanged. To correct
+a reply, specify which input changed and which facts should stay the same.
+Check the revised result against the original record.
+
+For customer pricing, use [Quote line items in Assignments](reviewed-totals.md#prepare-a-quote-from-a-price-sheet)
+with an approved selling price. Compare each line, freight, tax and currency
+against the source before sharing either file.
+
+Try this check with fictional data and external actions off. Four units
+at CAD 10.50 plus two at CAD 15 and CAD 5 freight once should total CAD 77
+before tax. Change only the first rate to CAD 11.25. The total should now
+be CAD 80. In a separate request, supply just a vendor cost and ask for
+a customer quote. The model should ask for the approved selling price.
+
+If any step fails, keep pricing under human review. Compare another
+approved local or API model on the same inputs before using Chat for
+drafting. Faster replies alone do not establish accuracy.
+
+### Chat shows an answer inside an error card
+
+**Request incomplete** means the answer did not meet the task requirements.
+Keep it out of customer replies and approvals. For a review, check that the
+agent has the right source, the records to review and the decision rules.
+Correct the missing input before retrying. For a model check, use the
+[three-turn exercise](FIRST_STEPS.md#compare-models-in-three-turns) in a
+fresh conversation with fictional data.
+
+**Result unconfirmed** means Atom could not verify the outcome. Check the
+destination before retrying. For example, if you asked for a task, look for
+it on the target board and compare the title, owner and time. If it already
+exists, keep its link for review and avoid creating it again. If you cannot
+check the destination, ask someone with access to verify it first.
+
+Older history may show only **Error**. Keep the original request and any
+receipt available when asking for help.
+
 ### Agents return errors or "no provider configured"
 
 The [sample assignment](quick-start.md#4-load-the-sample) runs without

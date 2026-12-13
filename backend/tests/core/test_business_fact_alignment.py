@@ -14,6 +14,7 @@ B-2. ``update_fact_verification`` found the row by metadata.id but RE-ADDED
      the corrected version without a doc_id → a second mis-aligned timestamp
      row plus an untracked stale duplicate (append-only store).
 """
+from copy import deepcopy
 from datetime import datetime, timezone
 
 import pytest
@@ -186,3 +187,39 @@ async def test_record_experience_stamps_doc_id(world_model):
     )
     row = await world_model._get_experience_by_id("exp-9")
     assert row is not None and row["id"] == "exp-9"
+
+
+@pytest.mark.asyncio
+async def test_failed_verification_update_preserves_original_fact(
+    world_model, monkeypatch
+):
+    fact = _fact()
+    await world_model.record_business_fact(fact)
+
+    original_row = deepcopy(world_model.db.rows[fact.id])
+    original_status = original_row["metadata"]["verification_status"]
+
+    monkeypatch.setattr(world_model.db, "add_document", lambda *a, **k: False)
+
+    assert not await world_model.update_fact_verification(fact.id, "outdated")
+
+    row = world_model.db.rows[fact.id]
+    assert row == original_row
+    assert row["metadata"]["verification_status"] == original_status
+
+
+@pytest.mark.asyncio
+async def test_deleted_fact_cannot_be_marked_verified(world_model):
+    fact = _fact()
+    await world_model.record_business_fact(fact)
+
+    await world_model.delete_fact(fact.id)
+
+    deleted_row = deepcopy(world_model.db.rows[fact.id])
+    assert deleted_row["metadata"]["verification_status"] == "deleted"
+
+    assert not await world_model.update_fact_verification(fact.id, "verified")
+
+    row = world_model.db.rows[fact.id]
+    assert row == deleted_row
+    assert row["metadata"]["verification_status"] == "deleted"
