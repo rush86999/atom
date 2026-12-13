@@ -149,6 +149,53 @@ def resolve_template_for_agent(
     return None
 
 
+def ensure_training_chat(
+    db,
+    session_id: str,
+    supervisor_id: str,
+    role_key: Optional[str] = None,
+) -> ChatSession:
+    """Ensure a ChatSession exists for CanvasAudit.session_id's FK.
+
+    Creates and flushes the row when absent. An existing chat is reused only
+    when it belongs to the same supervisor and its metadata is tagged with
+    this training session; an unrelated id collision is refused. Existing
+    role metadata is preserved (only a missing/placeholder role is filled).
+    """
+    existing = db.get(ChatSession, session_id)
+    if existing is not None:
+        metadata = getattr(existing, "metadata_json", None)
+        metadata = dict(metadata) if isinstance(metadata, dict) else {}
+        same_user = getattr(existing, "user_id", None) == supervisor_id
+        same_training = (
+            str(metadata.get("training_session_id")) == str(session_id)
+        )
+        if not (same_user and same_training):
+            raise ValueError(
+                f"ChatSession id collision for {session_id}: existing row "
+                "belongs to an unrelated user or training session"
+            )
+        current_role = metadata.get("role_template")
+        if role_key and current_role in (None, "", "custom"):
+            metadata["role_template"] = role_key
+            existing.metadata_json = metadata
+        return existing
+
+    chat = ChatSession(
+        id=session_id,
+        user_id=supervisor_id,
+        title=f"Role training: {role_key or 'custom'}",
+        metadata_json={
+            "training_session_id": session_id,
+            "role_template": role_key or "custom",
+            "spawned_by": "role_template_registry",
+        },
+    )
+    db.add(chat)
+    db.flush()
+    return chat
+
+
 def spawn_session_canvases(
     db,
     session,
@@ -157,11 +204,11 @@ def spawn_session_canvases(
 ) -> List[Dict[str, Any]]:
     """Spawn the role's typed-canvas set for a training session.
 
-    Creates the FK-safe ChatSession row (id == session.id so
-    CanvasAudit.session_id → chat_sessions.id stays valid), one Canvas per
-    template canvas_type, and one CanvasAudit per canvas stamped with the
-    session id. Canvas ids are assigned explicitly so the audit FK matches
-    before any flush. Returns spawned canvas descriptors.
+    Ensures the FK-safe ChatSession row (id == session.id so
+    CanvasAudit.session_id → chat_sessions.id stays valid), creates one
+    Canvas per template canvas_type, and stamps one CanvasAudit per canvas
+    with the session id. Canvas ids are assigned explicitly so the audit FK
+    matches before any flush. Returns spawned canvas descriptors.
     """
     if template is None:
         template = resolve_template_for_agent(
@@ -180,18 +227,10 @@ def spawn_session_canvases(
     default_tasks = template.get("default_tasks", [])
     trusted_scope = template.get("trusted_scope", {})
 
-    # ChatSession must exist for CanvasAudit.session_id's FK to hold.
-    chat = ChatSession(
-        id=session_id,
-        user_id=supervisor_id,
-        title=f"Role training: {role_key}",
-        metadata_json={
-            "training_session_id": session_id,
-            "role_template": role_key,
-            "spawned_by": "role_template_registry",
-        },
-    )
-    db.add(chat)
+    # ChatSession must exist for CanvasAudit.session_id's FK to hold. Reuse
+    # the mini-canvas chat for this training session when it is ours; never
+    # hijack an unrelated chat that happens to share the id.
+    ensure_training_chat(db, session_id, supervisor_id, role_key=role_key)
 
     spawned: List[Dict[str, Any]] = []
     for canvas_type in canvas_set:
@@ -206,6 +245,7 @@ def spawn_session_canvases(
             description=template.get("description"),
         )
         db.add(canvas)
+        db.flush()  # persist the role canvas before its audit FK row
 
         audit = CanvasAudit(
             canvas_id=canvas_id,

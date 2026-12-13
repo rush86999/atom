@@ -192,6 +192,94 @@ class TestTrainingCanvasResolution:
         assert resp.status_code == 200
         assert resp.json()["linked_session"]["id"] == session.id
 
+    def test_completed_session_includes_persisted_supervisor_feedback(
+        self, supervisor_client, db_session
+    ):
+        agent = _agent(db_session)
+        proposal = _proposal(db_session, agent, status=ProposalStatus.EXECUTED.value)
+        _canvas(db_session, "cv-feedback")
+        session = _session(
+            db_session,
+            proposal,
+            agent,
+            status="completed",
+            guidance={
+                "canvas_id": "cv-feedback",
+                "supervisor_feedback": "DECOY guidance note that must be ignored.",
+            },
+        )
+        session.supervisor_feedback = "Strong triage.\nKeep the momentum."
+        db_session.commit()
+        db_session.expire_all()
+
+        resp = supervisor_client.get(
+            "/api/maturity/training/context", params={"canvas_id": "cv-feedback"}
+        )
+        assert resp.status_code == 200
+        payload = resp.json()["linked_session"]
+        assert payload["id"] == session.id
+        assert payload["supervisor_feedback"] == "Strong triage.\nKeep the momentum."
+
+    def test_feedback_omitted_when_viewer_is_not_assigned_supervisor(
+        self, supervisor_client, db_session
+    ):
+        agent = _agent(db_session)
+        proposal = _proposal(db_session, agent, status=ProposalStatus.EXECUTED.value)
+        _canvas(db_session, "cv-other-supervisor")
+        session = _session(
+            db_session,
+            proposal,
+            agent,
+            status="completed",
+            guidance={
+                "canvas_id": "cv-other-supervisor",
+                "supervisor_feedback": "DECOY guidance note that must be ignored.",
+            },
+        )
+        session.supervisor_feedback = "Only for the assigned supervisor."
+        session.supervisor_id = "ctx-other-lead"
+        db_session.commit()
+        db_session.expire_all()
+
+        resp = supervisor_client.get(
+            "/api/maturity/training/context",
+            params={"canvas_id": "cv-other-supervisor"},
+        )
+        assert resp.status_code == 200
+        payload = resp.json()["linked_session"]
+        assert payload["id"] == session.id
+        assert "supervisor_feedback" not in payload
+
+    def test_feedback_omitted_for_active_round(
+        self, supervisor_client, db_session
+    ):
+        agent = _agent(db_session)
+        proposal = _proposal(db_session, agent, status=ProposalStatus.APPROVED.value)
+        _canvas(db_session, "cv-active-feedback")
+        session = _session(
+            db_session,
+            proposal,
+            agent,
+            status="in_progress",
+            guidance={
+                "canvas_id": "cv-active-feedback",
+                "supervisor_feedback": "DECOY guidance note that must be ignored.",
+            },
+        )
+        session.supervisor_feedback = "Not ready for the student yet."
+        db_session.commit()
+        db_session.expire_all()
+
+        resp = supervisor_client.get(
+            "/api/maturity/training/context",
+            params={"canvas_id": "cv-active-feedback"},
+        )
+        assert resp.status_code == 200
+        payload = resp.json()["linked_session"]
+        assert payload["id"] == session.id
+        assert payload["status"] == "in_progress"
+        assert "supervisor_feedback" not in payload
+
     def test_completed_round_yields_to_newer_active_session(self, supervisor_client, db_session):
         """A canvas tied to a COMPLETED round must show the agent's newer
         active session — the panel trains the present, not the history."""

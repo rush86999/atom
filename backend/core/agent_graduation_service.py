@@ -3760,6 +3760,33 @@ def _guard_eq(column: Any, value: Any):
     return column.is_(None) if value is None else column == value
 
 
+def _qualification_timestamp_eq(db: Session, column: Any, value: Any):
+    from sqlalchemy import String, cast, false
+
+    if value is None:
+        return column.is_(None)
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value)
+        except (TypeError, ValueError):
+            return false()
+        if value not in (
+            str(parsed),
+            parsed.isoformat(sep=" ", timespec="microseconds"),
+        ):
+            return false()
+    elif isinstance(value, datetime):
+        parsed = value
+    else:
+        return false()
+    if db.get_bind().dialect.name == "sqlite":
+        return cast(column, String).in_((
+            str(parsed),
+            parsed.isoformat(sep=" ", timespec="microseconds"),
+        ))
+    return column == parsed
+
+
 def qualification_cas_predicates(
     db: Session, agent: AgentRegistry, gate: Dict[str, Any],
 ) -> tuple:
@@ -3796,7 +3823,7 @@ def qualification_cas_predicates(
                         "next_action": _qualification_next_action(
                             "unresolved_stale",
                             "The assessment policy changed during the transition.")}}
-    from sqlalchemy import String, cast, exists
+    from sqlalchemy import exists
 
     from core.models import RuntimeSetting
 
@@ -3805,7 +3832,8 @@ def qualification_cas_predicates(
             and current_policy.get("row_updated_at") is not None):
         guards.append(exists().where(
             RuntimeSetting.key == ASSESSMENT_POLICY_KEY,
-            cast(RuntimeSetting.updated_at, String) == str(
+            _qualification_timestamp_eq(
+                db, RuntimeSetting.updated_at,
                 current_policy["row_updated_at"]),
             RuntimeSetting.value_json == current_policy["raw_value"],
         ))
@@ -3939,7 +3967,8 @@ def qualification_cas_predicates(
             )
             if token:
                 condition = condition.where(
-                    cast(AgentEpisode.updated_at, String) == token)
+                    _qualification_timestamp_eq(
+                        db, AgentEpisode.updated_at, token))
             for key in ("task_description", "outcome", "success",
                         "human_intervention_count", "constitutional_score",
                         "confidence_score"):
@@ -3948,8 +3977,9 @@ def qualification_cas_predicates(
                         _guard_eq(getattr(AgentEpisode, key), snap[key]))
             if "completed_at" in snap:
                 condition = condition.where(
-                    _guard_eq(cast(AgentEpisode.completed_at, String),
-                              snap["completed_at"]))
+                    _qualification_timestamp_eq(
+                        db, AgentEpisode.completed_at,
+                        snap["completed_at"]))
         elif kind == "agent_execution":
             condition = exists().where(
                 AgentExecution.id == evidence_id,
@@ -3963,7 +3993,8 @@ def qualification_cas_predicates(
             )
             if token:
                 condition = condition.where(
-                    cast(AgentExecution.completed_at, String) == token)
+                    _qualification_timestamp_eq(
+                        db, AgentExecution.completed_at, token))
             for key in ("status", "input_summary", "result_summary",
                         "output_summary"):
                 if key in snap:
@@ -3971,8 +4002,9 @@ def qualification_cas_predicates(
                         _guard_eq(getattr(AgentExecution, key), snap[key]))
             if "completed_at" in snap:
                 condition = condition.where(
-                    _guard_eq(cast(AgentExecution.completed_at, String),
-                              snap["completed_at"]))
+                    _qualification_timestamp_eq(
+                        db, AgentExecution.completed_at,
+                        snap["completed_at"]))
         elif kind == "episode_segment":
             from core.models import EpisodeSegment
 
@@ -4003,7 +4035,8 @@ def qualification_cas_predicates(
             )
             if token:
                 condition = condition.where(
-                    cast(Artifact.updated_at, String) == token)
+                    _qualification_timestamp_eq(
+                        db, Artifact.updated_at, token))
             for key in ("content", "version"):
                 if key in snap:
                     condition = condition.where(

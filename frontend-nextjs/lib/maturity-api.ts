@@ -327,6 +327,7 @@ export interface CanvasTrainingSession {
   completed_at: string | null;
   lesson_plan: Record<string, unknown> | null;
   supervisor_note?: string | null;
+  supervisor_feedback?: string | null;
   canvas_id?: string | null;
   promoted_to_intern?: boolean;
   performance_score?: number | null;

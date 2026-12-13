@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 
+from tests.test_promotion_evidence_gate import _grant_qualification, _seed_episodes
 from core.student_training_service import (
     StudentTrainingService,
     TrainingDurationEstimate,
@@ -42,6 +43,50 @@ def _training_supervisors(db_session):
                 workspace_id=None,
             ))
     db_session.commit()
+
+
+def _record_work(db_session, agent, successes, failures):
+    _seed_episodes(
+        db_session,
+        agent.id,
+        successes,
+        failures,
+        started_at=datetime.now(),
+    )
+
+
+def _qualify(db_session, agent):
+    if db_session.get(User, "qualification-reviewer") is None:
+        db_session.add(User(
+            id="qualification-reviewer", email="reviewer@example.invalid",
+            hashed_password="h", first_name="Qualification",
+            last_name="Reviewer", role="admin", status="active",
+            is_active=True, tenant_id=None, workspace_id=None,
+        ))
+        db_session.commit()
+    _grant_qualification(
+        db_session,
+        agent,
+        requester="test_user",
+    )
+
+
+async def _finish_history_round(service, db_session, agent, session):
+    _record_work(db_session, agent, 3, 0)
+    outcome = TrainingOutcome(
+        performance_score=0.3,
+        supervisor_feedback="Completed history round",
+        errors_count=7,
+        tasks_completed=3,
+        total_tasks=10,
+        capabilities_developed=["task_execution"],
+        capability_gaps_remaining=["context_understanding"],
+    )
+    await service.complete_training_session(
+        session.id,
+        outcome,
+        actor_id="test_user",
+    )
 
 
 class TestTrainingDurationEstimation:
@@ -221,6 +266,7 @@ class TestSessionCreation:
         """
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_4",
             name="Student Agent",
             category="testing",
@@ -279,6 +325,7 @@ class TestSessionCreation:
         """
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_5",
             name="Student Agent",
             category="testing",
@@ -363,15 +410,14 @@ class TestTrainingCompletion:
 
     @pytest.mark.asyncio
     async def test_complete_training_session_updates_confidence(self, db_session: Session, monkeypatch):
-        # Round 86 evidence gate off here — this suite tests confidence
-        # mechanics, not the promotion evidence requirements.
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "0")
         """
         Test completing training session updates agent confidence.
         """
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "10")
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_7",
             name="Student Agent",
             category="testing",
@@ -414,6 +460,8 @@ class TestTrainingCompletion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
+        _qualify(db_session, agent)
         result = await service.complete_training_session(
             session_id=session.id,
             outcome=outcome
@@ -439,6 +487,7 @@ class TestTrainingCompletion:
         """
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_8",
             name="Student Agent",
             category="testing",
@@ -480,6 +529,7 @@ class TestTrainingCompletion:
             capability_gaps_remaining=["advanced_task", "context_understanding"]
         )
 
+        _record_work(db_session, agent, 3, 7)
         result = await service.complete_training_session(
             session_id=session.id,
             outcome=outcome
@@ -495,15 +545,14 @@ class TestTrainingCompletion:
 
     @pytest.mark.asyncio
     async def test_complete_training_excellent_performance_large_boost(self, db_session: Session, monkeypatch):
-        # Round 86 evidence gate off here — this suite tests confidence
-        # mechanics, not the promotion evidence requirements.
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "0")
         """
         Test excellent training performance results in larger confidence boost.
         """
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "10")
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_9",
             name="Student Agent",
             category="testing",
@@ -545,6 +594,8 @@ class TestTrainingCompletion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 10, 0)
+        _qualify(db_session, agent)
         result = await service.complete_training_session(
             session_id=session.id,
             outcome=outcome
@@ -565,6 +616,7 @@ class TestTrainingHistory:
         """
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_10",
             name="Student Agent",
             category="testing",
@@ -606,6 +658,7 @@ class TestTrainingHistory:
             capabilities_developed=["task1"],
             capability_gaps_remaining=[]
         )
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session1.id, outcome)
 
         # Act
@@ -863,6 +916,7 @@ class TestCreateTrainingProposal:
         """Test proposal created for agent_message trigger type"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_msg_1",
             name="Student Agent",
             category="testing",
@@ -908,6 +962,7 @@ class TestCreateTrainingProposal:
         """Test proposal created for workflow_trigger trigger type"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_wf_1",
             name="Student Agent",
             category="Operations",
@@ -950,6 +1005,7 @@ class TestCreateTrainingProposal:
         """Test proposal created for form_submit trigger type"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_form_1",
             name="Student Agent",
             category="testing",
@@ -991,6 +1047,7 @@ class TestCreateTrainingProposal:
         """Test proposal created for canvas_update trigger type"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_canvas_1",
             name="Student Agent",
             category="testing",
@@ -1033,6 +1090,7 @@ class TestCreateTrainingProposal:
         """Test capability gaps include Finance-specific gaps"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_finance_1",
             name="Finance Agent",
             category="Finance",
@@ -1072,6 +1130,7 @@ class TestCreateTrainingProposal:
         """Test capability gaps include Sales-specific gaps"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_sales_1",
             name="Sales Agent",
             category="Sales",
@@ -1112,6 +1171,7 @@ class TestCreateTrainingProposal:
         """Test learning objectives include base objectives"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_obj_1",
             name="Student Agent",
             category="testing",
@@ -1157,6 +1217,7 @@ class TestCreateTrainingProposal:
         """Test learning objectives include capability-specific objectives (max 5 gaps)"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_obj_2",
             name="Student Agent",
             category="testing",
@@ -1200,6 +1261,7 @@ class TestCreateTrainingProposal:
         """Test scenario template selected based on category from trigger_context"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_scenario_1",
             name="Student Agent",
             category="Finance",
@@ -1240,6 +1302,7 @@ class TestCreateTrainingProposal:
         """Test duration estimation called with target_maturity=INTERN"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_duration_1",
             name="Student Agent",
             category="testing",
@@ -1311,6 +1374,7 @@ class TestProposalGenerationEdgeCases:
         """Test proposal with no capability gaps handled gracefully"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_no_gaps_1",
             name="Student Agent",
             category="Unknown",  # Unknown category
@@ -1352,6 +1416,7 @@ class TestProposalGenerationEdgeCases:
         """Test proposal with empty trigger_context uses default scenario"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_empty_ctx_1",
             name="Student Agent",
             category="testing",
@@ -1391,6 +1456,7 @@ class TestProposalGenerationEdgeCases:
         """Test deduplication of capability gaps (duplicate gaps removed)"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_dedup_1",
             name="Student Agent",
             category="Finance",
@@ -1430,6 +1496,7 @@ class TestProposalGenerationEdgeCases:
         """Test proposal title includes scenario template name"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_title_1",
             name="Test Agent",
             category="Sales",
@@ -1470,6 +1537,7 @@ class TestProposalGenerationEdgeCases:
         """Test proposal description includes blocked task type and capability gaps"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_desc_1",
             name="Test Agent",
             category="Operations",
@@ -1517,6 +1585,7 @@ class TestApprovalWithModifications:
         """Test duration override applied (user_override_duration_hours set)"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_mod_1",
             name="Student Agent",
             category="testing",
@@ -1562,6 +1631,7 @@ class TestApprovalWithModifications:
         """Test hours per day limit applied (hours_per_day_limit set)"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_mod_2",
             name="Student Agent",
             category="testing",
@@ -1607,6 +1677,7 @@ class TestApprovalWithModifications:
         """Test training end date calculated with custom hours_per_day_limit"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_mod_3",
             name="Student Agent",
             category="testing",
@@ -1657,6 +1728,7 @@ class TestApprovalWithModifications:
         """Test training end date calculated with default 8 hours/day when no limit"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_mod_4",
             name="Student Agent",
             category="testing",
@@ -1707,6 +1779,7 @@ class TestApprovalWithModifications:
         """Test proposal status updated to APPROVED"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_mod_5",
             name="Student Agent",
             category="testing",
@@ -1752,6 +1825,7 @@ class TestApprovalWithModifications:
         """Test approved_by and approved_at timestamps set"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_mod_6",
             name="Student Agent",
             category="testing",
@@ -1799,6 +1873,7 @@ class TestApprovalWithModifications:
         """Test training start date set to current datetime"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_mod_7",
             name="Student Agent",
             category="testing",
@@ -1846,6 +1921,7 @@ class TestApprovalWithModifications:
         """Test training session created with correct total_tasks (from learning_objectives length)"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_mod_8",
             name="Student Agent",
             category="Finance",
@@ -1910,6 +1986,7 @@ class TestApprovalErrorHandling:
         """Test ValueError raised for proposal not in PROPOSED status"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_err_1",
             name="Student Agent",
             category="testing",
@@ -1956,6 +2033,7 @@ class TestApprovalErrorHandling:
         """Test training session created with supervisor_id from user_id"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_err_2",
             name="Student Agent",
             category="testing",
@@ -2000,6 +2078,7 @@ class TestApprovalErrorHandling:
         """Test training session agent_name from proposal"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_err_3",
             name="Test Agent Name",
             category="testing",
@@ -2045,6 +2124,7 @@ class TestApprovalErrorHandling:
         """Test training session initial status is 'scheduled'"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_err_4",
             name="Student Agent",
             category="testing",
@@ -2089,6 +2169,7 @@ class TestApprovalErrorHandling:
         """Test database commit/refresh called in correct order"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_err_5",
             name="Student Agent",
             category="testing",
@@ -2137,13 +2218,12 @@ class TestTrainingCompletionPromotion:
 
     @pytest.mark.asyncio
     async def test_agent_promoted_to_intern_when_confidence_reaches_05(self, db_session: Session, monkeypatch):
-        # Round 86 evidence gate off here — this suite tests confidence
-        # mechanics, not the promotion evidence requirements.
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "0")
         """Test agent promoted to INTERN when confidence reaches 0.5 (exact threshold)"""
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "10")
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_promote_1",
             name="Student Agent",
             category="testing",
@@ -2185,6 +2265,8 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
+        _qualify(db_session, agent)
         result = await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2198,6 +2280,7 @@ class TestTrainingCompletionPromotion:
         """Test agent NOT promoted when confidence below 0.5"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_promote_2",
             name="Student Agent",
             category="testing",
@@ -2239,6 +2322,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=["advanced_task"]
         )
 
+        _record_work(db_session, agent, 6, 4)
         result = await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2291,6 +2375,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 5, 0)
         result = await service.complete_training_session(session.id, outcome)
 
         # Assert - Should not promote again
@@ -2342,6 +2427,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 5, 0)
         result = await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2354,6 +2440,7 @@ class TestTrainingCompletionPromotion:
         """Test session status updated to 'completed'"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_status_1",
             name="Student Agent",
             category="testing",
@@ -2395,6 +2482,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 8, 2)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2406,6 +2494,7 @@ class TestTrainingCompletionPromotion:
         """Test session completed_at timestamp set"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_timestamp_1",
             name="Student Agent",
             category="testing",
@@ -2449,6 +2538,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 8, 2)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2461,6 +2551,7 @@ class TestTrainingCompletionPromotion:
         """Test session duration_seconds calculated from started_at to completed_at"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_duration_1",
             name="Student Agent",
             category="testing",
@@ -2506,6 +2597,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 8, 2)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2520,6 +2612,7 @@ class TestTrainingCompletionPromotion:
         """Test session outcomes dict populated with performance_score, tasks_completed"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_outcomes_1",
             name="Student Agent",
             category="testing",
@@ -2561,6 +2654,7 @@ class TestTrainingCompletionPromotion:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 8, 2)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2579,6 +2673,7 @@ class TestBlockedTriggerResolution:
         """Test blocked trigger resolved set to True"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_resolve_1",
             name="Student Agent",
             category="testing",
@@ -2620,6 +2715,7 @@ class TestBlockedTriggerResolution:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2631,6 +2727,7 @@ class TestBlockedTriggerResolution:
         """Test blocked trigger resolved_at timestamp set"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_resolve_2",
             name="Student Agent",
             category="testing",
@@ -2674,6 +2771,7 @@ class TestBlockedTriggerResolution:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2686,6 +2784,7 @@ class TestBlockedTriggerResolution:
         """Test blocked trigger resolution_outcome includes performance score"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_resolve_3",
             name="Student Agent",
             category="testing",
@@ -2727,6 +2826,7 @@ class TestBlockedTriggerResolution:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2739,6 +2839,7 @@ class TestBlockedTriggerResolution:
         """Test blocked trigger resolution_outcome includes confidence boost"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_resolve_4",
             name="Student Agent",
             category="testing",
@@ -2780,6 +2881,7 @@ class TestBlockedTriggerResolution:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2788,13 +2890,12 @@ class TestBlockedTriggerResolution:
 
     @pytest.mark.asyncio
     async def test_blocked_trigger_resolution_outcome_includes_promoted_status(self, db_session: Session, monkeypatch):
-        # Round 86 evidence gate off here — this suite tests confidence
-        # mechanics, not the promotion evidence requirements.
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
-        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "0")
         """Test blocked trigger resolution_outcome includes promoted status"""
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", "1")
+        monkeypatch.setenv("ATOM_PROMOTION_MIN_EPISODES", "10")
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_resolve_5",
             name="Student Agent",
             category="testing",
@@ -2836,6 +2937,8 @@ class TestBlockedTriggerResolution:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
+        _qualify(db_session, agent)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2843,11 +2946,18 @@ class TestBlockedTriggerResolution:
         assert "Promoted to INTERN:" in blocked_trigger.resolution_outcome
         assert "True" in blocked_trigger.resolution_outcome
 
+        db_session.refresh(session)
+        assert session.promoted_to_intern is True
+
+        db_session.refresh(proposal)
+        assert proposal.supervision_metadata["promoted_to_intern"] is True
+
     @pytest.mark.asyncio
     async def test_proposal_status_updated_to_executed(self, db_session: Session):
         """Test proposal status updated to EXECUTED"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_executed_1",
             name="Student Agent",
             category="testing",
@@ -2889,6 +2999,7 @@ class TestBlockedTriggerResolution:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -2958,6 +3069,7 @@ class TestCompletionErrorHandling:
         """Test return dict includes all expected fields"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_agent_return_1",
             name="Student Agent",
             category="testing",
@@ -2999,6 +3111,7 @@ class TestCompletionErrorHandling:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 8, 2)
         result = await service.complete_training_session(session.id, outcome)
 
         # Assert
@@ -3828,6 +3941,7 @@ class TestTrainingHistoryDetailed:
         """Test history returns sessions in descending created_at order"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_hist_1",
             name="Student Agent",
             category="testing",
@@ -3860,6 +3974,9 @@ class TestTrainingHistoryDetailed:
 
             proposal = await service.create_training_proposal(blocked_trigger)
             session = await service.approve_training(proposal.id, "test_user", None)
+            await _finish_history_round(service, db_session, agent, session)
+            db_session.refresh(session)
+            assert session.status == "completed"
             proposals.append(proposal)
 
         # Act
@@ -3876,6 +3993,7 @@ class TestTrainingHistoryDetailed:
         """Test history includes proposal_title from linked proposal"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_hist_2",
             name="Student Agent",
             category="Finance",
@@ -3919,6 +4037,7 @@ class TestTrainingHistoryDetailed:
         """Test history includes capability_gaps from linked proposal"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_hist_3",
             name="Student Agent",
             category="Sales",
@@ -3962,6 +4081,7 @@ class TestTrainingHistoryDetailed:
         """Test history calculates training_duration_hours from duration_seconds"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_hist_4",
             name="Student Agent",
             category="testing",
@@ -4006,6 +4126,7 @@ class TestTrainingHistoryDetailed:
             capability_gaps_remaining=[]
         )
 
+        _record_work(db_session, agent, 9, 1)
         await service.complete_training_session(session.id, outcome)
 
         # Act
@@ -4022,6 +4143,7 @@ class TestTrainingHistoryDetailed:
         """Test limit parameter restricts number of returned sessions"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_hist_5",
             name="Student Agent",
             category="testing",
@@ -4052,7 +4174,10 @@ class TestTrainingHistoryDetailed:
             db_session.commit()
 
             proposal = await service.create_training_proposal(blocked_trigger)
-            await service.approve_training(proposal.id, "test_user", None)
+            session = await service.approve_training(proposal.id, "test_user", None)
+            await _finish_history_round(service, db_session, agent, session)
+            db_session.refresh(session)
+            assert session.status == "completed"
 
         # Act - Request only 3
         history = await service.get_training_history(agent_id=agent.id, limit=3)
@@ -4093,6 +4218,7 @@ class TestLearningObjectivesGeneration:
         """Test base objectives include trigger type execution flow"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_obj_1",
             name="Student Agent",
             category="testing",
@@ -4132,6 +4258,7 @@ class TestLearningObjectivesGeneration:
         """Test base objectives include reliable task completion objective"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_obj_2",
             name="Student Agent",
             category="testing",
@@ -4171,6 +4298,7 @@ class TestLearningObjectivesGeneration:
         """Test base objectives include decision-making patterns objective"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_obj_3",
             name="Student Agent",
             category="testing",
@@ -4210,6 +4338,7 @@ class TestLearningObjectivesGeneration:
         """Test capability-specific objectives added (up to 5 gaps)"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_obj_4",
             name="Student Agent",
             category="testing",
@@ -4251,6 +4380,7 @@ class TestLearningObjectivesGeneration:
         """Test category-specific objectives added (Finance)"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_obj_5",
             name="Finance Agent",
             category="Finance",
@@ -4290,6 +4420,7 @@ class TestLearningObjectivesGeneration:
         """Test category-specific objectives added (Sales)"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_obj_6",
             name="Sales Agent",
             category="Sales",
@@ -4329,6 +4460,7 @@ class TestLearningObjectivesGeneration:
         """Test objectives deduplicated (no duplicates in final list)"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_obj_7",
             name="Student Agent",
             category="testing",
@@ -4371,6 +4503,7 @@ class TestScenarioTemplateSelection:
         """Test Finance category returns 'Finance Fundamentals'"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_scenario_1",
             name="Finance Agent",
             category="Finance",
@@ -4409,6 +4542,7 @@ class TestScenarioTemplateSelection:
         """Test Sales category returns 'Sales Operations'"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_scenario_2",
             name="Sales Agent",
             category="Sales",
@@ -4447,6 +4581,7 @@ class TestScenarioTemplateSelection:
         """Test Operations category returns 'Process Automation'"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_scenario_3",
             name="Operations Agent",
             category="Operations",
@@ -4485,6 +4620,7 @@ class TestScenarioTemplateSelection:
         """Test unknown category returns 'General Operations'"""
         # Arrange
         agent = AgentRegistry(
+            user_id="test_user",
             id="student_scenario_4",
             name="General Agent",
             category="UnknownCategory",
@@ -4554,6 +4690,13 @@ class TestProposalOpenNotification:
 
     @pytest.mark.asyncio
     async def test_notification_sent_to_owner_with_proposal_link(self, db_session: Session):
+        db_session.add(User(
+            id="owner-1", email="owner-1@example.invalid",
+            hashed_password="h", first_name="Owner", last_name="One",
+            role="team_lead", status="active", is_active=True,
+            tenant_id=None, workspace_id=None,
+        ))
+        db_session.commit()
         agent, blocked_trigger = self._agent_and_trigger(db_session, user_id="owner-1")
         service = StudentTrainingService(db_session)
 
@@ -4577,7 +4720,9 @@ class TestProposalOpenNotification:
         service = StudentTrainingService(db_session)
 
         with patch("core.notification_service.NotificationService") as NS:
-            proposal = await service.create_training_proposal(blocked_trigger)
+            proposal = await service.create_training_proposal(
+                blocked_trigger, requested_by="test_user"
+            )
 
             NS.return_value.send_notification.assert_not_called()
             # The proposal itself is unaffected.

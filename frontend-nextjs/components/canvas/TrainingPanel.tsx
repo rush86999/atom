@@ -913,6 +913,14 @@ export function TrainingPanel({
                   {typeof session.performance_score === "number" && ` Score: ${(session.performance_score * 100).toFixed(0)}%.`}
                 </p>
               )}
+              {session.status === "completed" && isSupervisor && session.supervisor_feedback?.trim() && (
+                <details className="mt-1 text-[11px] text-muted-foreground" data-testid="supervisor-feedback">
+                  <summary className="cursor-pointer">Supervisor feedback</summary>
+                  <p className="mt-1 whitespace-pre-wrap break-words" data-testid="supervisor-feedback-text">
+                    {session.supervisor_feedback}
+                  </p>
+                </details>
+              )}
 
               {/* Suggest a task → training chat (records the supervised pass) */}
               {isSupervisor && sessionActive && (

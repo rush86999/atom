@@ -78,6 +78,7 @@ def _training_authority_doubles(monkeypatch, svc):
     actor = SimpleNamespace(
         id="u1", role="team_lead", status="active", is_active=True,
         tenant_id="default", workspace_id="default")
+    monkeypatch.setattr(svc, "_current_actor", lambda *a, **k: actor)
     def _get(self, proposal_id, user_id, require_supervisor=False):
         proposal = self.db.query(AgentProposal).filter(
             AgentProposal.id == proposal_id).first()
@@ -109,7 +110,8 @@ class TestCreateProposal:
             await svc.create_training_proposal(_trigger())
 
     async def test_full_flow(self, svc):
-        svc.db.query.return_value.filter.return_value.first.return_value = _agent()
+        svc.db.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
+        svc.db.query.return_value.filter.return_value.first.return_value = _agent(user_id="u1")
         with patch.object(svc, "_identify_capability_gaps",
                           new=AsyncMock(return_value=["task_execution"])), \
              patch.object(svc, "_generate_learning_objectives",
