@@ -1938,6 +1938,11 @@ _BUSY_STREAM_ERROR_TEXT = (
     "Please retry in a moment.]"
 )
 
+_PROVIDER_FAILURE_STREAM_ERROR_TEXT = (
+    "[Error: All LLM providers failed. Please check your API key "
+    "configuration and try again.]"
+)
+
 
 def _normalize_model_busy_text(text: Any) -> str:
     """Whitespace-normalized text, for matching the reserved busy FRAME."""
@@ -1947,6 +1952,14 @@ def _normalize_model_busy_text(text: Any) -> str:
 def _is_model_busy_stream_error(text: Any) -> bool:
     """True ONLY for the exact reserved busy frame (normalized whitespace)."""
     return _normalize_model_busy_text(text) == _BUSY_STREAM_ERROR_TEXT
+
+
+def _is_reserved_model_stream_error_frame(text: Any) -> bool:
+    """True ONLY for the exact full busy or provider-failure frames."""
+    return _normalize_model_busy_text(text) in (
+        _BUSY_STREAM_ERROR_TEXT,
+        _PROVIDER_FAILURE_STREAM_ERROR_TEXT,
+    )
 
 
 def _apply_model_busy_envelope(
@@ -19917,7 +19930,12 @@ class ChatOrchestrator:
             # plan): fire-and-forget, same extractor the meta agent uses. Chat
             # must not be a memory black hole; a slow write never blocks the
             # user-facing turn.
-            if not budget_failure and not _legacy_skipped_reason and main_message:
+            if (
+                not budget_failure
+                and not _legacy_skipped_reason
+                and main_message
+                and not _is_reserved_model_stream_error_frame(main_message)
+            ):
                 self._dispatch_turn_fact_extraction(
                     message, main_message, session_id, user_id
                 )
@@ -31132,7 +31150,10 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         # answer passes through untouched.
                         _content = strip_uncovered_absence_claims(
                             _content, _tool_block)
-                if _vp_run:
+                if (
+                    _vp_run
+                    and not _is_reserved_model_stream_error_frame(_content)
+                ):
                     _vp_t0 = time.monotonic()
                     # BOUNDED: the panel judges a complete reply, so a judge
                     # ladder that stalls must not hold the request open (see

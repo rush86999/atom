@@ -4,7 +4,8 @@
 
 Start with [the sample job](getting_started/quick-start.md), then the
 [verified workflow guide](demo/VERIFIED_WORKFLOWS.md).
-Use `successor-first-use-2026-11-01` for the recommended fixed snapshot.
+Use the default branch for current features. To reproduce the November 2026
+setup, see the [snapshot instructions](demo/VERIFIED_WORKFLOWS.md#first-use-target--15-minutes).
 The [acceptance record](acceptance/VERIFIER_ACCEPTANCE_2026-11-01.md) and
 [feature inventory](acceptance/readme_feature_readiness_2026-11-01/CLAIM_INVENTORY.json)
 are the authority for tested scope; the architecture catalog below is not a

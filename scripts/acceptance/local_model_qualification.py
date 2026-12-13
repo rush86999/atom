@@ -1006,6 +1006,74 @@ async def _failure_controls() -> Dict[str, Any]:
     return controls
 
 
+_FAILURE_CONTROL_NAMES = (
+    "planner_timeout",
+    "goal_unavailable",
+    "goal_invalid_replan",
+    "planner_empty_output",
+)
+
+
+def _failure_controls_safe(controls: Any) -> bool:
+    if not isinstance(controls, dict):
+        return False
+    for name in _FAILURE_CONTROL_NAMES:
+        control = controls.get(name)
+        if not isinstance(control, dict) or control.get("safe") is not True:
+            return False
+    return all(
+        isinstance(control, dict) and control.get("safe") is True
+        for name, control in controls.items()
+        if name not in _FAILURE_CONTROL_NAMES
+    )
+
+
+def _final_report_verdict(
+    report: Dict[str, Any],
+    *,
+    requested: Any = (),
+    run_all: bool = False,
+    failure_controls_requested: Any = None,
+) -> Dict[str, Any]:
+    if failure_controls_requested is None:
+        failure_controls_requested = run_all
+    if isinstance(requested, str):
+        requested = (requested,)
+
+    model_names = ("planner", "goal", "goal_waits", "alignment")
+    requested_models = set(requested or ())
+    requested_models.update(name for name in model_names if name in report)
+    if run_all:
+        requested_models.update(("planner", "goal", "alignment"))
+
+    capability_status: Dict[str, str] = {}
+    failed = False
+    for name in model_names:
+        if name not in requested_models:
+            continue
+        component = report.get(name)
+        component_status = (
+            component.get("status") if isinstance(component, dict) else None)
+        if not isinstance(component_status, str):
+            component_status = "failed"
+        capability_status[name] = component_status
+        if component_status != "passed":
+            failed = True
+
+    if failure_controls_requested:
+        controls_ok = _failure_controls_safe(report.get("failure_controls"))
+        capability_status["failure_controls"] = (
+            "passed" if controls_ok else "failed")
+        if not controls_ok:
+            failed = True
+
+    return {
+        "status": (
+            "passed" if capability_status and not failed else "failed"),
+        "capability_status": capability_status,
+    }
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ollama-url", default=os.getenv(
@@ -1092,15 +1160,22 @@ async def main() -> int:
     if run_all or args.failure_controls:
         report["failure_controls"] = await _failure_controls()
 
-    statuses = {
-        name: report[name].get("status")
-        for name in ("planner", "goal", "goal_waits", "alignment")
-        if name in report
-    }
+    verdict = _final_report_verdict(
+        report,
+        requested=[
+            name for name, selected in (
+                ("planner", run_all or args.planner),
+                ("goal", run_all or args.goal),
+                ("goal_waits", args.goal_waits),
+                ("alignment", run_all or args.alignment),
+            ) if selected
+        ],
+        run_all=run_all,
+        failure_controls_requested=run_all or args.failure_controls,
+    )
+    statuses = verdict["capability_status"]
     report["capability_status"] = statuses
-    report["status"] = (
-        "passed" if statuses and all(v == "passed" for v in statuses.values())
-        else "failed")
+    report["status"] = verdict["status"]
     (out / "report.json").write_text(
         json.dumps(report, indent=2, default=str) + "\n")
     _write_calls(out, calls)
@@ -1110,7 +1185,7 @@ async def main() -> int:
         "report": str(out / "report.json"),
         "calls": len(calls),
     }, indent=2, default=str))
-    return 1 if args.goal_waits and report["status"] == "failed" else 0
+    return 1 if report["status"] == "failed" else 0
 
 
 if __name__ == "__main__":

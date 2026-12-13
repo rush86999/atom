@@ -1,6 +1,8 @@
 # Atom in practice — verified local workflows
 
-**Recommended snapshot:** `successor-first-use-2026-11-01`.
+For the current app, follow the [quick start](../getting_started/quick-start.md).
+
+**November 2026 snapshot for reproduction** — `successor-first-use-2026-11-01`.
 See the [successor notes](../acceptance/SUCCESSOR_RELEASE_2026-11-01.md) for the
 post-acceptance correctness fixes.
 
@@ -24,7 +26,8 @@ running; it does not include dependency installation, the frontend build or
 login. See
 [`FIRST_USE_TEST_2026-11-01.md`](FIRST_USE_TEST_2026-11-01.md).
 
-Reproduce now from the recommended fixed snapshot:
+To repeat the November setup, use a separate checkout. Later features
+described in this guide may require the current default branch.
 
 ```bash
 git clone https://github.com/rush86999/atom.git && cd atom

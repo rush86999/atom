@@ -1,8 +1,8 @@
 """Reply-from-total deliverable controls.
 
 These exercise the planner gate and the executor composition boundary. The
-mode is opt-in on one email_draft deliverable and may only quote a validated
-line-item total or a single-currency sum aggregate.
+mode is opt-in on one email_draft deliverable and requires a verified
+line-item total, single-currency sum or explicit row count.
 """
 from __future__ import annotations
 
@@ -888,3 +888,49 @@ def test_reply_body_rejects_malformed_quote_detail(field, value):
     context["previous_results"]["calculate"][field] = value
     with pytest.raises(NeedsContext):
         _compose_reply_total_body(_reply_inputs(), context)
+
+
+def _count_result():
+    return {
+        "operation": "count",
+        "unit": "rows",
+        "measure": "rows",
+        "value": "3",
+        "selected_count": 3,
+        "rows": [{"row": 99}],
+        "values": [
+            {"currency": "USD", "rows": 1, "value": "1.00"},
+            {"currency": "CAD", "rows": 2, "value": "2.00"},
+        ],
+        "subtotals": {
+            "USD": {"rows": 1, "value": "1.00"},
+            "CAD": {"rows": 2, "value": "2.00"},
+        },
+    }
+
+
+def _render_count(result):
+    ctx = _context("dataset.aggregate", result)
+    ctx["assignment"]["steps"][0]["inputs"] = {"operation": "count"}
+    return _compose_reply_total_body(_reply_inputs(), ctx)
+
+
+def test_count_reply_is_total_only():
+    reply = _render_count(_count_result())
+    assert "The selected records contain 3 rows." in reply
+    assert not any(token in reply for token in ("USD", "CAD", "99"))
+
+
+@pytest.mark.parametrize("corrupt", [
+    lambda result: result.__setitem__("selected_count", 4),
+    lambda result: result.__setitem__("value", "4"),
+    lambda result: result["values"][0].__setitem__("rows", 2),
+    lambda result: result["subtotals"]["CAD"].__setitem__("rows", 1),
+    lambda result: result.__setitem__("population_count", 4),
+    lambda result: result.__setitem__("operation", "sum"),
+])
+def test_count_rejects_inconsistent_context(corrupt):
+    result = _count_result()
+    corrupt(result)
+    with pytest.raises(NeedsContext):
+        _render_count(result)

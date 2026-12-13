@@ -365,6 +365,87 @@ def test_fork_copy_drops_private_teaching_and_source_binding(db, canvas, user):
     assert canvas.content["capability_manifest"]["task_policy"]
 
 
+def _bind_count_labels(db, canvas, user, labels):
+    from core.canvas_capability_service import bind_dataset, set_manifest
+
+    set_manifest(db, canvas, user, _manifest(data_binding={"subject_field": "Ref", "measure_field": labels[0], "status_field": "Status"}, editable_fields=list(labels)))
+    bind_dataset(
+        db, canvas, user, ["Ref", *labels, "Status"],
+        [
+            ["R-1", *([12] * len(labels)), "Open"],
+            ["R-2", *([23] * len(labels)), "Open"],
+            ["R-3", *([90] * len(labels)), "Closed"],
+        ],
+        source={"file_name": "count-labels.csv"},
+    )
+
+
+def test_count_substrings_in_labels_are_summed_not_counted(db, canvas, user):
+    from core.canvas_capability_service import CapabilityError, calculate_operation
+
+    labels = ["Discount", "Account Balance", "County Population", "Headcount"]
+    _bind_count_labels(db, canvas, user, labels)
+    for label in labels:
+        result = calculate_operation(db, canvas, user, f"sum {label} for Open rows")
+        assert result["operation"] == "sum"
+        assert result["measure"] == label
+        assert result["selected_count"] == 2
+        assert result["total_values"]["(unstated)"] == "35.00"
+    with pytest.raises(CapabilityError) as exc:
+        calculate_operation(db, canvas, user, "Discount")
+    assert exc.value.code == "unsupported_operation"
+
+
+def test_sum_count_named_column_is_sum_but_count_rows_is_count(db, canvas, user):
+    from core.canvas_capability_service import calculate_operation
+
+    _bind_count_labels(db, canvas, user, ["Count"])
+    summed = calculate_operation(db, canvas, user, "sum Count for Open rows")
+    assert summed["operation"] == "sum"
+    assert summed["measure"] == "Count"
+    assert summed["selected_count"] == 2
+    assert summed["total_values"]["(unstated)"] == "35.00"
+    for ask in ("count Open rows", "how many Open rows", "number of rows"):
+        result = calculate_operation(db, canvas, user, ask)
+        assert result["operation"] == "count"
+        assert result["measure"] == "row count"
+    assert calculate_operation(
+        db, canvas, user, "count Open rows")["selected_count"] == 2
+    assert calculate_operation(
+        db, canvas, user, "number of rows")["selected_count"] == 3
+    total = calculate_operation(db, canvas, user, "total Count for Open rows")
+    assert total["operation"] == "sum"
+    assert total["total_values"]["(unstated)"] == "35.00"
+
+
+def test_count_visit_count_column_counts_rows_not_values(db, canvas, user):
+    from core.canvas_capability_service import calculate_operation
+
+    _bind_count_labels(db, canvas, user, ["Visit Count"])
+    counted = calculate_operation(
+        db, canvas, user, "count Visit Count for Open rows")
+    assert counted["operation"] == "count"
+    assert counted["measure"] == "row count"
+    assert counted["selected_count"] == 2
+    summed = calculate_operation(db, canvas, user, "sum Visit Count for Open rows")
+    assert summed["operation"] == "sum"
+    assert summed["measure"] == "Visit Count"
+    assert summed["total_values"]["(unstated)"] == "35.00"
+
+
+def test_mixed_explicit_count_and_sum_is_rejected(db, canvas, user):
+    from core.canvas_capability_service import CapabilityError, calculate_operation
+
+    _bind_count_labels(db, canvas, user, ["Count"])
+    for ask in (
+        "count and sum Count for Open rows",
+        "sum Count and count Open rows",
+    ):
+        with pytest.raises(CapabilityError) as exc:
+            calculate_operation(db, canvas, user, ask)
+        assert exc.value.code == "ambiguous_operation"
+
+
 def test_two_different_user_canvases_share_supported_operations(
     db, canvas, user, office_root
 ):
