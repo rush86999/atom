@@ -334,9 +334,9 @@ describe('OnboardingWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: /Next/i }));
 
     expect(
-      await screen.findByText(/no compatible model is installed/i)
+      await screen.findByText(/no chat model was found/i)
     ).toBeInTheDocument();
-    expect(screen.getByText(/install a compatible model first/i)).toBeInTheDocument();
+    expect(screen.getByText(/embedding models cannot answer questions/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Check again/i })).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Enable Ollama/i })
@@ -567,6 +567,37 @@ describe('OnboardingWizard', () => {
     expect(screen.getByRole('button', { name: /Save key & continue/i })).toBeEnabled();
   });
 
+  test('shows the OpenCode Go note from dynamically loaded providers and swaps notes', async () => {
+    mockFetch([
+      { match: '/api/onboarding/probe-ollama', res: () => ({ ok: false, status: 200 }) },
+      { match: '/api/ai/providers', res: () => ({ ok: true, json: { success: true, data: {
+        providers: [['opencode-go', 'OpenCode Go'], ['opencode', 'OpenCode'], ['openai', 'OpenAI']].map(([id, name]) => ({
+          provider: { id, name, description: '', base_url: null, supported_tasks: ['coding'], model: 'default' },
+          has_api_keys: false, status: 'inactive', usage: {},
+        })),
+        total_providers: 3,
+      } } }) },
+    ]);
+
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveTextContent(/OpenCode Go/i));
+    const combobox = screen.getByRole('combobox');
+
+    fireEvent.change(combobox, { target: { value: 'opencode-go' } });
+    expect(await screen.findByText(/Go is designed for coding agents/i)).toBeInTheDocument();
+    expect(screen.queryByText(/billed separately from Go/i)).not.toBeInTheDocument();
+
+    fireEvent.change(combobox, { target: { value: 'opencode' } });
+    expect(await screen.findByText(/billed separately from Go/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Go is designed for coding agents/i)).not.toBeInTheDocument();
+
+    fireEvent.change(combobox, { target: { value: 'openai' } });
+    expect(screen.queryByText(/Go is designed for coding agents/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/billed separately from Go/i)).not.toBeInTheDocument();
+  });
+
   it('saves a valid API key for the selected provider and advances to Ready', async () => {
     mockFetch([
       { match: '/api/ai/providers/anthropic/keys', res: () => ({ ok: true, json: {} }) },
@@ -629,6 +660,45 @@ describe('OnboardingWizard', () => {
     // Still on the Connect step — no advance.
     expect(screen.getByText('Connect Your Intelligence')).toBeInTheDocument();
   });
+
+  it.each([['ollama'], [''], [null], [42]])(
+    'rejects a mismatched catalogue provider value %p',
+    async (provider) => {
+      mockFetch([
+        { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+        {
+          match: '/api/ai/providers/openai/test',
+          res: () => ({
+            ok: true,
+            json: {
+              success: true,
+              data: {
+                ok: true,
+                status: 'ok',
+                message: 'ok',
+                provider,
+                model: 'gpt-4o-mini',
+                sample_models: ['foreign-model'],
+              },
+            },
+          }),
+        },
+      ]);
+
+      await goToReadyWithApiKey();
+
+      fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+      expect(await screen.findByText('Unexpected provider response')).toBeInTheDocument();
+      expect(screen.queryByLabelText(/model for the sample check/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/foreign-model/)).not.toBeInTheDocument();
+
+      const fetchMock = global.fetch as jest.Mock;
+      expect(
+        fetchMock.mock.calls.some(([url]) => String(url).includes('/starter-check'))
+      ).toBe(false);
+    }
+  );
 
   it('checks the saved provider only when asked and confirms a nonempty catalogue', async () => {
     mockFetch([
@@ -823,6 +893,84 @@ describe('OnboardingWizard', () => {
     expect(modelSelect.value).toBe('gpt-5');
   });
 
+  it('does not offer an ineligible configured model and requires choosing an eligible one', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: 'text-embedding-3-small',
+              model_count: 2,
+              configured_model_available: true,
+              configured_model_sample_eligible: false,
+              sample_models: ['text-embedding-3-small', 'gpt-4o-mini'],
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithApiKey();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+    expect(await screen.findByText('Model catalogue available')).toBeInTheDocument();
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    const values = Array.from(modelSelect.querySelectorAll('option')).map(
+      (option) => option.value
+    );
+    expect(values).toContain('gpt-4o-mini');
+    expect(values).not.toContain('text-embedding-3-small');
+    expect(modelSelect.value).toBe('');
+    expect(
+      screen.getByRole('button', { name: /Run one sample check/i })
+    ).toBeDisabled();
+  });
+
+  it('asks for a structured text chat model when no eligible sample model exists', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: 'text-embedding-3-small',
+              model_count: 1,
+              configured_model_available: true,
+              configured_model_sample_eligible: false,
+              sample_models: ['text-embedding-3-small'],
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithApiKey();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+    expect(
+      await screen.findByText('No model available for the sample')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/chat model that supports structured text/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/model for the sample check/i)
+    ).not.toBeInTheDocument();
+  });
+
   it('keeps the user moving when the provider catalogue is empty', async () => {
     mockFetch([
       { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
@@ -848,6 +996,36 @@ describe('OnboardingWizard', () => {
 
     expect(await screen.findByText('No models in catalogue')).toBeInTheDocument();
     expect(screen.getByText(/pull a model/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Start Automating/i })).toBeEnabled();
+  });
+
+  it('asks for a specific model when the catalogue sample is empty but models are reported', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              message: 'Models available',
+              model_count: 7,
+              sample_models: [],
+              configured_model_available: null,
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithApiKey();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+    expect(await screen.findByText('No model available for the sample')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Run one sample check/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Start Automating/i })).toBeEnabled();
   });
 
@@ -916,11 +1094,45 @@ describe('OnboardingWizard', () => {
     expect(screen.getByText(/does not qualify a task/i)).toBeInTheDocument();
     expect(screen.getByText(/review each fact against its source/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/run the same synthetic task twice with actions off/i)
+      screen.getByText(/correct one fact, then try a new request/i)
     ).toBeInTheDocument();
     expect(
       screen.getByText(/expect the model to ask rather than guess/i)
     ).toBeInTheDocument();
+
+    const details = screen
+      .getByText("Try a task before delegating")
+      .closest("details");
+    expect(details).not.toHaveAttribute("open");
+
+    const fetchCallsBefore = fetchMock.mock.calls.length;
+    fireEvent.click(screen.getByText("Try a task before delegating"));
+    expect(details).toHaveAttribute("open");
+
+    const practiceTask = screen.getByLabelText("Practice task") as HTMLSelectElement;
+    expect(practiceTask.tagName).toBe("SELECT");
+    expect(
+      screen.getByRole("option", { name: "Prepare a quote" })
+    ).toBeInTheDocument();
+    const planSeating = screen.getByRole("option", {
+      name: "Plan seating",
+    }) as HTMLOptionElement;
+
+    expect(screen.getByText(/invented 30-day expiry/i)).toBeInTheDocument();
+    expect(screen.getByText(/Total CAD 47/)).toBeInTheDocument();
+    expect(screen.getByText(/New total CAD 50/)).toBeInTheDocument();
+
+    fireEvent.change(practiceTask, { target: { value: planSeating.value } });
+    expect(practiceTask.value).toBe(planSeating.value);
+
+    expect(screen.getByText(/4 tables/i)).toBeInTheDocument();
+    expect(screen.getByText(/5 tables/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/ask how many seats per table/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/invented 30-day expiry/i)).not.toBeInTheDocument();
+
+    expect(fetchMock.mock.calls).toHaveLength(fetchCallsBefore);
 
     const call = fetchMock.mock.calls.find(([url]) =>
       String(url).includes('/api/ai/providers/openai/starter-check')
@@ -973,6 +1185,9 @@ describe('OnboardingWizard', () => {
 
     expect(await screen.findByText('Sample routed elsewhere')).toBeInTheDocument();
     expect(screen.queryByText('Sample passed')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Try a task before delegating')
+    ).not.toBeInTheDocument();
   });
 
   it.each([
@@ -980,7 +1195,7 @@ describe('OnboardingWizard', () => {
     ['route_mismatch', /did not come from the selected provider and model/i],
     ['unavailable', /selected model was unavailable for this request/i],
     ['refused', /declined the sample request/i],
-    ['timeout', /Model did not answer in time\. If it is warming up, try again when ready\./],
+    ['timeout', /The model did not answer in time\. Try again if it is still loading\. If timeouts continue, choose another model or continue without one using the sample document\./],
     ['malformed_response', /Choose a different model/i],
   ])(
     'shows generic recovery for a %s result without echoing backend text',

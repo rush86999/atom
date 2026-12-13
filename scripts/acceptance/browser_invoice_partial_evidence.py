@@ -192,11 +192,12 @@ LIVE_LABELS = {
 }
 LIVE_TRUSTED_LABELS = {
     "model_decisions": (
-        "LIVE PROVIDER TRANSPORT (SYNTHETIC INVOICE): the sandboxed server's "
-        "only provider endpoint is the loopback live_model_relay, which "
-        "forwards bounded chat/completions calls to the fixed opencode-go "
-        "destination https://opencode.ai/zen/v1 using the caller-supplied key. "
-        "The key is read from operator stdin only and is never recorded."),
+        "LIVE PROVIDER TRANSPORT (SYNTHETIC INVOICE): the sandboxed server "
+        "contacts only the loopback live_model_relay. The relay alone receives "
+        "the caller-supplied key on stdin and sends bounded chat/completions "
+        "requests to https://opencode.ai/zen/v1. Zen usage may be billed "
+        "separately. opencode-go is only the internal test pin. The key is "
+        "never recorded."),
     "transport": (
         "Only the provider call is live; the invoice fixture, source "
         "upload/read, the structured consumer, wait settlement, invoice "
@@ -1724,10 +1725,11 @@ def main(argv: Optional[List[str]] = None) -> int:
              "--out, %s=spend and --live-upstream-url)" % LIVE_ACK_ENV)
     ap.add_argument(
         "--live-upstream-url", default="",
-        help="OpenAI-compatible upstream base url for the relay: a loopback "
-             "synthetic endpoint, or the fixed trusted live destination "
-             "https://opencode.ai/zen/v1 (which also requires "
-             "--live-credential-stdin)")
+        help="OpenAI-compatible upstream base url for the relay. Use a "
+             "loopback synthetic endpoint or the fixed live destination "
+             "https://opencode.ai/zen/v1, which requires "
+             "--live-credential-stdin. Zen usage may be billed separately. "
+             "opencode-go is only the internal test pin.")
     ap.add_argument(
         "--live-credential-stdin", action="store_true",
         help="read the live provider key from operator stdin and pass it to "
