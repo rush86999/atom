@@ -1,5 +1,7 @@
 # Brennan.ca Use-Case Videos — Local Setup Guide
 
+Start with the [reviewed quote recording plan](../demo/REVIEWED_QUOTE.md). It uses fictional data and stops at a draft. The four connected scenarios below are historical proposals. Verify each integration before filming or claiming a live result.
+
 End-to-end setup for recording demo videos that show Atom acting as an **AI employee**
 for a small metal-fabrication machinery distributor. Atom remembers leads, quotes,
 vendor pricing, machine specs, inventory, and order history across conversations.
