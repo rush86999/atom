@@ -461,6 +461,39 @@ def _real_connected_catalog(tmp_path, monkeypatch):
     return db, user, token, factory
 
 
+def test_real_parquet_aggregate_reports_cell_review_for_multiple_gaps(
+        tmp_path, monkeypatch):
+    db, user, _token, _factory = _real_connected_catalog(tmp_path, monkeypatch)
+    parquet = tmp_path / "sheet_datasets" / "scotch.parquet"
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    table = pq.read_table(parquet)
+    column_index = table.column_names.index("Total")
+    table = table.set_column(
+        column_index, "Total", pa.array([None] * 3, type=pa.float64()))
+    pq.write_table(table, parquet)
+
+    resolved = resolve_assignment_source(
+        db, user, {"dataset_name": "scotch_parts_price_list",
+                   "sheet": "US$ SCOTCH PARTS"})
+    binding = resource_binding(resolved)
+
+    from core.assignment_executor import NeedsContext, _dataset_aggregate
+    context = {"employee_id": "u1", "workspace_id": "ws-a",
+               "tenant_id": "t1"}
+    with pytest.raises(NeedsContext) as exc:
+        asyncio.run(_dataset_aggregate(
+            {"resource_binding": binding, "operation": "sum",
+             "value_column": "Total"}, context))
+
+    cell_review = exc.value.gap["inputs"]["cell_review"]
+    assert cell_review["total"] == 3
+    cells = [item.split()[0] for item in cell_review["items"]]
+    assert len(cells) == 3
+    assert set(cells) == {"B2", "B3", "B4"}
+
+
 def test_real_parquet_read_returns_rows_and_provenance(tmp_path, monkeypatch):
     db, user, _token, _factory = _real_connected_catalog(tmp_path, monkeypatch)
     resolved = resolve_assignment_source(

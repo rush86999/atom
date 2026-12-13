@@ -54,6 +54,19 @@ For measurements such as energy use, choose **Document** and sum a column
 whose values all use the same unit. For a record count, choose **Document**
 and **Count rows**. The paired reply requires a monetary total.
 
+### Find missing values in a sum
+
+If several selected rows need correction, open **Missing information**
+and expand **Review … source cells**. Match the file, sheet and version
+to your workbook. Each entry gives the cell or row, the field to check
+and the record label. For example, `B3 — value (Reading) · MX-02`
+points to the reading in cell B3 for meter MX-02.
+
+The list shows up to 40 entries. If the count is higher, check the rest
+of the selected rows in the source too. Correct the source, refresh the
+connected copy and rerun the calculation. Atom withholds the total until
+the required values are available.
+
 ## Prepare a quote from a price sheet
 
 Choose a source that contains approved selling prices for a single unit.

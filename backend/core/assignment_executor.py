@@ -11083,7 +11083,7 @@ async def _dataset_aggregate(
     status = str(result.get("status") or "")
     if status != "complete":
         gaps = result.get("gaps") or []
-        raise NeedsContext({
+        payload = {
             "concept": "calculation_input",
             "reason": str(result.get("answer") or result.get("block")
                           or "the aggregate could not be certified"),
@@ -11099,7 +11099,29 @@ async def _dataset_aggregate(
                 f"selected_rows={len(records)}",
             ],
             "kind": "missing_evidence",
-        })
+        }
+        if len(gaps) > 1:
+            review_items = []
+            for gap in gaps[:40]:
+                row = gap.get("row")
+                cell = gap.get("cell") or f"Row {row}"
+                missing = gap.get("missing") or "missing value"
+                identity = gap.get("identity") or ""
+                review_items.append(f"{cell} — {missing} · {identity}"[:180])
+            payload["reason"] = (
+                f"{len(gaps)} of {len(records)} selected rows have missing or invalid inputs. "
+                "The total was withheld. Correct the source and retry."
+            )
+            payload["inputs"] = {
+                "cell_review": {
+                    "total": len(gaps),
+                    "items": review_items,
+                    "sheet": str(source.get("sheet") or "")[:120],
+                    "file_name": str(source.get("file_name") or "")[:120],
+                    "version": str(source.get("source_version") or "")[:120],
+                }
+            }
+        raise NeedsContext(payload)
     subtotals = dict(result.get("subtotals") or {})
     if operation == "sum" and not records:
         raise NeedsContext({
