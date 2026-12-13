@@ -1196,6 +1196,14 @@ def _resolve_current_term(
         raise QuoteInputError(
             f"{label} term role {role or receipt_role!r} is not compatible "
             "with this field")
+    from core.reviewed_formula_terms import REVIEWED_FORMULA, current_reviewed_freight
+
+    refs = resolved.get("source_refs") or []
+    if any(ref.get("kind") == REVIEWED_FORMULA for ref in refs):
+        current = current_reviewed_freight(assignment)
+        if (not current or current.get("source_refs") != refs
+                or current.get("value") != resolved.get("value")):
+            raise QuoteInputError("The reviewed workbook freight guidance changed. Review the current formula.")
     receipt_refs = source_identity(term.get("source_refs") or [])
     resolved_refs = source_identity(resolved.get("source_refs") or [])
     if receipt_refs and resolved_refs and receipt_refs != resolved_refs:

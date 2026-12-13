@@ -176,6 +176,10 @@ def _source_step(
     if adapter == "dataset.read" and source.get("formula_column"):
         inputs.update(
             formula_column=source["formula_column"], formula_row=source["formula_row"])
+        inputs["filters"] = [
+            *(inputs.get("filters") or []),
+            {"column": "__sheet_row", "operator": "eq", "value": source["formula_row"]},
+        ]
     if aggregate:
         inputs["operation"] = str(
             aggregate.get("operation") or "sum").strip().lower()

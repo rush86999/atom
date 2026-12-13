@@ -120,6 +120,7 @@ class AssignmentFormulaGuidance(BaseModel):
     measurement_cell: str = Field(min_length=1, max_length=128)
     unit: str = Field(min_length=1, max_length=64)
     output_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    output_role: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
     #: Passed through exactly as reviewed; ``build_guidance`` owns its
     #: numerical/domain validation so this route never coerces a bound.
     maximum: str = Field(min_length=1, max_length=80)
@@ -2248,11 +2249,21 @@ async def _record_information_wait(
     return added
 
 
-def _quote_freight_question() -> Dict[str, Any]:
+def _quote_freight_question(assignment: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    from core.assignment_plan import assignment_projection
+
+    proofs = [
+        step["formula_proof"] for step in assignment_projection(assignment or {}).get("steps", [])
+        if step.get("formula_proof") and not step.get("historical_result")
+    ]
+    selected = proofs[0] if len(proofs) == 1 else None
     return {
         "kind": "business_decision",
         "concept": "quote_freight",
-        "question": "What approved freight amount and currency apply to this quote?",
+        "question": (
+            f"Does the workbook formula at {selected['cell']} apply to freight for this quote?"
+            if selected else "What approved freight amount and currency apply to this quote?"
+        ),
         "reason": "The quote has no authorized freight term.",
         "next_action": (
             "Enter an approved amount and currency such as 12.50 USD, "
@@ -2574,16 +2585,37 @@ async def _advance_employee_work(
                 and (assignment.get("provenance") or {}).get("started_from")
                 == "employee_objective"
                 and quote_lacks_freight_authority(assignment, context)):
-            question = _quote_freight_question()
-            await _record_information_wait(executor, run_id, [question])
-            rounds.append({
-                "source": "deterministic",
-                "decision": "clarify",
-                "obligation": question,
-                "obligation_source": "deterministic_missing_prerequisite",
-                "progress": "no_progress",
-            })
-            break
+            from core.reviewed_formula_terms import current_reviewed_freight
+
+            fact = await run_in_threadpool(current_reviewed_freight, assignment)
+            if fact:
+                def add_formula_fact(fresh, plan):
+                    if fresh.get("task_version") != record.get("task_version"):
+                        raise TaskLifecycleError("The quote changed while reviewing formula guidance.")
+                    if any(item.get("fact_id") == "freight" for item in plan.get("facts") or []):
+                        raise TaskLifecycleError("The quote freight already has a recorded decision.")
+                    plan["facts"] = [*(plan.get("facts") or []), fact]
+                    return plan, None
+
+                try:
+                    executor.lifecycle.mutate_assignment_and_task(
+                        run_id, add_formula_fact, rationale="Apply approved workbook freight guidance")
+                except TaskLifecycleError:
+                    break
+                record = executor.lifecycle.get_task(run_id) or {}
+                assignment = record.get("assignment") or {}
+                context = context_from_record(record, action_views=action_views(assignment))
+            else:
+                question = _quote_freight_question(assignment)
+                await _record_information_wait(executor, run_id, [question])
+                rounds.append({
+                    "source": "deterministic",
+                    "decision": "clarify",
+                    "obligation": question,
+                    "obligation_source": "deterministic_missing_prerequisite",
+                    "progress": "no_progress",
+                })
+                break
         expected_route, expected_build = _route_expected_identity(
             route_pin, route_decision)
         proposal_result = await propose_adaptation(
@@ -3022,6 +3054,8 @@ async def _prepare_employee_objective(body, current_user, db):
     if requested_output:
         accepted_actions = list(dict.fromkeys(
             [*accepted_actions, "present"]))
+    from core.reviewed_formula_terms import formula_scope
+
     plan = plan_assignment(
         objective=body.objective,
         sources=list(compiled["plan_kwargs"].get("sources") or []),
@@ -3044,6 +3078,7 @@ async def _prepare_employee_objective(body, current_user, db):
         provenance={
             "conversation_id": body.conversation_id,
             "started_from": "employee_objective",
+            "formula_scope": formula_scope((body.task_context or {}).get("formula_scope")),
             "requester_id": current_user.id,
             "proposal_source": proposal_result.get("source"),
             "proposal_reason": proposal.get("reason"),
@@ -3496,6 +3531,7 @@ async def assignment_status(
     provenance = (record.get("assignment") or {}).get("provenance") or {}
     persisted_corrects_run_id = provenance.get("corrects_run_id")
     employee_routing = _latest_employee_routing(executor, run_id)
+    status["can_review_formula"] = user_meets_role(current_user, UserRole.TEAM_LEAD)
     status["task_version"] = record.get("task_version")
     status["can_assign_question_recipient"] = run.get("created_by") == current_user.id
     status["can_download_email_drafts"] = run.get("created_by") == current_user.id
@@ -4855,7 +4891,7 @@ async def approve_formula_guidance(
     ).with_for_update().first()
     if agent is None:
         raise HTTPException(status_code=404, detail="Employee agent not found.")
-    fingerprint = canonical_sha256([guidance, body.output_currency])
+    fingerprint = canonical_sha256([guidance, body.output_currency, body.output_role])
     delivered = deliver_teacher_lesson(
         db, str(agent.id), f"Reviewed workbook formula guidance [{fingerprint[:24]}]",
         topic="formula_guidance", teacher_agent_id="human_supervisor",
@@ -4866,6 +4902,7 @@ async def approve_formula_guidance(
             "guidance": guidance,
             "guidance_fingerprint": fingerprint,
             "output_currency": body.output_currency,
+            "output_role": body.output_role,
             "actor_id": str(actor.id),
             "agent_id": str(agent.id),
             "workspace_id": actor.workspace_id,

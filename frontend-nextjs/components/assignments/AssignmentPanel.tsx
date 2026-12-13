@@ -26,6 +26,7 @@ import { AssignmentReplySource } from "@/components/assignments/AssignmentReplyS
 import { useProductProfile } from "@/lib/product-profile";
 import {
   approveAssignmentStep,
+  approveFormulaGuidance,
   assignQuestionRecipient,
   AssignmentAgent,
   AssignmentDetail,
@@ -698,6 +699,111 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
             </p>
           )}
         </div>
+      </div>
+    </details>
+  );
+}
+
+function FormulaGuidanceControl({
+  step, taskVersion, canReview, onSubmit,
+}: {
+  step: AssignmentStep;
+  taskVersion: number;
+  canReview?: boolean;
+  onSubmit: (
+    payload: Parameters<typeof approveFormulaGuidance>[1]
+  ) => Promise<unknown>;
+}) {
+  const formula = step.formula_proof;
+  const inputs = (formula?.dependencies || []).filter(
+    (dependency) => dependency.role === "input" && Boolean(dependency.cell)
+  );
+  const prefillCell = inputs.length === 1 ? inputs[0].cell : "";
+  const [draft, setDraft] = useState(() => ({
+    task: "",
+    category: "",
+    measurement_cell: prefillCell,
+    unit: "",
+    maximum: "",
+    output_currency: "",
+    output_role: "freight_amount",
+  }));
+  const [submitting, setSubmitting] = useState(false);
+  useEffect(() => {
+    setDraft((current) => ({ ...current, measurement_cell: prefillCell }));
+  }, [prefillCell]);
+  if (!formula || step.historical_result || canReview !== true) return null;
+  const update = (key: keyof typeof draft, value: string) =>
+    setDraft((current) => ({ ...current, [key]: value }));
+  const complete = Object.values(draft).every((value) => value.trim());
+  const fields: Array<[keyof typeof draft, string, string]> = [
+    ["task", "Task label", "task"],
+    ["category", "Item category", "category"],
+    ["measurement_cell", "Measurement cell", "cell"],
+    ["unit", "Measurement unit", "unit"],
+    ["maximum", "Exclusive maximum", "maximum"],
+    ["output_currency", "Output currency", "currency"],
+  ];
+  const id = step.step_id;
+  const submit = async () => {
+    setSubmitting(true);
+    try {
+      await onSubmit({
+        source_step_id: id,
+        ...draft,
+        expected_task_version: taskVersion,
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  return (
+    <details
+      className="mt-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+      data-testid={`assignment-formula-guidance-${id}`}
+      aria-label="Formula guidance"
+    >
+      <summary className="cursor-pointer font-medium">
+        Mentor formula approval
+      </summary>
+      <div className="mt-1 space-y-1">
+        <p>
+          Record the task and measurement guidance for this formula. This is
+          approval only; no reply is sent.
+        </p>
+        {fields.map(([key, label, testId]) => (
+          <input
+            key={key}
+            value={draft[key]}
+            onChange={(event) => update(key, event.target.value)}
+            placeholder={label}
+            inputMode={key === "maximum" ? "decimal" : undefined}
+            maxLength={key === "output_currency" ? 3 : undefined}
+            className={`w-full rounded border px-1.5 py-1${
+              key === "measurement_cell" ? " font-mono" : ""
+            }`}
+            aria-label={label}
+            data-testid={`assignment-formula-guidance-${testId}-${id}`}
+          />
+        ))}
+        <select
+          value={draft.output_role}
+          onChange={(event) => update("output_role", event.target.value)}
+          className="w-full rounded border px-1.5 py-1"
+          aria-label="Output role"
+          data-testid={`assignment-formula-guidance-role-${id}`}
+        >
+          <option value="freight_amount">Freight amount</option>
+        </select>
+        <Button
+          size="sm"
+          type="button"
+          disabled={submitting || !complete}
+          onClick={submit}
+          data-testid={`assignment-formula-guidance-approve-${id}`}
+        >
+          Approve formula guidance
+        </Button>
       </div>
     </details>
   );
@@ -3575,6 +3681,23 @@ export function AssignmentPanel({
                             ) : null}
                           </div>
                         </details>
+                      ) : null}
+                      {s.formula_proof && detail.task_version ? (
+                        <FormulaGuidanceControl
+                          key={`${detail.run_id}:${s.step_id}:formula-guidance`}
+                          step={s}
+                          taskVersion={detail.task_version}
+                          canReview={detail.can_review_formula}
+                          onSubmit={(payload) =>
+                            act(
+                              async () => {
+                                await approveFormulaGuidance(detail.run_id, payload);
+                                setNotice("Formula guidance saved.");
+                              },
+                              detail.run_id
+                            )
+                          }
+                        />
                       ) : null}
                     </li>
                   ))}

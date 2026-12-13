@@ -10946,6 +10946,12 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
         "expected_count": expected_count if expected_count is not None else matched,
         "observed_count": matched,
     })
+    if formula_proof and matched == 1 and any(
+            predicate == {"column": "__sheet_row", "operator": "eq", "value": inputs["formula_row"]}
+            for predicate in inputs.get("filters") or []):
+        # The catalog count still describes the full source. This assignment
+        # authorized one explicit row, so verify the selected population.
+        coverage["expected_count"] = 1
     resource_id = str(source.get("resource_id") or "")
     version = str(source.get("source_version") or "")
     return {

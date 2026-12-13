@@ -101,6 +101,7 @@ export interface AssignmentDetail {
   task_version?: number | null;
   can_assign_question_recipient?: boolean;
   can_download_email_drafts?: boolean;
+  can_review_formula?: boolean;
   assignment: {
     assignment_id: string;
     objective: string;
@@ -458,6 +459,27 @@ export async function approveAssignmentStep(
   const { data } = await apiClient.post(
     `/api/assignments/${encodeURIComponent(runId)}/approve/${encodeURIComponent(stepId)}`,
     { note }
+  );
+  return data;
+}
+
+export async function approveFormulaGuidance(
+  runId: string,
+  payload: {
+    source_step_id: string;
+    task: string;
+    category: string;
+    measurement_cell: string;
+    unit: string;
+    maximum: string;
+    output_currency: string;
+    output_role: string;
+    expected_task_version: number;
+  }
+): Promise<Record<string, any>> {
+  const { data } = await apiClient.post(
+    `/api/assignments/${encodeURIComponent(runId)}/formula-guidance`,
+    payload
   );
   return data;
 }

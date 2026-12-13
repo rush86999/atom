@@ -17,6 +17,7 @@ jest.mock("@/lib/assignment-api", () => ({
   resolveAssignmentGap: jest.fn(),
   recordAssignmentResponse: jest.fn(),
   approveAssignmentStep: jest.fn(),
+  approveFormulaGuidance: jest.fn(),
   reconcileAssignmentStep: jest.fn(),
   uploadAssignmentSource: jest.fn(),
 }));
@@ -25,6 +26,7 @@ import {
   addAssignmentSource,
   advanceAssignment,
   approveAssignmentStep,
+  approveFormulaGuidance,
   assignQuestionRecipient,
   cancelAssignment,
   createEmployeeAssignment,
@@ -4975,4 +4977,37 @@ test("assignment review shows the workbook formula and inputs", async () => {
   expect(proof).toHaveTextContent("Cell: B2 · Role: reference · Value: 0.6");
   expect(proof).toHaveTextContent("Cell: M4 · Role: input · Value: 165");
   expect(proof).toHaveTextContent("revision-1");
+});
+
+
+test("a supervisor can approve only an explicitly scoped workbook formula", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.can_review_formula = true;
+  reviewed.task_version = 7;
+  reviewed.assignment.steps[0].formula_proof = {
+    cell: "Rates!R4", formula: "=$B$2*M4", computation: "99.0",
+    cached_value: "", workbook_revision: "revision-1",
+    dependencies: [{ sheet: "Rates", cell: "M4", role: "input", value: "165" }],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  (approveFormulaGuidance as jest.Mock).mockResolvedValue({ status: "ok" });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const form = await screen.findByTestId("assignment-formula-guidance-doc");
+  fireEvent.click(within(form).getByText("Mentor formula approval"));
+  const approve = within(form).getByRole("button", { name: "Approve formula guidance" });
+  expect(approve).toBeDisabled();
+  expect(within(form).getByLabelText("Measurement cell")).toHaveValue("M4");
+  for (const [label, value] of [
+    ["Task label", "quote"], ["Item category", "machinery"], ["Measurement unit", "lb"],
+    ["Exclusive maximum", "500"], ["Output currency", "CAD"],
+  ]) {
+    fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+  }
+  fireEvent.click(approve);
+  await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledWith("run-1", {
+    source_step_id: "doc", task: "quote", category: "machinery",
+    measurement_cell: "M4", unit: "lb", maximum: "500",
+    output_currency: "CAD", output_role: "freight_amount", expected_task_version: 7,
+  }));
+  expect(await screen.findByText("Formula guidance saved.")).toBeInTheDocument();
 });
