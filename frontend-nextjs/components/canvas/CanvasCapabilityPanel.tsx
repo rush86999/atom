@@ -64,6 +64,45 @@ function withAuthoritativeState(previous: CapabilityState, data: any): Capabilit
     };
 }
 
+const EXPORT_STALE_CODES = new Set(["stale_revision", "stale_source", "stale_manifest", "concurrent_edit"]);
+const EXPORT_STALE_GUIDANCE =
+    "The data or rules changed since this screen was reviewed. Reload, check the updated data and rules, then click Export again.";
+
+function isNonNegativeInteger(value: any): value is number {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function exportEvidence(state: CapabilityState | null) {
+    const manifestRevision = state?.manifest?.manifest_revision;
+    const sourceVersion = state?.dataset?.source?.source_version;
+    const manifestBound = manifestRevision !== undefined
+        && manifestRevision !== null
+        && String(manifestRevision).trim() !== "";
+    const sourceBound = sourceVersion !== undefined
+        && sourceVersion !== null
+        && String(sourceVersion).trim() !== "";
+    return {
+        ready: isNonNegativeInteger(state?.revision) && manifestBound && sourceBound,
+        expectedRevision: state?.revision,
+        manifestRevision,
+        sourceVersion,
+    };
+}
+
+function staleExportError(error: any): boolean {
+    const code = String(
+        error?.response?.data?.error?.code
+        ?? error?.response?.data?.code
+        ?? error?.response?.data?.error_code
+        ?? error?.data?.error?.code
+        ?? error?.data?.code
+        ?? error?.data?.error_code
+        ?? error?.code
+        ?? "",
+    ).trim();
+    return EXPORT_STALE_CODES.has(code);
+}
+
 type GuidedCondition = { field: string; op: string; value: string };
 type GuidedRule = { decision: string; when: GuidedCondition[]; basis: string };
 
@@ -389,6 +428,7 @@ export function CanvasCapabilityPanel({
     const [decisions, setDecisions] = useState<Record<string, string> | null>(null);
     const [reopened, setReopened] = useState<PersistedAuthorization | null>(null);
     const [decisionOutstanding, setDecisionOutstanding] = useState<string[]>([]);
+    const [exportStale, setExportStale] = useState(false);
     const fileRef = useRef<HTMLInputElement | null>(null);
     const activeCanvasRef = useRef(canvasId);
     const lastCanvasRef = useRef(canvasId);
@@ -399,6 +439,24 @@ export function CanvasCapabilityPanel({
 
     const effective = useMemo(() => new Set(state?.operations?.effective || []), [state]);
     const generatedPolicy = useMemo(() => generatedPolicyFromRules(guidedRules), [guidedRules]);
+
+    const applyFetchedState = useCallback((data: any, canvasAtStart: string) => {
+        setState(data);
+        setManifestText(JSON.stringify(data.manifest || DEFAULT_MANIFEST, null, 2));
+        const guided = guidedStateFromManifest(data.manifest || DEFAULT_MANIFEST);
+        const policy = guidedPolicyFromManifest(data.manifest || DEFAULT_MANIFEST, guided.rules);
+        setGuidedMode(guided.mode);
+        setGuidedDecisions(guided.decisionsText);
+        setGuidedBinding(guided.binding);
+        setGuidedPolicy(policy.text);
+        setGuidedPolicyAuto(policy.automatic);
+        setGuidedEditable(Array.isArray(data.manifest?.editable_fields) ? data.manifest.editable_fields : []);
+        setGuidedRules(guided.rules);
+        setResult(null);
+        setDecisions(null);
+        setDecisionOutstanding([]);
+        setReopened(authorizedBindingFromCapability(data, canvasAtStart));
+    }, []);
 
     useEffect(() => {
         if (guidedPolicyAuto) setGuidedPolicy(generatedPolicy);
@@ -438,6 +496,7 @@ export function CanvasCapabilityPanel({
             setDecisions(null);
             setDecisionOutstanding([]);
             setReopened(null);
+            setExportStale(false);
         }
         let cancelled = false;
         (async () => {
@@ -446,27 +505,13 @@ export function CanvasCapabilityPanel({
                 if (cancelled || activeCanvasRef.current !== canvasAtStart) return;
                 if (res.data?.success === false) return;
                 if (workVersionRef.current !== workAtStart) return;
-                setState(res.data);
-                setManifestText(JSON.stringify(res.data.manifest || DEFAULT_MANIFEST, null, 2));
-                const guided = guidedStateFromManifest(res.data.manifest || DEFAULT_MANIFEST);
-                const policy = guidedPolicyFromManifest(res.data.manifest || DEFAULT_MANIFEST, guided.rules);
-                setGuidedMode(guided.mode);
-                setGuidedDecisions(guided.decisionsText);
-                setGuidedBinding(guided.binding);
-                setGuidedPolicy(policy.text);
-                setGuidedPolicyAuto(policy.automatic);
-                setGuidedEditable(Array.isArray(res.data.manifest?.editable_fields) ? res.data.manifest.editable_fields : []);
-                setGuidedRules(guided.rules);
-                const restored = authorizedBindingFromCapability(res.data, canvasAtStart);
-                setReopened(restored);
-                setDecisions(null);
-                setDecisionOutstanding([]);
+                applyFetchedState(res.data, canvasAtStart);
             } catch {
                 // Not a capability canvas yet — the Enable action stays available.
             }
         })();
         return () => { cancelled = true; };
-    }, [canvasId]);
+    }, [applyFetchedState, canvasId]);
 
     const call = useCallback(async (path: string, body?: any, method: "get" | "post" | "put" = "post") => {
         const canvasAtStart = canvasId;
@@ -486,9 +531,17 @@ export function CanvasCapabilityPanel({
             if (canvasAtStart !== activeCanvasRef.current || requestId !== requestSeqRef.current) return null;
             if (res.data?.success === false) {
                 setResult(res.data);
-                throw new Error(res.data?.error?.message || "Operation refused");
+                const refusal = new Error(res.data?.error?.message || "Operation refused") as Error & { code?: string };
+                refusal.code = String(
+                    res.data?.error?.code
+                    ?? res.data?.error_code
+                    ?? res.data?.code
+                    ?? "",
+                ).trim() || undefined;
+                throw refusal;
             }
             setResult(res.data);
+            if (String(path).includes("/capability/export")) setExportStale(false);
             if (String(path).includes("/capability/assess") && !String(path).includes("/clarify")) {
                 setClarificationAnswers({});
                 setClarificationNotice(null);
@@ -510,7 +563,13 @@ export function CanvasCapabilityPanel({
         } catch (e: any) {
             if (canvasAtStart !== activeCanvasRef.current || requestId !== requestSeqRef.current) return null;
             const msg = e?.response?.data?.error?.message || e?.response?.data?.detail || e?.message || "Operation failed";
-            setError(msg);
+            if (String(path).includes("/capability/export") && staleExportError(e)) {
+                setExportStale(true);
+                setError(`${msg} ${EXPORT_STALE_GUIDANCE}`);
+            } else {
+                if (String(path).includes("/capability/export")) setExportStale(false);
+                setError(msg);
+            }
             return null;
         } finally {
             if (canvasAtStart === activeCanvasRef.current && requestId === requestSeqRef.current) setBusy(null);
@@ -522,9 +581,19 @@ export function CanvasCapabilityPanel({
         if (data) {
             setState(data);
             setManifestText(JSON.stringify(data.manifest || DEFAULT_MANIFEST, null, 2));
+            setExportStale(false);
             onChanged?.();
         }
     }, [call, canvasId, onChanged]);
+
+    const reloadForExport = useCallback(async () => {
+        const canvasAtStart = canvasId;
+        const data = await call(`/api/canvas/${canvasId}/capability`, undefined, "get");
+        if (!data || canvasAtStart !== activeCanvasRef.current) return;
+        applyFetchedState(data, canvasAtStart);
+        setExportStale(false);
+        onChanged?.();
+    }, [applyFetchedState, call, canvasId, onChanged]);
 
     const saveManifest = async (manifest?: any) => {
         let parsed = manifest;
@@ -668,13 +737,24 @@ export function CanvasCapabilityPanel({
     };
 
     const exportArtifact = async () => {
-        const data = await call(`/api/canvas/${canvasId}/capability/export`);
-        if (!data?.artifact?.file_path) return;
+        const canvasAtStart = canvasId;
+        const evidence = exportEvidence(state);
+        if (!evidence.ready || exportStale) {
+            setError(`Export needs a checked revision, manifest revision, and source version. ${EXPORT_STALE_GUIDANCE}`);
+            return;
+        }
+        const data = await call(`/api/canvas/${canvasAtStart}/capability/export`, {
+            expected_revision: evidence.expectedRevision,
+            manifest_revision: evidence.manifestRevision,
+            source_version: evidence.sourceVersion,
+        });
+        if (!data?.artifact?.file_path || canvasAtStart !== activeCanvasRef.current) return;
         try {
             const res = await apiClient.get("/api/v1/office/download", {
-                params: { file_path: data.artifact.file_path, canvas_id: canvasId },
+                params: { file_path: data.artifact.file_path, canvas_id: canvasAtStart },
                 responseType: "blob",
             });
+            if (canvasAtStart !== activeCanvasRef.current) return;
             const url = URL.createObjectURL(res.data as Blob);
             const a = document.createElement("a");
             a.href = url;
@@ -682,6 +762,7 @@ export function CanvasCapabilityPanel({
             a.click();
             URL.revokeObjectURL(url);
         } catch (e: any) {
+            if (canvasAtStart !== activeCanvasRef.current) return;
             setError(e?.message || "Artifact download failed");
         }
     };
@@ -879,6 +960,7 @@ export function CanvasCapabilityPanel({
     };
 
     const hasManifest = !!state?.manifest && Object.keys(state.manifest).length > 0;
+    const exportReady = exportEvidence(state).ready;
     const columns: string[] = useMemo(
         () => state?.dataset?.columns || [],
         [state?.dataset?.columns],
@@ -987,6 +1069,27 @@ export function CanvasCapabilityPanel({
             ) : null}
 
             {error && <p role="alert" className="text-[11px] text-red-600" data-testid="capability-error">{error}</p>}
+
+            {exportStale && (
+                <div className="mt-1 flex items-center gap-2 flex-wrap" data-testid="capability-export-stale">
+                    <span className="text-[11px] text-amber-700">
+                        Export is paused.
+                    </span>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        disabled={busy !== null}
+                        data-testid="capability-export-reload"
+                        onClick={() => { void reloadForExport(); }}
+                    >
+                        Reload
+                    </Button>
+                    <span className="text-[10px] text-muted-foreground">
+                        Unsaved rule edits are replaced when you reload.
+                    </span>
+                </div>
+            )}
 
             {open && (
                 <div className="mt-2 space-y-2">
@@ -1274,7 +1377,7 @@ export function CanvasCapabilityPanel({
                                 <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!effective.has("assess") || busy !== null} onClick={() => call(`/api/canvas/${canvasId}/capability/assess`, { ask })} data-testid="capability-assess">
                                     Assess
                                 </Button>
-                                <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!effective.has("export") || busy !== null} onClick={exportArtifact} data-testid="capability-export">
+                                <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!effective.has("export") || busy !== null || !exportReady || exportStale} onClick={exportArtifact} data-testid="capability-export">
                                     <Download className="h-3 w-3" /> Export XLSX
                                 </Button>
                             </div>

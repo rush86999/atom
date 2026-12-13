@@ -5460,7 +5460,15 @@ def _safe_measure_value(value: Any) -> Any:
     return float(number)
 
 
-def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
+def export_operation(
+    db,
+    canvas: Canvas,
+    user: Any,
+    *,
+    expected_revision=None,
+    manifest_revision_value=None,
+    source_version=None,
+) -> Dict[str, Any]:
     import openpyxl
     from core.office_service import _validate_office_path
 
@@ -5476,6 +5484,32 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     columns = list(dataset.get("columns") or [])
     rows = dataset.get("rows") or []
     source = _dataset_source(canvas)
+    if expected_revision is not None:
+        if int(expected_revision) != current_revision(canvas):
+            raise CapabilityError(
+                "stale_revision",
+                f"Expected revision {expected_revision} but canvas is at "
+                f"{current_revision(canvas)}. Nothing was exported.",
+                409,
+            )
+    if manifest_revision_value is not None:
+        if str(manifest_revision_value or "") != str(
+                manifest.get("manifest_revision") or ""):
+            raise CapabilityError(
+                "stale_manifest",
+                "The typed fields or rules changed after this export was "
+                "prepared. Reload the manifest and try again.",
+                409,
+            )
+    if source_version is not None:
+        if str(source_version or "") != str(
+                source.get("source_version") or ""):
+            raise CapabilityError(
+                "stale_source",
+                "The source data changed after this export was prepared. "
+                "Reload the dataset and try again.",
+                409,
+            )
     binding = manifest.get("teaching_binding") or {}
     teaching = {}
     if binding.get("agent_id"):
@@ -5572,6 +5606,10 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     meta.append(["source_file", source.get("file_name")])
     meta.append(["source_version", source.get("source_version")])
     meta.append(["manifest_revision", manifest.get("manifest_revision")])
+    meta.append([
+        "capability_revision",
+        int(original_content.get("capability_revision") or 0),
+    ])
     meta.append(["policy_revision", policy_revision(manifest)])
     meta.append(["exported_at", _now().isoformat()])
     created = False
@@ -5625,6 +5663,7 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
         "success": True,
         "operation": "export",
         "canvas_id": canvas.id,
+        "revision": int(original_content.get("capability_revision") or 0),
         "artifact": {
             "file_path": target,
             "file_name": Path(target).name,

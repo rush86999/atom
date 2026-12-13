@@ -145,8 +145,9 @@ result before using it.
 
 Export the table as XLSX before editing, then export it again after the
 correction. Each export has its own file and download link. Compare the
-two **Data** sheets and check the source version on each **Provenance**
-sheet. The export audit entry includes the file’s SHA-256 digest, the
+two **Data** sheets. On each **Provenance** sheet, compare the Canvas
+revision, source version and manifest revision. The manifest identifies the
+fields and rules in effect when the workbook was created. The export audit entry includes the file’s SHA-256 digest, the
 Canvas revision and the source and manifest versions.
 
 Check the measure column before using Excel’s SUM. Canvas keeps ordinary
@@ -155,9 +156,16 @@ For example, a reading of `0.123456789012345678` stays exact, but Excel
 skips text cells in a range sum. Compare totals with the original data
 before relying on them.
 
-If someone saves a change during export, refresh the Canvas, review the
-new values and export again. An interrupted export does not confirm that
-you have a copy of the latest data.
+If another reviewer changes the data or rules after you open the Canvas,
+**Export XLSX** can stop before creating a file. Reload the Canvas, check
+the updated values and rules, then choose **Export XLSX** again. Reloading
+alone never starts a download.
+
+For API clients, send the revision from the capability response as
+`expected_revision`, the manifest’s `manifest_revision` and the dataset
+source’s `source_version` in the export request. A conflict returns HTTP 409.
+Older clients that send no body export the current saved state, which may
+have changed since the reviewer opened it.
 
 Canvas recognizes the ten most recent export links per table. Save any
 copies you need for longer-term review in your records system. Expiring a

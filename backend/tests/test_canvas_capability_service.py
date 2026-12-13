@@ -605,3 +605,178 @@ def test_two_thousandth_rows_total_exactly(db, canvas, user):
     result = calculate_operation(db, canvas, user, "sum Amount for Open rows")
     assert result["selected_count"] == 2
     assert result["total_values"]["(unstated)"] == "0.008"
+
+
+def _capability_client(db, user):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api import canvas_capability_routes as api
+
+    app = FastAPI()
+    app.include_router(api.router)
+    app.dependency_overrides[api.get_db] = lambda: db
+    app.dependency_overrides[api.get_current_user] = lambda: user
+    app.dependency_overrides[api.require_pilot_user] = lambda: user
+    return TestClient(app)
+
+
+def _export_audits(db, canvas):
+    from core.models import CanvasAudit
+
+    return (
+        db.query(CanvasAudit)
+        .filter(
+            CanvasAudit.canvas_id == canvas.id,
+            CanvasAudit.action_type == "capability_export",
+        )
+        .all()
+    )
+
+
+def _current_export_body(canvas):
+    from core.canvas_capability_service import (
+        current_revision, get_dataset, get_manifest,
+    )
+
+    manifest = get_manifest(canvas)
+    source = get_dataset(canvas).get("source") or {}
+    return {
+        "expected_revision": current_revision(canvas),
+        "manifest_revision": manifest.get("manifest_revision") or "",
+        "source_version": source.get("source_version") or "",
+    }
+
+
+def test_export_api_bodyless_legacy_still_exports(
+    db, canvas, user, office_root
+):
+    _bind(db, canvas, user)
+    with _capability_client(db, user) as client:
+        response = client.post(
+            f"/api/canvas/{canvas.id}/capability/export")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["success"] is True
+    assert payload["revision"] == 1
+    assert os.path.exists(payload["artifact"]["file_path"])
+    assert len(_export_audits(db, canvas)) == 1
+
+
+def test_export_api_partial_body_checks_current_revision(
+    db, canvas, user, office_root
+):
+    from core.canvas_capability_service import edit_operation
+
+    _bind(db, canvas, user)
+    edit_operation(
+        db, canvas, user,
+        [{"row": 2, "column": "Amount", "value": 135}],
+        expected_revision=1,
+    )
+    with _capability_client(db, user) as client:
+        response = client.post(
+            f"/api/canvas/{canvas.id}/capability/export",
+            json={"expected_revision": 2},
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["revision"] == 2
+
+
+def test_export_api_checked_body_reports_numeric_revision(
+    db, canvas, user, office_root
+):
+    from core.canvas_capability_service import edit_operation
+
+    _bind(db, canvas, user)
+    edited = edit_operation(
+        db, canvas, user,
+        [{"row": 2, "column": "Amount", "value": 135}],
+        expected_revision=1,
+    )
+    assert edited["revision"] == 2
+
+    body = _current_export_body(canvas)
+    body["expected_revision"] = 2
+    with _capability_client(db, user) as client:
+        response = client.post(
+            f"/api/canvas/{canvas.id}/capability/export", json=body)
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["revision"] == 2
+
+    wb = openpyxl.load_workbook(
+        payload["artifact"]["file_path"], data_only=True)
+    assert wb["Data"]["B2"].value == 135
+    provenance = {
+        row[0]: row[1]
+        for row in wb["Provenance"].iter_rows(values_only=True)
+        if row and row[0]
+    }
+    assert provenance["capability_revision"] == 2
+    assert type(provenance["capability_revision"]) is int
+
+
+@pytest.mark.parametrize(
+    "field,error_code",
+    [("manifest_revision", "stale_manifest"),
+     ("source_version", "stale_source")],
+)
+def test_export_api_rejects_stale_snapshot_at_same_revision(
+    db, canvas, user, office_root, field, error_code
+):
+    _bind(db, canvas, user)
+    body = _current_export_body(canvas)
+    # Keep the canvas revision current; only the typed snapshot is stale.
+    body[field] = "" if body[field] else "stale-snapshot"
+    with _capability_client(db, user) as client:
+        response = client.post(
+            f"/api/canvas/{canvas.id}/capability/export", json=body)
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == error_code
+    assert list(office_root.rglob("*.xlsx")) == []
+    assert _export_audits(db, canvas) == []
+    db.refresh(canvas)
+    assert not (canvas.content or {}).get("capability_exports")
+
+
+def test_export_api_zero_revision_is_checked(
+    db, canvas, user, office_root
+):
+    _bind(db, canvas, user)
+    body = _current_export_body(canvas)
+    body["expected_revision"] = 0
+    with _capability_client(db, user) as client:
+        response = client.post(
+            f"/api/canvas/{canvas.id}/capability/export", json=body)
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "stale_revision"
+    assert list(office_root.rglob("*.xlsx")) == []
+    assert _export_audits(db, canvas) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"expected_revision": True},
+        {"expected_revision": 1.0},
+        {"expected_revision": 2.7},
+        {"expected_revision": -1},
+        {"expected_revision": "1"},
+        {"expected_revision": 1, "unexpected": "field"},
+        {"expected_revision": 1, "manifest_revision": 2},
+        {"expected_revision": 1, "source_version": False},
+    ],
+)
+def test_export_api_rejects_malformed_body_without_side_effects(
+    db, canvas, user, office_root, body
+):
+    _bind(db, canvas, user)
+    with _capability_client(db, user) as client:
+        response = client.post(
+            f"/api/canvas/{canvas.id}/capability/export", json=body)
+    assert response.status_code == 422, response.text
+    assert list(office_root.rglob("*.xlsx")) == []
+    assert _export_audits(db, canvas) == []
+    db.refresh(canvas)
+    assert not (canvas.content or {}).get("capability_exports")
