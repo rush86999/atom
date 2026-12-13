@@ -684,7 +684,7 @@ export function AssignmentPanel({
     employeeDecides: false,
   });
   const [correctsRunId, setCorrectsRunId] = useState("");
-  const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum">("guided");
+  const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum" | "count">("guided");
   const [quoteLines, setQuoteLines] = useState<QuoteLineDraft[]>([
     emptyQuoteLine(),
   ]);
@@ -1012,9 +1012,13 @@ export function AssignmentPanel({
     ? quoteGuidedReady
     : quoteMode === "json"
       ? documentReplyLineItemsReady
-      : documentReplySum;
+      : quoteMode === "count"
+        ? Boolean(selectedSource) && !startDraft.discover
+        : documentReplySum;
   const documentReplySubject =
-    quoteMode === "sum" ? "Requested total" : "Your quote";
+    quoteMode === "count"
+      ? "Requested row count"
+      : quoteMode === "sum" ? "Requested total" : "Your quote";
   const rowScopeColumnOptions = realSourceColumns(selectedSource);
   const ordinaryAggregatePath = !isDocumentReply
     && !startDraft.lineItems.trim()
@@ -1032,7 +1036,8 @@ export function AssignmentPanel({
   const rowScopeApplies = Boolean(selectedSource)
     && !startDraft.employeeDecides
     && !startDraft.discover
-    && ((isDocumentReply && quoteMode === "sum") || ordinaryAggregatePath);
+    && ((isDocumentReply && (quoteMode === "sum" || quoteMode === "count"))
+      || ordinaryAggregatePath);
   const rowScopeIncomplete = rowScopeApplies
     && (rowFilterColumn !== "" || rowFilterValue !== "")
     && (!rowFilterColumn || !rowFilterValue.trim());
@@ -1247,6 +1252,13 @@ export function AssignmentPanel({
             setBusy(false);
             return;
           }
+        } else if (quoteMode === "count") {
+          payload.calculation = {
+            aggregate: {
+              operation: "count",
+              ...(aggregateFilters ? { filters: aggregateFilters } : {}),
+            },
+          };
         } else {
           if (!documentReplySum) {
             setError(
@@ -1819,7 +1831,7 @@ export function AssignmentPanel({
               <select
                 value={quoteMode}
                 onChange={(e) =>
-                  setQuoteMode(e.target.value as "guided" | "json" | "sum")
+                  setQuoteMode(e.target.value as "guided" | "json" | "sum" | "count")
                 }
                 className="min-w-0 flex-1 rounded border px-1.5 py-1"
                 aria-label="Total source"
@@ -1827,6 +1839,7 @@ export function AssignmentPanel({
               >
                 <option value="guided">Quote line items</option>
                 <option value="sum">Sum source rows</option>
+                <option value="count">Count source rows</option>
                 <option value="json">Advanced quote JSON</option>
               </select>
             </>
@@ -2276,6 +2289,12 @@ export function AssignmentPanel({
                   ? "Check the selected rows before using the total. "
                   : "Sum covers the whole source: every selected row is included. "}
                 A reply needs one currency across all selected rows. For measurements without a currency, choose Document.
+              </p>
+            ) : null}
+            {quoteMode === "count" ? (
+              <p data-testid="assignment-document-reply-count-note">
+                This counts source rows, including duplicates. It is a row count,
+                not a count of distinct people, and no reply is sent.
               </p>
             ) : null}
             {quoteMode === "json" ? (

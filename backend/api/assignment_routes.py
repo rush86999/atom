@@ -1701,6 +1701,21 @@ async def _prepare_assignment(body: AssignmentStart, current_user: User, db: Ses
                     "candidates": list(exc.candidates or [])[:20],
                 },
             )
+        if body.calculation == {"aggregate": {"operation": "count"}}:
+            if any(
+                item.get("reply_from_total") is True
+                for item in body.deliverables
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "explicit_row_count_required",
+                        "message": (
+                            "Choose Count source rows to count rows including "
+                            "duplicates."
+                        ),
+                    },
+                )
 
     output_types = [
         {
