@@ -19260,6 +19260,11 @@ class ChatOrchestrator:
                             _fallback_outcome.get("state"),
                             str(_canvas_id_from_context(context))[:8],
                             str(_execution_id)[:8])
+                    elif (main_message == ChatOrchestrator._FALLBACK_FAILED_REPLY
+                          and not feature_responses):
+                        _fallback_outcome = {"state": "failed"}
+                        if isinstance(session, dict):
+                            session["_recorded_outcome"] = _fallback_outcome
                 except Exception:  # noqa: BLE001 — additive
                     pass
 
@@ -35735,6 +35740,44 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
             "feature": "agent",
         }
 
+    _FALLBACK_FAILED_REPLY = (
+        "The answer could not be completed, and no task was created "
+        "by the fallback. The fallback did not take any action."
+    )
+
+    @staticmethod
+    def _is_no_action_instruction(message: Optional[str]) -> bool:
+        """True when the turn contains a standalone no-action sentence.
+
+        Only sentence boundaries and newlines split the turn, so quoted
+        titles and ordinary requests that merely mention these words keep
+        their normal route.
+        """
+        _qualifier = r"(?:any\s+|further\s+|additional\s+|more\s+|external\s+)?"
+        _action = r"(?:actions?|changes?|tool\s+calls?|anything)"
+        _sentence = re.compile(
+            r"(?:(?:please|kindly|could\s+you\s+please|would\s+you\s+please|"
+            r"can\s+you\s+please)\s*[,;:]?\s*)?"
+            r"(?:"
+            r"(?:do\s+not|don['’]t)\s+(?:take|perform|carry\s+out|do|make)\s+"
+            + _qualifier + _action +
+            r"|not\s+(?:take|perform|carry\s+out|do|make)\s+"
+            + _qualifier + _action +
+            r"|(?:take|perform|carry\s+out)\s+no\s+"
+            r"(?:further\s+|additional\s+|external\s+)?"
+            r"(?:actions?|changes?)"
+            r"|no\s+(?:further\s+|additional\s+)?actions?"
+            r"|no\s+(?:tools?|tool\s+calls?)\s+or\s+external\s+actions?"
+            r"|no\s+external\s+actions?"
+            r")\s*[.!?;:,]*\s*"
+            r"(?:(?:please|thanks|thank\s+you)\s*[.!?;:,]*)?",
+            re.IGNORECASE,
+        )
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", message or ""):
+            if _sentence.fullmatch(sentence.strip()):
+                return True
+        return False
+
     async def _route_to_features(
         self,
         message: str,
@@ -35753,6 +35796,15 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         merely because the legacy label says SEARCH_REQUEST. Multi-source
         requests keep the mapped features.
         """
+        # An explicit standalone no-action sentence must not be fanned out
+        # to the legacy handlers or the agent fallback. Quoted titles and
+        # ordinary requests that merely mention these words still route.
+        if ChatOrchestrator._is_no_action_instruction(message):
+            logger.info(
+                "[feature-routing] explicit no-action turn; legacy feature "
+                "fan-out and agent fallback skipped")
+            return {}
+
         feature_responses = {}
         primary_intent = intent_analysis["primary_intent"]
 
@@ -36138,7 +36190,13 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         feature_responses: Dict[FeatureType, Any]
     ) -> str:
         """Generate main response message based on feature responses"""
-        
+
+        # A vetoed turn has no feature responses, so the agent fallback did
+        # not run. Say that honestly instead of promising a later action.
+        if (not feature_responses
+                and ChatOrchestrator._is_no_action_instruction(message)):
+            return ChatOrchestrator._FALLBACK_FAILED_REPLY
+
         # Check if Agent handled the request (e.g. fallback or direct request)
         if FeatureType.AGENT in feature_responses:
             agent_resp = feature_responses[FeatureType.AGENT]
