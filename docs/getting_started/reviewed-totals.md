@@ -152,6 +152,13 @@ of **2,850.00 USD**. Check the rate against the agreement. The reply draft
 still gives only the final total. If a line disagrees with the recorded
 calculation, check the source and prepare a new quote before using either file.
 
+For a dated discount, check the date the agreement says to use for pricing.
+If Atom asks when the discount applies, enter the full date as YYYY-MM-DD.
+A discount valid from 2028-02-01 through 2028-02-29 includes both dates.
+If either date is invalid or the end comes before the start, correct the
+rule against the agreement and recalculate. Check the resulting rate and
+total in the new quote before using the reply.
+
 Before using a reply, compare the final amount and currency with the quote.
 When a detailed calculation receipt is available, Atom checks its figures
 against the reply total. For the sample, 680.00 in goods plus 20.00 freight

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import json
+from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -171,6 +172,32 @@ def validate_discount_rules(rules: Sequence[Dict[str, Any]]) -> None:
             raise QuoteInputError(
                 f"discount rule {rule_name!r} rate must be a fraction "
                 "between 0 and 1")
+        effective_bounds = {}
+        for field in ("effective_from", "effective_to"):
+            value = _text(raw.get(field))
+            if not value:
+                continue
+            try:
+                parsed = date.fromisoformat(value)
+            except (TypeError, ValueError) as exc:
+                raise QuoteInputError(
+                    f"discount rule {rule_name!r} {field} must be a valid "
+                    f"calendar date in strict YYYY-MM-DD format, got "
+                    f"{value!r}") from exc
+            if parsed.isoformat() != value:
+                raise QuoteInputError(
+                    f"discount rule {rule_name!r} {field} must use strict "
+                    f"YYYY-MM-DD format, got {value!r}")
+            effective_bounds[field] = parsed
+        if (
+            "effective_from" in effective_bounds
+            and "effective_to" in effective_bounds
+            and effective_bounds["effective_from"] > effective_bounds["effective_to"]
+        ):
+            raise QuoteInputError(
+                f"discount rule {rule_name!r} effective_from "
+                f"{effective_bounds['effective_from'].isoformat()} is after "
+                f"effective_to {effective_bounds['effective_to'].isoformat()}")
 
 
 def _pricing_signature(rule: Dict[str, Any]) -> Tuple[Any, ...]:
@@ -209,6 +236,18 @@ def _effective_state(rule: Dict[str, Any], as_of: str) -> str:
     as "not effective" or "effective", because either assumption could pick
     the wrong governing discount.
     """
+    def parse_iso_date(field: str, value: str) -> date:
+        try:
+            parsed = date.fromisoformat(value)
+        except (TypeError, ValueError) as exc:
+            raise QuoteInputError(
+                f"{field} must be a valid calendar date in strict "
+                f"YYYY-MM-DD format, got {value!r}") from exc
+        if parsed.isoformat() != value:
+            raise QuoteInputError(
+                f"{field} must use strict YYYY-MM-DD format, got {value!r}")
+        return parsed
+
     effective_from = _text(rule.get("effective_from"))
     effective_to = _text(rule.get("effective_to"))
     if not effective_from and not effective_to:
@@ -216,9 +255,12 @@ def _effective_state(rule: Dict[str, Any], as_of: str) -> str:
     as_of_text = _text(as_of)
     if not as_of_text:
         return "unknown"
-    if effective_from and as_of_text < effective_from:
+    as_of_date = parse_iso_date("as_of", as_of_text)
+    if effective_from and as_of_date < parse_iso_date(
+            "effective_from", effective_from):
         return "false"
-    if effective_to and as_of_text > effective_to:
+    if effective_to and as_of_date > parse_iso_date(
+            "effective_to", effective_to):
         return "false"
     return "true"
 

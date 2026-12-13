@@ -124,6 +124,102 @@ def test_expired_discount_rule_is_not_applied():
         _line("A"), rules, as_of="2026-11-01") is None
 
 
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        pytest.param("effective_from", "2026-02-30", id="impossible-from"),
+        pytest.param("effective_to", "2026-02-30", id="impossible-to"),
+        pytest.param("effective_from", "not-a-date", id="invalid-from"),
+        pytest.param("effective_to", "not-a-date", id="invalid-to"),
+        pytest.param("effective_from", "2026-1-01", id="nonpadded-from"),
+        pytest.param("effective_to", "2026-1-01", id="nonpadded-to"),
+        pytest.param("effective_from", "20260101", id="compact-from"),
+        pytest.param("effective_to", "20260101", id="compact-to"),
+    ],
+)
+def test_discount_rule_rejects_bad_effective_dates(field, value):
+    rules = [{"name": "bad-date", "rate": "0.05", field: value}]
+    with pytest.raises(QuoteInputError, match=field):
+        _calculate(discount_rules=rules)
+
+
+def test_discount_rule_rejects_reversed_effective_interval():
+    rules = [{
+        "name": "reversed",
+        "rate": "0.05",
+        "effective_from": "2026-12-31",
+        "effective_to": "2026-01-01",
+    }]
+    with pytest.raises(
+            QuoteInputError, match="effective_from.*after.*effective_to"):
+        _calculate(discount_rules=rules)
+
+
+@pytest.mark.parametrize(
+    "effective_from, effective_to, as_of, applies",
+    [
+        pytest.param("2024-02-29", "2024-02-29", "2024-02-29", True,
+                     id="single-leap-day"),
+        pytest.param("2024-02-29", "2024-03-01", "2024-02-29", True,
+                     id="from-boundary"),
+        pytest.param("2024-02-29", "2024-03-01", "2024-03-01", True,
+                     id="to-boundary"),
+        pytest.param("2024-02-29", "2024-03-01", "2024-02-28", False,
+                     id="before-from"),
+        pytest.param("2024-02-29", "2024-03-01", "2024-03-02", False,
+                     id="after-to"),
+    ],
+)
+def test_discount_rule_compares_leap_day_boundaries_inclusively(
+        effective_from, effective_to, as_of, applies):
+    rules = [{
+        "name": "leap-boundary",
+        "rate": "0.05",
+        "effective_from": effective_from,
+        "effective_to": effective_to,
+    }]
+    resolved = resolve_discount_rule(_line("A"), rules, as_of=as_of)
+    assert (resolved is not None) is applies
+
+
+@pytest.mark.parametrize(
+    "as_of",
+    [
+        pytest.param("2026-02-30", id="impossible"),
+        pytest.param("not-a-date", id="invalid"),
+        pytest.param("2026-1-01", id="nonpadded"),
+        pytest.param("20260101", id="compact"),
+    ],
+)
+def test_dated_discount_rule_rejects_invalid_as_of(as_of):
+    rules = [{
+        "name": "dated",
+        "rate": "0.05",
+        "effective_from": "2026-01-01",
+        "effective_to": "2026-12-31",
+    }]
+    with pytest.raises(QuoteInputError, match="as_of"):
+        resolve_discount_rule(_line("A"), rules, as_of=as_of)
+
+
+@pytest.mark.parametrize("as_of", [None, ""])
+def test_dated_discount_rule_with_missing_as_of_needs_context(as_of):
+    rules = [{
+        "name": "dated",
+        "rate": "0.05",
+        "effective_from": "2026-01-01",
+        "effective_to": "2026-12-31",
+    }]
+    with pytest.raises(NeedsContext):
+        resolve_discount_rule(_line("A"), rules, as_of=as_of)
+
+
+@pytest.mark.parametrize("as_of", [None, "", "not-a-date", "20260101"])
+def test_undated_discount_rule_is_unchanged_by_as_of(as_of):
+    rules = [{"name": "always", "rate": "0.05"}]
+    assert resolve_discount_rule(_line("A"), rules, as_of=as_of) is not None
+
+
 def test_same_sku_with_different_packaging_requires_clarification():
     lines = [
         _line("SKU-1", pack_size="10"),
