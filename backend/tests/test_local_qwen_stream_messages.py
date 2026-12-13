@@ -161,3 +161,41 @@ def test_does_not_mutate_input_messages():
     assert result[0] is not messages[0]
     for original, returned in zip(messages[1:5], result[1:]):
         assert returned is original
+
+
+def test_repeated_fallback_adaptation_preserves_pristine_source():
+    pristine = [
+        {"role": "system", "content": "primary"},
+        {"role": "system", "content": "safety"},
+        {"role": "user", "content": "first question"},
+        {"role": "assistant", "content": "first answer"},
+        {"role": "user", "content": "second question"},
+        {"role": "assistant", "content": "second answer"},
+        {"role": "system", "content": "late instruction"},
+        {"role": "user", "content": "third question"},
+    ]
+    before = copy.deepcopy(pristine)
+    expected = [
+        {"role": "system", "content": "primary\n\nsafety\n\nlate instruction"},
+        {"role": "user", "content": "first question"},
+        {"role": "assistant", "content": "first answer"},
+        {"role": "user", "content": "second question"},
+        {"role": "assistant", "content": "second answer"},
+        {"role": "user", "content": "third question"},
+    ]
+
+    # Each fallback attempt adapts a fresh view of the same pristine source.
+    for _ in range(3):
+        adapted = _local_qwen_stream_messages(
+            "ollama", "qwen3.5:4b", pristine)
+        assert adapted == expected
+        assert adapted is not pristine
+        assert pristine == before
+
+    # A later provider must still receive the untouched original history.
+    fallback = _local_qwen_stream_messages("openai", "qwen3.5:4b", pristine)
+    assert fallback is pristine
+    assert pristine == before
+    assert pristine[0] == {"role": "system", "content": "primary"}
+    assert pristine[1] == {"role": "system", "content": "safety"}
+    assert pristine[6] == {"role": "system", "content": "late instruction"}

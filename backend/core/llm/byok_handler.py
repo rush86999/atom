@@ -8993,6 +8993,14 @@ class BYOKHandler:
                         else:
                             messages.append({"role": "user", "content": prompt})
 
+                    # Local Qwen3.5 nonstream chat templates reject system
+                    # instructions that arrive after the conversation starts.
+                    # Reuse the streaming adapter by rebinding this iteration's
+                    # messages, leaving the pristine source untouched so a
+                    # later provider fallback still sees the original shape.
+                    messages = _local_qwen_stream_messages(
+                        provider_id, model, messages)
+
                     # Make the request.
                     # asyncio.to_thread: `client` is the SYNC OpenAI SDK, so a
                     # bare call here blocked the event loop for the whole LLM

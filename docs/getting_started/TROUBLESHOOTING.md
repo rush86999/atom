@@ -239,6 +239,23 @@ admin user was created on, OR the password file was regenerated.
 
 ## LLM / agent issues
 
+### Chat gives a plausible but incorrect total
+
+A completed Chat reply can still contain arithmetic errors or use the
+wrong source. For customer pricing, use [Quote line items in Assignments](reviewed-totals.md#prepare-a-quote-from-a-price-sheet)
+with an approved selling price. Compare each line, freight, tax and currency
+against the source before sharing either file.
+
+Try this check with fictional data and external actions off. Four units
+at CAD 10.50 plus two at CAD 15 and CAD 5 freight once should total CAD 77
+before tax. Change only the first rate to CAD 11.25. The total should now
+be CAD 80. In a separate request, supply just a vendor cost and ask for
+a customer quote. The model should ask for the approved selling price.
+
+If any step fails, keep pricing under human review. Compare another
+approved local or API model on the same inputs before using Chat for
+drafting. Faster replies alone do not establish accuracy.
+
 ### Chat shows an answer inside an error card
 
 **Request incomplete** means the answer did not meet the task requirements.
