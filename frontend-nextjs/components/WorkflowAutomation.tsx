@@ -520,7 +520,9 @@ const builderEdgeToSavedConnection = (edge: any): WorkflowNodeConnection => {
 const TOPIC_ROUTING_STARTER_TEXT = 'A customer requests a copy of their invoice.';
 const TOPIC_ROUTING_STARTER_CATEGORIES = ['billing', 'support'];
 
-const buildTopicRoutingStarterDraft = (): { nodes: any[]; edges: any[] } => {
+const buildTopicRoutingStarterDraft = (
+  text: string = TOPIC_ROUTING_STARTER_TEXT
+): { nodes: any[]; edges: any[] } => {
   const nodes: WorkflowNodeDefinition[] = [
     {
       id: 'classify',
@@ -532,7 +534,7 @@ const buildTopicRoutingStarterDraft = (): { nodes: any[]; edges: any[] } => {
         service: 'ai',
         action: 'classify_text',
         parameters: {
-          text: TOPIC_ROUTING_STARTER_TEXT,
+          text,
           categories: [...TOPIC_ROUTING_STARTER_CATEGORIES],
         },
       },
@@ -1759,6 +1761,49 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
           )}
         </div>
       </div>
+
+      {viewMode === "classic" && (
+        <details
+          data-testid="topic-routing-guidance"
+          className="rounded-lg border bg-white p-4 dark:bg-gray-900"
+        >
+          <summary className="cursor-pointer text-sm font-semibold">
+            Check topic routing before automating
+          </summary>
+          <div className="mt-3 space-y-3 text-sm text-gray-600 dark:text-gray-400">
+            <ol className="list-decimal space-y-1 pl-5">
+              <li>
+                Save and run the original starter. Expect{' '}
+                <strong>Topic matched</strong>. Check for billing under Step Results.
+              </li>
+              <li>
+                Save and run the review example as a second separate draft. Expect{' '}
+                <strong>Review unmatched topic</strong>.
+              </li>
+              <li>
+                If either result is wrong, keep the workflow manual, adjust and
+                repeat with your own examples.
+              </li>
+            </ol>
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="topic-routing-review-example"
+              onClick={() =>
+                startFreshBuilderDraft(
+                  buildTopicRoutingStarterDraft(
+                    'I lost my scarf outside the billing office. Where is lost and found?'
+                  )
+                )
+              }
+              title="Open a separate Topic routing draft with the review sample"
+            >
+              <GitBranch className="w-4 h-4 mr-2 shrink-0" />
+              Open review example
+            </Button>
+          </div>
+        </details>
+      )}
 
       {viewMode === "builder" ? (
         <div className="space-y-4">

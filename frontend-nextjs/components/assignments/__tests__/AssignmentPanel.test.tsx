@@ -785,6 +785,7 @@ test("non-sales expense report sum uses the requested total without quote fields
     .map((option) => option.textContent)).toEqual([
       "Quote line items",
       "Sum source rows",
+      "Count source rows",
       "Advanced quote JSON",
     ]);
   fireEvent.change(modeSelect, { target: { value: "sum" } });
@@ -825,6 +826,95 @@ test("non-sales expense report sum uses the requested total without quote fields
   expect(body.deliverables[1]).not.toHaveProperty("recipient");
   expect(body.deliverables[1]).not.toHaveProperty("send");
   expect(body.calculation.aggregate.filters).toBeUndefined();
+});
+
+test("row label column shows shareable labels and sends an explicit choice", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "expense-report",
+    sheet: "Expenses",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "expenses-1",
+    source_version: "v1",
+    columns: ["Article", "Stage", "__sheet_row", "__row_id"],
+    numeric_columns: [],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Count rows by article" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "__count__" },
+  });
+  const labelSelect = screen.getByTestId("assignment-row-label-column");
+  expect(within(labelSelect).getAllByRole("option")
+    .map((option) => option.textContent))
+    .toEqual(["Automatic", "Article", "Stage"]);
+  expect(within(labelSelect).queryByRole("option", { name: "__sheet_row" }))
+    .toBeNull();
+  expect(within(labelSelect).queryByRole("option", { name: "__row_id" }))
+    .toBeNull();
+  fireEvent.change(labelSelect, { target: { value: "Article" } });
+  expect(labelSelect).toHaveValue("Article");
+  expect(screen.getByText(/Selected label values appear in the report/))
+    .toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual({
+    aggregate: {
+      operation: "count",
+      identity_column: "Article",
+    },
+  });
+});
+
+test("row label identity column is omitted by default", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "expense-report",
+    sheet: "Expenses",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "expenses-1",
+    source_version: "v1",
+    columns: ["Article", "Stage", "__sheet_row", "Amount"],
+    numeric_columns: ["Amount"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Total expense amount" },
+  });
+  await screen.findByRole("option", { name: "Sum Amount" });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "Amount" },
+  });
+  expect(screen.getByTestId("assignment-row-label-column")).toHaveValue("");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual({
+    aggregate: {
+      operation: "sum",
+      value_column: "Amount",
+    },
+  });
+  expect(body.calculation.aggregate.identity_column).toBeUndefined();
 });
 
 test("scoped expense sum totals only exact matching rows", async () => {
@@ -884,6 +974,68 @@ test("scoped expense sum totals only exact matching rows", async () => {
     },
   });
   expect(body.calculation.line_items).toBeUndefined();
+});
+
+test("filtered document_reply count with no numeric columns uses the requested row count without sending", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "contact-list",
+    sheet: "Contacts",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "contacts-1",
+    source_version: "v1",
+    columns: ["Status"],
+    numeric_columns: [],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Count open contact rows for review" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  expect(screen.getByRole("option", { name: "Document + total reply" }))
+    .toBeInTheDocument();
+  const modeSelect = screen.getByLabelText("Total source");
+  expect(within(modeSelect).getByRole("option", { name: "Count source rows" }))
+    .toBeInTheDocument();
+  fireEvent.change(modeSelect, { target: { value: "count" } });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-column"), {
+    target: { value: "Status" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-value"), {
+    target: { value: "Open" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.deliverables).toEqual([
+    { kind: "document", description: "Count open contact rows for review" },
+    {
+      kind: "email_draft",
+      description: "Reply for review",
+      subject: "Requested row count",
+      reply_from_total: true,
+    },
+  ]);
+  expect(body.calculation).toEqual({
+    aggregate: {
+      operation: "count",
+      filters: [{ column: "Status", operator: "eq", value: "Open" }],
+    },
+  });
+  expect(body.calculation.aggregate.value_column).toBeUndefined();
+  expect((apiClient.post as jest.Mock).mock.calls.some(
+    ([path]) => path !== "/api/assignments" && /send/i.test(String(path))))
+    .toBe(false);
 });
 
 test("scoped count totals rows matching an exact source value", async () => {
@@ -2010,6 +2162,53 @@ test("explicit advanced JSON mode sends only the JSON alternative", async () => 
   expect(body.calculation.freight).toBe("2");
 });
 
+test("shows the first 40 reviewed cells and a truncation note", async () => {
+  const items = Array.from({ length: 60 }, (_, index) => `Cell ${index + 1}`);
+  const scoped = JSON.parse(JSON.stringify(detail));
+  scoped.open_gaps[0].inputs = {
+    cell_review: {
+      total: 60,
+      items,
+      sheet: "Sheet1",
+      file_name: "workbook.xlsx",
+      version: "v1",
+    },
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const summary = await screen.findByText("Review 60 source cells");
+  fireEvent.click(summary);
+
+  expect(screen.getByText("Cell 40")).toBeInTheDocument();
+  expect(screen.queryByText("Cell 41")).not.toBeInTheDocument();
+  expect(screen.getByText(/Showing 40 of 60 cells/)).toBeInTheDocument();
+  expect(screen.getByText("Sheet1")).toBeInTheDocument();
+  expect(screen.getByText("workbook.xlsx")).toBeInTheDocument();
+  expect(screen.getByText("v1")).toBeInTheDocument();
+});
+
+test("ignores invalid cell review data", async () => {
+  const scoped = JSON.parse(JSON.stringify(detail));
+  scoped.open_gaps[0].inputs = {
+    cell_review: {
+      total: 0,
+      items: "not-an-array",
+      sheet: null,
+      file_name: null,
+      version: null,
+    },
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  await screen.findByTestId("assignment-detail");
+  expect(screen.queryByText("Review 0 source cells")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Showing 0 of 0 cells/)).not.toBeInTheDocument();
+});
+
 test("shows objective, completed work, gaps, waiting party and approval payload", async () => {
   render(<AssignmentPanel />);
   const detailNode = await screen.findByTestId("assignment-detail");
@@ -2258,10 +2457,15 @@ test("answers an open prerequisite with the selected authorized source", async (
 
 
 test("an open-question source choice stays independent of the new assignment draft", async () => {
+  const selectedFileName =
+    "quarterly-price-list-alpha-from-preferred-supplier-with-long-file-name.xlsx";
+  const answerFileName =
+    "quarterly-price-list-beta-from-alternate-supplier-with-long-file-name.xlsx";
   (listAssignmentSources as jest.Mock).mockResolvedValue([
     {
       dataset_name: "price-list-a",
       sheet: "Prices",
+      file_name: selectedFileName,
       kind: "workbook",
       source: "onedrive",
       external_id: "price-a",
@@ -2272,6 +2476,7 @@ test("an open-question source choice stays independent of the new assignment dra
     {
       dataset_name: "price-list-b",
       sheet: "Prices",
+      file_name: answerFileName,
       kind: "workbook",
       source: "onedrive",
       external_id: "price-b",
@@ -2315,6 +2520,10 @@ test("an open-question source choice stays independent of the new assignment dra
 
   expect(screen.getByTestId("assignment-answer-source-select"))
     .toHaveValue("price-list-b::Prices");
+  expect(screen.getByTestId("assignment-selected-source-name"))
+    .toHaveTextContent(`${selectedFileName} / Prices`);
+  expect(screen.getByTestId("assignment-answer-source-name"))
+    .toHaveTextContent(`${answerFileName} / Prices`);
   expect(screen.getByTestId("assignment-source-select"))
     .toHaveValue("price-list-a::Prices");
   expect(screen.getByTestId(
@@ -3023,6 +3232,7 @@ test("guided assignment can opt in to linking a completed correction and resets 
       run_id: "run-original-completed",
       created_at: null,
       status: "completed",
+      can_link_correction: true,
       assignment: {
         assignment_id: "asg-original",
         objective: "Prepare the earlier correction",
@@ -3092,10 +3302,322 @@ test("guided assignment can opt in to linking a completed correction and resets 
   expect(nextBody).not.toHaveProperty("corrects_run_id");
 });
 
+test("guided assignment can opt in to linking an eligible waiting correction and resets after launch", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "run-original-waiting",
+      created_at: null,
+      status: "waiting",
+      can_link_correction: true,
+      assignment: {
+        assignment_id: "asg-original-waiting",
+        objective: "Awaiting evidence for the earlier quote",
+        state: "waiting",
+        plan_revision: 1,
+        current_action: "Waiting for owner evidence",
+      },
+    },
+    {
+      run_id: "run-active",
+      status: "waiting",
+      assignment: {
+        assignment_id: "asg-active",
+        objective: "Current guided work",
+        state: "waiting",
+        plan_revision: 1,
+        current_action: "Review",
+      },
+    },
+  ]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  const select = await screen.findByTestId("assignment-correction-select");
+  expect(select).toHaveValue("");
+  expect(within(select).getByRole("option", {
+    name: "Awaiting evidence for the earlier quote · run-original-waiting · waiting for evidence",
+  })).toHaveValue("run-original-waiting");
+  expect(screen.queryByTestId("assignment-correction-reminder"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Correct the earlier waiting result" },
+  });
+  fireEvent.change(select, { target: { value: "run-original-waiting" } });
+  const reminder = screen.getByTestId("assignment-correction-reminder");
+  expect(reminder.textContent).toContain("run-original-waiting");
+  expect(reminder.textContent).toContain("original stays waiting");
+  expect(reminder.textContent).toContain("can still resume");
+  expect(reminder.textContent).toContain("nothing is copied or cancelled");
+
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.filter(
+      ([path]) => path === "/api/assignments").length).toBe(1));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.corrects_run_id).toBe("run-original-waiting");
+
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-correction-select")).toHaveValue(""));
+  expect(screen.queryByTestId("assignment-correction-reminder"))
+    .not.toBeInTheDocument();
+});
+
+test("correction picker lists completed and eligible waiting summaries but not ineligible or running ones", async () => {
+  const summary = (
+    runId: string,
+    state: string,
+    canLink: boolean | undefined,
+    status = state,
+  ) => ({
+    run_id: runId,
+    created_at: null,
+    status,
+    can_link_correction: canLink,
+    assignment: {
+      assignment_id: `asg-${runId}`,
+      objective: `Objective ${runId}`,
+      state,
+      plan_revision: 1,
+      current_action: null,
+    },
+  });
+  (listAssignments as jest.Mock).mockResolvedValue([
+    summary("eligible-waiting", "waiting", true),
+    summary("eligible-completed-one", "completed", true),
+    summary("eligible-completed-two", "completed", true),
+    summary("ineligible-waiting-flag-false", "waiting", false),
+    summary("ineligible-waiting-flag-missing", "waiting", undefined),
+    summary("running-eligible-flag", "running", true),
+    summary("flag-false", "completed", false),
+    summary("flag-missing", "completed", undefined),
+  ]);
+  render(<AssignmentPanel />);
+  const select = await screen.findByTestId("assignment-correction-select");
+
+  expect(within(select).getAllByRole("option").map(
+    (option) => (option as HTMLOptionElement).value,
+  )).toEqual([
+    "",
+    "eligible-waiting",
+    "eligible-completed-one",
+    "eligible-completed-two",
+  ]);
+  expect(within(select).getByRole("option", {
+    name: "Objective eligible-waiting · eligible-waiting · waiting for evidence",
+  })).toHaveValue("eligible-waiting");
+  expect(within(select).getByRole("option", {
+    name: "Objective eligible-completed-one · eligible-completed-one",
+  })).toHaveValue("eligible-completed-one");
+  expect(within(select).queryByRole("option", {
+    name: /ineligible-waiting|running-eligible|flag-false|flag-missing/,
+  })).not.toBeInTheDocument();
+});
+
+test("a successful refresh clears an ineligible waiting correction and never submits it", async () => {
+  const summary = (
+    runId: string,
+    state: string,
+    canLink: boolean,
+    status = state,
+  ) => ({
+    run_id: runId,
+    created_at: null,
+    status,
+    can_link_correction: canLink,
+    assignment: {
+      assignment_id: `asg-${runId}`,
+      objective: `Objective ${runId}`,
+      state,
+      plan_revision: 1,
+      current_action: null,
+    },
+  });
+  const active = summary("run-1", "waiting", true);
+  const firstCorrection = summary("correction-waiting", "waiting", true);
+  const secondCorrection = summary("correction-completed", "completed", true);
+  (listAssignments as jest.Mock)
+    .mockResolvedValueOnce([active, firstCorrection, secondCorrection])
+    .mockResolvedValue([
+      active,
+      { ...firstCorrection, can_link_correction: false },
+      secondCorrection,
+    ]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+
+  render(<AssignmentPanel />);
+  const select = await screen.findByTestId("assignment-correction-select");
+  fireEvent.change(select, { target: { value: "correction-waiting" } });
+  expect(screen.getByTestId("assignment-correction-reminder").textContent)
+    .toContain("correction-waiting");
+
+  fireEvent.click(screen.getByRole("button", {
+    name: "Refresh assignments",
+  }));
+
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-correction-select")).toHaveValue(""));
+  expect(screen.queryByTestId("assignment-correction-reminder"))
+    .not.toBeInTheDocument();
+  expect(within(screen.getByTestId("assignment-correction-select"))
+    .getByRole("option", {
+      name: "Objective correction-completed · correction-completed",
+    }))
+    .toHaveValue("correction-completed");
+  expect(within(screen.getByTestId("assignment-correction-select"))
+    .queryByRole("option", { name: /correction-waiting/ }))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Start without the stale correction" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body).not.toHaveProperty("corrects_run_id");
+});
+
+test("detail lists recent direct linked corrections without title inference or self links", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "run-1",
+      status: "completed",
+      corrects_run_id: "run-1",
+      assignment: {
+        assignment_id: "asg-1",
+        objective: "Original work",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "correction/a 1",
+      status: "completed",
+      corrects_run_id: "run-1",
+      assignment: {
+        assignment_id: "asg-correction-one",
+        objective: "Correction one",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "correction-two",
+      status: "completed",
+      corrects_run_id: "run-1",
+      assignment: {
+        assignment_id: "asg-correction-two",
+        objective: "Correction two",
+        state: "waiting",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "unrelated-child",
+      status: "completed",
+      corrects_run_id: "another-run",
+      assignment: {
+        assignment_id: "asg-unrelated",
+        objective: "Correction one",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "title-lookalike",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-lookalike",
+        objective: "Correction one",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+  ]);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const section = await screen.findByTestId(
+    "assignment-linked-corrections");
+  expect(section).toHaveTextContent("Recent linked corrections");
+  expect(section).toHaveTextContent("recent direct corrections");
+  expect(section).toHaveTextContent("original remains unchanged");
+  expect(section).toHaveTextContent("correction/a 1");
+  expect(section).toHaveTextContent("correction-two");
+  expect(section).toHaveTextContent("completed");
+  expect(section).toHaveTextContent("waiting");
+  expect(section).not.toHaveTextContent("unrelated-child");
+  expect(section).not.toHaveTextContent("title-lookalike");
+
+  const links = within(section).getAllByRole("link");
+  expect(links).toHaveLength(2);
+  expect(links[0]).toHaveAccessibleName(
+    "Open linked correction correction/a 1");
+  expect(links[0]).toHaveAttribute(
+    "href", "/assignments?run=correction%2Fa%201");
+  expect(links[1]).toHaveAccessibleName(
+    "Open linked correction correction-two");
+  expect(links[1]).toHaveAttribute(
+    "href", "/assignments?run=correction-two");
+
+  expect(getAssignment).not.toHaveBeenCalledWith("correction/a 1");
+  expect(getAssignment).not.toHaveBeenCalledWith("correction-two");
+  expect((getAssignment as jest.Mock).mock.calls.every(
+    ([runId]) => runId === "run-1",
+  )).toBe(true);
+});
+
+test("detail omits recent linked corrections when no direct children are visible", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "run-1",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-1",
+        objective: "Original work",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+    {
+      run_id: "unrelated-run",
+      status: "completed",
+      corrects_run_id: "another-run",
+      assignment: {
+        assignment_id: "asg-unrelated",
+        objective: "Unrelated work",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+  ]);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  await screen.findByTestId("assignment-detail");
+  expect(screen.queryByTestId("assignment-linked-corrections"))
+    .not.toBeInTheDocument();
+});
+
 test("employee-decides hides and clears the correction and never sends it", async () => {
   (listAssignments as jest.Mock).mockResolvedValue([{
     run_id: "run-original-completed",
     status: "completed",
+    can_link_correction: true,
     assignment: {
       assignment_id: "asg-original",
       objective: "Prepare the earlier correction",
