@@ -576,3 +576,78 @@ def test_lines_from_rows_row_currency_overrides_usd_default():
         assert line["currency"] == "CAD"
     else:
         assert line.currency == "CAD"
+
+
+
+def _employee_term_row(**overrides):
+    row = {
+        "Item Number": "SC-1",
+        "Description": "Widget",
+        "Unit Price": 10,
+        "Quantity": 3,
+        "Unit": "each",
+        "Pack Size": 1,
+        "Price Basis": "contract",
+        "Currency": "USD",
+    }
+    row.update(overrides)
+    return row
+
+
+def _employee_term_args(rows):
+    return {
+        "rows": rows,
+        "columns": {
+            "item_id": "Item Number",
+            "description": "Description",
+            "unit_price": "Unit Price",
+            "quantity": "Quantity",
+            "unit": "Unit",
+            "pack_size": "Pack Size",
+            "price_basis": "Price Basis",
+            "currency": "Currency",
+        },
+        "defaults": {
+            "unit": "each",
+            "pack_size": 1,
+            "price_basis": "contract",
+            "currency": "USD",
+        },
+    }
+
+
+@pytest.mark.parametrize("terms", [
+    {"MOQ": "three"},
+    {"Maximum Quantity": 0},
+    {"Order Multiple": -3},
+    {"Price Per Quantity": "not-a-number"},
+])
+def test_employee_lines_reject_invalid_quantity_terms(terms):
+    with pytest.raises(assignment_executor.NeedsContext):
+        quote_rows.lines_from_rows(
+            **_employee_term_args([_employee_term_row(**terms)])
+        )
+
+
+@pytest.mark.parametrize("column", [
+    "MOQ", "Maximum Quantity", "Order Multiple", "Price Per Quantity",
+])
+def test_employee_lines_reject_blank_quantity_terms(column):
+    with pytest.raises(assignment_executor.NeedsContext):
+        quote_rows.lines_from_rows(
+            **_employee_term_args([_employee_term_row(**{column: ""})])
+        )
+
+
+@pytest.mark.parametrize("column,alias", [
+    ("MOQ", "MOQ.1"),
+    ("Maximum Quantity", "Maximum Quantity.1"),
+    ("Order Multiple", "Order Multiple.1"),
+    ("Price Per Quantity", "Price Per Quantity.1"),
+])
+def test_employee_lines_reject_conflicting_duplicate_quantity_terms(
+    column, alias,
+):
+    row = _employee_term_row(**{column: 3, alias: 4})
+    with pytest.raises(assignment_executor.NeedsContext):
+        quote_rows.lines_from_rows(**_employee_term_args([row]))

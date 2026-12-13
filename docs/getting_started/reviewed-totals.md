@@ -123,6 +123,8 @@ When the sheet lists a selling unit, pack size or price basis, compare those fie
 
 Check order limits on the selected price row. For example, a quote for two items needs a different price row if **Minimum Order Quantity** (MOQ) is ten or **Order Multiple** is three. A minimum or maximum of two allows exactly two. If **Price Per Quantity** is 100, ask the supplier for a verified per-unit price. Atom holds both the quote and reply for clarification and leaves the requested quantity unchanged.
 
+When an employee prepares a quote from a workbook, include the order-limit columns in the rows it reads. Atom checks the selected rows before calculating the total. If a limit blocks the quote, verify the terms with the supplier and start a new quote using the corrected source.
+
 Use explicit headings such as **Minimum Quantity**, **Maximum Quantity**, **Order Multiple** and **Price Per Quantity**. Give each a positive numeric value and resolve conflicting copies before retrying. A generic **Quantity** or **Stock Level** column does not establish an order limit. Verify stock separately before promising availability.
 
 Check repeated headings before quoting. For example, a CSV may show two **Unit** columns as `Unit` and `Unit.1`, and an Excel import may show `Unit` and `Unit_2`. If one says “each” and the other says “case”, both downloads wait for clarification. Confirm the correct selling unit with the source owner, correct the workbook and select the updated version. Atom also checks repeated pack size, price basis, price status and price validity fields.

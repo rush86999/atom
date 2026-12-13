@@ -392,6 +392,7 @@ def _require_selected_row_terms(
     line: Mapping[str, Any],
     item_id: str,
     declared_columns: Sequence[Any],
+    quantity_constraints_only: bool = False,
 ) -> None:
     """Require one consistent, usable value for every selected price term."""
     labels = {
@@ -471,6 +472,8 @@ def _require_selected_row_terms(
     for column in price_term_columns(column_set):
         kind = _price_term_kind(column, column_set)
         if kind not in numeric_kinds:
+            if quantity_constraints_only:
+                continue
             if column not in row:
                 gap(column, kind, "a missing")
             sheet_value = normalized(kind, column, row[column])
@@ -1373,6 +1376,13 @@ def lines_from_rows(
             if rate != 0:
                 line["discount_rate"] = str(rate)
                 line["discount_authority"] = discount_authority
+        _require_selected_row_terms(
+            row,
+            line=line,
+            item_id=item_id,
+            declared_columns=list(columns.values()),
+            quantity_constraints_only=True,
+        )
         lines.append(line)
     if not lines:
         raise NeedsContext({
