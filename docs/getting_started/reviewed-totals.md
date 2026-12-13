@@ -45,6 +45,19 @@ and reply. Check both totals, currency and terms before sharing either file.
 The original downloads remain part of the original run. A linked correction
 does not recall a message or cancel outstanding work.
 
+### Check identifiers with leading zeros
+
+Keep item numbers, postal codes and other identifiers as text in the
+original workbook. For example, `00123` and `123` can refer to different
+items. Check the exact characters in the source and the downloaded document.
+A spreadsheet format that displays zeros around a stored number may lose
+them during export.
+
+If a previous CSV import dropped zeros, create a corrected workbook with
+the identifiers stored as text and import it as a new source. Uploading
+identical bytes can reuse the earlier copy. Check the new source reference
+and link a correction to the earlier assignment before sharing a result.
+
 ## Check one item in a report
 
 1. Enter an objective such as “Summarize equipment expenses for the laser nozzle pack.”
