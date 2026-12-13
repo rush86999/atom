@@ -147,7 +147,8 @@ class TestTrainingProposalCreation:
             name="Test Agent",
             category="Finance",
             status=AgentStatus.STUDENT.value,
-            confidence_score=0.3
+            confidence_score=0.3,
+            user_id="owner",
         )
         return agent
 
@@ -169,12 +170,16 @@ class TestTrainingProposalCreation:
     @pytest.mark.asyncio
     async def test_create_training_proposal_success(self, mock_db, mock_agent, mock_blocked_trigger):
         """Training proposal created successfully from blocked trigger."""
+        mock_db.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
         mock_db.query.return_value.filter.return_value.first.return_value = mock_agent
         mock_db.add = Mock()
         mock_db.commit = Mock()
         mock_db.refresh = Mock()
 
         service = StudentTrainingService(mock_db)
+        service._current_actor = Mock(
+            id="owner", tenant_id=None, workspace_id=None)
+        service._current_actor.return_value = service._current_actor
 
         with patch.object(service, '_identify_capability_gaps', new_callable=AsyncMock) as mock_gaps:
             mock_gaps.return_value = ["task_execution", "decision_making"]

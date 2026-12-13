@@ -34,6 +34,7 @@ import os
 import tempfile
 import uuid
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -49,6 +50,7 @@ from core.database import Base, get_db
 from core.models import (
     AgentEpisode,
     AgentExecution,
+    AgentProposal,
     AgentRegistry,
     AgentStatus,
     BlockedTriggerContext,
@@ -59,6 +61,7 @@ from core.personal_scope import resolve_tenant_id, resolve_workspace_id
 from core.student_training_service import (
     InsufficientTrainingEvidenceError,
     StudentTrainingService,
+    TrainingAuthorityError,
     TrainingOutcome,
 )
 
@@ -107,7 +110,7 @@ def _promotion_supervisor(db):
         db.commit()
 
 
-def _hire(db, agent_id="sales-rep-1", confidence=0.5):
+def _hire(db, agent_id="sales-rep-1", confidence=0.5, user_id="supervisor"):
     agent = AgentRegistry(
         id=agent_id,
         name="Sales Development Rep",
@@ -116,6 +119,7 @@ def _hire(db, agent_id="sales-rep-1", confidence=0.5):
         class_name="GenericAgent",
         status=AgentStatus.STUDENT.value,
         confidence_score=confidence,
+        user_id=user_id,
     )
     db.add(agent)
     db.commit()
@@ -170,6 +174,7 @@ async def _run_session(db, agent, score=0.9, successes=3, failures=0):
     db.add(blocked)
     db.commit()
     proposal = await service.create_training_proposal(blocked)
+    assert proposal.user_id == agent.user_id == "supervisor"
     session = await service.approve_training(proposal.id, "supervisor", None)
     _seed_episodes(db, agent.id, successes, failures, started_at=datetime.now())
     return await service.complete_training_session(session.id, TrainingOutcome(
@@ -193,7 +198,9 @@ def _client(db, user_id="supervisor"):
     return TestClient(app)
 
 
-def _grant_qualification(db, agent, target="INTERN", completed_at=None):
+def _grant_qualification(
+    db, agent, target="INTERN", completed_at=None, requester="supervisor"
+):
     """Request -> human review -> server-owned receipt, through the API.
 
     The graduation contract requires a passed, scoped capability
@@ -216,7 +223,7 @@ def _grant_qualification(db, agent, target="INTERN", completed_at=None):
     db.add(execution)
     db.commit()
 
-    client = _client(db)
+    client = _client(db, user_id=requester)
     requested = client.post(
         "/api/episodes/graduation/qualification/request",
         json={
@@ -414,6 +421,47 @@ async def test_progress_block_reports_evidence_counts(db, monkeypatch):
     # 4 seeded history runs + 3 in-session evidence runs
     assert promo["episodes"] == 7
     assert promo["required_episodes"] == 10
+
+
+@pytest.mark.asyncio
+async def test_automatic_proposal_uses_assigned_owner_not_requested_by(db):
+    """An automated proposal belongs to the hire's assigned owner even when
+    the trigger context carries a different requesting supervisor."""
+    agent = _hire(
+        db, agent_id="owned-agent", user_id="qualification-reviewer"
+    )
+    service = StudentTrainingService(db)
+    blocked = SimpleNamespace(
+        agent_id=agent.id,
+        trigger_type="agent_message",
+        trigger_context={"requested_by": "supervisor"},
+        proposal_id="proposal-owned-agent",
+    )
+
+    proposal = await service.create_training_proposal(blocked)
+
+    assert proposal.user_id == "qualification-reviewer"
+
+
+@pytest.mark.asyncio
+async def test_ownerless_automatic_proposal_raises_and_creates_nothing(db):
+    """An ownerless hire cannot borrow a supervisor identity from the trigger
+    context; automated creation is refused before any proposal is written."""
+    agent = _hire(db, agent_id="ownerless-agent", user_id=None)
+    service = StudentTrainingService(db)
+    blocked = SimpleNamespace(
+        agent_id=agent.id,
+        trigger_type="agent_message",
+        trigger_context={"requested_by": "supervisor"},
+        proposal_id="proposal-ownerless-agent",
+    )
+
+    with pytest.raises(TrainingAuthorityError):
+        await service.create_training_proposal(blocked)
+
+    assert db.query(AgentProposal).filter(
+        AgentProposal.agent_id == agent.id
+    ).count() == 0
 
 
 # ---------------------------------------------------------------------------
@@ -693,3 +741,28 @@ async def test_mentor_pathway_graduates_with_half_the_field_evidence(
     assert result["promotion"]["transition"]["status"] == "verified"
     db.refresh(agent)
     assert agent.status == AgentStatus.INTERN.value
+
+
+def test_start_training_persists_chat_session_and_canvas_audits(db):
+    import asyncio
+    from core.models import CanvasAudit, ChatSession, TrainingSession, Tenant, Workspace
+
+    db.connection().exec_driver_sql("PRAGMA foreign_keys=ON")
+    assert db.connection().exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+    db.add(Tenant(id="default", name="Test", subdomain="training"))
+    db.commit()
+    db.add(Workspace(id="default", name="Test", tenant_id="default"))
+    db.commit()
+    agent = _hire(db)
+    service = StudentTrainingService(db)
+    proposal = asyncio.run(service.start_training(agent.id, "supervisor"))
+    session = asyncio.run(service.approve_training(proposal.id, "supervisor"))
+    sid = session.id
+    with sessionmaker(bind=db.get_bind())() as reader:
+        saved = reader.get(TrainingSession, sid)
+        assert saved and saved.supervisor_id == "supervisor"
+        assert reader.get(ChatSession, sid).user_id == "supervisor"
+        audits = reader.query(CanvasAudit).filter_by(session_id=sid).all()
+        assert [a.action_type for a in audits].count("training_session_started") == 1
+        assert [a.action_type for a in audits].count("session_spawn") == 2
+        assert saved.supervisor_guidance["canvas_id"] in {a.canvas_id for a in audits}

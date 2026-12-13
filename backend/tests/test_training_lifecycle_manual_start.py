@@ -85,8 +85,10 @@ def test_start_creates_only_a_pending_proposal_with_guidance(db):
         capability_gaps=["vendor_reconciliation"]))
 
     assert proposal.status == ProposalStatus.PENDING_APPROVAL.value
-    assert db.query(AgentProposal).filter(
-        AgentProposal.id == proposal.id).first() is not None
+    stored = db.query(AgentProposal).filter(
+        AgentProposal.id == proposal.id).first()
+    assert stored is not None
+    assert stored.user_id == "supervisor-1"
     assert db.query(TrainingSession).count() == 0
     agent = db.query(AgentRegistry).filter(
         AgentRegistry.id == "student-1").first()
@@ -128,8 +130,10 @@ def test_start_route_is_supervisor_only_and_persists_proposal(db):
     })
     assert response.status_code == 200, response.text
     proposal_id = response.json()["proposal_id"]
-    assert db.query(AgentProposal).filter(
-        AgentProposal.id == proposal_id).first() is not None
+    stored = db.query(AgentProposal).filter(
+        AgentProposal.id == proposal_id).first()
+    assert stored is not None
+    assert stored.user_id == "lead-1"
     assert db.query(TrainingSession).count() == 0
 
     app.dependency_overrides[get_current_user] = lambda: Mock(
@@ -141,7 +145,17 @@ def test_start_route_is_supervisor_only_and_persists_proposal(db):
 
 
 def test_approve_creates_session_with_guidance_then_completion_promotes(db):
-    _student(db)
+    from tests.test_promotion_evidence_gate import _grant_qualification
+
+    student = _student(db)
+    db.add(User(
+        id="qualification-reviewer",
+        email="qualification-reviewer@example.invalid",
+        hashed_password="h", first_name="Qualification", last_name="Reviewer",
+        role=UserRole.ADMIN.value, status="active", is_active=True,
+        tenant_id="default", workspace_id="default",
+    ))
+    db.commit()
     service = StudentTrainingService(db)
     proposal = asyncio.run(service.start_training(
         "student-1", "supervisor-1", reason="onboarding"))
@@ -164,6 +178,8 @@ def test_approve_creates_session_with_guidance_then_completion_promotes(db):
         ))
     db.commit()
 
+    _grant_qualification(db, student, requester="supervisor-1")
+
     result = asyncio.run(service.complete_training_session(
         session.id,
         TrainingOutcome(
@@ -175,6 +191,7 @@ def test_approve_creates_session_with_guidance_then_completion_promotes(db):
             capabilities_developed=["vendor_reconciliation"],
             capability_gaps_remaining=[],
         ),
+        actor_id="supervisor-1",
     ))
     assert result["evidence"]["episodes"] == 3
     assert result["promoted_to_intern"] is True
@@ -197,11 +214,47 @@ def test_approve_creates_session_with_guidance_then_completion_promotes(db):
             capabilities_developed=[],
             capability_gaps_remaining=[],
         ),
+        actor_id="supervisor-1",
     ))
     assert again["already_completed"] is True
     assert db.query(AgentRegistry).filter(
         AgentRegistry.id == "student-1").first().confidence_score == (
             agent.confidence_score)
+
+
+def test_canvas_failure_still_persists_approval_and_scheduled_session(
+        db, monkeypatch):
+    from core import role_template_registry
+
+    _student(db)
+    service = StudentTrainingService(db)
+    proposal = asyncio.run(service.start_training(
+        "student-1", "supervisor-1", reason="onboarding"))
+
+    def _canvas_unavailable(*args, **kwargs):
+        raise RuntimeError("training canvas unavailable")
+
+    monkeypatch.setattr(
+        role_template_registry, "ensure_training_chat", _canvas_unavailable)
+
+    session = asyncio.run(service.approve_training(
+        proposal.id, "supervisor-1"))
+    assert session.status == "scheduled"
+
+    # A fresh session must still observe the committed approval and scheduled
+    # session even though the optional training canvas failed.
+    fresh = sessionmaker(bind=db.get_bind())()
+    try:
+        stored_proposal = fresh.query(AgentProposal).filter(
+            AgentProposal.id == proposal.id).first()
+        stored_session = fresh.query(TrainingSession).filter(
+            TrainingSession.id == session.id).first()
+        assert stored_proposal is not None
+        assert stored_proposal.status == ProposalStatus.APPROVED.value
+        assert stored_session is not None
+        assert stored_session.status == "scheduled"
+    finally:
+        fresh.close()
 
 
 def test_unauthorized_transitions_and_insufficient_evidence(db):

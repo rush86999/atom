@@ -26,7 +26,10 @@ from core.models import (
     SupervisionStatus,
     TriggerSource,
 )
-from core.student_training_service import StudentTrainingService
+from core.student_training_service import (
+    StudentTrainingService,
+    TrainingAuthorityError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -366,7 +369,30 @@ Please review and approve or reject this proposal.
         self.db.refresh(blocked_context)
 
         # Route to training
-        proposal = await self.route_to_training(blocked_context)
+        try:
+            proposal = await self.route_to_training(blocked_context)
+        except TrainingAuthorityError as exc:
+            logger.warning(
+                "Automatic training proposal for agent %s could not be "
+                "attributed to an active owner: %s",
+                agent_id, exc,
+            )
+            return TriggerDecision(
+                routing_decision=RoutingDecision.TRAINING,
+                execute=False,
+                agent_id=agent_id,
+                agent_maturity=AgentStatus.STUDENT.value,
+                confidence_score=confidence_score,
+                trigger_source=trigger_source,
+                blocked_context=blocked_context,
+                proposal=None,
+                reason=(
+                    "STUDENT agent blocked. Automatic training could not be "
+                    "opened because the agent has no active owner. A "
+                    "supervisor must start training manually with "
+                    "start_training (team_lead or higher required)."
+                )
+            )
 
         return TriggerDecision(
             routing_decision=RoutingDecision.TRAINING,

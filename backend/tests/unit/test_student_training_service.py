@@ -146,7 +146,8 @@ def test_agent(db):
         status="student",
         confidence_score=0.4,
         role="agent",
-        type="personal"
+        type="personal",
+        user_id="admin-user",
     )
     db.add(agent)
     db.commit()
