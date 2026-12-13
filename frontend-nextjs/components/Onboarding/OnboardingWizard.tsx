@@ -25,6 +25,7 @@ import {
     StarterCheckResult,
     ProviderCheckState,
 } from "@/lib/provider-checks";
+import { ModelTaskCheck } from "@/components/Onboarding/ModelTaskCheck";
 
 interface OnboardingWizardProps {
     isOpen: boolean;
@@ -1037,6 +1038,14 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                     )}
                                                 </div>
                                             )}
+                                            {starterResult?.kind === "passed" &&
+                                              starterResult.provider &&
+                                              starterResult.model && (
+                                                <ModelTaskCheck
+                                                  provider={starterResult.provider}
+                                                  model={starterResult.model}
+                                                />
+                                              )}
                                         </div>
                                     )}
                                     </>

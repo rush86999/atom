@@ -1015,6 +1015,40 @@ describe('OnboardingWizard', () => {
       screen.getByText(/expect the model to ask rather than guess/i)
     ).toBeInTheDocument();
 
+    const details = screen
+      .getByText("Try a task before delegating")
+      .closest("details");
+    expect(details).not.toHaveAttribute("open");
+
+    const fetchCallsBefore = fetchMock.mock.calls.length;
+    fireEvent.click(screen.getByText("Try a task before delegating"));
+    expect(details).toHaveAttribute("open");
+
+    const practiceTask = screen.getByLabelText("Practice task") as HTMLSelectElement;
+    expect(practiceTask.tagName).toBe("SELECT");
+    expect(
+      screen.getByRole("option", { name: "Prepare a quote" })
+    ).toBeInTheDocument();
+    const planSeating = screen.getByRole("option", {
+      name: "Plan seating",
+    }) as HTMLOptionElement;
+
+    expect(screen.getByText(/invented 30-day expiry/i)).toBeInTheDocument();
+    expect(screen.getByText(/Total CAD 47/)).toBeInTheDocument();
+    expect(screen.getByText(/New total CAD 50/)).toBeInTheDocument();
+
+    fireEvent.change(practiceTask, { target: { value: planSeating.value } });
+    expect(practiceTask.value).toBe(planSeating.value);
+
+    expect(screen.getByText(/4 tables/i)).toBeInTheDocument();
+    expect(screen.getByText(/5 tables/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/ask how many seats per table/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/invented 30-day expiry/i)).not.toBeInTheDocument();
+
+    expect(fetchMock.mock.calls).toHaveLength(fetchCallsBefore);
+
     const call = fetchMock.mock.calls.find(([url]) =>
       String(url).includes('/api/ai/providers/openai/starter-check')
     );
@@ -1066,6 +1100,9 @@ describe('OnboardingWizard', () => {
 
     expect(await screen.findByText('Sample routed elsewhere')).toBeInTheDocument();
     expect(screen.queryByText('Sample passed')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Try a task before delegating')
+    ).not.toBeInTheDocument();
   });
 
   it.each([

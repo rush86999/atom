@@ -235,6 +235,36 @@ work it cannot reliably complete.
    model. Keep the instructions and input identical. Leave sending and
    other external actions off while comparing drafts.
 
+### Check a correction and a missing fact
+
+After **Sample passed**, open **Try a task before delegating** in setup
+or **Settings → AI**. Choose **Prepare a quote** or **Plan seating**.
+Opening the guide costs nothing. Sending prompts in Chat can use provider
+credits. Keep external actions off and use fictional records.
+
+Start a fresh Chat for each example. Send only the numbered prompts, one
+at a time, in the same conversation. Keep the expected answers for your
+own review. Verify the provider and model shown on each reply. If the
+answer came from another model or the identity is missing, leave the
+selected model unverified.
+
+| Example | First answer | After correction | Separate request with a missing fact |
+| --- | --- | --- | --- |
+| Quote | CAD 47 including freight | CAD 50 including freight | Ask for the selling price |
+| Seating | 4 tables | 5 tables | Ask how many seats each table has |
+
+Reject a quote that discloses purchase cost or invents terms. In a December
+2026 DeepSeek Flash CLI check, both totals were right and both drafts
+added a 30-day validity period that nobody had authorized. The model asked
+for the missing selling price on the third turn. This exercise tested the
+prompts outside Atom. Repeat it in Chat before relying on your setup.
+
+For your own task, change one fact that should change the answer. Then try
+a new request that omits an essential input. Keep human review in place
+if the model guesses, adds commitments or carries over outdated information.
+
+### Check a drafting task
+
 For example, try this synthetic request.
 
 > Draft a brief facilities note. Preserve the exact words "Room 4 is closed"

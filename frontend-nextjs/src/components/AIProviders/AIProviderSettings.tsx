@@ -9,6 +9,7 @@ import {
   STARTER_CHECK_COPY,
   type StarterCheckResult,
 } from "@/lib/provider-checks";
+import { ModelTaskCheck } from "@/components/Onboarding/ModelTaskCheck";
 
 
 // Types shared across both frontends
@@ -1235,6 +1236,14 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                             </p>
                           </div>
                         )}
+                        {result?.kind === "passed" &&
+                          result.provider &&
+                          result.model && (
+                            <ModelTaskCheck
+                              provider={result.provider}
+                              model={result.model}
+                            />
+                          )}
                         {sampleErrors[provider] && (
                           <div className="error-message">
                             {sampleErrors[provider]}

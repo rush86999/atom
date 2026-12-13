@@ -698,6 +698,28 @@ describe("AIProviderSettings", () => {
       screen.getByText(/expect the model to ask rather than guess/i)
     ).toBeInTheDocument();
     expect(callsTo(fetchMock, "/starter-check")).toHaveLength(1);
+
+    const details = screen
+      .getByText("Try a task before delegating")
+      .closest("details");
+    expect(details).not.toHaveAttribute("open");
+
+    const fetchCallsBefore = fetchMock.mock.calls.length;
+    fireEvent.click(screen.getByText("Try a task before delegating"));
+    expect(details).toHaveAttribute("open");
+
+    const practiceTask = screen.getByLabelText("Practice task") as HTMLSelectElement;
+    expect(practiceTask.tagName).toBe("SELECT");
+    expect(
+      screen.getByRole("option", { name: "Prepare a quote" })
+    ).toBeInTheDocument();
+    const planSeating = screen.getByRole("option", {
+      name: "Plan seating",
+    }) as HTMLOptionElement;
+    fireEvent.change(practiceTask, { target: { value: planSeating.value } });
+    expect(practiceTask.value).toBe(planSeating.value);
+
+    expect(fetchMock.mock.calls).toHaveLength(fetchCallsBefore);
   });
 
   test("requires an explicit sample when the configured model is unconfirmed", async () => {
@@ -874,6 +896,9 @@ describe("AIProviderSettings", () => {
     await expectTitle("Sample did not pass");
     expectNoTitle("Sample passed");
     expectNoTitle("Sample routed elsewhere");
+    expect(
+      screen.queryByText("Try a task before delegating")
+    ).not.toBeInTheDocument();
   });
 
   test("clears the prior sample result when the selected model changes", async () => {
