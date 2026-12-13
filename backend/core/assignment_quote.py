@@ -702,6 +702,14 @@ def calculate_line_items(
                     "name": rule.get("name"),
                     "revision": rule.get("revision"),
                     "when": dict(rule.get("when") or {}),
+                    **(
+                        {"effective_from": rule["effective_from"]}
+                        if rule.get("effective_from") is not None else {}
+                    ),
+                    **(
+                        {"effective_to": rule["effective_to"]}
+                        if rule.get("effective_to") is not None else {}
+                    ),
                 }
             else:
                 rate = Decimal("0")
@@ -817,10 +825,35 @@ def calculate_line_items(
                     "source": rule.get("source"),
                     "source_version": rule.get("source_version"),
                     "source_ref": dict(rule.get("source_ref") or {}),
+                    **(
+                        {"effective_from": rule["effective_from"]}
+                        if rule.get("effective_from") is not None else {}
+                    ),
+                    **(
+                        {"effective_to": rule["effective_to"]}
+                        if rule.get("effective_to") is not None else {}
+                    ),
                 }
                 for rule in (discount_rules or [])
                 if isinstance(rule, dict)
             ],
+            **(
+                {
+                    "discount_as_of": (
+                        as_of.isoformat()
+                        if hasattr(as_of, "isoformat") else as_of
+                    ),
+                }
+                if as_of and any(
+                    isinstance(candidate, dict)
+                    and (
+                        candidate.get("effective_from") is not None
+                        or candidate.get("effective_to") is not None
+                    )
+                    for candidate in (discount_rules or [])
+                )
+                else {}
+            ),
         }
         if gross_margin is not None:
             receipt.update({

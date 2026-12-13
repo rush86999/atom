@@ -159,6 +159,14 @@ If either date is invalid or the end comes before the start, correct the
 rule against the agreement and recalculate. Check the resulting rate and
 total in the new quote before using the reply.
 
+When the employee reads a written agreement, keep the rate, scope and dates
+together in one sentence. For example, “Category B lines carry a 5% discount
+valid from 2026-04-01 through 2026-04-30.” The calculation receipt records
+the date used and the discount window. Check both against the original
+agreement. If the document says “valid for 30 days”, confirm the start and
+end dates before relying on a total. Atom can miss conditions written in a
+separate paragraph or expressed in an unfamiliar way.
+
 Before using a reply, compare the final amount and currency with the quote.
 When a detailed calculation receipt is available, Atom checks its figures
 against the reply total. For the sample, 680.00 in goods plus 20.00 freight
