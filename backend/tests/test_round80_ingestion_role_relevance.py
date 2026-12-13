@@ -82,7 +82,7 @@ class TestRoleRelevantKnowledgeRecall:
 
         assert len(calls) >= 2
         role_call = calls[0]
-        assert "metadata.role" in role_call["filter_str"]
+        assert "metadata LIKE '%\"role\": \"finance\"%'" in role_call["filter_str"]
         assert role_call["limit"] == 5
         # second call is the untagged general top-up (no filter)
         assert calls[1]["filter_str"] is None
@@ -167,6 +167,15 @@ class TestFileIngestionRoleTag:
 # R3 — sync_integration_data stamps role into integration_* metadata
 # --------------------------------------------------------------------------
 
+def _integration_metadata(svc):
+    calls = [
+        call for call in svc.memory_handler.add_document.call_args_list
+        if call.kwargs.get("table_name") == "integration_zoho"
+    ]
+    assert len(calls) == 1
+    return calls[0].kwargs["metadata"]
+
+
 class TestSyncRoleTag:
     async def _run_sync(self, role=None):
         from core.hybrid_data_ingestion import HybridDataIngestionService
@@ -191,14 +200,12 @@ class TestSyncRoleTag:
         import asyncio
         result, svc = asyncio.run(self._run_sync(role="sales"))
         assert result.get("records_ingested") == 1
-        _, kwargs = svc.memory_handler.add_document.call_args
-        assert kwargs["metadata"]["role"] == "sales"
+        assert _integration_metadata(svc)["role"] == "sales"
 
     def test_no_role_omits_key(self):
         import asyncio
         _, svc = asyncio.run(self._run_sync())
-        _, kwargs = svc.memory_handler.add_document.call_args
-        assert "role" not in kwargs["metadata"]
+        assert "role" not in _integration_metadata(svc)
 
 
 # --------------------------------------------------------------------------
@@ -282,38 +289,19 @@ class TestRolePersistsOnConfig:
 
     def test_explicit_role_overrides_config(self):
         import asyncio
-        from core.hybrid_data_ingestion import HybridDataIngestionService
-
-        svc = HybridDataIngestionService.__new__(HybridDataIngestionService)
-        svc.workspace_id = "default"
-        svc.tenant_id = None
-        svc.memory_handler = MagicMock(add_document=AsyncMock(return_value=True))
-        svc.graphrag = None
-        svc.usage_stats = {}
-        cfg = SyncConfiguration(integration_id="zoho", role="sales")
-        svc.sync_configs = {"zoho": cfg}
-        svc._persist_integration = MagicMock()
+        svc = self._svc_with_role("sales")
         record = {"id": "r1", "type": "deal", "user_id": "u"}
         svc._fetch_integration_data = AsyncMock(return_value=[record])
         svc._record_to_text = MagicMock(return_value="Acme deal text")
 
         result = asyncio.run(
             svc.sync_integration_data("zoho", force=True, role="ops"))
-        _, kwargs = svc.memory_handler.add_document.call_args
-        assert kwargs["metadata"]["role"] == "ops"
+        assert _integration_metadata(svc)["role"] == "ops"
 
     def test_config_role_used_without_explicit_param(self):
         svc = self._svc_with_role("finance")
         result, svc = self._run(svc)
-        _, kwargs = svc.memory_handler.add_document.call_args
-        assert kwargs["metadata"]["role"] == "finance"
-
-    def test_explicit_role_overrides_config(self):
-        svc = self._svc_with_role("sales")
-        result, svc = self._run(svc)  # no explicit param → config wins? No:
-        # explicit call-site param beats config; here we pass none so config applies
-
-
+        assert _integration_metadata(svc)["role"] == "finance"
 
 
 class TestEnableSyncRolePersistence:

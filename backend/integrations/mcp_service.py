@@ -3120,7 +3120,8 @@ class MCPService(IntegrationService):
                 
                 if not query: return {"error": "Search query is required"}
                 
-                results = manager.search_formulas(
+                results = await asyncio.to_thread(
+                    manager.search_formulas,
                     query=query,
                     domain=domain,
                     user_id=user_id

@@ -116,13 +116,32 @@ function BusinessFactsPage() {
   };
 
   // Handle delete fact
-  const handleDeleteFact = async (factId: string) => {
-    if (!confirm("Are you sure you want to delete this fact?")) {
+  const handleDeleteFact = async (fact: BusinessFact) => {
+    const revision = fact.revision;
+
+    // Stale/legacy records may not include a revision. Never delete without
+    // one; refresh so the user is working from current data.
+    if (typeof revision !== "string" || revision.length === 0) {
+      toast({
+        title: "Reload required",
+        description:
+          "Atom could not confirm this version. Review the refreshed list before trying again.",
+        variant: "destructive",
+      });
+      fetchFacts();
+      return;
+    }
+
+    if (
+      !confirm(
+        `Are you sure you want to delete this fact?\n\n${fact.fact}`
+      )
+    ) {
       return;
     }
 
     try {
-      await businessFactsAPI.deleteFact(factId);
+      await businessFactsAPI.deleteFact(fact.id, revision);
       toast({
         title: "Fact deleted",
         description: "Business fact has been deleted successfully",
@@ -130,6 +149,19 @@ function BusinessFactsPage() {
       fetchFacts();
     } catch (error: any) {
       console.error("Failed to delete fact:", error);
+
+      const status = error?.response?.status ?? error?.status;
+      if (status === 409) {
+        toast({
+          title: "Fact changed",
+          description:
+            "The fact changed and was not deleted. Review the refreshed version before trying again.",
+          variant: "destructive",
+        });
+        fetchFacts();
+        return;
+      }
+
       toast({
         title: "Delete failed",
         description: error.userMessage || "Failed to delete business fact",

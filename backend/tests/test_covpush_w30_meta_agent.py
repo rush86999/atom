@@ -461,24 +461,29 @@ class TestGovernanceRouting:
 
     async def test_route_chat_bypasses_governance(self):
         agent = make_agent()
-        agent.llm.generate_response = AsyncMock(return_value="hello!")
+        agent.llm.generate_completion = AsyncMock(
+            return_value={"success": True, "content": "hello!"})
         result = await agent.route_with_governance(
             "hi", _intent(IntentCategory.CHAT), "u1")
         assert result["route"] == "CHAT"
         assert result["governance_checked"] is False
         assert result["decision_id"]
 
-    async def test_route_workflow_denied_proposes_chat(self):
+    async def test_route_workflow_denied_terminates(self):
         agent = make_agent()
-        agent.llm.generate_response = AsyncMock(return_value="proposal text")
+        agent.llm.generate_completion = AsyncMock(
+            return_value={"success": True, "content": "proposal text"})
         with patch.object(agent, "_check_governance",
                           new=AsyncMock(return_value=(False, "intern required"))):
             result = await agent.route_with_governance(
                 "run payroll", _intent(IntentCategory.WORKFLOW), "u1")
-        assert result["route"] == "CHAT"
-        assert result["auto_takeover"] is True
-        assert result["governance_allowed"] is False
+        assert result["route"] == "WORKFLOW"
         assert result["denial_reason"] == "intern required"
+        assert result["status"] == "denied"
+        assert result["failure_reason"] == "governance_denied"
+        assert result["success"] is False
+        assert result.get("auto_takeover") is not True
+        agent.llm.generate_completion.assert_not_awaited()
 
     async def test_route_workflow_allowed(self):
         agent = make_agent()
@@ -516,7 +521,8 @@ class TestGovernanceRouting:
 
     async def test_route_to_chat(self):
         agent = make_agent()
-        agent.llm.generate_response = AsyncMock(return_value="hi back")
+        agent.llm.generate_completion = AsyncMock(
+            return_value={"success": True, "content": "hi back"})
         result = await agent._route_to_chat("hello", "u1")
         assert result["route"] == "CHAT"
         assert result["status"] == "chat_complete"
@@ -536,7 +542,8 @@ class TestGovernanceRouting:
 
     async def test_propose_chat_alternative(self):
         agent = make_agent()
-        agent.llm.generate_response = AsyncMock(return_value="try chat instead")
+        agent.llm.generate_completion = AsyncMock(
+            return_value={"success": True, "content": "try chat instead"})
         result = await agent._propose_chat_alternative(
             "run x", "workflow", "intern required", "u1")
         assert result["auto_takeover"] is True
@@ -656,7 +663,8 @@ class TestReactStep:
         agent = make_agent()
         agent.llm.generate_structured_response = AsyncMock(return_value=None)
         agent.llm.generate_completion = AsyncMock(
-            return_value={"content": "AI provider not initialized"})
+            return_value={"success": False, "content": "",
+                          "failure": {"reason": "provider_unavailable"}})
         result = await agent._react_step("request", {}, "tools", "", {})
         assert "issue or restriction" in result.thought
 
@@ -695,7 +703,7 @@ class TestReactStep:
         prompt = agent.llm.generate_structured_response.call_args.kwargs["prompt"]
         assert "PAST EXPERIENCES" in prompt
         assert "CANVAS EPISODES" in prompt
-        assert "TRUSTED BUSINESS FACTS" in prompt
+        assert "BUSINESS FACTS FOR REVIEW" in prompt
         assert "DURABLE FACTS" in prompt
         assert "FIELD GUIDE TEXT" in prompt
         assert "SEMANTICALLY RELATED FACTS" in prompt

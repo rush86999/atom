@@ -55,8 +55,8 @@ class AgentExperience(BaseModel):
 
 class BusinessFact(BaseModel):
     """
-    Represents a verified piece of business knowledge with citations.
-    Distinct from experiential learning. Use for "Trusted Memory".
+    Represents business knowledge with citations and a verification status.
+    Distinct from experiential learning.
     """
     id: str
     fact: str             # "Invoices > $500 need VP approval"
@@ -64,9 +64,91 @@ class BusinessFact(BaseModel):
     reason: str           # Context/Why this is important
     source_agent_id: str
     created_at: datetime
+    revision: Optional[str] = None
     last_verified: datetime
     verification_status: str = "unverified" # unverified, verified, outdated
     metadata: Dict[str, Any] = {}
+
+
+def format_experiences_block(experiences) -> str:
+    def field(item, name):
+        try:
+            if isinstance(item, dict):
+                return item.get(name)
+            return getattr(item, name, None)
+        except Exception:
+            return None
+
+    def text(value, fallback):
+        if value is None:
+            return fallback
+        try:
+            value = str(value)
+        except Exception:
+            return fallback
+        return value if value.strip() else fallback
+
+    lines = []
+    for experience in experiences or []:
+        if len(lines) >= 3:
+            break
+        if experience is None:
+            continue
+        summary = field(experience, "input_summary")
+        outcome = field(experience, "outcome")
+        if not isinstance(experience, dict) and summary is None and outcome is None:
+            continue
+        summary = text(summary, "Task")
+        outcome = text(outcome, "Unknown")
+        lines.append(f"- {summary[:80]}... → {outcome}")
+
+    if not lines:
+        return ""
+    return "PAST EXPERIENCES:\n" + "\n".join(lines)
+
+
+def format_business_facts_block(facts) -> str:
+    def value(item, name):
+        if item is None:
+            return None
+        if isinstance(item, dict):
+            return item.get(name)
+        return getattr(item, name, None)
+
+    lines = []
+    for fact in facts or []:
+        text = value(fact, "fact")
+        if text is None or not str(text).strip():
+            continue
+
+        status = value(fact, "verification_status")
+        status = str(status).strip() if status is not None else ""
+        status = status or "unknown"
+        if status.lower() in {"deleted", "outdated"}:
+            continue
+
+        citations = value(fact, "citations")
+        if isinstance(citations, str):
+            citations = [citations]
+        elif not isinstance(citations, (list, tuple)):
+            citations = []
+        citations = [c.strip() for c in citations if isinstance(c, str) and c.strip()][:3]
+        if not citations:
+            source = value(value(fact, "metadata"), "source")
+            citations = [source.strip() if isinstance(source, str) and source.strip() else "unknown"]
+
+        lines.append(f"- [Status: {status}] {str(text).strip()} (Source: {', '.join(citations)})")
+        if len(lines) == 3:
+            break
+
+    if not lines:
+        return ""
+
+    return (
+        "BUSINESS FACTS FOR REVIEW\n"
+        "Confirm unverified items before relying on them. A verified status alone does not establish source support or authorize action.\n"
+        + "\n".join(lines)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -453,7 +535,8 @@ class WorldModelService:
         Get statistics about agent experiences for monitoring learning health.
         """
         try:
-            results = self.db.search(
+            results = await asyncio.to_thread(
+                self.db.search,
                 table_name=self.table_name,
                 query="experience",
                 limit=1000
@@ -500,7 +583,7 @@ class WorldModelService:
             logger.error(f"Failed to get experience statistics: {e}")
             return {"error": str(e)}
 
-    async def record_business_fact(self, fact: BusinessFact) -> bool:
+    async def record_business_fact(self, fact: BusinessFact, *, replace_existing: bool = False, actor_id: Optional[str] = None) -> bool:
         """
         Save a business fact with citations to the World Model.
         """
@@ -510,6 +593,7 @@ class WorldModelService:
             f"Reason: {fact.reason}\n"
             f"Status: {fact.verification_status}"
         )
+        write_revision = datetime.now(timezone.utc).isoformat()
         
         metadata = {
             "id": fact.id,
@@ -524,7 +608,7 @@ class WorldModelService:
             **fact.metadata
         }
         
-        return await asyncio.to_thread(
+        saved = await asyncio.to_thread(
             self.db.add_document,
             table_name=self.facts_table_name,
             text=text_representation,
@@ -536,15 +620,24 @@ class WorldModelService:
             # Without this the auto-generated timestamp id made every
             # tool-saved fact unfindable by its own handle.
             doc_id=fact.id,
+            replace_existing=replace_existing,
+            expected_revision=fact.revision if replace_existing else None,
+            write_revision=write_revision,
+            fact_actor=actor_id or fact.source_agent_id,
+            fact_action="edited" if replace_existing else "created",
         )
+        if saved:
+            fact.revision = write_revision
+        return saved
 
-    async def update_fact_verification(self, fact_id: str, status: str) -> bool:
+    async def update_fact_verification(self, fact_id: str, status: str, expected_revision: str | None = None, actor_id: Optional[str] = None) -> bool:
         """Update the verification status of a business fact.
 
         B-2 (data-journey trace): aligned replace — the corrected version is
-        written back under doc_id == fact_id and prior versions are removed
-        (append-only store would otherwise leave a stale duplicate whose
-        top-level id matches nothing)."""
+        written back under doc_id == fact_id with replace_existing=True, so
+        the store updates the matching row in place instead of deleting and
+        re-inserting it.
+        """
         try:
             res = None
             try:
@@ -574,28 +667,43 @@ class WorldModelService:
                 return False
 
             meta = dict(res.get("metadata") or {})
+
+            meta_id = meta.get("id")
+            if meta_id is not None and meta_id != fact_id:
+                return False
             meta["id"] = fact_id
-            # Bug #5: capture OLD status BEFORE setting the new one.
-            # Previously meta["verification_status"] was set to the new
-            # status before the replace(), so it searched for and
-            # replaced the new string with itself (a no-op).
+
+            row_workspace = res.get("workspace_id")
+            if row_workspace is not None and row_workspace != self.workspace_id:
+                return False
+
+            observed_revision = res.get("created_at")
+            if expected_revision is not None and expected_revision != observed_revision:
+                return False
+
             old_status = meta.get("verification_status", "unverified")
+            if str(old_status).strip().lower() == "deleted":
+                return False
             meta["verification_status"] = status
             meta["last_verified"] = datetime.now(timezone.utc).isoformat()
 
-            new_text = (res.get("text") or "").replace(
-                f"Status: {old_status}", f"Status: {status}"
+            text = res.get("text") or ""
+            import re
+
+            trailing_status = re.compile(
+                r"(?m)(?P<label>^[ \t]*Status:[ \t]*)"
+                + re.escape(str(old_status))
+                + r"(?P<tail>[ \t]*(?:\r?\n[ \t]*)*)\Z"
+            )
+            new_text = trailing_status.sub(
+                lambda match: (
+                    f"{match.group('label')}{status}{match.group('tail')}"
+                ),
+                text,
+                count=1,
             )
 
-            if hasattr(self.db, "delete_documents_by_id"):
-                try:
-                    await asyncio.to_thread(
-                        self.db.delete_documents_by_id, self.facts_table_name, fact_id
-                    )
-                except Exception:  # noqa: BLE001 — best-effort cleanup
-                    pass
-
-            await asyncio.to_thread(
+            result = await asyncio.to_thread(
                 self.db.add_document,
                 table_name=self.facts_table_name,
                 text=new_text,
@@ -603,7 +711,14 @@ class WorldModelService:
                 metadata=meta,
                 user_id="fact_system",
                 doc_id=fact_id,
+                replace_existing=True,
+                expected_revision=observed_revision,
+                fact_actor=actor_id or "system",
+                fact_action="deleted" if status == "deleted" else "verified",
             )
+            if not result:
+                return False
+
             logger.info(f"Updated fact {fact_id} status to {status}")
             return True
         except Exception as e:
@@ -616,36 +731,48 @@ class WorldModelService:
         A-G2: enforces the prompt sensitivity ceiling (default "confidential")
         — restricted-classified facts are filtered at recall time and never
         become prompt candidates."""
+        if limit <= 0:
+            return []
+
         try:
             from core.turn_fact_extractor import prompt_sensitivity_ceiling
 
             _ceiling = prompt_sensitivity_ceiling()
-            results = self.db.search(
-                table_name=self.facts_table_name,
-                query=query,
-                limit=limit
-            )
+            # Fresh scratch embeddings per recall; widening retries reuse the
+            # query vector without introducing a global cache.
+            _query_embeddings: dict = {}
+            _candidate_limit = limit * 3
+            _max_candidates = max(_candidate_limit, 192)
 
-            facts = []
-            for res in results:
+            def _parse_row(res):
+                # Skip malformed rows so one bad entry cannot lose the whole
+                # response.
+                if not isinstance(res, dict):
+                    return None
+                meta = res.get("metadata")
+                if meta is None:
+                    meta = {}
+                elif not isinstance(meta, dict):
+                    return None
                 # A-G2: above-ceiling rows are skipped BEFORE parsing — they
                 # must not become prompt candidates.
                 if not _passes_prompt_ceiling(res, _ceiling):
-                    continue
+                    return None
                 # Isolate per-row failures: one legacy/corrupt row (missing
                 # metadata, unparseable timestamp) must not nuke the whole
                 # result set for the query.
                 try:
-                    # `or {}` — the key can exist with a None value (legacy row)
-                    meta = res.get("metadata") or {}
+                    verification_status = str(meta.get("verification_status") or "").strip().lower()
+                    if verification_status in {"deleted", "outdated"}:
+                        return None
                     row_id = meta.get("id")
                     row_fact = meta.get("fact")
                     # Rows without an id/fact are unidentifiable junk — skip
                     # them rather than constructing empty BusinessFacts.
                     if not row_id or not row_fact:
                         logger.warning("Skipping business fact row without id/fact")
-                        continue
-                    facts.append(BusinessFact(
+                        return None
+                    return BusinessFact(
                         id=row_id,
                         fact=row_fact,
                         citations=meta.get("citations", []),
@@ -658,10 +785,43 @@ class WorldModelService:
                         last_verified=datetime.fromisoformat(meta["last_verified"]) if meta.get("last_verified") else datetime.now(timezone.utc),
                         verification_status=meta.get("verification_status", "unverified"),
                         metadata=meta
-                    ))
+                    )
                 except (TypeError, ValueError) as row_err:
                     logger.warning(f"Skipping malformed business fact row: {row_err}")
-            return facts
+                    return None
+
+            while True:
+                # Over-fetch so filtered rows don't consume the recall limit.
+                results = await asyncio.to_thread(
+                    self.db.search,
+                    table_name=self.facts_table_name,
+                    query=query,
+                    limit=_candidate_limit,
+                    _query_embeddings=_query_embeddings,
+                )
+
+                # Rebuild from this response only; never merge prior batches.
+                facts_by_id: dict = {}
+                for res in results:
+                    fact = _parse_row(res)
+                    if fact is None:
+                        continue
+                    # Results are relevance-ordered, so the first valid hit for
+                    # an id is the best one.
+                    if fact.id not in facts_by_id:
+                        facts_by_id[fact.id] = fact
+                        if len(facts_by_id) >= limit:
+                            break
+
+                facts = list(facts_by_id.values())
+                if len(facts) >= limit:
+                    return facts[:limit]
+                # A short response means there are no more candidates to fetch.
+                if len(results) < _candidate_limit:
+                    return facts
+                if _candidate_limit >= _max_candidates:
+                    return facts
+                _candidate_limit = min(_candidate_limit * 4, _max_candidates)
         except Exception as e:
             logger.warning(f"Failed to retrieve business facts: {e}")
             return []
@@ -748,21 +908,30 @@ class WorldModelService:
             List of BusinessFact objects
         """
         try:
-            # Search with empty query to get all facts
-            results = self.db.search(
-                table_name=self.facts_table_name,
-                query="",
-                limit=limit * 2  # Fetch extra for filtering
-            )
-            
+            if callable(getattr(type(self.db), "list_business_fact_rows", None)):
+                results = await asyncio.to_thread(
+                    self.db.list_business_fact_rows,
+                    limit=limit,
+                    status=status,
+                    domain=domain,
+                )
+            else:
+                results = await asyncio.to_thread(
+                    self.db.search,
+                    table_name=self.facts_table_name,
+                    query="",
+                    limit=limit * 2,
+                )
+
             facts = []
             for res in results:
                 meta = res.get("metadata", {})
+                revision = res.get("created_at")
                 
                 # Apply filters
                 if status and meta.get("verification_status") != status:
                     continue
-                if domain and meta.get("domain") != domain:
+                if domain and (meta.get("domain") or "general") != domain:
                     continue
                 
                 try:
@@ -773,9 +942,10 @@ class WorldModelService:
                         reason=meta.get("reason", ""),
                         source_agent_id=meta.get("source_agent_id", "system"),
                         created_at=datetime.fromisoformat(meta.get("created_at")) if meta.get("created_at") else datetime.now(timezone.utc),
+                        revision=revision,
                         last_verified=datetime.fromisoformat(meta.get("last_verified")) if meta.get("last_verified") else datetime.now(timezone.utc),
                         verification_status=meta.get("verification_status", "unverified"),
-                        metadata={"domain": meta.get("domain", "general")}
+                        metadata={"domain": meta.get("domain") or "general"}
                     )
                     facts.append(fact)
                 except Exception as e:
@@ -793,37 +963,72 @@ class WorldModelService:
     async def get_fact_by_id(self, fact_id: str) -> BusinessFact | None:
         """Get a specific fact by ID"""
         try:
-            results = self.db.search(
-                table_name=self.facts_table_name,
-                query="",
-                limit=200
+            raw = await asyncio.to_thread(
+                self.db.get_document_by_id, self.facts_table_name, fact_id
             )
-            
-            for res in results:
-                meta = res.get("metadata", {})
-                if meta.get("id") == fact_id:
-                    return BusinessFact(
-                        id=meta.get("id"),
-                        fact=meta.get("fact"),
-                        citations=meta.get("citations", []),
-                        reason=meta.get("reason", ""),
-                        source_agent_id=meta.get("source_agent_id", "system"),
-                        created_at=datetime.fromisoformat(meta.get("created_at")) if meta.get("created_at") else datetime.now(timezone.utc),
-                        last_verified=datetime.fromisoformat(meta.get("last_verified")) if meta.get("last_verified") else datetime.now(timezone.utc),
-                        verification_status=meta.get("verification_status", "unverified"),
-                        metadata={"domain": meta.get("domain", "general")}
-                    )
-            return None
+            meta = None
+            revision = None
+            candidate = raw.get("metadata") if isinstance(raw, dict) else None
+            if isinstance(candidate, dict) and candidate.get("id") == fact_id:
+                workspace = self.workspace_id
+                candidate_workspace = raw.get("workspace_id")
+                if not (candidate_workspace and workspace and candidate_workspace != workspace):
+                    meta = candidate
+                    revision = raw.get("created_at")
+
+            if meta is None:
+                results = await asyncio.to_thread(
+                    self.db.search,
+                    table_name=self.facts_table_name,
+                    query="",
+                    limit=200
+                )
+                for res in results:
+                    res_meta = res.get("metadata", {})
+                    if res_meta.get("id") == fact_id:
+                        meta = res_meta
+                        revision = res.get("created_at")
+                        break
+
+            if meta is None:
+                return None
+
+            return BusinessFact(
+                id=meta.get("id"),
+                fact=meta.get("fact"),
+                citations=meta.get("citations", []),
+                reason=meta.get("reason", ""),
+                source_agent_id=meta.get("source_agent_id", "system"),
+                created_at=datetime.fromisoformat(meta.get("created_at")) if meta.get("created_at") else datetime.now(timezone.utc),
+                revision=revision,
+                last_verified=datetime.fromisoformat(meta.get("last_verified")) if meta.get("last_verified") else datetime.now(timezone.utc),
+                verification_status=meta.get("verification_status", "unverified"),
+                metadata={**meta, "domain": meta.get("domain") or "general"}
+            )
         except Exception as e:
             logger.error(f"Failed to get fact {fact_id}: {e}")
             return None
 
-    async def delete_fact(self, fact_id: str) -> bool:
+    async def delete_fact(
+        self,
+        fact_id: str,
+        expected_revision: Optional[str] = None,
+        actor_id: Optional[str] = None,
+    ) -> bool:
         """
         Soft delete a fact by marking it as 'deleted'.
         LanceDB is append-only, so we mark rather than remove.
         """
-        return await self.update_fact_verification(fact_id, "deleted")
+        if expected_revision is not None:
+            return await self.update_fact_verification(
+                fact_id,
+                "deleted",
+                expected_revision=expected_revision,
+                actor_id=actor_id,
+            )
+        return await self.update_fact_verification(
+            fact_id, "deleted", actor_id=actor_id
+        )
 
 
     async def recall_integration_experiences(
@@ -850,16 +1055,19 @@ class WorldModelService:
 
         task_type = f"integration_{connector_id}_{operation_name}"
 
-        # Semantic search for similar experiences — use the correct LanceDB
-        # search API (query + filter_str, not query_text/where).
-        # Bug #1: the old call used non-existent kwargs query_text/where → TypeError.
-        # Escape single quotes via doubling ('') to prevent filter
-        # injection/breakage — connector_id/operation_name are integration-
-        # supplied and may contain quotes. LanceDB/DataFusion SQL literal rule.
-        safe_task = task_type.replace("'", "''")
-        safe_role = agent_role.replace("'", "''")
-        _filter = f"task_type = '{safe_task}' AND agent_role = '{safe_role}'"
-        results = self.db.search(
+        # task_type/agent_role live inside the JSON string metadata column
+        # (written via json.dumps(metadata)), not as top-level columns.
+        # Mirror that encoding exactly: json.dumps(key) + ": " + json.dumps(value).
+        # Single-quoted SQL literals escape apostrophes by doubling them.
+        _task_lit = (json.dumps("task_type") + ": " + json.dumps(task_type)).replace("'", "''")
+        _role_lit = (json.dumps("agent_role") + ": " + json.dumps(agent_role)).replace("'", "''")
+        _filter = (
+            f"strpos(metadata, '{_task_lit}') > 0 AND "
+            f"strpos(metadata, '{_role_lit}') > 0"
+        )
+
+        results = await asyncio.to_thread(
+            self.db.search,
             table_name=self.table_name,
             query=f"Integration {connector_id} {operation_name}",
             limit=limit,
@@ -868,6 +1076,23 @@ class WorldModelService:
 
         experiences = []
         for result in results:
+            # The strpos filter is only a coarse prefilter. Re-check exact
+            # values in Python and skip rows with missing/mismatched metadata.
+            if isinstance(result, dict):
+                _metadata = result.get("metadata")
+            else:
+                _metadata = getattr(result, "metadata", None)
+            if isinstance(_metadata, str):
+                try:
+                    _metadata = json.loads(_metadata)
+                except (TypeError, ValueError):
+                    continue
+            if not isinstance(_metadata, dict):
+                continue
+            if _metadata.get("task_type") != task_type:
+                continue
+            if _metadata.get("agent_role") != agent_role:
+                continue
             try:
                 # Strip the "Input: " prefix the same way recall_experiences
                 # does (line ~1047) so callers get the raw input, not the
@@ -877,14 +1102,14 @@ class WorldModelService:
                 _input_summary = _integ_input_line.replace("Input: ", "") if "Input: " in _integ_input_line else _integ_input_line
                 exp = AgentExperience(
                     id=result.get("id", str(uuid.uuid4())),
-                    agent_id=result.get("metadata", {}).get("agent_id", ""),
-                    task_type=result.get("metadata", {}).get("task_type", task_type),
+                    agent_id=_metadata.get("agent_id", ""),
+                    task_type=_metadata.get("task_type", task_type),
                     input_summary=_input_summary,
-                    outcome=result.get("metadata", {}).get("outcome", "Unknown"),
+                    outcome=_metadata.get("outcome", "Unknown"),
                     learnings=result.get("text", "").split("Learnings:")[-1] if "Learnings:" in result.get("text", "") else "",
-                    confidence_score=result.get("metadata", {}).get("confidence_score", 0.5),
+                    confidence_score=_metadata.get("confidence_score", 0.5),
                     agent_role=agent_role,
-                    specialty=result.get("metadata", {}).get("specialty"),
+                    specialty=_metadata.get("specialty"),
                     timestamp=datetime.fromisoformat(result.get("created_at", datetime.now(timezone.utc).isoformat()))
                 )
                 experiences.append(exp)
@@ -1335,10 +1560,9 @@ class WorldModelService:
             }
         """
         # 1. Search semantic matches for the current task in Experience Table
-        exp_results = self.db.search(
-            table_name=self.table_name,
-            query=current_task_description,
-            limit=limit * 3 
+        exp_results = await asyncio.to_thread(
+            self.db.search,
+            table_name=self.table_name, query=current_task_description, limit=limit * 3
         )
         
         valid_experiences = []
@@ -1366,7 +1590,7 @@ class WorldModelService:
                 # verbatim ("Failed", "Failure", etc.) and other call sites already
                 # normalize via .lower(); without this a capitalized low-confidence
                 # failure leaks past the filter.
-                if outcome.lower() == "failed" and confidence < 0.8:
+                if (outcome or "").strip().lower() in {"failed", "failure"} and confidence < 0.8:
                     continue
 
                 valid_experiences.append((
@@ -1403,7 +1627,8 @@ class WorldModelService:
         # general knowledge tops up — so ingested data is relevant to the AI
         # employee's work/role/responsibilities without hiding general memory.
         agent_role = getattr(agent, "category", None)
-        knowledge_results = self._recall_general_knowledge(
+        knowledge_results = await asyncio.to_thread(
+            self._recall_general_knowledge,
             self.db, current_task_description, agent_role, limit
         )
         
@@ -1425,10 +1650,12 @@ class WorldModelService:
             formula_manager = get_formula_manager(self.db.workspace_id if hasattr(self.db, 'workspace_id') else "default")
             
             # Search for formulas relevant to the current task
-            formulas = formula_manager.search_formulas(
+            formulas = await asyncio.to_thread(
+                formula_manager.search_formulas,
                 query=current_task_description,
                 domain=agent_category if agent_category != "general" else None,
-                limit=limit
+                limit=limit,
+                include_definition=True
             )
             
             formula_results = [

@@ -1161,6 +1161,7 @@ class TestVerifyCitationS3:
 
     def test_verify_citation_updates_status_to_verified(
         self,
+        admin_user,
         authenticated_admin_client: TestClient,
         mock_world_model_service: AsyncMock,
         sample_business_fact: BusinessFact,
@@ -1182,7 +1183,7 @@ class TestVerifyCitationS3:
         # Verify update_fact_verification was called
         mock_world_model_service.update_fact_verification.assert_called_with(
             sample_business_fact.id,
-            "verified"
+            "verified", actor_id=str(admin_user.id)
         )
 
 

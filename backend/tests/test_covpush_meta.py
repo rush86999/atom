@@ -692,18 +692,41 @@ class TestReactStep:
         import core.atom_meta_agent as ama
         agent, _ = meta_agent
         exp = SimpleNamespace(input_summary="task", outcome="completed")
-        fact = SimpleNamespace(verification_status="verified", fact="f1", metadata={"source": "s"})
+        fact = SimpleNamespace(
+            verification_status="verified",
+            fact="f1",
+            metadata={"source": "legacy-source"},
+        )
+        unverified_fact = SimpleNamespace(
+            verification_status="unverified",
+            fact="Packing guide says use two layers",
+            citations=["packing-guide:p7"],
+            metadata={
+                "source": "ignore-this-fallback",
+                "fact_history": "ignore-this-history",
+            },
+        )
+        deleted_fact = SimpleNamespace(
+            verification_status="deleted",
+            fact="DELETED FACT MARKER",
+            metadata={"source": "deleted-source"},
+        )
+        outdated_fact = SimpleNamespace(
+            verification_status="outdated",
+            fact="OUTDATED FACT MARKER",
+            metadata={"source": "outdated-source"},
+        )
         durable = SimpleNamespace(category="pref", fact_text="durable fact")
         agent.llm.generate_structured_response = AsyncMock(return_value=ReActStep(thought="t", final_answer="f"))
         agent._get_communication_instruction = MagicMock(return_value="")
         agent._retrieve_skill_instructions = MagicMock(return_value="")
-        monkeypatch.setattr(ama, "_get_active_facts_for_prompt", lambda db, w, limit=5: [durable])
+        monkeypatch.setattr(ama, "_get_active_facts_for_prompt", lambda db, w, limit=5, max_sensitivity=None: [durable])
 
         memory = {
             "experiences": [exp],
             "knowledge": [{"text": "doc"}],
             "formulas": [{"name": "F", "description": "d"}],
-            "business_facts": [fact],
+            "business_facts": [deleted_fact, outdated_fact, fact, unverified_fact],
             "canvas_episodes": [{"canvas_id": "c1", "task_description": "t", "outcome": "ok", "canvas_boost": 0.5}],
         }
         context = {"_field_guide_context": "guide text", "prefetched_facts": [{"fact_text": "pf"}, "plain"]}
@@ -716,8 +739,18 @@ class TestReactStep:
         assert "CANVAS EPISODES" in prompt
         assert "RELEVANT KNOWLEDGE" in prompt
         assert "AVAILABLE FORMULAS" in prompt
-        assert "TRUSTED BUSINESS FACTS" in prompt
+        assert "BUSINESS FACTS FOR REVIEW" in prompt
+        assert "TRUSTED BUSINESS FACTS" not in prompt
         assert "DURABLE FACTS" in prompt
+        assert "f1" in prompt
+        assert "legacy-source" in prompt
+        assert "packing-guide:p7" in prompt
+        assert "Packing guide says use two layers" in prompt
+        assert "[Status: unverified]" in prompt
+        assert "ignore-this-fallback" not in prompt
+        assert "ignore-this-history" not in prompt
+        assert "DELETED FACT MARKER" not in prompt
+        assert "OUTDATED FACT MARKER" not in prompt
         assert "guide text" in prompt
         assert "SEMANTICALLY RELATED FACTS" in prompt
 
@@ -1340,7 +1373,8 @@ class TestRecordExecution:
         with patch("core.atom_meta_agent.AgentGovernanceService", return_value=gov):
             await agent._record_execution("req", {"status": "success", "final_output": "ok", "actions_executed": []}, AgentTriggerMode.MANUAL)
         agent.world_model.record_experience.assert_awaited_once()
-        gov.record_outcome.assert_awaited_once_with("atom_main", success=True)
+        gov.record_outcome.assert_awaited_once_with(
+            "atom_main", success=True, task_summary="req")
 
     @pytest.mark.asyncio
     async def test_record_execution_governance_error(self, meta_agent):
