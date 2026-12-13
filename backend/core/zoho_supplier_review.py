@@ -187,7 +187,7 @@ def _check_bill_taxes(bill, tax_total):
             )
         )
     if sum(amounts) != _exact_cents(tax_total, "tax_total"):
-        raise ValueError("bill taxes do not match tax_total")
+        raise ValueError("The tax amounts on the bill do not add up to its stated tax total.")
 
 
 def _preserve(value):

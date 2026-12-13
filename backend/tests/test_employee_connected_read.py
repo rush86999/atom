@@ -260,27 +260,32 @@ def test_tax_included_in_review_total_and_bounded_fields():
 
 
 @pytest.mark.parametrize(
-    "bill_total, order_values, receipt_values, correction, message, review_code", [
-    (44, {}, {}, {}, "bill total does not reconcile", "bill_total_mismatch"),
-    (43, {"total": 44}, {}, {"total": 43},
+    "bill_total, bill_values, order_values, receipt_values, correction, message, review_code", [
+    (44, {}, {}, {}, {}, "bill total does not reconcile", "bill_total_mismatch"),
+    (43, {}, {"total": 44}, {}, {"total": 43},
      "order total conflicts with bill", "order_total_mismatch"),
-    (43, {"shipping_charge": 6}, {}, {"shipping_charge": 5},
+    (43, {}, {"shipping_charge": 6}, {}, {"shipping_charge": 5},
      "order shipping_charge conflicts with bill", "order_shipping_charge_mismatch"),
-    (43, {"tax_total": 4}, {}, {"tax_total": 3},
+    (43, {}, {"tax_total": 4}, {}, {"tax_total": 3},
      "order tax_total conflicts with bill", "order_tax_total_mismatch"),
-    (43, {"is_inclusive_tax": True}, {}, {"is_inclusive_tax": False},
+    (43, {}, {"is_inclusive_tax": True}, {}, {"is_inclusive_tax": False},
      "order is_inclusive_tax conflicts with bill", "order_is_inclusive_tax_mismatch"),
-    (43, {}, {"bills": [{"bill_id": "999"}]}, {"bills": [{"bill_id": "501"}]},
+    (43, {}, {}, {"bills": [{"bill_id": "999"}]}, {"bills": [{"bill_id": "501"}]},
      "receipt bill link requires review", "receipt_bill_link_mismatch"),
-    (43, {}, {"is_void": True}, {"is_void": False},
+    (43, {}, {}, {"is_void": True}, {"is_void": False},
      "void supplier receipt or linked bill", "receipt_void"),
-    (43, {}, {"total_quantity_received": 9}, {"total_quantity_received": 10},
+    (43, {}, {}, {"total_quantity_received": 9}, {"total_quantity_received": 10},
      "receipt quantity total requires review", "receipt_quantity_total_mismatch"),
+    (43, {"taxes": [{"tax_name": "Tax", "tax_amount": 3.01}]}, {}, {},
+     {"taxes": [{"tax_name": "Tax", "tax_amount": 3}]},
+     "The tax amounts on the bill do not add up to its stated tax total.",
+     "bill_tax_breakdown_mismatch"),
 ])
 def test_corrected_bill_rechecks_original_records(
-        route_env, monkeypatch, bill_total, order_values, receipt_values,
+        route_env, monkeypatch, bill_total, bill_values, order_values, receipt_values,
         correction, message, review_code):
     bill = _bill(total=bill_total)
+    bill.update(bill_values)
     order = _order()
     order.update(order_values)
     receipt = _receipt()
@@ -310,7 +315,9 @@ def test_corrected_bill_rechecks_original_records(
     stale = client.post(path, json=dict(body, expected_operation_id="wrong"))
     assert stale.status_code == 409
     assert len(reads) == 3
-    if receipt_values:
+    if bill_values:
+        bill.update(correction)
+    elif receipt_values:
         receipt.update(correction)
     elif order_values:
         order.update(correction)

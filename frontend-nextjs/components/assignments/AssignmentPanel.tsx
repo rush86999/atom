@@ -3016,6 +3016,7 @@ export function AssignmentPanel({
             const reviewCodeReasons = new Map<string, string>([
               ['bill_total_mismatch', 'Bill total did not match the calculation.'],
               ['bill_subtotal_mismatch', 'Bill subtotal did not match its line items.'],
+              ['bill_tax_breakdown_mismatch', 'Bill tax amounts did not add up to the stated tax total.'],
               ['order_subtotal_mismatch', 'Purchase order subtotal did not match its line items.'],
               ['order_tax_total_mismatch', 'Purchase order tax total did not match the bill.'],
               ['order_is_inclusive_tax_mismatch', 'Purchase order tax treatment did not match the bill.'],
