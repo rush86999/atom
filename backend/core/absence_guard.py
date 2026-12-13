@@ -13,7 +13,7 @@ exists.
 """
 
 import re
-from typing import List
+from typing import List, Optional
 
 from core.plan_relevance import content_tokens
 
@@ -221,6 +221,78 @@ _POSITIVE_HIT_RE = re.compile(
     r"\b(\d+)\s+(?:result|match|hit|row|message)s?\b", re.IGNORECASE
 )
 
+#: The narrow datasets.find_all bridge: a standalone rendered zero-match
+#: scan is the exact-count evidence for the value it searched. It is
+#: deliberately STRUCTURAL — the claim sentence form, header value,
+#: complete counts, and zero-match line must all line up exactly. No generic
+#: marker, token overlap, or substring match can take this path.
+_FIND_ALL_CLAIM_RE = re.compile(
+    r"^\s*no\s+spreadsheet\s+cell\s+contains\s+(?P<value>.+?)\.\s*$",
+    re.IGNORECASE)
+_FIND_ALL_HEADER_RE = re.compile(
+    r"^FIND ALL RESULTS \(datasets\.find_all, value='(?P<value>[^'\n]*)'\):$")
+_FIND_ALL_COMPLETE_RE = re.compile(
+    r"^\s{2}complete scan: [1-9]\d* file\(s\), [1-9]\d* sheet\(s\)$")
+_FIND_ALL_ZERO_RE = re.compile(
+    r"^\s{2}0 cell matches — the value appears in no cell of the "
+    r"spreadsheet\(s\) scanned above\.$")
+
+#: A block carrying the structured header is exact-count evidence. Such a
+#: block may only be covered through the structural proof below — never by
+#: the generic marker/token path.
+_FIND_ALL_STRUCTURED_RE = re.compile(
+    r"FIND ALL RESULTS \(datasets\.find_all,")
+
+
+def _find_all_structural_block(tool_block: str) -> Optional[str]:
+    """Return the exact rendered result, tolerating ONLY the exact
+    ``_with_grounding`` suffix that Chat appends.
+
+    This is deliberately not a general splitter: a suffix is removed only
+    when the block ends with ``"\\n\\n" + _GROUNDING_RULE`` from
+    ``core.chat_tool_planner``. The rule is imported lazily, and an
+    unavailable import fails closed.
+    """
+    stripped = tool_block.rstrip("\n")
+    if len(stripped.splitlines()) == 3:
+        return stripped
+    try:
+        from core.chat_tool_planner import _GROUNDING_RULE
+    except Exception:
+        return None
+    suffix = "\n\n" + _GROUNDING_RULE
+    if not tool_block.endswith(suffix):
+        return None
+    candidate = tool_block[:-len(suffix)].rstrip("\n")
+    if len(candidate.splitlines()) != 3:
+        return None
+    return candidate
+
+
+def _find_all_exact_absence_covered(claim: str, tool_block: str) -> bool:
+    """True only for the exact rendered zero-match scan of the claim's value.
+
+    The block must be that one standalone result (three lines, no wrapper,
+    no extra block) — or that result plus the exact ``_with_grounding``
+    suffix Chat appends — with no file filter, positive hits, error,
+    incomplete line, or missing/zero counts. The searched value must equal
+    the value in the claim's exact "No spreadsheet cell contains <value>."
+    form.
+    """
+    claim_match = _FIND_ALL_CLAIM_RE.match(claim)
+    if not claim_match:
+        return False
+    structural = _find_all_structural_block(tool_block)
+    if structural is None:
+        return False
+    lines = structural.splitlines()
+    header = _FIND_ALL_HEADER_RE.match(lines[0])
+    if not header or header.group("value") != claim_match.group("value"):
+        return False
+    return bool(
+        _FIND_ALL_COMPLETE_RE.match(lines[1])
+        and _FIND_ALL_ZERO_RE.match(lines[2]))
+
 
 def _claims_covered(claim: str, tool_block: str) -> bool:
     """True only when the evidence SUPPORTS an absence claim over its scope.
@@ -243,6 +315,13 @@ def _claims_covered(claim: str, tool_block: str) -> bool:
     """
     if not tool_block:
         return False
+    # The exact find_all sentence form is bridged ONLY by the strict
+    # standalone shape. Any block carrying a datasets.find_all header is
+    # gated here: a filter, extra/mixed content, wrong value, positive hit,
+    # error, incomplete scan, missing counts, or another claim all stay
+    # uncovered rather than falling through to legacy token rules.
+    if _FIND_ALL_STRUCTURED_RE.search(tool_block):
+        return _find_all_exact_absence_covered(claim, tool_block)
     if not any(m in tool_block for m in _COVERAGE_MARKERS):
         return False
     # FILE-EVIDENCE SCOPE (2026-10-01 live, replay-retry2 22:43): a

@@ -21,11 +21,18 @@ C,60,Open
    For **READY**, choose **Score**, **is at least**, and `80`. Give the rule
    a reason such as “Meets training threshold.” Leave the policy summary
    to Atom and choose **Save decision rules**.
-4. Enter `all rows` and select **Assess**. Check each decision against
-   the roster. A and B should be ready. C needs review because no rule matches.
+4. Enter `all rows` and select **Assess**. In the **Evidence** column,
+   expand **Why?** beside A. Check that row 2 shows A’s score of 85 and
+   that **Decision basis** explains why A is ready. B should also be
+   ready. C needs review because no rule matches.
 5. Only after checking the draft, select **Approve this assessment** and
    **Use decisions**. Approval applies to this assessment. It does not
    enroll anyone in a course.
+
+Opening evidence does not approve or change a record. Check **Still needed**
+for unresolved questions. If the evidence is missing or conflicts with the
+source, verify the record and assess again before approving. When reporting
+a discrepancy, include the subject, row and evidence ID.
 
 ## Correct the threshold
 
@@ -37,7 +44,8 @@ you change a rule. If an older summary shows the wrong threshold, clear
 the summary and save to generate it again. Atom treats text matching the
 generated summary as automatic when it reloads the rules.
 
-Rules run in order. The first complete match wins. Check a record just
+Rules run in order. A match can decide only if missing information in an
+earlier rule could not change the outcome. Check a record just
 below the threshold, one exactly at it and one with a missing score
 before applying a policy to real work.
 
@@ -64,3 +72,88 @@ The edit changes the Canvas snapshot. The original file stays unchanged.
 If the field is read-only, ask the data owner to correct the source and
 bind the corrected file. If the data is correct but no rule covers it,
 keep the record in review unless a policy owner confirms a rule change.
+
+## Review stock with ordered rules
+
+Use [stock.csv](../../sample-workspace/stock.csv) to classify seven fictional
+items. The exercise ends with a reviewed list. It creates no orders and
+changes no inventory system.
+
+1. Open a new blank Canvas and attach an agent. You can reuse the agent
+   from [the sample workspace](quick-start.md). In **Data operations**,
+   enable table operations if prompted and use **Bind CSV/XLSX** to load
+   the file.
+2. Set **Row ID / subject** to **SKU**, **Measure / amount** to **Units**
+   and **Status** to **Status**. Under **Editable fields**, select **Units**
+   and **Status**. Enter `HOLD, LOW, OK, REVIEW` for **Decision labels**.
+3. Use **Add rule** three times in the order below. Leave the policy
+   summary automatic. Choose **Save decision rules**, reopen the Canvas
+   and check the order before assessing.
+
+| Decision | Field | Condition | Value | Reason |
+| --- | --- | --- | --- | --- |
+| HOLD | Status | is | Hold | A hold overrides stock level |
+| LOW | Units | is at most | 5 | At or below the reorder threshold |
+| OK | Units | is greater than | 5 | Above the reorder threshold |
+
+Enter `all rows` and choose **Assess**. Expect a partial result with no
+approval button. D has no unit count. E has zero units, but its blank
+status leaves open the possibility of a hold. Check that Canvas asks
+you to confirm **Units** for D and **Status** for E.
+
+For this exercise, a stock check confirms that D has seven units and E
+is on hold. In a real workflow, verify both facts with the source owner.
+
+| Row (header is 1) | Column | Value |
+| --- | --- | --- |
+| 5 | Units | 7 |
+| 6 | Status | Hold |
+
+Use **Apply edit** for each change. Reopen the Canvas and assess all rows
+again. Compare the draft with the expected groups before selecting
+**Approve this assessment** and **Use decisions**.
+
+| Decision | Items | What to verify |
+| --- | --- | --- |
+| HOLD | A, E, G | The hold applies at both zero and twenty units. |
+| LOW | B, F | Five is included. Zero is a real count. |
+| OK | C, D | Six and seven are above the threshold. |
+
+Only D and E should change after the edits. The original CSV still has
+two blanks. The corrections belong to the Canvas snapshot.
+
+## Check what an approval covers
+
+Before approving, compare the record IDs, decisions and evidence with
+the source. A completed assessment can still contain records marked
+**REVIEW**. Approval accepts the listed decisions, including any referrals
+for review. It does not supply missing facts. If a decision depends on
+information you can verify, correct the snapshot and assess again first.
+
+For example, a library may have separate copies numbered `0007` and
+`7`. Keep the IDs as text. Check that each copy has its own evidence row.
+If one copy has no recorded condition, leave it in review until someone
+checks it. An overdue count of zero cannot tell you whether it needs repair.
+
+If Atom cannot confirm the approval, reopen the Canvas and check **Data
+operations** before trying again. **Use decisions** reads the current
+authorized assessment. Check its execution reference against the assessment
+you reviewed. If the source, rules or assessment changed, review the new
+result before using it.
+
+## Trace a correction after reopening the Canvas
+
+Open **Version history** and select **Activity**. Expand the changed cells
+under **Table edit** to see who changed which value. If the edit includes
+a **Saved assessment**, check its source revision. Several edits can carry
+the same earlier assessment until someone assesses the records again.
+
+In the stock example, both edits can show D and E as **REVIEW**. Expand
+**Approved assessment** on the approval entry to check that D became
+**OK** and E became **HOLD**. Compare the execution IDs and digests, and
+keep the approver and audit ID with your review notes.
+
+Opening these details leaves the Canvas unchanged. A history entry shows
+what was recorded at the time. Use **Data operations** and **Use decisions**
+to check what is authorized now. If an entry lacks assessment details,
+check the original evidence before relying on it.

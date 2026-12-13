@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback, useEffect, useMemo, useRef, useState,
+} from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -78,9 +80,56 @@ function userFacingError(err: unknown, fallback: string): string {
   return fallback;
 }
 
+function summaryTimestamp(
+  value?: string | null,
+): { iso: string; text: string } | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const timestamp = new Date(value);
+  if (Number.isNaN(timestamp.getTime())) return null;
+  return {
+    iso: value,
+    text: timestamp.toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }),
+  };
+}
+
 function sourceKey(source: AssignmentSource): string {
   if (source.document_id) return `document:${source.document_id}`;
   return `${source.dataset_name || ""}::${source.sheet || ""}`;
+}
+
+function SelectedSourceName({
+  source,
+  testId,
+}: {
+  source?: AssignmentSource | null;
+  testId: string;
+}) {
+  const name = source?.file_name || source?.dataset_name;
+  if (!name) return null;
+  return (
+    <p
+      className="min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere] text-[10px] text-muted-foreground"
+      data-testid={testId}
+    >
+      {name}
+      {source?.sheet ? ` / ${source.sheet}` : ""}
+    </p>
+  );
+}
+
+function answerSelectionScopeKey(runId: string, questionId: string): string {
+  return `${runId}::${questionId}`;
+}
+
+function isVerifiedPriceLookupGap(gap: any): boolean {
+  return Boolean(gap) && gap.concept === "verified_price_lookup";
 }
 
 function realSourceColumns(source: AssignmentSource | null): string[] {
@@ -213,6 +262,162 @@ function rowCountValue(value: unknown): number | null {
     return Number.isSafeInteger(parsed) ? parsed : null;
   }
   return null;
+}
+
+const CANONICAL_UTC_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function canonicalUtcDate(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const match = CANONICAL_UTC_DATE.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [
+    31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
+  ];
+  if (
+    year < 1 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInMonth[month - 1]
+  ) {
+    return null;
+  }
+  return value;
+}
+
+function utcDateKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+type DatedPriceRow = {
+  validTo: string;
+  sheet: string;
+  row: number;
+};
+
+function datedPriceRows(steps: AssignmentStep[]): DatedPriceRow[] {
+  const rows: DatedPriceRow[] = [];
+  const seen = new Set<string>();
+  for (const step of steps) {
+    if ("historical_result" in step && step.historical_result === true) continue;
+    if (step.status !== "applied" || !step.price_proof) continue;
+    const proof = step.price_proof;
+    const proofRows = new Set(Array.isArray(proof.rows) ? proof.rows : []);
+    const rowDates = Array.isArray(proof.row_dates) ? proof.row_dates : [];
+    for (const rowDate of rowDates) {
+      if (!rowDate || !Number.isInteger(rowDate.row) || rowDate.row < 1) {
+        continue;
+      }
+      const validTo = canonicalUtcDate(rowDate.valid_to);
+      if (!validTo) continue;
+      if (!proofRows.has(rowDate.row)) continue;
+      const sheet = textValue(proof.sheet) || "Unknown sheet";
+      const key = `${validTo}:${sheet}:${rowDate.row}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push({ validTo, sheet, row: rowDate.row });
+    }
+  }
+  return rows;
+}
+
+function SavedPriceWarning({ steps }: { steps: AssignmentStep[] }) {
+  const [todayUtc, setTodayUtc] = useState(() => utcDateKey(new Date()));
+  const datedRows = useMemo(() => datedPriceRows(steps), [steps]);
+  const hasDatedRows = datedRows.length > 0;
+  const lapsedRows = useMemo(
+    () => datedRows.filter((row) => row.validTo < todayUtc),
+    [datedRows, todayUtc],
+  );
+
+  useEffect(() => {
+    if (!hasDatedRows) return;
+    const refreshDate = () => {
+      const next = utcDateKey(new Date());
+      setTodayUtc((current) => current === next ? current : next);
+    };
+    let midnightTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleMidnight = () => {
+      if (midnightTimer) clearTimeout(midnightTimer);
+      const now = new Date();
+      const nextMidnight = Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate() + 1,
+      );
+      midnightTimer = setTimeout(() => {
+        refreshDate();
+        scheduleMidnight();
+      }, Math.max(0, nextMidnight - now.getTime()));
+    };
+    const handleClockChange = () => {
+      refreshDate();
+      scheduleMidnight();
+    };
+    refreshDate();
+    scheduleMidnight();
+    window.addEventListener("focus", handleClockChange);
+    document.addEventListener("visibilitychange", handleClockChange);
+    return () => {
+      if (midnightTimer) clearTimeout(midnightTimer);
+      window.removeEventListener("focus", handleClockChange);
+      document.removeEventListener("visibilitychange", handleClockChange);
+    };
+  }, [hasDatedRows]);
+
+  if (!lapsedRows.length) return null;
+  const earliestDate = lapsedRows.reduce(
+    (earliest, row) => row.validTo < earliest ? row.validTo : earliest,
+    lapsedRows[0].validTo,
+  );
+  const earliestRows = lapsedRows
+    .filter((row) => row.validTo === earliestDate)
+    .sort((left, right) =>
+      left.sheet.localeCompare(right.sheet) || left.row - right.row);
+  const visibleEarliestRows = earliestRows.slice(0, 3);
+  const remainingEarliestRows =
+    earliestRows.length - visibleEarliestRows.length;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      aria-label="Saved price warning"
+      className="mb-1 space-y-0.5 rounded border border-amber-300 bg-amber-50 p-2 text-[10px] text-amber-800"
+      data-testid="assignment-saved-price-warning"
+    >
+      <p className="flex items-center gap-1 font-medium">
+        <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+        Saved price date needs review
+      </p>
+      <p>
+        Earliest lapsed date:{" "}
+        <span className="font-semibold">{earliestDate}</span> UTC
+      </p>
+      <ul className="space-y-0.5">
+        {visibleEarliestRows.map((row) => (
+          <li key={`${row.sheet}:${row.row}`} className="break-words">
+            Sheet: {row.sheet} · Row {row.row}
+          </li>
+        ))}
+      </ul>
+      {remainingEarliestRows > 0 && (
+        <p>
+          and {remainingEarliestRows} more distinct sheet/row reference
+          {remainingEarliestRows === 1 ? "" : "s"} remaining on this date.
+        </p>
+      )}
+      <p>
+        Recheck the source and prepare a new quote before using the quote or
+        draft.
+      </p>
+    </div>
+  );
 }
 
 function reviewLessons(value: unknown): ReviewLesson[] {
@@ -437,8 +642,23 @@ export function AssignmentPanel({
   const [sources, setSources] = useState<AssignmentSource[]>([]);
   const [agents, setAgents] = useState<AssignmentAgent[]>([]);
   const [sourcesLoading, setSourcesLoading] = useState(true);
+  const [sourceQuery, setSourceQuery] = useState("");
+  const [sourceSearchLoading, setSourceSearchLoading] = useState(false);
+  const [sourceSearchNotice, setSourceSearchNotice] = useState<string | null>(
+    null,
+  );
+  const [sourceSearchError, setSourceSearchError] = useState<string | null>(
+    null,
+  );
+  const sourceRequest = useRef(0);
   const [selectedSourceKey, setSelectedSourceKey] = useState("");
   const [selectedSourceKeys, setSelectedSourceKeys] = useState<string[]>([]);
+  const [defaultAnswerSourceKey, setDefaultAnswerSourceKey] = useState("");
+  const [answerSourceKeys, setAnswerSourceKeys] = useState<
+    Record<string, string>
+  >({});
+  const newAssignmentSourceRef = useRef<HTMLSelectElement>(null);
+  const focusNewAssignmentSourceRef = useRef(false);
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [measure, setMeasure] = useState("");
   const [customMeasure, setCustomMeasure] = useState("");
@@ -463,6 +683,7 @@ export function AssignmentPanel({
     scopeQuery: "",
     employeeDecides: false,
   });
+  const [correctsRunId, setCorrectsRunId] = useState("");
   const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum">("guided");
   const [quoteLines, setQuoteLines] = useState<QuoteLineDraft[]>([
     emptyQuoteLine(),
@@ -482,6 +703,7 @@ export function AssignmentPanel({
   const [quotePriceCurrencyConfirmed, setQuotePriceCurrencyConfirmed] =
     useState(false);
   const [rowFilterColumn, setRowFilterColumn] = useState("");
+  const [rowLabelColumn, setRowLabelColumn] = useState("");
   const [rowFilterValue, setRowFilterValue] = useState("");
   const [pendingLaunch, setPendingLaunch] = useState<LaunchIntent | null>(null);
   const [launchReady, setLaunchReady] = useState(false);
@@ -491,6 +713,7 @@ export function AssignmentPanel({
     try {
       const scope = await currentLaunchScope();
       setPendingLaunch(readLaunchIntent(scope));
+      setCorrectsRunId("");
       setLaunchReady(true);
     } catch (err) {
       setError(userFacingError(err, "Original task submission could not be inspected."));
@@ -528,10 +751,16 @@ export function AssignmentPanel({
   }, []);
 
   const refreshSources = useCallback(async () => {
+    const request = ++sourceRequest.current;
     setSourcesLoading(true);
+    setSourceSearchLoading(false);
+    setSourceSearchNotice(null);
+    setSourceSearchError(null);
     try {
       const rows = await listAssignmentSources();
+      if (request !== sourceRequest.current) return;
       setSources(rows);
+      setDefaultAnswerSourceKey(rows[0] ? sourceKey(rows[0]) : "");
       setSelectedSourceKey((current) => {
         if (current && rows.some((row) => sourceKey(row) === current)) {
           return current;
@@ -544,11 +773,56 @@ export function AssignmentPanel({
         return kept.length ? kept : (available[0] ? [available[0]] : []);
       });
     } catch (err) {
-      setError(userFacingError(err, "Could not load the data catalog"));
+      if (request === sourceRequest.current) {
+        setError(userFacingError(err, "Could not load the data catalog"));
+      }
     } finally {
-      setSourcesLoading(false);
+      if (request === sourceRequest.current) setSourcesLoading(false);
     }
   }, []);
+
+  const searchSources = useCallback(async () => {
+    const query = sourceQuery.trim();
+    if (!query) return;
+    const request = ++sourceRequest.current;
+    setSourcesLoading(false);
+    setSourceSearchLoading(true);
+    setSourceSearchNotice(null);
+    setSourceSearchError(null);
+    try {
+      const rows = await listAssignmentSources(query);
+      if (request !== sourceRequest.current) return;
+      // Search results are additive: keep every existing row and its order,
+      // and only append sources whose sourceKey is not already present.
+      setSources((current) => {
+        const known = new Set(current.map(sourceKey));
+        const additions = rows.filter((row) => {
+          const key = sourceKey(row);
+          if (known.has(key)) return false;
+          known.add(key);
+          return true;
+        });
+        return additions.length ? [...current, ...additions] : current;
+      });
+      setSourceSearchNotice(
+        rows.length
+          ? `Found ${rows.length} matching source${
+              rows.length === 1 ? "" : "s"
+            }. Choose a result in the source lists below; existing selections `
+            + "are unchanged."
+          : `No files or sheets matched "${query}". Existing source options `
+            + "are unchanged."
+      );
+    } catch (err) {
+      if (request !== sourceRequest.current) return;
+      setSourceSearchError(
+        userFacingError(err, "Could not search data sources.")
+        + " Existing source options are unchanged.",
+      );
+    } finally {
+      if (request === sourceRequest.current) setSourceSearchLoading(false);
+    }
+  }, [sourceQuery]);
 
   const refreshAgents = useCallback(async () => {
     try {
@@ -595,6 +869,7 @@ export function AssignmentPanel({
 
   useEffect(() => {
     setRowFilterColumn("");
+    setRowLabelColumn("");
     setRowFilterValue("");
     setQuotePriceMapping({
       item_column: "",
@@ -604,6 +879,19 @@ export function AssignmentPanel({
     setQuotePriceCurrencyMode("column");
     setQuotePriceCurrencyConfirmed(false);
   }, [selectedSourceKey]);
+
+  useEffect(() => {
+    if (!focusNewAssignmentSourceRef.current) return;
+    const select = newAssignmentSourceRef.current;
+    if (!select || select.disabled) return;
+    select.focus();
+    focusNewAssignmentSourceRef.current = false;
+  }, [
+    startDraft.employeeDecides,
+    startDraft.discover,
+    sources.length,
+    sourcesLoading,
+  ]);
 
   useEffect(() => {
     setQuotePriceCurrencyConfirmed(false);
@@ -647,6 +935,10 @@ export function AssignmentPanel({
 
   const selectedSource =
     sources.find((source) => sourceKey(source) === selectedSourceKey) || null;
+  const completedSummaries = summaries.filter(
+    (item) =>
+      item.assignment.state === "completed" || item.status === "completed"
+  );
   const quoteSourceColumns = realSourceColumns(selectedSource);
   const quotePriceColumns = (selectedSource?.numeric_columns || []).filter(
     (column) =>
@@ -732,6 +1024,11 @@ export function AssignmentPanel({
     && (measure === "__count__"
       || (measure !== "" && measure !== "__custom__"
         && Boolean(selectedSource?.numeric_columns?.includes(measure))));
+  const rowLabelIdentityColumn = ordinaryAggregatePath
+    && rowLabelColumn !== ""
+    && rowScopeColumnOptions.includes(rowLabelColumn)
+      ? rowLabelColumn
+      : undefined;
   const rowScopeApplies = Boolean(selectedSource)
     && !startDraft.employeeDecides
     && !startDraft.discover
@@ -834,7 +1131,9 @@ export function AssignmentPanel({
           scopeQuery: "",
           employeeDecides: false,
         });
+        setCorrectsRunId("");
         setRowFilterColumn("");
+        setRowLabelColumn("");
         setRowFilterValue("");
         setQuotePriceCurrencyMode("column");
         setQuotePriceCurrencyConfirmed(false);
@@ -867,6 +1166,7 @@ export function AssignmentPanel({
               content: startDraft.content.trim() || undefined,
             }],
         task_context: taskContext,
+        ...(correctsRunId ? { corrects_run_id: correctsRunId } : {}),
       };
       const measureValue = measure === "__custom__"
         ? customMeasure.trim()
@@ -986,11 +1286,17 @@ export function AssignmentPanel({
           aggregate: measureValue === "__count__"
             ? {
                 operation: "count",
+                ...(rowLabelIdentityColumn
+                  ? { identity_column: rowLabelIdentityColumn }
+                  : {}),
                 ...(aggregateFilters ? { filters: aggregateFilters } : {}),
               }
             : {
                 operation: "sum",
                 value_column: measureValue,
+                ...(rowLabelIdentityColumn
+                  ? { identity_column: rowLabelIdentityColumn }
+                  : {}),
                 ...(aggregateFilters ? { filters: aggregateFilters } : {}),
               },
         };
@@ -1054,6 +1360,7 @@ export function AssignmentPanel({
         scopeQuery: "",
         employeeDecides: false,
       });
+      setCorrectsRunId("");
       setQuoteMode("guided");
       setQuoteLines([emptyQuoteLine()]);
       setQuoteCurrency("");
@@ -1067,6 +1374,7 @@ export function AssignmentPanel({
       setQuotePriceCurrencyMode("column");
       setQuotePriceCurrencyConfirmed(false);
       setRowFilterColumn("");
+      setRowLabelColumn("");
       setRowFilterValue("");
       setMeasure("");
       setCustomMeasure("");
@@ -1097,6 +1405,7 @@ export function AssignmentPanel({
       }
       const result = await runLaunchIntent(current, action);
       finishLaunchIntent(current); setPendingLaunch(null);
+      setCorrectsRunId("");
       if (result.cancelled === true) {
         setNotice("The original submission was discarded. No task was started.");
       } else {
@@ -1134,6 +1443,34 @@ export function AssignmentPanel({
 
   const step = detail ? currentStep(detail) : undefined;
   const openGaps = detail?.open_gaps ?? [];
+  const primaryOpenObligation =
+    detail?.employee_job?.open_obligations?.[0] ?? null;
+  const answerScopeKey = detail && primaryOpenObligation
+    ? answerSelectionScopeKey(
+        detail.run_id,
+        String(primaryOpenObligation.question_id ?? ""),
+      )
+    : "";
+  const storedAnswerSourceKey = answerScopeKey
+    ? answerSourceKeys[answerScopeKey] || ""
+    : "";
+  const answerSourceKey = storedAnswerSourceKey
+    && sources.some((source) => sourceKey(source) === storedAnswerSourceKey)
+    ? storedAnswerSourceKey
+    : (defaultAnswerSourceKey
+      && sources.some((source) => sourceKey(source) === defaultAnswerSourceKey)
+      ? defaultAnswerSourceKey
+      : "");
+  const answerSource = sources.find(
+    (source) => sourceKey(source) === answerSourceKey
+  ) || null;
+  const primaryOpenGap = primaryOpenObligation
+    ? openGaps.find(
+        (gap) =>
+          String(gap.question_id) === String(primaryOpenObligation.question_id)
+      )
+    : undefined;
+  const pricePinnedGap = isVerifiedPriceLookupGap(primaryOpenGap);
   const waitingParty = (step?.waiting?.party as string) || "";
   const uncertain = detail?.assignment.steps.find(
     (s) => s.status === "uncertain"
@@ -1197,15 +1534,64 @@ export function AssignmentPanel({
       <div className="space-y-1.5 rounded border bg-slate-50 p-2" data-testid="assignment-start">
         <div className="flex items-center justify-between gap-2">
           <p className="font-medium">Start durable work</p>
-          <button
-            type="button"
-            className="text-[10px] text-indigo-600 underline"
-            onClick={refreshSources}
-            disabled={sourcesLoading}
-          >
-            {sourcesLoading ? "Refreshing data…" : "Refresh data"}
-          </button>
+          <div className="flex items-center gap-2">
+            <form
+              className="flex items-center gap-1"
+              onSubmit={(event) => {
+                event.preventDefault();
+                searchSources();
+              }}
+            >
+              <input
+                value={sourceQuery}
+                onChange={(event) => setSourceQuery(event.target.value)}
+                placeholder="Find a file or sheet"
+                className="w-28 rounded border px-1.5 py-1 text-[10px]"
+                aria-label="Find data sources"
+                data-testid="assignment-source-query"
+              />
+              <button
+                type="submit"
+                className="text-[10px] text-indigo-600 underline disabled:opacity-50"
+                disabled={!sourceQuery.trim()}
+                data-testid="assignment-source-search"
+              >
+                Find sources
+              </button>
+            </form>
+            <button
+              type="button"
+              className="text-[10px] text-indigo-600 underline"
+              onClick={refreshSources}
+              disabled={sourcesLoading}
+            >
+              {sourcesLoading ? "Refreshing data…" : "Refresh data"}
+            </button>
+          </div>
         </div>
+        {sourceSearchLoading ? (
+          <p
+            className="text-[10px] text-muted-foreground"
+            data-testid="assignment-source-search-status"
+          >
+            Finding sources…
+          </p>
+        ) : sourceSearchNotice ? (
+          <p
+            className="text-[10px] text-muted-foreground"
+            data-testid="assignment-source-search-status"
+          >
+            {sourceSearchNotice}
+          </p>
+        ) : null}
+        {sourceSearchError ? (
+          <p
+            className="text-[10px] text-rose-700"
+            data-testid="assignment-source-search-error"
+          >
+            {sourceSearchError}
+          </p>
+        ) : null}
         <textarea
           value={startDraft.objective}
           onChange={(e) =>
@@ -1217,6 +1603,47 @@ export function AssignmentPanel({
           aria-label="Assignment objective"
           data-testid="assignment-objective-input"
         />
+        {!startDraft.employeeDecides && completedSummaries.length ? (
+          <>
+            <details className="rounded border bg-white p-1.5">
+              <summary className="cursor-pointer text-[10px] font-medium">
+                Link a correction
+              </summary>
+              <div className="mt-1 space-y-1">
+                <select
+                  value={correctsRunId}
+                  onChange={(e) => setCorrectsRunId(e.target.value)}
+                  className="w-full rounded border px-1.5 py-1"
+                  aria-label="Corrects assignment"
+                  data-testid="assignment-correction-select"
+                  disabled={busy || pendingLaunch !== null}
+                >
+                  <option value="">None</option>
+                  {completedSummaries.map((item) => (
+                    <option key={item.run_id} value={item.run_id}>
+                      {item.assignment.objective || "Untitled assignment"}
+                      {" · "}
+                      {item.run_id}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-muted-foreground">
+                  The original stays unchanged and no settings are copied.
+                </p>
+              </div>
+            </details>
+            {correctsRunId ? (
+              <p
+                className="rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+                data-testid="assignment-correction-reminder"
+              >
+                This correction will link to run{" "}
+                <span className="break-all font-mono">{correctsRunId}</span>.
+                The original stays unchanged and no settings are copied.
+              </p>
+            ) : null}
+          </>
+        ) : null}
         <select
           value={selectedAgentId}
           onChange={(e) => setSelectedAgentId(e.target.value)}
@@ -1290,12 +1717,13 @@ export function AssignmentPanel({
           </div>
         ) : (
         <select
+          ref={newAssignmentSourceRef}
           value={selectedSourceKey}
           onChange={(e) => {
             setSelectedSourceKey(e.target.value);
             setMeasure("");
           }}
-          className="w-full rounded border px-1.5 py-1"
+          className="w-full min-w-0 max-w-full rounded border px-1.5 py-1"
           aria-label="Authorized data source"
           data-testid="assignment-source-select"
           disabled={startDraft.discover || sourcesLoading || !sources.length}
@@ -1304,6 +1732,8 @@ export function AssignmentPanel({
             <option value="">
               {sourcesLoading ? "Loading data…" : "No data available yet"}
             </option>
+          ) : !selectedSourceKey ? (
+            <option value="">Choose a data source</option>
           ) : null}
           {sources.map((source) => (
             <option key={sourceKey(source)} value={sourceKey(source)}>
@@ -1314,6 +1744,12 @@ export function AssignmentPanel({
           ))}
         </select>
         )}
+        {!startDraft.employeeDecides && !startDraft.discover ? (
+          <SelectedSourceName
+            source={selectedSource}
+            testId="assignment-selected-source-name"
+          />
+        ) : null}
         {!sourcesLoading && !sources.length ? (
           <p className="text-[10px] text-muted-foreground" data-testid="assignment-empty-source-notice">
             {startDraft.employeeDecides ? "When available, upload a CSV or workbook in " : "Upload a CSV or workbook in "}
@@ -1483,6 +1919,28 @@ export function AssignmentPanel({
                 />
               ) : null}
             </div>
+            {ordinaryAggregatePath ? (
+              <div className="space-y-1">
+                <select
+                  value={rowLabelColumn}
+                  onChange={(e) => setRowLabelColumn(e.target.value)}
+                  className="w-full rounded border px-1.5 py-1"
+                  aria-label="Row label column"
+                  data-testid="assignment-row-label-column"
+                >
+                  <option value="">Automatic</option>
+                  {rowScopeColumnOptions.map((column) => (
+                    <option key={column} value={column}>
+                      {column}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-muted-foreground">
+                  Selected label values appear in the report. Choose only
+                  shareable labels.
+                </p>
+              </div>
+            ) : null}
             <p
               className="text-[10px] text-muted-foreground"
               data-testid="assignment-row-scope-note"
@@ -1817,7 +2275,7 @@ export function AssignmentPanel({
                 {rowFilterColumn
                   ? "Check the selected rows before using the total. "
                   : "Sum covers the whole source: every selected row is included. "}
-                This mode is not combined with item lines or advanced JSON.
+                A reply needs one currency across all selected rows. For measurements without a currency, choose Document.
               </p>
             ) : null}
             {quoteMode === "json" ? (
@@ -1867,7 +2325,8 @@ export function AssignmentPanel({
           <input
             type="checkbox"
             checked={startDraft.employeeDecides}
-            onChange={(e) =>
+            onChange={(e) => {
+              setCorrectsRunId("");
               setStartDraft((d) => ({
                 ...d,
                 employeeDecides: e.target.checked,
@@ -1876,8 +2335,8 @@ export function AssignmentPanel({
                   e.target.checked && d.deliverableKind === "document_reply"
                     ? ""
                     : d.deliverableKind,
-              }))
-            }
+              }));
+            }}
             aria-label="Let the employee decide the next work"
             data-testid="assignment-employee-decides-checkbox"
             disabled={isDocumentReply}
@@ -2040,47 +2499,82 @@ export function AssignmentPanel({
         <p className="text-muted-foreground">No durable assignments yet.</p>
       ) : (
         <div className="space-y-1">
-          {summaries.map((item) => (
-            <button
-              key={item.run_id}
-              type="button"
-              data-testid={`assignment-summary-${item.run_id}`}
-              onClick={() => setSelected(item.run_id)}
-              className={`w-full rounded border px-2 py-1.5 text-left ${
-                selected === item.run_id ? "border-indigo-400 bg-indigo-50" : ""
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium">
-                  {item.assignment.objective || "Untitled assignment"}
-                </span>
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                    STATE_STYLES[item.assignment.state] || STATE_STYLES.planned
-                  }`}
-                >
-                  {item.assignment.state}
-                </span>
-              </div>
-              {item.assignment.current_action ? (
-                <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                  Current: {item.assignment.current_action}
-                </p>
-              ) : null}
-              {item.assignment.progress ? (
-                <p
-                  className="mt-0.5 text-[10px] text-muted-foreground"
-                  data-testid="assignment-list-progress"
-                >
-                  {item.assignment.progress.completed_steps}/
-                  {item.assignment.progress.required_steps} steps
-                  {item.assignment.progress.waiting_steps
-                    ? ` · ${item.assignment.progress.waiting_steps} waiting`
-                    : ""}
-                </p>
-              ) : null}
-            </button>
-          ))}
+          {summaries.map((item) => {
+            const objective =
+              item.assignment.objective || "Untitled assignment";
+            const repeats =
+              summaries.filter(
+                (other) =>
+                  (other.assignment.objective || "Untitled assignment")
+                  === objective,
+              ).length > 1;
+            const runPrefix = item.run_id.slice(0, 8);
+            const prefixCollision = summaries.some(
+              (other) =>
+                other.run_id !== item.run_id
+                && other.run_id.slice(0, 8) === runPrefix,
+            );
+            const runLabel = prefixCollision ? item.run_id : runPrefix;
+            const timestamp = summaryTimestamp(item.created_at);
+
+            return (
+              <button
+                key={item.run_id}
+                type="button"
+                data-testid={`assignment-summary-${item.run_id}`}
+                onClick={() => setSelected(item.run_id)}
+                className={`w-full rounded border px-2 py-1.5 text-left ${
+                  selected === item.run_id ? "border-indigo-400 bg-indigo-50" : ""
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-medium">
+                    {objective}
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                      STATE_STYLES[item.assignment.state] || STATE_STYLES.planned
+                    }`}
+                  >
+                    {item.assignment.state}
+                  </span>
+                </div>
+                {repeats ? (
+                  <p
+                    className="mt-0.5 truncate text-[10px] text-muted-foreground"
+                    data-testid={`assignment-summary-identity-${item.run_id}`}
+                  >
+                    {timestamp ? (
+                      <>
+                        <time dateTime={timestamp.iso}>
+                          {timestamp.text}
+                        </time>
+                        {" · "}
+                      </>
+                    ) : null}
+                    Run {runLabel}
+                  </p>
+                ) : null}
+                {item.assignment.current_action ? (
+                  <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                    Current: {item.assignment.current_action}
+                  </p>
+                ) : null}
+                {item.assignment.progress ? (
+                  <p
+                    className="mt-0.5 text-[10px] text-muted-foreground"
+                    data-testid="assignment-list-progress"
+                  >
+                    {item.assignment.progress.completed_steps}/
+                    {item.assignment.progress.required_steps} steps
+                    {item.assignment.progress.waiting_steps
+                      ? ` · ${item.assignment.progress.waiting_steps} waiting`
+                      : ""}
+                  </p>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -2105,6 +2599,23 @@ export function AssignmentPanel({
                 ? ` · teaching ${detail.assignment.teaching_revision}`
                 : ""}
             </p>
+            {detail.corrects_run_id ? (
+              <p className="text-[10px] text-indigo-700">
+                <a
+                  className="underline"
+                  data-testid="assignment-original-link"
+                  href={`/assignments?run=${encodeURIComponent(
+                    detail.corrects_run_id
+                  )}`}
+                >
+                  Open original assignment
+                </a>
+                {" · Run "}
+                <span className="break-all font-mono">
+                  {detail.corrects_run_id}
+                </span>
+              </p>
+            ) : null}
             {detail.employee_job ? (
               <div
                 className="mt-1 rounded bg-slate-50 px-2 py-1 text-[10px]"
@@ -2177,12 +2688,19 @@ export function AssignmentPanel({
                       {detail.employee_job.open_obligations[0]?.question}
                     </p>
                     <select
-                      value={selectedSourceKey}
-                      onChange={(e) => setSelectedSourceKey(e.target.value)}
-                      className="w-full rounded border px-1.5 py-1"
+                      value={answerSourceKey}
+                      onChange={(e) =>
+                        setAnswerSourceKeys((current) => ({
+                          ...current,
+                          [answerScopeKey]: e.target.value,
+                        }))}
+                      className="w-full min-w-0 max-w-full rounded border px-1.5 py-1"
                       aria-label="Source that answers the open question"
                       data-testid="assignment-answer-source-select"
                     >
+                      {!answerSourceKey && sources.length ? (
+                        <option value="">Choose a source</option>
+                      ) : null}
                       {sources.map((source) => (
                         <option key={sourceKey(source)} value={sourceKey(source)}>
                           {source.file_name || source.dataset_name}
@@ -2190,33 +2708,102 @@ export function AssignmentPanel({
                         </option>
                       ))}
                     </select>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      data-testid="assignment-use-source"
-                      disabled={busy || !selectedSource}
-                      onClick={() =>
-                        act(async () => {
-                          const source = selectedSource;
-                          if (!source) return;
-                          await addAssignmentSource(detail.run_id, {
-                            kind: source.kind,
-                            document_id: source.document_id || undefined,
-                            dataset_name: source.dataset_name,
-                            source: source.source,
-                            external_id: source.external_id,
-                            source_version: source.source_version,
-                            sheet: source.sheet,
-                          }, "the user supplied the source named by the open question");
-                          // The authenticated source route owns the
-                          // same-task continuation once it accepts a source
-                          // that settles this question. A second client
-                          // advance would duplicate that consumer call.
-                        }, detail.run_id)
-                      }
-                    >
-                      Use selected source
-                    </Button>
+                    <SelectedSourceName
+                      source={answerSource}
+                      testId="assignment-answer-source-name"
+                    />
+                    {pricePinnedGap ? (
+                      <>
+                        <p
+                          className="rounded border border-amber-300 bg-amber-50 p-1.5 text-[10px]"
+                          data-testid="assignment-verified-price-lookup-guidance"
+                        >
+                          This quote uses the original price sheet. To use a
+                          different sheet, choose it for a new quote. This resets
+                          price mappings, delivery settings and any correction
+                          link in the start form. Check all items and terms before
+                          starting. The original quote stays waiting.
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-auto min-h-9 whitespace-normal py-1.5 max-w-full"
+                          data-testid="assignment-use-source-for-new-quote"
+                          disabled={busy || !answerSource}
+                          onClick={() => {
+                            const source = answerSource;
+                            if (!source) return;
+                            setSelectedSourceKey(sourceKey(source));
+                            setCorrectsRunId("");
+                            setStartDraft((draft) => ({
+                              ...draft,
+                              deliverableKind: "document_reply",
+                              employeeDecides: false,
+                              discover: false,
+                              recipient: "",
+                              correlation: "",
+                            }));
+                            setQuoteMode("guided");
+                            setQuoteUseSourcePrices(true);
+                            setMeasure("");
+                            setCustomMeasure("");
+                            setStandingRecipients("");
+                            setStandingMax("");
+                            setQuotePriceMapping({
+                              item_column: "",
+                              price_column: "",
+                              currency_column: "",
+                            });
+                            setQuotePriceCurrencyMode("column");
+                            setQuotePriceCurrencyConfirmed(false);
+                            setNotice(
+                              "This source is selected for a new quote in the "
+                              + "start form. The original assignment stays "
+                              + "waiting even after you start another quote. "
+                              + "Review the quote items and enter the terms "
+                              + "before starting."
+                            );
+                            focusNewAssignmentSourceRef.current = true;
+                            const select = newAssignmentSourceRef.current;
+                            if (select && !select.disabled) {
+                              select.focus();
+                              focusNewAssignmentSourceRef.current = false;
+                            }
+                          }}
+                        >
+                          Choose this source for a new quote
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-auto min-h-9 whitespace-normal py-1.5 max-w-full"
+                        data-testid="assignment-use-source"
+                        disabled={busy || !answerSource}
+                        onClick={() =>
+                          act(async () => {
+                            const source = answerSource;
+                            if (!source) return;
+                            await addAssignmentSource(detail.run_id, {
+                              kind: source.kind,
+                              document_id: source.document_id || undefined,
+                              dataset_name: source.dataset_name,
+                              source: source.source,
+                              external_id: source.external_id,
+                              source_version: source.source_version,
+                              sheet: source.sheet,
+                            }, "the user supplied the source named by the open question");
+                            // The authenticated source route owns the
+                            // same-task continuation once it accepts a source
+                            // that settles this question. A second client
+                            // advance would duplicate that consumer call.
+                          }, detail.run_id)
+                        }
+                      >
+                        Use selected source
+                      </Button>
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -2469,8 +3056,21 @@ export function AssignmentPanel({
                 .filter((s) => s.status === "applied")
                 .map((s) => (
                   <li key={s.step_id} className="flex items-center gap-1">
-                    <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                    <span>{s.title}</span>
+                    {s.historical_result ? (
+                      <CheckCircle2 className="h-3 w-3 text-muted-foreground" />
+                    ) : (
+                      <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                    )}
+                    <span
+                      className={s.historical_result ? "text-muted-foreground" : undefined}
+                    >
+                      {s.title}
+                    </span>
+                    {s.historical_result ? (
+                      <span className="text-[9px] text-muted-foreground">
+                        Previous
+                      </span>
+                    ) : null}
                   </li>
                 ))}
               {detail.assignment.steps.every((s) => s.status !== "applied") ? (
@@ -2490,9 +3090,11 @@ export function AssignmentPanel({
                       className="text-xs"
                     >
                       <span className="font-medium">
-                        Result: {s.result_value} {s.result_unit || ""}
+                        {s.historical_result ? "Previous result" : "Result"}:{" "}
+                        {s.result_value} {s.result_unit || ""}
                       </span>
-                      {s.result_measure ? (
+                      {s.result_measure
+                      && s.result_measure.trim() !== (s.result_unit || "").trim() ? (
                         <span className="text-muted-foreground">
                           {" "}· {s.result_measure}
                         </span>
@@ -2521,6 +3123,39 @@ export function AssignmentPanel({
                               formulas in the workbook before relying on a new
                               price.
                             </p>
+                            {textValue(s.price_proof.evaluated_date)
+                            || (s.price_proof.row_dates || []).some((rowDate) =>
+                              textValue(rowDate.valid_from)
+                              || textValue(rowDate.valid_to)) ? (
+                              <div
+                                className="space-y-0.5"
+                                data-testid={`assignment-result-price-proof-dates-${s.step_id}`}
+                              >
+                                {textValue(s.price_proof.evaluated_date) ? (
+                                  <p data-testid={`assignment-result-price-proof-checked-${s.step_id}`}>
+                                    {`Checked on ${textValue(s.price_proof.evaluated_date)} UTC`}
+                                  </p>
+                                ) : null}
+                                {(s.price_proof.row_dates || []).map(
+                                  (rowDate, index) => {
+                                    const from = textValue(rowDate.valid_from);
+                                    const to = textValue(rowDate.valid_to);
+                                    if (!from && !to) return null;
+                                    return (
+                                      <p key={`${rowDate.row}:${index}`}>
+                                        {`Row ${rowDate.row}${
+                                          from ? ` · From ${from}` : ""
+                                        }${to ? ` · Through ${to}` : ""}`}
+                                      </p>
+                                    );
+                                  }
+                                )}
+                                <p data-testid={`assignment-result-price-proof-dates-note-${s.step_id}`}>
+                                  These dates apply to the source prices.
+                                  Recheck before using a saved quote.
+                                </p>
+                              </div>
+                            ) : null}
                             <p>Sheet: {s.price_proof.sheet}</p>
                             <p>Price column: {s.price_proof.column}</p>
                             <p>Row numbers: {s.price_proof.rows.join(", ")}</p>
@@ -2547,6 +3182,10 @@ export function AssignmentPanel({
           {detail.assignment.deliverables.length ? (
             <div data-testid="assignment-deliverables">
               <p className="mb-1 font-medium">Artifacts</p>
+              <SavedPriceWarning
+                key={detail.run_id}
+                steps={detail.assignment.steps}
+              />
               <ul className="space-y-0.5">
                 {detail.assignment.deliverables.map((d) => (
                   <li key={d.deliverable_id} className="flex items-center gap-1">
@@ -2555,7 +3194,8 @@ export function AssignmentPanel({
                     <Badge variant="outline" className="text-[9px]">
                       {d.status}
                     </Badge>
-                    {(d.kind === "email_draft"
+                    {d.status !== "outdated"
+                    && (d.kind === "email_draft"
                       ? detail.can_download_email_drafts && d.status === "applied"
                       : d.artifact_path) ? (
                       <button
@@ -2567,6 +3207,14 @@ export function AssignmentPanel({
                       >
                         <Download className="h-3 w-3" /> {d.kind === "email_draft" ? "Download draft" : "Download"}
                       </button>
+                    ) : null}
+                    {d.status === "outdated" ? (
+                      <span
+                        className="ml-auto text-[10px] text-muted-foreground"
+                        data-testid={`assignment-outdated-guidance-${testIdPart(d.deliverable_id)}`}
+                      >
+                        Source changed. Review the updated result before downloading.
+                      </span>
                     ) : null}
                   </li>
                 ))}

@@ -2205,6 +2205,62 @@ describe('WorkflowAutomation', () => {
     errorSpy.mockRestore();
   });
 
+  // A validation error from a new draft save stays visible until the next attempt
+  test('clears the builder validation error when retrying a failed save', async () => {
+    let saveAttempts = 0;
+    server.use(
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        saveAttempts += 1;
+        if (saveAttempts === 1) {
+          return res(
+            ctx.status(400),
+            ctx.json({ detail: 'Step create-goal needs target_date' })
+          );
+        }
+        return res(ctx.status(500), ctx.json({ detail: 'boom' }));
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+
+    fireEvent.click(screen.getByRole('button', { name: /visual builder/i }));
+    await screen.findByTestId('workflow-builder');
+
+    fireEvent.change(screen.getByTestId('mock-workflow-save-reason'), {
+      target: { value: 'Add a goal step' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const builderSaveError = await screen.findByTestId('builder-save-error');
+    expect(builderSaveError).toHaveTextContent(
+      'Step create-goal needs target_date'
+    );
+    expect(builderSaveError).toHaveTextContent('Check workflow inputs');
+    expect(
+      screen.queryByRole('button', { name: /reload latest/i })
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('mock-workflow-save-reason')).toHaveValue(
+      'Add a goal step'
+    );
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('builder-save-error')).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(mockToast).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          title: 'Error',
+          description: 'Failed to save workflow',
+          variant: 'error',
+        })
+      );
+    });
+  });
+
   // Test 23: a failed builder save surfaces an error toast (no id returned)
   test('shows error toast when builder save fails', async () => {
     server.use(

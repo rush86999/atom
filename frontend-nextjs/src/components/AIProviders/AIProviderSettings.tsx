@@ -1,6 +1,12 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useToast } from "@/components/ui/use-toast";
 import { authHeaders } from "@/lib/auth-headers";
+import {
+  parseProviderCheckResponse,
+  parseStarterCheckResponse,
+  STARTER_CHECK_COPY,
+  type StarterCheckResult,
+} from "@/lib/provider-checks";
 
 
 // Types shared across both frontends
@@ -24,9 +30,31 @@ export interface AIProviderStatus {
     message: string;
     status: string;
     at: string;
+    model?: string | null;
+    configured_model_available?: boolean | null;
   } | null;
+  // The model currently configured for this provider, as reported by the
+  // providers endpoint (p.provider.model). Historical check data is only
+  // actionable when it refers to this same model.
+  configured_model?: string | null;
   provider_info: AIProvider;
 }
+
+const isConfiguredModelUnavailable = (status: AIProviderStatus): boolean => {
+  const check = status.check;
+  const checkedModel =
+    typeof check?.model === "string" ? check.model.trim() : "";
+  const configuredModel =
+    typeof status.configured_model === "string"
+      ? status.configured_model.trim()
+      : "";
+  return status.configured
+    && check?.success === true
+    && check.configured_model_available === false
+    && checkedModel.length > 0
+    && configuredModel.length > 0
+    && checkedModel === configuredModel;
+};
 
 export interface UserAPIKeyStatus {
   user_id: string;
@@ -55,6 +83,12 @@ export interface AIProviderSettingsProps {
   className?: string;
 }
 
+interface SampleModelOffer {
+  models: string[];
+  selectedModel: string;
+  configuredModel: string | null;
+}
+
 const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
   userId = "current-user",
   baseApiUrl = "/api",
@@ -66,6 +100,13 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const [sampleOffers, setSampleOffers] = useState<Record<string, SampleModelOffer>>({});
+  const [sampleResults, setSampleResults] = useState<Record<string, StarterCheckResult>>({});
+  const [sampleErrors, setSampleErrors] = useState<Record<string, string>>({});
+  const [sampleRunning, setSampleRunning] = useState<string | null>(null);
+  const sampleInFlight = useRef<Set<string>>(new Set());
+  const sampleEpoch = useRef<Record<string, number>>({});
+  const activeUserId = useRef(userId);
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
   const [showKeyInput, setShowKeyInput] = useState<Record<string, boolean>>({});
   const [policy, setPolicy] = useState<ProviderPolicy | null>(null);
@@ -75,6 +116,44 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
   const [policyPreferredModel, setPolicyPreferredModel] = useState("");
   const [policySaving, setPolicySaving] = useState(false);
   const [policyError, setPolicyError] = useState<string | null>(null);
+
+  const bumpSampleEpoch = (provider: string) => {
+    const next = (sampleEpoch.current[provider] || 0) + 1;
+    sampleEpoch.current[provider] = next;
+    return next;
+  };
+
+  const invalidateSampleRequest = (provider: string) => {
+    const epoch = bumpSampleEpoch(provider);
+    sampleInFlight.current.delete(provider);
+    setSampleRunning((prev) => (prev === provider ? null : prev));
+    return epoch;
+  };
+
+  const clearSampleResult = (provider: string) => {
+    setSampleResults((prev) => {
+      if (!(provider in prev)) return prev;
+      const next = { ...prev };
+      delete next[provider];
+      return next;
+    });
+    setSampleErrors((prev) => {
+      if (!(provider in prev)) return prev;
+      const next = { ...prev };
+      delete next[provider];
+      return next;
+    });
+  };
+
+  const clearSampleOffer = (provider: string) => {
+    setSampleOffers((prev) => {
+      if (!(provider in prev)) return prev;
+      const next = { ...prev };
+      delete next[provider];
+      return next;
+    });
+    clearSampleResult(provider);
+  };
 
   // Satellite Key State
   const [satelliteKey, setSatelliteKey] = useState<string | null>(null);
@@ -174,12 +253,24 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
         let workingCount = 0;
 
         payload.providers.forEach((p: any) => {
+          const configuredModel =
+            typeof p.provider.model === "string" && p.provider.model.trim()
+              ? p.provider.model.trim()
+              : null;
           const check = p.has_api_keys && p.usage?.last_check_at
             ? {
                 success: p.usage.last_check_ok === true,
                 message: p.usage.last_check_message || "",
                 status: p.usage.last_check_status || "unavailable",
                 at: p.usage.last_check_at,
+                model: typeof p.usage.last_check_model === "string"
+                  ? p.usage.last_check_model
+                  : null,
+                configured_model_available:
+                  p.usage.last_check_configured_model_available === true
+                  || p.usage.last_check_configured_model_available === false
+                    ? p.usage.last_check_configured_model_available
+                    : null,
               }
             : null;
           statusMap[p.provider.id] = {
@@ -196,13 +287,14 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                   : "Not configured",
             },
             check,
+            configured_model: configuredModel,
             provider_info: {
               name: p.provider.name,
               description: p.provider.description,
               acquisition_url: p.provider.base_url || "", // Backend might not have this, default to empty
               expected_format: "Provider-specific key",
               capabilities: p.provider.supported_tasks,
-              models: [p.provider.model || "default"]
+              models: [configuredModel || "default"]
             }
           };
           if (p.has_api_keys) configuredCount++;
@@ -311,6 +403,19 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
   };
 
   useEffect(() => {
+    activeUserId.current = userId;
+    Object.keys(sampleEpoch.current).forEach((provider) => {
+      sampleEpoch.current[provider] += 1;
+    });
+    sampleInFlight.current.clear();
+    setSampleOffers({});
+    setSampleResults({});
+    setSampleErrors({});
+    setSampleRunning(null);
+    setTesting(null);
+  }, [userId]);
+
+  useEffect(() => {
     loadUserAPIKeyStatus();
     loadProviderPolicy();
     loadSatelliteKey();
@@ -340,6 +445,8 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
       if (data.success) {
         setApiKeys((prev) => ({ ...prev, [provider]: "" }));
         setShowKeyInput((prev) => ({ ...prev, [provider]: false }));
+        invalidateSampleRequest(provider);
+        clearSampleOffer(provider);
         await loadUserAPIKeyStatus();
       } else {
         setError(data.message || "Failed to save API key");
@@ -367,6 +474,8 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
 
       const data = await response.json();
       if (data.success) {
+        invalidateSampleRequest(provider);
+        clearSampleOffer(provider);
         await loadUserAPIKeyStatus();
       } else {
         setError("Failed to delete API key");
@@ -377,8 +486,14 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
   };
 
   const testAPIKey = async (provider: string) => {
-    // The BYOK backend verifies status on load. 
-    // We can just reload the status to "test".
+    if (testing === provider) return;
+    const requestUserId = activeUserId.current;
+    const requestEpoch = invalidateSampleRequest(provider);
+    clearSampleOffer(provider);
+    const isStale = () =>
+      activeUserId.current !== requestUserId
+      || (sampleEpoch.current[provider] || 0) !== requestEpoch;
+
     try {
       setTesting(provider);
       // BUG-104: Previously just re-read cached status — never actually tested
@@ -387,38 +502,162 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
         `${baseApiUrl}/ai/providers/${provider}/test`,
         { method: "POST", headers: authHeaders() }
       );
-      if (testResponse.ok) {
-        const testData = await testResponse.json();
-        const detailMessage =
-          testData.message || testData.data?.message
-          || testData.error || testData.detail;
-        if (testData.success || testData.valid) {
-          const checkedAt = testData.data?.checked_at
-            ? new Date(testData.data.checked_at).toLocaleString()
-            : "just now";
-          toast({
-            title: "Connection checked",
-            description: `${provider} answered a bounded models-list check at ${checkedAt}.`,
-          });
-        } else {
-          toast({
-            title: "Connection check failed",
-            description: detailMessage || "The provider did not answer the check.",
-            variant: "error",
-          });
+      let testData: any = null;
+      try {
+        testData = await testResponse.json();
+      } catch {
+        testData = null;
+      }
+      if (isStale()) return;
+
+      const parsed = parseProviderCheckResponse(
+        testResponse.ok, testResponse.status, testData);
+      const data = testData?.data;
+      const strictSuccess = testResponse.ok
+        && testData?.success === true
+        && data?.ok === true
+        && data?.provider === provider
+        && (parsed.kind === "success"
+          || parsed.kind === "configured_unavailable");
+      const detailMessage =
+        testData?.message || data?.message
+        || testData?.error || testData?.detail;
+
+      if (strictSuccess) {
+        const configuredUnavailable =
+          parsed.kind === "configured_unavailable";
+        const models = Array.from(new Set(
+          (parsed.models || [])
+            .filter((model): model is string =>
+              typeof model === "string" && model.trim().length > 0)
+            .map((model) => model.trim())
+        ));
+        if (models.length > 0) {
+          // A confirmed unavailable configured model must not silently fall
+          // through to an alternative. Keep valid alternatives available for
+          // an explicit manual sample check, but start unselected.
+          const selectedModel = configuredUnavailable
+            ? ""
+            : parsed.configuredModel
+              && models.includes(parsed.configuredModel)
+              ? parsed.configuredModel
+              : models[0];
+          setSampleOffers((prev) => ({
+            ...prev,
+            [provider]: {
+              models,
+              selectedModel,
+              configuredModel: parsed.configuredModel,
+            },
+          }));
+          clearSampleResult(provider);
         }
+        const checkedAt = data?.checked_at
+          ? new Date(data.checked_at).toLocaleString()
+          : "just now";
+        toast({
+          title: "Connection checked",
+          description: configuredUnavailable
+            ? `Configured model unavailable for ${provider}. Update the model or provider, then recheck. Testing another model does not change your default.`
+            : `${provider} answered a bounded models-list check at ${checkedAt}.`,
+        });
       } else {
-        toast({ title: "Connection Failed", description: `Server returned ${testResponse.status}.`, variant: "error" });
+        toast({
+          title: "Connection check failed",
+          description: detailMessage || "The provider did not answer the check.",
+          variant: "error",
+        });
       }
       await loadUserAPIKeyStatus();
     } catch {
-      toast({ title: "Connection Failed", description: "Network error during test.", variant: "error" });
+      if (!isStale()) {
+        toast({
+          title: "Connection Failed",
+          description: "Network error during test.",
+          variant: "error",
+        });
+      }
     } finally {
-      setTesting(null);
+      setTesting((prev) => (prev === provider ? null : prev));
+    }
+  };
+
+  const handleSampleModelChange = (provider: string, model: string) => {
+    invalidateSampleRequest(provider);
+    clearSampleResult(provider);
+    setSampleOffers((prev) => {
+      const offer = prev[provider];
+      if (!offer) return prev;
+      return {
+        ...prev,
+        [provider]: { ...offer, selectedModel: model },
+      };
+    });
+  };
+
+  const runSampleCheck = async (
+    provider: string,
+    offer: SampleModelOffer,
+  ) => {
+    const model = offer.selectedModel;
+    if (!model || sampleInFlight.current.size > 0) return;
+
+    const requestUserId = activeUserId.current;
+    const requestEpoch = bumpSampleEpoch(provider);
+    sampleInFlight.current.add(provider);
+    setSampleRunning(provider);
+    clearSampleResult(provider);
+
+    try {
+      const response = await fetch(
+        `${baseApiUrl}/ai/providers/${provider}/starter-check`,
+        {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ model_id: model, confirm: true }),
+        }
+      );
+      let body: any = null;
+      try {
+        body = await response.json();
+      } catch {
+        body = null;
+      }
+      if (
+        activeUserId.current !== requestUserId
+        || (sampleEpoch.current[provider] || 0) !== requestEpoch
+      ) return;
+
+      const result = parseStarterCheckResponse(
+        response.ok, provider, model, body);
+      setSampleResults((prev) => ({ ...prev, [provider]: result }));
+    } catch {
+      if (
+        activeUserId.current === requestUserId
+        && (sampleEpoch.current[provider] || 0) === requestEpoch
+      ) {
+        setSampleErrors((prev) => ({
+          ...prev,
+          [provider]: "Sample check could not be completed.",
+        }));
+      }
+    } finally {
+      if (
+        activeUserId.current === requestUserId
+        && (sampleEpoch.current[provider] || 0) === requestEpoch
+      ) {
+        sampleInFlight.current.delete(provider);
+        setSampleRunning((prev) => (prev === provider ? null : prev));
+      }
     }
   };
 
   const toggleKeyInput = (provider: string) => {
+    const willOpen = !showKeyInput[provider];
+    if (willOpen) {
+      invalidateSampleRequest(provider);
+      clearSampleOffer(provider);
+    }
     setShowKeyInput((prev) => ({
       ...prev,
       [provider]: !prev[provider],
@@ -426,6 +665,8 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
   };
 
   const handleKeyChange = (provider: string, value: string) => {
+    invalidateSampleRequest(provider);
+    clearSampleOffer(provider);
     setApiKeys((prev) => ({
       ...prev,
       [provider]: value,
@@ -750,7 +991,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                 <span className="stat-number">
                   {userStatus.summary.total_working}
                 </span>
-                <span className="stat-label">Working</span>
+                <span className="stat-label">Connections checked</span>
               </div>
               <div className="stat">
                 <span className="stat-number">
@@ -774,7 +1015,17 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
           <div key={category} className="category-section">
             <h3 className="category-title">{category}</h3>
             <div className="providers-grid">
-              {providersInCategory.map(([provider, status]) => (
+              {providersInCategory.map(([provider, status]) => {
+                const providerExcluded = policy?.mode === "selected"
+                  && !policy.allowed_providers.includes(provider);
+                const configuredModelUnavailable =
+                  isConfiguredModelUnavailable(status);
+                const offer = sampleOffers[provider];
+                const result = sampleResults[provider];
+                const resultCopy = result
+                  ? STARTER_CHECK_COPY[result.kind]
+                  : null;
+                return (
                 <div
                   key={provider}
                   className={`provider-card ${status.configured ? "configured" : "not-configured"}`}
@@ -794,7 +1045,11 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                     >
                       {status.check
                         ? status.check.success
-                          ? `Ready — checked ${new Date(status.check.at).toLocaleString()}`
+                          ? `Connection checked${
+                              status.check.at
+                                ? ` · ${new Date(status.check.at).toLocaleString()}`
+                                : ""
+                            }`
                           : status.check.status === "authentication_failed"
                             ? "Authentication failed"
                             : status.check.status === "usage_limit"
@@ -819,8 +1074,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                       <strong>Capabilities:</strong>{" "}
                       {status.provider_info.capabilities.join(", ")}
                     </div>
-                    {policy?.mode === "selected"
-                      && !policy.allowed_providers.includes(provider) && (
+                    {providerExcluded && (
                       <div className="detail">
                         Enabled, excluded by routing policy
                       </div>
@@ -831,6 +1085,31 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                     <div className="error-message">
                       {status.check.message}
                     </div>
+                  )}
+
+                  {configuredModelUnavailable && (
+                    <div
+                      className="error-message configured-model-warning"
+                      role="alert"
+                    >
+                      <strong>Configured model unavailable</strong>
+                      <p className="detail">
+                        Update the model or provider, then Test Connection
+                        again to recheck. Testing another model does not change
+                        your default.
+                      </p>
+                    </div>
+                  )}
+
+                  {provider === "ollama"
+                    && status.check
+                    && !status.check.success
+                    && status.check.status === "unavailable" && (
+                    <p className="detail ollama-check-hint">
+                      Check that Ollama is running and that model storage is
+                      connected and readable, then Test Connection again or
+                      choose an approved provider.
+                    </p>
                   )}
 
                   <div className="provider-actions">
@@ -889,6 +1168,74 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                       </div>
                     )}
 
+                    {status.configured
+                      && !showKeyInput[provider]
+                      && policy?.mode !== "invalid"
+                      && !providerExcluded
+                      && offer && (
+                      <div className="sample-check">
+                        <div className="detail">
+                          <strong>Synthetic sample check</strong>: This sends
+                          one synthetic request and may incur charges. Testing
+                          another model does not change your default model.
+                        </div>
+                        <select
+                          aria-label={`Sample model for ${provider}`}
+                          className="key-input"
+                          value={offer.selectedModel}
+                          onChange={(e) =>
+                            handleSampleModelChange(provider, e.target.value)
+                          }
+                          disabled={sampleRunning !== null}
+                        >
+                          {!offer.selectedModel && (
+                            <option value="" disabled>
+                              Select a model to test
+                            </option>
+                          )}
+                          {offer.models.map((model) => (
+                            <option key={model} value={model}>
+                              {model}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="test-btn"
+                          onClick={() => runSampleCheck(provider, offer)}
+                          disabled={
+                            sampleRunning !== null
+                            || !offer.selectedModel
+                          }
+                        >
+                          {sampleRunning === provider
+                            ? "Running sample..."
+                            : "Run sample check"}
+                        </button>
+                        {result && resultCopy && (
+                          <div className="sample-result" role="status">
+                            <div
+                              className={`status-badge ${resultCopy.className}`}
+                            >
+                              {resultCopy.title}
+                            </div>
+                            <p className="detail">
+                              {resultCopy.description}
+                            </p>
+                            <p className="detail">
+                              <strong>Selected target:</strong>{" "}
+                              {provider} / {offer.selectedModel}
+                            </p>
+                          </div>
+                        )}
+                        {sampleErrors[provider] && (
+                          <div className="error-message">
+                            {sampleErrors[provider]}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <a
                       href={status.provider_info.acquisition_url}
                       target="_blank"
@@ -899,7 +1246,8 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                     </a>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         );
@@ -1007,11 +1355,12 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
 
         .providers-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+          grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
           gap: 20px;
         }
 
         .provider-card {
+          min-width: 0;
           border: 1px solid #e9ecef;
           border-radius: 8px;
           padding: 20px;
@@ -1028,17 +1377,26 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
 
         .provider-header {
           display: flex;
+          flex-wrap: wrap;
           justify-content: space-between;
           align-items: flex-start;
+          gap: 8px;
           margin-bottom: 10px;
+        }
+
+        .provider-header > * {
+          min-width: 0;
         }
 
         .provider-header h3 {
           margin: 0;
           color: #333;
+          overflow-wrap: anywhere;
         }
 
         .status-badge {
+          max-width: 100%;
+          overflow-wrap: anywhere;
           padding: 4px 8px;
           border-radius: 4px;
           font-size: 0.8rem;
@@ -1064,6 +1422,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
           color: #666;
           margin-bottom: 15px;
           line-height: 1.4;
+          overflow-wrap: anywhere;
         }
 
         .provider-details {
@@ -1073,12 +1432,20 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
         .detail {
           margin-bottom: 5px;
           font-size: 0.9rem;
+          overflow-wrap: anywhere;
         }
 
         .provider-actions {
           display: flex;
           flex-direction: column;
           gap: 10px;
+          min-width: 0;
+        }
+
+        .provider-actions button,
+        .provider-actions .key-input {
+          max-width: 100%;
+          box-sizing: border-box;
         }
 
         .key-input-section {
@@ -1088,6 +1455,9 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
         }
 
         .key-input {
+          min-width: 0;
+          max-width: 100%;
+          box-sizing: border-box;
           padding: 8px 12px;
           border: 1px solid #ddd;
           border-radius: 4px;
@@ -1103,6 +1473,45 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
           display: flex;
           gap: 10px;
           flex-wrap: wrap;
+        }
+
+        .sample-check {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          min-width: 0;
+          padding-top: 10px;
+          border-top: 1px solid #e9ecef;
+        }
+
+        .sample-check .key-input {
+          width: 100%;
+          max-width: 100%;
+          min-width: 0;
+          box-sizing: border-box;
+        }
+
+        .sample-check button {
+          max-width: 100%;
+          box-sizing: border-box;
+        }
+
+        .sample-check .detail,
+        .sample-check .error-message {
+          overflow-wrap: anywhere;
+        }
+
+        .sample-result {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          min-width: 0;
+        }
+
+        .sample-result .status-badge {
+          align-self: flex-start;
+          max-width: 100%;
+          overflow-wrap: anywhere;
         }
 
         button {
@@ -1163,6 +1572,10 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
           margin-bottom: 10px;
         }
 
+        .configured-model-warning p {
+          margin: 4px 0 0;
+        }
+
         .loading {
           text-align: center;
           padding: 40px;
@@ -1181,7 +1594,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
 
         @media (max-width: 768px) {
           .providers-grid {
-            grid-template-columns: 1fr;
+            grid-template-columns: minmax(0, 1fr);
           }
 
           .summary-stats {

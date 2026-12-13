@@ -23,8 +23,15 @@ export interface AssignmentStep {
     column: string;
     rows: number[];
     confirmed_price_currency?: string | null;
+    evaluated_date?: string;
+    row_dates?: Array<{
+      row: number;
+      valid_from?: string;
+      valid_to?: string;
+    }>;
   };
   prior_result_count?: number;
+  historical_result?: boolean;
   artifact_revision: string | null;
   gap_ids: string[];
   waiting: Record<string, unknown>;
@@ -70,6 +77,7 @@ export interface AssignmentDeliverable {
 
 export interface AssignmentDetail {
   run_id: string;
+  corrects_run_id?: string | null;
   task_version?: number | null;
   can_assign_question_recipient?: boolean;
   can_download_email_drafts?: boolean;
@@ -161,6 +169,7 @@ export interface AssignmentDetail {
 
 export interface AssignmentSummary {
   run_id: string;
+  created_at?: string | null;
   status: string;
   assignment: {
     assignment_id: string;
@@ -254,6 +263,7 @@ export async function createAssignment(payload: {
   task_context?: Record<string, unknown>;
   transport?: string;
   standing_authority?: Record<string, unknown>;
+  corrects_run_id?: string;
 }): Promise<Record<string, any>> {
   // Creation is not idempotent on the server. The shared client retries
   // timeouts, and a cold first request can exceed the default 10s while the

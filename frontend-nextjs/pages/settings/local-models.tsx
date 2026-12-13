@@ -250,6 +250,8 @@ const CapabilityEditor: React.FC<{ providerId: string; modelId: string; existing
             : ''
     );
     const [error, setError] = useState<string | null>(null);
+    const qualityInputId = React.useId();
+    const qualityHelpId = `${qualityInputId}-help`;
 
     const handleSave = async () => {
         const trimmedRate = audioRate.trim();
@@ -330,10 +332,22 @@ const CapabilityEditor: React.FC<{ providerId: string; modelId: string; existing
                 </p>
             </div>
             {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
-            <div className="flex gap-6 items-end">
+            <div className="flex flex-wrap gap-6 items-end">
                 <div>
-                    <p className="text-xs text-muted-foreground">Quality: {(caps.quality_score * 100).toFixed(0)}%</p>
-                    <input type="range" min={0} max={100} step={5} value={caps.quality_score * 100} onChange={(e) => setCaps({ ...caps, quality_score: parseInt(e.target.value) / 100 })} className="w-[150px]" />
+                    <label htmlFor={qualityInputId} className="block text-xs text-muted-foreground">
+                        Quality {(caps.quality_score * 100).toFixed(0)}%
+                    </label>
+                    <input
+                        id={qualityInputId}
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={caps.quality_score * 100}
+                        onChange={(e) => setCaps({ ...caps, quality_score: parseInt(e.target.value) / 100 })}
+                        className="w-[150px]"
+                        aria-describedby={caps.supports_chat ? qualityHelpId : undefined}
+                    />
                 </div>
                 <div>
                     <p className="text-xs text-muted-foreground">Speed: {(caps.speed_score * 100).toFixed(0)}%</p>
@@ -344,6 +358,11 @@ const CapabilityEditor: React.FC<{ providerId: string; modelId: string; existing
                     <Input type="number" value={caps.context_window} onChange={(e: any) => setCaps({ ...caps, context_window: parseInt(e.target.value) || 4096 })} className="w-[100px]" />
                 </div>
             </div>
+            {caps.supports_chat && (
+                <p id={qualityHelpId} className="mt-1 text-xs text-muted-foreground">
+                    Atom uses your quality estimate to choose models. At the default 50%, a model may be skipped for employee tasks. Raising the score won’t improve its answers. For tasks that use tools, check Tools support and verify the saved result of a sample assignment. If it fails, try another approved model.
+                </p>
+            )}
             <Button size="sm" onClick={handleSave}>Save Capabilities</Button>
         </div>
     );

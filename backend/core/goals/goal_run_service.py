@@ -1352,6 +1352,10 @@ class GoalRunService:
         before any run/HITL/learning/executor mutation; the service never
         approves "whatever is pending now" for an old client request.
         """
+        if guidance_scope not in (None, "goal", "global"):
+            # Do not let a typo silently fall through to the global lesson:
+            # goal-only guidance must stay goal-only.
+            raise ValueError("guidance_scope must be 'goal' or 'global'")
         run = self.get_run(run_id)
         if not run:
             return {"resumed": False, "reason": "run not found"}
@@ -1457,6 +1461,8 @@ class GoalRunService:
             "decision": pending.get("decision"),
             "rationale": guidance or "",
             "reviewer": reviewer,
+            **({"guidance_scope": guidance_scope or "global"}
+               if not approved else {}),
         })
         if not approved:
             return {"resumed": True, "approved": False,

@@ -211,7 +211,6 @@ PY
         exit 1
     ); then
         echo "✅ Generated backend/.env"
-        echo "⚠️  Edit backend/.env to add your API key, or set ATOM_LOCAL_ONLY=true for Ollama"
     else
         # Exit 2 is a lost race with another writer: its config is complete and
         # must stay untouched. Anything else is a real failure, including a
@@ -240,29 +239,16 @@ python3 ../scripts/setup_web_auth.py --env-file .env.local
 echo "✅ Frontend dependencies installed"
 cd ..
 
-# --- Check for Ollama ---
 echo ""
-if command -v ollama >/dev/null 2>&1; then
-    echo "🦙 Ollama detected! You can run Atom fully local."
-    echo "   To use: set ATOM_LOCAL_ONLY=true in backend/.env"
-    echo "   Ollama will serve as the LLM backend (no API key needed)."
-else
-    echo "💡 Tip: Install Ollama (https://ollama.ai) for free local AI."
-    echo "   Then set ATOM_LOCAL_ONLY=true in backend/.env"
-fi
-
+echo "✅ Setup complete! No model key or connected account is required for the sample."
 echo ""
-echo "✅ Setup complete!"
+echo "1. From the repo root, run: make dev"
+echo "   Wait for: Atom is running!"
+echo "2. In a second terminal in the same checkout, run: make sample"
+echo "3. Open http://localhost:3001/login"
+echo "   Sign in as admin@example.com using backend/logs/bootstrap_admin_password.txt"
+echo "   for the generated first-start password. If configured earlier, use the existing password."
 echo ""
-echo "This release is the core company-data + trained-agent workspace:"
-echo "  Chat · Data · Workspace · Agents · Activity · Settings"
-echo "Deferred surfaces stay in the codebase but are not exposed"
-echo "(see docs/acceptance/CORE_RELEASE_SCOPE_2026-10-27.md)."
-echo ""
-echo "Next steps:"
-echo "  1. Edit backend/.env — add an API key or set ATOM_LOCAL_ONLY=true"
-echo "  2. Run: ./scripts/dev.sh   (or: make dev)"
-echo "  3. Open http://localhost:3001"
-echo ""
-echo "On first backend startup, the admin password is generated and saved to"
-echo "backend/logs/bootstrap_admin_password.txt (sign in as admin@example.com)."
+echo "In Assignments, verify 232,990.00 and download the DOCX."
+echo "For other domains and optional Settings > AI after the sample, see:"
+echo "docs/getting_started/FIRST_STEPS.md"

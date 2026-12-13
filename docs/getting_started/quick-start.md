@@ -21,10 +21,12 @@ installation is a target; download/build time on other machines is unmeasured.
 ~~~bash
 git clone https://github.com/rush86999/atom.git
 cd atom
-# Optional: pin the recommended tested snapshot instead of development main.
-git checkout successor-first-use-2026-11-01
 PYTHON=python3.11 make setup
 ~~~
+
+These commands use the current default branch. To reproduce the November
+2026 setup separately, follow the [historical checkout instructions](../demo/VERIFIED_WORKFLOWS.md#first-use-target--15-minutes).
+That snapshot predates the current startup checks and model setup screens.
 
 Use `PYTHON=python3.12` or `PYTHON=python3.13` if that is your installed supported
 interpreter. Setup creates `backend/venv`, installs backend/frontend dependencies
@@ -41,8 +43,16 @@ make dev
 ~~~
 
 This starts the full FastAPI backend on port **8001** and Next.js frontend on
-**3001**. Keep this terminal open. Wait for both servers to finish starting.
-The API readiness endpoint is http://localhost:8001/health/ready.
+**3001**. Keep this terminal open and wait for **Atom is running!** before
+opening the app or loading the sample. The launcher checks the backend,
+the frontend and the browser session endpoint. You can run these checks
+without a model or a connected account.
+
+If startup takes longer than three minutes, check the route named in the
+terminal. The default backend readiness URL is http://localhost:8001/health/ready.
+If the frontend responds but the session route returns 404, stop this launch
+with **Ctrl+C** and restart with `make dev` from the repository root.
+Check the server logs if it happens again.
 
 Open **http://localhost:3001/login**. The local bootstrap account is
 `admin@example.com`; its generated password is written to
@@ -74,11 +84,25 @@ Expected result:
 
 This sample creates local data and artifacts. It performs no email send or
 connected-system write. It demonstrates deterministic calculation, not model
-judgment. For your next workflow, use the [verified demo guide](../demo/VERIFIED_WORKFLOWS.md).
+judgment.
+
+## Try your own workflow
+
+Choose a task you can check against a worksheet you already know.
+
+- **Operations** — [Count overdue maintenance checks](reviewed-totals.md#count-overdue-maintenance-checks) and verify which equipment appears in the report.
+- **Training** — [Count completed records](reviewed-totals.md#count-completed-training-records) and check what happens when no records match.
+- **Finance** — [Check one item in a report](reviewed-totals.md#check-one-item-in-a-report) before summing a whole department.
+- **Sales** — [Prepare a quote](reviewed-totals.md#prepare-a-quote-from-a-price-sheet) and review the separate reply draft.
+
+For other examples, see the [verified demo guide](../demo/VERIFIED_WORKFLOWS.md).
 
 ## Busy ports
 
-Use matching ports for startup and the sample:
+If either port is already in use, `make dev` stops before launching the
+servers. Check whether Atom is already running in another terminal. To use
+the app on other ports, choose two different unused ports and use the same pair
+when loading the sample.
 
 ~~~bash
 BACKEND_PORT=8101 FRONTEND_PORT=3101 make dev
@@ -129,8 +153,8 @@ records, not permission for new sends or proof that every connector works.
   `PYTHON=python3.11 make setup` command.
 - **Cannot sign in:** wait for readiness; confirm you are using the frontend
   port and generated password from this checkout.
-- **Empty first visit:** use a checkout containing the successor's first-login
-  fix. Confirm the sample ran against the same backend/port.
+- **Empty first visit:** confirm that the sample finished successfully and
+  used the same backend port as the browser. Open **Assignments** and refresh.
 - **No provider:** the sample should not need one; other model-backed features
   require a configured, reachable provider.
 - **Existing data trouble:** preserve the data and keys. Do not delete or

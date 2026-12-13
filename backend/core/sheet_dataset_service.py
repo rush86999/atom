@@ -840,18 +840,9 @@ def _xlsx_raw_grid_frames(content: bytes) -> List[tuple]:
                         break
                     if len(grid[rn]) < 2 or not _header_like(rn):
                         break
+                    from core.header_terms import has_header_label
                     vals = [str(v).strip() for v in grid[rn].values() if str(v).strip()]
-                    has_label = any(
-                        re.search(
-                            r"id|name|code|sku|item|model|part|product|description|"
-                            r"date|time|status|version|quantity|qty|stock|weight|"
-                            r"price|cost|amount|value|rate|lead|expiry|expiration|"
-                            r"certification|organization|company|minimum|required",
-                            value,
-                            re.IGNORECASE,
-                        )
-                        for value in vals
-                    )
+                    has_label = has_header_label(vals)
                     if not has_label:
                         break
                     header_rows.append(rn)
@@ -972,6 +963,8 @@ def _frame_coverage(df) -> Dict[str, Any]:
 def _frame_with_inferred_headers(df):
     import pandas as pd
 
+    from core.header_terms import has_header_label
+
     raw = df.copy()
     values = raw.to_numpy(dtype=object)
     primary = None
@@ -1000,17 +993,7 @@ def _frame_with_inferred_headers(df):
                 bool(re.fullmatch(r"[-+]?\d+(?:\.\d+)?", value))
                 for value in nonempty
             )
-            has_label = any(
-                re.search(
-                    r"id|name|code|sku|item|model|part|product|description|"
-                    r"date|time|status|version|quantity|qty|stock|weight|"
-                    r"price|cost|amount|value|rate|lead|expiry|expiration|"
-                    r"certification|organization|company|minimum|required",
-                    value,
-                    re.IGNORECASE,
-                )
-                for value in nonempty
-            )
+            has_label = has_header_label(nonempty)
             if numeric > max(1, int(len(nonempty) * 0.4)) or not has_label:
                 break
             header_indices.append(index)
@@ -1786,7 +1769,8 @@ def materialize_sheet_bytes_sync(
 
 
 def find_entries_sync(query: str = "", user_id: Optional[str] = None,
-                      workspace_id: Optional[str] = None, limit: int = 20) -> List[Dict[str, Any]]:
+                      workspace_id: Optional[str] = None, limit: int = 20,
+                      *, exhaustive: bool = False) -> List[Dict[str, Any]]:
     """Catalog search for agents: token match over dataset/file/sheet names,
     active rows only, freshest first. Scoped by workspace when known; the
     catalog is a per-deployment derived cache, so NO user filter when only
@@ -1796,6 +1780,129 @@ def find_entries_sync(query: str = "", user_id: Optional[str] = None,
 
     tokens = [t for t in re.split(r"[^a-z0-9]+", (query or "").lower()) if len(t) > 1]
     with _catalog_session() as db:
+        if exhaustive and query:
+            # Explicit picker searches must also see relevant rows older than
+            # the newest 500. Walk the active workspace catalog in bounded
+            # batches of search metadata, discard revoked lineage before the
+            # result limit, and load full rows only for the winning hits.
+            import heapq
+
+            from sqlalchemy.orm import load_only
+
+            folded_query = query.strip().casefold()
+            raw_tokens = re.findall(
+                r"[^\W_]+", folded_query, re.UNICODE)
+            # Single ASCII characters are handled by the exact whole-query
+            # comparison below, not by broad substring token matching.
+            search_tokens = [
+                token for token in raw_tokens
+                if len(token) > 1 or not token.isascii()
+            ]
+            max_results = max(0, int(limit))
+            if not raw_tokens or not max_results:
+                # An explicit punctuation-only query is not a blank query; it
+                # must not fall back to unrelated newest rows.
+                return []
+
+            metadata = (
+                DatasetEntry.id,
+                DatasetEntry.workspace_id,
+                DatasetEntry.source_kind,
+                DatasetEntry.external_id,
+                DatasetEntry.source_document_id,
+                DatasetEntry.dataset_name,
+                DatasetEntry.file_name,
+                DatasetEntry.entity_name,
+                DatasetEntry.source,
+                DatasetEntry.ingested_at,
+                DatasetEntry.status,
+                DatasetEntry.superseded_by,
+            )
+            q = db.query(DatasetEntry).filter(DatasetEntry.status == "active")
+            if workspace_id:
+                q = q.filter(DatasetEntry.workspace_id == workspace_id)
+            q = q.options(load_only(*metadata)).order_by(
+                DatasetEntry.ingested_at.desc())
+
+            best = []
+
+            def _rank(row: Any) -> tuple:
+                sheet = str(row.entity_name or "").strip().casefold()
+                file_name = str(row.file_name or "").strip().casefold()
+                stem = (
+                    file_name.rsplit(".", 1)[0]
+                    if "." in file_name else file_name)
+                # Only the complete query is an exact sheet/file/stem hit.
+                exact = int(folded_query in (sheet, file_name, stem))
+                hay = " ".join(
+                    str(value) for value in (
+                        row.dataset_name, row.file_name,
+                        row.entity_name, row.source)
+                    if value
+                ).casefold()
+                score = sum(
+                    1 for token in search_tokens if token in hay)
+                return exact, score
+
+            def _consider(rows: List[Any]) -> None:
+                matched = []
+                for row in rows:
+                    exact, score = _rank(row)
+                    # Score metadata first so unrelated rows never trigger
+                    # lineage lookups in _filter_live_entries.
+                    if not exact and not score:
+                        continue
+                    matched.append((row.id, exact, score, row))
+                if not matched:
+                    return
+                ranks = {
+                    row_id: (exact, score)
+                    for row_id, exact, score, _ in matched
+                }
+                for row in _filter_live_entries(
+                        db, [item[3] for item in matched]):
+                    exact, score = ranks[row.id]
+                    ingested = getattr(row, "ingested_at", None)
+                    recency = (
+                        ingested.timestamp()
+                        if hasattr(ingested, "timestamp") else 0.0)
+                    key = (exact, score, recency, str(row.id))
+                    if len(best) < max_results:
+                        heapq.heappush(best, (key, row.id))
+                    elif key > best[0][0]:
+                        heapq.heapreplace(best, (key, row.id))
+
+            batch = []
+            for row in q.yield_per(200):
+                batch.append(row)
+                if len(batch) >= 200:
+                    _consider(batch)
+                    batch = []
+            if batch:
+                _consider(batch)
+
+            if not best:
+                return []
+            ordered = sorted(
+                best, key=lambda item: item[0], reverse=True)
+            ids = [row_id for _, row_id in ordered]
+            final_q = db.query(DatasetEntry).filter(
+                DatasetEntry.id.in_(ids),
+                DatasetEntry.status == "active",
+            )
+            if workspace_id:
+                final_q = final_q.filter(
+                    DatasetEntry.workspace_id == workspace_id)
+            by_id = {
+                row.id: row
+                for row in _filter_live_entries(
+                    db, final_q.populate_existing().all())
+            }
+            return [
+                _entry_to_dict(by_id[row_id])
+                for row_id in ids if row_id in by_id
+            ]
+
         q = db.query(DatasetEntry).filter(DatasetEntry.status == "active")
         if workspace_id:
             q = q.filter(DatasetEntry.workspace_id == workspace_id)
@@ -2257,6 +2364,29 @@ def _cell_str(v: Any) -> str:
     return str(v)
 
 
+def _catalog_has_more_entries(workspace_id: Optional[str] = None) -> bool:
+    """Whether active rows exist beyond find_entries_sync's 500-row window.
+
+    The probe intentionally queries raw active rows (not the stale-filtered
+    set): a stale row inside the window can displace a live row past it.
+    An unavailable probe is treated as capped so a partial catalog scan can
+    never be reported as complete.
+    """
+    from core.models import DatasetEntry
+
+    try:
+        with _catalog_session() as db:
+            q = db.query(DatasetEntry.id).filter(
+                DatasetEntry.status == "active")
+            if workspace_id:
+                q = q.filter(DatasetEntry.workspace_id == workspace_id)
+            return q.order_by(
+                DatasetEntry.ingested_at.desc()).offset(500).first() is not None
+    except Exception as exc:  # noqa: BLE001 — coverage hint is additive
+        logger.debug("dataset catalog cap probe skipped: %s", exc)
+        return True
+
+
 def find_all_occurrences_sync(
     value: str,
     user_id: Optional[str] = None,
@@ -2294,6 +2424,8 @@ def find_all_occurrences_sync(
         "truncated": False,
         "incomplete": False,
         "authority_withheld": 0,
+        "files_unreadable": 0,
+        "incomplete_reasons": [],
         "error": "",
     }
     if not variants:
@@ -2303,7 +2435,16 @@ def find_all_occurrences_sync(
     def _out_of_time() -> bool:
         return deadline is not None and time.monotonic() > deadline
 
+    def _mark_incomplete(reason: str = "") -> None:
+        result["incomplete"] = True
+        if reason and reason not in result["incomplete_reasons"]:
+            result["incomplete_reasons"].append(reason)
+
     entries = find_entries_sync("", user_id, workspace_id, 500)
+    # find_entries_sync stops at 500 raw rows; live rows beyond that window
+    # (or displaced by stale rows inside it) were never considered.
+    if _catalog_has_more_entries(workspace_id):
+        _mark_incomplete("catalog exceeds 500-entry scan window")
     # A linked row withheld for unreadable source authority was NOT scanned;
     # a zero-match result must not claim complete coverage over it.
     result["authority_withheld"] = _authority_withheld_count(
@@ -2321,7 +2462,11 @@ def find_all_occurrences_sync(
         order = [k for k in order
                  if needle in str((files[k][0] or {}).get("file_name")
                                   or "").lower()]
-    order = order[:max_files]
+    if len(order) > max_files:
+        _mark_incomplete(f"file cap {max_files} reached")
+        order = order[:max_files]
+    if not order:
+        _mark_incomplete("no catalog files available to scan")
 
     try:
         import duckdb as _duckdb
@@ -2341,28 +2486,41 @@ def find_all_occurrences_sync(
     try:
         for key in order:
             if _out_of_time():
-                result["incomplete"] = True
+                _mark_incomplete("time budget hit")
                 break
             sheet_entries = files[key]
             fname = str((sheet_entries[0] or {}).get("file_name") or "")
             file_hit = 0
+            file_readable = False
+            file_unreadable = False
             for e in sheet_entries:
                 if _out_of_time():
-                    result["incomplete"] = True
+                    _mark_incomplete("time budget hit")
                     break
-                result["sheets_scanned"] += 1
-                sheet_rows = _find_all_rows(
+                if (e.get("coverage") or {}).get("truncated"):
+                    _mark_incomplete("source coverage truncated")
+                found = _find_all_rows(
                     con, e, lowered,
                     row_limit=max_matches - len(matches))
-                if not sheet_rows:
+                if found is None:
+                    file_unreadable = True
+                    _mark_incomplete(
+                        "unreadable parquet or no usable columns")
                     continue
-                n_rows, rows = sheet_rows
+                n_rows, rows = found
+                result["sheets_scanned"] += 1
+                file_readable = True
+                if not n_rows:
+                    continue
                 total += n_rows
                 file_hit += n_rows
                 if len(matches) < max_matches and rows is not None:
                     _append_cells(matches, e, rows, lowered,
                                   max_matches - len(matches))
-            result["files_scanned"] += 1
+            if file_readable:
+                result["files_scanned"] += 1
+            if file_unreadable:
+                result["files_unreadable"] += 1
             if file_hit:
                 per_file[fname] = per_file.get(fname, 0) + file_hit
             # READ RECEIPT IDENTITY (owner correction 2026-10-10): the
@@ -2400,28 +2558,34 @@ def _find_all_rows(con, entry: Dict[str, Any],
     """(exact_match_count, rows_or_None) for one sheet. ``rows`` is fetched
     only while ``row_limit`` (the caller's remaining display budget) is
     positive — counting is exact via COUNT(*), so truncation never lies."""
-    columns = [str(c) for c in (entry.get("columns") or [])]
-    columns = [c for c in columns if c != SHEET_ROW_COL]
-    if not columns:
-        return None
     path = str(entry.get("parquet_path", "")).replace("'", "''")
-    cols_sql = ", ".join(
-        f'CAST("{c.replace(chr(34), chr(34) * 2)}" AS VARCHAR)' for c in columns
-    )
-    predicate = " OR ".join(
-        f"concat_ws('|', {cols_sql}) ILIKE ?" for _ in lowered_variants)
-    params = [f"%{v}%" for v in lowered_variants]
+    source = f"read_parquet('{path}')"
     if con is not None:
         try:
+            description = con.execute(
+                f"SELECT * FROM {source} LIMIT 0").description or []
+            actual = [str(d[0]) for d in description
+                      if str(d[0]) != SHEET_ROW_COL]
+            if not actual:
+                return None
+            predicates: List[str] = []
+            params: List[str] = []
+            for column in actual:
+                ident = '"' + column.replace('"', '""') + '"'
+                expr = f"lower(CAST({ident} AS VARCHAR))"
+                for variant in lowered_variants:
+                    predicates.append(f"contains({expr}, ?)")
+                    params.append(variant)
+            predicate = " OR ".join(predicates) or "FALSE"
             n = con.execute(
-                f"SELECT COUNT(*) FROM read_parquet('{path}') "
+                f"SELECT COUNT(*) FROM {source} "
                 f"WHERE {predicate}", params).fetchone()[0]
             if not n:
-                return None
+                return 0, None
             if row_limit <= 0:
                 return int(n), None
             rows = con.execute(
-                f"SELECT * FROM read_parquet('{path}') "
+                f"SELECT * FROM {source} "
                 f"WHERE {predicate} LIMIT {int(row_limit)}",
                 params).df()
             return int(n), rows
@@ -2444,7 +2608,7 @@ def _find_all_rows(con, entry: Dict[str, Any],
     hit_mask = mask.any(axis=1)
     n = int(hit_mask.sum())
     if not n:
-        return None
+        return 0, None
     return n, df[hit_mask]
 
 
@@ -2503,9 +2667,10 @@ def render_find_all_result(result: Dict[str, Any]) -> str:
              f"{result.get('sheets_scanned', 0)} sheet(s)")
     if result.get("incomplete"):
         withheld = int(result.get("authority_withheld") or 0)
+        reasons = [r for r in (result.get("incomplete_reasons") or []) if r]
         cause = ("source authority unavailable for "
                  f"{withheld} catalog file(s)" if withheld
-                 else "time budget hit")
+                 else ("; ".join(reasons) or "time budget hit"))
         scope = (f"INCOMPLETE scan ({cause}): "
                  f"{result.get('files_scanned', 0)} file(s), "
                  f"{result.get('sheets_scanned', 0)} sheet(s) of the catalog "
@@ -2513,10 +2678,16 @@ def render_find_all_result(result: Dict[str, Any]) -> str:
     lines.append(f"  {scope}")
     total = result.get("total_matches", 0)
     if not total:
-        lines.append(
-            "  0 cell matches — the value appears in no cell of the "
-            "spreadsheet(s) scanned above."
-        )
+        if result.get("incomplete"):
+            lines.append(
+                "  0 cell matches in the portion scanned — this is not "
+                "evidence of absence."
+            )
+        else:
+            lines.append(
+                "  0 cell matches — the value appears in no cell of the "
+                "spreadsheet(s) scanned above."
+            )
         return "\n".join(lines)
     per_file = result.get("per_file") or {}
     files_summary = ", ".join(f"'{f}': {n}" for f, n in
