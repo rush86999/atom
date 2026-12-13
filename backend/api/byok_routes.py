@@ -1505,6 +1505,19 @@ def _is_non_concrete_model_id(model_id: str) -> bool:
     return lowered.endswith(_MODEL_ALIAS_SUFFIXES)
 
 
+def _is_placeholder_model_target(model_id: Any) -> bool:
+    """True for exact automatic selectors and ids without a build identity."""
+    from core.llm.model_provenance import normalize_model_build_identity
+
+    if not isinstance(model_id, str):
+        return True
+    lowered = model_id.strip().lower()
+    return (
+        lowered in _MODEL_AUTOMATIC_SELECTORS
+        or not normalize_model_build_identity(model_id)
+    )
+
+
 def _is_known_non_chat_model_id(model_id: str) -> bool:
     """True when the final id component is an exact/anchored non-chat family."""
     name = str(model_id or "").rsplit("/", 1)[-1].strip().lower()
@@ -1577,8 +1590,6 @@ def _inspect_model_catalogue(payload: Any) -> Dict[str, Any]:
     also make absence unprovable: a malformed entry could have been the
     configured model, so ``configured_model_available`` must not become false.
     """
-    from core.llm.model_provenance import normalize_model_build_identity
-
     if isinstance(payload, (list, tuple)):
         container = None
         data = payload
@@ -1622,7 +1633,7 @@ def _inspect_model_catalogue(payload: Any) -> Dict[str, Any]:
     for model_id in ids:
         if model_id in excluded_ids:
             continue
-        if normalize_model_build_identity(model_id) is None:
+        if _is_placeholder_model_target(model_id):
             continue
         sample_models.append(model_id)
         if len(sample_models) == 5:
@@ -1710,13 +1721,19 @@ async def test_provider_key(
                 raise RuntimeError("provider_not_configured")
             models = client.models.list()
             catalogue = _inspect_model_catalogue(models)
+            configured_model = _coerce_catalogue_model_id(
+                getattr(provider, "model", None))
             return {
                 "ok": True,
                 "sample_models": catalogue["sample_models"],
                 "model_count": catalogue["model_count"],
                 "configured_model_sample_eligible": (
-                    _coerce_catalogue_model_id(getattr(provider, "model", None))
-                    not in catalogue.get("excluded_ids", set())),
+                    configured_model is None
+                    or (
+                        configured_model
+                        not in catalogue.get("excluded_ids", set())
+                        and not _is_placeholder_model_target(configured_model)
+                    )),
                 "configured_model_available": _configured_model_availability(
                     getattr(provider, "model", None), catalogue),
             }
@@ -1906,7 +1923,6 @@ async def starter_model_check(
     import asyncio
 
     from core.llm.graduation_route import validate_served_identity
-    from core.llm.model_provenance import normalize_model_build_identity
     from core.llm.pinned_planning import pinned_structured_call
     from core.llm_service import get_llm_service
 
@@ -1923,7 +1939,7 @@ async def starter_model_check(
     if body.get("confirm") is not True:
         raise HTTPException(status_code=400, detail="confirm=true is required")
 
-    if not normalize_model_build_identity(model):
+    if _is_placeholder_model_target(model):
         return _starter_check_response(
             status=_STARTER_STATUS_REFUSED,
             provider_id=provider_id,

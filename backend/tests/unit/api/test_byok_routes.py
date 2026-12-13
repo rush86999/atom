@@ -564,6 +564,83 @@ class TestProviderCatalogueProbe:
         assert usage.last_check_ok is True
         assert usage.last_check_model == "model-6"
 
+    def test_sample_models_skip_automatic_selectors(self, catalogue_client):
+        """Automatic selectors never occupy sample slots before real models."""
+        client, manager = catalogue_client
+        selectors = [
+            "automatic",
+            "any",
+            "*",
+            "latest",
+            "current",
+            "router",
+            "smart",
+            " Automatic ",
+            "ANY",
+            "Latest",
+            "CURRENT",
+            "Router",
+            "SmArT",
+        ]
+        entries = [_model_entry(model_id) for model_id in selectors]
+        entries.extend(
+            _model_entry(model_id)
+            for model_id in (
+                "chat-22",
+                "llama3.1:latest",
+                "model-1",
+                "model-2",
+                "model-3",
+            )
+        )
+
+        response = _probe_with_payload(
+            client, manager, "chat-22", _complete_payload(entries)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == [
+            "chat-22",
+            "llama3.1:latest",
+            "model-1",
+            "model-2",
+            "model-3",
+        ]
+        assert data["model_count"] == len(entries)
+        assert data["configured_model_available"] is True
+
+    def test_incomplete_catalogue_page_omits_router_defaults(
+            self, catalogue_client):
+        """A has_more page without router metadata cannot resolve the model."""
+        client, manager = catalogue_client
+        entries = [
+            _model_entry(model_id)
+            for model_id in (
+                "automatic",
+                "any",
+                "*",
+                "latest",
+                "current",
+                "smart",
+                "chat-22",
+                "llama3.1:latest",
+            )
+        ]
+        payload = _complete_payload(entries, has_more=True)
+
+        response = _probe_with_payload(client, manager, "router", payload)
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["model_count"] == len(entries)
+        assert data["configured_model_available"] is None
+        assert data["configured_model_sample_eligible"] is False
+
     def test_placeholder_only_catalogue_offers_no_sample_models(
         self, catalogue_client
     ):
@@ -895,6 +972,29 @@ class TestStarterModelCheck:
             assert data["status"] == "refused"
             assert data["passed"] is False
             assert data["model"] == model
+
+        assert calls == {}
+
+    def test_automatic_selectors_are_refused_without_service_call(
+            self, client, monkeypatch):
+        routes = self._routes()
+        calls = self._install(monkeypatch, result=self._expected(routes))
+
+        for model in (
+            " Automatic ",
+            " aNy ",
+            " * ",
+            " LATEST ",
+            " Current ",
+            " RoUtEr ",
+            " smart ",
+        ):
+            response = self._post(client, model=model)
+
+            assert response.status_code == 200
+            data = response.json()["data"]
+            assert data["status"] == "refused"
+            assert data["passed"] is False
 
         assert calls == {}
 

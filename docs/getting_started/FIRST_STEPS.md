@@ -84,6 +84,12 @@ models out of the sample choices. If the list is empty, enable a chat
 model with your provider and check again. You can still make the sample
 document without a model.
 
+For the sample, choose a named model. Automatic selectors such as
+`router` and `latest` can send different requests to different models.
+Atom skips those selectors. A named local tag such as `llama3.1:latest`
+is still selectable when listed. Retest after updating the local model
+because the same tag can refer to new weights.
+
 If the provider did not confirm the configured model, check the model
 name before running a sample. A partial list can omit a working model.
 Choose an available model explicitly for the test and record its name.
