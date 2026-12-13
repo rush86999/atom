@@ -536,6 +536,49 @@ describe('useChatInterface', () => {
     expect(failed?.provider).toBeUndefined();
   });
 
+  // Test 16d: a persisted error_code takes precedence over the fallback
+  // failure_reason/outcome classification for an outcome-failed turn.
+  test('prefers persisted error_code over fallback failure classification', async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes('/api/chat/history/')) {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            messages: [
+              {
+                id: 'turn-outcome-failed',
+                role: 'user',
+                timestamp: '2026-09-02T00:00:00Z',
+                message: 'Did the objective complete?',
+                response: {
+                  message: 'The turn objective was not met.',
+                  success: false,
+                  outcome: 'failed',
+                  error_code: 'turn_objective_not_met',
+                  failure_reason: 'fallback_failure_reason',
+                },
+              },
+            ],
+          },
+        });
+      }
+      return Promise.resolve({ status: 200, data: {} });
+    });
+
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: 'outcome-failed', initialAgentId: null })
+    );
+
+    await waitFor(() => {
+      expect(result.current.messages.some(
+        m => m.type === 'error' && m.content === 'The turn objective was not met.'
+      )).toBe(true);
+    });
+
+    const failed = result.current.messages.find(m => m.type === 'error');
+    expect(failed?.errorCode).toBe('turn_objective_not_met');
+  });
+
   // Test 17: a 403 history error drops the stale session pointer and starts fresh
   test('clears the stale session pointer on 403 history errors', async () => {
     const onSessionCreated = jest.fn();

@@ -371,6 +371,33 @@ def _parse_affordable_tokens(err_text: str) -> "Optional[int]":
         return None
 
 
+def _local_qwen_stream_messages(provider_id: str, model: str, messages):
+    """Hoist plain system messages for local Qwen3.5 chat templates."""
+    if not (isinstance(provider_id, str)
+            and (provider_id.startswith("local_") or provider_id == "ollama")):
+        return messages
+    if not isinstance(model, str) or not re.search(
+            r"(?<![A-Za-z0-9.])qwen3\.5(?![A-Za-z0-9.])", model, re.IGNORECASE):
+        return messages
+    if not isinstance(messages, list) or not all(
+            isinstance(message, dict) for message in messages):
+        return messages
+    system_contents = []
+    needs_hoist = False
+    for index, message in enumerate(messages):
+        if message.get("role") == "system":
+            if (set(message) != {"role", "content"}
+                    or not isinstance(message.get("content"), str)):
+                return messages
+            system_contents.append(message["content"])
+            if index > 0:
+                needs_hoist = True
+    if not needs_hoist:
+        return messages
+    return [{"role": "system", "content": "\n\n".join(system_contents)}] + [
+        message for message in messages if message.get("role") != "system"]
+
+
 def _direct_api_model_name(provider_id: str, model: str) -> str:
     """Bare model name for DIRECT single-vendor APIs.
 
@@ -8966,6 +8993,14 @@ class BYOKHandler:
                         else:
                             messages.append({"role": "user", "content": prompt})
 
+                    # Local Qwen3.5 nonstream chat templates reject system
+                    # instructions that arrive after the conversation starts.
+                    # Reuse the streaming adapter by rebinding this iteration's
+                    # messages, leaving the pristine source untouched so a
+                    # later provider fallback still sees the original shape.
+                    messages = _local_qwen_stream_messages(
+                        provider_id, model, messages)
+
                     # Make the request.
                     # asyncio.to_thread: `client` is the SYNC OpenAI SDK, so a
                     # bare call here blocked the event loop for the whole LLM
@@ -14556,6 +14591,8 @@ class BYOKHandler:
                     create_kwargs.update(
                         {k: v for k, v in extra_kwargs.items() if v is not None}
                     )
+                create_kwargs["messages"] = _local_qwen_stream_messages(
+                    attempt_provider_id, model, create_kwargs["messages"])
                 # Bound hidden reasoning so the visible answer always has room
                 # (see _reasoning_request_body). Merged, never clobbering an
                 # extra_body a caller supplied.
@@ -14602,7 +14639,7 @@ class BYOKHandler:
                         attempt_id=_stream_attempt_id,
                         provider_id=attempt_provider_id,
                         model=model,
-                        messages=messages,
+                        messages=create_kwargs["messages"],
                         max_output_tokens=_attempt_max_tokens,
                         agent_id=agent_id,
                         execution_id=execution_id,
@@ -14917,8 +14954,15 @@ class BYOKHandler:
                             "max_tokens": max_tokens,
                             "stream": True,
                         }
+                        heal_kwargs["messages"] = _local_qwen_stream_messages(
+                            attempt_provider_id, model, heal_kwargs["messages"])
                         heal_result = healer.heal(e, heal_kwargs, attempt_provider_id, model)
                         if heal_result.patched_kwargs is not None:
+                            _heal_messages = _local_qwen_stream_messages(
+                                attempt_provider_id, model,
+                                heal_result.patched_kwargs.get(
+                                    "messages", heal_kwargs["messages"]))
+                            heal_result.patched_kwargs["messages"] = _heal_messages
                             logger.info(
                                 f"[SelfHeal-stream] retrying {attempt_provider_id}/{model} "
                                 f"with patch={heal_result.rule} keys={heal_result.patched_keys}"
@@ -14932,7 +14976,7 @@ class BYOKHandler:
                                     attempt_id=_heal_attempt_id,
                                     provider_id=attempt_provider_id,
                                     model=model,
-                                    messages=messages,
+                                    messages=_heal_messages,
                                     max_output_tokens=(
                                         heal_result.patched_kwargs.get(
                                             "max_tokens") or max_tokens),

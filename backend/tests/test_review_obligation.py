@@ -82,19 +82,100 @@ def test_review_contract_requires_a_real_decision_schema(monkeypatch):
     from integrations.chat_orchestrator import ChatOrchestrator
 
     orch = ChatOrchestrator.__new__(ChatOrchestrator)
-    monkeypatch.setattr(
-        orch, "_agent_lessons",
-        lambda agent_id, text, limit=10: [{
-            "lesson": "Review the workbook and report the lowest price.",
-        }])
-    assert orch._review_contract_available(
-        "agent", "Review the prices in orders.xlsx") is False
+    calls = []
+
+    def _lessons_mock(lessons):
+        def _mock(agent_id, text, limit=10, *, include_workspace):
+            calls.append((agent_id, include_workspace))
+            return lessons
+        return _mock
 
     monkeypatch.setattr(
         orch, "_agent_lessons",
-        lambda agent_id, text, limit=10: [{
+        _lessons_mock([{
+            "lesson": "Review the workbook and report the lowest price.",
+        }]))
+    assert orch._review_contract_available(
+        "agent", "Review the prices in orders.xlsx") is False
+    assert calls == [("agent", False)]
+
+    monkeypatch.setattr(
+        orch, "_agent_lessons",
+        _lessons_mock([{
             "lesson": "Recommend routine orders; escalate exceptions.",
             "decision_options": ["Process", "Escalate"],
-        }])
+        }]))
     assert orch._review_contract_available(
         "agent", "Review O-1001 against policy") is True
+    assert calls == [("agent", False), ("agent", False)]
+
+
+def test_final_response_fact_extraction_eligibility_accepts_success():
+    from integrations.chat_orchestrator import (
+        _final_response_fact_extraction_eligible,
+    )
+
+    response = {"success": True, "message": "The order is on hold."}
+
+    assert _final_response_fact_extraction_eligible(
+        response, response["message"]) is True
+    assert _final_response_fact_extraction_eligible(
+        {
+            "success": True,
+            "outcome": "success",
+            "message": "The order is on hold.",
+        },
+        "The order is on hold.",
+    ) is True
+
+
+def test_final_response_fact_extraction_eligibility_rejects_reserved_errors():
+    from integrations.chat_orchestrator import (
+        _final_response_fact_extraction_eligible,
+    )
+    from integrations.chat_orchestrator import (
+        _BUSY_STREAM_ERROR_TEXT,
+        _PROVIDER_FAILURE_STREAM_ERROR_TEXT,
+    )
+
+    for reserved in (
+        _BUSY_STREAM_ERROR_TEXT,
+        _PROVIDER_FAILURE_STREAM_ERROR_TEXT,
+    ):
+        assert _final_response_fact_extraction_eligible(
+            {"success": True, "message": reserved}, reserved) is False
+
+
+def test_final_response_fact_extraction_eligibility_rejects_failures():
+    from integrations.chat_orchestrator import (
+        _final_response_fact_extraction_eligible,
+    )
+
+    assert _final_response_fact_extraction_eligible(
+        {"success": False, "message": "Not delivered."},
+        "Not delivered.",
+    ) is False
+    assert _final_response_fact_extraction_eligible(
+        {"success": 1, "message": "Not explicitly successful."},
+        "Not explicitly successful.",
+    ) is False
+    assert _final_response_fact_extraction_eligible(
+        {"success": True, "cancelled": True, "message": "Cancelled."},
+        "Cancelled.",
+    ) is False
+    assert _final_response_fact_extraction_eligible(
+        {
+            "success": True,
+            "error_code": "turn_objective_not_met",
+            "message": "Review failed.",
+        },
+        "Review failed.",
+    ) is False
+    for outcome in ("failed", "incomplete"):
+        assert _final_response_fact_extraction_eligible(
+            {"success": True, "outcome": outcome, "message": "Not done."},
+            "Not done.",
+        ) is False
+    for message in ("", "   ", None):
+        assert _final_response_fact_extraction_eligible(
+            {"success": True, "message": message}, message) is False
