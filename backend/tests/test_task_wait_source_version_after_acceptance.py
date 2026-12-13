@@ -118,7 +118,8 @@ def test_explicitly_authorized_newer_version_replaces_cached_result(
     assert accepted.json()["resolved_question_ids"] == [
         first[0]["question_id"]], accepted.json()
 
-    invoice.write_text(json.dumps(_invoice("3", "50.00", "10.00")))
+    # Keep the PO price at 40.00; only freight changes, 3 * 40 + 40 = 160.00.
+    invoice.write_text(json.dumps(_invoice("3", "40.00", "40.00")))
     replaced = client.post(
         f"/api/assignments/{run_id}/sources",
         json={"source": {"path": str(invoice)},
