@@ -1,6 +1,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
+import { ModelTaskCheck } from "@/components/Onboarding/ModelTaskCheck";
 import { FaRobot, FaCheckCircle, FaRocket, FaPlug, FaKey } from "react-icons/fa";
 import {
     Dialog,
@@ -25,7 +26,6 @@ import {
     StarterCheckResult,
     ProviderCheckState,
 } from "@/lib/provider-checks";
-import { ModelTaskCheck } from "@/components/Onboarding/ModelTaskCheck";
 
 interface OnboardingWizardProps {
     isOpen: boolean;
