@@ -103,11 +103,18 @@ def _quote_request():
         reason="compute the exact quote from accepted rows and terms")
 
 
-@pytest.mark.parametrize("margin, mixed_register", [
-    (None, False), ("0.20", False), (None, True),
+@pytest.mark.parametrize("margin, mixed_register, field, value", [
+    (None, False, None, None), ("0.20", False, None, None),
+    (None, True, None, None),
+    (None, True, "MOQ", 3),
+    (None, True, "Maximum Quantity", 1),
+    (None, True, "Order Multiple", 3),
+    (None, True, "Price Per Quantity", 100),
+    (None, True, "MOQ", 2),
 ])
 def test_quote_request_compiles_and_executes_from_full_evidence(
-        env, source_authority, tmp_path, monkeypatch, margin, mixed_register):
+        env, source_authority, tmp_path, monkeypatch, margin, mixed_register,
+        field, value):
     monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
     read = _verified_quote_evidence()
     objective = "Quote the held-out request"
@@ -123,6 +130,10 @@ def test_quote_request_compiles_and_executes_from_full_evidence(
         sheet.append(["ITEM-7", "SUP-7", "superseded", 2, 170, "USD"])
         sheet.append([None] * 6)
         sheet.append(["ITEM-7", "SUP-7", "active", 2, 100, "USD"])
+        if field is not None:
+            column = sheet.max_column + 1
+            sheet.cell(row=1, column=column, value=field)
+            sheet.cell(row=5, column=column, value=value)
         price_path = tmp_path / "prices.xlsx"
         workbook.save(price_path)
         read["result"] = _run(_workbook_read({
@@ -177,6 +188,13 @@ def test_quote_request_compiles_and_executes_from_full_evidence(
     status = _run(env["executor"].execute(run_id))
     assignment = env["lifecycle"].get_assignment(run_id)
     calc = step_by_id(assignment, patch["add_steps"][1]["step_id"])
+    if field is not None and (field != "MOQ" or value != 2):
+        mapper = step_by_id(assignment, patch["add_steps"][0]["step_id"])
+        assert mapper["status"] == "waiting"
+        assert calc["status"] != "applied"
+        assert assignment["status"] == "waiting"
+        assert not quote_document.exists()
+        return
     assert calc["status"] == "applied"
     expected = "462.50" if margin is not None else "370.00"
     if mixed_register:
@@ -1124,7 +1142,8 @@ def test_current_exact_quote_uses_verified_item_supplier_and_status(active_count
 
 @pytest.mark.parametrize("extra", [
     None, {"Status": "active"}, {"Status": ""}, {"Price Status": "superseded"},
-    {"Vendor": "SUP-8"},
+    {"Vendor": "SUP-8"}, {"Supplier.1": "SUP-8"}, {"Supplier_2": "SUP-8"},
+    {"Status.1": "expired"}, {"Status_2": "expired"},
 ])
 def test_current_quote_mixed_register_retains_only_the_exact_active_row(extra):
     import asyncio

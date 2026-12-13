@@ -939,6 +939,73 @@ def _projected_row_scope(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 _PRICE_PROOF_MAX_LINES = 500
 _PRICE_PROOF_LABEL_LIMIT = 200
+_DISCOUNT_DATES_MAX_RULES = 20
+
+
+def _canonical_calendar_day(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        return None
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return value
+
+
+def _projected_discount_dates(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    if step.get("status") != "applied":
+        return None
+    if step.get("adapter") != "quote.calculate":
+        return None
+    result = step.get("result")
+    if not isinstance(result, dict):
+        return None
+    receipt = result.get("calculation_receipt")
+    if not isinstance(receipt, dict):
+        return None
+    as_of = _canonical_calendar_day(receipt.get("discount_as_of"))
+    if as_of is None:
+        return None
+    discount_rules = receipt.get("discount_rules")
+    if not isinstance(discount_rules, list) or len(discount_rules) > _DISCOUNT_DATES_MAX_RULES:
+        return None
+    windows: List[Dict[str, str]] = []
+    seen: set = set()
+    for rule in discount_rules:
+        if not isinstance(rule, dict):
+            return None
+        raw_from = rule.get("effective_from")
+        raw_to = rule.get("effective_to")
+        if raw_from is None and raw_to is None:
+            continue
+        effective_from = _canonical_calendar_day(raw_from) if raw_from is not None else None
+        effective_to = _canonical_calendar_day(raw_to) if raw_to is not None else None
+        if (
+            (raw_from is not None and effective_from is None)
+            or (raw_to is not None and effective_to is None)
+        ):
+            return None
+        if (
+            effective_from is not None
+            and effective_to is not None
+            and effective_from > effective_to
+        ):
+            return None
+        key = (effective_from, effective_to)
+        if key in seen:
+            continue
+        seen.add(key)
+        window: Dict[str, str] = {}
+        if effective_from is not None:
+            window["effective_from"] = effective_from
+        if effective_to is not None:
+            window["effective_to"] = effective_to
+        windows.append(window)
+    if not windows:
+        return None
+    return {"as_of": as_of, "windows": windows}
 
 
 def _price_proof_text(value: Any) -> Optional[str]:
@@ -946,7 +1013,6 @@ def _price_proof_text(value: Any) -> Optional[str]:
     if not isinstance(value, str) or not value.strip():
         return None
     return value
-
 
 def _exact_currency_code(value: Any) -> bool:
     """An explicitly confirmed three-letter uppercase ASCII currency code."""
@@ -1038,18 +1104,6 @@ def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     column = _bounded(price_column.strip(), _PRICE_PROOF_LABEL_LIMIT)
     if not sheet or not column:
         return None
-
-    def _canonical_calendar_day(value: Any) -> Optional[str]:
-        if not isinstance(value, str):
-            return None
-        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
-            return None
-        try:
-            datetime.strptime(value, "%Y-%m-%d")
-        except ValueError:
-            return None
-        return value
-
     date_keys = ("evaluated_date", "valid_from", "valid_to")
     rows: List[int] = []
     seen_rows: set = set()
@@ -1350,6 +1404,9 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
         aggregate_proof = _projected_aggregate_proof(step)
         if aggregate_proof is not None:
             step_view["aggregate_proof"] = aggregate_proof
+        discount_dates = _projected_discount_dates(step)
+        if discount_dates is not None:
+            step_view["discount_dates"] = discount_dates
         price_proof = _projected_price_proof(step)
         if price_proof is not None:
             step_view["price_proof"] = price_proof

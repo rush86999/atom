@@ -1543,8 +1543,9 @@ test("guided source prices require three distinct real columns and omit manual p
     source: "onedrive",
     external_id: "price-1",
     source_version: "v1",
-    columns: ["Item", "SellingPrice", "Currency", "__row_id"],
-    numeric_columns: ["SellingPrice"],
+    columns: ["Item", "SellingPrice", "Currency", "Unit Cost", "Total", "__row_id"],
+    numeric_columns: ["SellingPrice", "Unit Cost", "Total"],
+    quote_price_columns: ["SellingPrice"],
   }]);
   (apiClient.post as jest.Mock).mockImplementation(
     async (_url, request) => launchResult(request));
@@ -1594,11 +1595,22 @@ test("guided source prices require three distinct real columns and omit manual p
   const currency = screen.getByTestId(
     "assignment-quote-price-lookup-currency-column");
   expect(within(item).getAllByRole("option").map((o) => o.textContent))
-    .toEqual(["Select item column", "Item", "SellingPrice", "Currency"]);
+    .toEqual([
+      "Select item column", "Item", "SellingPrice", "Currency", "Unit Cost",
+      "Total",
+    ]);
   expect(within(price).getAllByRole("option").map((o) => o.textContent))
     .toEqual(["Select numeric price column", "SellingPrice"]);
   expect(within(currency).getAllByRole("option").map((o) => o.textContent))
-    .toEqual(["Select currency column", "Item", "SellingPrice", "Currency"]);
+    .toEqual([
+      "Select currency column", "Item", "SellingPrice", "Currency", "Unit Cost",
+      "Total",
+    ]);
+  expect(
+    screen.getByTestId("assignment-quote-price-lookup-price-column-help")
+  ).toHaveTextContent(
+    "Costs, quantities, and totals cannot serve as approved selling prices."
+  );
 
   fireEvent.change(item, { target: { value: "Item" } });
   fireEvent.change(price, { target: { value: "SellingPrice" } });
@@ -2579,6 +2591,61 @@ test("resolving a gap posts the answer and resumes through the backend", async (
   );
 });
 
+test("scope effective date gap shows the item and windows and blocks invalid dates", async () => {
+  const scoped = JSON.parse(JSON.stringify(detail));
+  scoped.open_gaps = [
+    {
+      question_id: "q-1",
+      question: "What effective date applies?",
+      inputs: {
+        quote_discount: {
+          mode: "scope",
+          line_item_id: "LI-42",
+          missing_fields: ["effective_date"],
+          candidate_rules: [
+            {
+              effective_from: "2026-01-01",
+              effective_to: "2026-12-31",
+            },
+            {
+              effective_from: "2026-01-01",
+              effective_to: "2026-12-31",
+            },
+            {
+              effective_from: "2027-01-01",
+              effective_to: "2027-12-31",
+            },
+          ],
+        },
+      },
+    },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+  render(<AssignmentPanel />);
+  expect(await screen.findByText("LI-42")).toBeInTheDocument();
+  expect(screen.getAllByText("2026-01-01 → 2026-12-31")).toHaveLength(1);
+  expect(screen.getByText("2027-01-01 → 2027-12-31")).toBeInTheDocument();
+  const input = await screen.findByLabelText("Effective date (YYYY-MM-DD)");
+  const button = screen.getByRole("button", {
+    name: /Resolve gap: What effective date applies/i,
+  });
+  fireEvent.change(input, { target: { value: "" } });
+  fireEvent.click(button);
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: "2026-04-31" } });
+  fireEvent.click(button);
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: "2026-05-15" } });
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(resolveAssignmentGap).toHaveBeenCalledWith(
+      "run-1",
+      "q-1",
+      "2026-05-15"
+    )
+  );
+});
+
 test("uncertain effect reconciliation sends evidence and verdict", async () => {
   const uncertain = JSON.parse(JSON.stringify(detail));
   uncertain.assignment.steps[1].status = "uncertain";
@@ -2815,6 +2882,10 @@ test("answers an open prerequisite with the selected authorized source", async (
     ...detail,
     employee_job: {
       ...detail.employee_job,
+      business_outcome: {
+        ...detail.employee_job.business_outcome,
+        basis: "criteria_not_met",
+      },
       open_obligations: [{
         question_id: "q-invoice",
         question: "Which authorized source contains the invoice for PO-8?",
@@ -2826,6 +2897,19 @@ test("answers an open prerequisite with the selected authorized source", async (
     status: "applied", resolved_question_ids: ["q-invoice"],
   });
   render(<AssignmentPanel />);
+  const job = await screen.findByTestId("assignment-employee-job");
+  expect(within(job).getByText("Waiting for your answer"))
+    .toBeInTheDocument();
+  const rawStatus = within(job).getByTestId(
+    "assignment-outcome-raw-status");
+  expect(rawStatus.tagName).toBe("DETAILS");
+  expect(rawStatus).not.toHaveAttribute("open");
+  expect(rawStatus).toHaveTextContent("unresolved · criteria_not_met");
+  const answerSource = await screen.findByTestId(
+    "assignment-answer-source-name");
+  expect(answerSource).toHaveTextContent("supplier-invoices / Invoices");
+  expect(answerSource).toHaveClass("[overflow-wrap:anywhere]");
+  expect(answerSource.className).not.toContain("truncate");
   const button = await screen.findByTestId("assignment-use-source");
   fireEvent.click(button);
   await waitFor(() =>
@@ -3559,6 +3643,90 @@ test("a verified price lookup gap chooses its source for a new quote without lau
   expect(screen.getByTestId("assignment-answer-source-select"))
     .toHaveValue(sourceOptionKey("price-list-b", "Prices", "onedrive", "price-b"));
   expect(addAssignmentSource).not.toHaveBeenCalled();
+  expect(cancelAssignment).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+
+test("verified price gap keeps its reason, hides answer controls, and leaves an ordinary gap answer working", async () => {
+  const pinnedReason =
+    "the quote is pinned to the verified price sheet and terms";
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    task_version: 9,
+    can_assign_question_recipient: true,
+    employee_job: {
+      ...detail.employee_job,
+      open_obligations: [{
+        question_id: "q-price",
+        question: "Which price should the new quote use?",
+        kind: "missing_evidence",
+      }],
+    },
+    open_gaps: [
+      {
+        question_id: "q-price",
+        question: "Which price should the new quote use?",
+        reason: pinnedReason,
+        kind: "missing_evidence",
+        concept: "verified_price_lookup",
+        next_retrieval: "read the pinned sheet",
+        resolver: "owner",
+        recipient_binding: { member: "owner-1" },
+      },
+      {
+        question_id: "q-expiry",
+        question: "What expiry applies?",
+        reason: "missing expiry",
+        kind: "missing_evidence",
+        next_retrieval: "ask the owner",
+        resolver: "owner",
+      },
+    ],
+  });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  expect(within(panel).getByTestId(
+    "assignment-verified-price-lookup-reason").textContent)
+    .toContain(pinnedReason);
+  expect(within(panel).getByTestId(
+    "assignment-verified-price-lookup-guidance").textContent)
+    .toContain("This quote uses the original price sheet.");
+  expect(within(panel).getByTestId(
+    "assignment-use-source-for-new-quote")).toBeInTheDocument();
+
+  const pinned = document.getElementById(
+    "assignment-question-q-price") as HTMLElement;
+  expect(pinned).not.toBeNull();
+  expect(pinned).toHaveTextContent("Which price should the new quote use?");
+  expect(pinned).toHaveTextContent(pinnedReason);
+  expect(pinned).toHaveTextContent("Routed to a workspace member");
+  expect(within(pinned).getByTestId(
+    "assignment-verified-price-lookup-gap-note").textContent)
+    .toContain("Typed answers cannot change the price or quantity.");
+  expect(pinned.querySelectorAll("input, select, textarea, button"))
+    .toHaveLength(0);
+
+  const ordinary = document.getElementById(
+    "assignment-question-q-expiry") as HTMLElement;
+  expect(ordinary).not.toBeNull();
+  expect(within(ordinary).getByRole("button", { name: "Ask in app" }))
+    .toBeInTheDocument();
+  fireEvent.change(within(ordinary).getByLabelText("Gap answer"), {
+    target: { value: "2027-01-01" },
+  });
+  fireEvent.click(within(ordinary).getByRole("button", {
+    name: /Resolve gap: What expiry applies/i,
+  }));
+  await waitFor(() => expect(resolveAssignmentGap).toHaveBeenCalledWith(
+    "run-1", "q-expiry", "2027-01-01",
+  ));
+
+  expect(resolveAssignmentGap).not.toHaveBeenCalledWith(
+    "run-1", "q-price", expect.anything());
+  expect(addAssignmentSource).not.toHaveBeenCalled();
+  expect(assignQuestionRecipient).not.toHaveBeenCalled();
   expect(cancelAssignment).not.toHaveBeenCalled();
   expect(apiClient.post).not.toHaveBeenCalled();
 });
@@ -4567,6 +4735,41 @@ test("historical applied results are shown as previous results without current t
   const previousWork = within(panel).getByText("Previous").closest("li");
   expect(previousWork).toHaveTextContent("Render response");
   expect(previousWork?.querySelector(".text-emerald-600")).toBeNull();
+});
+
+test("applied results show discount dates as considered agreement windows", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      steps: detail.assignment.steps.map((step) =>
+        step.step_id === "send"
+          ? {
+              ...step,
+              status: "applied",
+              result_value: "95.00",
+              adapter: "quote.calculate",
+              discount_dates: {
+                as_of: "2026-01-15",
+                windows: [
+                  { effective_from: "2026-01-01", effective_to: "2026-01-31" },
+                  { effective_from: "2026-02-01" },
+                ],
+              },
+            }
+          : step
+      ),
+    },
+  });
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-send");
+  expect(result.querySelector("details")).not.toHaveAttribute("open");
+  expect(result).toHaveTextContent("Discount dates");
+  expect(result).toHaveTextContent("Pricing date: 2026-01-15");
+  expect(result).toHaveTextContent("Agreement window: 2026-01-01 to 2026-01-31");
+  expect(result).toHaveTextContent("Agreement window: From 2026-02-01");
+  expect(result).toHaveTextContent("Check the line totals to see which discounts applied.");
 });
 
 test("outdated artifacts show guidance instead of a download while valid artifacts remain downloadable", async () => {

@@ -63,6 +63,147 @@ def _calculate(lines=None, **overrides):
     return calculate_line_items(**payload)
 
 
+@pytest.mark.parametrize(
+    "line_unit, rule_unit",
+    [
+        ("mW", "MW"),
+        ("MW", "mW"),
+        ("mg", "Mg"),
+        ("Mg", "mg"),
+        ("mL", "ML"),
+        ("ML", "mL"),
+    ],
+)
+def test_discount_unit_match_is_case_sensitive(line_unit, rule_unit):
+    result = _calculate(
+        lines=[_line(unit=line_unit)],
+        discount_rules=[dict(when={"unit": rule_unit}, rate="0.5")],
+    )
+    assert result["value"] == "220.00"
+
+
+@pytest.mark.parametrize("unit", ["mW", "MW", "mg", "Mg", "mL", "ML"])
+def test_discount_unit_match_requires_exact_unit(unit):
+    result = _calculate(
+        lines=[_line(unit=unit)],
+        discount_rules=[dict(when={"unit": unit}, rate="0.5")],
+    )
+    assert result["value"] == "120.00"
+
+
+def test_duplicate_item_mismatched_units_requires_packaging_identity():
+    with pytest.raises(NeedsContext) as exc_info:
+        _calculate(
+            lines=[
+                _line(item_id="A", unit="mg"),
+                _line(item_id="A", unit="Mg"),
+            ],
+        )
+    assert exc_info.value.gap["concept"] == "packaging_identity"
+
+
+@pytest.mark.parametrize(
+    "when",
+    [
+        None,
+        [],
+        {"": "A"},
+        {" ": "A"},
+        {"unit": ""},
+        {"unit": "   "},
+        {"unit": None},
+        {"unit": ["each"]},
+        {"unit": {"name": "each"}},
+    ],
+)
+def test_invalid_discount_when_raises_quote_input_error(when):
+    with pytest.raises(QuoteInputError):
+        _calculate(
+            lines=[_line()],
+            discount_rules=[dict(when=when, rate="0.5")],
+        )
+
+
+@pytest.mark.parametrize(
+    "discount_rule",
+    [
+        {"rate": "0.5"},
+        {"when": {}, "rate": "0.5"},
+    ],
+)
+def test_absent_or_empty_when_is_unconditional(discount_rule):
+    result = _calculate(lines=[_line()], discount_rules=[discount_rule])
+    assert result["value"] == "120.00"
+
+
+def test_discount_dates_projection_emits_unique_valid_windows_only():
+    from core.assignment_plan import _projected_discount_dates
+
+    rules = [
+        {"effective_from": "2026-01-01", "effective_to": "2026-01-31"},
+        {"effective_from": "2026-01-01", "effective_to": "2026-01-31"},
+        {"effective_from": "2026-02-01"},
+        {"effective_to": "2026-01-01"},
+        {"category": "B"},
+    ]
+    step = {
+        "status": "applied",
+        "adapter": "quote.calculate",
+        "result": {
+            "calculation_receipt": {
+                "discount_as_of": "2026-01-15",
+                "discount_rules": rules,
+            },
+        },
+    }
+
+    assert _projected_discount_dates({**step, "status": "skipped"}) is None
+    too_many = {
+        **step,
+        "result": {
+            "calculation_receipt": {
+                "discount_as_of": "2026-01-15",
+                "discount_rules": rules * 5,
+            },
+        },
+    }
+    assert _projected_discount_dates(too_many) is None
+    assert _projected_discount_dates(step) == {
+        "as_of": "2026-01-15",
+        "windows": [
+            {"effective_from": "2026-01-01", "effective_to": "2026-01-31"},
+            {"effective_from": "2026-02-01"},
+            {"effective_to": "2026-01-01"},
+        ],
+    }
+
+
+def test_discount_dates_projection_rejects_malformed_rules():
+    from core.assignment_plan import _projected_discount_dates
+
+    def projection_for(rules):
+        return _projected_discount_dates({
+            "status": "applied",
+            "adapter": "quote.calculate",
+            "result": {
+                "calculation_receipt": {
+                    "discount_as_of": "2026-01-15",
+                    "discount_rules": rules,
+                },
+            },
+        })
+
+    assert projection_for([
+        {"effective_from": "2026-03-01", "effective_to": "2026-02-01"},
+    ]) is None
+    assert projection_for([
+        {"effective_from": "not-a-date", "effective_to": "2026-01-31"},
+    ]) is None
+    assert projection_for([{"effective_to": "not-a-date"}]) is None
+    assert projection_for(["not-a-rule"]) is None
+    assert projection_for([{"category": "B"}]) is None
+
+
 def test_exact_362_50_fixture_with_discount_only_on_b():
     result = _calculate()
     assert result["value"] == "362.50"
@@ -122,6 +263,102 @@ def test_expired_discount_rule_is_not_applied():
               "effective_to": "2025-12-31"}]
     assert resolve_discount_rule(
         _line("A"), rules, as_of="2026-11-01") is None
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        pytest.param("effective_from", "2026-02-30", id="impossible-from"),
+        pytest.param("effective_to", "2026-02-30", id="impossible-to"),
+        pytest.param("effective_from", "not-a-date", id="invalid-from"),
+        pytest.param("effective_to", "not-a-date", id="invalid-to"),
+        pytest.param("effective_from", "2026-1-01", id="nonpadded-from"),
+        pytest.param("effective_to", "2026-1-01", id="nonpadded-to"),
+        pytest.param("effective_from", "20260101", id="compact-from"),
+        pytest.param("effective_to", "20260101", id="compact-to"),
+    ],
+)
+def test_discount_rule_rejects_bad_effective_dates(field, value):
+    rules = [{"name": "bad-date", "rate": "0.05", field: value}]
+    with pytest.raises(QuoteInputError, match=field):
+        _calculate(discount_rules=rules)
+
+
+def test_discount_rule_rejects_reversed_effective_interval():
+    rules = [{
+        "name": "reversed",
+        "rate": "0.05",
+        "effective_from": "2026-12-31",
+        "effective_to": "2026-01-01",
+    }]
+    with pytest.raises(
+            QuoteInputError, match="effective_from.*after.*effective_to"):
+        _calculate(discount_rules=rules)
+
+
+@pytest.mark.parametrize(
+    "effective_from, effective_to, as_of, applies",
+    [
+        pytest.param("2024-02-29", "2024-02-29", "2024-02-29", True,
+                     id="single-leap-day"),
+        pytest.param("2024-02-29", "2024-03-01", "2024-02-29", True,
+                     id="from-boundary"),
+        pytest.param("2024-02-29", "2024-03-01", "2024-03-01", True,
+                     id="to-boundary"),
+        pytest.param("2024-02-29", "2024-03-01", "2024-02-28", False,
+                     id="before-from"),
+        pytest.param("2024-02-29", "2024-03-01", "2024-03-02", False,
+                     id="after-to"),
+    ],
+)
+def test_discount_rule_compares_leap_day_boundaries_inclusively(
+        effective_from, effective_to, as_of, applies):
+    rules = [{
+        "name": "leap-boundary",
+        "rate": "0.05",
+        "effective_from": effective_from,
+        "effective_to": effective_to,
+    }]
+    resolved = resolve_discount_rule(_line("A"), rules, as_of=as_of)
+    assert (resolved is not None) is applies
+
+
+@pytest.mark.parametrize(
+    "as_of",
+    [
+        pytest.param("2026-02-30", id="impossible"),
+        pytest.param("not-a-date", id="invalid"),
+        pytest.param("2026-1-01", id="nonpadded"),
+        pytest.param("20260101", id="compact"),
+    ],
+)
+def test_dated_discount_rule_rejects_invalid_as_of(as_of):
+    rules = [{
+        "name": "dated",
+        "rate": "0.05",
+        "effective_from": "2026-01-01",
+        "effective_to": "2026-12-31",
+    }]
+    with pytest.raises(QuoteInputError, match="as_of"):
+        resolve_discount_rule(_line("A"), rules, as_of=as_of)
+
+
+@pytest.mark.parametrize("as_of", [None, ""])
+def test_dated_discount_rule_with_missing_as_of_needs_context(as_of):
+    rules = [{
+        "name": "dated",
+        "rate": "0.05",
+        "effective_from": "2026-01-01",
+        "effective_to": "2026-12-31",
+    }]
+    with pytest.raises(NeedsContext):
+        resolve_discount_rule(_line("A"), rules, as_of=as_of)
+
+
+@pytest.mark.parametrize("as_of", [None, "", "not-a-date", "20260101"])
+def test_undated_discount_rule_is_unchanged_by_as_of(as_of):
+    rules = [{"name": "always", "rate": "0.05"}]
+    assert resolve_discount_rule(_line("A"), rules, as_of=as_of) is not None
 
 
 def test_same_sku_with_different_packaging_requires_clarification():
@@ -478,6 +715,107 @@ def _quote_gap(inputs, context):
     with pytest.raises(NeedsContext) as excinfo:
         asyncio.run(_quote_calculate(inputs, context))
     return excinfo.value.gap
+
+
+@pytest.mark.parametrize("key", ["item_id", "sku"])
+def test_identity_discount_is_case_sensitive(key):
+    result = _calculate(
+        lines=[_line("AB", sku="AB")],
+        discount_rules=[{"when": {key: "ab"}, "rate": "0.50"}],
+    )
+    assert result["value"] == "220.00"
+
+
+@pytest.mark.parametrize("key", ["item_id", "sku"])
+def test_identity_discount_applies_on_exact_match(key):
+    result = _calculate(
+        lines=[_line("ab", sku="ab")],
+        discount_rules=[{"when": {key: "ab"}, "rate": "0.50"}],
+    )
+    assert result["value"] == "120.00"
+
+
+def test_pack_lines_are_priced_independently():
+    result = _calculate(
+        lines=[_line("AB", unit="box"), _line("ab", unit="each")],
+        discount_rules=[],
+    )
+    assert result["value"] == "420.00"
+
+
+def test_discount_answer_rebinds_to_new_line_identity():
+    from core.assignment_quote import _quote_calculate
+
+    inputs = _quote_inputs(
+        _line("AB", quantity="1", qualification=""),
+        _qualification_rules(),
+    )
+    inputs["line_items"].append(_line("ab", quantity="1", qualification=""))
+    first_gap = _quote_gap(inputs, _quote_context())
+    first_answer = _resolved_gap(first_gap, "unlicensed")
+    second_gap = _quote_gap(
+        inputs,
+        _quote_context(resolved=[first_answer], gap_ids=["gap-1"]),
+    )
+    discount = second_gap["inputs"]["quote_discount"]
+    assert discount["line_identity"]["item_id"] == "ab"
+    assert first_gap["binding_key"] != second_gap["binding_key"]
+    second_answer = _resolved_gap(second_gap, "licensed", question_id="gap-2")
+    result = asyncio.run(_quote_calculate(
+        inputs,
+        _quote_context(
+            resolved=[first_answer, second_answer],
+            gap_ids=["gap-1", "gap-2"],
+        ),
+    ))
+    assert result["value"] == "185.00"
+
+
+def test_legacy_discount_scope_key_prefers_latest_answer():
+    import copy
+    from core.assignment_quote import _quote_calculate, _resolved_discount_bindings
+
+    quote_inputs = _quote_inputs(
+        _line("B", quantity="1", qualification=""),
+        _qualification_rules(),
+    )
+    quote_gap = _quote_gap(quote_inputs, _quote_context())
+
+    latest_resolved_answer = _resolved_gap(
+        quote_gap,
+        "licensed",
+        question_id="new",
+        resolved_at="2026-11-03",
+    )
+    earlier_resolved_answer = copy.deepcopy(
+        _resolved_gap(
+            quote_gap,
+            "unlicensed",
+            question_id="old",
+            resolved_at="2026-11-02",
+        )
+    )
+
+    discount_binding = earlier_resolved_answer["inputs"]["quote_discount"]
+    scope_binding_key = "discount:scope:b:qualification"
+    discount_binding["binding_key"] = scope_binding_key
+    earlier_resolved_answer["inputs"]["binding_key"] = scope_binding_key
+
+    earlier_only_context = _quote_context(resolved=[earlier_resolved_answer])
+    assert (
+        asyncio.run(_quote_calculate(quote_inputs, earlier_only_context))["value"]
+        == "95.00"
+    )
+
+    resolved_context = _quote_context(
+        resolved=[latest_resolved_answer, earlier_resolved_answer]
+    )
+    assert len(_resolved_discount_bindings(resolved_context)) == 1
+    assert (
+        asyncio.run(_quote_calculate(quote_inputs, resolved_context))["value"]
+        == "90.00"
+    )
+    assert discount_binding["binding_key"] == "discount:scope:b:qualification"
 
 
 def test_resolved_discount_answer_resumes_the_bound_line():

@@ -816,7 +816,7 @@ jobs:
         run: |
           quote_root=$(mktemp -d "${RUNNER_TEMP}/assignment-quote-XXXXXX")
           DATABASE_URL="sqlite:///${quote_root}/quote.db" \
-            python -m pytest tests/test_assignment_quote.py \
+            python -m pytest tests/test_assignment_quote.py tests/test_verified_row_prices.py tests/test_quote_selling_terms.py tests/test_assignment_price_projection.py tests/test_assignment_reply_total.py \
             -q --tb=short --timeout=300 --timeout-method=thread --durations=20
 
       # Never-autonomous task baskets (additive): all six complete backend

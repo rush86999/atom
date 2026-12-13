@@ -200,7 +200,11 @@ class TestOpenCodeGoRouting:
             )
         assert ("opencode-go", "deepseek-v4-pro") in ranked
 
-    def test_static_fallback_advanced_uses_code_model(self, byok_handler):
+    def test_static_fallback_advanced_uses_code_model(self, byok_handler, monkeypatch, tmp_path):
+        from tests._llm_route_catalog import install_route_catalog
+        install_route_catalog(monkeypatch, tmp_path, {
+            "opencode-go": ["kimi-k2.7-code"],
+        })
         byok_handler.clients = {"opencode-go": Mock()}
         with patch("core.llm.byok_handler.get_pricing_fetcher_initialized_sync",
                    side_effect=RuntimeError("no cache")):
@@ -208,6 +212,15 @@ class TestOpenCodeGoRouting:
                 QueryComplexity.ADVANCED, is_managed_service=False
             )
         assert ("opencode-go", "kimi-k2.7-code") in ranked
+
+    def test_static_fallback_advanced_excludes_code_model_missing_from_fresh_catalog(self, byok_handler):
+        byok_handler.clients = {"opencode-go": Mock()}
+        with patch("core.llm.byok_handler.get_pricing_fetcher_initialized_sync",
+                   side_effect=RuntimeError("no cache")):
+            ranked = byok_handler.get_ranked_providers(
+                QueryComplexity.ADVANCED, is_managed_service=False
+            )
+        assert ("opencode-go", "kimi-k2.7-code") not in ranked
 
 
 # ============================================================================

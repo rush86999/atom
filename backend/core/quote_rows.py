@@ -11,8 +11,10 @@ import re
 from collections.abc import Mapping
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
+from numbers import Number
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from core.method_operands import _KNOWN_CURRENCY_CODES
 from core.assignment_executor import (
     NeedsContext,
     register_assignment_adapter,
@@ -31,6 +33,7 @@ _PRICE_DATE_FIELDS = {
     # or nothing at all, so Price Valid Until/PriceValidUntil both match.
     "pricevalidfrom": "from",
     "priceeffectivefrom": "from",
+    "priceeffectivedate": "from",
     "pricevaliduntil": "to",
     "pricevalidto": "to",
     "priceeffectiveto": "to",
@@ -54,8 +57,66 @@ def _field_key(key: Any) -> str:
         character for character in str(key).lower() if character.isalnum())
 
 
-def _status_field(column: Any) -> str:
-    key = _field_key(column)
+_DUPLICATE_HEADER_SUFFIX = re.compile(r"(.+)(?:\.(\d+)|_(\d+))\Z")
+
+
+def _source_header(
+    column: Any, columns: Optional[Sequence[Any]] = None,
+) -> Any:
+    """Return the original header behind a generated duplicate suffix.
+
+    CSV duplicate headers become ``Header.1`` while XLSX uses ``Header_2``.
+    A suffix is only stripped when its exact base is present in the same
+    column set, so standalone numbered fields stay unrelated. Repeating the
+    check also supports nested collisions built from an already suffixed name.
+    """
+    if columns is None or not isinstance(column, str):
+        return column
+    current = column
+    while True:
+        match = _DUPLICATE_HEADER_SUFFIX.fullmatch(current)
+        if not match:
+            return current
+        dot_number, underscore_number = match.group(2), match.group(3)
+        number_text = dot_number if dot_number is not None else underscore_number
+        if number_text is None or number_text.startswith("0"):
+            return current
+        number = int(number_text)
+        if dot_number is not None and number < 1:
+            return current
+        if underscore_number is not None and number < 2:
+            return current
+        base = match.group(1)
+        if base not in columns:
+            return current
+        current = base
+
+
+def repeated_columns(
+    column: Any, columns: Optional[Sequence[Any]] = None,
+) -> List[str]:
+    """Every real header that is the same mapped field as ``column``.
+
+    Generated duplicate suffixes (``Header.1``/``Header_2``) are grouped with
+    their base, so a mapping may name either spelling and still cover every
+    repeated copy. A standalone numbered header with no matching base remains
+    unrelated to the field its prefix resembles.
+    """
+    source = [item for item in (columns or []) if isinstance(item, str)]
+    if not isinstance(column, str) or not column:
+        return []
+    base = _source_header(column, source)
+    selected: List[str] = []
+    for candidate in source:
+        if candidate not in selected and _source_header(candidate, source) == base:
+            selected.append(candidate)
+    return selected
+
+
+def _status_field(
+    column: Any, columns: Optional[Sequence[Any]] = None,
+) -> str:
+    key = _field_key(_source_header(column, columns))
     if key == "status":
         return "status"
     if key == "pricestatus":
@@ -65,16 +126,19 @@ def _status_field(column: Any) -> str:
     return ""
 
 
-def _price_date_bound(column: Any) -> str:
-    return _PRICE_DATE_FIELDS.get(_field_key(column), "")
+def _price_date_bound(
+    column: Any, columns: Optional[Sequence[Any]] = None,
+) -> str:
+    return _PRICE_DATE_FIELDS.get(_field_key(_source_header(column, columns)), "")
 
 
 def price_status_columns(columns: Sequence[Any]) -> List[str]:
     """Declared status headers, in source order and without duplicates."""
+    source = list(columns or [])
     selected: List[str] = []
     seen = set()
-    for column in columns or []:
-        if not isinstance(column, str) or not _status_field(column):
+    for column in source:
+        if not isinstance(column, str) or not _status_field(column, source):
             continue
         if column in seen:
             continue
@@ -85,10 +149,11 @@ def price_status_columns(columns: Sequence[Any]) -> List[str]:
 
 def price_date_columns(columns: Sequence[Any]) -> List[str]:
     """Declared explicit price-date headers, in source order, deduplicated."""
+    source = list(columns or [])
     selected: List[str] = []
     seen = set()
-    for column in columns or []:
-        if not isinstance(column, str) or not _price_date_bound(column):
+    for column in source:
+        if not isinstance(column, str) or not _price_date_bound(column, source):
             continue
         if column in seen:
             continue
@@ -161,8 +226,9 @@ def current_quote_rows(
         if not isinstance(row, Mapping) or _text(row.get(item_column)) != item:
             continue
         suppliers, statuses = set(), set()
+        column_set = list(row.keys())
         for key, value in row.items():
-            field = _header_text(key)
+            field = _header_text(_source_header(key, column_set))
             text = _text(value)
             if text and field in ("supplier", "supplier id", "vendor", "vendor id"):
                 suppliers.add(text)
@@ -208,6 +274,320 @@ def _price_lookup_gap(
     })
 
 
+_QUANTITY_TERM_KINDS = {
+    "minimumorderquantity": "minimum_quantity",
+    "minorderquantity": "minimum_quantity",
+    "minimumorderqty": "minimum_quantity",
+    "minorderqty": "minimum_quantity",
+    "moq": "minimum_quantity",
+    "minimumquantity": "minimum_quantity",
+    "minquantity": "minimum_quantity",
+    "minimumqty": "minimum_quantity",
+    "minqty": "minimum_quantity",
+    "maximumorderquantity": "maximum_quantity",
+    "maxorderquantity": "maximum_quantity",
+    "maximumorderqty": "maximum_quantity",
+    "maxorderqty": "maximum_quantity",
+    "maximumquantity": "maximum_quantity",
+    "maxquantity": "maximum_quantity",
+    "maximumqty": "maximum_quantity",
+    "maxqty": "maximum_quantity",
+    "ordermultiple": "order_multiple",
+    "quantitymultiple": "order_multiple",
+    "qtymultiple": "order_multiple",
+    "priceperquantity": "price_quantity",
+    "priceunitquantity": "price_quantity",
+    "priceperqty": "price_quantity",
+    "priceunitqty": "price_quantity",
+}
+
+
+def _price_term_kind(
+    key: Any, columns: Optional[Sequence[Any]] = None,
+) -> str:
+    """Return the price-term concept for a header, or an empty string."""
+    key = _field_key(_source_header(key, columns))
+    if key in {"unit", "uom", "unitofmeasure", "priceunit", "sellingunit"}:
+        return "unit"
+    if key == "pricebasis":
+        return "price_basis"
+    if key in {"packsize", "unitsperpack"}:
+        return "pack_size"
+    return _QUANTITY_TERM_KINDS.get(key, "")
+
+
+def price_term_columns(columns: Sequence[Any]) -> List[str]:
+    """Declared price-term headers, in source order and without duplicates."""
+    source = list(columns or [])
+    selected = [
+        column
+        for column in source
+        if isinstance(column, str) and _price_term_kind(column, source)
+    ]
+    return list(dict.fromkeys(selected))
+
+_COST_HEADER_QUALIFIER_WORDS = frozenset({
+    "american", "america", "australia", "australian", "brazil",
+    "brazilian", "britain", "british", "canada", "canadian", "china",
+    "chinese", "currency", "dirham", "dollar", "dollars", "domestic",
+    "euro", "euros", "european", "federal", "foreign", "franc",
+    "francs", "france", "french", "german", "germany", "global",
+    "india", "indian", "international", "italian", "italy", "japan",
+    "japanese", "korea", "korean", "lira", "local", "mexican",
+    "mexico", "national", "offshore", "onshore", "overseas", "peso",
+    "pesos", "pound", "pounds", "provincial", "real", "reais",
+    "regional", "ringgit", "riyal", "rupee", "rupees", "rand",
+    "spain", "spanish", "state", "states", "uk", "united", "us",
+    "usa", "won", "worldwide", "yen", "yuan",
+})
+
+_NON_SELLING_QUOTE_PRICE_KEYS = frozenset({
+    "cost", "unitcost", "costprice", "internalcost", "landedcost",
+    "purchaseprice", "purchasecost", "purchaserate",
+    "lastpurchaseprice", "lastpurchaserate", "vendorprice",
+    "vendorcost", "vendorrate", "supplierprice", "suppliercost",
+    "supplierrate", "purchaseunitprice", "purchaseunitcost",
+    "purchaseunitrate", "vendorunitprice", "vendorunitcost",
+    "vendorunitrate", "supplierunitprice", "supplierunitcost",
+    "supplierunitrate", "lastpurchasecost", "lastpurchaseunitprice",
+    "lastpurchaseunitcost", "lastpurchaseunitrate", "averagecost",
+    "averageunitcost", "costperunit", "purchasecostperunit",
+    "vendorcostperunit", "suppliercostperunit",
+    "lastpurchasecostperunit", "averagecostperunit", "wholesalecost",
+    "total", "linetotal", "grandtotal", "subtotal", "extendedprice",
+    "quantity", "qty", "tax", "taxrate",
+    "discount", "freight", "shipping", "margin", "profitmargin"})
+
+
+def _header_currency_codes_and_field_key(column: Any):
+    """Return distinct known currency codes and the remaining field key."""
+    if not isinstance(column, str):
+        return [], column
+    codes = []
+    field_tokens = []
+    for token in re.findall(r"[^\W_]+", column):
+        code = token.upper()
+        if code in _KNOWN_CURRENCY_CODES:
+            if code not in codes:
+                codes.append(code)
+        else:
+            field_tokens.append(token)
+    return codes, _field_key("".join(field_tokens))
+
+
+def _field_key_without_cost_qualifiers(column: str) -> str:
+    """Return the field key after removing geography/currency qualifiers."""
+    column = re.sub(r"(?<=\b[A-Za-z])\.(?=[A-Za-z]\b)", "", column)
+    tokens = [
+        token
+        for token in re.findall(r"[^\W_]+", column)
+        if token.lower() not in _COST_HEADER_QUALIFIER_WORDS
+    ]
+    if not tokens:
+        return ""
+    _, field_key = _header_currency_codes_and_field_key(" ".join(tokens))
+    return field_key
+
+
+def is_quote_price_candidate(
+    column: Any, columns: Optional[Sequence[Any]] = None,
+) -> bool:
+    """Return whether a column is eligible to be an approved selling price.
+
+    Eligibility only rejects headers that cannot be selling prices; it does
+    not prove that the column's values were approved.
+    """
+    if not isinstance(column, str) or not column.strip():
+        return False
+    source = list(columns or [])
+    if _price_term_kind(column, source):
+        return False
+    base = column
+    while True:
+        match = _DUPLICATE_HEADER_SUFFIX.fullmatch(base)
+        if not match:
+            break
+        dot_number, underscore_number = match.group(2), match.group(3)
+        number_text = dot_number if dot_number is not None else underscore_number
+        if number_text is None or number_text.startswith("0"):
+            break
+        if dot_number is not None and int(number_text) < 1:
+            break
+        if underscore_number is not None and int(number_text) < 2:
+            break
+        base = match.group(1)
+    _, field_key = _header_currency_codes_and_field_key(base)
+    if not field_key:
+        return True
+    if field_key in _NON_SELLING_QUOTE_PRICE_KEYS:
+        return False
+    qualified_field_key = _field_key_without_cost_qualifiers(base)
+    if (
+        qualified_field_key != field_key
+        and qualified_field_key in _NON_SELLING_QUOTE_PRICE_KEYS
+    ):
+        return False
+    if _price_term_kind(field_key):
+        return False
+    return True
+
+
+def _require_selected_row_terms(
+    row: Mapping[Any, Any],
+    *,
+    line: Mapping[str, Any],
+    item_id: str,
+    declared_columns: Sequence[Any],
+    quantity_constraints_only: bool = False,
+) -> None:
+    """Require one consistent, usable value for every selected price term."""
+    labels = {
+        "unit": "unit",
+        "price_basis": "price basis",
+        "pack_size": "pack size",
+        "minimum_quantity": "minimum order quantity",
+        "maximum_quantity": "maximum order quantity",
+        "order_multiple": "order multiple",
+        "price_quantity": "price per quantity",
+    }
+    numeric_kinds = frozenset({
+        "minimum_quantity", "maximum_quantity", "order_multiple",
+        "price_quantity",
+    })
+    decimal_text = re.compile(r"\d+(?:\.\d+)?")
+
+    def gap(
+        column: Any, kind: str, detail: str,
+        unit_comparison: Optional[Tuple[str, str]] = None,
+        guidance: str = "",
+    ) -> None:
+        reason = f"The selected row has {detail} {labels[kind]} in column {column!r} for item {item_id!r}."
+        question = f"What is the verified {labels[kind]} in column {column!r} for item {item_id!r}?"
+        if guidance:
+            question += f" {guidance}"
+        if unit_comparison:
+            sheet_unit, requested_unit = unit_comparison
+            question += (
+                f" The sheet unit is {sheet_unit!r} but the requested unit is "
+                f"{requested_unit!r}. Check the quantity before you "
+                "start a new quote using the sheet unit.")
+        raise _price_lookup_gap(reason, question, subjects=[item_id])
+
+    def normalized(kind: str, column: Any, value: Any) -> Any:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            gap(column, kind, "a blank")
+        if kind in ("unit", "price_basis"):
+            if not isinstance(value, str):
+                gap(column, kind, "a non-text")
+            return value.strip() if kind == "unit" else value.strip().casefold()
+        if isinstance(value, bool):
+            gap(column, kind, "an invalid")
+        if isinstance(value, (int, float, Decimal)) and value == 1:
+            return 1
+        if isinstance(value, str) and re.fullmatch(r"1(?:\.0+)?", value):
+            return 1
+        gap(column, kind, "an invalid")
+
+    def positive_decimal(column: Any, kind: str, value: Any) -> Decimal:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            gap(column, kind, "a blank")
+        if isinstance(value, bool) or not isinstance(value, (Number, str)):
+            gap(column, kind, "an invalid")
+        text = value.strip() if isinstance(value, str) else str(value)
+        if not decimal_text.fullmatch(text):
+            gap(column, kind, "an invalid")
+        try:
+            number = Decimal(text)
+        except (InvalidOperation, ValueError):
+            gap(column, kind, "an invalid")
+        if not number.is_finite() or number <= 0:
+            gap(column, kind, "an invalid")
+        return number
+
+    def safe_unit(value: Any) -> str:
+        if not isinstance(value, str):
+            return ""
+        text = value.strip()
+        return text if re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,15}", text) else ""
+
+    def constraint_gap(column: Any, reason: str, question: str) -> None:
+        raise _price_lookup_gap(reason, question, subjects=[item_id])
+
+    column_set = [*declared_columns, *row.keys()]
+    constraints: Dict[str, List[Tuple[Any, Decimal]]] = {}
+    for column in price_term_columns(column_set):
+        kind = _price_term_kind(column, column_set)
+        if kind not in numeric_kinds:
+            if quantity_constraints_only:
+                continue
+            if column not in row:
+                gap(column, kind, "a missing")
+            sheet_value = normalized(kind, column, row[column])
+            requested_value = normalized(kind, column, line.get(kind))
+            if sheet_value != requested_value:
+                unit_comparison = None
+                if kind == "unit":
+                    sheet_unit = safe_unit(row[column])
+                    requested_unit = safe_unit(line.get(kind))
+                    if sheet_unit and requested_unit:
+                        unit_comparison = (sheet_unit, requested_unit)
+                gap(column, kind, "a mismatched", unit_comparison)
+            continue
+        if column not in row:
+            gap(column, kind, "a missing")
+        value = positive_decimal(column, kind, row[column])
+        existing = constraints.setdefault(kind, [])
+        if existing and value != existing[0][1]:
+            first_column = existing[0][0]
+            raise _price_lookup_gap(
+                f"The selected row has conflicting {labels[kind]} values "
+                f"in columns {first_column!r} and {column!r} for item "
+                f"{item_id!r}.",
+                f"Which verified {labels[kind]} applies in columns "
+                f"{first_column!r} and {column!r} for item {item_id!r}?",
+                subjects=[item_id])
+        existing.append((column, value))
+
+    for kind, entries in constraints.items():
+        column, value = entries[0]
+        quantity = positive_decimal(column, kind, line.get("quantity"))
+        if kind == "minimum_quantity" and quantity < value:
+            constraint_gap(
+                column,
+                f"The requested quantity {quantity} for item {item_id!r} is "
+                f"below the minimum order quantity {value} in column "
+                f"{column!r}.",
+                f"Provide a verified price row whose minimum order quantity in "
+                f"column {column!r} is at most {quantity}, or confirm a "
+                f"different requested quantity for item {item_id!r}.")
+        elif kind == "maximum_quantity" and quantity > value:
+            constraint_gap(
+                column,
+                f"The requested quantity {quantity} for item {item_id!r} is "
+                f"above the maximum order quantity {value} in column "
+                f"{column!r}.",
+                f"Provide a verified price row whose maximum order quantity in "
+                f"column {column!r} is at least {quantity}, or confirm a "
+                f"different requested quantity for item {item_id!r}.")
+        elif kind == "order_multiple" and quantity % value != 0:
+            constraint_gap(
+                column,
+                f"The requested quantity {quantity} for item {item_id!r} is "
+                f"not an exact multiple of the order multiple {value} in "
+                f"column {column!r}.",
+                f"Provide a verified order multiple in column {column!r} that "
+                f"divides the requested quantity {quantity} exactly, or "
+                f"confirm a different requested quantity for item {item_id!r}.")
+        elif kind == "price_quantity" and value != 1:
+            constraint_gap(
+                column,
+                f"The price per quantity {value} in column {column!r} for item "
+                f"{item_id!r} is not a per-unit price.",
+                f"Provide the verified per-unit price for item {item_id!r} "
+                f"where the price per quantity in column {column!r} equals 1; "
+                f"the requested quantity {quantity} must not be scaled.")
+
+
 def _require_selected_row_status(
     row: Mapping[str, Any],
     *,
@@ -222,11 +602,12 @@ def _require_selected_row_status(
     so only its known negative states block.
     """
     entries: List[tuple[str, str, Any]] = []
+    column_set = [*declared_columns, *row.keys()]
     seen = set()
     for column in declared_columns:
         if not isinstance(column, str):
             continue
-        field = _status_field(column)
+        field = _status_field(column, column_set)
         if not field:
             continue
         seen.add(column)
@@ -235,7 +616,7 @@ def _require_selected_row_status(
     for key in row:
         if key in seen:
             continue
-        field = _status_field(key)
+        field = _status_field(key, column_set)
         if not field:
             continue
         entries.append((field, str(key), row.get(key)))
@@ -339,11 +720,12 @@ def _require_selected_row_dates(
     """
     reference_day = today or _utc_today()
     entries: List[Tuple[str, str, Any]] = []
+    column_set = [*declared_columns, *row.keys()]
     seen = set()
     for column in declared_columns:
         if not isinstance(column, str):
             continue
-        bound = _price_date_bound(column)
+        bound = _price_date_bound(column, column_set)
         if not bound:
             continue
         seen.add(column)
@@ -352,7 +734,7 @@ def _require_selected_row_dates(
     for key in row:
         if key in seen:
             continue
-        bound = _price_date_bound(key)
+        bound = _price_date_bound(key, column_set)
         if not bound:
             continue
         entries.append((bound, str(key), row.get(key)))
@@ -507,15 +889,21 @@ def resolve_price_lookup_lines(
         raise _price_lookup_gap(
             "the verified price read returned no rows",
             "Can the authorized price dataset be read again?")
-    real_columns = set()
+    real_columns: List[str] = []
+    real_column_set = set()
     for row in rows:
         if isinstance(row, Mapping):
-            real_columns.update(str(key) for key in row)
+            for key in row:
+                name = str(key)
+                if name not in real_column_set:
+                    real_column_set.add(name)
+                    real_columns.append(name)
         else:
             raise _price_lookup_gap(
                 "the verified price read returned a non-row value",
                 "Can the authorized price dataset be read again?")
-    missing_columns = [column for column in columns if column not in real_columns]
+    missing_columns = [
+        column for column in columns if column not in real_column_set]
     if confirmed_mode and any(
             _obvious_currency_header(column) for column in real_columns):
         raise _price_lookup_gap(
@@ -532,13 +920,79 @@ def resolve_price_lookup_lines(
             checked=missing_columns)
 
     item_column, price_column = columns[0], columns[1]
+    declared_mapped = lookup.get("mapped_columns")
+    if not isinstance(declared_mapped, dict):
+        declared_mapped = {}
+
+    if not is_quote_price_candidate(price_column, real_columns):
+        raise _price_lookup_gap(
+            "the selected price column is not an approved selling price: "
+            + str(price_column),
+            "Which real column contains the approved selling price?",
+            checked=[price_column])
+
+    def mapped_headers(kind: str, literal: str) -> List[str]:
+        headers: List[str] = []
+        declared = declared_mapped.get(kind)
+        if isinstance(declared, (list, tuple)):
+            for column in declared:
+                if (isinstance(column, str) and column
+                        and column not in headers):
+                    headers.append(column)
+        for column in repeated_columns(literal, real_columns):
+            if column not in headers:
+                headers.append(column)
+        if literal and literal not in headers and literal in real_column_set:
+            headers.insert(0, literal)
+        return headers
+
+    item_headers = mapped_headers("item", item_column)
+    price_headers = mapped_headers("price", price_column)
+    currency_headers = (
+        [] if confirmed_mode else mapped_headers("currency", currency_column))
+
+    requested_item_ids = {
+        _text(raw.get("item_id"))
+        for raw in line_items
+        if isinstance(raw, dict) and _text(raw.get("item_id"))
+    }
     rows_by_item: Dict[str, Mapping[str, Any]] = {}
     for row in rows:
         raw_item = row.get(item_column)
         if not isinstance(raw_item, str) or not raw_item:
             raise _price_lookup_gap(
                 f"a verified price row has no exact string {item_column}",
-                f"Which item does the {item_column} value identify?")
+                f"Which item does the {item_column} value identify?",
+                checked=[f"{item_column}=<missing>"])
+        if raw_item in requested_item_ids:
+            sheet_location = row.get("__sheet_row")
+            row_reference = (
+                f"row {sheet_location} ({raw_item!r})"
+                if type(sheet_location) is int and sheet_location >= 1
+                else f"item {raw_item!r}")
+            for header in item_headers:
+                if header == item_column:
+                    continue
+                if header not in row:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} is missing "
+                        f"repeated item column {header!r}",
+                        f"Which exact item in column {header!r} applies to the "
+                        f"{item_column!r} value {raw_item!r}?",
+                        subjects=[raw_item],
+                        checked=[f"{header}=<missing>",
+                                 f"{item_column}={raw_item}"])
+                value = row.get(header)
+                if not isinstance(value, str) or value != raw_item:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} has "
+                        f"conflicting repeated item columns: "
+                        f"{item_column}={raw_item!r}, {header}={value!r}",
+                        f"Which exact item applies to the verified price row "
+                        f"for {raw_item!r}?",
+                        subjects=[raw_item],
+                        checked=[f"{item_column}={raw_item}",
+                                 f"{header}={value}"])
         if raw_item in rows_by_item:
             raise _price_lookup_gap(
                 f"the verified price read returned duplicate rows for {raw_item!r}",
@@ -591,6 +1045,12 @@ def resolve_price_lookup_lines(
                 f"the verified price read has no row for item {item_id!r}",
                 f"Which verified price row applies to {item_id}?",
                 subjects=[item_id])
+        _require_selected_row_terms(
+            row,
+            line=line,
+            item_id=item_id,
+            declared_columns=lookup.get('term_columns') or [],
+        )
         _require_selected_row_status(
             row,
             item_id=item_id,
@@ -609,6 +1069,112 @@ def resolve_price_lookup_lines(
                 "__sheet_row",
                 f"Can the original sheet row for {item_id} be read again?",
                 subjects=[item_id])
+        row_reference = (
+            f"row {sheet_row} ({item_id!r})" if sheet_row >= 1
+            else f"item {item_id!r}")
+
+        price_entries: List[Tuple[str, Decimal, str]] = []
+        if len(price_headers) > 1:
+            for header in price_headers:
+                if header not in row:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} is missing "
+                        f"repeated price column {header!r}",
+                        f"What is the verified price in column {header!r} for "
+                        f"item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}=<missing>",
+                                 f"{item_column}={item_id}"])
+                price_text = _text(row.get(header))
+                if not price_text:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} has a "
+                        f"blank repeated price column {header!r}",
+                        f"What is the verified price in column {header!r} for "
+                        f"item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}=<blank>",
+                                 f"{item_column}={item_id}"])
+                try:
+                    price_number = Decimal(price_text)
+                except (InvalidOperation, ValueError) as exc:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} has a "
+                        f"non-numeric repeated price column {header!r}: "
+                        f"{price_text!r}",
+                        f"What is the verified price in column {header!r} for "
+                        f"item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}={price_text}",
+                                 f"{item_column}={item_id}"]) from exc
+                if not price_number.is_finite():
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} has a "
+                        f"non-finite repeated price column {header!r}: "
+                        f"{price_text!r}",
+                        f"What is the verified price in column {header!r} for "
+                        f"item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}={price_text}",
+                                 f"{item_column}={item_id}"])
+                price_entries.append((header, price_number, price_text))
+            reference_price = next(
+                (entry for entry in price_entries
+                 if entry[0] == price_column),
+                price_entries[0])
+            if any(entry[1] != reference_price[1]
+                   for entry in price_entries):
+                evidence = ", ".join(
+                    f"{header}={text}" for header, _, text in price_entries)
+                raise _price_lookup_gap(
+                    f"the verified price row at {row_reference} has "
+                    f"conflicting repeated price columns: {evidence}",
+                    f"Which verified price applies to item {item_id!r}?",
+                    subjects=[item_id],
+                    checked=[f"{header}={text}"
+                             for header, _, text in price_entries])
+
+        row_currency: Optional[str] = None
+        if not confirmed_mode and len(currency_headers) > 1:
+            currency_entries: List[Tuple[str, str]] = []
+            for header in currency_headers:
+                if header not in row:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} is missing "
+                        f"repeated currency column {header!r}",
+                        f"Which currency in column {header!r} applies to "
+                        f"item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}=<missing>",
+                                 f"{item_column}={item_id}"])
+                currency_text = _text(row.get(header))
+                if not currency_text:
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} has a "
+                        f"blank repeated currency column {header!r}",
+                        f"Which currency in column {header!r} applies to "
+                        f"item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}=<blank>",
+                                 f"{item_column}={item_id}"])
+                currency_entries.append((header, currency_text.upper()))
+            if currency_entries:
+                if len({value for _, value in currency_entries}) > 1:
+                    evidence = ", ".join(
+                        f"{header}={value}"
+                        for header, value in currency_entries)
+                    raise _price_lookup_gap(
+                        f"the verified price row at {row_reference} has "
+                        f"conflicting repeated currency columns: {evidence}",
+                        f"Which currency applies to item {item_id!r}?",
+                        subjects=[item_id],
+                        checked=[f"{header}={value}"
+                                 for header, value in currency_entries])
+                row_currency = next(
+                    (value for header, value in currency_entries
+                     if header == currency_column),
+                    currency_entries[0][1])
+
         line_currency = _text(line.get("currency"))
         if not line_currency:
             raise _price_lookup_gap(
@@ -616,6 +1182,21 @@ def resolve_price_lookup_lines(
                 f"Which currency applies to {item_id}?",
                 subjects=[item_id])
         line_currency = line_currency.upper()
+        price_column_codes, _ = _header_currency_codes_and_field_key(
+            price_column)
+        if price_column_codes and set(price_column_codes) != {line_currency}:
+            raise _price_lookup_gap(
+                f"Price column {price_column!r} lists "
+                f"{', '.join(price_column_codes)}, but the quote for "
+                f"{item_id} uses {line_currency}.",
+                f"Which currency governs {item_id}?",
+                subjects=[item_id],
+                checked=[
+                    f"line={line_currency}",
+                    f"column={price_column!r}",
+                    f"column_currencies={','.join(price_column_codes)}",
+                    f"item={item_id}",
+                ])
         if confirmed_mode:
             if line_currency != confirmed_currency:
                 raise _price_lookup_gap(
@@ -628,7 +1209,8 @@ def resolve_price_lookup_lines(
                         f"confirmed={confirmed_currency}",
                     ])
         else:
-            row_currency = _text(row.get(currency_column)).upper()
+            if row_currency is None:
+                row_currency = _text(row.get(currency_column)).upper()
             if not row_currency:
                 raise _price_lookup_gap(
                     f"the verified price row for {item_id} has no currency",
@@ -688,6 +1270,19 @@ def lines_from_rows(
     """
     columns = dict(columns or {})
     defaults = dict(defaults or {})
+    mapped_unit_price = columns.get("unit_price")
+    if mapped_unit_price and not is_quote_price_candidate(
+        mapped_unit_price, list(columns.values())
+    ):
+        raise NeedsContext({
+            "concept": "quote_row",
+            "reason": (
+                "the employee-mapped unit_price column is not an approved "
+                f"selling price: {mapped_unit_price!r}"
+            ),
+            "question": "Which column contains the selling price for these rows?",
+            "kind": "business_decision",
+        })
     mode = str(discount_mode or "percent").strip().lower()
     if mode not in ("percent", "amount"):
         raise NeedsContext({
@@ -697,6 +1292,8 @@ def lines_from_rows(
             "kind": "business_decision",
         })
     identity_scope = dict(source_identity or source_ref or {})
+    for date_field in ("evaluated_date", "valid_from", "valid_to"):
+        identity_scope.pop(date_field, None)
     if source_identity and source_ref:
         for field in ("resource_id", "version", "sha256"):
             supplied = _text(source_ref.get(field))
@@ -714,6 +1311,7 @@ def lines_from_rows(
                     "kind": "missing_evidence",
                 })
     lines: List[Dict[str, Any]] = []
+    today = _utc_today()
     for index, row in enumerate(list(rows or [])[:MAX_ROWS], start=1):
         if not isinstance(row, dict):
             continue
@@ -749,6 +1347,17 @@ def lines_from_rows(
                 "affected_subjects": [item_id],
                 "kind": "missing_evidence",
             })
+        _require_selected_row_status(
+            row,
+            item_id=item_id,
+            declared_columns=list(columns.values()),
+        )
+        date_provenance = _require_selected_row_dates(
+            row,
+            item_id=item_id,
+            declared_columns=list(columns.values()),
+            today=today,
+        )
         line = {
             "item_id": item_id,
             "description": _text(value("description")) or item_id,
@@ -766,6 +1375,7 @@ def lines_from_rows(
                 "version": identity_scope.get("version")
                 or row.get("version"),
                 "row": row.get("__row"),
+                **(date_provenance or {}),
             },
             "evidence": [{
                 **identity_scope,
@@ -774,6 +1384,7 @@ def lines_from_rows(
                 "version": identity_scope.get("version")
                 or row.get("version"),
                 "row": row.get("__row"),
+                **(date_provenance or {}),
             }],
         }
         if not line["currency"]:
@@ -783,6 +1394,21 @@ def lines_from_rows(
                 "question": f"What currency applies to {item_id}?",
                 "affected_subjects": [item_id],
                 "kind": "missing_evidence",
+            })
+        line_currency = str(line["currency"]).strip().upper()
+        unit_price_codes, _ = _header_currency_codes_and_field_key(
+            mapped_unit_price)
+        if unit_price_codes and set(unit_price_codes) != {line_currency}:
+            raise NeedsContext({
+                "concept": "quote_row",
+                "reason": (
+                    f"Price column {mapped_unit_price!r} lists "
+                    f"{', '.join(unit_price_codes)}, but the quote for "
+                    f"{item_id} uses {line_currency}."
+                ),
+                "question": f"Which currency applies to {item_id}?",
+                "affected_subjects": [item_id],
+                "kind": "business_decision",
             })
         raw_discount = value("discount")
         if raw_discount not in (None, ""):
@@ -812,6 +1438,13 @@ def lines_from_rows(
             if rate != 0:
                 line["discount_rate"] = str(rate)
                 line["discount_authority"] = discount_authority
+        _require_selected_row_terms(
+            row,
+            line=line,
+            item_id=item_id,
+            declared_columns=list(columns.values()),
+            quantity_constraints_only=True,
+        )
         lines.append(line)
     if not lines:
         raise NeedsContext({

@@ -405,12 +405,17 @@ def _resolve_quote_columns(
 
 def _discount_signature(
     rules: Sequence[Mapping[str, Any]],
-) -> List[tuple[str, str]]:
+) -> List[tuple[str, str, str, str, str, str, str]]:
     return sorted(
         (
+            str(rule.get("rule_id") or rule.get("lesson_id") or ""),
+            str(rule.get("source") or ""),
+            str(rule.get("source_version") or rule.get("revision") or ""),
             str(rule.get("rate") or ""),
             json.dumps(
                 rule.get("when") or {}, sort_keys=True, default=str),
+            str(rule.get("effective_from") or ""),
+            str(rule.get("effective_to") or ""),
         )
         for rule in rules or []
         if isinstance(rule, Mapping)
@@ -670,6 +675,12 @@ def _quote_patch(
     # identical chain is duplicate work, usually from a repeated review of a
     # durable wait.
     rows_ref = f"${{{request.source_step_id}.rows}}"
+    existing_calculate_steps = [
+        step for step in assignment.get("steps") or []
+        if str(step.get("adapter") or "") == "quote.calculate"
+        and str(step.get("status") or "") in (
+            "applied", "pending", "waiting", "running")
+    ]
     for step in assignment.get("steps") or []:
         if str(step.get("adapter") or "") != "quote.lines_from_rows":
             continue
@@ -677,11 +688,22 @@ def _quote_patch(
                 "applied", "pending", "waiting", "running"):
             continue
         inputs = step.get("inputs") or {}
+        linked_discount_rules = None
+        line_items_ref = f"${{{step.get('step_id')}.line_items}}"
+        for calculate_step in existing_calculate_steps:
+            calculate_inputs = calculate_step.get("inputs") or {}
+            if (str(calculate_inputs.get("line_items") or "")
+                    == line_items_ref):
+                if "discount_rules" in calculate_inputs:
+                    linked_discount_rules = (
+                        calculate_inputs.get("discount_rules") or [])
+                break
+        if linked_discount_rules is None:
+            linked_discount_rules = inputs.get("discount_rules") or []
         if (str(inputs.get("rows") or "") == rows_ref
                 and inputs.get("current_price_scope") == current_price_scope
                 and dict(inputs.get("columns") or {}) == dict(columns)
-                and _discount_signature(
-                    inputs.get("discount_rules") or [])
+                and _discount_signature(linked_discount_rules)
                 == _discount_signature(discount_rules)):
             raise WorkRequestCompileError(
                 "an equivalent quote calculation from this evidence is "
@@ -885,6 +907,14 @@ def _quote_patch(
                     "when": dict(rule.get("when") or {}),
                     "authority": rule.get("authority"),
                     "source_ref": dict(rule.get("source_ref") or {}),
+                    **(
+                        {"effective_from": rule["effective_from"]}
+                        if rule.get("effective_from") is not None else {}
+                    ),
+                    **(
+                        {"effective_to": rule["effective_to"]}
+                        if rule.get("effective_to") is not None else {}
+                    ),
                 }
                 for rule in discount_rules
             ],

@@ -25,6 +25,10 @@ export interface AssignmentStep {
     unit_column?: string;
     sources: { sheet: string; version: string; selected_count: number }[];
   };
+  discount_dates?: {
+    as_of: string;
+    windows: Array<{ effective_from?: string; effective_to?: string }>;
+  };
   price_proof?: {
     sheet: string;
     version: string;
@@ -206,6 +210,7 @@ export interface AssignmentSource {
   kind: string;
   columns: string[];
   numeric_columns: string[];
+  quote_price_columns?: string[];
   row_count: number;
   coverage: Record<string, unknown>;
   ingested_at?: string | null;

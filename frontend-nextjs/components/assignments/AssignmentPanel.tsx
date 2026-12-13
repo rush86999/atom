@@ -1072,11 +1072,19 @@ export function AssignmentPanel({
     (item) => item.run_id === selectedCorrectsRunId
   ) || null;
   const quoteSourceColumns = realSourceColumns(selectedSource);
-  const quotePriceColumns = (selectedSource?.numeric_columns || []).filter(
+  const quoteNumericColumns = (selectedSource?.numeric_columns || []).filter(
     (column) =>
       typeof column === "string" && column !== "" && !column.startsWith("_")
       && (!quoteSourceColumns.length || quoteSourceColumns.includes(column))
   );
+  const quotePriceColumnNames = selectedSource?.quote_price_columns;
+  const quotePriceColumns = quoteNumericColumns.filter(
+    (column) =>
+      !Array.isArray(quotePriceColumnNames)
+      || quotePriceColumnNames.includes(column)
+  );
+  const quotePriceColumnsExcluded =
+    quotePriceColumns.length < quoteNumericColumns.length;
   const quoteHasClearCurrencyColumn = quoteSourceColumns.some(
     isClearCurrencyColumn
   );
@@ -1650,6 +1658,10 @@ export function AssignmentPanel({
   const uncertain = detail?.assignment.steps.find(
     (s) => s.status === "uncertain"
   );
+  const employeeJobOutcome = detail?.employee_job?.business_outcome;
+  const waitingForYourAnswer = Boolean(
+    detail?.employee_job?.open_obligations?.length
+  ) && employeeJobOutcome?.basis === "criteria_not_met";
   const uncertainOperation = uncertain
     ? (detail?.operations || []).find(
         (operation) =>
@@ -2257,6 +2269,12 @@ export function AssignmentPanel({
                       matches are exact and case-sensitive. Duplicate item rows
                       or currency conflicts stop the quote; nothing is sent.
                     </p>
+                    {quotePriceColumnsExcluded && (
+                      <p data-testid="assignment-quote-price-lookup-price-column-help">
+                        Costs, quantities, and totals cannot serve as approved
+                        selling prices.
+                      </p>
+                    )}
                     <select
                       required
                       value={quotePriceMapping.item_column}
@@ -2944,19 +2962,43 @@ export function AssignmentPanel({
               >
                 <p>
                   Business outcome:{" "}
-                  <span className="font-semibold">
-                    {detail.employee_job.business_outcome?.state || "unresolved"}
-                  </span>
-                  {detail.employee_job.business_outcome?.basis
-                    ? ` · ${
-                        detail.employee_job.business_outcome.basis === "criteria_met"
-                          ? "criteria met"
-                          : detail.employee_job.business_outcome.basis === "criteria_unknown"
-                            ? "criteria unknown"
-                            : detail.employee_job.business_outcome.basis
-                      }`
-                    : ""}
+                  {waitingForYourAnswer ? (
+                    <span className="font-semibold">
+                      Waiting for your answer
+                    </span>
+                  ) : (
+                    <>
+                      <span className="font-semibold">
+                        {employeeJobOutcome?.state || "unresolved"}
+                      </span>
+                      {employeeJobOutcome?.basis
+                        ? ` · ${
+                            employeeJobOutcome.basis === "criteria_met"
+                              ? "criteria met"
+                              : employeeJobOutcome.basis === "criteria_unknown"
+                                ? "criteria unknown"
+                                : employeeJobOutcome.basis
+                          }`
+                        : ""}
+                    </>
+                  )}
                 </p>
+                {waitingForYourAnswer ? (
+                  <details
+                    className="mt-0.5 text-[10px] text-muted-foreground"
+                    data-testid="assignment-outcome-raw-status"
+                  >
+                    <summary className="cursor-pointer font-medium">
+                      Raw status
+                    </summary>
+                    <p className="break-words">
+                      {employeeJobOutcome?.state || "unresolved"}
+                      {employeeJobOutcome?.basis
+                        ? ` · ${employeeJobOutcome.basis}`
+                        : ""}
+                    </p>
+                  </details>
+                ) : null}
                 {detail.employee_job.routing_notice ? (
                   <div
                     className="mt-1 rounded border border-rose-300 bg-rose-50 px-2 py-1 text-[10px] text-rose-800"
@@ -3013,6 +3055,12 @@ export function AssignmentPanel({
                     <p>
                       Open question:{" "}
                       {detail.employee_job.open_obligations[0]?.question}
+                      {pricePinnedGap && primaryOpenGap?.reason ? (
+                        <span data-testid="assignment-verified-price-lookup-reason">
+                          {" · "}
+                          {primaryOpenGap.reason}
+                        </span>
+                      ) : null}
                     </p>
                     {businessDecisionGap ? (
                       <Button
@@ -3082,6 +3130,14 @@ export function AssignmentPanel({
                           price mappings, delivery settings and any correction
                           link in the start form. Check all items and terms before
                           starting. The original quote stays waiting.
+                        </p>
+                        <p
+                          className="text-[10px]"
+                          data-testid="assignment-verified-price-lookup-typed-note"
+                        >
+                          Typed answers cannot change the price or quantity.
+                          Start a new quote with corrected terms or a verified
+                          source.
                         </p>
                         <Button
                           size="sm"
@@ -3671,6 +3727,32 @@ export function AssignmentPanel({
                           ))}
                         </details>
                       ) : null}
+                      {s.discount_dates ? (
+                        <details
+                          className="mt-1 text-xs text-muted-foreground"
+                          data-testid={`assignment-result-discount-dates-${s.step_id}`}
+                        >
+                          <summary className="cursor-pointer">Discount dates</summary>
+                          <div className="mt-1 space-y-1">
+                            <p>Pricing date: {s.discount_dates.as_of}</p>
+                            <p>Check the line totals to see which discounts applied.</p>
+                            {s.discount_dates.windows.length > 0 ? (
+                              <ul className="list-disc pl-4">
+                                {s.discount_dates.windows.map((window, index) => (
+                                  <li key={index}>
+                                    Agreement window:{" "}
+                                    {window.effective_from && window.effective_to
+                                      ? `${window.effective_from} to ${window.effective_to}`
+                                      : window.effective_from
+                                        ? `From ${window.effective_from}`
+                                        : `Through ${window.effective_to}`}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
+                          </div>
+                        </details>
+                      ) : null}
                       {s.price_proof ? (
                         <details
                           className="mt-0.5 text-[10px] text-muted-foreground"
@@ -3968,6 +4050,50 @@ export function AssignmentPanel({
                 const candidates = Array.isArray(mapping?.candidates)
                   ? mapping.candidates
                   : [];
+                const pinnedPriceGap = isVerifiedPriceLookupGap(gap);
+                const discount = gap?.inputs?.quote_discount;
+                const scopeDateGap =
+                  discount?.mode === "scope" &&
+                  Array.isArray(discount?.missing_fields) &&
+                  discount.missing_fields.length === 1 &&
+                  discount.missing_fields[0] === "effective_date";
+                const lineItemIdCandidate =
+                  discount?.line_item_id ??
+                  discount?.item?.line_item_id ??
+                  gap?.inputs?.line_item_id;
+                const lineItemId =
+                  typeof lineItemIdCandidate === "string"
+                    ? lineItemIdCandidate
+                    : undefined;
+                const windows: string[] = scopeDateGap
+                  ? Array.from(
+                      new Set<string>(
+                        (Array.isArray(discount?.candidate_rules)
+                          ? discount.candidate_rules
+                          : []
+                        )
+                          .map((rule: any) => {
+                            const from = rule?.effective_from;
+                            const through = rule?.effective_to;
+                            if (from && through) return `${from} → ${through}`;
+                            if (from) return `From ${from}`;
+                            if (through) return `Through ${through}`;
+                            return "";
+                          })
+                          .filter(Boolean)
+                      )
+                    )
+                  : [];
+                const draft = gapDrafts[gap.question_id] || "";
+                const validDate = (() => {
+                  if (!/^\d{4}-\d{2}-\d{2}$/.test(draft)) return false;
+                  if (draft.slice(0, 4) === "0000") return false;
+                  const date = new Date(`${draft}T00:00:00Z`);
+                  return (
+                    !Number.isNaN(date.getTime()) &&
+                    date.toISOString().slice(0, 10) === draft
+                  );
+                })();
                 return (
                 <div
                   key={gap.question_id}
@@ -3978,13 +4104,24 @@ export function AssignmentPanel({
                   <p>{gap.question}</p>
                   <p className="text-[10px] text-muted-foreground">
                     {gap.reason || gap.concept || ""}
-                    {gap.next_retrieval
+                    {!pinnedPriceGap && gap.next_retrieval
                       && String(gap.next_retrieval).trim()
                         !== String(gap.reason || gap.concept || "").trim()
                       ? ` · Next: ${gap.next_retrieval}`
                       : ""}
-                    {gap.resolver ? ` · Resolver: ${gap.resolver}` : ""}
+                    {!pinnedPriceGap && gap.resolver
+                      ? ` · Resolver: ${gap.resolver}`
+                      : ""}
                   </p>
+                  {pinnedPriceGap ? (
+                    <p
+                      className="mt-1 text-[10px] text-muted-foreground"
+                      data-testid="assignment-verified-price-lookup-gap-note"
+                    >
+                      Typed answers cannot change the price or quantity. Start a
+                      new quote with corrected terms or a verified source.
+                    </p>
+                  ) : null}
                   {(() => {
                     const review = gap?.inputs?.cell_review as
                       | { total?: unknown; items?: unknown; sheet?: unknown; file_name?: unknown; version?: unknown }
@@ -4020,7 +4157,9 @@ export function AssignmentPanel({
                   })()}
                   {gap.recipient_binding ? (
                     <p className="mt-2 text-xs">Routed to a workspace member</p>
-                  ) : detail.can_assign_question_recipient && detail.task_version ? (
+                  ) : null}
+                  {!pinnedPriceGap && !gap.recipient_binding
+                  && detail.can_assign_question_recipient && detail.task_version ? (
                     <div className="mt-2 flex flex-wrap items-end gap-2">
                       <label className="space-y-1 text-xs">
                         <span className="block">Workspace member email</span>
@@ -4057,7 +4196,8 @@ export function AssignmentPanel({
                       </Button>
                     </div>
                   ) : null}
-                  {detail.can_assign_question_recipient && detail.task_version
+                  {!pinnedPriceGap
+                  && detail.can_assign_question_recipient && detail.task_version
                   && ["missing_evidence", "external_research"].includes(gap.kind) ? (
                     <AssignmentReplySource
                       key={`${detail.run_id}:${gap.question_id}`}
@@ -4067,7 +4207,7 @@ export function AssignmentPanel({
                       replySourceBound={gap.verified_reply_source_bound}
                     />
                   ) : null}
-                  {mapping && candidates.length ? (
+                  {pinnedPriceGap ? null : mapping && candidates.length ? (
                     <div className="mt-2 space-y-1" data-testid="mapping-candidates">
                       <p className="text-[10px] text-muted-foreground">
                         Concept: {String(mapping.concept || "")} · Sheet:{" "}
@@ -4171,6 +4311,81 @@ export function AssignmentPanel({
                         }
                       >
                         None of these
+                      </Button>
+                    </div>
+                  ) : scopeDateGap ? (
+                    <div className="mt-1 space-y-1">
+                      <p className="text-xs">
+                        Item:{" "}
+                        <span data-testid="scope-line-item">
+                          {lineItemId || "—"}
+                        </span>
+                      </p>
+                      {windows.length > 0 && (
+                        <ul
+                          className="text-xs"
+                          aria-label="Candidate effective windows"
+                        >
+                          {windows.map((window) => (
+                            <li key={window}>{window}</li>
+                          ))}
+                        </ul>
+                      )}
+                      <p className="text-[10px] text-muted-foreground">
+                        Use the pricing date from the agreement. No date is
+                        selected automatically.
+                      </p>
+                      <label
+                        htmlFor={`effective-date-${gap.question_id}`}
+                        className="text-xs"
+                      >
+                        Effective date (YYYY-MM-DD)
+                      </label>
+                      <input
+                        id={`effective-date-${gap.question_id}`}
+                        type="text"
+                        pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}"
+                        placeholder="YYYY-MM-DD"
+                        value={draft}
+                        onChange={(e) =>
+                          setGapDrafts((d) => ({
+                            ...d,
+                            [gap.question_id]: e.target.value,
+                          }))
+                        }
+                        aria-describedby={`effective-date-help-${gap.question_id}`}
+                        aria-invalid={draft ? !validDate : undefined}
+                        className="min-w-0 flex-1 rounded border px-1.5 py-1"
+                      />
+                      <p
+                        id={`effective-date-help-${gap.question_id}`}
+                        className="text-[10px] text-muted-foreground"
+                      >
+                        Enter a calendar date in YYYY-MM-DD format.
+                      </p>
+                      {draft && !validDate && (
+                        <p role="alert" className="text-[10px] text-red-600">
+                          Enter a valid calendar date.
+                        </p>
+                      )}
+                      <Button
+                        size="sm"
+                        aria-label={`Resolve gap: ${gap.question}`}
+                        disabled={busy || !validDate}
+                        onClick={() => {
+                          if (!validDate) return;
+                          act(
+                            () =>
+                              resolveAssignmentGap(
+                                detail.run_id,
+                                gap.question_id,
+                                draft
+                              ),
+                            detail.run_id
+                          );
+                        }}
+                      >
+                        <Send className="h-3 w-3" />
                       </Button>
                     </div>
                   ) : (
