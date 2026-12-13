@@ -317,6 +317,61 @@ def test_missing_metadata_forces_review(store):
     ap.delete_never_rule(db, "u1", adomain_rule["id"])
 
 
+def test_never_rule_possible_and_contradicted_bindings(store, monkeypatch):
+    from core.task_classification import TaskProfile
+
+    _, db = store
+    _agent(db, status="autonomous")
+    _allow_gate(monkeypatch, status="autonomous")
+    profile = TaskProfile(
+        difficulty="simple",
+        category="extraction",
+        domain=None,
+        owner_user_id="u1",
+    )
+    extraction_rule = ap.create_never_rule(
+        db, "u1", name="extraction tasks",
+        match={"category": ["extraction"]})
+    finance_rule = ap.create_never_rule(
+        db, "u1", name="finance domain",
+        match={"domain": ["finance"]})
+    planning_rule = ap.create_never_rule(
+        db, "u1", name="planning tasks",
+        match={"category": ["planning"]})
+
+    gate = ap.gate_for_topic(
+        db, "u1", "canvas_edit", "hire-1", task_profile=profile)
+    assert gate["outcome"] == ap.OUTCOME_PROPOSE
+    decision = gate["never_autonomous"]
+
+    relevant_ids = {extraction_rule["id"], finance_rule["id"]}
+    assert set(decision["rule_ids"]) == relevant_ids
+    bindings = decision["rule_bindings"]
+    binding_revisions = {item["id"]: item["revision"] for item in bindings}
+    assert set(binding_revisions) == relevant_ids
+    assert binding_revisions[extraction_rule["id"]] == extraction_rule.get("revision", 1)
+    assert binding_revisions[finance_rule["id"]] == finance_rule.get("revision", 1)
+    assert planning_rule["id"] not in binding_revisions
+
+    names = decision["rule_names"]
+    assert extraction_rule["name"] in names
+    assert finance_rule["name"] not in names
+    assert planning_rule["name"] not in names
+
+    reason = " ".join(
+        part for part in (gate.get("reason"), decision.get("reason")) if part)
+    assert finance_rule["name"] in reason
+    assert "may apply" in reason
+
+    old = ap.evaluate_never_autonomous(db, "u1", profile)
+    ap.update_never_rule(
+        db, "u1", finance_rule["id"], name="finance domain revised",
+        match={"difficulty": ["simple"], "domain": ["finance"]})
+    current = ap.evaluate_never_autonomous(db, "u1", profile)
+    assert ap.decision_covers(old, current) is False
+    assert ap.decision_covers(current, current) is True
+
+
 # ---------------------------------------------------------------------------
 # Stale edits / revision / invalid bodies
 # ---------------------------------------------------------------------------

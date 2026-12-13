@@ -1725,6 +1725,7 @@ def evaluate_never_autonomous(
             potential.append({
                 "id": str(getattr(row, "id", "")),
                 "name": str(getattr(row, "name", "") or "unreadable rule"),
+                "revision": int(getattr(row, "revision", 1) or 1),
                 "invalid": True,
                 "error": str(exc)[:120],
             })
@@ -1745,12 +1746,13 @@ def evaluate_never_autonomous(
                 if dimension not in missing_union:
                     missing_union.append(dimension)
 
-    selected = definite or potential
+    primary = definite or potential
+    selected = definite + potential
     if not selected:
         return out
 
     rule_ids = [entry["id"] for entry in selected]
-    rule_names = [entry["name"] for entry in selected if entry.get("name")]
+    rule_names = [entry["name"] for entry in primary if entry.get("name")]
     out.update(
         matched=True,
         potential=bool(potential) and not definite,
@@ -1767,6 +1769,18 @@ def evaluate_never_autonomous(
         out["reason"] = (
             f"Never-autonomous {names} matched this task — "
             "a human must approve this execution.")
+        if potential:
+            additionally = ", ".join(
+                f"“{name}”"
+                for name in [
+                    entry["name"] for entry in potential if entry.get("name")
+                ][:NEVER_RULE_MAX_NAMES]
+            ) or "additional rules"
+            missing_text = (
+                ", ".join(missing_union) if missing_union else "task metadata")
+            out["reason"] += (
+                f" {additionally} may apply too. "
+                f"Check the missing or unverified task details ({missing_text}).")
     else:
         missing_text = (
             ", ".join(missing_union) if missing_union else "task metadata")

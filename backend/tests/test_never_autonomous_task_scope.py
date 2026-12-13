@@ -557,6 +557,75 @@ def test_durable_task_admission_resumes_only_the_same_task(store, use_db):
     assert not other.get("durable_admission")
 
 
+def test_changed_possible_rule_requires_new_review_after_reopen(store):
+    from core.task_classification import TaskProfile
+
+    Session, db = store
+    _agent(db, status="autonomous")
+    ap.create_never_rule(
+        db, "u1", name="Extract", match={"category": ["extraction"]}
+    )
+    finance = ap.create_never_rule(
+        db, "u1", name="Finance", match={"domain": ["finance"]}
+    )
+
+    def check(session):
+        profile = TaskProfile(
+            difficulty="simple",
+            category="extraction",
+            domain=None,
+            owner_user_id="u1",
+        )
+        decision = ap.evaluate_task_admission(
+            session,
+            profile,
+            task_material="Extract rows",
+            agent_id="hire-1",
+            user_id="u1",
+            execution_id="task-1",
+        )
+        return decision, profile
+
+    first, profile = check(db)
+    db.add(
+        HITLAction(
+            id="approval-1",
+            workspace_id="default",
+            agent_id="hire-1",
+            action_type=ap.NEVER_TASK_ADMISSION_ACTION,
+            platform="internal",
+            params=ap.task_admission_params(
+                first, execution_id="task-1", profile=profile
+            ),
+            status=HITLActionStatus.APPROVED.value,
+            reason=first["reason"],
+            user_id="u1",
+            reviewed_by="u1",
+            reviewed_at=datetime.now(timezone.utc),
+        )
+    )
+    db.commit()
+
+    with Session() as fresh:
+        assert (
+            check(fresh)[0]["durable_admission"]["hitl_action_id"]
+            == "approval-1"
+        )
+
+    ap.update_never_rule(
+        db,
+        "u1",
+        finance["id"],
+        name="Finance or sales",
+        match={"domain": ["finance", "sales"]},
+        expected_revision=1,
+    )
+
+    with Session() as fresh:
+        current, _ = check(fresh)
+        assert not current.get("durable_admission")
+
+
 # ---------------------------------------------------------------------------
 # Workflow/system-agent path: durable task admission before the first step
 # ---------------------------------------------------------------------------
