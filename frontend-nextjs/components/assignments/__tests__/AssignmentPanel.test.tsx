@@ -4950,3 +4950,29 @@ test.each(["none", "reorder", "removed"])(
     }
   },
 );
+
+test("assignment review shows the workbook formula and inputs", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.steps[0].formula_proof = {
+    cell: "Rates!R4",
+    formula: "=$B$2*M4",
+    computation: "99.0",
+    cached_value: "",
+    workbook_revision: "revision-1",
+    dependencies: [
+      { sheet: "Rates", cell: "B2", role: "reference", value: "0.6" },
+      { sheet: "Rates", cell: "M4", role: "input", value: "165" },
+    ],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-formula-proof-doc");
+  fireEvent.click(within(proof).getByText("Formula source"));
+  expect(proof).toHaveTextContent("Rates!R4");
+  expect(proof).toHaveTextContent("=$B$2*M4");
+  expect(proof).toHaveTextContent("Computed value: 99.0");
+  expect(proof).toHaveTextContent("Cell: B2 · Role: reference · Value: 0.6");
+  expect(proof).toHaveTextContent("Cell: M4 · Role: input · Value: 165");
+  expect(proof).toHaveTextContent("revision-1");
+});

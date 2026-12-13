@@ -167,6 +167,8 @@ def _source_step(
         for key in ("sheet", "columns", "filters", "header_row", "max_rows"):
             if source.get(key) is not None:
                 inputs[key] = source[key]
+        if adapter == "workbook.read" and source.get("formula_column"):
+            inputs["formula_column"] = source["formula_column"]
     elif representation == "parquet_frame":
         for key in ("columns", "filters", "max_rows"):
             if source.get(key) is not None:

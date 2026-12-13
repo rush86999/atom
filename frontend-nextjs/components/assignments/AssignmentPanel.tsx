@@ -3362,21 +3362,23 @@ export function AssignmentPanel({
               ) : null}
             </ul>
             {detail.assignment.steps.some(
-              (s) => s.status === "applied" && s.result_value
+              (s) => s.status === "applied" && (s.result_value || s.formula_proof)
             ) ? (
               <ul className="mt-1 space-y-0.5" data-testid="assignment-results">
                 {detail.assignment.steps
-                  .filter((s) => s.status === "applied" && s.result_value)
+                  .filter((s) => s.status === "applied" && (s.result_value || s.formula_proof))
                   .map((s) => (
                     <li
                       key={`${s.step_id}-result`}
                       data-testid={`assignment-result-${s.step_id}`}
                       className="text-xs"
                     >
-                      <span className="font-medium">
-                        {s.historical_result ? "Previous result" : "Result"}:{" "}
-                        {s.result_value} {s.result_unit || ""}
-                      </span>
+                      {s.result_value ? (
+                        <span className="font-medium">
+                          {s.historical_result ? "Previous result" : "Result"}:{" "}
+                          {s.result_value} {s.result_unit || ""}
+                        </span>
+                      ) : null}
                       {s.result_measure
                       && s.result_measure.trim() !== (s.result_unit || "").trim() ? (
                         <span className="text-muted-foreground">
@@ -3484,6 +3486,92 @@ export function AssignmentPanel({
                                 Reviewer confirmed currency:{" "}
                                 {s.price_proof.confirmed_price_currency}
                               </p>
+                            ) : null}
+                          </div>
+                        </details>
+                      ) : null}
+                      {s.formula_proof ? (
+                        <details
+                          className="mt-0.5 text-[10px] text-muted-foreground"
+                          data-testid={`assignment-result-formula-proof-${s.step_id}`}
+                          aria-label="Formula proof"
+                        >
+                          <summary className="cursor-pointer font-medium">
+                            Formula source
+                          </summary>
+                          <div className="mt-0.5 space-y-0.5">
+                            <p
+                              className="break-words [overflow-wrap:anywhere]"
+                              data-testid={`assignment-result-formula-proof-cell-${s.step_id}`}
+                            >
+                              Cell:{" "}
+                              <span className="font-mono">
+                                {s.formula_proof.cell}
+                              </span>
+                            </p>
+                            <p
+                              className="break-words [overflow-wrap:anywhere]"
+                              data-testid={`assignment-result-formula-proof-formula-${s.step_id}`}
+                            >
+                              Formula:{" "}
+                              <span className="font-mono">
+                                {s.formula_proof.formula}
+                              </span>
+                            </p>
+                            <p
+                              className="break-words [overflow-wrap:anywhere]"
+                              data-testid={`assignment-result-formula-proof-computation-${s.step_id}`}
+                            >
+                              Computed value:{" "}
+                              <span className="font-mono">
+                                {s.formula_proof.computation}
+                              </span>
+                            </p>
+                            <p
+                              className="break-words [overflow-wrap:anywhere]"
+                              data-testid={`assignment-result-formula-proof-workbook-revision-${s.step_id}`}
+                            >
+                              Workbook revision:{" "}
+                              <span className="font-mono">
+                                {s.formula_proof.workbook_revision}
+                              </span>
+                            </p>
+                            {Array.isArray(s.formula_proof.dependencies)
+                            && s.formula_proof.dependencies.length ? (
+                              <div
+                                data-testid={`assignment-result-formula-proof-dependencies-${s.step_id}`}
+                              >
+                                <p className="font-medium">Source inputs</p>
+                                <ul className="space-y-0.5">
+                                  {s.formula_proof.dependencies.map(
+                                    (dependency, index) => {
+                                      const parts = [
+                                        dependency.sheet
+                                          && `Sheet: ${dependency.sheet}`,
+                                        dependency.cell
+                                          && `Cell: ${dependency.cell}`,
+                                        dependency.role
+                                          && `Role: ${dependency.role}`,
+                                        dependency.value
+                                          && `Value: ${dependency.value}`,
+                                        dependency.formula
+                                          && `Formula: ${dependency.formula}`,
+                                        dependency.source
+                                          && `Source: ${dependency.source}`,
+                                      ].filter(Boolean);
+                                      if (!parts.length) return null;
+                                      return (
+                                        <li
+                                          key={`${dependency.sheet}:${dependency.cell}:${index}`}
+                                          className="break-words [overflow-wrap:anywhere]"
+                                        >
+                                          {parts.join(" · ")}
+                                        </li>
+                                      );
+                                    },
+                                  )}
+                                </ul>
+                              </div>
                             ) : null}
                           </div>
                         </details>

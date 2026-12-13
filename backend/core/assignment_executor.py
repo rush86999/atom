@@ -11560,7 +11560,20 @@ async def _workbook_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
         })
     import openpyxl
 
-    workbook = openpyxl.load_workbook(path, data_only=True, read_only=True)
+    formula_column = str(inputs.get("formula_column") or "").strip()
+    formula_content = None
+    if formula_column:
+        from io import BytesIO
+        from core.xlsx_openpyxl_compat import openpyxl_compatible_bytes
+
+        with open(path, "rb") as handle:
+            raw_content = handle.read()
+        formula_content = openpyxl_compatible_bytes(raw_content) or raw_content
+        workbook_source = BytesIO(formula_content)
+    else:
+        workbook_source = path
+    workbook = openpyxl.load_workbook(
+        workbook_source, data_only=True, read_only=True)
     sheet_name = str(inputs.get("sheet") or "").strip()
     try:
         sheet = workbook[sheet_name] if sheet_name else workbook[
@@ -11575,7 +11588,10 @@ async def _workbook_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
             "kind": "missing_evidence",
         })
     header_row = max(1, int(inputs.get("header_row") or 1))
-    rows = list(sheet.iter_rows(values_only=True))
+    try:
+        rows = list(sheet.iter_rows(values_only=True))
+    finally:
+        workbook.close()
     if len(rows) < header_row:
         raise NeedsContext({
             "concept": "records",
@@ -11599,6 +11615,23 @@ async def _workbook_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
             "next_retrieval": "read the schema and confirm the mapping",
             "kind": "missing_evidence",
         })
+    formula_index = None
+    if formula_column:
+        matches = [index for index, column in enumerate(header)
+                   if column == formula_column]
+        if len(matches) != 1:
+            raise NeedsContext({
+                "concept": "formula_column",
+                "reason": (
+                    f"formula_column '{formula_column}' must match exactly one "
+                    "workbook header"),
+                "question": (
+                    f"Which single column supplies '{formula_column}'? "
+                    f"Available: {', '.join(header[:40])}"),
+                "checked_evidence": [f"columns={header[:40]}"],
+                "kind": "missing_evidence",
+            })
+        formula_index = matches[0]
     records: List[tuple[int, Dict[str, Any]]] = []
     for row_number, values in enumerate(rows[header_row:], start=header_row + 1):
         record = {
@@ -11643,7 +11676,8 @@ async def _workbook_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
         records = [(row_number, record) for row_number, record in records
                    if _matches(record.get(field))]
     limit = max(1, min(int(inputs.get("max_rows") or 500), 5000))
-    content_hash = _sha256_file(path)
+    content_hash = (hashlib.sha256(raw_content).hexdigest()
+                    if formula_column else _sha256_file(path))
     truncated = len(records) > limit
     binding = next((
         inputs.get(key) for key in (
@@ -11660,7 +11694,82 @@ async def _workbook_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
     version = source_version
     coverage = {"complete": not truncated, "known": True,
                 "truncated": truncated}
+    formula_proof = None
+    if formula_column:
+        if len(records) != 1:
+            raise NeedsContext({
+                "concept": "formula_row",
+                "reason": (
+                    "formula_column requires exactly one matched original row"),
+                "question": (
+                    "Which single record should the formula be computed for? "
+                    f"matched={len(records)}"),
+                "checked_evidence": [f"matched_count={len(records)}"],
+                "kind": "missing_evidence",
+            })
+        row_number = records[0][0]
+        from openpyxl.utils import get_column_letter
+        from core.formula_engine import CellBook, evaluate_reference, workbook_grid_from_bytes
+
+        grid = workbook_grid_from_bytes(formula_content, sheet_name=sheet.title)
+        slot = grid.get(" ".join(str(sheet.title).lower().split()), {})
+        formulas = slot.get("formulas", {})
+        values = slot.get("values", {})
+        cell = f"{get_column_letter(formula_index + 1)}{row_number}"
+        formula = formulas.get(cell)
+        if not formula:
+            raise NeedsContext({
+                "concept": "formula_cell",
+                "reason": f"{sheet.title}!{cell} is not a formula cell",
+                "question": "Which formula cell should be evaluated?",
+                "checked_evidence": [f"cell={sheet.title}!{cell}"],
+                "kind": "missing_evidence",
+            })
+        cached = values.get(cell)
+        book = CellBook(
+            name=sheet.title, formulas=formulas, values=values,
+            source="workbook", formula_cells=slot.get("formula_cells"))
+        result = evaluate_reference(
+            sheet.title, cell, book, row_of_interest=row_number, cached_value=cached)
+        computed = result.value
+        if result.status != "computed" or computed is None or not computed.is_finite():
+            raise NeedsContext({
+                "concept": "formula_result",
+                "reason": f"{sheet.title}!{cell} could not be computed",
+                "question": "Should the formula be evaluated from another source?",
+                "checked_evidence": [f"cell={sheet.title}!{cell}"],
+                "kind": "missing_evidence",
+            })
+        if cached not in (None, ""):
+            try:
+                cache_agrees = computed == Decimal(str(cached))
+            except InvalidOperation:
+                cache_agrees = False
+            if not cache_agrees:
+                raise NeedsContext({
+                    "concept": "formula_cache",
+                    "reason": (
+                        f"computed value for {sheet.title}!{cell} does not "
+                        "match the cached value"),
+                    "question": "Which workbook revision should be authoritative?",
+                    "checked_evidence": [
+                        f"computed={computed}", f"cached={cached}",
+                        f"sha256={content_hash}"],
+                    "kind": "missing_evidence",
+                })
+        formula_proof = {
+            "cell": f"{sheet.title}!{cell}",
+            "formula": formula,
+            "computation": str(computed),
+            "dependencies": [
+                dependency.to_dict()
+                for dependency in (result.dependencies or [])],
+            "steps": _json_safe(result.steps),
+            "cached_value": result.cached_value,
+            "workbook_revision": content_hash,
+        }
     return {
+        **({"formula_proof": formula_proof} if formula_proof else {}),
         "status": "applied",
         "summary": (
             f"read {min(len(records), limit)} of {len(records)} matching "

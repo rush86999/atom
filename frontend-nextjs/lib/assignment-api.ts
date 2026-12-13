@@ -35,6 +35,21 @@ export interface AssignmentStep {
       valid_to?: string;
     }>;
   };
+  formula_proof?: {
+    cell: string;
+    formula: string;
+    computation: string;
+    workbook_revision: string;
+    cached_value: string;
+    dependencies: Array<{
+      sheet: string;
+      cell: string;
+      role: string;
+      value: string;
+      formula: string;
+      source: string;
+    }>;
+  };
   prior_result_count?: number;
   historical_result?: boolean;
   artifact_revision: string | null;
