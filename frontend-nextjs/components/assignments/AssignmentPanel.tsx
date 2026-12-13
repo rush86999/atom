@@ -1531,6 +1531,7 @@ export function AssignmentPanel({
       )
     : undefined;
   const pricePinnedGap = isVerifiedPriceLookupGap(primaryOpenGap);
+  const businessDecisionGap = primaryOpenGap?.kind === "business_decision";
   const waitingParty = (step?.waiting?.party as string) || "";
   const uncertain = detail?.assignment.steps.find(
     (s) => s.status === "uncertain"
@@ -2767,6 +2768,26 @@ export function AssignmentPanel({
                       Open question:{" "}
                       {detail.employee_job.open_obligations[0]?.question}
                     </p>
+                    {businessDecisionGap ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        data-testid="assignment-review-question"
+                        disabled={busy}
+                        onClick={() => {
+                          const questionId = String(
+                            primaryOpenObligation?.question_id ?? "");
+                          if (!questionId) return;
+                          document
+                            .getElementById(`assignment-question-${questionId}`)
+                            ?.focus();
+                        }}
+                      >
+                        Review question
+                      </Button>
+                    ) : null}
+                    {businessDecisionGap ? null : (
+                    <>
                     <select
                       value={answerSourceKey}
                       onChange={(e) =>
@@ -2792,7 +2813,9 @@ export function AssignmentPanel({
                       source={answerSource}
                       testId="assignment-answer-source-name"
                     />
-                    {pricePinnedGap ? (
+                    </>
+                    )}
+                    {businessDecisionGap ? null : pricePinnedGap ? (
                       <>
                         <p
                           className="rounded border border-amber-300 bg-amber-50 p-1.5 text-[10px]"
@@ -3636,6 +3659,8 @@ export function AssignmentPanel({
                   <p className="text-[10px] text-muted-foreground">
                     {gap.reason || gap.concept || ""}
                     {gap.next_retrieval
+                      && String(gap.next_retrieval).trim()
+                        !== String(gap.reason || gap.concept || "").trim()
                       ? ` · Next: ${gap.next_retrieval}`
                       : ""}
                     {gap.resolver ? ` · Resolver: ${gap.resolver}` : ""}

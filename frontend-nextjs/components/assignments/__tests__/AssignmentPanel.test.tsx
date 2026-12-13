@@ -2602,6 +2602,92 @@ test("answers an open prerequisite with the selected authorized source", async (
 });
 
 
+test("a business decision question opens the real controls instead of a source", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "receipts",
+    sheet: "Samples",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "receipt-1",
+    source_version: "v1",
+  }]);
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    open_gaps: [{
+      question_id: "q-decision",
+      question: "Which receipt ID belongs to this business decision?",
+      reason: "The business decision needs a receipt ID",
+      next_retrieval: "ask the owner",
+      resolver: "owner",
+      kind: "business_decision",
+    }],
+    employee_job: {
+      ...detail.employee_job,
+      open_obligations: [{
+        question_id: "q-decision",
+        question: "Which receipt ID belongs to this business decision?",
+        kind: "business_decision",
+      }],
+    },
+  });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const review = await screen.findByTestId("assignment-review-question");
+  expect(review).toHaveTextContent("Review question");
+  expect(screen.queryByTestId("assignment-answer-source-select"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-use-source"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-use-source-for-new-quote"))
+    .not.toBeInTheDocument();
+
+  const gap = document.getElementById(
+    "assignment-question-q-decision") as HTMLElement;
+  expect(gap).not.toBeNull();
+  expect(within(gap).getByLabelText("Gap answer")).toBeInTheDocument();
+  expect(gap).not.toHaveFocus();
+  fireEvent.click(review);
+  await waitFor(() => expect(gap).toHaveFocus());
+});
+
+
+test("an open gap does not repeat its reason as Next but keeps a distinct next step", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    open_gaps: [
+      {
+        question_id: "q-reason",
+        question: "Which receipt applies?",
+        reason: "missing receipt ID",
+        next_retrieval: "  missing receipt ID  ",
+        resolver: "owner",
+        kind: "missing_evidence",
+      },
+      {
+        question_id: "q-next",
+        question: "Who approved the receipt?",
+        reason: "missing approval",
+        next_retrieval: "ask the owner",
+        kind: "missing_evidence",
+      },
+    ],
+  });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  await screen.findByTestId("assignment-detail");
+  await waitFor(() => expect(
+    document.getElementById("assignment-question-q-reason")).not.toBeNull());
+
+  const repeated = document.getElementById(
+    "assignment-question-q-reason") as HTMLElement;
+  expect(repeated.textContent).not.toContain("Next:");
+  expect(repeated.textContent?.match(/missing receipt ID/g)).toHaveLength(1);
+
+  const distinct = document.getElementById(
+    "assignment-question-q-next") as HTMLElement;
+  expect(distinct.textContent).toContain(
+    "missing approval · Next: ask the owner");
+});
+
+
 test("an open-question source choice stays independent of the new assignment draft", async () => {
   const selectedFileName =
     "quarterly-price-list-alpha-from-preferred-supplier-with-long-file-name.xlsx";
