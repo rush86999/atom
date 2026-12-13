@@ -3113,11 +3113,56 @@ export function AssignmentPanel({
                           <ul className="mt-1 space-y-0.5 pl-4 text-muted-foreground">
                             {s.result_sources.map((source, index) => (
                               <li key={`${source.kind}:${source.resource_id}:${source.version}:${index}`}>
-                                {source.kind.replace(/_/g, " ")} · {source.resource_id} ·{" "}
+                                {source.kind.replace(/[_\s]+/g, " ").trim()} · {source.resource_id} ·{" "}
                                 {source.version || "Version unavailable"}
                               </li>
                             ))}
                           </ul>
+                          {s.result_breakdown &&
+                          s.result_breakdown.item_subtotal &&
+                          s.result_breakdown.freight &&
+                          s.result_breakdown.tax_amount &&
+                          s.result_breakdown.tax_treatment &&
+                          s.result_unit &&
+                          s.result_sources?.some((source) => source.kind === "bill") ? (
+                            <details className="mt-2 text-xs leading-tight">
+                              <summary className="cursor-pointer font-medium text-muted-foreground">
+                                Accountant review note
+                              </summary>
+                              <textarea
+                                aria-label="Accountant review draft"
+                                className="mt-1 w-full resize-none rounded border bg-background p-2 font-mono text-xs leading-tight"
+                                readOnly
+                                rows={8}
+                                value={[
+                                  `Item subtotal: ${s.result_breakdown.item_subtotal} ${s.result_unit}`,
+                                  `Freight: ${s.result_breakdown.freight} ${s.result_unit}`,
+                                  `Tax ${s.result_breakdown.tax_treatment}: ${s.result_breakdown.tax_amount} ${s.result_unit}`,
+                                  `Total: ${s.result_value || "Unavailable"} ${s.result_unit}`,
+                                  "",
+                                  ...(s.result_sources ?? []).map(
+                                    (source) =>
+                                      `${source.kind.replace(/[_\s]+/g, " ").trim()} · ${(source.resource_id ?? "").replace(/\s+/g, " ").trim()} · ${(source.version ?? "").replace(/\s+/g, " ").trim() || "Version unavailable"}`,
+                                  ),
+                                  ...((s.result_sources ?? []).some((source) => !(source.version ?? "").replace(/\s+/g, " ").trim())
+                                    ? ["", "Recheck sources marked Version unavailable before filing."]
+                                    : []),
+                                  "",
+                                  "Open questions",
+                                  "Business purpose?",
+                                  "Jurisdiction?",
+                                  "Reporting period?",
+                                  "Registration?",
+                                  "Ledger account?",
+                                  "Tax eligibility?",
+                                  "",
+                                  "Correction reason: ____________________",
+                                  "Reviewer: ____________________",
+                                  "Date: ____________________",
+                                ].join("\n")}
+                              />
+                            </details>
+                          ) : null}
                         </details>
                       ) : null}
                       {s.row_scope ? (

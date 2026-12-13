@@ -3768,6 +3768,7 @@ test("employee opts into exactly one connected read and can clear the choice", a
 
 test("read review shows the amount with optional source versions", async () => {
   const reviewed = JSON.parse(JSON.stringify(detail));
+  delete reviewed.assignment.steps[0].result_breakdown;
   Object.assign(reviewed.assignment.steps[0], {
     result_value: "43.00", result_unit: "CAD",
     result_sources: [
@@ -3782,6 +3783,7 @@ test("read review shows the amount with optional source versions", async () => {
   await userEvent.setup().click(summary);
   expect(screen.getByText(/bill · 501 · v2/)).toBeVisible();
   expect(screen.getByText(/purchase receive · 11 · Version unavailable/)).toBeVisible();
+  expect(screen.queryByText("Accountant review note")).not.toBeInTheDocument();
 });
 
 test.each(["added", "included"])("shows %s tax inside the source review", async (treatment) => {
@@ -3806,6 +3808,52 @@ test.each(["added", "included"])("shows %s tax inside the source review", async 
   expect(screen.getByText("5.00 CAD")).toBeVisible();
   expect(screen.getByText("Tax " + treatment)).toBeVisible();
   expect(screen.getByText("3.00 CAD")).toBeVisible();
+
+  const noteSummary = screen.getByText("Accountant review note");
+  expect(noteSummary.closest("details")).not.toHaveAttribute("open");
+  await userEvent.setup().click(noteSummary);
+  const draft = screen.getByLabelText("Accountant review draft") as HTMLTextAreaElement;
+  expect(draft.readOnly).toBe(true);
+  expect(draft.value).toContain("Item subtotal: 35.00 CAD");
+  expect(draft.value).toContain("Freight: 5.00 CAD");
+  expect(draft.value).toContain("Tax " + treatment + ": 3.00 CAD");
+  expect(draft.value).toContain("Total: " + (treatment === "added" ? "43.00" : "40.00") + " CAD");
+  expect(draft.value).toContain("bill · 501 · v2");
+  expect(draft.value).toContain("Open questions");
+  expect(draft.value).toContain("Business purpose?");
+  expect(draft.value).toContain("Jurisdiction?");
+  expect(draft.value).toContain("Reporting period?");
+  expect(draft.value).toContain("Registration?");
+  expect(draft.value).toContain("Ledger account?");
+  expect(draft.value).toContain("Tax eligibility?");
+  expect(draft.value).toContain("Correction reason: ____________________");
+  expect(draft.value).toContain("Reviewer: ____________________");
+  expect(draft.value).toContain("Date: ____________________");
+});
+
+test("accountant review note flags unavailable versions for recheck", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  Object.assign(reviewed.assignment.steps[0], {
+    result_value: "43.00", result_unit: "CAD",
+    result_sources: [
+      {kind: "bill", resource_id: "501", version: "v2"},
+      {kind: "purchase_receive", resource_id: "11", version: ""},
+    ],
+    result_breakdown: {
+      item_subtotal: "35.00", freight: "5.00", tax_amount: "3.00",
+      tax_treatment: "added",
+    },
+  });
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const summary = await screen.findByText("Verify sources (2)");
+  await userEvent.setup().click(summary);
+  const noteSummary = screen.getByText("Accountant review note");
+  expect(noteSummary.closest("details")).not.toHaveAttribute("open");
+  await userEvent.setup().click(noteSummary);
+  const draft = screen.getByLabelText("Accountant review draft") as HTMLTextAreaElement;
+  expect(draft.value).toContain("purchase receive · 11 · Version unavailable");
+  expect(draft.value).toContain("Recheck sources marked Version unavailable before filing.");
 });
 
 test("rechecks the failed read once against the displayed operation", async () => {

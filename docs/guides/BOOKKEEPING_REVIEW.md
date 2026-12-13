@@ -107,3 +107,11 @@ The combined action has been tested with simulated provider responses. Live veri
 Keep the source documents, the proposed account, the amount charged as tax, any corrections and the reason for each decision. Distinguish the supplier's figures from a proposed accounting or tax treatment. Identify missing information about business use, jurisdiction, registration and reporting period. Ask the reviewer to confirm the treatment against current guidance before applying it.
 
 A matching total does not establish deductibility, eligibility for a tax credit, payment status or permission to post. Review any proposed bill separately.
+
+### Prepare a note for review
+
+After a successful supplier comparison, expand **Verify sources** and then **Accountant review note**. Select the text and copy it into your review file. The note uses the figures and references already displayed in the assignment. Opening it makes no new request. Older results without a breakdown need a new comparison.
+
+For example, suppose the invoice shows CAD 100 for two units plus CAD 13 labelled “tax”. The reviewer can trace the CAD 113 total to the source records. Leave the tax type and any proposed credit open until the supplier's documentation and business use are clear. For a Canadian purchase, check the [CRA's input tax credit guidance and supporting document requirements](https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/calculate-prepare-report/input-tax-credit.html) for the relevant period. Use the applicable authority for other jurisdictions.
+
+Complete the open questions in your review file. If a source changes, keep the original note, record who corrected what and why, and compare the new result with the original. Copying a note does not record a decision in Atom or update Zoho.
