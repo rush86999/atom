@@ -763,3 +763,161 @@ async def test_mapper_preserves_originals_and_holds_subcent_freight():
     records[0].update(shipping_charge="5.001", tax_total="2.999")
     with pytest.raises(ValueError):
         normalize_supplier_evidence(*records, ORG_ID)
+
+
+async def test_bill_taxes_multiple_decimal_success(monkeypatch):
+    bill = _bill(
+        taxes=[
+            {"tax_name": "GST", "tax_amount": 2.5},
+            {"tax_name": "PST", "tax_amount": "0.5"},
+        ]
+    )
+    original = copy.deepcopy(bill)
+
+    _patch_reads(monkeypatch, bill=bill)
+    result = await _execute(_args(), _context())
+
+    _assert_success(result, [RECEIVE_ID])
+    assert bill == original
+
+
+async def test_bill_taxes_inclusive_alias_success(monkeypatch):
+    bill = _bill(
+        tax_total=None,
+        tax_amount=3,
+        total=40,
+        is_inclusive_tax=True,
+        taxes=[
+            {"tax_name": "HST", "tax_amount": "1.25"},
+            {"tax_name": "GST", "tax_amount": "1.75"},
+        ],
+    )
+    original = copy.deepcopy(bill)
+
+    _patch_reads(monkeypatch, bill=bill)
+    result = await _execute(_args(), _context())
+
+    _assert_success(result, [RECEIVE_ID], expected_total="40.00")
+    assert bill == original
+
+
+async def test_bill_taxes_exact_decimal_sum_success(monkeypatch):
+    bill = _bill(
+        tax_total=0.3,
+        total=40.3,
+        taxes=[
+            {"tax_name": "GST", "tax_amount": 0.1},
+            {"tax_name": "PST", "tax_amount": 0.2},
+        ],
+    )
+    original = copy.deepcopy(bill)
+
+    _patch_reads(monkeypatch, bill=bill)
+    result = await _execute(_args(), _context())
+
+    _assert_success(result, [RECEIVE_ID], expected_total="40.30")
+    assert bill == original
+
+
+@pytest.mark.parametrize("taxes", [None, []])
+async def test_bill_taxes_none_or_empty_success(monkeypatch, taxes):
+    bill = _bill(taxes=taxes)
+    original = copy.deepcopy(bill)
+
+    _patch_reads(monkeypatch, bill=bill)
+    result = await _execute(_args(), _context())
+
+    _assert_success(result, [RECEIVE_ID])
+    assert bill == original
+
+
+async def test_bill_taxes_require_stated_total_review(monkeypatch):
+    bill = _bill(
+        tax_total=None,
+        taxes=[{"tax_name": "GST", "tax_amount": 3}],
+    )
+    original = copy.deepcopy(bill)
+
+    _patch_reads(monkeypatch, bill=bill)
+    result = await _execute(_args(), _context())
+
+    _assert_review(result)
+    assert bill == original
+
+
+@pytest.mark.parametrize(
+    "taxes",
+    [
+        [{"tax_name": "GST", "tax_amount": 2.5}],
+        [
+            {"tax_name": "GST", "tax_amount": 1.5},
+            {"tax_name": " gst ", "tax_amount": 1.5},
+        ],
+        [{"tax_name": " ", "tax_amount": 3}],
+        [{"tax_name": 7, "tax_amount": 3}],
+        [{"tax_name": "GST", "tax_amount": 3, "tax_rate": 5}],
+        [{"tax_name": "GST", "tax_amount": True}],
+        [{"tax_name": "GST", "tax_amount": -3}],
+        [{"tax_name": "GST", "tax_amount": "NaN"}],
+        [{"tax_name": "GST", "tax_amount": 1.234}],
+        [{"tax_name": "GST", "tax_amount": "1e1000000"}],
+        {"tax_name": "GST", "tax_amount": 3},
+        ({"tax_name": "GST", "tax_amount": 3},),
+        "GST",
+        [["GST", 3]],
+    ],
+)
+async def test_bill_taxes_invalid_review(monkeypatch, taxes):
+    bill = _bill(taxes=taxes)
+    original = copy.deepcopy(bill)
+
+    _patch_reads(monkeypatch, bill=bill)
+    result = await _execute(_args(), _context())
+
+    _assert_review(result)
+    assert bill == original
+
+
+async def test_bill_taxes_do_not_relax_line_tax_rejection(monkeypatch):
+    bill = _bill(taxes=[{"tax_name": "GST", "tax_amount": 3}])
+    bill["line_items"][0]["tax_name"] = "GST"
+
+    _patch_reads(monkeypatch, bill=bill)
+    result = await _execute(_args(), _context())
+
+    _assert_review(result)
+
+
+async def test_bill_taxes_do_not_relax_order_tax_rejection(monkeypatch):
+    order = _order(taxes=[{"tax_name": "GST", "tax_amount": 3}])
+
+    _patch_reads(monkeypatch, order=order)
+    result = await _execute(_args(), _context())
+
+    _assert_review(result)
+
+
+async def test_bill_taxes_do_not_relax_receipt_tax_rejection(monkeypatch):
+    receipts = {
+        RECEIVE_ID: _receipt(
+            taxes=[{"tax_name": "GST", "tax_amount": 3}]
+        )
+    }
+
+    _patch_reads(monkeypatch, receipts=receipts)
+    result = await _execute(_args(), _context())
+
+    _assert_review(result)
+
+
+async def test_bill_taxes_reject_mis_cased_summary(monkeypatch):
+    bill = _bill(
+        Taxes=[{"tax_name": "GST", "tax_amount": "3.01"}],
+    )
+    original = copy.deepcopy(bill)
+
+    _patch_reads(monkeypatch, bill=bill)
+    result = await _execute(_args(), _context())
+
+    _assert_review(result)
+    assert bill == original

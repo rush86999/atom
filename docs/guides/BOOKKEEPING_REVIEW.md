@@ -28,6 +28,10 @@ Start the assignment. If Atom asks for a missing receipt ID before any lookup, a
 
 For a successful comparison, expand **Verify sources** beside the amount to check the bill, order and receipt IDs. For a new comparison, check **Item subtotal**, **Freight** and **Tax added** or **Tax included**. For example, CAD 35 in items and CAD 5 freight with CAD 3 added tax gives CAD 43. If CAD 3 is already included, the same subtotal and freight give CAD 40. The breakdown uses the stated amounts and does not determine whether a tax rate applies. Older results may show only source IDs and versions. If a version is unavailable, check the current record in Zoho before relying on the result. For an answer-only assignment with one authorized review and calculation, **Completed** means Atom verified the comparison against the returned records. It does not mean anyone approved, posted or paid the bill. A requested document or other required work needs separate verification.
 
+If [Zoho Books](https://www.zoho.com/books/api/v3/bills/) supplies a bill-level tax breakdown, check it against the stated tax total. For example, CAD 1.75 and CAD 1.25 explain the CAD 3 already shown. Count that CAD 3 once. A one-cent difference requires review even when the final invoice total looks right.
+
+Atom can compare a simple list of distinct tax names and amounts. It leaves duplicate names, extra fields in the breakdown and nonzero line-level taxes for a reviewer. Open the source bill for the original labels. The comparison does not decide which taxes are recoverable.
+
 ### Correct a mismatch
 
 Check the item subtotal before freight. For example, ten units at CAD 3.50 add up to CAD 35. If the bill or purchase order in Zoho lists a different subtotal, Atom asks for review even if the final bill total matches. Check the quantities, rates and whether prices include tax. If the supplier uses a different subtotal convention, ask the record owner to explain it before proceeding. Keep the original figures with the explanation.

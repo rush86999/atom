@@ -125,6 +125,71 @@ def _require_cents(number, field):
         raise ValueError("%s not representable in cents" % field)
 
 
+_MAX_TAX_DIGITS = 30
+_MAX_TAX_EXPONENT = 30
+
+
+def _exact_cents(number, field):
+    """Convert a nonnegative Decimal to cents without context rounding."""
+    if number == 0:
+        return 0
+    _, digits, exponent = number.as_tuple()
+    if len(digits) > _MAX_TAX_DIGITS or abs(exponent) > _MAX_TAX_EXPONENT:
+        raise ValueError("%s out of range" % field)
+    coefficient = 0
+    for digit in digits:
+        coefficient = coefficient * 10 + digit
+    if exponent >= -2:
+        return coefficient * 10 ** (exponent + 2)
+    divisor = 10 ** (-exponent - 2)
+    quotient, remainder = divmod(coefficient, divisor)
+    if remainder:
+        raise ValueError("%s not representable in cents" % field)
+    return quotient
+
+
+def _tax_name(value, field):
+    if not isinstance(value, str):
+        raise ValueError("missing or malformed %s" % field)
+    name = value.strip()
+    if not name:
+        raise ValueError("missing or malformed %s" % field)
+    return name
+
+
+def _check_bill_taxes(bill, tax_total):
+    if "taxes" not in bill:
+        return
+    taxes = bill.get("taxes")
+    if taxes is None:
+        return
+    if not isinstance(taxes, list):
+        raise ValueError("bill taxes must be a list")
+    if not taxes:
+        return
+
+    seen = set()
+    amounts = []
+    for index, entry in enumerate(taxes, 1):
+        context = "bill tax %d" % index
+        entry = _as_dict(entry, context)
+        if set(entry) != {"tax_name", "tax_amount"}:
+            raise ValueError("unexpected keys in %s" % context)
+        name = _tax_name(entry.get("tax_name"), context + " tax_name")
+        key = name.casefold()
+        if key in seen:
+            raise ValueError("duplicate %s tax_name" % context)
+        seen.add(key)
+        amounts.append(
+            _exact_cents(
+                _decimal(entry.get("tax_amount"), context + " tax_amount"),
+                context + " tax_amount",
+            )
+        )
+    if sum(amounts) != _exact_cents(tax_total, "tax_total"):
+        raise ValueError("bill taxes do not match tax_total")
+
+
 def _preserve(value):
     if isinstance(value, Decimal):
         return format(value, "f")
@@ -144,10 +209,13 @@ def _is_zeroish(value):
 
 def _reject_unexpected(obj, context, allowed_tax=()):
     allowed_tax = set(allowed_tax)
+    allowed_tax_lower = {name.lower() for name in allowed_tax}
     for key, value in obj.items():
+        if not isinstance(key, str):
+            raise ValueError("unexpected non-string key %r in %s" % (key, context))
         lowered = key.lower()
-        if "tax" in lowered and lowered not in allowed_tax:
-            if not _is_zeroish(value):
+        if "tax" in lowered and key not in allowed_tax:
+            if lowered in allowed_tax_lower or not _is_zeroish(value):
                 raise ValueError("unexpected %s in %s" % (key, context))
         if any(part in lowered for part in (
             "discount", "adjustment", "withholding", "surcharge",
@@ -531,7 +599,7 @@ def normalize_supplier_evidence(bill, order, receipts, organization_id):
     _reject_void(bill, "bill")
     _reject_void(order, "order")
     allowed_tax = ("tax_total", "tax_amount", "is_inclusive_tax")
-    _reject_unexpected(bill, "bill", allowed_tax=allowed_tax)
+    _reject_unexpected(bill, "bill", allowed_tax=allowed_tax + ("taxes",))
     _reject_unexpected(order, "order", allowed_tax=allowed_tax)
 
     bill_id = _text(bill.get("bill_id"), "bill_id")
@@ -558,6 +626,7 @@ def normalize_supplier_evidence(bill, order, receipts, organization_id):
     tax_total = _decimal_alias(
         bill, ("tax_total", "tax_amount"), "tax_total"
     )
+    _check_bill_taxes(bill, tax_total)
     total = _decimal_alias(bill, ("total", "total_amount"), "total")
     inclusive = _bool(bill.get("is_inclusive_tax"), "is_inclusive_tax")
 
