@@ -326,6 +326,21 @@ def price_term_columns(columns: Sequence[Any]) -> List[str]:
     ]
     return list(dict.fromkeys(selected))
 
+_COST_HEADER_QUALIFIER_WORDS = frozenset({
+    "american", "america", "australia", "australian", "brazil",
+    "brazilian", "britain", "british", "canada", "canadian", "china",
+    "chinese", "currency", "dirham", "dollar", "dollars", "domestic",
+    "euro", "euros", "european", "federal", "foreign", "franc",
+    "francs", "france", "french", "german", "germany", "global",
+    "india", "indian", "international", "italian", "italy", "japan",
+    "japanese", "korea", "korean", "lira", "local", "mexican",
+    "mexico", "national", "offshore", "onshore", "overseas", "peso",
+    "pesos", "pound", "pounds", "provincial", "real", "reais",
+    "regional", "ringgit", "riyal", "rupee", "rupees", "rand",
+    "spain", "spanish", "state", "states", "uk", "united", "us",
+    "usa", "won", "worldwide", "yen", "yuan",
+})
+
 _NON_SELLING_QUOTE_PRICE_KEYS = frozenset({
     "cost", "unitcost", "costprice", "internalcost", "landedcost",
     "purchaseprice", "purchasecost", "purchaserate",
@@ -341,7 +356,7 @@ _NON_SELLING_QUOTE_PRICE_KEYS = frozenset({
     "lastpurchasecostperunit", "averagecostperunit", "wholesalecost",
     "total", "linetotal", "grandtotal", "subtotal", "extendedprice",
     "quantity", "qty", "tax", "taxrate",
-    "discount", "freight", "shipping", "margin"})
+    "discount", "freight", "shipping", "margin", "profitmargin"})
 
 
 def _header_currency_codes_and_field_key(column: Any):
@@ -358,6 +373,20 @@ def _header_currency_codes_and_field_key(column: Any):
         else:
             field_tokens.append(token)
     return codes, _field_key("".join(field_tokens))
+
+
+def _field_key_without_cost_qualifiers(column: str) -> str:
+    """Return the field key after removing geography/currency qualifiers."""
+    column = re.sub(r"(?<=\b[A-Za-z])\.(?=[A-Za-z]\b)", "", column)
+    tokens = [
+        token
+        for token in re.findall(r"[^\W_]+", column)
+        if token.lower() not in _COST_HEADER_QUALIFIER_WORDS
+    ]
+    if not tokens:
+        return ""
+    _, field_key = _header_currency_codes_and_field_key(" ".join(tokens))
+    return field_key
 
 
 def is_quote_price_candidate(
@@ -391,6 +420,12 @@ def is_quote_price_candidate(
     if not field_key:
         return True
     if field_key in _NON_SELLING_QUOTE_PRICE_KEYS:
+        return False
+    qualified_field_key = _field_key_without_cost_qualifiers(base)
+    if (
+        qualified_field_key != field_key
+        and qualified_field_key in _NON_SELLING_QUOTE_PRICE_KEYS
+    ):
         return False
     if _price_term_kind(field_key):
         return False
