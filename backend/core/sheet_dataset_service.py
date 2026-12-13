@@ -1674,6 +1674,12 @@ def materialize_sheet_bytes_sync(
             _version_filters += [
                 DatasetEntry.file_name == file_name,
                 DatasetEntry.workspace_id == ws_id,
+                DatasetEntry.source == source,
+                (
+                    DatasetEntry.external_id.is_(None)
+                    | (DatasetEntry.external_id == "")
+                    | DatasetEntry.external_id.startswith("sha1:")
+                ),
             ]
         else:
             _version_filters += [
@@ -2000,6 +2006,15 @@ def resolve_dataset_entry_scoped_sync(
         q = db.query(DatasetEntry)
         if name:
             q = q.filter(DatasetEntry.dataset_name == name)
+            # A full reference narrows the name match before the row limit;
+            # otherwise a same-name file with different external ids is
+            # reported as a false ambiguity.
+            if src and ext:
+                q = q.filter(
+                    DatasetEntry.source_kind == "file",
+                    DatasetEntry.source == src,
+                    DatasetEntry.external_id == ext,
+                )
         elif src and ext:
             q = q.filter(
                 DatasetEntry.source_kind == "file",
