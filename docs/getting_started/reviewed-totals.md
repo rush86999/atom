@@ -85,6 +85,10 @@ When the sheet lists a selling unit, pack size or price basis, compare those fie
 - **Pack Size** and **Units per Pack** must be one for this single-unit lookup.
 - **Price Basis** must match the requested basis, such as `contract` or `list`. Capitalization is ignored for the basis.
 
+Check order limits on the selected price row. For example, a quote for two items needs a different price row if **Minimum Order Quantity** (MOQ) is ten or **Order Multiple** is three. A minimum or maximum of two allows exactly two. If **Price Per Quantity** is 100, ask the supplier for a verified per-unit price. Atom holds both the quote and reply for clarification and leaves the requested quantity unchanged.
+
+Use explicit headings such as **Minimum Quantity**, **Maximum Quantity**, **Order Multiple** and **Price Per Quantity**. Give each a positive numeric value and resolve conflicting copies before retrying. A generic **Quantity** or **Stock Level** column does not establish an order limit. Verify stock separately before promising availability.
+
 Check repeated headings before quoting. For example, a CSV may show two **Unit** columns as `Unit` and `Unit.1`, and an Excel import may show `Unit` and `Unit_2`. If one says “each” and the other says “case”, both downloads wait for clarification. Confirm the correct selling unit with the source owner, correct the workbook and select the updated version. Atom also checks repeated pack size, price basis, price status and price validity fields.
 
 The same check applies to the columns you choose for item ID, unit price and currency, even when you choose the second copy. If one price says 10.00 and the other says 99.00 for the same item, confirm the price with the source owner. Correct the sheet and start a linked correction from the original assignment. Check both downloads before using the reply. The original stays on hold so reviewers can see why the quote changed.

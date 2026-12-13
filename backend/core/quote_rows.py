@@ -11,6 +11,7 @@ import re
 from collections.abc import Mapping
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
+from numbers import Number
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.assignment_executor import (
@@ -271,6 +272,34 @@ def _price_lookup_gap(
     })
 
 
+_QUANTITY_TERM_KINDS = {
+    "minimumorderquantity": "minimum_quantity",
+    "minorderquantity": "minimum_quantity",
+    "minimumorderqty": "minimum_quantity",
+    "minorderqty": "minimum_quantity",
+    "moq": "minimum_quantity",
+    "minimumquantity": "minimum_quantity",
+    "minquantity": "minimum_quantity",
+    "minimumqty": "minimum_quantity",
+    "minqty": "minimum_quantity",
+    "maximumorderquantity": "maximum_quantity",
+    "maxorderquantity": "maximum_quantity",
+    "maximumorderqty": "maximum_quantity",
+    "maxorderqty": "maximum_quantity",
+    "maximumquantity": "maximum_quantity",
+    "maxquantity": "maximum_quantity",
+    "maximumqty": "maximum_quantity",
+    "maxqty": "maximum_quantity",
+    "ordermultiple": "order_multiple",
+    "quantitymultiple": "order_multiple",
+    "qtymultiple": "order_multiple",
+    "priceperquantity": "price_quantity",
+    "priceunitquantity": "price_quantity",
+    "priceperqty": "price_quantity",
+    "priceunitqty": "price_quantity",
+}
+
+
 def _price_term_kind(
     key: Any, columns: Optional[Sequence[Any]] = None,
 ) -> str:
@@ -282,7 +311,7 @@ def _price_term_kind(
         return "price_basis"
     if key in {"packsize", "unitsperpack"}:
         return "pack_size"
-    return ""
+    return _QUANTITY_TERM_KINDS.get(key, "")
 
 
 def price_term_columns(columns: Sequence[Any]) -> List[str]:
@@ -304,14 +333,30 @@ def _require_selected_row_terms(
     declared_columns: Sequence[Any],
 ) -> None:
     """Require one consistent, usable value for every selected price term."""
-    labels = {"unit": "unit", "price_basis": "price basis", "pack_size": "pack size"}
+    labels = {
+        "unit": "unit",
+        "price_basis": "price basis",
+        "pack_size": "pack size",
+        "minimum_quantity": "minimum order quantity",
+        "maximum_quantity": "maximum order quantity",
+        "order_multiple": "order multiple",
+        "price_quantity": "price per quantity",
+    }
+    numeric_kinds = frozenset({
+        "minimum_quantity", "maximum_quantity", "order_multiple",
+        "price_quantity",
+    })
+    decimal_text = re.compile(r"\d+(?:\.\d+)?")
 
     def gap(
         column: Any, kind: str, detail: str,
         unit_comparison: Optional[Tuple[str, str]] = None,
+        guidance: str = "",
     ) -> None:
         reason = f"The selected row has {detail} {labels[kind]} in column {column!r} for item {item_id!r}."
         question = f"What is the verified {labels[kind]} in column {column!r} for item {item_id!r}?"
+        if guidance:
+            question += f" {guidance}"
         if unit_comparison:
             sheet_unit, requested_unit = unit_comparison
             question += (
@@ -335,27 +380,102 @@ def _require_selected_row_terms(
             return 1
         gap(column, kind, "an invalid")
 
+    def positive_decimal(column: Any, kind: str, value: Any) -> Decimal:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            gap(column, kind, "a blank")
+        if isinstance(value, bool) or not isinstance(value, (Number, str)):
+            gap(column, kind, "an invalid")
+        text = value.strip() if isinstance(value, str) else str(value)
+        if not decimal_text.fullmatch(text):
+            gap(column, kind, "an invalid")
+        try:
+            number = Decimal(text)
+        except (InvalidOperation, ValueError):
+            gap(column, kind, "an invalid")
+        if not number.is_finite() or number <= 0:
+            gap(column, kind, "an invalid")
+        return number
+
     def safe_unit(value: Any) -> str:
         if not isinstance(value, str):
             return ""
         text = value.strip()
         return text if re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,15}", text) else ""
 
+    def constraint_gap(column: Any, reason: str, question: str) -> None:
+        raise _price_lookup_gap(reason, question, subjects=[item_id])
+
     column_set = [*declared_columns, *row.keys()]
+    constraints: Dict[str, List[Tuple[Any, Decimal]]] = {}
     for column in price_term_columns(column_set):
         kind = _price_term_kind(column, column_set)
+        if kind not in numeric_kinds:
+            if column not in row:
+                gap(column, kind, "a missing")
+            sheet_value = normalized(kind, column, row[column])
+            requested_value = normalized(kind, column, line.get(kind))
+            if sheet_value != requested_value:
+                unit_comparison = None
+                if kind == "unit":
+                    sheet_unit = safe_unit(row[column])
+                    requested_unit = safe_unit(line.get(kind))
+                    if sheet_unit and requested_unit:
+                        unit_comparison = (sheet_unit, requested_unit)
+                gap(column, kind, "a mismatched", unit_comparison)
+            continue
         if column not in row:
             gap(column, kind, "a missing")
-        sheet_value = normalized(kind, column, row[column])
-        requested_value = normalized(kind, column, line.get(kind))
-        if sheet_value != requested_value:
-            unit_comparison = None
-            if kind == "unit":
-                sheet_unit = safe_unit(row[column])
-                requested_unit = safe_unit(line.get(kind))
-                if sheet_unit and requested_unit:
-                    unit_comparison = (sheet_unit, requested_unit)
-            gap(column, kind, "a mismatched", unit_comparison)
+        value = positive_decimal(column, kind, row[column])
+        existing = constraints.setdefault(kind, [])
+        if existing and value != existing[0][1]:
+            first_column = existing[0][0]
+            raise _price_lookup_gap(
+                f"The selected row has conflicting {labels[kind]} values "
+                f"in columns {first_column!r} and {column!r} for item "
+                f"{item_id!r}.",
+                f"Which verified {labels[kind]} applies in columns "
+                f"{first_column!r} and {column!r} for item {item_id!r}?",
+                subjects=[item_id])
+        existing.append((column, value))
+
+    for kind, entries in constraints.items():
+        column, value = entries[0]
+        quantity = positive_decimal(column, kind, line.get("quantity"))
+        if kind == "minimum_quantity" and quantity < value:
+            constraint_gap(
+                column,
+                f"The requested quantity {quantity} for item {item_id!r} is "
+                f"below the minimum order quantity {value} in column "
+                f"{column!r}.",
+                f"Provide a verified price row whose minimum order quantity in "
+                f"column {column!r} is at most {quantity}, or confirm a "
+                f"different requested quantity for item {item_id!r}.")
+        elif kind == "maximum_quantity" and quantity > value:
+            constraint_gap(
+                column,
+                f"The requested quantity {quantity} for item {item_id!r} is "
+                f"above the maximum order quantity {value} in column "
+                f"{column!r}.",
+                f"Provide a verified price row whose maximum order quantity in "
+                f"column {column!r} is at least {quantity}, or confirm a "
+                f"different requested quantity for item {item_id!r}.")
+        elif kind == "order_multiple" and quantity % value != 0:
+            constraint_gap(
+                column,
+                f"The requested quantity {quantity} for item {item_id!r} is "
+                f"not an exact multiple of the order multiple {value} in "
+                f"column {column!r}.",
+                f"Provide a verified order multiple in column {column!r} that "
+                f"divides the requested quantity {quantity} exactly, or "
+                f"confirm a different requested quantity for item {item_id!r}.")
+        elif kind == "price_quantity" and value != 1:
+            constraint_gap(
+                column,
+                f"The price per quantity {value} in column {column!r} for item "
+                f"{item_id!r} is not a per-unit price.",
+                f"Provide the verified per-unit price for item {item_id!r} "
+                f"where the price per quantity in column {column!r} equals 1; "
+                f"the requested quantity {quantity} must not be scaled.")
 
 
 def _require_selected_row_status(
