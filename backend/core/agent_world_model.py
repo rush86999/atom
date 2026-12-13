@@ -70,6 +70,43 @@ class BusinessFact(BaseModel):
     metadata: Dict[str, Any] = {}
 
 
+def format_experiences_block(experiences) -> str:
+    def field(item, name):
+        try:
+            if isinstance(item, dict):
+                return item.get(name)
+            return getattr(item, name, None)
+        except Exception:
+            return None
+
+    def text(value, fallback):
+        if value is None:
+            return fallback
+        try:
+            value = str(value)
+        except Exception:
+            return fallback
+        return value if value.strip() else fallback
+
+    lines = []
+    for experience in experiences or []:
+        if len(lines) >= 3:
+            break
+        if experience is None:
+            continue
+        summary = field(experience, "input_summary")
+        outcome = field(experience, "outcome")
+        if not isinstance(experience, dict) and summary is None and outcome is None:
+            continue
+        summary = text(summary, "Task")
+        outcome = text(outcome, "Unknown")
+        lines.append(f"- {summary[:80]}... → {outcome}")
+
+    if not lines:
+        return ""
+    return "PAST EXPERIENCES:\n" + "\n".join(lines)
+
+
 def format_business_facts_block(facts) -> str:
     def value(item, name):
         if item is None:

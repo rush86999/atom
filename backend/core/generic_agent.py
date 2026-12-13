@@ -15,7 +15,7 @@ from core.models import AgentExecution
 # In-flight fire-and-forget turn-fact extraction tasks (R81b G7 parity with
 # atom_meta_agent) — kept referenced so they are not garbage-collected mid-run.
 _pending_extraction_tasks: set = set()
-from core.agent_world_model import AgentExperience, WorldModelService, format_business_facts_block
+from core.agent_world_model import AgentExperience, WorldModelService, format_business_facts_block, format_experiences_block
 from core.database import get_db_session, SessionLocal
 from core.llm.byok_handler import QueryComplexity
 from core.llm_service import LLMService
@@ -2426,8 +2426,7 @@ Only provide EITHER action OR actions OR final_answer OR information_wait, not m
                 graph_ctx = graph_ctx[:3200] + "…"
             memory_sections.append(f"KNOWLEDGE GRAPH CONTEXT (entities & relationships):\n{graph_ctx}")
         if experiences:
-            exp_summaries = [f"- {e.get('input_summary', 'Task')[:80]}... → {e.get('outcome', 'completed')}" for e in experiences[:3]]
-            memory_sections.append(f"PAST EXPERIENCES:\n" + "\n".join(exp_summaries))
+            memory_sections.append(format_experiences_block(experiences))
         if recalled_episodes:
             def _episode_line(e: dict) -> str:
                 task = str(e.get('task_description') or e.get('summary') or 'Task')[:80]

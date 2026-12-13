@@ -873,7 +873,7 @@ class TestAtomMetaAgentGaps:
         step = ReActStep(thought="t", final_answer="done")
         agent.llm.generate_structured_response = AsyncMock(return_value=step)
         agent._get_communication_instruction = lambda c: ""
-        agent._retrieve_skill_instructions = lambda r: ""
+        agent._retrieve_skill_instructions = lambda r, context=None: ""
         monkeypatch.setattr(ama, "_get_active_facts_for_prompt",
                             lambda db, w, limit=5: ["f"])
         out = await agent._react_step(
@@ -888,6 +888,7 @@ class TestAtomMetaAgentGaps:
         agent.llm.generate_structured_response.assert_awaited_once()
         prompt = agent.llm.generate_structured_response.await_args.kwargs["prompt"]
         assert "PAST EXPERIENCES" in prompt and "CANVAS EPISODES" in prompt
+        assert "- sum... → ok" in prompt
 
     async def test_react_step_fallback(self, meta_agent):
         agent, sl, ama = meta_agent

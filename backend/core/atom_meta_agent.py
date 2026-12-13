@@ -23,7 +23,7 @@ from core.models import (
 from core.database import SessionLocal
 from core.llm.completion_outcome import completion_text_outcome
 import traceback
-from core.agent_world_model import WorldModelService, AgentExperience, format_business_facts_block
+from core.agent_world_model import WorldModelService, AgentExperience, format_business_facts_block, format_experiences_block
 from core.agent_governance_service import AgentGovernanceService
 from core.agent_fleet_service import AgentFleetService
 from analytics.fleet_optimization_service import FleetOptimizationService
@@ -3041,8 +3041,7 @@ You are the Admiral of the Atom Fleet. For complex, multi-domain tasks, do NOT a
                 graph_ctx = graph_ctx[:3200] + "…"
             memory_sections.append(f"KNOWLEDGE GRAPH CONTEXT (entities & relationships):\n{graph_ctx}")
         if experiences:
-            exp_summaries = [f"- {getattr(e, 'input_summary', 'Task')[:80]}... → {getattr(e, 'outcome', 'completed')}" for e in experiences[:3]]
-            memory_sections.append(f"PAST EXPERIENCES:\n" + "\n".join(exp_summaries))
+            memory_sections.append(format_experiences_block(experiences))
         if recalled_episodes:
             def _episode_line(e: dict) -> str:
                 task = str(e.get('task_description') or e.get('summary') or 'Task')[:80]
