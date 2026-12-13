@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -30,6 +30,17 @@ interface BusinessFactFormProps {
   onCancel: () => void;
 }
 
+type LatestConflictState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | {
+      status: "ready";
+      latest: BusinessFact;
+      acknowledged: boolean;
+      blockReason: string | null;
+    };
+
 /**
  * Business Fact Form
  *
@@ -48,12 +59,21 @@ export const BusinessFactForm: React.FC<BusinessFactFormProps> = ({
     verification_status: fact?.verification_status || "unverified",
   });
   const [submitting, setSubmitting] = useState(false);
+  const [baseRevision, setBaseRevision] = useState<string | undefined>(fact?.revision);
+  const [conflict, setConflict] = useState<LatestConflictState>({ status: "idle" });
+  const factChangeTokenRef = useRef(0);
   const { toast } = useToast();
 
   const isEdit = !!fact;
 
-  // Reset form when fact prop changes
+  // Reset form when fact prop changes. The token also prevents an in-flight
+  // conflict fetch from applying its response to a different fact.
   useEffect(() => {
+    factChangeTokenRef.current += 1;
+    setConflict({ status: "idle" });
+    setBaseRevision(fact?.revision);
+    setSubmitting(false);
+
     if (fact) {
       setFormData({
         fact: fact.fact,
@@ -64,6 +84,69 @@ export const BusinessFactForm: React.FC<BusinessFactFormProps> = ({
       });
     }
   }, [fact]);
+
+  const loadLatestFact = async () => {
+    if (!isEdit || !fact) {
+      return;
+    }
+
+    const requestToken = factChangeTokenRef.current;
+    const factId = fact.id;
+
+    setConflict({ status: "loading" });
+
+    try {
+      const response = await businessFactsAPI.getFact(factId);
+
+      // Ignore a response that arrives after the component switched facts.
+      if (requestToken !== factChangeTokenRef.current) {
+        return;
+      }
+
+      const latest = response?.data;
+
+      if (!latest || latest.id !== factId) {
+        setConflict({
+          status: "error",
+          message: "The latest saved version does not match this fact. Reload to try again.",
+        });
+        return;
+      }
+
+      let blockReason: string | null = null;
+
+      if (latest.verification_status === "deleted") {
+        blockReason = "This fact has been deleted and can no longer be saved.";
+      } else if (!latest.revision) {
+        blockReason = "The latest saved version is missing a revision and cannot be used as a base.";
+      }
+
+      setConflict({
+        status: "ready",
+        latest,
+        acknowledged: false,
+        blockReason,
+      });
+    } catch (error: any) {
+      if (requestToken !== factChangeTokenRef.current) {
+        return;
+      }
+
+      setConflict({
+        status: "error",
+        message: error?.userMessage || "Unable to load the latest saved version.",
+      });
+    }
+  };
+
+  const acknowledgeLatestRevision = () => {
+    if (conflict.status !== "ready" || conflict.blockReason || !conflict.latest.revision) {
+      return;
+    }
+
+    setBaseRevision(conflict.latest.revision);
+    setConflict({ ...conflict, acknowledged: true });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,6 +185,68 @@ export const BusinessFactForm: React.FC<BusinessFactFormProps> = ({
       return;
     }
 
+    let expectedRevision = baseRevision;
+
+    if (isEdit && fact) {
+      if (fact.verification_status === "deleted") {
+        toast({
+          title: "Cannot save fact",
+          description: "This fact has been deleted and can no longer be saved.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      if (conflict.status === "loading") {
+        toast({
+          title: "Conflict not resolved",
+          description: "Wait for the latest saved version to load before saving.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      if (conflict.status === "error") {
+        toast({
+          title: "Conflict not resolved",
+          description: "Load the latest saved version before saving again.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      if (conflict.status === "ready") {
+        if (
+          conflict.blockReason ||
+          conflict.latest.id !== fact.id ||
+          conflict.latest.verification_status === "deleted" ||
+          !conflict.latest.revision
+        ) {
+          toast({
+            title: "Cannot save fact",
+            description:
+              conflict.blockReason ||
+              "The latest saved version cannot be used as a base for this draft.",
+            variant: "destructive",
+          });
+          return;
+        }
+
+        if (!conflict.acknowledged) {
+          toast({
+            title: "Conflict not resolved",
+            description:
+              "Review the latest saved version and use its revision as the base before saving again.",
+            variant: "destructive",
+          });
+          return;
+        }
+
+        expectedRevision = conflict.latest.revision;
+      }
+    }
+
+    const requestToken = factChangeTokenRef.current;
     setSubmitting(true);
 
     try {
@@ -113,9 +258,14 @@ export const BusinessFactForm: React.FC<BusinessFactFormProps> = ({
           reason: formData.reason,
           domain: formData.domain,
           verification_status: formData.verification_status as any,
+          ...(expectedRevision ? { expected_revision: expectedRevision } : {}),
         };
 
         await businessFactsAPI.updateFact(fact.id, updateData);
+
+        if (requestToken !== factChangeTokenRef.current) {
+          return;
+        }
 
         toast({
           title: "Fact updated",
@@ -132,6 +282,10 @@ export const BusinessFactForm: React.FC<BusinessFactFormProps> = ({
 
         await businessFactsAPI.createFact(createData);
 
+        if (requestToken !== factChangeTokenRef.current) {
+          return;
+        }
+
         toast({
           title: "Fact created",
           description: "New business fact has been created successfully",
@@ -140,6 +294,15 @@ export const BusinessFactForm: React.FC<BusinessFactFormProps> = ({
 
       onSubmit();
     } catch (error: any) {
+      if (requestToken !== factChangeTokenRef.current) {
+        return;
+      }
+
+      if (isEdit && fact && error?.response?.status === 409) {
+        await loadLatestFact();
+        return;
+      }
+
       console.error("Failed to save fact:", error);
       toast({
         title: isEdit ? "Update failed" : "Creation failed",
@@ -157,6 +320,13 @@ export const BusinessFactForm: React.FC<BusinessFactFormProps> = ({
   ) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
+
+  const conflictBlocksSubmit =
+    isEdit &&
+    conflict.status !== "idle" &&
+    (conflict.status !== "ready" ||
+      !conflict.acknowledged ||
+      !!conflict.blockReason);
 
   return (
     <Dialog open={true} onOpenChange={onCancel}>
@@ -253,13 +423,115 @@ export const BusinessFactForm: React.FC<BusinessFactFormProps> = ({
             </div>
           )}
 
+          {/* Latest saved version conflict */}
+          {conflict.status !== "idle" && (
+            <Alert
+              variant={
+                conflict.status === "error" ||
+                (conflict.status === "ready" && conflict.blockReason)
+                  ? "destructive"
+                  : "default"
+              }
+              className={
+                conflict.status === "error" ||
+                (conflict.status === "ready" && conflict.blockReason)
+                  ? undefined
+                  : "border-amber-500/50 bg-amber-500/5"
+              }
+              role="alert"
+              aria-label="Revision conflict"
+              aria-live="polite"
+            >
+              {conflict.status === "loading" && (
+                <AlertDescription className="flex items-center gap-2 text-sm">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Loading the latest saved version...
+                </AlertDescription>
+              )}
+
+              {conflict.status === "error" && (
+                <AlertDescription className="space-y-2 text-sm">
+                  <p>
+                    Could not load the latest saved version. Your draft has been kept.{" "}
+                    {conflict.message}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={loadLatestFact}
+                    disabled={submitting}
+                  >
+                    Retry loading latest
+                  </Button>
+                </AlertDescription>
+              )}
+
+              {conflict.status === "ready" && (
+                <AlertDescription className="space-y-3 text-sm">
+                  <p className="font-medium">
+                    This fact changed since you started editing. Your draft has been
+                    kept. Compare your draft with the saved version below.
+                  </p>
+
+                  <div className="space-y-2 text-sm">
+                    <div className="grid grid-cols-2 gap-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <span>Your draft</span>
+                      <span>Saved</span>
+                    </div>
+                    <dl aria-label="Draft and saved business fact comparison" className="grid grid-cols-2 gap-x-3 gap-y-2">
+                      {[
+                        ["Fact", formData.fact, conflict.latest.fact],
+                        ["Reason", formData.reason, conflict.latest.reason],
+                        ["Domain", formData.domain, conflict.latest.domain],
+                        ["Verification status", formData.verification_status, conflict.latest.verification_status],
+                        ["Citations", String(formData.citations ?? "").trim(), (conflict.latest.citations ?? []).join("\n")],
+                      ].map(([label, draft, saved]) => {
+                        const changed = draft !== saved;
+                        const value = `min-w-0 whitespace-pre-wrap break-words text-foreground ${changed ? "rounded bg-amber-500/10 p-2 ring-1 ring-amber-200" : ""}`;
+                        return (
+                          <div key={label} className="col-span-2 grid grid-cols-2 gap-x-3 gap-y-1 border-b border-gray-100 pb-2 last:border-0 last:pb-0">
+                            <dt className="col-span-2 text-xs font-medium text-muted-foreground">{label}</dt>
+                            <dd className={value}>{draft || "—"}</dd>
+                            <dd className={value}>{saved || "—"}</dd>
+                          </div>
+                        );
+                      })}
+                    </dl>
+                  </div>
+
+                  {conflict.blockReason ? (
+                    <p>{conflict.blockReason}</p>
+                  ) : conflict.acknowledged ? (
+                    <p>
+                      Saving now will replace the version shown above with your draft.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={acknowledgeLatestRevision}
+                        disabled={submitting}
+                      >
+                        I reviewed the saved changes
+                      </Button>
+                      <span>Saving will replace the version shown above with your draft.</span>
+                    </div>
+                  )}
+                </AlertDescription>
+              )}
+            </Alert>
+          )}
+
           {/* Info Alert */}
           <Alert variant="default" className="border-blue-500/50 bg-blue-500/5">
             <Info className="h-4 w-4 text-blue-600" />
             <AlertDescription className="text-sm text-blue-700">
               {isEdit
-                ? "Changes will be saved immediately. Citation verification status will be updated based on the latest verification results."
-                : "After creation, citations will be verified automatically. You can check the verification status in the facts table."}
+                ? "Check that the cited sources support this fact before marking it verified."
+                : "Check the cited sources before creating this fact. New facts are marked verified."}
             </AlertDescription>
           </Alert>
 
@@ -272,7 +544,7 @@ export const BusinessFactForm: React.FC<BusinessFactFormProps> = ({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button type="submit" disabled={submitting || conflictBlocksSubmit}>
               {submitting ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />

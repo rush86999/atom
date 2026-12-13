@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 from sqlalchemy.orm import Session
 
 from core.auth import User, get_current_user
@@ -173,6 +173,16 @@ class TeachingPromoteRequest(BaseModel):
 class EditRequest(BaseModel):
     edits: List[Dict[str, Any]]
     expected_revision: Optional[int] = None
+
+
+class ExportRequest(BaseModel):
+    """Optional checked export body; absence preserves the legacy export."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: StrictInt = Field(ge=0)
+    manifest_revision: Optional[StrictStr] = None
+    source_version: Optional[StrictStr] = None
 
 
 def _canvas(db: Session, canvas_id: str, user: User):
@@ -729,11 +739,19 @@ async def capability_edit(
 @router.post("/{canvas_id}/capability/export")
 async def capability_export(
     canvas_id: str,
+    request: Optional[ExportRequest] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     try:
         canvas = _canvas(db, canvas_id, current_user)
-        return export_operation(db, canvas, current_user)
+        if request is None:
+            return export_operation(db, canvas, current_user)
+        return export_operation(
+            db, canvas, current_user,
+            expected_revision=request.expected_revision,
+            manifest_revision_value=request.manifest_revision,
+            source_version=request.source_version,
+        )
     except CapabilityError as exc:
         return _error(exc)

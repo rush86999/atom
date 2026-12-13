@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
+from tests.fixtures.agent_material import approved_material  # noqa: F401
 
 import core.hybrid_data_ingestion as hybrid_mod
 from core.hybrid_data_ingestion import (
@@ -1086,17 +1087,28 @@ async def test_wm_recall_integration_experiences(wsvc, mock_handler):
     mock_handler.search = Mock(return_value=[
         {"id": "e1", "text": "Task: t\nInput: Reconcile X\nOutcome: ok\nLearnings: L",
          "created_at": DT.isoformat(),
-         "metadata": {"agent_id": "a1", "task_type": "integration_x_y",
+         "metadata": {"agent_id": "a1",
+                      "task_type": "integration_zoho_get_leads",
+                      "agent_role": "Finance",
                       "outcome": "Success", "confidence_score": 0.7,
                       "specialty": "s"}},
         {"id": "e2", "text": "garbage", "created_at": "not-a-date",
          "metadata": {}},  # parse failure tolerated
+        {"id": "e3", "text": "Task: t\nInput: Wrong role\nOutcome: ok\nLearnings: L",
+         "created_at": DT.isoformat(),
+         "metadata": {"agent_id": "a2",
+                      "task_type": "integration_zoho_get_leads",
+                      "agent_role": "Engineering",
+                      "outcome": "Success", "confidence_score": 0.7,
+                      "specialty": "s"}},
     ])
     exps = await wsvc.recall_integration_experiences("Finance", "zoho", "get_leads")
     assert len(exps) == 1
     assert exps[0].input_summary == "Reconcile X"
-    assert mock_handler.search.call_args.kwargs["filter_str"] == (
-        "task_type = 'integration_zoho_get_leads' AND agent_role = 'Finance'")
+    filter_str = mock_handler.search.call_args.kwargs["filter_str"]
+    assert "strpos(metadata," in filter_str
+    assert '"task_type": "integration_zoho_get_leads"' in filter_str
+    assert '"agent_role": "Finance"' in filter_str
 
 
 # ============================================================================
@@ -1801,7 +1813,7 @@ async def test_meta_react_step_memory_sections(meta_agent):
     assert "CANVAS EPISODES" in prompt
     assert "RELEVANT KNOWLEDGE" in prompt
     assert "AVAILABLE FORMULAS" in prompt
-    assert "TRUSTED BUSINESS FACTS" in prompt
+    assert "BUSINESS FACTS FOR REVIEW" in prompt
     sysp = meta_agent.llm.generate_structured_response.call_args.kwargs["system_instruction"]
     assert "CURRENT CANVAS STATE" in sysp
 
@@ -1875,7 +1887,7 @@ async def test_meta_governance_allowed_tool(meta_agent):
     assert out == str({"success": True})
 
 
-async def test_meta_governance_hitl_approved_and_rejected(meta_agent):
+async def test_meta_governance_hitl_approved_and_rejected(meta_agent, approved_material):
     gov = ama.AgentGovernanceService.return_value
     gov.can_perform_action_async = AsyncMock(return_value={
         "allowed": True, "requires_human_approval": False, "action_complexity": 2,
@@ -1955,7 +1967,7 @@ async def test_meta_tool_sandbox_enforced_and_shadow(meta_agent, monkeypatch):
         assert out2 == "ok"
 
 
-async def test_meta_tool_action_judge_block_and_escalate(meta_agent, monkeypatch):
+async def test_meta_tool_action_judge_block_and_escalate(meta_agent, monkeypatch, approved_material):
     gov = ama.AgentGovernanceService.return_value
     gov.can_perform_action_async = AsyncMock(return_value={
         "allowed": True, "requires_human_approval": False, "action_complexity": 1})
@@ -2054,7 +2066,9 @@ async def test_meta_spawn_agent_paths(meta_agent):
     # template, ephemeral
     a1 = await meta_agent.spawn_agent("finance_analyst")
     assert a1.name == "Finance Analyst"
-    assert meta_agent.graduation_service.reset_maturity.called
+    assert a1.status == ama.AgentStatus.STUDENT.value
+    assert a1.confidence_score == ama.NEW_AGENT_CONFIDENCE
+    assert not meta_agent.graduation_service.reset_maturity.called
     # custom
     a2 = await meta_agent.spawn_agent("custom", custom_params={
         "name": "Mine", "category": "X", "description": "d",
@@ -2063,15 +2077,41 @@ async def test_meta_spawn_agent_paths(meta_agent):
     # unknown template
     with pytest.raises(ValueError):
         await meta_agent.spawn_agent("bogus")
-    # persist without db session
-    gov = ama.AgentGovernanceService.return_value
-    gov.register_or_update_agent = MagicMock(return_value=SimpleNamespace(id="p1"))
-    a3 = await meta_agent.spawn_agent("sales_assistant", persist=True)
-    assert a3.id == "p1"
-    # persist with provided db
+
+    # persist without an authenticated actor
+    with pytest.raises(ValueError):
+        await meta_agent.spawn_agent("sales_assistant", persist=True)
+
+    # persist with explicit actor, using an implicit session
+    actor = SimpleNamespace(id="actor-1")
+    session = ama.SessionLocal.return_value.__enter__.return_value
+    result_agent = SimpleNamespace(id="p1")
+    session.get.return_value = result_agent
+    meta_agent.spawn_agent_decision = AsyncMock(return_value={
+        "status": "verified",
+        "data": {"agent_id": "p1"},
+    })
+    a3 = await meta_agent.spawn_agent(
+        "sales_assistant", persist=True, actor=actor)
+    assert a3 is result_agent
+
+    # persist with explicit actor, using the provided db
     provided = MagicMock()
-    a4 = await meta_agent.spawn_agent("king_agent", persist=True, db=provided)
-    assert gov.register_or_update_agent.call_count == 2
+    provided.get.return_value = result_agent
+    a4 = await meta_agent.spawn_agent(
+        "king_agent", persist=True, db=provided, actor=actor)
+    assert a4 is result_agent
+
+    assert meta_agent.spawn_agent_decision.call_count == 2
+    first, second = meta_agent.spawn_agent_decision.call_args_list
+    assert first.args[0] == "sales_assistant"
+    assert first.kwargs["actor"] == actor
+    assert first.kwargs["db"] == session
+    assert second.args[0] == "king_agent"
+    assert second.kwargs["actor"] == actor
+    assert second.kwargs["db"] == provided
+    session.get.assert_called_once_with(ama.AgentRegistry, "p1")
+    provided.get.assert_called_once_with(ama.AgentRegistry, "p1")
 
 
 async def test_meta_query_memory_scopes(meta_agent):
@@ -2089,17 +2129,20 @@ async def test_meta_mentorship_guidance(meta_agent, monkeypatch):
         category="Finance")
     db.query.return_value.filter.return_value.count.return_value = 0
     monkeypatch.setattr(ama.asyncio, "to_thread", lambda fn: _async_wrap(fn()))
-    meta_agent.llm.generate_response = AsyncMock(return_value="Guide")
+    meta_agent.llm.generate_completion = AsyncMock(
+        return_value={"success": True, "content": "Guide"})
     out = await meta_agent.generate_mentorship_guidance("s1", "act", {"a": 1}, "why")
     assert out == "Guide"
-    assert "Interim Supervisor" in meta_agent.llm.generate_response.call_args.kwargs[
-        "system_instruction"]
+    assert "Interim Supervisor" in meta_agent.llm.generate_completion.call_args.kwargs[
+        "messages"][0]["content"]
     # with supervisors -> no interim note
     db.query.return_value.filter.return_value.count.return_value = 2
-    meta_agent.llm.generate_response = AsyncMock(return_value=None)
+    meta_agent.llm.generate_completion = AsyncMock(
+        return_value={"success": False, "content": None})
     out2 = await meta_agent.generate_mentorship_guidance("s1", "act", {}, "why")
-    assert "unable to provide guidance" in out2
-
+    assert "Interim Supervisor" not in meta_agent.llm.generate_completion.call_args.kwargs[
+        "messages"][0]["content"]
+    assert "human review" in out2
 
 def _async_wrap(value):
     fut = get_event_loop().create_future()
@@ -2251,7 +2294,8 @@ def test_meta_communication_instruction(meta_agent):
 # ============================================================================
 
 async def test_meta_route_chat_bypasses_governance(meta_agent):
-    meta_agent.llm.generate_response = AsyncMock(return_value="hi")
+    meta_agent.llm.generate_completion = AsyncMock(
+        return_value={"success": True, "content": "hi"})
     intent = SimpleNamespace(category=ama.IntentCategory.CHAT)
     res = await meta_agent.route_with_governance("hello", intent, "u1")
     assert res["governance_checked"] is False
@@ -2283,16 +2327,21 @@ async def test_meta_route_task_allowed(meta_agent, monkeypatch):
     assert res["route"] == "TASK" and res["specialists_count"] == 3
 
 
-async def test_meta_route_denied_proposes_chat(meta_agent):
+async def test_meta_route_task_denied_terminates(meta_agent):
     gov = ama.AgentGovernanceService.return_value
     gov.can_perform_action_async = AsyncMock(return_value={
         "allowed": False, "reason": "maturity too low"})
-    meta_agent.llm.generate_response = AsyncMock(return_value="try chat instead")
+    meta_agent.llm.generate_completion = AsyncMock(
+        return_value={"success": True, "content": "try chat instead"})
     intent = SimpleNamespace(category=ama.IntentCategory.TASK)
     res = await meta_agent.route_with_governance("do task", intent, "u1")
-    assert res["governance_allowed"] is False
-    assert res["auto_takeover"] is True
-    assert res["proposal"] == "try chat instead"
+    assert res["route"] == "TASK"
+    assert res["denial_reason"] == "maturity too low"
+    assert res["status"] == "denied"
+    assert res["failure_reason"] == "governance_denied"
+    assert res["success"] is False
+    assert res.get("auto_takeover") is not True
+    meta_agent.llm.generate_completion.assert_not_awaited()
 
 
 # ============================================================================

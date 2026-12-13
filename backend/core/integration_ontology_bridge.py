@@ -19,9 +19,13 @@ Closes the deferred R83b gaps in one deterministic, LLM-free layer:
   (org-bundle export filters read it), and idempotent through the store
   itself: deterministic doc ids ``intfact:{integration_id}:{record_id}``
   plus an in-band content-hash probe (``get_document_by_id``) — unchanged
-  content never rewrites; changed content appends a new version (the same
-  append-versioning ``update_fact_verification`` already uses). No SQL
-  dependency: the writer works against the LanceDB handler alone.
+  content never rewrites; changed content atomically replaces the row via
+  ``add_document(replace_existing=True, expected_revision=<existing
+  top-level created_at>)``, so the prior fact and its review history are
+  never deleted first. Soft-deleted rows (``verification_status="deleted"``)
+  stay suppressed, and a failed lookup or a changed row without an
+  observable revision is skipped rather than destructively rewritten. No
+  SQL dependency: the writer works against the LanceDB handler alone.
   Kill switch: ``ATOM_INTEGRATION_FACTS_ENABLED=false``, per-run cap
   ``ATOM_INTEGRATION_FACTS_MAX_PER_RUN`` (default 200).
 
@@ -258,9 +262,20 @@ async def write_integration_fact(
     Idempotency lives IN THE STORE: the fact row gets the deterministic id
     ``intfact:{integration_id}:{record_id}`` and stamps its source-text
     hash into metadata. Before writing, the existing row (if any) is probed
-    via ``get_document_by_id`` — same hash → skip ("unchanged"), different
-    hash → append a new version. Lookup failures fail OPEN to an append so
-    ingestion is never blocked by the observation layer. Never raises.
+    via ``get_document_by_id``:
+
+    - same hash → skip ("unchanged");
+    - soft-deleted row → skip ("deleted"), even when the content changed;
+    - changed row without a top-level ``created_at`` revision → skip
+      ("missing_revision");
+    - changed row with a revision → atomic replace via
+      ``add_document(replace_existing=True, expected_revision=...)``;
+    - new row → create with ``fact_action="created"``.
+
+    Every write passes ``fact_actor=FACT_SOURCE_ACTOR``; edits use
+    ``fact_action="edited"``. A lookup failure skips with
+    ``"lookup_failed"`` instead of appending blindly, so a transient read
+    error can never lose the prior fact or its review history. Never raises.
     """
     import asyncio
 
@@ -285,21 +300,24 @@ async def write_integration_fact(
         def _sync_write() -> Dict[str, Any]:
             try:
                 existing = memory_handler.get_document_by_id(FACTS_TABLE, marker_id)
-            except Exception:  # noqa: BLE001 — probe failures must not block writes
-                existing = None
+            except Exception:  # noqa: BLE001 — never rewrite when the probe fails
+                return {"written": 0, "skipped": "lookup_failed"}
+
+            expected_revision: Optional[str] = None
+            fact_action = "created"
             if isinstance(existing, dict):
                 prior_meta = existing.get("metadata") or {}
                 if prior_meta.get("content_hash") == new_hash:
                     return {"written": 0, "skipped": "unchanged"}
-                # Replace, not append: add_document is append-only, so a plain
-                # re-add would leave two rows with the same id and the
-                # unordered `.limit(1)` probes would read an arbitrary version.
-                # delete_documents_by_id removes ALL prior versions first.
-                if hasattr(memory_handler, "delete_documents_by_id"):
-                    try:
-                        memory_handler.delete_documents_by_id(FACTS_TABLE, marker_id)
-                    except Exception:  # noqa: BLE001 — best-effort cleanup
-                        pass
+                if prior_meta.get("verification_status") == "deleted":
+                    return {"written": 0, "skipped": "deleted"}
+                # Atomic replace, never delete-then-add: deleting first would
+                # erase the prior fact and its review history if the write
+                # then failed. expected_revision pins the observation we read.
+                expected_revision = existing.get("created_at")
+                if not expected_revision:
+                    return {"written": 0, "skipped": "missing_revision"}
+                fact_action = "edited"
 
             now = datetime.now(timezone.utc)
             citations = [f"{integration_id}:{record_id}"]
@@ -327,6 +345,10 @@ async def write_integration_fact(
                 f"Reason: {reason}\n"
                 f"Status: unverified"
             )
+            write_kwargs: Dict[str, Any] = {}
+            if expected_revision is not None:
+                write_kwargs["replace_existing"] = True
+                write_kwargs["expected_revision"] = expected_revision
             ok = memory_handler.add_document(
                 table_name=FACTS_TABLE,
                 text=text_repr,
@@ -334,6 +356,9 @@ async def write_integration_fact(
                 metadata=meta,
                 user_id="integration_sync",
                 doc_id=marker_id,
+                fact_action=fact_action,
+                fact_actor=FACT_SOURCE_ACTOR,
+                **write_kwargs,
             )
             if not ok:
                 return {"written": 0, "skipped": "write_failed"}

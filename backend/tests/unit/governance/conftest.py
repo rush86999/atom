@@ -7,6 +7,7 @@ Provides database session and common test data.
 import pytest
 import uuid
 from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.database import Base
@@ -36,10 +37,15 @@ def db_session():
 
     This ensures complete isolation between test runs.
     """
-    # Use in-memory SQLite for fast, isolated tests
+    # Use in-memory SQLite for fast, isolated tests.
+    # StaticPool makes every thread reuse the same single connection, so the
+    # TestClient's worker threads see the same in-memory database as the test
+    # instead of each thread getting its own blank one. Isolation is still
+    # per-test because this engine is created and disposed for each fixture.
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
         echo=False
     )
 

@@ -101,6 +101,28 @@ TURN_FACT_QUEUE_MAXSIZE=100             # Backpressure buffer
 
 ---
 
+### Correcting a business fact
+
+Workspace admins can open `/admin/business-facts` to review a rule, its sources and the reason for it. Check the cited passage before marking a rule verified. Automatic citation checks establish whether a source is available. A person still needs to confirm that the source supports the rule.
+
+If another reviewer saves first, Atom keeps your draft open. Compare the saved fields with your draft and incorporate any changes you want to keep. Select **I reviewed the saved changes**, then **Update Fact**. Saving replaces the displayed version with your draft. Cancel to leave the saved version alone. A draft in the open editor can be lost if you close the tab.
+
+When deleting a rule, check its wording in the confirmation dialog. If the rule has changed, Atom keeps it and refreshes the list. Review the current rule before deciding whether to delete it. **Last updated** shows when the record changed, including status updates.
+
+API clients should copy the opaque `revision` from the fact list or detail response into `expected_revision` on `PUT /api/admin/governance/facts/{fact_id}`. For deletion, send the same value as the URL-encoded `expected_revision` query parameter on `DELETE /api/admin/governance/facts/{fact_id}`. On HTTP 409, fetch the latest version and review it before resubmitting. Clients that omit the revision cannot detect changes made before their request began.
+
+Outdated and deleted rules are excluded from agent business-fact recall. Specialist and coordinating agents receive up to three recalled rules for review. Each includes a status and up to three citations, with a source label as a fallback. Confirm an unverified rule before relying on it. The status itself grants no permission to act.
+
+Expand a rule and select **Show history** to compare the wording, source references, reason, actor and status, newest first. Select **Deleted** in the status filter to review a removed rule. Deleted entries are read-only. To correct an active rule, edit its current version and explain why the change is needed.
+
+Admins can also read `GET /api/admin/governance/facts/{fact_id}/history`. History starts with the current value for older records, with an unknown actor. It tracks changes through the business fact service, including soft deletion. Repeated automatic checks with unchanged results are grouped. The latest recorded entry can therefore predate the last check.
+
+History lives with the record. It cannot reconstruct earlier edits, survive physical removal, or serve as an independent tamper-proof audit log. The shared integration importer records new and changed facts under its sync identity. If a source record has no mapped domain, look under **general**. A changed source replaces the fact with an unverified version. Check the new wording against the source before relying on it. A refresh that fails or encounters a newer edit leaves the saved rule in place. A later sync can apply the source change.
+
+Deleting a rule in Business Facts suppresses later refreshes while its deleted record remains. Removing a record at the source can physically retract the imported fact and its history. Direct storage writes outside the shared importer and business fact service may lack history.
+
+---
+
 ## Tier 3: GraphRAG (Knowledge Graph)
 
 **What**: Entities + relationships extracted from documents + episodes  
