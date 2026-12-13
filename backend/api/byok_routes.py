@@ -1520,15 +1520,8 @@ def _is_placeholder_model_target(model_id: Any) -> bool:
 
 def _is_known_non_chat_model_id(model_id: str) -> bool:
     """True when the final id component is an exact/anchored non-chat family."""
-    name = str(model_id or "").rsplit("/", 1)[-1].strip().lower()
-    name = name.split(":", 1)[0]
-    families = (
-        "text-embedding", "whisper-1", "tts-1", "dall-e", "gpt-image",
-        "nomic-embed-text", "mxbai-embed", "rerank", "embed",
-        "omni-moderation",
-    )
-    return any(
-        name == family or name.startswith(f"{family}-") for family in families)
+    from core.chat_model_eligibility import is_known_non_chat_model_id
+    return is_known_non_chat_model_id(model_id)
 
 
 def _catalogue_field(container: Any, *names: str) -> Any:
@@ -1733,6 +1726,7 @@ async def test_provider_key(
                         configured_model
                         not in catalogue.get("excluded_ids", set())
                         and not _is_placeholder_model_target(configured_model)
+                        and not _is_known_non_chat_model_id(configured_model)
                     )),
                 "configured_model_available": _configured_model_availability(
                     getattr(provider, "model", None), catalogue),

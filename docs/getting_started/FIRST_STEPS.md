@@ -84,6 +84,13 @@ models out of the sample choices. If the list is empty, enable a chat
 model with your provider and check again. You can still make the sample
 document without a model.
 
+If Ollama is running but setup finds no chat model, check which models
+you installed. [Qwen3 Embedding](https://ollama.com/library/qwen3-embedding)
+and [all-minilm](https://ollama.com/library/all-minilm) support retrieval.
+Keep them for search and install a chat model for questions. If Atom
+cannot list models at all, first check that Ollama can reach its model
+storage, including any external drive. Then choose **Check again**.
+
 For the sample, choose a named model. Automatic selectors such as
 `router` and `latest` can send different requests to different models.
 Atom skips those selectors. A named local tag such as `llama3.1:latest`

@@ -465,9 +465,16 @@ class TestProviderCatalogueProbe:
             _model_entry("dall-e-3"),
             _model_entry("gpt-image-1"),
             _model_entry("cohere/rerank-english-v3.0"),
+            _model_entry("qwen3-embedding:4b"),
+            _model_entry("all-minilm:latest"),
+            _model_entry("BAAI/bge-m3"),
+            _model_entry("openai/gpt-4o-transcribe"),
+            _model_entry("gpt-4o-mini-transcribe"),
+            _model_entry("gpt-4o-mini-tts"),
             _model_entry("acme-private-chat"),
             _model_entry("acme-embedding-tuned-chat"),
             _model_entry("acme-private-chat-2"),
+            _model_entry("qwen3:4b"),
         ]
 
         response = _probe_with_payload(
@@ -482,6 +489,7 @@ class TestProviderCatalogueProbe:
             "acme-private-chat",
             "acme-embedding-tuned-chat",
             "acme-private-chat-2",
+            "qwen3:4b",
         ]
         assert data["model_count"] == len(entries)
         assert data["configured_model_available"] is True
@@ -964,6 +972,12 @@ class TestStarterModelCheck:
             "dall-e-3",
             "gpt-image-1",
             "rerank-english-v3.0",
+            "qwen3-embedding:4b",
+            "all-minilm:latest",
+            "BAAI/bge-m3",
+            "openai/gpt-4o-transcribe",
+            "gpt-4o-mini-transcribe",
+            "gpt-4o-mini-tts",
         ):
             response = self._post(client, model=model)
 

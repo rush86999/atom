@@ -732,7 +732,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                     {ollamaStatus === "empty" && (
                                         <div className="text-xs text-muted-foreground space-y-2">
                                             <p>
-                                                Ollama is running, but no compatible model is installed. Install a compatible model first, then check again.
+                                                Ollama is running, but no chat model was found. Embedding models cannot answer questions. Install a chat model and check again, or continue without a model.
                                             </p>
                                             <Button type="button" size="sm" onClick={probeOllama}>
                                                 Check again

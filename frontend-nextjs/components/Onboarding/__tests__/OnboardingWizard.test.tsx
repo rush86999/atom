@@ -319,9 +319,9 @@ describe('OnboardingWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: /Next/i }));
 
     expect(
-      await screen.findByText(/no compatible model is installed/i)
+      await screen.findByText(/no chat model was found/i)
     ).toBeInTheDocument();
-    expect(screen.getByText(/install a compatible model first/i)).toBeInTheDocument();
+    expect(screen.getByText(/embedding models cannot answer questions/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Check again/i })).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Enable Ollama/i })
