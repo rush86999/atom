@@ -1553,6 +1553,23 @@ def get_connected_services(user_id: Optional[str]) -> List[str]:
 _connected_cache: Dict[str, Any] = {}
 
 
+_NO_TOOLS_QUOTED_SPAN = re.compile(
+    r'''"[^"\n]*"|“[^”\n]*”|`[^`\n]*`|(?<![\w'])'[^'\n]{1,120}'(?![\w'])'''
+)
+_NO_TOOLS_DIRECTIVE = re.compile(
+    r"""(?ix)\s*(?:(?:please\s+)?(?:do\s+not|don['’]?t)\s+use\s+(?:any\s+)?tools?"""
+    r"""|no\s+tools?(?:\s+or\s+external\s+actions?)?)\s*[.!;]?\Z"""
+)
+
+
+def _explicit_no_tools_requested(message: Optional[str]) -> bool:
+    """Return whether THIS message explicitly prohibits tool use."""
+    if not isinstance(message, str) or not message:
+        return False
+    parts = re.split(r"(?<=[.!?;])\s+|\n+", _NO_TOOLS_QUOTED_SPAN.sub(" ", message))
+    return any(_NO_TOOLS_DIRECTIVE.fullmatch(part) for part in parts)
+
+
 def enforce_required_read(
     proposal: Optional["ToolPlan"],
     *,
@@ -1577,6 +1594,12 @@ def enforce_required_read(
     the outcome. A ``documents.search`` receipt therefore exists only when
     the documents executor actually ran.
     """
+    if _explicit_no_tools_requested(message):
+        logger.info(
+            "tool planner: explicit no-tools request — leaving any accepted "
+            "evidence obligation unresolved"
+        )
+        return None
     authority = _required_read_authority(evidence_requirement, message)
     if not authority["fires"]:
         return proposal
@@ -2007,6 +2030,9 @@ async def plan_tool_use(
     orchestrator's own outer wait still owns the turn's deadline and has a
     final deterministic fallback for the case where this whole task is
     cancelled."""
+    if _explicit_no_tools_requested(message):
+        # Explicit prohibition wins before discovery or any LLM work.
+        return None
     if llm_service is None:
         return None
     connected = get_connected_services(user_id)
