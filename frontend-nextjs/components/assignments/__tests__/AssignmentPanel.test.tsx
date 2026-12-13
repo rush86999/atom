@@ -48,6 +48,38 @@ function launchResult(request: any): any {
     launch_operation_id: "assignment-launch:original",
     launch_verification: { status: "already_applied", effect: "committed", audit_id: "assignment-launch:original" } } };
 }
+function connectedReadPlanningError(
+  shape: "direct" | "technical" | "detail" | "technical-detail",
+  status = 422,
+  code = "connected_read_planning_unavailable",
+): any {
+  const payload = { error: code, message: "No records were read." };
+  const data = shape === "detail" || shape === "technical-detail"
+    ? { detail: payload }
+    : payload;
+  const error: any = new Error("No records were read.");
+  if (shape === "technical" || shape === "technical-detail") {
+    error.technical = { response: { status, data } };
+  } else {
+    error.response = { status, data };
+  }
+  return error;
+}
+function cancelledEmployeeLaunch(request: any): any {
+  const result = launchResult(request);
+  result.data.launch_kind = "employee_objective";
+  result.data.cancelled = true;
+  result.data.status = "cancelled";
+  result.data.original_effect = "none";
+  result.data.run_id = null;
+  result.data.launch_verification.effect_scope = "request_cancellation";
+  return result;
+}
+function existingEmployeeLaunch(request: any): any {
+  const result = launchResult(request);
+  result.data.launch_kind = "employee_objective";
+  return result;
+}
 
 const detail = {
   run_id: "run-1",
@@ -2223,6 +2255,118 @@ test("employee-decides starts objective-only work without a supplied DAG", async
   ));
 });
 
+
+test.each([
+  "direct",
+  "technical",
+  "detail",
+  "technical-detail",
+] as const)(
+  "employee objective connected-read 422 (%s) verifies discard and keeps the draft",
+  async (shape) => {
+    (apiClient.post as jest.Mock)
+      .mockRejectedValueOnce(connectedReadPlanningError(shape))
+      .mockImplementationOnce(async (_url, request) =>
+        cancelledEmployeeLaunch(request));
+    render(<AssignmentPanel />);
+    await screen.findByTestId("assignment-start");
+    fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+      target: { value: "Review the connected records" },
+    });
+    fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+    const start = screen.getByTestId("assignment-start-button");
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+
+    await screen.findByText("No records were read.");
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(2));
+    const submit = (apiClient.post as jest.Mock).mock.calls[0];
+    const discard = (apiClient.post as jest.Mock).mock.calls[1];
+    expect(submit[0]).toBe("/api/assignments/from-objective");
+    expect(discard[0]).toBe("/api/assignments/from-objective/cancel-launch");
+    expect(discard[1]).toEqual(submit[1]);
+    expect(discard[2]).toEqual({ timeout: 60000, retry: false });
+    expect(readLaunchIntent(launchScope)).toBeNull();
+    expect(screen.getByTestId("assignment-objective-input"))
+      .toHaveValue("Review the connected records");
+    expect(screen.queryByText(
+      "An original task submission needs confirmation"))
+      .not.toBeInTheDocument();
+    expect(start).toBeEnabled();
+  }
+);
+
+test.each([
+  ["a different status", 409, "connected_read_planning_unavailable"],
+  ["a different code", 422, "another_error"],
+])(
+  "employee objective %s keeps pending without discarding",
+  async (_label, status, code) => {
+    (apiClient.post as jest.Mock)
+      .mockRejectedValueOnce(connectedReadPlanningError("direct", status, code));
+    render(<AssignmentPanel />);
+    await screen.findByTestId("assignment-start");
+    fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+      target: { value: "Keep this ambiguous request" },
+    });
+    fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+    const start = screen.getByTestId("assignment-start-button");
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+
+    await screen.findByText("No records were read.");
+    expect(apiClient.post).toHaveBeenCalledTimes(1);
+    expect(readLaunchIntent(launchScope)).not.toBeNull();
+    expect(screen.getByText(
+      "An original task submission needs confirmation")).toBeInTheDocument();
+    expect(start).toBeDisabled();
+  }
+);
+
+test("employee objective connected-read 422 keeps pending when discard fails", async () => {
+  (apiClient.post as jest.Mock)
+    .mockRejectedValueOnce(connectedReadPlanningError("direct"))
+    .mockRejectedValueOnce(new Error("cancellation unknown"));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Keep this request while cancellation is unknown" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+
+  await screen.findByText("cancellation unknown");
+  expect(apiClient.post).toHaveBeenCalledTimes(2);
+  expect(readLaunchIntent(launchScope)).not.toBeNull();
+  expect(screen.getByText(
+    "An original task submission needs confirmation")).toBeInTheDocument();
+  expect(start).toBeDisabled();
+});
+
+test("employee objective connected-read 422 keeps pending when discard finds a task", async () => {
+  (apiClient.post as jest.Mock)
+    .mockRejectedValueOnce(connectedReadPlanningError("technical"))
+    .mockImplementationOnce(async (_url, request) =>
+      existingEmployeeLaunch(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Keep this request when the task already started" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+
+  await screen.findByText("No records were read.");
+  expect(apiClient.post).toHaveBeenCalledTimes(2);
+  expect(readLaunchIntent(launchScope)).not.toBeNull();
+  expect(screen.getByText(
+    "An original task submission needs confirmation")).toBeInTheDocument();
+  expect(start).toBeDisabled();
+});
 
 test("answers an open prerequisite with the selected authorized source", async () => {
   (getAssignment as jest.Mock).mockResolvedValue({

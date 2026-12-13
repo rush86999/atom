@@ -82,6 +82,19 @@ function userFacingError(err: unknown, fallback: string): string {
   return fallback;
 }
 
+function isConnectedReadPlanningUnavailable(err: unknown): boolean {
+  const anyErr = err as any;
+  const response = anyErr?.response || anyErr?.technical?.response;
+  if (response?.status !== 422) return false;
+  const data = response?.data;
+  return [data, data?.detail].some(
+    (body) =>
+      body !== null
+      && typeof body === "object"
+      && body.error === "connected_read_planning_unavailable",
+  );
+}
+
 function summaryTimestamp(
   value?: string | null,
 ): { iso: string; text: string } | null {
@@ -1103,7 +1116,19 @@ export function AssignmentPanel({
         const scope = await currentLaunchScope();
         const intent = beginLaunchIntent(scope, payload, "employee_objective");
         setPendingLaunch(intent);
-        const result = await runLaunchIntent(intent, "submit");
+        let result: any;
+        try {
+          result = await runLaunchIntent(intent, "submit");
+        } catch (err) {
+          if (isConnectedReadPlanningUnavailable(err)) {
+            const discarded = await runLaunchIntent(intent, "discard");
+            if (discarded.cancelled === true) {
+              finishLaunchIntent(intent);
+              setPendingLaunch(null);
+            }
+          }
+          throw err;
+        }
         finishLaunchIntent(intent);
         setPendingLaunch(null);
         if (result.cancelled === true) {

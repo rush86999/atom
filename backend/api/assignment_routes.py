@@ -2932,6 +2932,22 @@ async def _prepare_employee_objective(body, current_user, db):
             context, llm_service=llm, provider_model=provider_model,
             deadline_seconds=float(os.getenv(
                 "ATOM_EMPLOYEE_ADVANCE_DEADLINE_SECONDS", "240")))
+    if (body.use_model and has_explicit_connected_read
+            and not body.sources and not body.source_scope
+            and not resolved_sources
+            and proposal_result.get("source") == "deterministic"
+            and (llm is None or proposal_result.get(
+                "technical_fallback", False))):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "connected_read_planning_unavailable",
+                "message": (
+                    "Selected connected read could not be planned. "
+                    "No records were read. Check model availability in AI "
+                    "Settings and retry."),
+            },
+        )
     checked = validate_employee_proposal(
         proposal_result.get("proposal"), context)
     if not checked["valid"]:

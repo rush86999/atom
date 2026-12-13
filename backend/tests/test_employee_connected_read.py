@@ -83,6 +83,81 @@ def test_no_file_employee_read_preserves_sources_and_retry(route_env, monkeypatc
     assert route_env["calls"]["send"] == 0
 
 
+def test_connected_read_without_model_is_unavailable_before_reads(route_env, monkeypatch):
+    reads = _patch_reads(monkeypatch)
+
+    async def propose(context, **kwargs):
+        return {
+            "proposal": {
+                "proposal_kind": "clarification",
+                "reason": "source_access",
+                "clarification": {
+                    "question": "Which spreadsheet should I read?",
+                    "concept": "source access",
+                    "unblocks": "Read the selected supplier bill.",
+                },
+            },
+            "source": "deterministic",
+            "technical_fallback": False,
+            "errors": [],
+        }
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: None)
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    path = "/api/assignments/from-objective"
+    response = client.post(path, json=_request())
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert detail["error"] == "connected_read_planning_unavailable"
+    assert "Selected connected read could not be planned" in detail["message"]
+    assert "No records were read" in detail["message"]
+    assert "AI Settings" in detail["message"]
+    replay = client.post(path, json=_request())
+    assert replay.status_code == 422, replay.text
+    assert replay.json()["detail"] == detail
+    assert not reads
+    assert route_env["calls"]["send"] == 0
+
+
+def test_connected_read_model_failure_is_unavailable_before_reads(route_env, monkeypatch):
+    reads = _patch_reads(monkeypatch)
+
+    async def propose(context, **kwargs):
+        return {
+            "proposal": {
+                "proposal_kind": "clarification",
+                "reason": "source_access",
+                "clarification": {
+                    "question": "Which spreadsheet should I read?",
+                    "concept": "source access",
+                    "unblocks": "Read the selected supplier bill.",
+                },
+            },
+            "source": "deterministic",
+            "technical_fallback": True,
+            "errors": ["provider unavailable"],
+        }
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    path = "/api/assignments/from-objective"
+    response = client.post(path, json=_request())
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert detail["error"] == "connected_read_planning_unavailable"
+    assert "Selected connected read could not be planned" in detail["message"]
+    assert "No records were read" in detail["message"]
+    assert "AI Settings" in detail["message"]
+    assert "provider unavailable" not in response.text
+    replay = client.post(path, json=_request())
+    assert replay.status_code == 422, replay.text
+    assert replay.json()["detail"] == detail
+    assert not reads
+    assert route_env["calls"]["send"] == 0
+
+
 @pytest.mark.parametrize("change", [
     {"bill_id": "50"}, {"receive_ids": ["11", "12"]}, {"bill_id": ""},
     {"receive_ids": []}, {"receive_ids": "11"}, {"extra": "501"},

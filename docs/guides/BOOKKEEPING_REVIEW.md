@@ -22,6 +22,8 @@ For a review using only Zoho records, leave all files unchecked. Choosing a conn
 
 For a dedicated read-only test setup, use the [bill read permission](https://www.zoho.com/books/api/v3/bills/) `ZohoBooks.bills.READ`, [order read permission](https://www.zoho.com/inventory/api/v1/purchaseorders/) `ZohoInventory.purchaseorders.READ` and [receipt read permission](https://www.zoho.com/inventory/api/v1/purchasereceives/) `ZohoInventory.purchasereceives.READ`. Access to WorkDrive alone does not cover these records. Atom’s default Zoho connection requests broader access. An administrator can set `ZOHO_OAUTH_SCOPES` to the three comma-separated permissions in an isolated setup before starting Atom and connecting Zoho. Reconnecting a shared setup can replace the permissions other Zoho integrations use.
 
+If Atom says the connected read could not be planned, it has not read the records. Check **Settings → AI** and try a model suitable for selecting business records. A successful connection test alone does not establish that capability. You can use an approved API model if the local model is unsuitable. Return to the draft and start again once Atom confirms the first submission was cancelled. If the original submission still needs confirmation, check it before retrying.
+
 Include the exact record IDs in your objective. For example, try this wording with your own IDs.
 
 > Review supplier bill 501 for organization 123 against purchase order 601 and receipt 11. Report the total and sources. No posting.
