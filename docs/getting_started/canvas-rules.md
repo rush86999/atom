@@ -157,3 +157,19 @@ Opening these details leaves the Canvas unchanged. A history entry shows
 what was recorded at the time. Use **Data operations** and **Use decisions**
 to check what is authorized now. If an entry lacks assessment details,
 check the original evidence before relying on it.
+
+## Check a sum against a row count
+
+On a table Canvas, try two open rows with **Visit Count** values of 12 and
+23, plus a closed row with 90. In the calculation box, enter each request
+separately and choose **Calculate**.
+
+| Request | Expected result |
+| --- | --- |
+| `sum Visit Count for Open rows` | 35 visits |
+| `count Open rows` | 2 rows |
+
+Both calculations should select the same two rows. Check their source
+references before using the result. A column name such as **Discount** or
+**Account Balance** can also be summed. Use the full column name and ask
+for one calculation at a time.

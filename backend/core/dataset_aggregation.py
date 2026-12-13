@@ -1380,19 +1380,73 @@ def _row_unit_is_counted(query: str) -> bool:
     return False
 
 
-def _explicit_aggregate_operation(query: str) -> Optional[str]:
+_TOTAL_RE = re.compile(r"\btotal\b", re.IGNORECASE)
+_COUNT_LABEL_PREFIX_RE = re.compile(
+    r"(?:sum|add\s+up|total)(?:\s+of)?\s+$", re.IGNORECASE)
+
+
+def _mask_label(text, label, *, require_prefix=False):
+    pattern = (
+        r"(?<!\w)"
+        + r"\s+".join(re.escape(part) for part in label.split())
+        + r"(?!\w)"
+    )
+
+    def replace(match):
+        if require_prefix and not _COUNT_LABEL_PREFIX_RE.search(
+                text[:match.start()]):
+            return match.group(0)
+        return " "
+
+    return re.sub(pattern, replace, text, flags=re.IGNORECASE)
+
+
+def _explicit_aggregate_operation(query: str, columns=None) -> Optional[str]:
     """The operation the ask EXPLICITLY names, or None.
 
     Only an explicit sum/count word enables the deterministic lane. A bare
     "total" can mean a taught line total (quantity x price), so it stays on
     the existing planner path rather than silently choosing an operation.
+
+    The first pass (no columns) keeps count precedence. Once columns are
+    known, labels that merely contain a count word are masked before
+    deciding, so an explicit sum of such a column is not misread as a count
+    request.
     """
     text = " ".join(str(query or "").split())
     if not text:
         return None
-    if _EXPLICIT_COUNT_RE.search(text):
+    column_names = [
+        str(column).strip()
+        for column in ([] if columns is None else columns)
+        if str(column).strip()
+    ]
+    if not column_names:
+        if _EXPLICIT_COUNT_RE.search(text):
+            return "count"
+        if _EXPLICIT_SUM_RE.search(text):
+            return "sum"
+        return None
+    sum_requested = bool(_EXPLICIT_SUM_RE.search(text))
+    total_requested = bool(_TOTAL_RE.search(text))
+    masked = text
+    if sum_requested or total_requested:
+        count_labels = [
+            column for column in column_names
+            if _EXPLICIT_COUNT_RE.search(column)
+        ]
+        for label in sorted(count_labels, key=len, reverse=True):
+            masked = _mask_label(
+                masked,
+                label,
+                require_prefix=len(label.split()) == 1,
+            )
+    count_requested = bool(_EXPLICIT_COUNT_RE.search(masked))
+    if sum_requested and count_requested:
+        return "ambiguous"
+    if count_requested:
         return "count"
-    if _EXPLICIT_SUM_RE.search(text):
+    if sum_requested:
         return "sum"
     return None
 
@@ -1647,6 +1701,15 @@ async def _try_deterministic_aggregate(
             f"({type(exc).__name__}); no total was computed.",
         )
     columns = [str(column) for column in df.columns]
+
+    operation = _explicit_aggregate_operation(query, columns=columns)
+    if operation is None:
+        return None
+    if operation == "ambiguous":
+        return _error_block(
+            "AMBIGUOUS OPERATION",
+            "Ask for a sum or a count separately.",
+        )
 
     from core.table_selection import resolve_selection
 
