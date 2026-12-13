@@ -48,11 +48,21 @@ from integrations.zoho_inventory_service import zoho_inventory_service as invent
          "receipt_quantity_total_mismatch"),
         (1.25, {"line_items": [{"item_id": "21", "unit": "kg",
                                 "quantity": 1.25, "rate": 17.5,
-                                "line_item_id": "line-33"}]},
+                                "line_item_id": "line-44",
+                                "bill_line_items": [{"bill_item_id": "999",
+                                                     "quantity": 1.25}]}]},
+         "receipt_bill_line_link"),
+        (1.25, {"line_items": [{"item_id": "21", "unit": "kg",
+                                "quantity": 1.25, "rate": 17.5,
+                                "line_item_id": "line-33",
+                                "bill_line_items": [{"bill_item_id": "line-11",
+                                                     "quantity": 1.25}]}]},
          "receipt_line_identity"),
         (1.25, {"line_items": [{"item_id": "21", "unit": "kg",
                                 "quantity": 1.25, "rate": 17.5,
-                                "line_item_id": None}]},
+                                "line_item_id": None,
+                                "bill_line_items": [{"bill_item_id": "line-11",
+                                                     "quantity": 1.25}]}]},
          "receipt_line_identity"),
     ],
 )
@@ -60,10 +70,17 @@ async def test_supplier_review_reads_both_services(
         monkeypatch, second_quantity, second_fields, expected_review_code):
     shared = {"vendor_id": "42", "currency_code": "CAD"}
     product = {"item_id": "21", "unit": "kg"}
-    lines = [dict(product, quantity=2, rate=17.50, item_total=35)]
+    order_line_id = "line-22"
+    bill_line_id = "line-11"
+    order_lines = [dict(product, quantity=2, rate=17.50, item_total=35,
+                        line_item_id=order_line_id)]
+    bill_lines = [dict(product, quantity=2, rate=17.50, item_total=35,
+                       line_item_id=bill_line_id,
+                       purchaseorder_item_id=order_line_id)]
     bill = dict(shared, bill_id="11", purchaseorders=[{"purchaseorder_id": "22"}],
-                line_items=lines, tax_total=3, total=38, is_inclusive_tax=False)
-    order = dict(shared, purchaseorder_id=22, line_items=lines)
+                line_items=bill_lines, tax_total=3, total=38,
+                is_inclusive_tax=False)
+    order = dict(shared, purchaseorder_id=22, line_items=order_lines)
     records = {
         "/books/v3/bills/11": {"bill": bill},
         "/inventory/v1/purchaseorders/22": {"purchaseorder": order},
@@ -73,7 +90,9 @@ async def test_supplier_review_reads_both_services(
             receive_id=rid, purchaseorder_id="22", status="received",
             vendor_id="42", line_items=[dict(
                 product, quantity=qty, rate=17.5,
-                line_item_id="line-%s" % rid)])
+                line_item_id="line-%s" % rid,
+                bill_line_items=[dict(bill_item_id=bill_line_id,
+                                      quantity=qty)])])
         if rid == "44":
             receive.update(second_fields)
         records[f"/inventory/v1/purchasereceives/{rid}"] = {

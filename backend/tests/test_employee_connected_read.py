@@ -290,6 +290,15 @@ def test_tax_included_in_review_total_and_bounded_fields():
      ]},
      "duplicate receipt line identifier, check original receiving records",
      "receipt_line_identity"),
+    (43, {}, {},
+     {"line_items": [
+         {"item_id": "item-1", "unit": "pcs", "quantity": 10,
+          "bill_line_items": [{"bill_item_id": "999", "quantity": 10}]},
+     ]},
+     {"line_items": [
+         {"item_id": "item-1", "unit": "pcs", "quantity": 10},
+     ]},
+     "receipt bill line link requires review", "receipt_bill_line_link"),
 ])
 def test_corrected_bill_rechecks_original_records(
         route_env, monkeypatch, bill_total, bill_values, order_values, receipt_values,

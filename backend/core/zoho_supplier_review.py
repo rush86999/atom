@@ -262,6 +262,8 @@ def _currency(obj, context):
 _VOID_RECEIPT = "void supplier receipt or linked bill"
 _BILL_LINK_REVIEW = "receipt bill link requires review"
 _RECEIPT_QTY_TOTAL_REVIEW = "receipt quantity total requires review"
+_BILL_PO_LINE_LINK_REVIEW = "bill purchase order line link requires review"
+_RECEIPT_BILL_LINE_LINK_REVIEW = "receipt bill line link requires review"
 
 
 def _check_receipt_bills(receipt, context, bill_id, organization_id):
@@ -348,14 +350,18 @@ _LINE_ID_ACTIONS = {
 }
 
 
+def _strict_id(value, field):
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        raise ValueError("missing or malformed %s" % field)
+    return _text(value, field)
+
+
 def _check_line_identifier(item, context, kind, seen):
     raw = item.get("line_item_id", _MISSING)
     if raw is _MISSING:
-        return
+        return _MISSING
     try:
-        if isinstance(raw, bool) or not isinstance(raw, (str, int)):
-            raise ValueError
-        identifier = _text(raw, context + " line_item_id")
+        identifier = _strict_id(raw, context + " line_item_id")
     except ValueError:
         raise ValueError(
             "malformed %s line identifier, check original %s records"
@@ -367,16 +373,19 @@ def _check_line_identifier(item, context, kind, seen):
             % (kind, _LINE_ID_ACTIONS[kind])
         )
     seen.add(identifier)
+    return identifier
 
 
-def _map_lines(obj, context):
+def _map_lines(obj, context, meta=None):
     mapped = []
     seen_line_ids = set()
     for index, item in enumerate(_get_lines(obj, context)):
         item = _as_dict(item, "%s line %d" % (context, index + 1))
         line_context = "%s line %d" % (context, index + 1)
         _reject_unexpected(item, line_context)
-        _check_line_identifier(item, line_context, context, seen_line_ids)
+        identifier = _check_line_identifier(
+            item, line_context, context, seen_line_ids
+        )
 
         item_id = _text(item.get("item_id"), line_context + " item_id")
         unit = _text(item.get("unit"), line_context + " unit")
@@ -395,6 +404,14 @@ def _map_lines(obj, context):
         if _present(item.get("sku")):
             line["sku"] = _preserve(item.get("sku"))
         mapped.append(line)
+        if meta is not None:
+            meta.append({
+                "line_item_id": identifier,
+                "item_id": item_id,
+                "purchaseorder_item_id": item.get(
+                    "purchaseorder_item_id", _MISSING
+                ),
+            })
     return mapped
 
 
@@ -447,9 +464,53 @@ def _check_order_financials(order, tax_total, total, inclusive, shipping):
         raise ValueError("order total conflicts with bill")
 
 
+def _check_bill_po_line_links(bill_meta, order_meta):
+    order_by_line_id = {
+        entry["line_item_id"]: entry
+        for entry in order_meta
+        if entry["line_item_id"] is not _MISSING
+    }
+    for entry in bill_meta:
+        raw = entry["purchaseorder_item_id"]
+        if raw is _MISSING or not _present(raw):
+            continue
+        try:
+            reference = _strict_id(raw, "purchaseorder_item_id")
+        except ValueError:
+            raise ValueError(_BILL_PO_LINE_LINK_REVIEW)
+        target = order_by_line_id.get(reference)
+        if target is None or target["item_id"] != entry["item_id"]:
+            raise ValueError(_BILL_PO_LINE_LINK_REVIEW)
+
+
+def _check_receipt_bill_line_links(item, item_id, effective, bill_by_line_id):
+    links = item.get("bill_line_items", _MISSING)
+    if links is _MISSING or not _present(links):
+        return
+    if not isinstance(links, list):
+        raise ValueError(_RECEIPT_BILL_LINE_LINK_REVIEW)
+    if not links:
+        return
+    if len(links) != 1:
+        raise ValueError(_RECEIPT_BILL_LINE_LINK_REVIEW)
+    entry = links[0]
+    if not isinstance(entry, dict) or set(entry) != {"bill_item_id", "quantity"}:
+        raise ValueError(_RECEIPT_BILL_LINE_LINK_REVIEW)
+    try:
+        reference = _strict_id(entry.get("bill_item_id"), "bill_item_id")
+        quantity = _quantity(entry.get("quantity"), "quantity")
+    except ValueError:
+        raise ValueError(_RECEIPT_BILL_LINE_LINK_REVIEW)
+    target = bill_by_line_id.get(reference)
+    if target is None or target["item_id"] != item_id:
+        raise ValueError(_RECEIPT_BILL_LINE_LINK_REVIEW)
+    if quantity != effective:
+        raise ValueError(_RECEIPT_BILL_LINE_LINK_REVIEW)
+
+
 def _map_receipts(
     receipts, order_po_id, organization_id, order_vendor_id, order_currency,
-    order_lines, bill_id,
+    order_lines, bill_id, bill_by_line_id,
 ):
     order_by_item = {line["item_id"]: line for line in order_lines}
     mapped = []
@@ -535,6 +596,9 @@ def _map_receipts(
             effective = received if received is not _MISSING else quantity
             effective_raw = (
                 received_raw if received is not _MISSING else quantity_raw
+            )
+            _check_receipt_bill_line_links(
+                item, item_id, effective, bill_by_line_id
             )
             quantities.append(effective)
             units.append(unit)
@@ -649,8 +713,16 @@ def normalize_supplier_evidence(bill, order, receipts, organization_id):
     if currency != _currency(order, "order"):
         raise ValueError("currency conflict")
 
-    invoice_lines = _map_lines(bill, "bill")
-    order_lines = _map_lines(order, "order")
+    bill_meta = []
+    order_meta = []
+    invoice_lines = _map_lines(bill, "bill", bill_meta)
+    order_lines = _map_lines(order, "order", order_meta)
+    _check_bill_po_line_links(bill_meta, order_meta)
+    bill_by_line_id = {
+        entry["line_item_id"]: entry
+        for entry in bill_meta
+        if entry["line_item_id"] is not _MISSING
+    }
 
     subtotal = _declared_subtotal(bill, "bill", invoice_lines)
     _declared_subtotal(order, "order", order_lines)
@@ -684,7 +756,7 @@ def normalize_supplier_evidence(bill, order, receipts, organization_id):
 
     receiving = _map_receipts(
         receipts, order_po_id, organization_id, order_vendor_id, currency,
-        order_lines, bill_id,
+        order_lines, bill_id, bill_by_line_id,
     )
 
     result = {

@@ -1056,3 +1056,179 @@ async def test_omitted_line_identifiers_can_mix_with_explicit_ones(monkeypatch):
     result = await _execute(_args(), _context())
 
     _assert_success(result, [RECEIVE_ID])
+
+
+def _linked_records():
+    bill, order = _bill(), _order()
+    bill_line = bill["line_items"][0]
+    order_line = order["line_items"][0]
+    bill_line.update(line_item_id="100", purchaseorder_item_id="200")
+    order_line["line_item_id"] = "200"
+    receipts = {"11": _receipt("11", 4), "12": _receipt("12", 6)}
+    for receive_id, receipt in receipts.items():
+        line = receipt["line_items"][0]
+        line.update(
+            line_item_id="3" + receive_id,
+            bill_line_items=[
+                {"bill_item_id": "100", "quantity": line["quantity"]}
+            ],
+        )
+    return bill, order, receipts
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "good",
+        "split",
+        "wrong_po",
+        "missing_po_target",
+        "wrong_bill",
+        "missing_bill_target",
+        "over",
+        "under",
+        "malformed",
+        "wrong_product",
+        "cross",
+    ],
+)
+async def test_bill_and_receipt_line_links(monkeypatch, case):
+    bill, order, receipts = _linked_records()
+    bill_line = bill["line_items"][0]
+    order_line = order["line_items"][0]
+    if case == "good":
+        for receipt in receipts.values():
+            receipt["line_items"][0].pop("bill_line_items")
+    elif case == "wrong_po":
+        bill_line["purchaseorder_item_id"] = "201"
+    elif case == "missing_po_target":
+        order_line.pop("line_item_id")
+    elif case == "wrong_bill":
+        receipts["12"]["line_items"][0]["bill_line_items"][0][
+            "bill_item_id"
+        ] = "101"
+    elif case == "missing_bill_target":
+        bill_line.pop("line_item_id")
+    elif case == "over":
+        receipts["12"]["line_items"][0]["bill_line_items"][0][
+            "quantity"
+        ] = 7
+    elif case == "under":
+        receipts["12"]["line_items"][0]["bill_line_items"][0][
+            "quantity"
+        ] = 5
+    elif case == "malformed":
+        receipts["12"]["line_items"][0]["bill_line_items"] = "100"
+    elif case == "wrong_product":
+        receipts["12"]["line_items"][0]["item_id"] = "item-2"
+    elif case == "cross":
+        bill_line["quantity"] = order_line["quantity"] = 4
+        bill["line_items"].append(
+            dict(
+                bill_line,
+                item_id="item-2",
+                quantity=6,
+                line_item_id="101",
+                purchaseorder_item_id="201",
+            )
+        )
+        order["line_items"].append(
+            dict(order_line, item_id="item-2", quantity=6, line_item_id="201")
+        )
+        receipts["12"]["line_items"][0]["item_id"] = "item-2"
+
+    _patch_reads(monkeypatch, bill=bill, order=order, receipts=receipts)
+    result = await _execute(_args(receive_ids=list(receipts)), _context())
+
+    if case in ("good", "split"):
+        _assert_success(result, list(receipts))
+    else:
+        _assert_review(result)
+
+
+@pytest.mark.parametrize(
+    "case, expected",
+    [
+        ("empty_list", "success"),
+        ("null", "success"),
+        ("empty_po", "success"),
+        ("malformed", "review"),
+        ("repeated", "review"),
+        ("ambiguous", "review"),
+        ("missing_target", "review"),
+        ("wrong_quantity", "review"),
+    ],
+)
+async def test_bill_line_link_validation(monkeypatch, case, expected):
+    bill, order, receipts = _linked_records()
+    line = receipts["11"]["line_items"][0]
+    bill_line = bill["line_items"][0]
+    if case == "empty_list":
+        line["bill_line_items"] = []
+    elif case == "null":
+        line["bill_line_items"] = None
+    elif case == "empty_po":
+        bill_line["purchaseorder_item_id"] = ""
+    elif case == "malformed":
+        line["bill_line_items"] = [{"bill_item_id": "100"}]
+    elif case == "repeated":
+        line["bill_line_items"] = [
+            {"bill_item_id": "100", "quantity": 4},
+            {"bill_item_id": "100", "quantity": 4},
+        ]
+    elif case == "ambiguous":
+        bill_line["quantity"] = 4
+        order["line_items"][0]["quantity"] = 4
+        bill["line_items"].append(
+            dict(
+                bill_line,
+                quantity=6,
+                line_item_id="101",
+                purchaseorder_item_id="201",
+            )
+        )
+        order["line_items"].append(
+            dict(order["line_items"][0], quantity=6, line_item_id="201")
+        )
+        line["bill_line_items"] = [
+            {"bill_item_id": "100", "quantity": 4},
+            {"bill_item_id": "101", "quantity": 4},
+        ]
+    elif case == "missing_target":
+        line["bill_line_items"] = [{"bill_item_id": "999", "quantity": 4}]
+    elif case == "wrong_quantity":
+        line["bill_line_items"] = [{"bill_item_id": "100", "quantity": 5}]
+
+    _patch_reads(monkeypatch, bill=bill, order=order, receipts=receipts)
+    result = await _execute(_args(receive_ids=list(receipts)), _context())
+
+    if expected == "success":
+        _assert_success(result, list(receipts))
+    else:
+        _assert_review(result)
+
+
+async def test_line_link_failures_use_exact_review_messages():
+    from core.zoho_supplier_review import normalize_supplier_evidence
+
+    bill, order, receipts = _linked_records()
+    order["line_items"][0]["line_item_id"] = "201"
+    records = (bill, order, list(receipts.values()))
+    original = copy.deepcopy(records)
+    with pytest.raises(ValueError) as exc:
+        normalize_supplier_evidence(*records, ORG_ID)
+    assert str(exc.value) == "bill purchase order line link requires review"
+    assert "200" not in str(exc.value)
+    assert records == original
+
+    bill, order, receipts = _linked_records()
+    receipts["11"]["line_items"][0]["bill_line_items"][0][
+        "bill_item_id"
+    ] = "missing-line"
+    records = (bill, order, list(receipts.values()))
+    original = copy.deepcopy(records)
+    with pytest.raises(ValueError) as exc:
+        normalize_supplier_evidence(*records, ORG_ID)
+    assert str(exc.value) == "receipt bill line link requires review"
+    assert "missing-line" not in str(exc.value)
+    assert records == original
