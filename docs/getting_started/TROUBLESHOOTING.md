@@ -239,6 +239,20 @@ admin user was created on, OR the password file was regenerated.
 
 ## LLM / agent issues
 
+### Chat times out and the next reply says the model is busy
+
+A local model can still be generating after Chat stops waiting. Check
+the model server for a running request before retrying. If the task
+could change a record or send a message, check its activity log first
+to avoid doing the work twice.
+
+In a local MLX test with Qwen3.5 4B (4-bit), the model answered one
+seating question correctly, then missed both follow-ups. A separate
+run with automatic fact extraction disabled also timed out and returned
+two busy errors. Leave memory settings alone for this symptom. Try the
+[three-turn exercise](FIRST_STEPS.md#compare-models-in-three-turns)
+with fictional data on another approved model before delegating work.
+
 ### Chat gives a plausible but incorrect total
 
 A completed Chat reply can still contain arithmetic errors or use the

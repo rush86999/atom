@@ -20220,10 +20220,10 @@ class ChatOrchestrator:
     ) -> None:
         """Fire-and-forget durable-fact extraction for a completed chat turn."""
         try:
+            from core.turn_fact_extractor import extraction_enabled
             from core.turn_fact_extractor import get_turn_fact_extractor
-            from core.turn_fact_extractor import TURN_FACT_EXTRACTION_ENABLED
 
-            if not TURN_FACT_EXTRACTION_ENABLED:
+            if not extraction_enabled():
                 return
             # The TURN's validated scope (not the singleton default):
             # extraction dispatched from "default" hit "No eligible LLM
@@ -20236,14 +20236,28 @@ class ChatOrchestrator:
                 workspace_id=_fx_scope["workspace_id"],
                 tenant_id=_fx_scope["tenant_id"],
             )
-            task = asyncio.create_task(
-                extractor.extract_from_turn(
-                    user_request=user_request,
-                    final_answer=final_answer,
-                    session_id=session_id,
-                    user_id=user_id,
+
+            async def _extract_in_background() -> None:
+                # Only the child task becomes background; the parent turn
+                # stays interactive so its own provider calls keep the
+                # interactive classification and rate reserve.
+                from core.llm.interactive_context import (
+                    mark_background_execution,
+                    reset_interactive_chat,
                 )
-            )
+
+                token = mark_background_execution()
+                try:
+                    await extractor.extract_from_turn(
+                        user_request=user_request,
+                        final_answer=final_answer,
+                        session_id=session_id,
+                        user_id=user_id,
+                    )
+                finally:
+                    reset_interactive_chat(token)
+
+            task = asyncio.create_task(_extract_in_background())
             task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
         except Exception as e:
             logger.debug(f"turn-fact extraction dispatch failed: {e}")
