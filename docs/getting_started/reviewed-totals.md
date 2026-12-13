@@ -83,6 +83,14 @@ of **2,850.00 USD**. Check the rate against the agreement. The reply draft
 still gives only the final total. If a line disagrees with the recorded
 calculation, check the source and prepare a new quote before using either file.
 
+Before using a reply, compare the final amount and currency with the quote.
+When a detailed calculation receipt is available, Atom checks its figures
+against the reply total. For the sample, 680.00 in goods plus 20.00 freight
+and 88.40 tax gives 788.40 USD. If the saved calculation and reply figures
+disagree, reopen the assignment and check the price source, freight and tax.
+Keep the original for review and prepare a corrected quote from the verified
+inputs. Editing only the downloaded reply leaves the discrepancy unresolved.
+
 The lookup needs a unique exact match for each item. If more than one row
 matches, confirm which entry applies before preparing another quote. If the
 currency differs, verify the source and terms. If the workbook changed,

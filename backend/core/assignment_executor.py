@@ -12509,6 +12509,14 @@ def _validated_reply_total(
         })
     adapter = str(step.get("adapter") or "").strip()
     if adapter == "quote.calculate":
+        def _refuse(reason):
+            raise NeedsContext({
+                "concept": "reply_total", "reason": reason,
+                "question": "Which validated quote total should the reply confirm?",
+                "kind": "missing_evidence"})
+
+        if "result" in step and step["result"] != result:
+            _refuse("the bound quote calculation result is stale")
         evidence = result.get("evidence")
         receipt = (
             evidence[0] if isinstance(evidence, list) and len(evidence) == 1
@@ -12549,6 +12557,8 @@ def _validated_reply_total(
                 "kind": "missing_evidence",
             })
         if (_currency(result.get("unit")) != currency
+                or (result.get("currency") is not None
+                    and _currency(result.get("currency")) != currency)
                 or _currency(entry.get("currency")) != currency
                 or _strict_money(result.get("value")) != total_value
                 or _strict_money(entry.get("value")) != total_value):
@@ -12576,6 +12586,47 @@ def _validated_reply_total(
                     "Which validated quote total should the reply confirm?"),
                 "kind": "missing_evidence",
             })
+        if "calculation_receipt" in result:
+            detail = result["calculation_receipt"]
+            if not isinstance(detail, dict):
+                _refuse("the quote receipt is not an object")
+            if (_currency(detail.get("currency")) != currency
+                    or _strict_money(detail.get("total")) != total_value):
+                _refuse("the quote receipt total or currency disagrees")
+            has_margin = "gross_margin" in detail
+            if has_margin != ("selling_subtotal" in detail):
+                _refuse("the quote receipt margin keys are incomplete")
+            subtotal = _strict_money(detail.get("subtotal"))
+            freight = _strict_money(detail.get("freight"))
+            tax = detail.get("tax")
+            tax_amount = (
+                _strict_money(tax.get("amount"))
+                if isinstance(tax, dict) else None)
+            if subtotal is None or freight is None or tax_amount is None:
+                _refuse("the quote receipt arithmetic is unreadable")
+            tax_basis = (
+                str(tax.get("basis") or "").strip().lower()
+                if isinstance(tax, dict) else "")
+            if (tax_basis in {"none", "zero", "exempt"}
+                    and tax_amount != 0):
+                _refuse("the quote receipt tax amount disagrees with its basis")
+            try:
+                with localcontext() as ctx:
+                    ctx.prec = max(
+                        28,
+                        len(str(total_value)) + len(str(subtotal))
+                        + len(str(freight)) + len(str(tax_amount)) + 10)
+                    if has_margin:
+                        selling = _strict_money(detail.get("selling_subtotal"))
+                        if selling is None:
+                            _refuse("the quote margin subtotal is invalid")
+                        expected = selling + tax_amount
+                    else:
+                        expected = subtotal + freight + tax_amount
+            except DecimalException:
+                _refuse("the quote receipt arithmetic is invalid")
+            if expected != total_value:
+                _refuse("the quote receipt total arithmetic disagrees")
         return total, currency
     if adapter == "dataset.aggregate":
         values = result.get("values")

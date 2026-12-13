@@ -573,6 +573,7 @@ def test_source_bound_price_renders_row_and_row_6_evidence():
         result["calculation_receipt"]["line_evidence"][0]["source_ref"]["sheet_row"]
         == 6
     )
+    context["assignment"]["steps"][0]["result"] = result
     context["previous_results"]["calculate"] = result
     content = _compose_paired_reply_quote_content({}, context)
     rows = [
@@ -800,3 +801,90 @@ def test_total_body_rejects_malformed_total(value):
         _compose_reply_total_body(
             _reply_inputs(), _context("dataset.aggregate", result)
         )
+
+
+def test_reply_body_accepts_consistent_calculation_receipt():
+    body = _compose_reply_total_body(_reply_inputs(), _paired_quote_context())
+    assert "The total for your quote is 788.40 USD." in body
+
+
+def test_reply_body_accepts_gross_margin_selling_subtotal():
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["gross_margin"] = "0.2"
+    receipt["selling_subtotal"] = "688.40"
+    receipt["subtotal"] = "540.00"
+    receipt["freight"] = "10.72"
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "788.40 USD" in body
+
+
+def test_reply_body_requires_gross_margin_selling_subtotal():
+    context = _paired_quote_context()
+    context["previous_results"]["calculate"]["calculation_receipt"][
+        "gross_margin"] = "0.2"
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)
+
+
+def test_reply_body_rejects_malformed_gross_margin_selling_subtotal():
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["gross_margin"] = "0.2"
+    receipt["selling_subtotal"] = "not-a-number"
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)
+
+
+def test_reply_body_rejects_stale_durable_step_result():
+    context = _paired_quote_context()
+    stale = dict(context["previous_results"]["calculate"])
+    stale["value"] = "700.00"
+    context["assignment"]["steps"][0]["result"] = stale
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)
+
+
+@pytest.mark.parametrize("basis,amount,freight", [
+    ("rate", "100.00", "8.40"),
+    ("none", "0", "108.40"),
+    ("zero", "0", "108.40"),
+    ("exempt", "0", "108.40"),
+])
+def test_reply_body_accepts_non_amount_tax_basis(basis, amount, freight):
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["tax"] = {"basis": basis, "amount": amount}
+    receipt["freight"] = freight
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "The total for your quote is 788.40 USD." in body
+
+
+@pytest.mark.parametrize("field,value", [
+    ("total", "789.40"),
+    ("currency", "CAD"),
+    ("subtotal", "681.00"),
+    ("freight", "9.40"),
+    ("freight", "not-a-number"),
+    ("tax", {"basis": "amount", "amount": "99.00"}),
+    ("tax", {"basis": "amount", "amount": "not-a-number"}),
+    ("tax", {}),
+])
+def test_reply_body_rejects_contradictory_calculation_receipt(field, value):
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt[field] = value
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("calculation_receipt", "not-a-receipt"),
+    ("calculation_receipt", None),
+    ("currency", "CAD"),
+])
+def test_reply_body_rejects_malformed_quote_detail(field, value):
+    context = _paired_quote_context()
+    context["previous_results"]["calculate"][field] = value
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)
