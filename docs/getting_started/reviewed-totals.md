@@ -152,6 +152,11 @@ of **2,850.00 USD**. Check the rate against the agreement. The reply draft
 still gives only the final total. If a line disagrees with the recorded
 calculation, check the source and prepare a new quote before using either file.
 
+Match the product code exactly when checking a discount. For example, a
+rule for `AB` leaves `ab` at its regular price unless another rule applies.
+When Atom asks about two similar codes, check the product on each question
+before answering. A decision for one code should apply only to that code.
+
 Check the selling unit on the discount agreement as well as the price sheet.
 A discount for `MW` does not apply to `mW`. If the same product appears
 twice with different units, confirm which unit applies before continuing.

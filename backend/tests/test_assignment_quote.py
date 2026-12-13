@@ -717,6 +717,107 @@ def _quote_gap(inputs, context):
     return excinfo.value.gap
 
 
+@pytest.mark.parametrize("key", ["item_id", "sku"])
+def test_identity_discount_is_case_sensitive(key):
+    result = _calculate(
+        lines=[_line("AB", sku="AB")],
+        discount_rules=[{"when": {key: "ab"}, "rate": "0.50"}],
+    )
+    assert result["value"] == "220.00"
+
+
+@pytest.mark.parametrize("key", ["item_id", "sku"])
+def test_identity_discount_applies_on_exact_match(key):
+    result = _calculate(
+        lines=[_line("ab", sku="ab")],
+        discount_rules=[{"when": {key: "ab"}, "rate": "0.50"}],
+    )
+    assert result["value"] == "120.00"
+
+
+def test_pack_lines_are_priced_independently():
+    result = _calculate(
+        lines=[_line("AB", unit="box"), _line("ab", unit="each")],
+        discount_rules=[],
+    )
+    assert result["value"] == "420.00"
+
+
+def test_discount_answer_rebinds_to_new_line_identity():
+    from core.assignment_quote import _quote_calculate
+
+    inputs = _quote_inputs(
+        _line("AB", quantity="1", qualification=""),
+        _qualification_rules(),
+    )
+    inputs["line_items"].append(_line("ab", quantity="1", qualification=""))
+    first_gap = _quote_gap(inputs, _quote_context())
+    first_answer = _resolved_gap(first_gap, "unlicensed")
+    second_gap = _quote_gap(
+        inputs,
+        _quote_context(resolved=[first_answer], gap_ids=["gap-1"]),
+    )
+    discount = second_gap["inputs"]["quote_discount"]
+    assert discount["line_identity"]["item_id"] == "ab"
+    assert first_gap["binding_key"] != second_gap["binding_key"]
+    second_answer = _resolved_gap(second_gap, "licensed", question_id="gap-2")
+    result = asyncio.run(_quote_calculate(
+        inputs,
+        _quote_context(
+            resolved=[first_answer, second_answer],
+            gap_ids=["gap-1", "gap-2"],
+        ),
+    ))
+    assert result["value"] == "185.00"
+
+
+def test_legacy_discount_scope_key_prefers_latest_answer():
+    import copy
+    from core.assignment_quote import _quote_calculate, _resolved_discount_bindings
+
+    quote_inputs = _quote_inputs(
+        _line("B", quantity="1", qualification=""),
+        _qualification_rules(),
+    )
+    quote_gap = _quote_gap(quote_inputs, _quote_context())
+
+    latest_resolved_answer = _resolved_gap(
+        quote_gap,
+        "licensed",
+        question_id="new",
+        resolved_at="2026-11-03",
+    )
+    earlier_resolved_answer = copy.deepcopy(
+        _resolved_gap(
+            quote_gap,
+            "unlicensed",
+            question_id="old",
+            resolved_at="2026-11-02",
+        )
+    )
+
+    discount_binding = earlier_resolved_answer["inputs"]["quote_discount"]
+    scope_binding_key = "discount:scope:b:qualification"
+    discount_binding["binding_key"] = scope_binding_key
+    earlier_resolved_answer["inputs"]["binding_key"] = scope_binding_key
+
+    earlier_only_context = _quote_context(resolved=[earlier_resolved_answer])
+    assert (
+        asyncio.run(_quote_calculate(quote_inputs, earlier_only_context))["value"]
+        == "95.00"
+    )
+
+    resolved_context = _quote_context(
+        resolved=[latest_resolved_answer, earlier_resolved_answer]
+    )
+    assert len(_resolved_discount_bindings(resolved_context)) == 1
+    assert (
+        asyncio.run(_quote_calculate(quote_inputs, resolved_context))["value"]
+        == "90.00"
+    )
+    assert discount_binding["binding_key"] == "discount:scope:b:qualification"
+
+
 def test_resolved_discount_answer_resumes_the_bound_line():
     from core.assignment_quote import _quote_calculate
 

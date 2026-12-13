@@ -303,7 +303,7 @@ def _rule_state(
             if key not in missing:
                 missing.append(key)
             continue
-        if key == "unit":
+        if key in ("unit", "item_id", "sku"):
             if _text(actual) != _text(expected):
                 return "false", []
         elif _text(actual).casefold() != _text(expected).casefold():
@@ -417,7 +417,8 @@ def _discount_gap(
     item = identity["item_id"] or "line"
     fields = [str(field) for field in missing_fields if str(field).strip()]
     binding_key = (
-        f"discount:{mode}:{item.casefold()}:{','.join(sorted(fields)) or '-'}")
+        f"{_discount_binding_prefix(mode, item, fields)}:"
+        f"{item.encode('utf-8').hex()}")
     binding = {
         "binding_key": binding_key,
         "mode": mode,
@@ -612,7 +613,7 @@ def calculate_line_items(
             if not item_id:
                 raise QuoteInputError(
                     f"line {index + 1} requires an item_id/sku")
-            identity_key = item_id.lower()
+            identity_key = item_id
             identity = {
                 "unit": _text(line.get("unit")),
                 "pack_size": str(line.get("pack_size") or "").strip(),
@@ -975,18 +976,28 @@ def _rule_revisions(rules: Sequence[Dict[str, Any]]) -> List[str]:
 def _find_line(
     inputs: Dict[str, Any], line_item_id: str,
 ) -> Tuple[Optional[Dict[str, Any]], int]:
-    wanted = _text(line_item_id).casefold()
+    wanted = _text(line_item_id)
     if not wanted:
         return None, -1
     for index, raw in enumerate(inputs.get("line_items") or []):
         if not isinstance(raw, dict):
             continue
         identity = _line_identity(raw)
-        candidates = {identity["item_id"].casefold(),
-                      identity["sku"].casefold()}
-        if wanted in candidates:
+        if identity["item_id"] == wanted:
             return raw, index
     return None, -1
+
+
+def _discount_binding_prefix(
+    mode: str,
+    line_item_id: str,
+    missing_fields: Sequence[str],
+) -> str:
+    fields = sorted(
+        str(field) for field in missing_fields if str(field).strip())
+    return (
+        f"discount:{mode}:{line_item_id.casefold()}:"
+        f"{','.join(fields) or '-'}")
 
 
 def _resolved_discount_bindings(
@@ -1020,6 +1031,14 @@ def _resolved_discount_bindings(
             or (raw_inputs or {}).get("binding_key"))
         if not binding_key:
             continue
+        legacy_key = _discount_binding_prefix(
+            _text(binding.get("mode")),
+            _text(binding.get("line_item_id")),
+            binding.get("missing_fields") or [],
+        )
+        if binding_key == legacy_key:
+            line_item_id = _text(binding.get("line_item_id"))
+            binding_key = f"{legacy_key}:{line_item_id.encode('utf-8').hex()}"
         resolved_at = _text(item.get("resolved_at"))
         previous = latest.get(binding_key)
         if previous is not None and previous[0] > resolved_at:
