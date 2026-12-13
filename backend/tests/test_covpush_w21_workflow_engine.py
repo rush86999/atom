@@ -675,6 +675,12 @@ class TestAiTextExecutor:
         assert "content" not in result
         assert "agent_response" not in result
         prompt = generate.call_args.kwargs["messages"][0]["content"]
+        assert "primary request or topic" in prompt
+        assert "incidental words" in prompt
+        assert prompt.index("primary request or topic") < prompt.index(
+            json.dumps(params["text"]))
+        assert prompt.index("incidental words") < prompt.index(
+            json.dumps(params["text"]))
         assert json.dumps(params["text"]) in prompt
         assert "Billing" in prompt
         assert generate.call_args.kwargs["temperature"] == 0.0
