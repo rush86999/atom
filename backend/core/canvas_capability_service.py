@@ -1305,7 +1305,7 @@ def validate_manifest(manifest: Any) -> Dict[str, Any]:
             raise CapabilityError(
                 "invalid_manifest",
                 "deterministic assessment requires decision_rules.")
-        from core.assessment_rules import OPS
+        from core.assessment_rules import OPS, validate_condition_operand
 
         if "REVIEW" not in {
                 str(item).strip().upper() for item in decisions}:
@@ -1314,26 +1314,43 @@ def validate_manifest(manifest: Any) -> Dict[str, Any]:
                 "deterministic assessment requires a REVIEW fallback "
                 "decision.")
         for index, rule in enumerate(rules):
+            rule_number = index + 1
             if not isinstance(rule, dict):
                 raise CapabilityError(
                     "invalid_manifest",
-                    f"decision_rules[{index}] must be an object.")
+                    f"decision rule {rule_number} must be an object.")
             if str(rule.get("decision") or "").strip().upper() not in {
                     str(item).strip().upper() for item in decisions}:
                 raise CapabilityError(
                     "invalid_manifest",
-                    f"decision_rules[{index}] decision is not allowed.")
+                    f"decision rule {rule_number} decision is not allowed.")
             conditions = rule.get("when")
             if not isinstance(conditions, list) or not conditions:
                 raise CapabilityError(
                     "invalid_manifest",
-                    f"decision_rules[{index}] requires conditions.")
-            for condition in conditions:
-                if (not isinstance(condition, dict)
-                        or str(condition.get("op") or "").lower() not in OPS):
+                    f"decision rule {rule_number} requires conditions.")
+            for condition_number, condition in enumerate(
+                    conditions, start=1):
+                if not isinstance(condition, dict):
                     raise CapabilityError(
                         "invalid_manifest",
-                        f"decision_rules[{index}] has an invalid condition.")
+                        f"decision rule {rule_number} condition "
+                        f"{condition_number} must be an object.")
+                op = str(condition.get("op") or "").lower()
+                if op not in OPS:
+                    raise CapabilityError(
+                        "invalid_manifest",
+                        f"decision rule {rule_number} condition "
+                        f"{condition_number} has unsupported op '{op}'.")
+                try:
+                    validate_condition_operand(
+                        op, condition,
+                        rule_number=rule_number,
+                        condition_number=condition_number,
+                    )
+                except ValueError as exc:
+                    raise CapabilityError(
+                        "invalid_manifest", str(exc)) from exc
     typed_fields: List[Dict[str, Any]] = []
     typed_actions: List[Dict[str, Any]] = []
     if version == 2:
@@ -4908,6 +4925,17 @@ def _assessment_authorization_state(
         }
 
     binding = _assessment_binding(record, digest)
+    if str(manifest.get("assessment_mode") or "model").strip().lower() == "deterministic":
+        try:
+            validate_manifest(manifest)
+        except CapabilityError:
+            return {
+                "state": "stale_assessment",
+                "reason": (
+                    "Correct the invalid decision rule, save it and run a new assessment."
+                ),
+                "binding": binding,
+            }
     # Current authority is re-evaluated from live state, never from the
     # assessment's stored review_required flag. Qualification, task scope AND
     # the owner's present autonomy gate must all still permit this operation.

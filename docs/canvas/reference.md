@@ -6,6 +6,22 @@ for verified workflows and remaining release checks.
 
 ---
 
+## Correct a decision rule
+
+In **Data operations**, select **Save decision rules**. If a condition is
+incomplete, the editor identifies the rule and condition by number and keeps
+your draft. Correct the indicated value and save again.
+
+- To check for a missing value, use `blank`. To require a value, use `not_blank`.
+  An empty `contains` condition is invalid.
+- For `in`, enter a comma-separated list without gaps, such as `Open, Pending`.
+- For numeric comparisons, enter a finite number. Zero is a valid threshold.
+
+If an older assessment used an invalid rule, correct the rule and run a fresh
+assessment before approving it. Check at least one matching record and one
+that should be excluded. A suggested APPROVE decision still needs any human
+review required by your policy.
+
 ## Quick Start
 
 ### Basic Usage
