@@ -160,6 +160,54 @@ describe("CanvasCapabilityPanel assessment treatment", () => {
     mockApi();
   });
 
+it("expands only the requested record's evidence details without fetching or approving", async () => {
+  const record = (id: string, decision: string, source: string) => ({
+    subject_id: id, decision,
+    evidence_refs: [{ row_ref: `row ${id}`, evidence_id: `ev-${id}`, values: [`v-${id}-a`, `v-${id}-b`], source_identity: `evidence-${source}` }],
+    basis: [`b-${id}-a`, `b-${id}-b`, `u-${id}`], unresolved_requirements: [`u-${id}`], source_identity: source,
+  });
+  (apiClient.post as jest.Mock).mockImplementationOnce(async () => ({
+    data: { ...DRAFT, assessments: [record("0007", "APPROVE", "src-0007"), record("7", "REVIEW", "src-7")] },
+  }));
+  await openAndAssess();
+  const summary = (id: string) => screen.getByLabelText(`Review evidence for ${id}`);
+  const details = (id: string) => summary(id).closest("details") as HTMLElement;
+  expect(details("0007")).not.toHaveAttribute("open");
+  expect(details("7")).not.toHaveAttribute("open");
+  const before = [apiClient.get, apiClient.post].map(c => (c as jest.Mock).mock.calls.length);
+  fireEvent.click(summary("0007"));
+  const first = details("0007"), second = details("7"), text = first.textContent ?? "";
+  expect(first).toHaveAttribute("open");
+  expect(second).not.toHaveAttribute("open");
+  ["row 0007", "ev-0007", "v-0007-a", "v-0007-b", "b-0007-a", "b-0007-b", "u-0007"].forEach(s => expect(text).toContain(s));
+  expect((text.match(/u-0007/g) ?? []).length).toBe(1);
+  ["row 7", "ev-7", "v-7-a", "v-7-b", "b-7-a", "b-7-b", "u-7", "src-0007", "evidence-src-0007", "src-7", "evidence-src-7"].forEach(s => expect(text).not.toContain(s));
+  expect([apiClient.get, apiClient.post].map(c => (c as jest.Mock).mock.calls.length)).toEqual(before);
+  expect((apiClient.post as jest.Mock).mock.calls.some(([url]) => String(url).endsWith("/approve"))).toBe(false);
+});
+
+it("keeps malformed evidence entries and missing fields readable without raw objects", async () => {
+  (apiClient.post as jest.Mock).mockImplementationOnce(async () => ({
+    data: { ...DRAFT, assessments: [
+      { subject_id: "malformed-1", decision: "REVIEW", evidence_refs: [null, "broken-evidence-entry", { row_ref: null, evidence_id: { raw: "RAW_EVIDENCE_ID_OBJECT" }, values: [null, { raw: "RAW_VALUE_OBJECT" }], source_identity: "evidence-src-malformed" }], source_identity: "src-malformed" },
+      { subject_id: "empty-1", decision: "APPROVE", evidence_refs: [], source_identity: "src-empty" },
+    ] },
+  }));
+  await openAndAssess();
+  const summary = (id: string) => screen.getByLabelText(`Review evidence for ${id}`);
+  fireEvent.click(summary("malformed-1"));
+  fireEvent.click(summary("empty-1"));
+  const malformed = (summary("malformed-1").closest("details") as HTMLElement).textContent ?? "";
+  const empty = (summary("empty-1").closest("details") as HTMLElement).textContent ?? "";
+  expect(summary("malformed-1").closest("details")).toHaveAttribute("open");
+  expect(summary("empty-1").closest("details")).toHaveAttribute("open");
+  ["[object Object]", "RAW_EVIDENCE_ID_OBJECT", "RAW_VALUE_OBJECT", '{"', "src-malformed", "evidence-src-malformed"].forEach(s => expect(malformed).not.toContain(s));
+  [/\bundefined\b/, /\bnull\b/].forEach(r => expect(malformed).not.toMatch(r));
+  expect(empty).toContain("No evidence recorded");
+  ["[object Object]", "src-empty"].forEach(s => expect(empty).not.toContain(s));
+  expect(empty).not.toMatch(/\bundefined\b/);
+});
+
   it("renders deterministic rule clarifications as cell corrections without free text", async () => {
     (apiClient.post as jest.Mock).mockImplementationOnce(async () => ({
       data: {

@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useToast } from "@/components/ui/use-toast";
 import { authHeaders } from "@/lib/auth-headers";
 import {
+  initialSampleModel,
+  SAMPLE_MODEL_UNCONFIRMED_GUIDANCE,
   parseProviderCheckResponse,
   parseStarterCheckResponse,
   STARTER_CHECK_COPY,
@@ -533,15 +535,10 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
             .map((model) => model.trim())
         ));
         if (models.length > 0) {
-          // A confirmed unavailable configured model must not silently fall
+          // A configured model that was not confirmed must not silently fall
           // through to an alternative. Keep valid alternatives available for
           // an explicit manual sample check, but start unselected.
-          const selectedModel = configuredUnavailable
-            ? ""
-            : parsed.configuredModel
-              && models.includes(parsed.configuredModel)
-              ? parsed.configuredModel
-              : models[0];
+          const selectedModel = initialSampleModel(parsed);
           setSampleOffers((prev) => ({
             ...prev,
             [provider]: {
@@ -1179,6 +1176,13 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                           one synthetic request and may incur charges. Testing
                           another model does not change your default model.
                         </div>
+                        {!offer.selectedModel &&
+                          offer.configuredModel &&
+                          !offer.models.includes(offer.configuredModel) && (
+                            <p className="detail">
+                              {SAMPLE_MODEL_UNCONFIRMED_GUIDANCE}
+                            </p>
+                          )}
                         <select
                           aria-label={`Sample model for ${provider}`}
                           className="key-input"

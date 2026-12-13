@@ -5,6 +5,27 @@ Run the [sample workspace](quick-start.md) first. In **Assignments**, select
 reply**. This creates two separate downloads. Atom does not select a recipient,
 attach the document or send a message.
 
+## Find a sheet outside the initial list
+
+In **Assignments**, enter a distinctive file or sheet name under **Start
+durable work** and choose **Find sources**. The initial list includes
+up to 50 sheets. Search adds matching options to the existing lists and
+keeps your current selection. Select the workbook and sheet explicitly
+before mapping columns. For a question on an existing run, use the source
+list under that question.
+
+For example, search for a maintenance register to count overdue checks,
+an expense report to reconcile costs, or a price list to prepare a quote.
+If several sheets share a name, include the workbook name and check both
+names before starting. **Refresh data** returns to the recent list.
+
+**Find sources** searches active sheets across the workspace, including
+older workbooks. Use the exact sheet or file name to bring it to the top.
+For example, search for `料金表` to find a sheet with that name. The picker
+returns up to 50 matching sheets. For uploaded documents, search for part
+of the filename, including accents. If nothing appears, check the spelling
+and whether the source has finished syncing.
+
 ## Check one item in a report
 
 1. Enter an objective such as “Summarize equipment expenses for the laser nozzle pack.”
@@ -12,6 +33,12 @@ attach the document or send a message.
 3. Change **All rows** to **Item** and enter `Laser nozzle pack` exactly.
 4. Start the assignment. Check that the result shows one matching row and
    **340.00 USD**. Download the document and compare it with the reply draft.
+
+Keep the two files together when you compare corrections. For example,
+`equipment-expenses-0a1b2c3d.docx` pairs with
+`equipment-expenses-0a1b2c3d-reply.txt`. A new assignment gets its own
+filename. If you see `email-draft.txt`, check the assignment and total
+before matching it to a document. Always review both files before sending.
 
 The objective describes the job. The selected column and exact value control
 which rows count. Capitalization matters. A sum includes every matching row,
@@ -66,6 +93,19 @@ the number of people, use a source with one record per person. A count
 of zero means no rows matched the selected filter. Check the spelling and
 capitalization before relying on that result.
 
+### Find missing values in a sum
+
+If several selected rows need correction, open **Missing information**
+and expand **Review … source cells**. Match the file, sheet and version
+to your workbook. Each entry gives the cell or row, the field to check
+and the record label. For example, `B3 — value (Reading) · MX-02`
+points to the reading in cell B3 for meter MX-02.
+
+The list shows up to 40 entries. If the count is higher, check the rest
+of the selected rows in the source too. Correct the source, refresh the
+connected copy and rerun the calculation. Atom withholds the total until
+the required values are available.
+
 ## Prepare a quote from a price sheet
 
 Choose a source that contains approved selling prices for a single unit.
@@ -88,6 +128,59 @@ matches, confirm which entry applies before preparing another quote. If the
 currency differs, verify the source and terms. If the workbook changed,
 select the current version and check the mapping again. Keep the earlier
 assignment as a review record.
+
+### When a price has a status or validity period
+
+With **Use prices from selected source** enabled, Atom checks each selected
+row before preparing either download. A **Price Status** or **Price State**
+column must say `Active`, `Current` or `Approved` on that row. A blank,
+missing or unrecognized price status pauses the calculation. If both columns
+exist, both must pass. Capitalization is ignored, and headers such as
+`Price_Status`, `Price-Status` and `PriceState` work too.
+
+A general **Status** column can describe something else, such as fulfillment.
+Atom pauses for `Inactive`, `Expired`, `Retired` or `Superseded` there.
+A sheet without these columns still works.
+
+An approved rate can still be out of date. Atom checks these columns against
+the **UTC calendar date when it calculates the quote**. Both endpoints count.
+For example, a rate valid until 30 June is usable on 30 June UTC.
+
+| Date | Recognized headers |
+| --- | --- |
+| First day | Price Valid From, Price Effective From |
+| Last day | Price Valid Until, Price Valid To, Price Effective To, Price Expiry Date, Price Expiration Date |
+
+Use `YYYY-MM-DD` or an Excel date without a time of day. If a recognized
+column exists, fill it in for every selected row. An unreadable or conflicting
+date needs review. For an open-ended price list, omit the end column.
+
+Open **Price source** on the result to review a dated rate. **Checked on**
+shows the UTC day Atom calculated the result. Match each row number to the
+source and check its **From** and **Through** dates where supplied. These
+dates describe the rate. They do not set a deadline for accepting the quote.
+Reopening a saved result shows the original check. It does not refresh prices.
+
+When a saved rate has passed its **Through** date, look for a warning
+beside the downloads. For example, if the rate runs through June 30,
+the warning starts July 1 UTC. Compare the flagged row with the current
+workbook before using either the document or the draft. Atom keeps both
+downloads available so you can audit the original calculation.
+
+The warning uses your device’s UTC date and saved row dates. It cannot
+detect a price change in the original workbook or a cutoff that was never
+recorded. A result without a warning still needs review.
+
+Check customer terms, local cutoffs and any other date fields yourself.
+Atom does not infer what a generic **Date** column means. A downloaded
+quote can go stale. Recheck the source before sending it.
+
+If a rate has expired, confirm the replacement with the source owner and
+select the updated source for a new assignment. Keep the paused assignment
+for comparison. An active and an expired row for the same item still require
+clarification because the item match must be unique.
+
+### Supply a manual price
 
 To supply a price yourself, turn off source pricing and enter the unit price.
 A manually entered price has no verified workbook row. Review both downloads
@@ -124,6 +217,32 @@ the workbook first if the inputs may have changed. To correct a quote,
 start a new assignment against the intended revision and retain the old
 one for comparison.
 
+## Count overdue maintenance checks
+
+Create a worksheet named **Maintenance register** with these three checks.
+
+| ID | Status |
+| --- | --- |
+| Pump-A | Overdue |
+| Valve-B | Done |
+| Lift-C | Overdue |
+
+Upload the workbook. In **Assignments**, choose an agent and the worksheet.
+If the sheet is missing, [find it by name](#find-a-sheet-outside-the-initial-list).
+Enter “Count overdue maintenance checks” and use `operations` as the business
+context. Choose **Document** and **Count rows**. Change **All rows** to
+**Status** and enter `Overdue` exactly. Start the assignment.
+
+Download the report. Look for **2 matching rows** and check **Pump-A** and
+**Lift-C** against rows **2** and **4** of the recorded source revision.
+**Valve-B** should be absent. This counts rows already marked overdue.
+It does not calculate lateness from a due date.
+
+With this layout, **ID** supplies the labels in Findings. With **Equipment**
+instead of **ID**, the report uses worksheet row numbers. Compare those
+numbers with the recorded version before acting, especially if someone has
+since sorted the sheet. Use identifiers suitable for the report’s audience.
+
 ## Count completed training records
 
 Start with a worksheet like this one. Each row represents one training record.
@@ -143,6 +262,21 @@ Start the assignment. Check that the result shows **2 matching rows**.
 Open the document and compare rows **2** and **4** with the source revision.
 The count measures records. If a person has completed two courses, both
 records count. To count people, first use a source with one row per person.
+
+### Show a label beside each matching row
+
+For a document that counts rows or sums a numeric column, choose a row
+label in the same section as **All rows**. For the training example,
+choose **Course** instead of **Automatic**. Check that the findings show
+Writing on row 2 and Music on row 4. A label helps you find a record.
+Two rows with the same label still count twice.
+
+Choose a column whose values you can share with the report’s readers.
+For example, use a case number if names should stay private. **Automatic**
+keeps the existing choice of identifier or source row number. Review the
+download before sharing it. A blank label falls back to the source row.
+When a report retains only a sample, use the source revision to check
+the remaining matches.
 
 ### Verify a zero count
 

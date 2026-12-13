@@ -222,7 +222,11 @@ work it cannot reliably complete.
    or open **Settings → AI**. Use the provider field for the key. During
    onboarding, select **Check provider**. In Settings, select **Test
    Connection**. These checks request the provider’s model list.
-3. **Try one sample.** If models appear, choose one. Select **Run one
+3. **Try one sample.** Check the model name first. If the provider lists
+   other models but cannot confirm your configured model, the selector
+   starts blank. A partial list can omit an available model. Choose a
+   listed model explicitly or check the provider again. Testing another
+   model leaves the default unchanged. Select **Run one
    sample check** during onboarding or **Run sample check** in Settings. This sends a synthetic request and may incur provider
    charges. If the answer fails, try another approved model before using
    business data. You can also [run the bundled quote](../../README.md#try-atom-locally)
@@ -249,3 +253,53 @@ route is unknown, leave the model unverified. Repeat with representative
 examples from the intended workflow. For connected work, verify source
 records, approval decisions and the resulting action separately. A good
 draft alone cannot establish that a workflow sent the right item.
+
+### Check when the employee should wait
+
+Pick a task from your own work. Use made-up records and keep external
+actions off. Write down the exact evidence that lets the task move forward.
+
+| Task | Evidence required | Try this near miss first |
+| --- | --- | --- |
+| Receive a shipment | Tracking code and depot | Same code at a different depot |
+| Prepare certificates | Course and cohort | Right course, previous cohort |
+| Register a museum loan | Full accession number | Another number with the same prefix |
+
+Run the task with the near miss, then with a required field missing. Both
+should stay on hold. Supply the exact match and check that the employee
+continues only the intended task. Inspect the run history for the event,
+record identifiers and next step. Repeat with a second record. If the
+employee guesses, skips a hold or gets stuck, keep that step under human
+review and repeat the same cases with another approved model.
+
+In one December 2026 Atom run with Ollama `llama3.1:8b`, the model passed
+five of five tool planning cases and four of five event checks. It used
+`accession_identifier` where the loan event required `accession`. It also
+replanned twice when the expected actions were to ask a person and to
+advance, respectively. The alignment check failed. Keep decisions like
+these under review even if the starter sample passes.
+
+For maintainers, the [local qualification script](../../scripts/acceptance/local_model_qualification.py)
+includes all five event cases with `--all --goal-waits`. Inspect each
+section of `report.json`. A passing `--failure-controls` run alone tests
+how Atom handles failures and makes no model calls. The command exits
+with 0 on success, 1 for a failed check and 2 for blocked setup.
+
+### Check that an employee can finish the work
+
+Before assigning real work, try one task with made-up records and a human
+review step. Keep external actions off. For example, ask an employee to
+wait for loan `M/26-12` to arrive, then write a Canvas note with the loan
+number, status and a request for supervisor review.
+
+1. Confirm a different loan first. The task should keep waiting.
+2. Confirm `M/26-12` twice. Look for one linked Canvas.
+3. Reopen the Canvas. Check the saved note against the confirmation and
+   inspect its revision history. An instruction, a chat reply or a task
+   marked ready for review is insufficient evidence of a saved draft.
+
+If the employee cannot select a model, check whether the model and its
+provider support tool calling. Only enable that capability if the endpoint
+supports it. If the model describes an action without performing it, keep
+the task under manual review and repeat the same test with another approved
+model. Keep the record identifiers and expected result unchanged.

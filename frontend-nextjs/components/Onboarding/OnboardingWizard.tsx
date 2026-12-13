@@ -16,6 +16,8 @@ import { Label } from "../ui/label";
 import { useToast } from "../ui/use-toast";
 import { cn } from "../../lib/utils";
 import {
+    initialSampleModel,
+    SAMPLE_MODEL_UNCONFIRMED_GUIDANCE,
     parseProviderCheckResponse,
     parseStarterCheckResponse,
     STARTER_CHECK_COPY,
@@ -431,22 +433,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             setProviderCheck(nextCheck);
             // Only catalogue models are selectable. The configured model is
             // offered only if it is already a confirmed member of that list.
-            const confirmedConfigured =
-                nextCheck.configuredModel &&
-                nextCheck.models.includes(nextCheck.configuredModel)
-                    ? nextCheck.configuredModel
-                    : null;
             // When the configured model is unavailable, don't silently pick a
-            // different default for the optional sample. Require an explicit
-            // choice so testing another model is clearly separate from the
-            // saved default.
-            setStarterModel(
-                nextCheck.kind === "configured_unavailable"
-                    ? ""
-                    : nextCheck.models.length > 0
-                        ? confirmedConfigured ?? nextCheck.models[0]
-                        : ""
-            );
+            // different default for the optional sample.
+            setStarterModel(initialSampleModel(nextCheck));
         } catch {
             if (providerCheckRequestRef.current !== requestId) return;
             setProviderCheck({
@@ -943,8 +932,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                 }
                                                 disabled={starterChecking}
                                             >
-                                                {providerCheck?.kind ===
-                                                    "configured_unavailable" && (
+                                                {!starterModel && (
                                                     <option value="" disabled>
                                                         Choose a model to test
                                                     </option>
@@ -955,19 +943,27 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                     </option>
                                                 ))}
                                             </select>
+                                            {!starterModel &&
+                                                providerCheck?.configuredModel &&
+                                                !providerCheck.models.includes(
+                                                    providerCheck.configuredModel
+                                                ) && (
+                                                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                                                        {
+                                                            SAMPLE_MODEL_UNCONFIRMED_GUIDANCE
+                                                        }
+                                                    </p>
+                                                )}
                                             <p className="text-xs text-muted-foreground">
                                                 This sends one synthetic request to the
                                                 selected provider, {savedProvider.label},
                                                 and may incur provider usage. It needs no
                                                 user data.
                                             </p>
-                                            {providerCheck?.kind ===
-                                                "configured_unavailable" && (
-                                                <p className="text-xs text-muted-foreground">
-                                                    Testing another model here does not
-                                                    change your default.
-                                                </p>
-                                            )}
+                                            <p className="text-xs text-muted-foreground">
+                                                Testing another model here does not
+                                                change your default.
+                                            </p>
                                             <Button
                                                 type="button"
                                                 size="sm"

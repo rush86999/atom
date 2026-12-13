@@ -14,6 +14,23 @@ export interface ProviderCheckState {
     configuredModel: string | null;
 }
 
+export const SAMPLE_MODEL_UNCONFIRMED_GUIDANCE =
+    "Choose a model for this sample. The provider did not confirm your configured model.";
+
+export function initialSampleModel(check: ProviderCheckState): string {
+    if (check.kind !== "success") {
+        return "";
+    }
+
+    if (check.configuredModel) {
+        return check.models.includes(check.configuredModel)
+            ? check.configuredModel
+            : "";
+    }
+
+    return check.models.length > 0 ? check.models[0] : "";
+}
+
 export const PROVIDER_CHECK_COPY: Record<
     ProviderCheckKind,
     { title: string; description: string; className: string }
@@ -244,7 +261,7 @@ export const STARTER_CHECK_COPY: Record<
     passed: {
         title: "Sample passed",
         description:
-            "One synthetic sample passed. This does not qualify a task or verify other settings. Before sending a draft, review each fact against its source.",
+            "One synthetic sample passed. This does not qualify a task or verify other settings. To check any domain safely, run the same synthetic task twice with actions off, first with a known answer then with one fact missing. Expect the model to ask rather than guess. Before sending a draft, review each fact against its source.",
         className:
             "border-green-200 bg-green-50 text-green-900 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200",
     },

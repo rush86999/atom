@@ -1340,6 +1340,127 @@ describe('WorkflowAutomation', () => {
     expect(executeCalls).toBe(0);
   });
 
+  // The classic view carries a native disclosure that explains how to validate
+  // the starter, plus a second local-only draft that changes only the classifier
+  // input text. Opening it must not save or execute anything, and its graph must
+  // otherwise match the original starter.
+  test('shows topic routing guidance and opens the review draft without side effects', async () => {
+    let saveCalls = 0;
+    let executeCalls = 0;
+    server.use(
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        saveCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected save' }));
+      }),
+      rest.post('/api/v1/workflows/workflows/:workflow_id/execute', (req, res, ctx) => {
+        executeCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected execute' }));
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+
+    // The disclosure is present but collapsed in classic view.
+    const disclosure = await screen.findByTestId('topic-routing-guidance');
+    expect(disclosure.tagName).toBe('DETAILS');
+    expect(disclosure).not.toHaveAttribute('open');
+
+    const summary = within(disclosure).getByText(
+      'Check topic routing before automating'
+    );
+    expect(summary.tagName).toBe('SUMMARY');
+    fireEvent.click(summary);
+
+    // Short instructions cover the original starter and the review draft.
+    expect(
+      within(disclosure).getByText(/save and run the original starter/i)
+    ).toBeInTheDocument();
+    expect(within(disclosure).getByText('Topic matched')).toBeInTheDocument();
+    expect(
+      within(disclosure).getByText(/second separate draft/i)
+    ).toBeInTheDocument();
+    expect(
+      within(disclosure).getByText('Review unmatched topic')
+    ).toBeInTheDocument();
+
+    // The existing starter button is untouched and still available.
+    expect(
+      screen.getByRole('button', { name: /topic routing starter/i })
+    ).toBeInTheDocument();
+
+    const reviewButton = within(disclosure).getByTestId(
+      'topic-routing-review-example'
+    );
+    expect(reviewButton).toHaveTextContent('Open review example');
+    fireEvent.click(reviewButton);
+    await screen.findByTestId('workflow-builder');
+
+    // Opening a draft is local-only: no save and no execute.
+    expect(saveCalls).toBe(0);
+    expect(executeCalls).toBe(0);
+
+    const initialData = JSON.parse(
+      screen.getByTestId('builder-initial-data').textContent || 'null'
+    );
+
+    // Same three-action, trigger-less graph as the original starter.
+    expect(initialData.nodes.map((n: any) => n.type)).toEqual([
+      'action',
+      'action',
+      'action',
+    ]);
+    expect(initialData.nodes.some((n: any) => n.type === 'trigger')).toBe(false);
+
+    // Only the classifier input text differs; categories are unchanged.
+    const classifyDraft = initialData.nodes.find((n: any) => n.id === 'classify');
+    expect(classifyDraft.data).toEqual(
+      expect.objectContaining({
+        service: 'ai',
+        serviceId: 'ai',
+        action: 'classify_text',
+        text:
+          'I lost my scarf outside the billing office. Where is lost and found?',
+        categories: ['billing', 'support'],
+      })
+    );
+
+    // Both self-notification branches are unchanged.
+    const notifyDrafts = initialData.nodes.filter(
+      (n: any) => n.data.action === 'notify_caller'
+    );
+    expect(notifyDrafts).toHaveLength(2);
+    expect(
+      notifyDrafts.every((n: any) => n.data.service === 'workflow_notification')
+    ).toBe(true);
+    expect(notifyDrafts.map((n: any) => n.data.title)).toEqual([
+      'Topic matched',
+      'Review unmatched topic',
+    ]);
+
+    expect(initialData.edges).toEqual([
+      {
+        id: 'edge-classify-matched',
+        source: 'classify',
+        target: 'notify-matched',
+        type: 'addStepEdge',
+        data: { condition: '${classify.result.result.matched}' },
+      },
+      {
+        id: 'edge-classify-unmatched',
+        source: 'classify',
+        target: 'notify-unmatched',
+        type: 'addStepEdge',
+        data: { condition: 'not ${classify.result.result.matched}' },
+      },
+    ]);
+
+    // Guidance belongs to classic view only.
+    expect(
+      screen.queryByTestId('topic-routing-guidance')
+    ).not.toBeInTheDocument();
+  });
+
   // Test 18c: saving a reused graph POSTs a create (there is no update
   // contract), but preserves the saved triggers/enabled verbatim, plus node
   // descriptions/config and connection conditions.
@@ -2203,6 +2324,62 @@ describe('WorkflowAutomation', () => {
     expect(errorSpy).toHaveBeenCalled();
     expect(mockToast).not.toHaveBeenCalled();
     errorSpy.mockRestore();
+  });
+
+  // A validation error from a new draft save stays visible until the next attempt
+  test('clears the builder validation error when retrying a failed save', async () => {
+    let saveAttempts = 0;
+    server.use(
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        saveAttempts += 1;
+        if (saveAttempts === 1) {
+          return res(
+            ctx.status(400),
+            ctx.json({ detail: 'Step create-goal needs target_date' })
+          );
+        }
+        return res(ctx.status(500), ctx.json({ detail: 'boom' }));
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+
+    fireEvent.click(screen.getByRole('button', { name: /visual builder/i }));
+    await screen.findByTestId('workflow-builder');
+
+    fireEvent.change(screen.getByTestId('mock-workflow-save-reason'), {
+      target: { value: 'Add a goal step' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const builderSaveError = await screen.findByTestId('builder-save-error');
+    expect(builderSaveError).toHaveTextContent(
+      'Step create-goal needs target_date'
+    );
+    expect(builderSaveError).toHaveTextContent('Check workflow inputs');
+    expect(
+      screen.queryByRole('button', { name: /reload latest/i })
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('mock-workflow-save-reason')).toHaveValue(
+      'Add a goal step'
+    );
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('builder-save-error')).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(mockToast).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          title: 'Error',
+          description: 'Failed to save workflow',
+          variant: 'error',
+        })
+      );
+    });
   });
 
   // Test 23: a failed builder save surfaces an error toast (no id returned)

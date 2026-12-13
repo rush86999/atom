@@ -661,6 +661,59 @@ describe('OnboardingWizard', () => {
     });
   });
 
+  it('asks for a manual sample when the provider leaves the configured model unconfirmed', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              message: 'ok',
+              model: 'gpt-5',
+              model_count: 1,
+              configured_model_available: null,
+              sample_models: ['gpt-4o-mini'],
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithApiKey();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+    expect(
+      await screen.findByText(/provider did not confirm your configured model/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Configured model not available')
+    ).not.toBeInTheDocument();
+
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    expect(modelSelect.value).toBe('');
+
+    const run = screen.getByRole('button', { name: /Run one sample check/i });
+    expect(run).toBeDisabled();
+
+    const fetchMock = global.fetch as jest.Mock;
+    const starterCalls = () =>
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes('/starter-check')
+      );
+    expect(starterCalls()).toHaveLength(0);
+
+    fireEvent.change(modelSelect, { target: { value: 'gpt-4o-mini' } });
+    expect(run).toBeEnabled();
+    expect(starterCalls()).toHaveLength(0);
+  });
+
   it('flags an unavailable configured model and links to Settings → AI', async () => {
     mockFetch([
       { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
@@ -828,6 +881,11 @@ describe('OnboardingWizard', () => {
     expect(screen.getByText(/one synthetic request/i)).toBeInTheDocument();
     expect(screen.getByText(/may incur provider usage/i)).toBeInTheDocument();
     expect(screen.getByText(/needs no user data/i)).toBeInTheDocument();
+    // A normally available configured model still gets the default-model
+    // disclaimer, and it is rendered only once.
+    expect(
+      screen.getAllByText(/Testing another model here does not change your default/i)
+    ).toHaveLength(1);
 
     const modelSelect = screen.getByLabelText(
       /model for the sample check/i
@@ -842,6 +900,12 @@ describe('OnboardingWizard', () => {
     expect(await screen.findByText('Sample passed')).toBeInTheDocument();
     expect(screen.getByText(/does not qualify a task/i)).toBeInTheDocument();
     expect(screen.getByText(/review each fact against its source/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/run the same synthetic task twice with actions off/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/expect the model to ask rather than guess/i)
+    ).toBeInTheDocument();
 
     const call = fetchMock.mock.calls.find(([url]) =>
       String(url).includes('/api/ai/providers/openai/starter-check')

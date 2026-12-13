@@ -269,6 +269,55 @@ describe('NodeConfigSidebar', () => {
     );
   });
 
+  it('renders and saves the native Atom Goals create_goal inputs without bridge metadata', async () => {
+    const nativeNode = {
+      id: 'goal-1',
+      type: 'action',
+      data: {
+        service: 'Atom Goals',
+        serviceId: 'goal_management',
+        action: 'create_goal',
+        label: 'Create Goal',
+        config: {},
+      },
+    };
+    render(
+      <NodeConfigSidebar
+        selectedNode={nativeNode}
+        allNodes={[nativeNode]}
+        onClose={onClose}
+        onUpdateNode={onUpdateNode}
+      />
+    );
+
+    // Native catalog props render immediately; no metadata lookup is needed.
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.getByText('Goal title')).toBeInTheDocument();
+    expect(screen.getByText('Target date')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Enter a goal title')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('YYYY-MM-DD')).toBeInTheDocument();
+
+    const [titleField, targetDateField] = screen.getAllByRole('textbox');
+    fireEvent.change(titleField, {
+      target: { value: 'Launch the new workspace' },
+    });
+    expect(onUpdateNode).toHaveBeenLastCalledWith(
+      'goal-1',
+      expect.objectContaining({
+        config: expect.objectContaining({ title: 'Launch the new workspace' }),
+      })
+    );
+
+    fireEvent.change(targetDateField, {
+      target: { value: '2026-12-31' },
+    });
+    expect(onUpdateNode).toHaveBeenLastCalledWith(
+      'goal-1',
+      expect.objectContaining({
+        config: expect.objectContaining({ target_date: '2026-12-31' }),
+      })
+    );
+  });
   it('renders and saves the native Atom AI classify_text inputs without bridge metadata', async () => {
     const nativeNode = {
       id: 'ai-1',

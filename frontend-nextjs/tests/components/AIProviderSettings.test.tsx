@@ -680,13 +680,57 @@ describe("AIProviderSettings", () => {
     expect(testCall[1]?.method).toBe("POST");
     expect(within(select).getByRole("option", { name: "alpha" })).toBeInTheDocument();
     expect(within(select).getByRole("option", { name: "beta" })).toBeInTheDocument();
+    // A normally available configured model still gets the default-model
+    // disclaimer, and it is rendered only once.
+    expect(
+      screen.getAllByText(/Testing another model does not change your default model/i)
+    ).toHaveLength(1);
 
     await chooseWhenReady(select, "alpha");
     expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
 
     await clickWhenReady(run);
     await expectTitle("Sample passed");
+    expect(
+      screen.getByText(/run the same synthetic task twice with actions off/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/expect the model to ask rather than guess/i)
+    ).toBeInTheDocument();
     expect(callsTo(fetchMock, "/starter-check")).toHaveLength(1);
+  });
+
+  test("requires an explicit sample when the configured model is unconfirmed", async () => {
+    const fetchMock = setupFetch({
+      test: providerTestResult({
+        configured_model_available: null,
+        sample_models: ["alpha", "beta"],
+      }),
+    });
+
+    renderSettings();
+    const card = await findProviderCard();
+    await clickWhenReady(testButton(card));
+
+    expect(
+      await screen.findByText(/provider did not confirm your configured model/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Configured model not available")
+    ).not.toBeInTheDocument();
+
+    const select = await screen.findByLabelText("Sample model for openai");
+    const run = screen.getByRole("button", { name: "Run sample check" });
+    expect(select).toHaveValue("");
+    expect(run).toBeDisabled();
+    expect(
+      within(select).getByRole("option", { name: /Select a model to test/i })
+    ).toBeInTheDocument();
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+
+    await chooseWhenReady(select, "alpha");
+    await waitFor(() => expect(run).toBeEnabled());
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
   });
 
   test("requires an explicit alternative when the configured model is unavailable", async () => {

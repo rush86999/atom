@@ -669,6 +669,64 @@ async def test_schedule_freezes_caller_scope_and_discards_client_scope(
     }
 
 
+async def test_cron_schedule_post_list_delete_round_trip(
+        public_world, tmp_path):
+    """A far-future five-field cron round-trips through the real scheduler."""
+    from ai import workflow_scheduler as scheduler_module
+    from ai.workflow_scheduler import WorkflowScheduler
+    from apscheduler.triggers.cron import CronTrigger
+
+    scheduler = WorkflowScheduler(
+        db_url=f"sqlite:///{tmp_path / 'cron-api.db'}")
+    scheduler.reschedule_system_pipelines = lambda: None
+    scheduler.start()
+    try:
+        with patch.object(scheduler_module, "workflow_scheduler", scheduler):
+            app = _app(public_world)
+            async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app),
+                    base_url="http://test") as client:
+                scheduled = await client.post(
+                    f"/workflows/{public_world['workflow_id']}/schedule",
+                    json={
+                        "trigger_type": "cron",
+                        "trigger_config": {"cron_expr": "5 10 29 2 *"},
+                    })
+                assert scheduled.status_code == 200, scheduled.text
+                job_id = scheduled.json()["job_id"]
+
+                job = scheduler.scheduler.get_job(job_id)
+                assert job is not None
+                assert isinstance(job.trigger, CronTrigger)
+                next_run = job.next_run_time
+                assert next_run is not None
+                assert next_run > datetime.now(job.trigger.timezone)
+                assert (next_run.month, next_run.day, next_run.hour,
+                        next_run.minute) == (2, 29, 10, 5)
+
+                list_url = "/scheduler/jobs"
+                listed = await client.get(list_url)
+                assert listed.status_code == 200, listed.text
+                jobs = listed.json()
+                matches = [entry for entry in jobs
+                           if entry.get("id") == job_id]
+                assert len(matches) == 1, jobs
+                assert matches[0]["workflow_id"] == public_world["workflow_id"]
+                assert matches[0]["next_run_time"] == next_run.isoformat()
+
+                delete_url = f"/workflows/{public_world['workflow_id']}/schedule/{job_id}"
+                deleted = await client.delete(delete_url)
+                assert deleted.status_code == 200, deleted.text
+                assert scheduler.scheduler.get_job(job_id) is None
+
+                after = await client.get(list_url)
+                assert after.status_code == 200, after.text
+                after_jobs = after.json()
+                assert all(entry.get("id") != job_id for entry in after_jobs)
+    finally:
+        scheduler.shutdown()
+
+
 async def test_bootstrap_manual_launch_stamps_personal_scope(public_world):
     """The intentionally unbound bootstrap admin's first manual run is scoped
     to the deployed Personal tenant/workspace before the durable writer sees

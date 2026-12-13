@@ -2412,10 +2412,25 @@ def calculate_operation(db, canvas: Canvas, user: Any, ask: str) -> Dict[str, An
             "Formula evaluation is not part of the table adapter. Use the "
             "Excel-like canvas for formulas; no total was computed here.",
         )
-    is_count = bool(
-        any(term in ask_text.lower() for term in ("count", "how many", "number of rows"))
+    from core.dataset_aggregation import _explicit_aggregate_operation
+
+    operation = _explicit_aggregate_operation(ask_text, columns=columns)
+    number_of_rows_requested = bool(
+        re.search(r"\bnumber\s+of\s+rows\b", ask_text, re.IGNORECASE)
     )
-    if not is_count and not looks_like_aggregate_request(ask_text):
+    if operation == "ambiguous" or (
+        operation == "sum" and number_of_rows_requested
+    ):
+        raise CapabilityError(
+            "ambiguous_operation",
+            "Ask for a sum or a count separately.",
+        )
+    is_count = operation == "count" or number_of_rows_requested
+    if (
+        not is_count
+        and operation != "sum"
+        and not looks_like_aggregate_request(ask_text)
+    ):
         raise CapabilityError(
             "unsupported_operation",
             "No supported calculation was requested. The table adapter supports "

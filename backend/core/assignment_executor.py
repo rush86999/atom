@@ -7357,8 +7357,24 @@ class AssignmentExecutor:
         self, record: Dict[str, Any], assignment: Dict[str, Any],
     ) -> Dict[str, Any]:
         """Reconcile plan state with durable operation state after a crash."""
+        from core.employee_patch import same_source_revision
+
         updated = copy.deepcopy(assignment)
         changed = False
+
+        def replaced_source(step):
+            pointer = step.get("historical_source_replaced_by")
+            if (step.get("status") != "superseded"
+                    or step.get("required") is not False
+                    or not pointer or pointer == step.get("step_id")):
+                return False
+            replacement = next(
+                (candidate for candidate in updated.get("steps") or []
+                 if candidate.get("step_id") == pointer), None)
+            if replacement is None:
+                return False
+            return same_source_revision(step, replacement)
+
         for step in updated.get("steps") or []:
             operation_id = _operation_id_for_step(record, step)
             if not operation_id:
@@ -7385,6 +7401,7 @@ class AssignmentExecutor:
             if (status == "pending"
                     and self._accepted_wait_continuation(step) == "admitted"):
                 target = "pending"
+            keep_replaced = status == "applied" and replaced_source(step)
             if target and step.get("status") != target:
                 # A current source gap is a live wait, not an older applied
                 # receipt. Keep the immutable operation result for audit but
@@ -7397,8 +7414,9 @@ class AssignmentExecutor:
                     and target == "applied")
                 if current_source_gap:
                     pass
-                elif not (step.get("status") == "applied"
-                          and target != "applied"):
+                elif not keep_replaced and not (
+                        step.get("status") == "applied"
+                        and target != "applied"):
                     step["status"] = target
                     changed = True
             if status == "applied":
@@ -10670,11 +10688,27 @@ def _value_mentions(value: Any, token: str) -> bool:
     return False
 
 
-def _source_unit_from_path(path: str) -> Tuple[str, str]:
-    """Re-read the current authorized source before validating a correction."""
+def _read_assignment_frame(path: str) -> Any:
+    """Read an assignment Parquet frame while preserving Parquet null semantics.
+
+    PyArrow-backed dtypes keep physical Parquet nulls as nulls (None in record
+    dictionaries) instead of coercing them to NaN, preserve large nullable
+    integers, and leave genuine IEEE NaN and infinity values distinct for
+    serializer rejection.
+    """
     import pandas as pd
 
-    frame = pd.read_parquet(path)
+    if int(pd.__version__.split(".", 1)[0]) >= 2:
+        return pd.read_parquet(path, dtype_backend="pyarrow")
+
+    import pyarrow.parquet as pq
+
+    return pq.read_table(path).to_pandas(types_mapper=pd.ArrowDtype)
+
+
+def _source_unit_from_path(path: str) -> Tuple[str, str]:
+    """Re-read the current authorized source before validating a correction."""
+    frame = _read_assignment_frame(path)
     records = [
         {str(key): value for key, value in row.items()}
         for row in frame.head(50).to_dict(orient="records")
@@ -10798,10 +10832,8 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
                 "detail": path,
             },
         })
-    import pandas as pd
-
     try:
-        frame = await asyncio.to_thread(pd.read_parquet, path)
+        frame = await asyncio.to_thread(_read_assignment_frame, path)
     except Exception as exc:  # noqa: BLE001 — corrupt copy is a refusal
         raise NeedsContext({
             "concept": "dataset_resource",
@@ -11031,15 +11063,13 @@ async def _dataset_aggregate(
             "question": "The authorized dataset copy is unavailable.",
             "kind": "missing_evidence",
         })
-    import pandas as pd
-
     from core.dataset_aggregation import (
         _infer_roles,
         _numeric_measure_candidates,
         aggregate_selected_rows,
     )
 
-    frame = await asyncio.to_thread(pd.read_parquet, path)
+    frame = await asyncio.to_thread(_read_assignment_frame, path)
     columns = [str(column) for column in frame.columns]
     if "__sheet_row" not in columns:
         raise NeedsContext({
@@ -11103,7 +11133,25 @@ async def _dataset_aggregate(
             "kind": "missing_evidence",
             "inputs": {"mapping": proposal},
         })
+    if "identity_column" in inputs:
+        identity_column = inputs.get("identity_column")
+        if (not isinstance(identity_column, str)
+                or not identity_column.strip()
+                or identity_column.strip() != identity_column
+                or identity_column.startswith("_")
+                or identity_column not in columns):
+            raise NeedsContext({
+                "concept": "identity_column",
+                "reason": (
+                    "the identity column must be the exact name of an "
+                    "existing non-internal frame column"),
+                "question": "Which column should identify each result row?",
+                "checked_evidence": [f"columns={columns[:40]}"],
+                "kind": "missing_evidence",
+            })
     roles = _infer_roles({"value_column": value_column}, columns)
+    if "identity_column" in inputs:
+        roles["identity_column"] = identity_column
     if "unit_column" in inputs or "measurement_unit" in inputs:
         if not (
             valid_measurement_spec(inputs)
@@ -11143,7 +11191,7 @@ async def _dataset_aggregate(
     status = str(result.get("status") or "")
     if status != "complete":
         gaps = result.get("gaps") or []
-        raise NeedsContext({
+        payload = {
             "concept": "calculation_input",
             "reason": str(result.get("answer") or result.get("block")
                           or "the aggregate could not be certified"),
@@ -11159,7 +11207,29 @@ async def _dataset_aggregate(
                 f"selected_rows={len(records)}",
             ],
             "kind": "missing_evidence",
-        })
+        }
+        if len(gaps) > 1:
+            review_items = []
+            for gap in gaps[:40]:
+                row = gap.get("row")
+                cell = gap.get("cell") or f"Row {row}"
+                missing = gap.get("missing") or "missing value"
+                identity = gap.get("identity") or ""
+                review_items.append(f"{cell} — {missing} · {identity}"[:180])
+            payload["reason"] = (
+                f"{len(gaps)} of {len(records)} selected rows have missing or invalid inputs. "
+                "The total was withheld. Correct the source and retry."
+            )
+            payload["inputs"] = {
+                "cell_review": {
+                    "total": len(gaps),
+                    "items": review_items,
+                    "sheet": str(source.get("sheet") or "")[:120],
+                    "file_name": str(source.get("file_name") or "")[:120],
+                    "version": str(source.get("source_version") or "")[:120],
+                }
+            }
+        raise NeedsContext(payload)
     subtotals = dict(result.get("subtotals") or {})
     if operation == "sum" and not records:
         raise NeedsContext({

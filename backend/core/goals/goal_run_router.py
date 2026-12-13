@@ -249,28 +249,90 @@ class GoalRunRouter:
             "EVOLVING PARAMETERS (the deal/project state as known so far):\n"
             + self._json(run.get("parameters")),
         ]
-        if digest:
+        if digest and event:
             sections.append("JUST-FINISHED STEP RESULT:\n" + self._json(digest))
-        if event:
-            sections.append("NEW EVENT THAT WOKE THIS RUN:\n" + self._json(event))
         if current:
             sections.append(f"CURRENT STEP: {self._json(current)}")
         sections.append("REMAINING PLAN (advisory):\n" + self._json(remaining))
         if recent:
-            sections.append("RECENT DECISIONS (oldest first):\n" + self._json([
-                {k: d.get(k) for k in ("decision", "rationale", "event")
-                 if d.get(k) is not None} for d in recent]))
+            # On a wake turn the event must come after this history so the
+            # newest fact is the last thing the model reads. Label the
+            # decisions as history so an earlier pending rationale cannot be
+            # mistaken for the current fact.
+            header = ("RECENT DECISIONS (oldest first — HISTORY only; these "
+                      "describe the state before the new event):\n"
+                      if event else "RECENT DECISIONS (oldest first):\n")
+            has_override = any(d.get("kind") == "override" for d in recent)
+            history = []
+            for d in recent:
+                item = {k: d.get(k) for k in ("decision", "rationale", "event")
+                        if d.get(k) is not None}
+                if has_override:
+                    item["kind"] = d.get("kind")
+                history.append(item)
+            if has_override:
+                import json
+                protected = next(d for d in reversed(history)
+                                 if d.get("kind") == "override")
+                encoded = json.dumps(history, default=str, ensure_ascii=False)
+                while len(encoded) > 3000 and len(history) > 1:
+                    history.pop(1 if history[0] is protected else 0)
+                    encoded = json.dumps(history, default=str,
+                                         ensure_ascii=False)
+                if len(encoded) > 3000:
+                    history = [{
+                        "kind": "override",
+                        "rationale": "Guidance exceeds context limit. "
+                                     "ASK_HUMAN for a shorter correction.",
+                    }]
+            sections.append(header + self._json(history))
+            if has_override:
+                sections.append(
+                    "OVERRIDE NOTE: An override is a supervisor correction "
+                    "for this run; the decision it corrects is rejected. Its "
+                    "rationale is guidance only — not proof that an event "
+                    "arrived or that approval was given. A newer verified "
+                    "event takes precedence.")
+        if digest and not event:
+            sections.append("JUST-FINISHED STEP RESULT:\n" + self._json(digest))
+        if event:
+            sections.append(
+                "NEW EVENT THAT WOKE THIS RUN (CURRENT FACTS — this event "
+                "has already arrived; use it instead of any earlier pending "
+                "rationale):\n" + self._json(event))
         utility_line = self._utility_context(goal)
         if utility_line:
             sections.append(utility_line)
         advisory = self._role_context(run)
         if advisory:
             sections.append(advisory)
-        sections.append(
-            "DECISION RULES:\n"
-            "- DONE only when the evidence shows the goal is met.\n"
+        rules = ["DECISION RULES:"]
+        if event:
+            rules.extend([
+                "WAKE-TURN RULES (the new event above has already arrived "
+                "and is current fact, not a future possibility):",
+                "- Use the event's verified facts to ADVANCE the current "
+                "work when it is ready; do not re-wait.",
+                "- For ADVANCE of the current work, leave target_step null: "
+                "setting it executes that step instead and can skip the "
+                "current work.",
+                "- Never WAIT for the same confirmation or event that just "
+                "woke this run.",
+                "- Do not assume new approval, progress, or completion "
+                "beyond what the event verifies; if the work is still "
+                "incomplete, choose ASK_HUMAN for what is missing.",
+            ])
+        else:
+            rules.append(
+                "- Plan steps and directives describe work to do and cannot "
+                "establish a prerequisite happened. WAIT for a scheduled or "
+                "expected prerequisite until its actual occurrence is "
+                "evidenced. Do not wait again if evidence shows it already "
+                "happened.")
+        rules.extend([
+            "- DONE only when the evidence shows the goal is met.",
             "- When required facts are missing and no known source or "
-            "pending event can supply them, choose ASK_HUMAN now.\n"
+            "pending event can supply them, choose ASK_HUMAN now.",
             "- WAIT only for a concrete expected event supported by run "
             "evidence or an intentional timer; never invent an event or "
             "identifier. wait_spec is one JSON object; substitute the event "
@@ -284,7 +346,9 @@ class GoalRunRouter:
             "that event.\n"
             "- For an external event, carry the event and its correlation "
             "in match and match_exact: optional flat JSON objects of scalar "
-            "correlation fields, never boolean flags. Do NOT add a deadline "
+            "correlation fields, never boolean flags. Include every stated "
+            "correlation field together in the same wait_spec; a partial "
+            "correlation is not a valid wait. Do NOT add a deadline "
             "or watchdog: external waits have no model-chosen timeout.\n"
             "- For a follow-up timer, use wait_spec {event: 'timer', "
             "timer_seconds} (or a deadline with event 'timer').\n"
@@ -296,7 +360,22 @@ class GoalRunRouter:
             "warrants it.\n"
             "- ALWAYS explain the rationale in terms of the canvas data and "
             "the goal.\n"
-            "Return the JSON object.")
+            "Return the JSON object.",
+        ])
+        sections.append("\n".join(rules))
+        if recent and has_override:
+            sections[-1] += (
+                "\nKeep decision, rationale, parameter_updates, target_step, "
+                "new_plan, wait_spec and confidence at the top level. Use "
+                "parameter_updates only for changed business facts. With no "
+                "changed facts, use {}. Never nest wait_spec or other "
+                "decision fields inside parameter_updates.")
+            if not event:
+                sections[-1] += (
+                    "\nA rejected decision did not happen. Follow the latest "
+                    "correction unless superseded by new evidence. If the "
+                    "correction requires a pending event, choose WAIT with its "
+                    "exact wait_spec. Only WAIT may include a wait_spec.")
         return "\n\n".join(sections)
 
     @staticmethod
@@ -398,6 +477,12 @@ class GoalRunRouter:
             return None
         kind = str(data.get("decision") or "").strip().upper()
         if kind not in DECISION_TYPES:
+            return None
+        # A wait spec only makes sense for WAIT/ASK_HUMAN; on any other kind it
+        # contradicts the decision, so reject it as unusable rather than
+        # executing that decision (and its updates) while also waiting.
+        if (kind not in ("WAIT", "ASK_HUMAN")
+                and data.get("wait_spec") not in (None, {})):
             return None
         required = _DECISIONS_REQUIRING_SPEC.get(kind)
         if required:

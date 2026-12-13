@@ -181,7 +181,7 @@ def test_approving_wait_ceiling_hold_sets_wait(backend):
     rid = make(plan=PLAN)
     far = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
     out = advance(svc, rid, {"decision": "WAIT", "rationale": "long nurture",
-                             "wait_spec": {"event": "email_reply",
+                             "wait_spec": {"event": "timer",
                                            "deadline": far},
                              "confidence": 0.95})
     assert out["held"] is True
@@ -189,7 +189,7 @@ def test_approving_wait_ceiling_hold_sets_wait(backend):
     _reviewed_resume(svc, rid, approved=True, reviewer="sup")
     run = svc.get_run(rid)
     assert run["status"] == "waiting"
-    assert run["waiting_on"]["event"] == "email_reply"
+    assert run["waiting_on"]["event"] == "timer"
     assert run["waiting_on"]["deadline"] == far
 
 

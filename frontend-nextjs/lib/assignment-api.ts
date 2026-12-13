@@ -28,8 +28,15 @@ export interface AssignmentStep {
     column: string;
     rows: number[];
     confirmed_price_currency?: string | null;
+    evaluated_date?: string;
+    row_dates?: Array<{
+      row: number;
+      valid_from?: string;
+      valid_to?: string;
+    }>;
   };
   prior_result_count?: number;
+  historical_result?: boolean;
   artifact_revision: string | null;
   gap_ids: string[];
   waiting: Record<string, unknown>;

@@ -965,9 +965,13 @@ def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     source ref must agree with the server binding and the price column, and
     its row must be a positive integer. A present ``sheet_row`` must agree
     with ``row``, rows must be distinct, and a present ``inputs.line_items``
-    must have exactly the same length as the evidence. Any inconsistency,
-    including empty evidence, omits the whole proof; raw items, prices,
-    filters and evidence payloads never leave the calculation receipt.
+    must have exactly the same length as the evidence. Dated evidence carries
+    one canonical evaluation day plus at least one inclusive validity bound
+    on every row; all rows must share that evaluation day. Partial, malformed
+    or inconsistent date evidence omits the whole proof, while undated legacy
+    rows keep the original proof shape. Any inconsistency, including empty
+    evidence, omits the whole proof; raw items, prices, filters, date payloads
+    and evidence payloads never leave the calculation receipt.
     """
     if step.get("adapter") != "quote.calculate":
         return None
@@ -1034,8 +1038,24 @@ def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     column = _bounded(price_column.strip(), _PRICE_PROOF_LABEL_LIMIT)
     if not sheet or not column:
         return None
+
+    def _canonical_calendar_day(value: Any) -> Optional[str]:
+        if not isinstance(value, str):
+            return None
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            return None
+        try:
+            datetime.strptime(value, "%Y-%m-%d")
+        except ValueError:
+            return None
+        return value
+
+    date_keys = ("evaluated_date", "valid_from", "valid_to")
     rows: List[int] = []
     seen_rows: set = set()
+    row_dates: List[Dict[str, Any]] = []
+    evaluated_dates: set = set()
+    undated_rows = 0
     for entry in line_evidence:
         if not isinstance(entry, dict):
             return None
@@ -1070,6 +1090,36 @@ def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             return None
         seen_rows.add(row)
         rows.append(row)
+        present_date_keys = [key for key in date_keys if key in source_ref]
+        if not present_date_keys:
+            undated_rows += 1
+            continue
+        evaluated_date = _canonical_calendar_day(
+            source_ref.get("evaluated_date"))
+        if evaluated_date is None:
+            return None
+        row_date: Dict[str, Any] = {"row": row}
+        has_bound = False
+        if "valid_from" in source_ref:
+            valid_from = _canonical_calendar_day(source_ref.get("valid_from"))
+            if valid_from is None or evaluated_date < valid_from:
+                return None
+            row_date["valid_from"] = valid_from
+            has_bound = True
+        if "valid_to" in source_ref:
+            valid_to = _canonical_calendar_day(source_ref.get("valid_to"))
+            if valid_to is None or evaluated_date > valid_to:
+                return None
+            row_date["valid_to"] = valid_to
+            has_bound = True
+        if not has_bound:
+            return None
+        evaluated_dates.add(evaluated_date)
+        row_dates.append(row_date)
+    if row_dates and undated_rows:
+        return None
+    if row_dates and len(evaluated_dates) != 1:
+        return None
     proof = {
         "sheet": sheet,
         "version": binding_version,
@@ -1078,6 +1128,9 @@ def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
     if confirmed_mode:
         proof["confirmed_price_currency"] = confirmed_currency
+    if row_dates:
+        proof["evaluated_date"] = next(iter(evaluated_dates))
+        proof["row_dates"] = row_dates
     return proof
 
 
@@ -1085,8 +1138,20 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
     """Bounded read model — no raw source content or secrets."""
     if not isinstance(assignment, dict):
         return {}
+    source_steps = assignment.get("steps") or []
+    source_ids = {
+        str(step.get("step_id"))
+        for step in source_steps
+        if isinstance(step, dict)
+        and step.get("status") == "superseded"
+        and step.get("required") is False
+        and step.get("historical_source_replaced_by")
+    }
+    historical_ids = (
+        set(downstream_step_ids(assignment, source_ids))
+        if source_ids else set())
     steps = []
-    for step in assignment.get("steps") or []:
+    for step in source_steps:
         status = step.get("status")
         recovery = {
             "applied": "terminal",
@@ -1141,6 +1206,8 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
                 step.get("standing_authority_receipt") or {}),
             "failure": copy.deepcopy(step.get("failure") or {}),
         }
+        if status == "applied" and str(step.get("step_id")) in historical_ids:
+            step_view["historical_result"] = True
         row_scope = _projected_row_scope(step)
         if row_scope is not None:
             step_view["row_scope"] = row_scope
