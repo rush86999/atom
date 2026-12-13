@@ -5,6 +5,27 @@ Run the [sample workspace](quick-start.md) first. In **Assignments**, select
 reply**. This creates two separate downloads. Atom does not select a recipient,
 attach the document or send a message.
 
+## Find a sheet outside the initial list
+
+In **Assignments**, enter a distinctive file or sheet name under **Start
+durable work** and choose **Find sources**. The initial list includes
+up to 50 sheets. Search adds matching options to the existing lists and
+keeps your current selection. Select the workbook and sheet explicitly
+before mapping columns. For a question on an existing run, use the source
+list under that question.
+
+For example, search for a maintenance register to count overdue checks,
+an expense report to reconcile costs, or a price list to prepare a quote.
+If several sheets share a name, include the workbook name and check both
+names before starting. **Refresh data** returns to the recent list.
+
+**Find sources** searches active sheets across the workspace, including
+older workbooks. Use the exact sheet or file name to bring it to the top.
+For example, search for `料金表` to find a sheet with that name. The picker
+returns up to 50 matching sheets. For uploaded documents, search for part
+of the filename, including accents. If nothing appears, check the spelling
+and whether the source has finished syncing.
+
 ## Check one item in a report
 
 1. Enter an objective such as “Summarize equipment expenses for the laser nozzle pack.”
@@ -13,13 +34,25 @@ attach the document or send a message.
 4. Start the assignment. Check that the result shows one matching row and
    **340.00 USD**. Download the document and compare it with the reply draft.
 
+Keep the two files together when you compare corrections. For example,
+`equipment-expenses-0a1b2c3d.docx` pairs with
+`equipment-expenses-0a1b2c3d-reply.txt`. A new assignment gets its own
+filename. If you see `email-draft.txt`, check the assignment and total
+before matching it to a document. Always review both files before sending.
+
 The objective describes the job. The selected column and exact value control
 which rows count. Capitalization matters. A sum includes every matching row,
 including duplicates. An unmatched sum waits for clarification. Selecting
 **All rows** on this sample gives **232,990.00 USD**.
 
-Use the same approach for a department expense report or a project total.
-For a record count, choose a regular document and **Count rows**.
+For a department expense report, select rows in one currency. Compare the
+reported sum with the subtotal for that currency. If they disagree, Atom
+holds the reply for clarification. A quote can have a different pre-tax
+subtotal because its final amount includes tax.
+
+For measurements such as energy use, choose **Document** and sum a column
+whose values all use the same unit. For a record count, choose **Document**
+and **Count rows**. The paired reply requires a monetary total.
 
 ## Prepare a quote from a price sheet
 
@@ -88,6 +121,16 @@ source and check its **From** and **Through** dates where supplied. These
 dates describe the rate. They do not set a deadline for accepting the quote.
 Reopening a saved result shows the original check. It does not refresh prices.
 
+When a saved rate has passed its **Through** date, look for a warning
+beside the downloads. For example, if the rate runs through June 30,
+the warning starts July 1 UTC. Compare the flagged row with the current
+workbook before using either the document or the draft. Atom keeps both
+downloads available so you can audit the original calculation.
+
+The warning uses your device’s UTC date and saved row dates. It cannot
+detect a price change in the original workbook or a cutoff that was never
+recorded. A result without a warning still needs review.
+
 Check customer terms, local cutoffs and any other date fields yourself.
 Atom does not infer what a generic **Date** column means. A downloaded
 quote can go stale. Recheck the source before sending it.
@@ -133,6 +176,32 @@ revision. For formulas, Atom reads the saved result. Recalculate and save
 the workbook first if the inputs may have changed. To correct a quote,
 start a new assignment against the intended revision and retain the old
 one for comparison.
+
+## Count overdue maintenance checks
+
+Create a worksheet named **Maintenance register** with these three checks.
+
+| ID | Status |
+| --- | --- |
+| Pump-A | Overdue |
+| Valve-B | Done |
+| Lift-C | Overdue |
+
+Upload the workbook. In **Assignments**, choose an agent and the worksheet.
+If the sheet is missing, [find it by name](#find-a-sheet-outside-the-initial-list).
+Enter “Count overdue maintenance checks” and use `operations` as the business
+context. Choose **Document** and **Count rows**. Change **All rows** to
+**Status** and enter `Overdue` exactly. Start the assignment.
+
+Download the report. Look for **2 matching rows** and check **Pump-A** and
+**Lift-C** against rows **2** and **4** of the recorded source revision.
+**Valve-B** should be absent. This counts rows already marked overdue.
+It does not calculate lateness from a due date.
+
+With this layout, **ID** supplies the labels in Findings. With **Equipment**
+instead of **ID**, the report uses worksheet row numbers. Compare those
+numbers with the recorded version before acting, especially if someone has
+since sorted the sheet. Use identifiers suitable for the report’s audience.
 
 ## Count completed training records
 

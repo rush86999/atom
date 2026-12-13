@@ -3515,6 +3515,91 @@ def test_objective_uploaded_document_is_selectable_and_readable(
     assert step["result"]["data"]["po_id"] == "PO-9"
 
 
+def test_assignment_sources_filters_uploaded_documents_before_limit(
+        route_env):
+    def add(document_id, file_name, *, workspace_id="ws-1",
+            freshness="fresh", minutes=0):
+        route_env["db"].add(IngestedDocument(
+            id=document_id, workspace_id=workspace_id, tenant_id="tenant-1",
+            file_name=file_name, file_path=f"/tmp/{document_id}",
+            file_type="txt", integration_id="upload",
+            external_id=f"upload-{document_id}",
+            source_content_hash=f"hash-{document_id}",
+            freshness_status=freshness,
+            ingested_at=datetime.now() + timedelta(minutes=minutes)))
+
+    add("doc-other-workspace", "Quarterly OLDER workspace report.txt",
+        workspace_id="ws-2", minutes=30)
+    add("doc-stale-match", "Quarterly OLDER stale report.txt",
+        freshness="stale", minutes=20)
+    add("doc-newer-unrelated", "newer notes.txt", minutes=10)
+    add("doc-older-match", "Quarterly OLDER report.txt", minutes=1)
+    route_env["db"].commit()
+
+    response = route_env["client"].get(
+        "/api/assignments/sources", params={"query": "older", "limit": 1})
+    assert response.status_code == 200, response.text
+    documents = [
+        item for item in response.json() if item.get("document_id")]
+    assert [item["document_id"] for item in documents] == ["doc-older-match"]
+    assert documents[0]["file_name"] == "Quarterly OLDER report.txt"
+    assert documents[0]["kind"] == "document"
+
+
+def test_assignment_sources_treats_uploaded_filename_wildcards_literally(
+        route_env):
+    def add(document_id, file_name, minutes):
+        route_env["db"].add(IngestedDocument(
+            id=document_id, workspace_id="ws-1", tenant_id="tenant-1",
+            file_name=file_name, file_path=f"/tmp/{document_id}",
+            file_type="txt", integration_id="upload",
+            external_id=f"upload-{document_id}",
+            source_content_hash=f"hash-{document_id}",
+            freshness_status="fresh",
+            ingested_at=datetime.now() + timedelta(minutes=minutes)))
+
+    add("doc-newest-plain", "plain notes.txt", 3)
+    add("doc-percent", "100% complete.txt", 2)
+    add("doc-underscore", "draft_final.txt", 1)
+    route_env["db"].commit()
+
+    percent = route_env["client"].get(
+        "/api/assignments/sources", params={"query": "%", "limit": 1})
+    assert percent.status_code == 200, percent.text
+    assert [item["document_id"] for item in percent.json()
+            if item.get("document_id")] == ["doc-percent"]
+
+    underscore = route_env["client"].get(
+        "/api/assignments/sources", params={"query": "_", "limit": 1})
+    assert underscore.status_code == 200, underscore.text
+    assert [item["document_id"] for item in underscore.json()
+            if item.get("document_id")] == ["doc-underscore"]
+
+
+def test_assignment_sources_matches_unicode_filename_case_insensitively(
+        route_env):
+    def add(document_id, file_name, minutes):
+        route_env["db"].add(IngestedDocument(
+            id=document_id, workspace_id="ws-1", tenant_id="tenant-1",
+            file_name=file_name, file_path=f"/tmp/{document_id}",
+            file_type="pdf", integration_id="upload",
+            external_id=f"upload-{document_id}",
+            source_content_hash=f"hash-{document_id}",
+            freshness_status="fresh",
+            ingested_at=datetime.now() + timedelta(minutes=minutes)))
+
+    add("doc-newest-unrelated", "newer notes.txt", 10)
+    add("doc-unicode-match", "RÉSUMÉ Client.pdf", 1)
+    route_env["db"].commit()
+
+    response = route_env["client"].get(
+        "/api/assignments/sources",
+        params={"query": "résumé", "limit": 1})
+    assert response.status_code == 200, response.text
+    assert [item["document_id"] for item in response.json()
+            if item.get("document_id")] == ["doc-unicode-match"]
+
+
 def test_objective_only_returns_one_targeted_business_question(
         route_env, tmp_path, monkeypatch):
     async def proposal(_context, **_kwargs):
@@ -5806,3 +5891,231 @@ def test_route_marker_does_not_invalidate_next_evidence_read(
     expected_reads = 1 if peer_change else 2
     assert len(applied_reads) == expected_reads
     assert len(calls) == expected_reads
+
+
+def _make_search_entry(
+        entry_id, *, file_name, entity_name="Sheet", dataset_name=None,
+        workspace_id="ws-1", ingested_at=None, source_document_id=None):
+    return DatasetEntry(
+        id=entry_id,
+        workspace_id=workspace_id,
+        tenant_id="tenant-1",
+        created_by="lead-1",
+        source_kind="file",
+        source="upload",
+        external_id=f"ext-{entry_id}",
+        file_name=file_name,
+        source_document_id=source_document_id,
+        content_hash=f"hash-{entry_id}",
+        entity_name=entity_name,
+        dataset_name=dataset_name or f"dataset_{entry_id}",
+        parquet_path=f"/tmp/{entry_id}.parquet",
+        row_count=1,
+        column_count=1,
+        columns_json=[],
+        ingested_at=ingested_at or datetime.now(),
+        status="active",
+    )
+
+
+def _make_search_document(
+        document_id, file_name, *, workspace_id="ws-1", freshness="fresh",
+        minutes=0):
+    return IngestedDocument(
+        id=document_id,
+        workspace_id=workspace_id,
+        tenant_id="tenant-1",
+        file_name=file_name,
+        file_path=f"/tmp/{document_id}",
+        file_type="xlsx",
+        integration_id="upload",
+        external_id=f"upload-{document_id}",
+        source_content_hash=f"doc-hash-{document_id}",
+        freshness_status=freshness,
+        ingested_at=datetime.now() + timedelta(minutes=minutes),
+    )
+
+
+def test_picker_explicit_search_finds_relevant_sheet_older_than_500(route_env):
+    db = route_env["db"]
+    now = datetime.now()
+    db.add(_make_search_entry(
+        "older-beyond-500",
+        file_name="Quarterly OLDER report.xlsx",
+        entity_name="Older report",
+        dataset_name="quarterly_older",
+        ingested_at=now - timedelta(days=2),
+    ))
+    db.add_all([
+        _make_search_entry(
+            f"newer-{index}",
+            file_name=f"newer notes {index}.xlsx",
+            entity_name="Notes",
+            dataset_name=f"newer_notes_{index}",
+            ingested_at=now + timedelta(seconds=index),
+        )
+        for index in range(505)
+    ])
+    db.commit()
+
+    response = route_env["client"].get(
+        "/api/assignments/sources", params={"query": "older", "limit": 10})
+    assert response.status_code == 200, response.text
+    assert [item["file_name"] for item in response.json()] == [
+        "Quarterly OLDER report.xlsx"]
+
+
+def test_picker_explicit_search_matches_japanese_without_unrelated_results(
+        route_env):
+    db = route_env["db"]
+    now = datetime.now()
+    db.add(_make_search_entry(
+        "japanese-match",
+        file_name="売上報告.xlsx",
+        entity_name="売上",
+        dataset_name="売上データ",
+        ingested_at=now - timedelta(minutes=5),
+    ))
+    db.add_all([
+        _make_search_entry(
+            f"japanese-unrelated-{index}",
+            file_name=f"misc notes {index}.xlsx",
+            entity_name="Notes",
+            dataset_name=f"misc_{index}",
+            ingested_at=now + timedelta(seconds=index),
+        )
+        for index in range(3)
+    ])
+    db.commit()
+
+    response = route_env["client"].get(
+        "/api/assignments/sources", params={"query": "売上", "limit": 10})
+    assert response.status_code == 200, response.text
+    assert [item["file_name"] for item in response.json()] == [
+        "売上報告.xlsx"]
+
+    punctuation_response = route_env["client"].get(
+        "/api/assignments/sources", params={"query": "!!!", "limit": 10})
+    assert punctuation_response.status_code == 200, punctuation_response.text
+    assert punctuation_response.json() == []
+
+
+def test_picker_explicit_search_excludes_stale_source_and_other_workspace(
+        route_env):
+    db = route_env["db"]
+    now = datetime.now()
+    db.add_all([
+        _make_search_document(
+            "stale-doc", "revoked stale.xlsx", freshness="stale", minutes=-30),
+        _make_search_document(
+            "live-doc", "revoked live.xlsx", minutes=-10),
+        _make_search_document(
+            "other-workspace-doc", "revoked other.xlsx",
+            workspace_id="ws-2", minutes=-5),
+    ])
+    db.add_all([
+        _make_search_entry(
+            "stale-entry",
+            file_name="revoked stale.xlsx",
+            entity_name="Stale",
+            dataset_name="revoked_stale",
+            source_document_id="stale-doc",
+            ingested_at=now - timedelta(minutes=30),
+        ),
+        _make_search_entry(
+            "other-workspace-entry",
+            file_name="revoked other.xlsx",
+            entity_name="Other",
+            dataset_name="revoked_other",
+            workspace_id="ws-2",
+            source_document_id="other-workspace-doc",
+            ingested_at=now - timedelta(minutes=5),
+        ),
+        _make_search_entry(
+            "live-entry",
+            file_name="revoked live.xlsx",
+            entity_name="Live",
+            dataset_name="revoked_live",
+            source_document_id="live-doc",
+            ingested_at=now - timedelta(minutes=10),
+        ),
+    ])
+    db.commit()
+
+    response = route_env["client"].get(
+        "/api/assignments/sources", params={"query": "revoked", "limit": 10})
+    assert response.status_code == 200, response.text
+    file_names = [item["file_name"] for item in response.json()]
+    assert "revoked live.xlsx" in file_names
+    assert "revoked stale.xlsx" not in file_names
+    assert "revoked other.xlsx" not in file_names
+
+
+def test_picker_explicit_search_prefers_exact_sheet_or_filename(route_env):
+    db = route_env["db"]
+    now = datetime.now()
+    db.add_all([
+        _make_search_entry(
+            "exact-file",
+            file_name="budget.xlsx",
+            entity_name="Data",
+            dataset_name="budget_exact_file",
+            ingested_at=now - timedelta(minutes=10),
+        ),
+        _make_search_entry(
+            "exact-sheet",
+            file_name="sheet export.xlsx",
+            entity_name="budget",
+            dataset_name="budget_exact_sheet",
+            ingested_at=now - timedelta(minutes=5),
+        ),
+        _make_search_entry(
+            "partial",
+            file_name="budget report.xlsx",
+            entity_name="Data",
+            dataset_name="budget_partial",
+            ingested_at=now,
+        ),
+    ])
+    db.commit()
+
+    response = route_env["client"].get(
+        "/api/assignments/sources", params={"query": "budget", "limit": 10})
+    assert response.status_code == 200, response.text
+    file_names = [item["file_name"] for item in response.json()]
+    assert set(file_names[:2]) == {"sheet export.xlsx", "budget.xlsx"}
+    assert file_names[2] == "budget report.xlsx"
+
+
+def test_picker_blank_query_keeps_newest_first_order(route_env):
+    db = route_env["db"]
+    now = datetime.now()
+    db.add_all([
+        _make_search_entry(
+            "blank-oldest",
+            file_name="oldest.xlsx",
+            entity_name="Old",
+            dataset_name="blank_oldest",
+            ingested_at=now - timedelta(minutes=30),
+        ),
+        _make_search_entry(
+            "blank-middle",
+            file_name="middle.xlsx",
+            entity_name="Middle",
+            dataset_name="blank_middle",
+            ingested_at=now - timedelta(minutes=20),
+        ),
+        _make_search_entry(
+            "blank-newest",
+            file_name="newest.xlsx",
+            entity_name="New",
+            dataset_name="blank_newest",
+            ingested_at=now - timedelta(minutes=10),
+        ),
+    ])
+    db.commit()
+
+    response = route_env["client"].get("/api/assignments/sources")
+    assert response.status_code == 200, response.text
+    assert [item["file_name"] for item in response.json()] == [
+        "newest.xlsx", "middle.xlsx", "oldest.xlsx"]

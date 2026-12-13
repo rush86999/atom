@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback, useEffect, useMemo, useRef, useState,
+} from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -242,6 +244,162 @@ function rowCountValue(value: unknown): number | null {
   return null;
 }
 
+const CANONICAL_UTC_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function canonicalUtcDate(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const match = CANONICAL_UTC_DATE.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [
+    31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
+  ];
+  if (
+    year < 1 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInMonth[month - 1]
+  ) {
+    return null;
+  }
+  return value;
+}
+
+function utcDateKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+type DatedPriceRow = {
+  validTo: string;
+  sheet: string;
+  row: number;
+};
+
+function datedPriceRows(steps: AssignmentStep[]): DatedPriceRow[] {
+  const rows: DatedPriceRow[] = [];
+  const seen = new Set<string>();
+  for (const step of steps) {
+    if ("historical_result" in step && step.historical_result === true) continue;
+    if (step.status !== "applied" || !step.price_proof) continue;
+    const proof = step.price_proof;
+    const proofRows = new Set(Array.isArray(proof.rows) ? proof.rows : []);
+    const rowDates = Array.isArray(proof.row_dates) ? proof.row_dates : [];
+    for (const rowDate of rowDates) {
+      if (!rowDate || !Number.isInteger(rowDate.row) || rowDate.row < 1) {
+        continue;
+      }
+      const validTo = canonicalUtcDate(rowDate.valid_to);
+      if (!validTo) continue;
+      if (!proofRows.has(rowDate.row)) continue;
+      const sheet = textValue(proof.sheet) || "Unknown sheet";
+      const key = `${validTo}:${sheet}:${rowDate.row}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push({ validTo, sheet, row: rowDate.row });
+    }
+  }
+  return rows;
+}
+
+function SavedPriceWarning({ steps }: { steps: AssignmentStep[] }) {
+  const [todayUtc, setTodayUtc] = useState(() => utcDateKey(new Date()));
+  const datedRows = useMemo(() => datedPriceRows(steps), [steps]);
+  const hasDatedRows = datedRows.length > 0;
+  const lapsedRows = useMemo(
+    () => datedRows.filter((row) => row.validTo < todayUtc),
+    [datedRows, todayUtc],
+  );
+
+  useEffect(() => {
+    if (!hasDatedRows) return;
+    const refreshDate = () => {
+      const next = utcDateKey(new Date());
+      setTodayUtc((current) => current === next ? current : next);
+    };
+    let midnightTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleMidnight = () => {
+      if (midnightTimer) clearTimeout(midnightTimer);
+      const now = new Date();
+      const nextMidnight = Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate() + 1,
+      );
+      midnightTimer = setTimeout(() => {
+        refreshDate();
+        scheduleMidnight();
+      }, Math.max(0, nextMidnight - now.getTime()));
+    };
+    const handleClockChange = () => {
+      refreshDate();
+      scheduleMidnight();
+    };
+    refreshDate();
+    scheduleMidnight();
+    window.addEventListener("focus", handleClockChange);
+    document.addEventListener("visibilitychange", handleClockChange);
+    return () => {
+      if (midnightTimer) clearTimeout(midnightTimer);
+      window.removeEventListener("focus", handleClockChange);
+      document.removeEventListener("visibilitychange", handleClockChange);
+    };
+  }, [hasDatedRows]);
+
+  if (!lapsedRows.length) return null;
+  const earliestDate = lapsedRows.reduce(
+    (earliest, row) => row.validTo < earliest ? row.validTo : earliest,
+    lapsedRows[0].validTo,
+  );
+  const earliestRows = lapsedRows
+    .filter((row) => row.validTo === earliestDate)
+    .sort((left, right) =>
+      left.sheet.localeCompare(right.sheet) || left.row - right.row);
+  const visibleEarliestRows = earliestRows.slice(0, 3);
+  const remainingEarliestRows =
+    earliestRows.length - visibleEarliestRows.length;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      aria-label="Saved price warning"
+      className="mb-1 space-y-0.5 rounded border border-amber-300 bg-amber-50 p-2 text-[10px] text-amber-800"
+      data-testid="assignment-saved-price-warning"
+    >
+      <p className="flex items-center gap-1 font-medium">
+        <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+        Saved price date needs review
+      </p>
+      <p>
+        Earliest lapsed date:{" "}
+        <span className="font-semibold">{earliestDate}</span> UTC
+      </p>
+      <ul className="space-y-0.5">
+        {visibleEarliestRows.map((row) => (
+          <li key={`${row.sheet}:${row.row}`} className="break-words">
+            Sheet: {row.sheet} · Row {row.row}
+          </li>
+        ))}
+      </ul>
+      {remainingEarliestRows > 0 && (
+        <p>
+          and {remainingEarliestRows} more distinct sheet/row reference
+          {remainingEarliestRows === 1 ? "" : "s"} remaining on this date.
+        </p>
+      )}
+      <p>
+        Recheck the source and prepare a new quote before using the quote or
+        draft.
+      </p>
+    </div>
+  );
+}
+
 function reviewLessons(value: unknown): ReviewLesson[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item) => {
@@ -464,8 +622,18 @@ export function AssignmentPanel({
   const [sources, setSources] = useState<AssignmentSource[]>([]);
   const [agents, setAgents] = useState<AssignmentAgent[]>([]);
   const [sourcesLoading, setSourcesLoading] = useState(true);
+  const [sourceQuery, setSourceQuery] = useState("");
+  const [sourceSearchLoading, setSourceSearchLoading] = useState(false);
+  const [sourceSearchNotice, setSourceSearchNotice] = useState<string | null>(
+    null,
+  );
+  const [sourceSearchError, setSourceSearchError] = useState<string | null>(
+    null,
+  );
+  const sourceRequest = useRef(0);
   const [selectedSourceKey, setSelectedSourceKey] = useState("");
   const [selectedSourceKeys, setSelectedSourceKeys] = useState<string[]>([]);
+  const [defaultAnswerSourceKey, setDefaultAnswerSourceKey] = useState("");
   const [answerSourceKeys, setAnswerSourceKeys] = useState<
     Record<string, string>
   >({});
@@ -562,10 +730,16 @@ export function AssignmentPanel({
   }, []);
 
   const refreshSources = useCallback(async () => {
+    const request = ++sourceRequest.current;
     setSourcesLoading(true);
+    setSourceSearchLoading(false);
+    setSourceSearchNotice(null);
+    setSourceSearchError(null);
     try {
       const rows = await listAssignmentSources();
+      if (request !== sourceRequest.current) return;
       setSources(rows);
+      setDefaultAnswerSourceKey(rows[0] ? sourceKey(rows[0]) : "");
       setSelectedSourceKey((current) => {
         if (current && rows.some((row) => sourceKey(row) === current)) {
           return current;
@@ -578,11 +752,56 @@ export function AssignmentPanel({
         return kept.length ? kept : (available[0] ? [available[0]] : []);
       });
     } catch (err) {
-      setError(userFacingError(err, "Could not load the data catalog"));
+      if (request === sourceRequest.current) {
+        setError(userFacingError(err, "Could not load the data catalog"));
+      }
     } finally {
-      setSourcesLoading(false);
+      if (request === sourceRequest.current) setSourcesLoading(false);
     }
   }, []);
+
+  const searchSources = useCallback(async () => {
+    const query = sourceQuery.trim();
+    if (!query) return;
+    const request = ++sourceRequest.current;
+    setSourcesLoading(false);
+    setSourceSearchLoading(true);
+    setSourceSearchNotice(null);
+    setSourceSearchError(null);
+    try {
+      const rows = await listAssignmentSources(query);
+      if (request !== sourceRequest.current) return;
+      // Search results are additive: keep every existing row and its order,
+      // and only append sources whose sourceKey is not already present.
+      setSources((current) => {
+        const known = new Set(current.map(sourceKey));
+        const additions = rows.filter((row) => {
+          const key = sourceKey(row);
+          if (known.has(key)) return false;
+          known.add(key);
+          return true;
+        });
+        return additions.length ? [...current, ...additions] : current;
+      });
+      setSourceSearchNotice(
+        rows.length
+          ? `Found ${rows.length} matching source${
+              rows.length === 1 ? "" : "s"
+            }. Choose a result in the source lists below; existing selections `
+            + "are unchanged."
+          : `No files or sheets matched "${query}". Existing source options `
+            + "are unchanged."
+      );
+    } catch (err) {
+      if (request !== sourceRequest.current) return;
+      setSourceSearchError(
+        userFacingError(err, "Could not search data sources.")
+        + " Existing source options are unchanged.",
+      );
+    } finally {
+      if (request === sourceRequest.current) setSourceSearchLoading(false);
+    }
+  }, [sourceQuery]);
 
   const refreshAgents = useCallback(async () => {
     try {
@@ -1203,7 +1422,10 @@ export function AssignmentPanel({
   const answerSourceKey = storedAnswerSourceKey
     && sources.some((source) => sourceKey(source) === storedAnswerSourceKey)
     ? storedAnswerSourceKey
-    : (sources[0] ? sourceKey(sources[0]) : "");
+    : (defaultAnswerSourceKey
+      && sources.some((source) => sourceKey(source) === defaultAnswerSourceKey)
+      ? defaultAnswerSourceKey
+      : "");
   const answerSource = sources.find(
     (source) => sourceKey(source) === answerSourceKey
   ) || null;
@@ -1277,15 +1499,64 @@ export function AssignmentPanel({
       <div className="space-y-1.5 rounded border bg-slate-50 p-2" data-testid="assignment-start">
         <div className="flex items-center justify-between gap-2">
           <p className="font-medium">Start durable work</p>
-          <button
-            type="button"
-            className="text-[10px] text-indigo-600 underline"
-            onClick={refreshSources}
-            disabled={sourcesLoading}
-          >
-            {sourcesLoading ? "Refreshing data…" : "Refresh data"}
-          </button>
+          <div className="flex items-center gap-2">
+            <form
+              className="flex items-center gap-1"
+              onSubmit={(event) => {
+                event.preventDefault();
+                searchSources();
+              }}
+            >
+              <input
+                value={sourceQuery}
+                onChange={(event) => setSourceQuery(event.target.value)}
+                placeholder="Find a file or sheet"
+                className="w-28 rounded border px-1.5 py-1 text-[10px]"
+                aria-label="Find data sources"
+                data-testid="assignment-source-query"
+              />
+              <button
+                type="submit"
+                className="text-[10px] text-indigo-600 underline disabled:opacity-50"
+                disabled={!sourceQuery.trim()}
+                data-testid="assignment-source-search"
+              >
+                Find sources
+              </button>
+            </form>
+            <button
+              type="button"
+              className="text-[10px] text-indigo-600 underline"
+              onClick={refreshSources}
+              disabled={sourcesLoading}
+            >
+              {sourcesLoading ? "Refreshing data…" : "Refresh data"}
+            </button>
+          </div>
         </div>
+        {sourceSearchLoading ? (
+          <p
+            className="text-[10px] text-muted-foreground"
+            data-testid="assignment-source-search-status"
+          >
+            Finding sources…
+          </p>
+        ) : sourceSearchNotice ? (
+          <p
+            className="text-[10px] text-muted-foreground"
+            data-testid="assignment-source-search-status"
+          >
+            {sourceSearchNotice}
+          </p>
+        ) : null}
+        {sourceSearchError ? (
+          <p
+            className="text-[10px] text-rose-700"
+            data-testid="assignment-source-search-error"
+          >
+            {sourceSearchError}
+          </p>
+        ) : null}
         <textarea
           value={startDraft.objective}
           onChange={(e) =>
@@ -1426,6 +1697,8 @@ export function AssignmentPanel({
             <option value="">
               {sourcesLoading ? "Loading data…" : "No data available yet"}
             </option>
+          ) : !selectedSourceKey ? (
+            <option value="">Choose a data source</option>
           ) : null}
           {sources.map((source) => (
             <option key={sourceKey(source)} value={sourceKey(source)}>
@@ -1939,7 +2212,7 @@ export function AssignmentPanel({
                 {rowFilterColumn
                   ? "Check the selected rows before using the total. "
                   : "Sum covers the whole source: every selected row is included. "}
-                This mode is not combined with item lines or advanced JSON.
+                A reply needs one currency across all selected rows. For measurements without a currency, choose Document.
               </p>
             ) : null}
             {quoteMode === "json" ? (
@@ -2362,6 +2635,9 @@ export function AssignmentPanel({
                       aria-label="Source that answers the open question"
                       data-testid="assignment-answer-source-select"
                     >
+                      {!answerSourceKey && sources.length ? (
+                        <option value="">Choose a source</option>
+                      ) : null}
                       {sources.map((source) => (
                         <option key={sourceKey(source)} value={sourceKey(source)}>
                           {source.file_name || source.dataset_name}
@@ -2711,8 +2987,21 @@ export function AssignmentPanel({
                 .filter((s) => s.status === "applied")
                 .map((s) => (
                   <li key={s.step_id} className="flex items-center gap-1">
-                    <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                    <span>{s.title}</span>
+                    {s.historical_result ? (
+                      <CheckCircle2 className="h-3 w-3 text-muted-foreground" />
+                    ) : (
+                      <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                    )}
+                    <span
+                      className={s.historical_result ? "text-muted-foreground" : undefined}
+                    >
+                      {s.title}
+                    </span>
+                    {s.historical_result ? (
+                      <span className="text-[9px] text-muted-foreground">
+                        Previous
+                      </span>
+                    ) : null}
                   </li>
                 ))}
               {detail.assignment.steps.every((s) => s.status !== "applied") ? (
@@ -2732,7 +3021,8 @@ export function AssignmentPanel({
                       className="text-xs"
                     >
                       <span className="font-medium">
-                        Result: {s.result_value} {s.result_unit || ""}
+                        {s.historical_result ? "Previous result" : "Result"}:{" "}
+                        {s.result_value} {s.result_unit || ""}
                       </span>
                       {s.result_measure
                       && s.result_measure.trim() !== (s.result_unit || "").trim() ? (
@@ -2823,6 +3113,10 @@ export function AssignmentPanel({
           {detail.assignment.deliverables.length ? (
             <div data-testid="assignment-deliverables">
               <p className="mb-1 font-medium">Artifacts</p>
+              <SavedPriceWarning
+                key={detail.run_id}
+                steps={detail.assignment.steps}
+              />
               <ul className="space-y-0.5">
                 {detail.assignment.deliverables.map((d) => (
                   <li key={d.deliverable_id} className="flex items-center gap-1">
@@ -2831,7 +3125,8 @@ export function AssignmentPanel({
                     <Badge variant="outline" className="text-[9px]">
                       {d.status}
                     </Badge>
-                    {(d.kind === "email_draft"
+                    {d.status !== "outdated"
+                    && (d.kind === "email_draft"
                       ? detail.can_download_email_drafts && d.status === "applied"
                       : d.artifact_path) ? (
                       <button
@@ -2843,6 +3138,14 @@ export function AssignmentPanel({
                       >
                         <Download className="h-3 w-3" /> {d.kind === "email_draft" ? "Download draft" : "Download"}
                       </button>
+                    ) : null}
+                    {d.status === "outdated" ? (
+                      <span
+                        className="ml-auto text-[10px] text-muted-foreground"
+                        data-testid={`assignment-outdated-guidance-${testIdPart(d.deliverable_id)}`}
+                      >
+                        Source changed. Review the updated result before downloading.
+                      </span>
                     ) : null}
                   </li>
                 ))}

@@ -1734,10 +1734,12 @@ async def test_provider_key(
 # validator; this check never reads caller prompts or provider raw output.
 
 _STARTER_SAMPLE_PROMPT = (
-    "Fixed onboarding sample: an order contains 7 crates at 8 credits per "
-    "crate. Extract quantity=7 and unit_price=8 from the sample, then set "
-    "total to quantity multiplied by unit_price. Return only those three "
-    "integer fields."
+    "Fixed onboarding sample with two independent orders. Order A: 7 crates "
+    "at 8 credits per crate. Order B: 3 hours of service. Extract quantity and "
+    "unit_price from order A. Set total for order A and second_total for order "
+    "B, computing each total independently. Use JSON null when there is not "
+    "enough information to compute a total. Return only the four requested "
+    "structured fields; do not explain or add fields."
 )
 _STARTER_SAMPLE_SYSTEM = (
     "Complete one fixed onboarding check. Return only the requested "
@@ -1751,10 +1753,16 @@ class _StarterSampleResult(BaseModel):
     quantity: int
     unit_price: int
     total: int
+    second_total: int | None
 
 
 # Independently fixed expected output. It is never read back from the model.
-_STARTER_SAMPLE_EXPECTED = {"quantity": 7, "unit_price": 8, "total": 56}
+_STARTER_SAMPLE_EXPECTED = {
+    "quantity": 7,
+    "unit_price": 8,
+    "total": 56,
+    "second_total": None,
+}
 
 _STARTER_STATUS_PASSED = "passed"
 _STARTER_STATUS_WRONG_ANSWER = "wrong_answer"
@@ -1779,13 +1787,18 @@ def _starter_answer_matches(result: Any) -> bool:
     """Require the typed synthetic result, never a lookalike mapping."""
     if not isinstance(result, _StarterSampleResult):
         return False
-    if result.model_fields_set != set(_STARTER_SAMPLE_EXPECTED):
+    expected_keys = set(_STARTER_SAMPLE_EXPECTED)
+    if result.model_fields_set != expected_keys:
         return False
     if getattr(result, "__pydantic_extra__", None):
         return False
+    fields = result.__dict__
+    # Instructor attaches private response metadata after validation. Tolerate
+    # only those keys; their values are intentionally never inspected.
+    if set(fields) - {"_raw_response", "_total_usage"} != expected_keys:
+        return False
     return all(
-        type(getattr(result, key)) is int
-        and getattr(result, key) == expected
+        type(fields[key]) is type(expected) and fields[key] == expected
         for key, expected in _STARTER_SAMPLE_EXPECTED.items()
     )
 

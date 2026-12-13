@@ -732,6 +732,8 @@ test("explicit sum mode warns that the sum covers the whole source", async () =>
     "assignment-document-reply-sum-warning");
   expect(warning.textContent).toContain("whole source");
   expect(warning.textContent).toContain("every selected row");
+  expect(warning.textContent).toContain("one currency across all selected rows");
+  expect(warning.textContent).toContain("without a currency, choose Document.");
   expect(screen.queryByTestId("assignment-guided-quote"))
     .not.toBeInTheDocument();
   await screen.findByRole("option", { name: "Sum Total" });
@@ -2324,6 +2326,365 @@ test("an open-question source choice stays independent of the new assignment dra
 });
 
 
+test("finding an older worksheet keeps selections, draft and row scope and does not launch", async () => {
+  const current = {
+    dataset_name: "current-report",
+    sheet: "Current",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "current-1",
+    source_version: "v1",
+    columns: ["Category", "Amount"],
+    numeric_columns: ["Amount"],
+  };
+  const other = {
+    dataset_name: "other-report",
+    sheet: "Other",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "other-1",
+    source_version: "v1",
+    columns: ["Category", "Amount"],
+    numeric_columns: ["Amount"],
+  };
+  const older = {
+    dataset_name: "older-report",
+    sheet: "Archive",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "older-1",
+    source_version: "v1",
+    columns: ["Category", "Amount"],
+    numeric_columns: ["Amount"],
+  };
+  (listAssignmentSources as jest.Mock)
+    .mockResolvedValueOnce([current, other])
+    .mockResolvedValueOnce([older]);
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    employee_job: {
+      ...detail.employee_job,
+      open_obligations: [{
+        question_id: "q-source",
+        question: "Which source contains the older invoice?",
+        kind: "missing_evidence",
+      }],
+    },
+  });
+  render(<AssignmentPanel />);
+  const sourceSelect = await screen.findByTestId("assignment-source-select");
+  await waitFor(() =>
+    expect(sourceSelect).toHaveValue("current-report::Current"));
+  fireEvent.change(sourceSelect, {
+    target: { value: "other-report::Other" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Keep this draft" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "presentation" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "Amount" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-column"), {
+    target: { value: "Category" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-value"), {
+    target: { value: "Travel" },
+  });
+  const answerSelect = await screen.findByTestId(
+    "assignment-answer-source-select");
+  fireEvent.change(answerSelect, {
+    target: { value: "other-report::Other" },
+  });
+
+  expect(listAssignmentSources).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByTestId("assignment-source-query"), {
+    target: { value: "older" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-source-search"));
+
+  await waitFor(() => expect(within(sourceSelect).getByRole(
+    "option", { name: /older-report/ })).toBeInTheDocument());
+  expect(screen.getByTestId("assignment-source-search-status").textContent)
+    .toContain("Choose a result in the source lists below");
+  expect((listAssignmentSources as jest.Mock).mock.calls[1]).toEqual(["older"]);
+  expect(sourceSelect).toHaveValue("other-report::Other");
+  expect(screen.getByTestId("assignment-objective-input"))
+    .toHaveValue("Keep this draft");
+  expect(screen.getByTestId("assignment-deliverable-kind"))
+    .toHaveValue("presentation");
+  expect(screen.getByTestId("assignment-measure-select")).toHaveValue("Amount");
+  expect(screen.getByTestId("assignment-row-scope-column"))
+    .toHaveValue("Category");
+  expect(screen.getByTestId("assignment-row-scope-value"))
+    .toHaveValue("Travel");
+  expect(answerSelect).toHaveValue("other-report::Other");
+  expect(listAssignmentSources).toHaveBeenCalledTimes(2);
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(addAssignmentSource).not.toHaveBeenCalled();
+});
+
+test("source search appends unique results to every source picker in order", async () => {
+  const first = {
+    dataset_name: "first-report",
+    sheet: "Main",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "first-1",
+    source_version: "v1",
+  };
+  const second = {
+    dataset_name: "second-report",
+    sheet: "Main",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "second-1",
+    source_version: "v1",
+  };
+  const found = {
+    dataset_name: "found-report",
+    sheet: "Old",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "found-1",
+    source_version: "v1",
+  };
+  (listAssignmentSources as jest.Mock)
+    .mockResolvedValueOnce([first, second])
+    .mockResolvedValueOnce([first, found]);
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    employee_job: {
+      ...detail.employee_job,
+      open_obligations: [{
+        question_id: "q-source",
+        question: "Which source contains the invoice?",
+        kind: "missing_evidence",
+      }],
+    },
+  });
+  const optionValues = (select: HTMLElement) =>
+    within(select).getAllByRole("option").map(
+      (option) => (option as HTMLOptionElement).value);
+  const checklistLabels = (checklist: HTMLElement) =>
+    within(checklist).getAllByRole("checkbox").map(
+      (checkbox) => checkbox.closest("label")?.textContent?.trim() || "");
+
+  render(<AssignmentPanel />);
+  const sourceSelect = await screen.findByTestId("assignment-source-select");
+  await waitFor(() => expect(optionValues(sourceSelect)).toEqual([
+    "first-report::Main", "second-report::Main",
+  ]));
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  const checklist = await screen.findByTestId("assignment-source-checklist");
+  expect(checklistLabels(checklist)).toEqual([
+    "first-report / Main", "second-report / Main",
+  ]);
+
+  fireEvent.change(screen.getByTestId("assignment-source-query"), {
+    target: { value: "found" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-source-search"));
+  await screen.findByText(/Found 2 matching sources/);
+
+  expect(checklistLabels(checklist)).toEqual([
+    "first-report / Main", "second-report / Main", "found-report / Old",
+  ]);
+  expect(within(checklist).getAllByRole("checkbox").map(
+    (checkbox) => (checkbox as HTMLInputElement).checked,
+  )).toEqual([true, false, false]);
+  expect(screen.getByTestId("assignment-answer-source-select"))
+    .toHaveValue("first-report::Main");
+  expect(optionValues(
+    screen.getByTestId("assignment-answer-source-select"))).toEqual([
+    "first-report::Main", "second-report::Main", "found-report::Old",
+  ]);
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  const primary = await screen.findByTestId("assignment-source-select");
+  expect(primary).toHaveValue("first-report::Main");
+  expect(optionValues(primary)).toEqual([
+    "first-report::Main", "second-report::Main", "found-report::Old",
+  ]);
+  expect(listAssignmentSources).toHaveBeenCalledTimes(2);
+});
+
+test("source search with no matches explains the result and keeps existing options", async () => {
+  const current = {
+    dataset_name: "current-report",
+    sheet: "Current",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "current-1",
+    source_version: "v1",
+  };
+  (listAssignmentSources as jest.Mock)
+    .mockResolvedValueOnce([current])
+    .mockResolvedValueOnce([]);
+  render(<AssignmentPanel />);
+  const sourceSelect = await screen.findByTestId("assignment-source-select");
+  await waitFor(() =>
+    expect(within(sourceSelect).getAllByRole("option")).toHaveLength(1));
+
+  fireEvent.change(screen.getByTestId("assignment-source-query"), {
+    target: { value: "absent" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-source-search"));
+
+  const status = await screen.findByTestId(
+    "assignment-source-search-status");
+  await waitFor(() => expect(status.textContent).toContain(
+    'No files or sheets matched "absent".'));
+  expect(status.textContent).toContain("Existing source options are unchanged.");
+  expect(within(sourceSelect).getAllByRole("option")).toHaveLength(1);
+  expect(sourceSelect).toHaveValue("current-report::Current");
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("source search errors keep existing options and do not launch", async () => {
+  const current = {
+    dataset_name: "current-report",
+    sheet: "Current",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "current-1",
+    source_version: "v1",
+  };
+  (listAssignmentSources as jest.Mock)
+    .mockResolvedValueOnce([current])
+    .mockRejectedValueOnce(new Error("Source search unavailable"));
+  render(<AssignmentPanel />);
+  const sourceSelect = await screen.findByTestId("assignment-source-select");
+  await waitFor(() =>
+    expect(sourceSelect).toHaveValue("current-report::Current"));
+
+  fireEvent.change(screen.getByTestId("assignment-source-query"), {
+    target: { value: "older" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-source-search"));
+
+  const searchError = await screen.findByTestId(
+    "assignment-source-search-error");
+  expect(searchError.textContent).toContain("Source search unavailable");
+  expect(searchError.textContent).toContain(
+    "Existing source options are unchanged.");
+  expect(within(sourceSelect).getAllByRole("option")).toHaveLength(1);
+  expect(sourceSelect).toHaveValue("current-report::Current");
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(addAssignmentSource).not.toHaveBeenCalled();
+});
+
+test("a late obsolete source query does not merge after a newer search", async () => {
+  const current = {
+    dataset_name: "current-report",
+    sheet: "Current",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "current-1",
+    source_version: "v1",
+  };
+  const oldFound = {
+    dataset_name: "old-found",
+    sheet: "Old",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "old-found-1",
+    source_version: "v1",
+  };
+  const newFound = {
+    dataset_name: "new-found",
+    sheet: "New",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "new-found-1",
+    source_version: "v1",
+  };
+  let resolveOld!: (rows: any[]) => void;
+  let resolveNew!: (rows: any[]) => void;
+  (listAssignmentSources as jest.Mock)
+    .mockResolvedValueOnce([current])
+    .mockReturnValueOnce(new Promise<any[]>((resolve) => { resolveOld = resolve; }))
+    .mockReturnValueOnce(new Promise<any[]>((resolve) => { resolveNew = resolve; }));
+  const optionValues = (select: HTMLElement) =>
+    within(select).getAllByRole("option").map(
+      (option) => (option as HTMLOptionElement).value);
+
+  render(<AssignmentPanel />);
+  const sourceSelect = await screen.findByTestId("assignment-source-select");
+  await waitFor(() =>
+    expect(sourceSelect).toHaveValue("current-report::Current"));
+  const query = screen.getByTestId("assignment-source-query");
+  fireEvent.change(query, { target: { value: "old" } });
+  fireEvent.click(screen.getByTestId("assignment-source-search"));
+  fireEvent.change(query, { target: { value: "new" } });
+  fireEvent.click(screen.getByTestId("assignment-source-search"));
+
+  await act(async () => { resolveNew([newFound]); });
+  await waitFor(() => expect(optionValues(sourceSelect)).toEqual([
+    "current-report::Current", "new-found::New",
+  ]));
+  await act(async () => { resolveOld([oldFound]); });
+  expect(optionValues(sourceSelect)).toEqual([
+    "current-report::Current", "new-found::New",
+  ]);
+  expect((listAssignmentSources as jest.Mock).mock.calls.slice(1))
+    .toEqual([["old"], ["new"]]);
+});
+
+test("a delayed source search cannot re-add results after Refresh data", async () => {
+  const current = {
+    dataset_name: "current-report",
+    sheet: "Current",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "current-1",
+    source_version: "v1",
+  };
+  const refreshed = {
+    dataset_name: "refreshed-report",
+    sheet: "Current",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "refreshed-1",
+    source_version: "v2",
+  };
+  const staleFound = {
+    dataset_name: "stale-found",
+    sheet: "Old",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "stale-found-1",
+    source_version: "v1",
+  };
+  let resolveSearch!: (rows: any[]) => void;
+  (listAssignmentSources as jest.Mock)
+    .mockResolvedValueOnce([current])
+    .mockReturnValueOnce(new Promise<any[]>((resolve) => { resolveSearch = resolve; }))
+    .mockResolvedValueOnce([refreshed]);
+  const optionValues = (select: HTMLElement) =>
+    within(select).getAllByRole("option").map(
+      (option) => (option as HTMLOptionElement).value);
+
+  render(<AssignmentPanel />);
+  const sourceSelect = await screen.findByTestId("assignment-source-select");
+  await waitFor(() =>
+    expect(sourceSelect).toHaveValue("current-report::Current"));
+  fireEvent.change(screen.getByTestId("assignment-source-query"), {
+    target: { value: "stale" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-source-search"));
+  fireEvent.click(screen.getByRole("button", { name: "Refresh data" }));
+
+  await waitFor(() => expect(optionValues(sourceSelect)).toEqual([
+    "refreshed-report::Current",
+  ]));
+  await act(async () => { resolveSearch([staleFound]); });
+  expect(optionValues(sourceSelect)).toEqual(["refreshed-report::Current"]);
+  expect(sourceSelect).toHaveValue("refreshed-report::Current");
+});
+
+
 test("a verified price lookup gap chooses its source for a new quote without launching", async () => {
   (listAssignmentSources as jest.Mock).mockResolvedValue([
     {
@@ -3004,6 +3365,132 @@ test("review evidence skips malformed values and states what is missing", async 
   expect(content.queryByText("email-1")).not.toBeInTheDocument();
 });
 
+test("historical applied results are shown as previous results without current treatment", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      status: "completed",
+      steps: detail.assignment.steps.map((step) => {
+        if (step.step_id === "doc") {
+          return {
+            ...step,
+            historical_result: true,
+            result_value: "42",
+            result_unit: "USD",
+            result_measure: "total",
+            row_scope: { column: "Invoice", selected_count: 2 },
+            price_proof: {
+              sheet: "Invoices",
+              version: "v1",
+              column: "Amount",
+              rows: [2, 3],
+            },
+          };
+        }
+        if (step.step_id === "send") {
+          return {
+            ...step,
+            status: "applied",
+            result_value: "7",
+            result_unit: "USD",
+          };
+        }
+        return step;
+      }),
+    },
+  });
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  const historical = within(panel).getByTestId("assignment-result-doc");
+  expect(historical).toHaveTextContent("Previous result: 42 USD");
+  expect(historical).not.toHaveTextContent(/^Result: 42 USD/);
+  expect(within(panel).getByTestId("assignment-result-row-scope-doc")).toBeInTheDocument();
+  expect(within(panel).getByTestId("assignment-result-price-proof-doc")).toBeInTheDocument();
+  expect(within(panel).getByTestId("assignment-result-price-proof-reminder-doc")).toHaveTextContent(
+    "Prices use the saved workbook values",
+  );
+
+  const current = within(panel).getByTestId("assignment-result-send");
+  expect(current).toHaveTextContent("Result: 7 USD");
+  expect(current).not.toHaveTextContent(/^Previous result/);
+
+  const previousWork = within(panel).getByText("Previous").closest("li");
+  expect(previousWork).toHaveTextContent("Render response");
+  expect(previousWork?.querySelector(".text-emerald-600")).toBeNull();
+});
+
+test("outdated artifacts show guidance instead of a download while valid artifacts remain downloadable", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    can_download_email_drafts: true,
+    assignment: {
+      ...detail.assignment,
+      deliverables: [
+        {
+          ...detail.assignment.deliverables[0],
+          deliverable_id: "old-1",
+          description: "Superseded workbook",
+          status: "outdated",
+          artifact_path: "/tmp/old.xlsx",
+        },
+        {
+          ...detail.assignment.deliverables[0],
+          deliverable_id: "new-1",
+          description: "Updated workbook",
+          status: "applied",
+          artifact_path: "/tmp/new.xlsx",
+        },
+      ],
+    },
+  });
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  expect(within(panel).getByText("Superseded workbook")).toBeVisible();
+  expect(within(panel).queryByTestId("assignment-download-old-1")).not.toBeInTheDocument();
+  expect(
+    within(panel).getByTestId("assignment-outdated-guidance-old-1"),
+  ).toHaveTextContent(
+    "Source changed. Review the updated result before downloading.",
+  );
+  expect(within(panel).getByTestId("assignment-download-new-1")).toBeVisible();
+});
+
+test("outdated email drafts stay hidden even for an authorized owner", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    can_download_email_drafts: true,
+    assignment: {
+      ...detail.assignment,
+      deliverables: [
+        {
+          ...detail.assignment.deliverables[0],
+          deliverable_id: "email-old-1",
+          kind: "email_draft",
+          description: "Superseded reviewer note",
+          status: "outdated",
+          artifact_path: "/tmp/old-email.txt",
+        },
+      ],
+    },
+  });
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  expect(within(panel).getByText("Superseded reviewer note")).toBeVisible();
+  expect(within(panel).queryByRole("button", { name: "Download draft" })).not.toBeInTheDocument();
+  expect(
+    within(panel).getByTestId("assignment-outdated-guidance-email-old-1"),
+  ).toHaveTextContent(
+    "Source changed. Review the updated result before downloading.",
+  );
+});
+
 test.each([true, false])("email draft download respects owner access (%s)", async (owner) => {
   (getAssignment as jest.Mock).mockResolvedValue({
     ...detail,
@@ -3077,4 +3564,290 @@ test("waiting assignment still offers cancellation", async () => {
   await waitFor(() => expect(cancelAssignment).toHaveBeenCalledWith(
     "run-1", "cancelled from panel",
   ));
+});
+
+function completedSavedPriceDetail(
+  configure: (priced: any) => void = () => {},
+) {
+  const priced = JSON.parse(JSON.stringify(detail));
+  priced.assignment.status = "completed";
+  priced.assignment.steps[0].result_value = "42";
+  priced.assignment.steps[0].result_unit = "USD";
+  priced.assignment.steps[0].result_measure = "Total";
+  configure(priced);
+  return priced;
+}
+
+describe("assignment saved price warning", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("saved price warning treats the UTC end date as inclusive and rolls over at midnight", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(Date.UTC(2026, 11, 12, 23, 59, 0, 0));
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].price_proof = {
+        sheet: "Prices",
+        version: "source-version-boundary",
+        column: "SellingPrice",
+        rows: [2],
+        row_dates: [{ row: 2, valid_to: "2026-12-12" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+    await screen.findByTestId("assignment-deliverables");
+    expect(screen.queryByTestId("assignment-saved-price-warning"))
+      .not.toBeInTheDocument();
+
+    await act(async () => {
+      jest.advanceTimersByTime(61_000);
+    });
+
+    const warning = screen.getByTestId("assignment-saved-price-warning");
+    expect(warning).toHaveTextContent("Earliest lapsed date: 2026-12-12");
+    expect(warning).toHaveTextContent("Sheet: Prices");
+    expect(warning).toHaveTextContent("Row 2");
+    expect(warning.textContent).not.toMatch(/expir/i);
+  });
+
+  test("saved price warning shows the earliest lapsed date across multiple prices", async () => {
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].price_proof = {
+        sheet: "Retail prices",
+        version: "source-version-retail",
+        column: "SellingPrice",
+        rows: [2, 3],
+        row_dates: [
+          { row: 2, valid_to: "2020-02-01" },
+          { row: 3, valid_to: "2020-01-15" },
+        ],
+      };
+      value.assignment.steps[1].status = "applied";
+      value.assignment.steps[1].result_value = "7";
+      value.assignment.steps[1].price_proof = {
+        sheet: "Supplier prices",
+        version: "source-version-supplier",
+        column: "Cost",
+        rows: [5],
+        row_dates: [{ row: 5, valid_to: "2020-03-01" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const warning = await screen.findByTestId("assignment-saved-price-warning");
+    expect(warning).toHaveTextContent("Earliest lapsed date: 2020-01-15");
+    expect(warning).toHaveTextContent("Sheet: Retail prices");
+    expect(warning).toHaveTextContent("Row 3");
+    expect(warning.textContent).not.toContain("2020-02-01");
+    expect(warning.textContent).not.toContain("2020-03-01");
+  });
+
+
+  test("historical expired proof does not warn for a current unexpired price", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(Date.UTC(2026, 11, 12, 12, 0, 0, 0));
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].historical_result = true;
+      value.assignment.steps[0].price_proof = {
+        sheet: "Historical prices",
+        version: "source-version-historical",
+        column: "SellingPrice",
+        rows: [2],
+        row_dates: [{ row: 2, valid_to: "2020-01-01" }],
+      };
+      value.assignment.steps[1].status = "applied";
+      value.assignment.steps[1].result_value = "7";
+      value.assignment.steps[1].price_proof = {
+        sheet: "Current prices",
+        version: "source-version-current",
+        column: "SellingPrice",
+        rows: [3],
+        row_dates: [{ row: 3, valid_to: "2026-12-20" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+    await screen.findByTestId("assignment-deliverables");
+
+    expect(screen.queryByTestId("assignment-saved-price-warning"))
+      .not.toBeInTheDocument();
+  });
+
+  test("current expired price warns with its own date despite an earlier historical proof", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(Date.UTC(2026, 11, 12, 12, 0, 0, 0));
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].historical_result = true;
+      value.assignment.steps[0].price_proof = {
+        sheet: "Historical prices",
+        version: "source-version-historical",
+        column: "SellingPrice",
+        rows: [2],
+        row_dates: [{ row: 2, valid_to: "2020-01-01" }],
+      };
+      value.assignment.steps[1].status = "applied";
+      value.assignment.steps[1].result_value = "7";
+      value.assignment.steps[1].price_proof = {
+        sheet: "Current prices",
+        version: "source-version-current",
+        column: "SellingPrice",
+        rows: [3],
+        row_dates: [{ row: 3, valid_to: "2026-12-11" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const warning = await screen.findByTestId("assignment-saved-price-warning");
+    expect(warning).toHaveTextContent("Earliest lapsed date: 2026-12-11");
+    expect(warning).toHaveTextContent("Sheet: Current prices");
+    expect(warning).toHaveTextContent("Row 3");
+    expect(warning.textContent).not.toContain("2020-01-01");
+  });
+  test("saved price warning caps a large list at the first three rows", async () => {
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].price_proof = {
+        sheet: "Prices",
+        version: "source-version-large-list",
+        column: "SellingPrice",
+        rows: [2, 2, 3, 4, 5, 6],
+        row_dates: [
+          { row: 2, valid_to: "2020-01-01" },
+          { row: 2, valid_to: "2020-01-01" },
+          { row: 3, valid_to: "2020-01-01" },
+          { row: 4, valid_to: "2020-01-01" },
+          { row: 5, valid_to: "2020-01-01" },
+          { row: 6, valid_to: "2020-01-01" },
+        ],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const warning = await screen.findByTestId("assignment-saved-price-warning");
+    expect(warning).toHaveTextContent("Earliest lapsed date: 2020-01-01");
+    expect(warning).toHaveTextContent("Sheet: Prices");
+    expect(warning).toHaveTextContent("Row 2");
+    expect(warning).toHaveTextContent("Row 3");
+    expect(warning).toHaveTextContent("Row 4");
+    expect(warning).not.toHaveTextContent("Row 5");
+    expect(warning).not.toHaveTextContent("Row 6");
+    expect(warning.textContent).toMatch(/(?:\band\s+|\+\s*)?2 more\b/);
+    expect(warning.textContent?.match(/\b2 more\b/g)).toHaveLength(1);
+    expect(
+      within(warning)
+        .getAllByRole("listitem")
+        .filter((li) => li.textContent?.endsWith("Row 2")),
+    ).toHaveLength(1);
+  });
+
+  test("saved price warning ignores undated, unrelated, unconfirmed and valid rows", async () => {
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].price_proof = {
+        sheet: "Prices",
+        version: "source-version-ignored",
+        column: "SellingPrice",
+        rows: [2, 3],
+        row_dates: [
+          { row: 2, valid_to: "" },
+          { row: 3 },
+          { row: 8, valid_to: "2020-01-01" },
+          { row: 2, valid_to: "2999-01-01" },
+        ],
+      };
+      value.assignment.steps[1].price_proof = {
+        sheet: "Unconfirmed prices",
+        version: "source-version-unconfirmed",
+        column: "Cost",
+        rows: [5],
+        row_dates: [{ row: 5, valid_to: "2020-01-01" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+    await screen.findByTestId("assignment-deliverables");
+
+    expect(screen.queryByTestId("assignment-saved-price-warning"))
+      .not.toBeInTheDocument();
+  });
+
+  test("saved price warning follows a reopened selection", async () => {
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].price_proof = {
+        sheet: "Prices",
+        version: "source-version-selection",
+        column: "SellingPrice",
+        rows: [2],
+        row_dates: [{ row: 2, valid_to: "2020-01-01" }],
+      };
+    });
+    const other = JSON.parse(JSON.stringify(detail));
+    other.run_id = "run-2";
+    other.assignment.assignment_id = "asg-2";
+    other.assignment.objective = "Other completed work";
+    other.assignment.status = "completed";
+    other.assignment.steps[0].result_value = "7";
+    other.assignment.steps[0].result_unit = "USD";
+    (listAssignments as jest.Mock).mockResolvedValue([
+      {
+        run_id: "run-1",
+        status: "completed",
+        assignment: {
+          ...priced.assignment,
+          state: "completed",
+          current_action: null,
+        },
+      },
+      {
+        run_id: "run-2",
+        status: "completed",
+        assignment: {
+          ...other.assignment,
+          state: "completed",
+          current_action: null,
+        },
+      },
+    ]);
+    (getAssignment as jest.Mock).mockImplementation(
+      async (runId: string) => runId === "run-1" ? priced : other);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    expect(await screen.findByTestId("assignment-saved-price-warning"))
+      .toBeVisible();
+    fireEvent.click(screen.getByTestId("assignment-summary-run-2"));
+    await waitFor(() => expect(
+      screen.queryByTestId("assignment-saved-price-warning"),
+    ).not.toBeInTheDocument());
+    await waitFor(() => expect(
+      screen.getByTestId("assignment-detail"),
+    ).toHaveTextContent("Other completed work"));
+    fireEvent.click(screen.getByTestId("assignment-summary-run-1"));
+
+    expect(await screen.findByTestId("assignment-saved-price-warning"))
+      .toBeVisible();
+  });
+
+  test("saved price warning leaves the artifact download available", async () => {
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].price_proof = {
+        sheet: "Prices",
+        version: "source-version-download",
+        column: "SellingPrice",
+        rows: [2],
+        row_dates: [{ row: 2, valid_to: "2020-01-01" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const warning = await screen.findByTestId("assignment-saved-price-warning");
+    const artifacts = screen.getByTestId("assignment-deliverables");
+    const download = within(artifacts).getByTestId("assignment-download-doc-1");
+    expect(warning).toBeVisible();
+    expect(download).toBeVisible();
+    expect(download).toBeEnabled();
+  });
 });

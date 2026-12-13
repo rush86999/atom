@@ -3187,10 +3187,12 @@ async def list_assignment_sources(
     from core.sheet_dataset_service import find_entries_sync
 
     workspace_id = current_user.workspace_id or "default"
+    bounded_limit = max(1, min(int(limit or 50), 100))
     entries = find_entries_sync(
         query=query,
         workspace_id=workspace_id,
-        limit=max(1, min(int(limit or 50), 100)),
+        limit=bounded_limit,
+        exhaustive=bool(query),
     )
     rows: List[Dict[str, Any]] = []
     existing_files = {
@@ -3228,17 +3230,61 @@ async def list_assignment_sources(
         })
     # Ordinary uploaded documents are authorized sources too. They are
     # selected by durable document_id, never by a caller-supplied path.
+    import itertools
+
     from core.models import IngestedDocument
 
-    documents = db.query(IngestedDocument).filter(
+    stale_statuses = ("removed", "superseded", "outdated", "stale")
+    # Project only the metadata needed to build a source row; the catalog may
+    # hold much larger document payloads.
+    documents_query = db.query(
+        IngestedDocument.id,
+        IngestedDocument.file_name,
+        IngestedDocument.integration_id,
+        IngestedDocument.external_id,
+        IngestedDocument.source_content_hash,
+        IngestedDocument.freshness_status,
+        IngestedDocument.ingested_at,
+    ).filter(
         IngestedDocument.workspace_id == workspace_id,
-    ).order_by(IngestedDocument.ingested_at.desc()).limit(
-        max(1, min(int(limit or 50), 100))).all()
+    )
+    # SQLite's lower() only folds ASCII, so a non-ASCII search is matched in
+    # Python to keep Unicode case-insensitive substring behavior intact.
+    unicode_search = bool(query) and not query.isascii()
+    if query:
+        # During search, discard stale rows before applying the bounded limit
+        # so stale matches cannot crowd fresh ones out of the result.
+        documents_query = documents_query.filter(
+            func.lower(func.coalesce(
+                IngestedDocument.freshness_status, "fresh")).notin_(
+                    stale_statuses),
+        )
+    if query and not unicode_search:
+        escaped_query = (
+            query.lower()
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        documents_query = documents_query.filter(
+            func.lower(IngestedDocument.file_name).like(
+                f"%{escaped_query}%", escape="\\"))
+    documents = documents_query.order_by(
+        IngestedDocument.ingested_at.desc())
+    if unicode_search:
+        folded_query = query.lower()
+        documents = itertools.islice(
+            (
+                row for row in documents.yield_per(100)
+                if folded_query in str(row.file_name or "").lower()
+            ),
+            bounded_limit,
+        )
+    else:
+        documents = documents.limit(bounded_limit).all()
     for row in documents:
         freshness = str(row.freshness_status or "fresh").lower()
-        if freshness in ("removed", "superseded", "outdated", "stale"):
-            continue
-        if query and query.lower() not in str(row.file_name or "").lower():
+        if freshness in stale_statuses:
             continue
         if str(row.file_name or "").lower() in existing_files:
             # A workbook upload also materializes a sheet dataset; expose the
@@ -3299,11 +3345,28 @@ def _saved_email_draft_response(
         or not isinstance(draft.get("subject"), str)
         or not isinstance(draft.get("body"), str)):
         raise HTTPException(status_code=409, detail="Saved email draft could not be verified")
+    inputs = step.get("inputs") or {}
+    reply_from_total = inputs.get("reply_from_total") is True
+    reply_document_step = inputs.get("reply_document_step")
+    filename = "email-draft.txt"
+    if (reply_from_total and isinstance(reply_document_step, str)
+            and reply_document_step):
+        import re
+        matches = [
+            item for item in assignment.get("deliverables") or []
+            if item.get("step_id") == reply_document_step
+            and item.get("kind") == "document"
+            and item.get("status") == "applied"
+        ]
+        if len(matches) == 1:
+            name = Path(str(matches[0].get("artifact_path") or "")).name
+            if re.fullmatch(r"[a-z0-9_-]+-[0-9a-f]{8}\.docx", name):
+                filename = f"{Path(name).stem}-reply.txt"
     return Response(
         content=f"Subject: {draft['subject']}\n\n{draft['body']}",
         media_type="text/plain",
         headers={"Cache-Control": "no-store",
-                 "Content-Disposition": 'attachment; filename="email-draft.txt"'},
+                 "Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
@@ -3390,9 +3453,18 @@ async def download_assignment_deliverable(
         if str(item.get("deliverable_id") or "") == deliverable_id), None)
     if deliverable is None:
         raise HTTPException(status_code=404, detail="Deliverable not found")
-    if deliverable.get("kind") == "email_draft":
-        if run.get("created_by") != current_user.id:
-            raise HTTPException(status_code=404, detail="Deliverable not found")
+    is_email_draft = deliverable.get("kind") == "email_draft"
+    if is_email_draft and run.get("created_by") != current_user.id:
+        raise HTTPException(status_code=404, detail="Deliverable not found")
+    if deliverable.get("status") == "outdated":
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Deliverable is outdated after a source revision; wait for "
+                "reassessment to complete and download it again"
+            ),
+        )
+    if is_email_draft:
         return _saved_email_draft_response(
             executor.lifecycle.get_assignment(run_id) or {}, deliverable_id,
         )
@@ -3725,9 +3797,33 @@ async def add_assignment_source(
                 "add_facts": [],
                 "set_requires": {},
             }
+            # A completed model job that reauthorizes the SAME resource and
+            # sheet at a DIFFERENT nonempty version retires the old applied
+            # read receipt instead of leaving it to fail stale revalidation.
+            revision_source = None
+            provenance = assignment.get("provenance") or {}
+            if (was_completed and str(provenance.get("proposal_source") or "")
+                    in ("model", "model_repaired")):
+                from core.employee_patch import same_source_revision
+
+                revision_prior_step = None
+                for candidate in assignment.get("steps") or []:
+                    if candidate.get("status") != "applied":
+                        continue
+                    if same_source_revision(candidate, raw_step):
+                        revision_prior_step = candidate
+                        break
+                if revision_prior_step is not None:
+                    revision_source = {
+                        "previous_step_id": revision_prior_step.get("step_id"),
+                        "replacement_step_id": step.get("step_id"),
+                        "resolved": dict(resolved),
+                    }
             try:
                 adopted = apply_plan_patch(
-                    executor.lifecycle, run_id, patch, rationale=body.reason)
+                    executor.lifecycle, run_id, patch, rationale=body.reason,
+                    **({"resolved_revision_source": revision_source}
+                       if revision_source is not None else {}))
                 status = await executor.execute(run_id, max_steps=12)
             except Exception as exc:  # noqa: BLE001 — durable state remains
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
