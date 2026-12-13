@@ -38,11 +38,12 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, exc
+from sqlalchemy import create_engine, exc, text
 from sqlalchemy.orm import sessionmaker
 
 from api.agent_routes import router as agent_router
 from api.episode_routes import router as episode_router
+from core import agent_graduation_service
 from core.auth import get_current_user
 from core.database import Base, get_db
 from core.models import (
@@ -192,7 +193,7 @@ def _client(db, user_id="supervisor"):
     return TestClient(app)
 
 
-def _grant_qualification(db, agent, target="INTERN"):
+def _grant_qualification(db, agent, target="INTERN", completed_at=None):
     """Request -> human review -> server-owned receipt, through the API.
 
     The graduation contract requires a passed, scoped capability
@@ -208,7 +209,9 @@ def _grant_qualification(db, agent, target="INTERN"):
         status="completed",
         input_summary="held-out qualification task",
         result_summary="actual durable qualification output",
-        completed_at=datetime.now(),
+        completed_at=(
+            completed_at if completed_at is not None else datetime.now()
+        ),
     )
     db.add(execution)
     db.commit()
@@ -238,6 +241,68 @@ def _grant_qualification(db, agent, target="INTERN"):
     db.expire_all()
     db.refresh(agent)
     return resume.get("receipt_id")
+
+
+def test_qualification_timestamp_eq_matches_sqlite_datetime_forms(db):
+    """SQLite may keep whole-second DATETIME text without ``.000000`` while
+    the ORM writes six fractional digits. The qualification receipt's frozen
+    ``str(datetime)`` must match both, without matching an adjacent
+    microsecond, NULL, or malformed timestamp text.
+    """
+    agent = _hire(db)
+    frozen = datetime(2026, 1, 2, 3, 4, 5)
+
+    def _insert_raw(execution_id, completed_at):
+        db.execute(
+            text(
+                f"INSERT INTO {AgentExecution.__table__.name} "
+                "(id, agent_id, tenant_id, workspace_id, status, "
+                "input_summary, result_summary, completed_at) "
+                "VALUES (:id, :agent_id, :tenant_id, :workspace_id, :status, "
+                ":input_summary, :result_summary, :completed_at)"
+            ),
+            {
+                "id": execution_id,
+                "agent_id": agent.id,
+                "tenant_id": resolve_tenant_id(agent),
+                "workspace_id": resolve_workspace_id(agent),
+                "status": "completed",
+                "input_summary": "held-out qualification task",
+                "result_summary": "actual durable qualification output",
+                "completed_at": completed_at,
+            },
+        )
+
+    # Whole-second text exactly as SQLite may store it; the raw insert
+    # bypasses the ORM's DATETIME bind processor.
+    _insert_raw("exec-whole-second", str(frozen))
+    _insert_raw("exec-malformed", "not-a-timestamp")
+    for execution_id, completed_at in (
+        ("exec-orm-zero", frozen),  # ORM stores ...05.000000
+        ("exec-microsecond", frozen + timedelta(microseconds=1)),
+        ("exec-null", None),
+    ):
+        db.add(AgentExecution(
+            id=execution_id,
+            agent_id=agent.id,
+            tenant_id=resolve_tenant_id(agent),
+            workspace_id=resolve_workspace_id(agent),
+            status="completed",
+            input_summary="held-out qualification task",
+            result_summary="actual durable qualification output",
+            completed_at=completed_at,
+        ))
+    db.commit()
+
+    matched = {
+        execution.id
+        for execution in db.query(AgentExecution).filter(
+            agent_graduation_service._qualification_timestamp_eq(
+                db, AgentExecution.completed_at, str(frozen)
+            )
+        )
+    }
+    assert matched == {"exec-whole-second", "exec-orm-zero"}
 
 
 @pytest.mark.asyncio
@@ -587,8 +652,14 @@ async def test_meta_agent_teaches_system_students(db, monkeypatch):
     assert mentor is not None and mentor.id == "atom_main"
 
 
+@pytest.mark.parametrize(
+    "microsecond",
+    [pytest.param(0, id="whole-second"), pytest.param(1, id="one-microsecond")],
+)
 @pytest.mark.asyncio
-async def test_mentor_pathway_graduates_with_half_the_field_evidence(db, monkeypatch):
+async def test_mentor_pathway_graduates_with_half_the_field_evidence(
+    db, monkeypatch, microsecond
+):
     """Apprenticeship under a qualified role mentor halves the solo floor;
     the tier change still needs the scoped qualification receipt."""
     monkeypatch.delenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", raising=False)
@@ -611,7 +682,10 @@ async def test_mentor_pathway_graduates_with_half_the_field_evidence(db, monkeyp
     db.refresh(agent)
     assert agent.status == AgentStatus.STUDENT.value
 
-    _grant_qualification(db, agent)
+    completed_at = (datetime.now() - timedelta(seconds=2)).replace(
+        microsecond=microsecond
+    )
+    _grant_qualification(db, agent, completed_at=completed_at)
     result = await _run_session(db, agent)  # qualified mentored completion
 
     assert result["promoted_to_intern"] is True
