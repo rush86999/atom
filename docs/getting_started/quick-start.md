@@ -70,6 +70,8 @@ then **Create sample document**. This saves a fictional five-row spreadsheet
 and a calculation in your workspace. Choose **Open sample assignment** and
 download the DOCX. Compare the total, **232,990.00 USD**, with the five prices
 in the [sample CSV](../../sample-workspace/sample_quote.csv).
+Under **Review evidence**, look for `atom_sample_1e02e1384baa.csv` and five
+rows. The sample uses its own filename to keep existing workbooks separate.
 
 The browser exercise uses your current sign-in. It sends no email and creates
 no employee. If the request times out, check **Assignments** for *Sum Price

@@ -5,8 +5,9 @@ Run this against a normally started local app:
 
     make sample
 
-It creates one employee, uploads ``sample-workspace/sample_quote.csv``, records
-two editable lessons, starts one grounded calculation/document job, resolves the
+It creates one employee, uploads the bundled ``sample-workspace/sample_quote.csv``
+under the collision-isolated name ``atom_sample_1e02e1384baa.csv``, records two
+editable lessons, starts one grounded calculation/document job, resolves the
 only compatible field mapping when the planner asks, and prints the assignment
 URL. No cloud credential, live send or direct database write is used.
 """
@@ -25,6 +26,16 @@ import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CSV = ROOT / "sample-workspace" / "sample_quote.csv"
+BUNDLED_SAMPLE_NAME = "sample_quote.csv"
+BUNDLED_SAMPLE_REVISION = "1e02e1384baa9af5c53d37b0ab7d993ff1f87182"
+ATOM_SAMPLE_NAME = "atom_sample_1e02e1384baa.csv"
+
+
+def upload_name(name: str, revision: str) -> str:
+    """Isolate the shipped sample without renaming custom uploads."""
+    if name == BUNDLED_SAMPLE_NAME and revision == BUNDLED_SAMPLE_REVISION:
+        return ATOM_SAMPLE_NAME
+    return name
 
 
 def _unwrap(body):
@@ -240,11 +251,12 @@ def main() -> int:
     mime = mimetypes.guess_type(args.csv.name)[0] or "text/csv"
     uploaded_bytes = args.csv.read_bytes()
     revision = hashlib.sha1(uploaded_bytes).hexdigest()
+    name = upload_name(args.csv.name, revision)
     # A catalog row can exist after an upload fails later in ingestion.
     # Confirm the content-addressed upload before trusting its workbook entry.
     status, uploaded = request(
         session, "POST", f"{base}/api/documents/upload",
-        files={"file": (args.csv.name, uploaded_bytes, mime)})
+        files={"file": (name, uploaded_bytes, mime)})
     if status not in (200, 201):
         message = f"REFUSED: upload returned {status}: {uploaded}"
         if 500 <= status < 600:
@@ -257,7 +269,7 @@ def main() -> int:
             )
         raise SystemExit(message)
 
-    source = find_source(session, base, args.csv.name, revision)
+    source = find_source(session, base, name, revision)
     agent_id = find_agent(
         session, base, "Sample Quote Analyst", workspace_id)
     teach(session, base, agent_id)

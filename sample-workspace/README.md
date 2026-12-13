@@ -10,6 +10,8 @@ During onboarding choose **Set up without a model**, then **Create sample
 document**. Open the sample assignment and compare the downloaded document
 with [the five source rows](sample_quote.csv). Their prices add up to
 **232,990.00 USD**. This saves the file and assignment in your workspace.
+Look for `atom_sample_1e02e1384baa.csv` in **Review evidence**. Both setup
+paths use this name so the sample leaves your own `sample_quote.csv` active.
 The command below also sets up an employee with editable lessons.
 
 ## Run it
@@ -23,7 +25,7 @@ make sample
 The loader uses only the public product API:
 
 1. sign in as the local admin;
-2. confirm the upload of `sample_quote.csv` and resolve its exact catalog revision;
+2. upload the bundled CSV as `atom_sample_1e02e1384baa.csv` and verify its revision;
 3. create or reuse **Sample Quote Analyst** in the authenticated scope;
 4. add any missing sample lessons — the quote method and the document format;
 5. start or reopen the same assignment: sum `Price`, cite the source, render a DOCX;

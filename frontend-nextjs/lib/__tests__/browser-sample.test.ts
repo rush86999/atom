@@ -8,7 +8,15 @@ const SHA = '1e02e1384baa9af5c53d37b0ab7d993ff1f87182';
 const DECOY_BEFORE = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const DECOY_AFTER = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const RUN_ID = '9b2f6b1a-7c4d-4e2f-8a1b-3c5d7e9f1a2b';
-const SOURCES_URL = '/api/assignments/sources?query=sample_quote.csv&limit=20';
+const DOCUMENT_ID = 'doc1';
+const DECOY_DOCUMENT_ID = 'doc1-decoy';
+const SAMPLE_FILE = 'atom_sample_1e02e1384baa.csv';
+const SAMPLE_SHEET = 'atom_sample_1e02e1384baa';
+const SAMPLE_DATASET = 'upload_atom_sample_1e02e1384baa__atom_sample_1e02e1384baa';
+const LEGACY_FILE = 'sample_quote.csv';
+const LEGACY_SHEET = 'sample_quote';
+const LEGACY_DATASET = 'upload_sample_quote__sample_quote';
+const SOURCES_URL = `/api/assignments/sources?query=${SAMPLE_FILE}&limit=20`;
 const COLUMNS = ['Item', 'Price', 'Currency', 'Status', 'Qualification'];
 const originalFetch = (globalThis as any).fetch;
 const originalFormData = (globalThis as any).FormData;
@@ -26,16 +34,35 @@ function json(body: unknown, ok = true, status = ok ? 200 : 500) {
   return { ok, status, json: async () => body };
 }
 
-function source(version: string) {
+function source(version: string, externalId: string) {
   return {
-    filename: 'sample_quote.csv',
-    file_name: 'sample_quote.csv',
+    filename: SAMPLE_FILE,
+    file_name: SAMPLE_FILE,
     source_version: version,
     kind: 'workbook',
     source: 'upload',
-    external_id: `sha1:${version}`,
-    sheet: 'sample_quote',
-    dataset_name: 'upload_sample_quote__sample_quote',
+    external_id: externalId,
+    sheet: SAMPLE_SHEET,
+    dataset_name: SAMPLE_DATASET,
+    row_count: 5,
+    columns: COLUMNS,
+  };
+}
+
+function sampleSource(externalId: string) {
+  return source(SHA, externalId);
+}
+
+function legacySource() {
+  return {
+    filename: LEGACY_FILE,
+    file_name: LEGACY_FILE,
+    source_version: SHA,
+    kind: 'workbook',
+    source: 'upload',
+    external_id: `sha1:${SHA}`,
+    sheet: LEGACY_SHEET,
+    dataset_name: LEGACY_DATASET,
     row_count: 5,
     columns: COLUMNS,
   };
@@ -74,10 +101,17 @@ function mockSuccessfulFlow(createResponse = json({ run_id: RUN_ID })) {
     const url = urlOf(input);
 
     if (method === 'POST' && url === '/api/documents/upload') {
-      return json({ id: 'doc1' });
+      return json({ id: DOCUMENT_ID });
     }
     if (method === 'GET' && url === SOURCES_URL) {
-      return json([source(DECOY_BEFORE), source(SHA), source(DECOY_AFTER)]);
+      return json([
+        source(DECOY_BEFORE, `sha1:${DECOY_BEFORE}`),
+        legacySource(),
+        sampleSource(`atom-sample:${SHA}`),
+        sampleSource(`atom-sample:${DECOY_DOCUMENT_ID}`),
+        sampleSource(`atom-sample:${DOCUMENT_ID}`),
+        source(DECOY_AFTER, `sha1:${DECOY_AFTER}`),
+      ]);
     }
     if (method === 'POST' && url === '/api/assignments') {
       return createResponse;
@@ -118,13 +152,13 @@ test('returns the assignment run id after uploading the sample and selecting its
 
   expect(formEntries).toHaveLength(1);
   expect(formEntries[0].name).toBe('file');
-  expect(formEntries[0].filename).toBe('sample_quote.csv');
+  expect(formEntries[0].filename).toBe(SAMPLE_FILE);
   await expect(sha1(formEntries[0].blob)).resolves.toBe(SHA);
 
   const body = bodyOf(creates[0]);
   expect(body).toMatchObject({
     calculation: { aggregate: { operation: 'sum', value_column: 'Price' } },
-    idempotency_key: `sample-browser-v1:${SHA}`,
+    idempotency_key: `sample-browser-v2:${SHA}`,
   });
 
   expect(body.sources).toEqual([
@@ -132,9 +166,9 @@ test('returns the assignment run id after uploading the sample and selecting its
       kind: 'workbook',
       source: 'upload',
       source_version: SHA,
-      external_id: `sha1:${SHA}`,
-      sheet: 'sample_quote',
-      dataset_name: 'upload_sample_quote__sample_quote',
+      external_id: `atom-sample:${DOCUMENT_ID}`,
+      sheet: SAMPLE_SHEET,
+      dataset_name: SAMPLE_DATASET,
     },
   ]);
   expect(Object.keys(body.sources[0]).sort()).toEqual([
@@ -150,6 +184,13 @@ test('returns the assignment run id after uploading the sample and selecting its
   ]);
 
   const bodyJson = JSON.stringify(body);
+  expect(body.sources[0].external_id).toBe(`atom-sample:${DOCUMENT_ID}`);
+  expect(bodyJson).not.toContain(`sha1:${SHA}`);
+  expect(bodyJson).not.toContain(`atom-sample:${SHA}`);
+  expect(bodyJson).not.toContain(`atom-sample:${DECOY_DOCUMENT_ID}`);
+  expect(bodyJson).not.toContain(LEGACY_FILE);
+  expect(bodyJson).not.toContain(LEGACY_SHEET);
+  expect(bodyJson).not.toContain(LEGACY_DATASET);
   expect(bodyJson).not.toContain(DECOY_BEFORE);
   expect(bodyJson).not.toContain(DECOY_AFTER);
   expect(bodyJson).not.toMatch(/agent|outbound/i);

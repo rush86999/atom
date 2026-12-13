@@ -130,6 +130,7 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
     lessons = []
     submitted_keys = []
     uploads = []
+    upload_names = []
     runs = {}
 
     def request(_session, method, url, **kwargs):
@@ -144,6 +145,7 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
             from hashlib import sha1
             name, data, _ = kwargs["files"]["file"]
             uploads.append(data)
+            upload_names.append(name)
             entry = {"file_name": name, "source_version": sha1(data).hexdigest(),
                      "dataset_name": "sample", "external_id": "fixture"}
             if entry not in catalog:
@@ -172,6 +174,7 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
     assert main() == 0
     assert main() == 0
     assert len(uploads) == 2
+    assert upload_names == ["sample_quote.csv", "sample_quote.csv"]
     assert len(catalog) == 1 and len(lessons) == 2 and len(runs) == 1
     assert submitted_keys[0] == submitted_keys[1]
 
@@ -179,6 +182,63 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
     assert main() == 0
     assert len(catalog) == 2 and len(lessons) == 2 and len(runs) == 2
     assert submitted_keys[2] != submitted_keys[0]
+    assert upload_names == ["sample_quote.csv"] * 3
+
+
+def test_sample_bundled_upload_uses_collision_free_filename(monkeypatch):
+    from hashlib import sha1
+
+    sample = runpy.run_path(str(REPO_ROOT / "scripts" / "load_sample_workspace.py"))
+    main = sample["main"]
+    base = "http://sample.test"
+    bundled = REPO_ROOT / "sample-workspace" / "sample_quote.csv"
+    assert sha1(bundled.read_bytes()).hexdigest() == (
+        "1e02e1384baa9af5c53d37b0ab7d993ff1f87182")
+    catalog = []
+    lessons = []
+    uploads = []
+
+    def request(_session, method, url, **kwargs):
+        path = url.removeprefix(base)
+        if path == "/api/auth/login":
+            return 200, {"access_token": "fixture"}
+        if path == "/api/auth/me":
+            return 200, {"workspace_id": "sample"}
+        if path == "/api/assignments/sources":
+            return 200, catalog
+        if path == "/api/documents/upload":
+            name, data, _ = kwargs["files"]["file"]
+            uploads.append((name, data))
+            entry = {"file_name": name, "source_version": sha1(data).hexdigest(),
+                     "dataset_name": "sample", "external_id": "fixture"}
+            catalog.append(entry)
+            return 201, {}
+        if path == "/api/agents/":
+            return 200, {"data": [{"id": "sample-agent",
+                                   "name": "Sample Quote Analyst"}]}
+        if path == "/api/maturity/agents/sample-agent/lessons":
+            return 200, {"lessons": lessons}
+        if path == "/api/agents/sample-agent/teach":
+            lessons.append({"scope": "global", **kwargs["json"]})
+            return 200, {}
+        if path == "/api/assignments" and method == "POST":
+            return 200, {"run_id": "bundled-run"}
+        if path.startswith("/api/assignments/bundled-run"):
+            return 200, {"assignment": {"status": "completed"}}
+        pytest.fail(f"Unexpected request {method} {path}")
+
+    monkeypatch.setitem(main.__globals__, "request", request)
+    monkeypatch.setitem(main.__globals__, "verify_sample_document",
+                        lambda *_: {"sha256": "fixture"})
+    monkeypatch.setattr(sys, "argv", [
+        "load_sample_workspace.py", "--backend", base,
+        "--csv", str(bundled), "--password", "fixture-password"])
+
+    assert main() == 0
+    assert [name for name, _ in uploads] == ["atom_sample_1e02e1384baa.csv"]
+    assert uploads[0][1] == bundled.read_bytes()
+    assert catalog[0]["file_name"] == "atom_sample_1e02e1384baa.csv"
+
 
 def test_sample_source_uses_the_uploaded_revision(monkeypatch):
     sample = runpy.run_path(str(REPO_ROOT / "scripts" / "load_sample_workspace.py"))

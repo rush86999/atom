@@ -1,7 +1,7 @@
 const REVISION = "1e02e1384baa9af5c53d37b0ab7d993ff1f87182";
-const SAMPLE_FILE_NAME = "sample_quote.csv";
-const SAMPLE_SHEET = "sample_quote";
-const SAMPLE_DATASET_NAME = "upload_sample_quote__sample_quote";
+const SAMPLE_FILE_NAME = "atom_sample_1e02e1384baa.csv";
+const SAMPLE_SHEET = "atom_sample_1e02e1384baa";
+const SAMPLE_DATASET_NAME = "upload_atom_sample_1e02e1384baa__atom_sample_1e02e1384baa";
 const SAMPLE_ROW_COUNT = 5;
 const SAMPLE_COLUMN = "Price";
 
@@ -41,7 +41,10 @@ async function request<T>(url: string, init: RequestInit, timeoutMs: number): Pr
   }
 }
 
-function matchesSampleSource(value: unknown): value is Record<string, unknown> {
+function matchesSampleSource(
+  value: unknown,
+  expectedExternalId: string
+): value is Record<string, unknown> {
   if (!value || typeof value !== "object") return false;
   const s = value as Record<string, unknown>;
   return (
@@ -49,7 +52,7 @@ function matchesSampleSource(value: unknown): value is Record<string, unknown> {
     s.source_version === REVISION &&
     s.kind === "workbook" &&
     s.source === "upload" &&
-    s.external_id === `sha1:${REVISION}` &&
+    s.external_id === expectedExternalId &&
     s.sheet === SAMPLE_SHEET &&
     s.dataset_name === SAMPLE_DATASET_NAME &&
     s.row_count === SAMPLE_ROW_COUNT &&
@@ -58,7 +61,7 @@ function matchesSampleSource(value: unknown): value is Record<string, unknown> {
   );
 }
 
-async function findSampleSource(): Promise<Record<string, unknown>> {
+async function findSampleSource(expectedExternalId: string): Promise<Record<string, unknown>> {
   for (let attempt = 0; attempt < SOURCE_ATTEMPTS; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 1000));
     const sources = await request<unknown[]>(
@@ -66,7 +69,9 @@ async function findSampleSource(): Promise<Record<string, unknown>> {
       { method: "GET", headers: authHeaders(), credentials: "include" },
       SOURCES_TIMEOUT_MS
     );
-    const matches = sources.filter(matchesSampleSource);
+    const matches = sources.filter((source) =>
+      matchesSampleSource(source, expectedExternalId)
+    );
     if (matches.length === 1) return matches[0];
     if (matches.length > 1) throw new Error("Duplicate sources");
   }
@@ -84,7 +89,8 @@ export async function createBrowserSample(): Promise<string> {
     );
     if (typeof upload.id !== "string" || upload.id.trim() === "") throw new Error("Upload failed");
 
-    const sampleSource = await findSampleSource();
+    const expectedExternalId = `atom-sample:${upload.id}`;
+    const sampleSource = await findSampleSource(expectedExternalId);
     const objective = "Sum Price for the sample quote sheet";
     const assignmentPayload = {
       objective,
@@ -99,7 +105,7 @@ export async function createBrowserSample(): Promise<string> {
       deliverables: [{ kind: "document", description: objective }],
       calculation: { aggregate: { operation: "sum", value_column: SAMPLE_COLUMN } },
       task_context: { business_category: "sales", qualification: "sample" },
-      idempotency_key: `sample-browser-v1:${REVISION}`,
+      idempotency_key: `sample-browser-v2:${REVISION}`,
     };
     const assignment = await request<{ run_id: string }>(
       apiUrl("/api/assignments"),
