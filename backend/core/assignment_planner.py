@@ -173,6 +173,9 @@ def _source_step(
         for key in ("columns", "filters", "max_rows"):
             if source.get(key) is not None:
                 inputs[key] = source[key]
+    if adapter == "dataset.read" and source.get("formula_column"):
+        inputs.update(
+            formula_column=source["formula_column"], formula_row=source["formula_row"])
     if aggregate:
         inputs["operation"] = str(
             aggregate.get("operation") or "sum").strip().lower()

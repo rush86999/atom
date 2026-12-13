@@ -10908,6 +10908,31 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
         load_formulas_for_parquet(path), row_numbers)
     source = _connected_source_block(resolved, binding)
     source_label = _source_label(source)
+    formula_proof = None
+    if inputs.get("formula_column") is not None or inputs.get("formula_row") is not None:
+        from core.assignment_formula_evidence import (
+            FormulaEvidenceError, connected_workbook_formula_evidence,
+        )
+
+        formula_column = inputs.get("formula_column")
+        formula_row = inputs.get("formula_row")
+        sheet_columns = [column for column in physical if column != "__sheet_row"]
+        try:
+            if (not isinstance(formula_column, str)
+                    or sheet_columns.count(formula_column) != 1
+                    or type(formula_row) is not int
+                    or sum(row["__sheet_row"] == formula_row for row in rows) != 1):
+                raise FormulaEvidenceError(
+                    "The formula must identify one selected source row and an exact column.")
+            formula_proof = await connected_workbook_formula_evidence(
+                resolved, formula_row, sheet_columns.index(formula_column) + 1)
+        except FormulaEvidenceError as exc:
+            raise NeedsContext({
+                "concept": "formula_result",
+                "reason": str(exc),
+                "question": "Which authorized workbook cell should supply the calculation?",
+                "kind": "missing_evidence",
+            }) from exc
     truncated = matched > limit
     coverage = dict(source.get("coverage") or {})
     expected_count = coverage.get(
@@ -10922,6 +10947,7 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
     resource_id = str(source.get("resource_id") or "")
     version = str(source.get("source_version") or "")
     return {
+        **({"formula_proof": _json_safe(formula_proof)} if formula_proof else {}),
         "status": "applied",
         "summary": (
             f"read {len(rows)} of {matched} matching row(s) from "
@@ -11561,7 +11587,6 @@ async def _workbook_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
     import openpyxl
 
     formula_column = str(inputs.get("formula_column") or "").strip()
-    formula_content = None
     if formula_column:
         from io import BytesIO
         from core.xlsx_openpyxl_compat import openpyxl_compatible_bytes
@@ -11707,69 +11732,23 @@ async def _workbook_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dic
                 "checked_evidence": [f"matched_count={len(records)}"],
                 "kind": "missing_evidence",
             })
-        row_number = records[0][0]
-        from openpyxl.utils import get_column_letter
-        from core.formula_engine import CellBook, evaluate_reference, workbook_grid_from_bytes
+        from core.assignment_formula_evidence import (
+            FormulaEvidenceError, workbook_formula_evidence,
+        )
 
-        grid = workbook_grid_from_bytes(formula_content, sheet_name=sheet.title)
-        slot = grid.get(" ".join(str(sheet.title).lower().split()), {})
-        formulas = slot.get("formulas", {})
-        values = slot.get("values", {})
-        cell = f"{get_column_letter(formula_index + 1)}{row_number}"
-        formula = formulas.get(cell)
-        if not formula:
-            raise NeedsContext({
-                "concept": "formula_cell",
-                "reason": f"{sheet.title}!{cell} is not a formula cell",
-                "question": "Which formula cell should be evaluated?",
-                "checked_evidence": [f"cell={sheet.title}!{cell}"],
-                "kind": "missing_evidence",
-            })
-        cached = values.get(cell)
-        book = CellBook(
-            name=sheet.title, formulas=formulas, values=values,
-            source="workbook", formula_cells=slot.get("formula_cells"))
-        result = evaluate_reference(
-            sheet.title, cell, book, row_of_interest=row_number, cached_value=cached)
-        computed = result.value
-        if result.status != "computed" or computed is None or not computed.is_finite():
+        try:
+            formula_proof = await asyncio.to_thread(
+                workbook_formula_evidence, formula_content, sheet.title,
+                records[0][0], formula_index + 1, content_hash)
+        except FormulaEvidenceError as exc:
             raise NeedsContext({
                 "concept": "formula_result",
-                "reason": f"{sheet.title}!{cell} could not be computed",
-                "question": "Should the formula be evaluated from another source?",
-                "checked_evidence": [f"cell={sheet.title}!{cell}"],
+                "reason": str(exc),
+                "question": "Which workbook cell should supply the calculation?",
                 "kind": "missing_evidence",
-            })
-        if cached not in (None, ""):
-            try:
-                cache_agrees = computed == Decimal(str(cached))
-            except InvalidOperation:
-                cache_agrees = False
-            if not cache_agrees:
-                raise NeedsContext({
-                    "concept": "formula_cache",
-                    "reason": (
-                        f"computed value for {sheet.title}!{cell} does not "
-                        "match the cached value"),
-                    "question": "Which workbook revision should be authoritative?",
-                    "checked_evidence": [
-                        f"computed={computed}", f"cached={cached}",
-                        f"sha256={content_hash}"],
-                    "kind": "missing_evidence",
-                })
-        formula_proof = {
-            "cell": f"{sheet.title}!{cell}",
-            "formula": formula,
-            "computation": str(computed),
-            "dependencies": [
-                dependency.to_dict()
-                for dependency in (result.dependencies or [])],
-            "steps": _json_safe(result.steps),
-            "cached_value": result.cached_value,
-            "workbook_revision": content_hash,
-        }
+            }) from exc
     return {
-        **({"formula_proof": formula_proof} if formula_proof else {}),
+        **({"formula_proof": _json_safe(formula_proof)} if formula_proof else {}),
         "status": "applied",
         "summary": (
             f"read {min(len(records), limit)} of {len(records)} matching "
