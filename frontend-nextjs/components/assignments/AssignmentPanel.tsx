@@ -3256,6 +3256,8 @@ export function AssignmentPanel({
               ['order_shipping_charge_mismatch', 'Purchase order shipping charge did not match the bill.'],
               ['order_total_mismatch', 'Purchase order total did not match the bill.'],
               ['order_received_quantity_mismatch', 'Check the received quantity on each purchase order line against the order and linked receipts.'],
+              ['order_bill_link_mismatch', 'Compare the purchase order linked bill with the original bill ID, number and total.'],
+              ['order_receipt_link_mismatch', 'Compare the purchase order receipt list against the selected deliveries, including split receipts.'],
               ['receipt_bill_link_mismatch', "Check the receipt's billing status and linked bill lines, as well as the bill ID, supplier, currency and purchase order against the original bill."],
               ['receipt_bill_total_mismatch', 'Compare the linked bill total on the receipt with the original bill total, not the balance due.'],
               ['bill_order_line_link', 'Check each bill line against its purchase order line.'],

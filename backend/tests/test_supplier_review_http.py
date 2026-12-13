@@ -353,3 +353,97 @@ async def test_supplier_review_matches_optional_bill_number(
         assert result["error_kind"] == "review_required"
         assert result["review_code"] == expected_review_code
         assert not result.get("read_receipt")
+
+
+async def _review_supplier_order_links(
+        monkeypatch, order_bills, order_purchasereceives):
+    shared = {"vendor_id": "42", "currency_code": "CAD"}
+    product = {"item_id": "21", "unit": "kg"}
+    order_line_id = "line-22"
+    bill_line_id = "line-11"
+    order_lines = [dict(product, quantity=2, rate=17.50, item_total=35,
+                        line_item_id=order_line_id)]
+    bill_lines = [dict(product, quantity=2, rate=17.50, item_total=35,
+                       line_item_id=bill_line_id,
+                       purchaseorder_item_id=order_line_id)]
+    bill = dict(shared, bill_id="11",
+                purchaseorders=[{"purchaseorder_id": "22"}],
+                line_items=bill_lines, tax_total=3, total=38,
+                is_inclusive_tax=False)
+    order = dict(shared, purchaseorder_id=22, line_items=order_lines,
+                 bills=order_bills, purchasereceives=order_purchasereceives)
+    records = {
+        "/books/v3/bills/11": {"bill": bill},
+        "/inventory/v1/purchaseorders/22": {"purchaseorder": order},
+    }
+    for rid, qty in [("33", 0.75), ("44", 1.25)]:
+        receive = dict(
+            receive_id=rid, purchaseorder_id="22", status="received",
+            vendor_id="42", line_items=[dict(
+                product, quantity=qty, rate=17.5,
+                line_item_id="line-%s" % rid,
+                bill_line_items=[dict(bill_item_id=bill_line_id,
+                                      quantity=qty)])])
+        records[f"/inventory/v1/purchasereceives/{rid}"] = {
+            "purchase_receive": receive}
+    seen = []
+
+    def respond(request):
+        assert request.method == "GET"
+        assert request.url.host == "www.zohoapis.ca"
+        assert request.url.params["organization_id"] == "99"
+        seen.append(request.url.path)
+        return httpx.Response(200, json=dict(code=0, **records[request.url.path]))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        service = object.__new__(books.ZohoBooksService)
+        service.base_url = "https://www.zohoapis.ca/books/v3"
+        service.client = client
+        monkeypatch.setattr(service, "_get_active_token", AsyncMock(return_value="synthetic"))
+        monkeypatch.setattr(books, "ZohoBooksService", lambda *a: service)
+        monkeypatch.setattr(inventory, "_get_active_token", AsyncMock(return_value="synthetic"))
+        monkeypatch.setattr(inventory, "_inventory_base", AsyncMock(
+            return_value="https://www.zohoapis.ca/inventory/v1"))
+        monkeypatch.setattr(inventory, "client", client)
+        result = await action_registry.execute_action(
+            "connected.books.review_supplier_bill",
+            dict(organization_id="99", bill_id="11", purchaseorder_id="22",
+                 receive_ids=["33", "44"]),
+            dict(user_id="user", tenant_id="tenant", workspace_id="workspace",
+                 organization_id="99"))
+    return result, seen, records
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "order_bills, order_purchasereceives, expected_review_code",
+    [
+        ([{"bill_id": "11", "total": 38}],
+         [{"receive_id": 44}, {"receive_id": 33}], None),
+        ([{"bill_id": "12", "total": 38}],
+         [{"receive_id": 44}, {"receive_id": 33}],
+         "order_bill_link_mismatch"),
+        ([{"bill_id": "11", "total": 39}],
+         [{"receive_id": 44}, {"receive_id": 33}],
+         "order_bill_link_mismatch"),
+        ([{"bill_id": "11", "total": 38}],
+         [{"receive_id": 44}], "order_receipt_link_mismatch"),
+    ],
+)
+async def test_supplier_review_matches_order_links(
+        monkeypatch, order_bills, order_purchasereceives, expected_review_code):
+    result, seen, records = await _review_supplier_order_links(
+        monkeypatch, order_bills, order_purchasereceives)
+    assert sorted(seen) == sorted(records)
+    if expected_review_code is None:
+        assert result["status"] == "success", result
+        assert result["data"]["total"] == "38.00"
+        assert result["data"]["currency"] == "CAD"
+        assert "bill" not in result["data"]
+        assert {str(r["resource_id"]) for r in result["data"]["sources"]} == {
+            "11", "22", "33", "44"}
+    else:
+        assert result["status"] == "error"
+        assert result["error_kind"] == "review_required"
+        assert result["review_code"] == expected_review_code
+        assert not result.get("read_receipt")

@@ -1232,3 +1232,187 @@ async def test_line_link_failures_use_exact_review_messages():
     assert str(exc.value) == "receipt bill line link requires review"
     assert "missing-line" not in str(exc.value)
     assert records == original
+
+
+@pytest.mark.parametrize(
+    "order_overrides",
+    [
+        {"bills": [{"bill_id": "999"}]},
+        {"purchasereceives": [{"receive_id": "999"}]},
+    ],
+    ids=["bills", "purchasereceives"],
+)
+async def test_order_linked_id_set_mismatch_requires_review(
+    monkeypatch, order_overrides
+):
+    order = _order(**order_overrides)
+    calls = _patch_reads(monkeypatch, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+    assert calls
+
+
+async def test_order_bills_matching_numeric_ids_success(monkeypatch):
+    bill = _bill(bill_number=501, total="43.00")
+    order = _order(
+        billed_status=1,
+        bills=[
+            {
+                "bill_id": 501,
+                "bill_number": 501,
+                "organization_id": 123,
+                "vendor_id": VENDOR_ID,
+                "currency_code": "CAD",
+                "purchaseorder_id": 601,
+                "total": "43.00",
+            }
+        ],
+    )
+    _patch_reads(monkeypatch, bill=bill, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_success(result, [RECEIVE_ID])
+
+
+@pytest.mark.parametrize(
+    "bills",
+    [
+        [],
+        None,
+        "501",
+        [{"bill_id": "501"}, {"bill_id": "501"}],
+        [{"bill_id": "501", "status": "void"}],
+        [{}],
+        [{"bill_id": True}],
+        [{"bill_id": "501"}, {"bill_id": "999"}],
+    ],
+    ids=[
+        "empty", "null", "malformed", "duplicate", "void", "missing-id",
+        "boolean-id", "extra-id",
+    ],
+)
+async def test_order_bills_invalid_require_review(monkeypatch, bills):
+    order = _order(bills=bills)
+    _patch_reads(monkeypatch, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+
+
+@pytest.mark.parametrize(
+    "linked",
+    [
+        {"bill_number": "B-2"},
+        {"total": 44},
+        {"total": "invalid"},
+    ],
+    ids=["number", "total", "malformed-total"],
+)
+async def test_order_bill_number_or_total_mismatch_requires_review(
+    monkeypatch, linked
+):
+    bill = _bill(bill_number="B-1")
+    order = _order(bills=[dict({"bill_id": BILL_ID}, **linked)])
+    _patch_reads(monkeypatch, bill=bill, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+
+
+async def test_order_purchasereceives_match_split_receipts_numeric_ids(
+    monkeypatch,
+):
+    receive_ids = ("11", "12", "13")
+    receipts = {
+        "11": _receipt("11", 3),
+        "12": _receipt("12", 3),
+        "13": _receipt("13", 4),
+    }
+    order = _order(
+        purchasereceives=[
+            {"receive_id": 13},
+            {"receipt_id": 11},
+            {"purchase_receive_id": "12"},
+        ]
+    )
+    _patch_reads(monkeypatch, order=order, receipts=receipts)
+
+    result = await _execute(_args(receive_ids=receive_ids), _context())
+
+    _assert_success(result, list(receive_ids))
+
+
+@pytest.mark.parametrize(
+    "receives",
+    [
+        [],
+        None,
+        "11",
+        [{"receive_id": "11"}, {"receive_id": "11"}],
+        [{"receive_id": "11", "status": "void"}],
+        [{}],
+        [{"receive_id": "11"}, {"receive_id": "12"}],
+    ],
+    ids=[
+        "empty", "null", "malformed", "duplicate", "void", "missing-id",
+        "extra-id",
+    ],
+)
+async def test_order_purchasereceives_invalid_require_review(
+    monkeypatch, receives
+):
+    order = _order(purchasereceives=receives)
+    _patch_reads(monkeypatch, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+
+
+@pytest.mark.parametrize(
+    "receives, expected",
+    [
+        ([{"receive_id": "11"}], "review"),
+        ([{"receive_id": "11"}, {"receive_id": "12"}], "review"),
+        (
+            [
+                {"receive_id": "12"},
+                {"receive_id": "11"},
+                {"receive_id": "13"},
+            ],
+            "success",
+        ),
+        (
+            [
+                {"receive_id": "11"},
+                {"receive_id": "12"},
+                {"receive_id": "14"},
+            ],
+            "review",
+        ),
+    ],
+    ids=["missing", "subset", "shuffled-match", "wrong-extra"],
+)
+async def test_order_purchasereceive_set_must_match_split_receipts(
+    monkeypatch, receives, expected
+):
+    receive_ids = ("11", "12", "13")
+    receipts = {
+        "11": _receipt("11", 3),
+        "12": _receipt("12", 3),
+        "13": _receipt("13", 4),
+    }
+    order = _order(purchasereceives=receives)
+    _patch_reads(monkeypatch, order=order, receipts=receipts)
+
+    result = await _execute(_args(receive_ids=receive_ids), _context())
+
+    if expected == "success":
+        _assert_success(result, list(receive_ids))
+    else:
+        _assert_review(result)

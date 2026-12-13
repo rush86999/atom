@@ -268,6 +268,76 @@ _ORDER_RECEIVED_QTY_REVIEW = (
 )
 _BILL_PO_LINE_LINK_REVIEW = "bill purchase order line link requires review"
 _RECEIPT_BILL_LINE_LINK_REVIEW = "receipt bill line link requires review"
+_ORDER_BILL_LINK_REVIEW = "purchase order bills require review"
+_ORDER_BILL_TOTAL_REVIEW = "purchase order linked bill total requires review"
+_ORDER_RECEIVE_LINK_REVIEW = (
+    "purchase order purchasereceives require review"
+)
+
+
+def _check_linked_bill(
+    linked, context, bill_id, bill_number, organization_id, bill_total,
+    order_vendor_id, order_currency, order_po_id,
+    link_message=_BILL_LINK_REVIEW,
+    total_message=_RECEIPT_BILL_TOTAL_REVIEW,
+):
+    try:
+        linked_bill_id = _text(linked.get("bill_id"), "bill_id")
+        _check_org(linked, organization_id, context)
+    except ValueError:
+        raise ValueError(link_message)
+    if linked_bill_id != bill_id:
+        raise ValueError(link_message)
+    linked_bill_number = linked.get("bill_number", _MISSING)
+    try:
+        if bill_number is not _MISSING and _present(bill_number):
+            bill_number = _text(bill_number, "bill_number")
+        else:
+            bill_number = _MISSING
+        if linked_bill_number is not _MISSING and _present(linked_bill_number):
+            linked_bill_number = _text(
+                linked_bill_number, context + " bill_number"
+            )
+        else:
+            linked_bill_number = _MISSING
+    except ValueError:
+        raise ValueError(link_message)
+    if (
+        bill_number is not _MISSING
+        and linked_bill_number is not _MISSING
+        and bill_number != linked_bill_number
+    ):
+        raise ValueError(link_message)
+
+    try:
+        linked_vendor = _alias_text(
+            linked, ("vendor_id",), context + " vendor_id", required=False
+        )
+        if linked_vendor is not _MISSING and linked_vendor != order_vendor_id:
+            raise ValueError("vendor conflict")
+        linked_currency = _alias_text(
+            linked, ("currency_code", "currency"), context + " currency",
+            required=False,
+        )
+        if linked_currency is not _MISSING and linked_currency != order_currency:
+            raise ValueError("currency conflict")
+        if any(
+            _present(linked.get(key))
+            for key in _DIRECT_PO_KEYS + _LIST_PO_KEYS
+        ):
+            if _bill_po_id(linked) != order_po_id:
+                raise ValueError("wrong purchase order link")
+    except ValueError:
+        raise ValueError(link_message)
+
+    raw_total = linked.get("total", _MISSING)
+    if raw_total is not _MISSING:
+        try:
+            linked_total = _decimal(raw_total, context + " linked bill total")
+        except ValueError:
+            raise ValueError(total_message)
+        if linked_total != bill_total:
+            raise ValueError(total_message)
 
 
 def _check_receipt_bills(
@@ -334,64 +404,79 @@ def _check_receipt_bills(
     if len(bills) != 1:
         raise ValueError(_BILL_LINK_REVIEW)
 
-    linked = bills[0]
-    try:
-        linked_bill_id = _text(linked.get("bill_id"), "bill_id")
-        _check_org(linked, organization_id, context)
-    except ValueError:
-        raise ValueError(_BILL_LINK_REVIEW)
-    if linked_bill_id != bill_id:
-        raise ValueError(_BILL_LINK_REVIEW)
-    linked_bill_number = linked.get("bill_number", _MISSING)
-    try:
-        if bill_number is not _MISSING and _present(bill_number):
-            bill_number = _text(bill_number, "bill_number")
-        else:
-            bill_number = _MISSING
-        if linked_bill_number is not _MISSING and _present(linked_bill_number):
-            linked_bill_number = _text(
-                linked_bill_number, context + " bill_number"
-            )
-        else:
-            linked_bill_number = _MISSING
-    except ValueError:
-        raise ValueError(_BILL_LINK_REVIEW)
-    if (
-        bill_number is not _MISSING
-        and linked_bill_number is not _MISSING
-        and bill_number != linked_bill_number
-    ):
-        raise ValueError(_BILL_LINK_REVIEW)
+    _check_linked_bill(
+        bills[0], context, bill_id, bill_number, organization_id, bill_total,
+        order_vendor_id, order_currency, order_po_id,
+    )
 
-    try:
-        linked_vendor = _alias_text(
-            linked, ("vendor_id",), context + " vendor_id", required=False
-        )
-        if linked_vendor is not _MISSING and linked_vendor != order_vendor_id:
-            raise ValueError("vendor conflict")
-        linked_currency = _alias_text(
-            linked, ("currency_code", "currency"), context + " currency",
-            required=False,
-        )
-        if linked_currency is not _MISSING and linked_currency != order_currency:
-            raise ValueError("currency conflict")
-        if any(
-            _present(linked.get(key))
-            for key in _DIRECT_PO_KEYS + _LIST_PO_KEYS
-        ):
-            if _bill_po_id(linked) != order_po_id:
-                raise ValueError("wrong purchase order link")
-    except ValueError:
-        raise ValueError(_BILL_LINK_REVIEW)
 
-    raw_total = linked.get("total", _MISSING)
-    if raw_total is not _MISSING:
+def _check_order_bills(
+    order, context, bill_id, bill_number, organization_id, bill_total,
+    order_vendor_id, order_currency, order_po_id,
+):
+    if "bills" not in order:
+        return
+    bills = order.get("bills")
+    if not isinstance(bills, list) or not bills:
+        raise ValueError(_ORDER_BILL_LINK_REVIEW)
+    seen = set()
+    for index, linked in enumerate(bills, 1):
+        link_context = "%s bill %d" % (context, index)
+        if not isinstance(linked, dict):
+            raise ValueError(_ORDER_BILL_LINK_REVIEW)
         try:
-            linked_total = _decimal(raw_total, context + " linked bill total")
+            _reject_void(
+                linked, link_context, void_message=_ORDER_BILL_LINK_REVIEW
+            )
         except ValueError:
-            raise ValueError(_RECEIPT_BILL_TOTAL_REVIEW)
-        if linked_total != bill_total:
-            raise ValueError(_RECEIPT_BILL_TOTAL_REVIEW)
+            raise ValueError(_ORDER_BILL_LINK_REVIEW)
+        try:
+            linked_bill_id = _text(linked.get("bill_id"), "bill_id")
+        except ValueError:
+            raise ValueError(_ORDER_BILL_LINK_REVIEW)
+        if linked_bill_id in seen:
+            raise ValueError(_ORDER_BILL_LINK_REVIEW)
+        seen.add(linked_bill_id)
+        _check_linked_bill(
+            linked, link_context, bill_id, bill_number, organization_id,
+            bill_total, order_vendor_id, order_currency, order_po_id,
+            link_message=_ORDER_BILL_LINK_REVIEW,
+            total_message=_ORDER_BILL_TOTAL_REVIEW,
+        )
+    if seen != {bill_id}:
+        raise ValueError(_ORDER_BILL_LINK_REVIEW)
+
+
+def _check_order_receives(order, context, receive_ids):
+    if "purchasereceives" not in order:
+        return
+    receives = order.get("purchasereceives")
+    if not isinstance(receives, list) or not receives:
+        raise ValueError(_ORDER_RECEIVE_LINK_REVIEW)
+    seen = set()
+    for index, linked in enumerate(receives, 1):
+        link_context = "%s purchase receive %d" % (context, index)
+        if not isinstance(linked, dict):
+            raise ValueError(_ORDER_RECEIVE_LINK_REVIEW)
+        try:
+            _reject_void(
+                linked, link_context, void_message=_ORDER_RECEIVE_LINK_REVIEW
+            )
+        except ValueError:
+            raise ValueError(_ORDER_RECEIVE_LINK_REVIEW)
+        try:
+            receive_id = _alias_text(
+                linked,
+                ("receive_id", "receipt_id", "purchase_receive_id"),
+                link_context + " receive_id",
+            )
+        except ValueError:
+            raise ValueError(_ORDER_RECEIVE_LINK_REVIEW)
+        if receive_id in seen:
+            raise ValueError(_ORDER_RECEIVE_LINK_REVIEW)
+        seen.add(receive_id)
+    if seen != set(receive_ids):
+        raise ValueError(_ORDER_RECEIVE_LINK_REVIEW)
 
 
 def _bool(value, field):
@@ -865,6 +950,13 @@ def normalize_supplier_evidence(bill, order, receipts, organization_id):
     receiving = _map_receipts(
         receipts, order_po_id, organization_id, order_vendor_id, currency,
         order_lines, bill_id, bill_number, total, bill_by_line_id,
+    )
+    _check_order_bills(
+        order, "order", bill_id, bill_number, organization_id, total,
+        order_vendor_id, currency, order_po_id,
+    )
+    _check_order_receives(
+        order, "order", [receipt["receive_id"] for receipt in receiving],
     )
 
     result = {
