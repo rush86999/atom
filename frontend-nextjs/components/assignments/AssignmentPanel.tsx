@@ -959,11 +959,21 @@ export function AssignmentPanel({
     (item) => item.run_id === selectedCorrectsRunId
   ) || null;
   const quoteSourceColumns = realSourceColumns(selectedSource);
-  const quotePriceColumns = (selectedSource?.numeric_columns || []).filter(
-    (column) =>
-      typeof column === "string" && column !== "" && !column.startsWith("_")
-      && (!quoteSourceColumns.length || quoteSourceColumns.includes(column))
-  );
+  const quotePriceColumns = [
+    ...new Set(
+      [
+        ...(selectedSource?.numeric_columns || []).filter(
+          (column) =>
+            typeof column === "string" && column !== "" && !column.startsWith("_")
+            && (!quoteSourceColumns.length || quoteSourceColumns.includes(column))
+        ),
+        ...quoteSourceColumns,
+      ].filter(
+        (column) =>
+          typeof column === "string" && column !== "" && !column.startsWith("_")
+      )
+    ),
+  ];
   const quoteHasClearCurrencyColumn = quoteSourceColumns.some(
     isClearCurrencyColumn
   );
@@ -1215,10 +1225,10 @@ export function AssignmentPanel({
             setError(
               quoteUseSourcePrices && !quotePriceMappingReady
                 ? quotePriceModeConfirmed
-                  ? "Choose an item column and numeric price column, then "
+                  ? "Choose an item column and price column, then "
                     + "confirm the entered quote currency before starting."
-                  : "Choose three different source columns for item, numeric "
-                    + "price and currency before starting."
+                  : "Choose three different source columns for item, price "
+                    + "and currency before starting."
                 : "Complete every quote item line and enter a three-letter "
                   + "currency, freight and tax (use 0 when a charge does not apply)."
             );
@@ -2097,8 +2107,10 @@ export function AssignmentPanel({
                   >
                     <p>
                       Choose approved selling prices per single unit. Item
-                      matches are exact and case-sensitive. Duplicate item rows
-                      or currency conflicts stop the quote; nothing is sent.
+                      matches are exact and case-sensitive. The price column
+                      can contain mixed values. Only the matched row must
+                      contain a numeric price. Duplicate item rows or
+                      currency conflicts stop the quote; nothing is sent.
                     </p>
                     <select
                       required
@@ -2128,10 +2140,10 @@ export function AssignmentPanel({
                           price_column: e.target.value,
                         }))}
                       className="w-full rounded border px-1.5 py-1"
-                      aria-label="Price lookup numeric price column"
+                      aria-label="Price lookup price column"
                       data-testid="assignment-quote-price-lookup-price-column"
                     >
-                      <option value="">Select numeric price column</option>
+                      <option value="">Select price column</option>
                       {quotePriceColumns.map((column) => (
                         <option key={column} value={column}>
                           {column}

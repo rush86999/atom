@@ -1399,7 +1399,7 @@ test("guided source prices require three distinct real columns and omit manual p
     external_id: "price-1",
     source_version: "v1",
     columns: ["Item", "SellingPrice", "Currency", "__row_id"],
-    numeric_columns: ["SellingPrice"],
+    numeric_columns: [],
   }]);
   (apiClient.post as jest.Mock).mockImplementation(
     async (_url, request) => launchResult(request));
@@ -1451,7 +1451,7 @@ test("guided source prices require three distinct real columns and omit manual p
   expect(within(item).getAllByRole("option").map((o) => o.textContent))
     .toEqual(["Select item column", "Item", "SellingPrice", "Currency"]);
   expect(within(price).getAllByRole("option").map((o) => o.textContent))
-    .toEqual(["Select numeric price column", "SellingPrice"]);
+    .toEqual(["Select price column", "Item", "SellingPrice", "Currency"]);
   expect(within(currency).getAllByRole("option").map((o) => o.textContent))
     .toEqual(["Select currency column", "Item", "SellingPrice", "Currency"]);
 
