@@ -4,6 +4,14 @@ This is the documented first-use fixture. It is deliberately small, local and
 deterministic: five fictional equipment rows, one numeric measure (`Price`), and
 a document deliverable. No connector, cloud key or outbound send is involved.
 
+## Try the calculation in the browser
+
+During onboarding choose **Set up without a model**, then **Create sample
+document**. Open the sample assignment and compare the downloaded document
+with [the five source rows](sample_quote.csv). Their prices add up to
+**232,990.00 USD**. This saves the file and assignment in your workspace.
+The command below also sets up an employee with editable lessons.
+
 ## Run it
 
 With the app started (`make dev`):

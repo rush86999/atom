@@ -63,6 +63,23 @@ The sample loader accepts an explicit password file through its CLI; run
 
 ## 4. Load the sample
 
+### Create a document from the browser
+
+On a fresh setup with the current checkout, choose **Set up without a model**,
+then **Create sample document**. This saves a fictional five-row spreadsheet
+and a calculation in your workspace. Choose **Open sample assignment** and
+download the DOCX. Compare the total, **232,990.00 USD**, with the five prices
+in the [sample CSV](../../sample-workspace/sample_quote.csv).
+
+The browser exercise uses your current sign-in. It sends no email and creates
+no employee. If the request times out, check **Assignments** for *Sum Price
+for the sample quote sheet* before trying again.
+
+### Create an employee and explore training
+
+Use this option if you already completed onboarding, want editable lessons,
+or are following the November snapshot.
+
 In a second terminal, from the same repository root:
 
 ~~~bash

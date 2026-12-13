@@ -7,8 +7,10 @@
  * fetch is mocked per-test; the toast hook is mocked to record calls.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { useRouter } from 'next/router';
+import { createBrowserSample } from '@/lib/browser-sample';
 import { OnboardingWizard } from '../OnboardingWizard';
 
 const mockToast = { toast: jest.fn(), dismiss: jest.fn(), toasts: [] as any[] };
@@ -16,6 +18,16 @@ jest.mock('@/components/ui/use-toast', () => ({
   useToast: () => mockToast,
   ToastProvider: ({ children }: { children: any }) => children,
 }));
+jest.mock('@/lib/browser-sample', () => ({
+  createBrowserSample: jest.fn(),
+}));
+jest.mock('next/router', () => ({
+  useRouter: jest.fn(),
+}));
+
+const mockCreateBrowserSample = createBrowserSample as jest.Mock;
+const mockUseRouter = useRouter as jest.Mock;
+const mockPush = jest.fn();
 
 const API_BASE = 'http://localhost:8000';
 
@@ -48,6 +60,9 @@ const renderWizard = (user: any = { first_name: 'Ada' }) => {
 describe('OnboardingWizard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCreateBrowserSample.mockReset();
+    mockPush.mockReset();
+    mockUseRouter.mockReturnValue({ push: mockPush });
     window.localStorage.setItem('token', 'onboarding-test-token');
     mockFetch([
       { match: '/api/onboarding/probe-ollama', res: () => ({ ok: false, status: 200 }) },
@@ -1178,6 +1193,7 @@ describe('OnboardingWizard', () => {
     });
     expect(mockOnUpdate).toHaveBeenCalledWith({ onboarding_completed: true });
     expect(mockOnClose).toHaveBeenCalledTimes(1);
+    expect(mockPush).not.toHaveBeenCalled();
 
     const post = (global.fetch as jest.Mock).mock.calls.find(
       ([url]: [string, RequestInit?]) => String(url).includes('/api/onboarding/update')
@@ -1263,5 +1279,179 @@ describe('OnboardingWizard', () => {
     expect(options).toEqual(
       expect.arrayContaining(['openai', 'openrouter', 'anthropic', 'deepseek', 'glm'])
     );
+  });
+
+  const goToReadyWithoutProvider = () => {
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Set up without a model/i }));
+  };
+
+  it('creates the browser sample only after the explicit action', async () => {
+    mockCreateBrowserSample.mockResolvedValue('run-123');
+    goToReadyWithoutProvider();
+
+    expect(screen.getByText(/fictional five-row CSV and assignment/i)).toBeInTheDocument();
+    expect(screen.getByText(/no model or send is needed/i)).toBeInTheDocument();
+    expect(screen.getByText(/USD 232,990\.00/i)).toBeInTheDocument();
+    expect(screen.getByText(/employee training/i)).toBeInTheDocument();
+    expect(mockCreateBrowserSample).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Create sample document/i })
+    );
+
+    expect(
+      await screen.findByRole('button', { name: /Open sample assignment/i })
+    ).toBeInTheDocument();
+    expect(mockCreateBrowserSample).toHaveBeenCalledTimes(1);
+    expect(mockCreateBrowserSample).toHaveBeenCalledWith();
+  });
+
+  it('locks duplicate create clicks and Back/finish while the sample is pending', async () => {
+    let resolveCreate: ((value: string) => void) | undefined;
+    const pending = new Promise<string>((resolve) => {
+      resolveCreate = resolve;
+    });
+    mockCreateBrowserSample.mockReturnValue(pending);
+    goToReadyWithoutProvider();
+
+    const create = screen.getByRole('button', {
+      name: /Create sample document/i,
+    });
+    fireEvent.click(create);
+    fireEvent.click(create);
+
+    expect(mockCreateBrowserSample).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole('button', { name: /Creating sample/i })
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Back$/i })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Start Automating' })
+    ).toBeDisabled();
+
+    resolveCreate?.('run-123');
+
+    expect(
+      await screen.findByRole('button', { name: /Open sample assignment/i })
+    ).toBeInTheDocument();
+  });
+
+  it('offers a generic retry without exposing the raw sample error', async () => {
+    mockCreateBrowserSample
+      .mockRejectedValueOnce(new Error('RAW BACKEND DETAIL'))
+      .mockResolvedValueOnce('run-123');
+    goToReadyWithoutProvider();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Create sample document/i })
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/Check Assignments first/i);
+    expect(alert).not.toHaveTextContent(/RAW BACKEND DETAIL/);
+
+    fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
+
+    expect(
+      await screen.findByRole('button', { name: /Open sample assignment/i })
+    ).toBeInTheDocument();
+    expect(mockCreateBrowserSample).toHaveBeenCalledTimes(2);
+  });
+
+  it('completes onboarding before routing to the created assignment', async () => {
+    mockCreateBrowserSample.mockResolvedValue('run/abc 123');
+    mockFetch([
+      { match: '/api/onboarding/update', res: () => ({ ok: true, json: {} }) },
+    ]);
+    goToReadyWithoutProvider();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Create sample document/i })
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Open sample assignment/i })
+    );
+
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith(
+        '/assignments?run=run%2Fabc%20123'
+      );
+    });
+    await waitFor(() => {
+      expect(mockOnClose).toHaveBeenCalled();
+    });
+    expect(mockOnUpdate).toHaveBeenCalledWith({ onboarding_completed: true });
+
+    const post = (global.fetch as jest.Mock).mock.calls.find(
+      ([url]: [string, RequestInit?]) =>
+        String(url).includes('/api/onboarding/update')
+    );
+    expect(JSON.parse(post[1].body)).toEqual({
+      completed: true,
+      step: 'completed',
+    });
+  });
+
+  it('does not route when the onboarding update fails', async () => {
+    mockCreateBrowserSample.mockResolvedValue('run-123');
+    mockFetch([
+      {
+        match: '/api/onboarding/update',
+        res: () => ({ ok: false, status: 500, json: {} }),
+      },
+    ]);
+    goToReadyWithoutProvider();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Create sample document/i })
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Open sample assignment/i })
+    );
+
+    await waitFor(() => {
+      expect(mockToast.toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Could not complete onboarding',
+          variant: 'destructive',
+        })
+      );
+    });
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(mockOnClose).not.toHaveBeenCalled();
+  });
+
+  it('ignores a sample result that resolves after the wizard closes', async () => {
+    let resolveCreate: ((value: string) => void) | undefined;
+    const pending = new Promise<string>((resolve) => {
+      resolveCreate = resolve;
+    });
+    mockCreateBrowserSample.mockReturnValue(pending);
+
+    const props = {
+      onClose: mockOnClose,
+      user: { first_name: 'Ada' },
+      onUpdate: mockOnUpdate,
+    };
+    const { rerender } = render(<OnboardingWizard isOpen {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Set up without a model/i }));
+    fireEvent.click(
+      screen.getByRole('button', { name: /Create sample document/i })
+    );
+
+    rerender(<OnboardingWizard isOpen={false} {...props} />);
+    await act(async () => {
+      resolveCreate?.('run-123');
+    });
+
+    expect(
+      screen.queryByRole('button', { name: /Open sample assignment/i })
+    ).not.toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });

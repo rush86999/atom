@@ -23,6 +23,7 @@ import {
     StarterCheckResult,
     ProviderCheckState,
 } from "@/lib/provider-checks";
+import { createBrowserSample } from "@/lib/browser-sample";
 
 interface OnboardingWizardProps {
     isOpen: boolean;
@@ -114,6 +115,35 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     const starterCheckRequestRef = useRef(0);
     const starterCheckBusyRef = useRef(false);
 
+    // Optional in-browser sample document. Nothing is created until the user
+    // explicitly asks for it on the Ready step.
+    const [sampleCreating, setSampleCreating] = useState(false);
+    const [sampleOpening, setSampleOpening] = useState(false);
+    const [sampleRunId, setSampleRunId] = useState<string | null>(null);
+    const [sampleError, setSampleError] = useState(false);
+    const [completing, setCompleting] = useState(false);
+    const sampleCreateRequestRef = useRef(0);
+    const sampleCreateBusyRef = useRef(false);
+    const sampleOpenRequestRef = useRef(0);
+    const sampleOpenBusyRef = useRef(false);
+    const completingBusyRef = useRef(false);
+    const dialogOpenRef = useRef(isOpen);
+
+    const resetSampleCreation = () => {
+        // Invalidate any in-flight create/open request too, so a late result
+        // cannot reappear or navigate after the user goes back or closes.
+        sampleCreateRequestRef.current += 1;
+        sampleCreateBusyRef.current = false;
+        sampleOpenRequestRef.current += 1;
+        sampleOpenBusyRef.current = false;
+        setSampleCreating(false);
+        setSampleOpening(false);
+        setSampleError(false);
+        setSampleRunId(null);
+    };
+
+    const sampleBusy = sampleCreating || sampleOpening || completing;
+
     const resetStarterCheck = () => {
         // Invalidate any in-flight sample too, so its result cannot land after
         // the model/provider changed, the user went back, or the dialog closed.
@@ -143,22 +173,28 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     };
 
     useEffect(() => {
+        dialogOpenRef.current = isOpen;
         if (isOpen) return;
         providerCheckRequestRef.current += 1;
         providerCheckBusyRef.current = false;
         setProviderChecking(false);
         setProviderCheck(null);
         resetStarterCheck();
+        resetSampleCreation();
     }, [isOpen]);
 
     const handleClose = () => {
+        dialogOpenRef.current = false;
         resetOllamaProbe();
         resetProviderCheck();
+        resetSampleCreation();
         onClose();
     };
 
     const handleBack = () => {
+        if (sampleBusy) return;
         resetProviderCheck();
+        resetSampleCreation();
         setActiveStep(Math.max(0, activeStep - 1));
     };
 
@@ -169,6 +205,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     };
 
     const handleNext = async () => {
+        if (sampleBusy) return;
         if (activeStep === steps.length - 1) {
             await completeOnboarding();
             return;
@@ -524,7 +561,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         }
     };
 
-    const completeOnboarding = async () => {
+    const completeOnboarding = async (redirectRunId?: string) => {
+        if (completingBusyRef.current) return false;
+        completingBusyRef.current = true;
+        setCompleting(true);
         try {
             const token = localStorage.getItem("token") || localStorage.getItem("auth_token");
             const res = await fetch(`${API_BASE}/api/onboarding/update`, {
@@ -541,6 +581,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             });
 
             if (res.ok) {
+                // The dialog may have been closed while this request was in
+                // flight. Do not update or navigate from a stale response.
+                if (!dialogOpenRef.current) return false;
                 toast({
                     title: "You're all set!",
                     description:
@@ -549,24 +592,102 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 });
                 onUpdate({ onboarding_completed: true });
                 resetProviderCheck();
-                onClose();
-            } else {
-                // Surface the failure — previously a non-OK response was
-                // silently ignored, so the user clicked "Finish" and nothing
-                // happened (e.g. when the token was missing → 401).
-                toast({
-                    title: "Could not complete onboarding",
-                    description: "Please try again. If it persists, refresh and sign in.",
-                    variant: "destructive",
-                });
+                if (redirectRunId) {
+                    await router.push(
+                        `/assignments?run=${encodeURIComponent(redirectRunId)}`
+                    );
+                    if (dialogOpenRef.current) onClose();
+                } else {
+                    onClose();
+                }
+                return true;
             }
+
+            // Surface the failure — previously a non-OK response was
+            // silently ignored, so the user clicked "Finish" and nothing
+            // happened (e.g. when the token was missing → 401).
+            if (!dialogOpenRef.current) return false;
+            toast({
+                title: "Could not complete onboarding",
+                description: "Please try again. If it persists, refresh and sign in.",
+                variant: "destructive",
+            });
+            return false;
         } catch (err) {
             console.error("Failed to update onboarding status", err);
+            if (!dialogOpenRef.current) return false;
             toast({
                 title: "Error",
                 description: "Something went wrong. Please try again.",
                 variant: "error", // Use 'destructive' if 'error' variant doesn't exist in toast component, checking Toast.tsx showed default/success/error/warning
             });
+            return false;
+        } finally {
+            completingBusyRef.current = false;
+            setCompleting(false);
+        }
+    };
+
+    const handleCreateSample = async () => {
+        if (sampleCreateBusyRef.current || completingBusyRef.current) return;
+
+        sampleCreateBusyRef.current = true;
+        const requestId = sampleCreateRequestRef.current + 1;
+        sampleCreateRequestRef.current = requestId;
+
+        setSampleCreating(true);
+        setSampleError(false);
+        setSampleRunId(null);
+
+        try {
+            const runId = await createBrowserSample();
+            if (
+                sampleCreateRequestRef.current !== requestId ||
+                !dialogOpenRef.current
+            ) {
+                return;
+            }
+            if (!runId) throw new Error("Missing run id");
+            setSampleRunId(runId);
+        } catch {
+            if (
+                sampleCreateRequestRef.current !== requestId ||
+                !dialogOpenRef.current
+            ) {
+                return;
+            }
+            // Keep the copy generic: never expose a raw backend error or id.
+            setSampleError(true);
+        } finally {
+            if (sampleCreateRequestRef.current === requestId) {
+                sampleCreateBusyRef.current = false;
+                setSampleCreating(false);
+            }
+        }
+    };
+
+    const handleOpenSampleAssignment = async () => {
+        if (
+            !sampleRunId ||
+            sampleOpenBusyRef.current ||
+            sampleCreateBusyRef.current ||
+            completingBusyRef.current
+        ) {
+            return;
+        }
+
+        sampleOpenBusyRef.current = true;
+        const requestId = sampleOpenRequestRef.current + 1;
+        sampleOpenRequestRef.current = requestId;
+        setSampleOpening(true);
+
+        try {
+            await completeOnboarding(sampleRunId);
+        } finally {
+            if (sampleOpenRequestRef.current === requestId) {
+                sampleOpenBusyRef.current = false;
+                setSampleOpening(false);
+            }
         }
     };
 
@@ -685,7 +806,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                             Start with the bundled sample
                                         </p>
                                         <p className="mt-1 text-xs text-muted-foreground">
-                                            No key or model needed. From your checkout, run{" "}
+                                            No key or model needed. On the next step you can also
+                                            create the sample document in your browser. Or from
+                                            your checkout, run{" "}
                                             <code className="rounded bg-purple-100 px-1 py-0.5 font-mono text-[11px] dark:bg-purple-950">
                                                 make sample
                                             </code>{" "}
@@ -1052,13 +1175,85 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                 )}
                             </div>
 
+                            <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-4 text-left">
+                                <p className="font-semibold text-sm">
+                                    Create the sample document
+                                </p>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    Optional: saves fictional five-row CSV and assignment
+                                    to this workspace. No model or send is needed. Expect
+                                    the quote total to be USD 232,990.00.
+                                </p>
+                                <div
+                                    className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center"
+                                    aria-busy={sampleCreating || sampleOpening}
+                                >
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        onClick={handleCreateSample}
+                                        disabled={sampleBusy || Boolean(sampleRunId)}
+                                        aria-busy={sampleCreating}
+                                    >
+                                        {sampleCreating
+                                            ? "Creating sample…"
+                                            : "Create sample document"}
+                                    </Button>
+                                    {sampleRunId && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={handleOpenSampleAssignment}
+                                            disabled={sampleBusy}
+                                            aria-busy={sampleOpening}
+                                        >
+                                            {sampleOpening
+                                                ? "Opening…"
+                                                : "Open sample assignment"}
+                                        </Button>
+                                    )}
+                                </div>
+                                {sampleError && (
+                                    <div
+                                        role="alert"
+                                        className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-left text-xs text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+                                    >
+                                        <p>
+                                            Could not create the sample. Check Assignments
+                                            first in case it was saved, then try again.
+                                        </p>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            onClick={handleCreateSample}
+                                            disabled={sampleBusy}
+                                            className="mt-2"
+                                        >
+                                            Retry
+                                        </Button>
+                                    </div>
+                                )}
+                                {sampleRunId && !sampleCreating && (
+                                    <p
+                                        role="status"
+                                        aria-live="polite"
+                                        className="mt-2 text-xs text-muted-foreground"
+                                    >
+                                        Open the assignment to check its status and
+                                        review the document.
+                                    </p>
+                                )}
+                            </div>
+
                             <p className="text-xs text-gray-500 dark:text-gray-400">
-                                Try the sample quote. From your checkout, run{" "}
+                                Prefer the terminal? Run{" "}
                                 <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-[11px] dark:bg-gray-800">
                                     make sample
                                 </code>{" "}
-                                separately, then open Assignments and check the quote total
-                                is 232,990.00. It never sends anything.{" "}
+                                instead to create the same sample and employee training,
+                                then open Assignments and check the same quote total. It
+                                never sends anything.{" "}
                                 <a
                                     href={FIRST_USE_GUIDE_URL}
                                     target="_blank"
@@ -1077,7 +1272,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     <Button
                         variant="ghost"
                         onClick={handleBack}
-                        disabled={activeStep === 0}
+                        disabled={activeStep === 0 || sampleBusy}
                         className={activeStep === 0 ? "invisible" : ""}
                     >
                         Back
@@ -1089,9 +1284,20 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                 anything.
                             </p>
                         )}
-                        <Button onClick={handleNext}>
+                        <Button
+                            onClick={handleNext}
+                            disabled={sampleBusy}
+                            aria-busy={completing}
+                            aria-label={
+                                completing
+                                    ? "Start Automating (finishing…)"
+                                    : undefined
+                            }
+                        >
                             {activeStep === steps.length - 1
-                                ? "Start Automating"
+                                ? completing
+                                    ? "Finishing…"
+                                    : "Start Automating"
                                 : "Next"}
                         </Button>
                     </div>
