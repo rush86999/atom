@@ -566,6 +566,37 @@ async def test_review_only_compares_the_records_that_were_read(monkeypatch, case
     _assert_review(await _execute(_args(), _context()))
 
 
+@pytest.mark.parametrize(
+    "target, overrides, expected_code",
+    [
+        ("bill", {"total": 44}, "bill_total_mismatch"),
+        ("bill", {"sub_total": 999}, "bill_subtotal_mismatch"),
+        ("order", {"sub_total": 999}, "order_subtotal_mismatch"),
+    ],
+)
+async def test_known_review_messages_set_review_code(
+    monkeypatch, target, overrides, expected_code
+):
+    bill, order = _bill(), _order()
+    (bill if target == "bill" else order).update(overrides)
+    _patch_reads(monkeypatch, bill=bill, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+    assert result["review_code"] == expected_code
+
+
+async def test_unrelated_review_has_no_review_code(monkeypatch):
+    receipts = {RECEIVE_ID: _receipt(RECEIVE_ID, 9)}
+    _patch_reads(monkeypatch, receipts=receipts)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+    assert "review_code" not in result
+
+
 async def test_mapper_preserves_originals_and_holds_subcent_freight():
     from core.zoho_supplier_review import normalize_supplier_evidence
 

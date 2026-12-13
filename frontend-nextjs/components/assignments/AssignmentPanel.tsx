@@ -3013,6 +3013,12 @@ export function AssignmentPanel({
               return null;
             }
 
+            const reviewCodeReasons = new Map<string, string>([
+              ['bill_total_mismatch', 'Bill total did not match the calculation.'],
+              ['bill_subtotal_mismatch', 'Bill subtotal did not match its line items.'],
+              ['order_subtotal_mismatch', 'Purchase order subtotal did not match its line items.'],
+            ]);
+
             return (
               <details key={step.step_id} className="text-xs">
                 <summary className="cursor-pointer">
@@ -3027,6 +3033,9 @@ export function AssignmentPanel({
                           ? 'Failed'
                           : 'Pending review'}{' '}
                       <code className="break-all">{operation.operation_id}</code>
+                      {operation.status === 'failed' && reviewCodeReasons.has(operation.review_code) && (
+                        <div className="mt-0.5">{reviewCodeReasons.get(operation.review_code)}</div>
+                      )}
                     </li>
                   ))}
                 </ol>

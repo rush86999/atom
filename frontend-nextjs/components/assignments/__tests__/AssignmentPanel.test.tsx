@@ -3837,9 +3837,9 @@ test("review history separates earlier failed reads from the verified record", a
     operation_id: "attempt-two",
   }];
   reviewed.operations = [
-    {step_id: "review", type: "retrieve", operation_id: "attempt-one", status: "failed"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-one", status: "failed", review_code: "bill_total_mismatch"},
     {step_id: "another", type: "retrieve", operation_id: "unrelated", status: "failed"},
-    {step_id: "review", type: "retrieve", operation_id: "attempt-two", status: "applied"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-two", status: "applied", review_code: "unmapped_review_code"},
   ];
   (getAssignment as jest.Mock).mockResolvedValue(reviewed);
   render(<AssignmentPanel linkedRunId="run-1" />);
@@ -3849,6 +3849,9 @@ test("review history separates earlier failed reads from the verified record", a
   await userEvent.setup().click(summary);
   expect(within(history).getByText("attempt-one")).toBeVisible();
   expect(within(history).getByText("attempt-two")).toBeVisible();
+  expect(within(history).getByText("Bill total did not match the calculation.")).toBeVisible();
+  expect(within(history).queryByText("bill_total_mismatch")).toBeNull();
+  expect(within(history).queryByText("unmapped_review_code")).toBeNull();
   expect(within(history).queryByText("unrelated")).toBeNull();
   expect(screen.queryByRole("button", {name: "Recheck records"})).toBeNull();
 });

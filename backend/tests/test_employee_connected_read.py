@@ -301,6 +301,10 @@ def test_corrected_bill_rechecks_original_records(route_env, monkeypatch):
     history = {op["operation_id"]: op["status"] for op in state["operations"]}
     assert history[step["operation_id"]] == "failed", history
     assert history[updated["operation_id"]] == "applied", history
+    stored = {op["operation_id"]: op for op in state["operations"]}
+    assert stored[step["operation_id"]]["receipt"]["review_code"] == (
+        "bill_total_mismatch")
+    assert "review_code" not in stored[updated["operation_id"]]["receipt"]
     assert reads[:3] == reads[3:] and len(reads) == 6
     assert route_env["calls"]["send"] == 0
     latest = client.get(f"/api/assignments/{run_id}")
@@ -308,3 +312,7 @@ def test_corrected_bill_rechecks_original_records(route_env, monkeypatch):
     shown = [(op["operation_id"], op["status"]) for op in latest.json()["operations"]
              if op["step_id"] == step["step_id"] and op["type"] == "retrieve"]
     assert shown == [(step["operation_id"], "failed"), (updated["operation_id"], "applied")]
+    public = [op for op in latest.json()["operations"]
+              if op["step_id"] == step["step_id"] and op["type"] == "retrieve"]
+    assert public[0]["review_code"] == "bill_total_mismatch"
+    assert "review_code" not in public[1]

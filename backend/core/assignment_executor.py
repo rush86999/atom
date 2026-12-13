@@ -75,6 +75,10 @@ logger = logging.getLogger(__name__)
 #: waits. Overlapping waits therefore cannot inflate credited pause time.
 IDLE_LEDGER_SCHEMA = 2
 
+_READ_REVIEW_CODES = (
+    "bill_total_mismatch", "bill_subtotal_mismatch", "order_subtotal_mismatch",
+)
+
 
 class AssignmentError(TaskLifecycleError):
     """A plan/execution error that leaves the durable assignment intact."""
@@ -2953,6 +2957,21 @@ class AssignmentExecutor:
                     "step_id": operation.get("step_id"),
                     "type": operation.get("operation_type"),
                     "status": operation.get("status"),
+                    **({
+                        "review_code": operation["receipt"]["review_code"],
+                    } if (
+                        operation.get("status") == "failed"
+                        and operation.get("operation_type") == "retrieve"
+                        and (steps_by_id.get(operation.get("step_id")) or {}).get(
+                            "adapter") == "action.registry"
+                        and (steps_by_id.get(operation.get("step_id")) or {}).get(
+                            "effect") == "read_only"
+                        and isinstance(operation.get("receipt"), dict)
+                        and operation["receipt"].get("operation_id")
+                        == operation.get("operation_id")
+                        and operation["receipt"].get("review_code")
+                        in _READ_REVIEW_CODES
+                    ) else {}),
                     "needs_reconciliation": bool(
                         operation.get("needs_reconciliation")),
                     "outlook_verification_available":
@@ -6954,6 +6973,13 @@ class AssignmentExecutor:
             "binding_sha256": operation.get("binding_sha256"),
             "observed_status": observed_status,
             "error_class": error_class,
+            **({"review_code": result.get("review_code")}
+               if observed_status == "failed_before_effect"
+               and step.get("adapter") == "action.registry"
+               and step.get("effect") == "read_only"
+               and step.get("operation_type") == "retrieve"
+               and result.get("review_code") in _READ_REVIEW_CODES
+               else {}),
             "reconciliation_required": bool(reconciliation_required),
             "oracle_verified": result.get("oracle_verified"),
             "oracle_evidence": result.get("oracle_evidence"),
@@ -10323,6 +10349,11 @@ async def _action_registry_adapter(
             payload.get("error_kind") or "proven_not_applied"),
         "data": _json_safe(result),
         **identity,
+        **({"review_code": payload.get("review_code")}
+           if not mutating
+           and payload.get("error_kind") == "review_required"
+           and payload.get("review_code") in _READ_REVIEW_CODES
+           else {}),
     }
 
 

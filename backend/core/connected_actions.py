@@ -1203,8 +1203,16 @@ def _supplier_is_id(value: Any) -> bool:
 
 
 def _supplier_review(message: str) -> Dict[str, Any]:
-    return _error("zoho_books", "review_supplier_bill", "review_required",
-                  message)
+    result = _error("zoho_books", "review_supplier_bill", "review_required",
+                    message)
+    review_code = {
+        "bill total does not reconcile": "bill_total_mismatch",
+        "bill sub_total does not match line items": "bill_subtotal_mismatch",
+        "order sub_total does not match line items": "order_subtotal_mismatch",
+    }.get(message)
+    if review_code is not None:
+        result["review_code"] = review_code
+    return result
 
 
 def _supplier_version(record: Mapping[str, Any]) -> str:
