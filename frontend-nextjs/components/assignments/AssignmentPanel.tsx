@@ -3324,32 +3324,6 @@ export function AssignmentPanel({
                           {" "}· {s.result_measure}
                         </span>
                       ) : null}
-                      {s.discount_dates ? (
-                        <details
-                          className="mt-1 text-xs text-muted-foreground"
-                          data-testid={`assignment-result-discount-dates-${s.step_id}`}
-                        >
-                          <summary className="cursor-pointer">Discount dates</summary>
-                          <div className="mt-1 space-y-1">
-                            <p>Pricing date: {s.discount_dates.as_of}</p>
-                            <p>Check the line totals to see which discounts applied.</p>
-                            {s.discount_dates.windows.length > 0 ? (
-                              <ul className="list-disc pl-4">
-                                {s.discount_dates.windows.map((window, index) => (
-                                  <li key={index}>
-                                    Agreement window:{" "}
-                                    {window.effective_from && window.effective_to
-                                      ? `${window.effective_from} to ${window.effective_to}`
-                                      : window.effective_from
-                                        ? `From ${window.effective_from}`
-                                        : `Through ${window.effective_to}`}
-                                  </li>
-                                ))}
-                              </ul>
-                            ) : null}
-                          </div>
-                        </details>
-                      ) : null}
                       {s.row_scope ? (
                         <span
                           className="text-muted-foreground"
@@ -3389,6 +3363,32 @@ export function AssignmentPanel({
                               </span>
                             </span>
                           ))}
+                        </details>
+                      ) : null}
+                      {s.discount_dates ? (
+                        <details
+                          className="mt-1 text-xs text-muted-foreground"
+                          data-testid={`assignment-result-discount-dates-${s.step_id}`}
+                        >
+                          <summary className="cursor-pointer">Discount dates</summary>
+                          <div className="mt-1 space-y-1">
+                            <p>Pricing date: {s.discount_dates.as_of}</p>
+                            <p>Check the line totals to see which discounts applied.</p>
+                            {s.discount_dates.windows.length > 0 ? (
+                              <ul className="list-disc pl-4">
+                                {s.discount_dates.windows.map((window, index) => (
+                                  <li key={index}>
+                                    Agreement window:{" "}
+                                    {window.effective_from && window.effective_to
+                                      ? `${window.effective_from} to ${window.effective_to}`
+                                      : window.effective_from
+                                        ? `From ${window.effective_from}`
+                                        : `Through ${window.effective_to}`}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
+                          </div>
                         </details>
                       ) : null}
                       {s.price_proof ? (

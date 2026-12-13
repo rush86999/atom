@@ -1268,12 +1268,12 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
         aggregate_proof = _projected_aggregate_proof(step)
         if aggregate_proof is not None:
             step_view["aggregate_proof"] = aggregate_proof
-        price_proof = _projected_price_proof(step)
-        if price_proof is not None:
-            step_view["price_proof"] = price_proof
         discount_dates = _projected_discount_dates(step)
         if discount_dates is not None:
             step_view["discount_dates"] = discount_dates
+        price_proof = _projected_price_proof(step)
+        if price_proof is not None:
+            step_view["price_proof"] = price_proof
         steps.append(step_view)
     sources = assignment.get("sources") or []
     mappings = []

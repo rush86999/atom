@@ -16,15 +16,15 @@ export interface AssignmentStep {
   result_value?: string | null;
   result_unit?: string | null;
   result_measure?: string | null;
-  discount_dates?: {
-    as_of: string;
-    windows: Array<{ effective_from?: string; effective_to?: string }>;
-  };
   row_scope?: { column: string; selected_count: number };
   aggregate_proof?: {
     operation: "sum" | "count";
     unit_column?: string;
     sources: { sheet: string; version: string; selected_count: number }[];
+  };
+  discount_dates?: {
+    as_of: string;
+    windows: Array<{ effective_from?: string; effective_to?: string }>;
   };
   price_proof?: {
     sheet: string;
