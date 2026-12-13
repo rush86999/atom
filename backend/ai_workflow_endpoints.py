@@ -6,10 +6,17 @@ Provides AI-powered workflow functionality for validation
 
 import datetime
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-router = APIRouter(prefix="/api/v1/ai", tags=["ai_workflows"])
+from core.auth import get_current_user
+
+# Sign-in only on every route, matching enhanced_ai_workflow_endpoints (both
+# routers are mounted at /api/v1/ai, so the rule must hold for whichever one
+# matches a path first).
+router = APIRouter(
+    prefix="/api/v1/ai", tags=["ai_workflows"], dependencies=[Depends(get_current_user)]
+)
 
 class AIProvider(BaseModel):
     provider_name: str
