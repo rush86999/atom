@@ -64,6 +64,8 @@ A matching bill ID and amount can still hide a conflict. If the receipt lists a 
 
 When a [receipt lists a linked bill total](https://www.zoho.com/inventory/api/v1/purchasereceives/), compare it with the **full original total** in Books. A payment changes the outstanding balance. For example, a CAD 43 bill with CAD 2 left to pay should still show a linked total of CAD 43. If two deliveries refer to the same bill, check each reference against CAD 43. Do not add the references together.
 
+Check the supplier’s **bill number** as well as the internal **bill ID**. When both records include a bill number, Atom asks for review if the numbers differ, even when the IDs and totals match. For example, keep `A-001` distinct from `A-1`. If a number is missing, compare the original supplier invoice with the linked record before relying on the result.
+
 A missing total field leaves the other checks in place. A blank, invalid or conflicting total needs review. Compare the bill ID and amount in both apps before rechecking.
 
 If the receipt or its linked bill was voided, find the replacement record before continuing. Keep the old record ID with the reason for the change.

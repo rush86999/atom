@@ -271,7 +271,7 @@ _RECEIPT_BILL_LINE_LINK_REVIEW = "receipt bill line link requires review"
 
 
 def _check_receipt_bills(
-    receipt, context, bill_id, organization_id, bill_total,
+    receipt, context, bill_id, bill_number, organization_id, bill_total,
     order_vendor_id, order_currency, order_po_id,
 ):
     try:
@@ -304,6 +304,26 @@ def _check_receipt_bills(
     except ValueError:
         raise ValueError(_BILL_LINK_REVIEW)
     if linked_bill_id != bill_id:
+        raise ValueError(_BILL_LINK_REVIEW)
+    linked_bill_number = linked.get("bill_number", _MISSING)
+    try:
+        if bill_number is not _MISSING and _present(bill_number):
+            bill_number = _text(bill_number, "bill_number")
+        else:
+            bill_number = _MISSING
+        if linked_bill_number is not _MISSING and _present(linked_bill_number):
+            linked_bill_number = _text(
+                linked_bill_number, context + " bill_number"
+            )
+        else:
+            linked_bill_number = _MISSING
+    except ValueError:
+        raise ValueError(_BILL_LINK_REVIEW)
+    if (
+        bill_number is not _MISSING
+        and linked_bill_number is not _MISSING
+        and bill_number != linked_bill_number
+    ):
         raise ValueError(_BILL_LINK_REVIEW)
 
     try:
@@ -557,7 +577,7 @@ def _check_receipt_bill_line_links(item, item_id, effective, bill_by_line_id):
 
 def _map_receipts(
     receipts, order_po_id, organization_id, order_vendor_id, order_currency,
-    order_lines, bill_id, bill_total, bill_by_line_id,
+    order_lines, bill_id, bill_number, bill_total, bill_by_line_id,
 ):
     order_by_item = {line["item_id"]: line for line in order_lines}
     mapped = []
@@ -570,7 +590,7 @@ def _map_receipts(
         _check_org(receipt, organization_id, context)
         _reject_void(receipt, context, void_message=_VOID_RECEIPT)
         _check_receipt_bills(
-            receipt, context, bill_id, organization_id, bill_total,
+            receipt, context, bill_id, bill_number, organization_id, bill_total,
             order_vendor_id, order_currency, order_po_id,
         )
         _reject_unexpected(receipt, context)
@@ -749,6 +769,7 @@ def normalize_supplier_evidence(bill, order, receipts, organization_id):
     _reject_unexpected(order, "order", allowed_tax=allowed_tax)
 
     bill_id = _text(bill.get("bill_id"), "bill_id")
+    bill_number = bill.get("bill_number", _MISSING)
     order_po_id = _alias_text(order, _DIRECT_PO_KEYS, "purchaseorder_id")
     bill_po_id = _bill_po_id(bill)
     if bill_po_id != order_po_id:
@@ -806,7 +827,7 @@ def normalize_supplier_evidence(bill, order, receipts, organization_id):
 
     receiving = _map_receipts(
         receipts, order_po_id, organization_id, order_vendor_id, currency,
-        order_lines, bill_id, total, bill_by_line_id,
+        order_lines, bill_id, bill_number, total, bill_by_line_id,
     )
 
     result = {

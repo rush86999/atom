@@ -9,6 +9,8 @@ from core.action_registry import action_registry
 from integrations import zoho_books_service as books
 from integrations.zoho_inventory_service import zoho_inventory_service as inventory
 
+_OMITTED = object()
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
@@ -219,3 +221,92 @@ async def test_supplier_review_reads_both_services(
         assert "bill" not in result["data"]
         assert {str(r["resource_id"]) for r in result["data"]["sources"]} == {
             "11", "22", "33", "44"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "books_bill_number, linked_bill_number, expected_review_code",
+    [
+        ("A-001", "A-001", None),
+        ("00123", "00123", None),
+        (" A-001 ", "A-001", None),
+        ("A-001", _OMITTED, None),
+        (_OMITTED, "A-002", None),
+        ("A-001", "A-002", "receipt_bill_link_mismatch"),
+        ("00123", "123", "receipt_bill_link_mismatch"),
+        ("A-001", "a-001", "receipt_bill_link_mismatch"),
+        ("A-001", True, "receipt_bill_link_mismatch"),
+        (True, "A-001", "receipt_bill_link_mismatch"),
+    ],
+)
+async def test_supplier_review_matches_optional_bill_number(
+        monkeypatch, books_bill_number, linked_bill_number,
+        expected_review_code):
+    shared = {"vendor_id": "42", "currency_code": "CAD"}
+    product = {"item_id": "21", "unit": "kg"}
+    order_line_id = "line-22"
+    bill_line_id = "line-11"
+    order_lines = [dict(product, quantity=2, rate=17.50, item_total=35,
+                        line_item_id=order_line_id)]
+    bill_lines = [dict(product, quantity=2, rate=17.50, item_total=35,
+                       line_item_id=bill_line_id,
+                       purchaseorder_item_id=order_line_id)]
+    bill = dict(shared, bill_id="11", purchaseorders=[{"purchaseorder_id": "22"}],
+                line_items=bill_lines, tax_total=3, total=38,
+                is_inclusive_tax=False)
+    if books_bill_number is not _OMITTED:
+        bill["bill_number"] = books_bill_number
+    order = dict(shared, purchaseorder_id=22, line_items=order_lines)
+    linked = {"bill_id": "11", "organization_id": "99"}
+    if linked_bill_number is not _OMITTED:
+        linked["bill_number"] = linked_bill_number
+    receive = dict(
+        receive_id="33", purchaseorder_id="22", status="received",
+        vendor_id="42", is_billed=True, bills=[linked],
+        line_items=[dict(
+            product, quantity=2, rate=17.5, line_item_id="line-33",
+            bill_line_items=[dict(bill_item_id=bill_line_id,
+                                  quantity=2)])])
+    records = {
+        "/books/v3/bills/11": {"bill": bill},
+        "/inventory/v1/purchaseorders/22": {"purchaseorder": order},
+        "/inventory/v1/purchasereceives/33": {"purchase_receive": receive},
+    }
+    seen = []
+
+    def respond(request):
+        assert request.method == "GET"
+        assert request.url.host == "www.zohoapis.ca"
+        assert request.url.params["organization_id"] == "99"
+        seen.append(request.url.path)
+        return httpx.Response(200, json=dict(code=0, **records[request.url.path]))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        service = object.__new__(books.ZohoBooksService)
+        service.base_url = "https://www.zohoapis.ca/books/v3"
+        service.client = client
+        monkeypatch.setattr(service, "_get_active_token", AsyncMock(return_value="synthetic"))
+        monkeypatch.setattr(books, "ZohoBooksService", lambda *a: service)
+        monkeypatch.setattr(inventory, "_get_active_token", AsyncMock(return_value="synthetic"))
+        monkeypatch.setattr(inventory, "_inventory_base", AsyncMock(
+            return_value="https://www.zohoapis.ca/inventory/v1"))
+        monkeypatch.setattr(inventory, "client", client)
+        result = await action_registry.execute_action(
+            "connected.books.review_supplier_bill",
+            dict(organization_id="99", bill_id="11", purchaseorder_id="22",
+                 receive_ids=["33"]),
+            dict(user_id="user", tenant_id="tenant", workspace_id="workspace",
+                 organization_id="99"))
+    assert sorted(seen) == sorted(records)
+    if expected_review_code is None:
+        assert result["status"] == "success", result
+        assert result["data"]["total"] == "38.00"
+        assert result["data"]["currency"] == "CAD"
+        assert "bill" not in result["data"]
+        assert {str(r["resource_id"]) for r in result["data"]["sources"]} == {
+            "11", "22", "33"}
+    else:
+        assert result["status"] == "error"
+        assert result["error_kind"] == "review_required"
+        assert result["review_code"] == expected_review_code
+        assert not result.get("read_receipt")
