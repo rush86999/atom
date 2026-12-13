@@ -627,6 +627,40 @@ def _validate_required_action_inputs(workflow: Dict[str, Any]) -> None:
                 ),
             )
 
+        if (service, action) == ("ai", "classify_text"):
+            text = parameters.get("text")
+            if not isinstance(text, str) or not text.strip():
+                step_id = (
+                    step.get("id")
+                    or step.get("step_id")
+                    or f"index {index}"
+                )
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Step {step_id} text must be a nonblank string"
+                    ),
+                )
+
+            from core.workflow_engine import (
+                _validate_classify_text_categories,
+            )
+
+            _, category_error = _validate_classify_text_categories(
+                parameters.get("categories"),
+                allow_variables=True,
+            )
+            if category_error is not None:
+                step_id = (
+                    step.get("id")
+                    or step.get("step_id")
+                    or f"index {index}"
+                )
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Step {step_id} {category_error}",
+                )
+
         if (service, action) == ("goal_management", "create_goal"):
             from core.workflow_engine import (
                 WorkflowEngine,

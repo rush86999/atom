@@ -17,6 +17,18 @@ Only connected event triggers need an incoming event source.
 4. Inspect the execution and choose **Download run receipt** to keep a record
    of which branch ran.
 
+### Correct a category list
+
+Enter one to 50 categories separated by commas. Each label can contain up
+to 100 characters, including spaces. For example, use `quote review, service
+request`. Remove a trailing comma or duplicate label before saving.
+`Quote Review` and `quote review` count as the same category.
+
+If Atom rejects an edit, the saved rule stays in place. Correct the indicated
+step and save again. After renaming a category, update any connections that
+compare its exact text and test both branches. Categories supplied by an
+earlier step are checked when their values become available during the run.
+
 ### Check both branches before connecting actions
 
 Keep the starter unchanged for the first run. The invoice request should
