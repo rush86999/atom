@@ -151,6 +151,30 @@ def test_quote_draft_requires_consistent_selling_terms(
         assert plan["status"] == "waiting", plan["status"]
         assert any(q["concept"] == "verified_price_lookup" for q in detail["open_gaps"])
         assert all(d["status"] == "pending" for d in plan["deliverables"])
+        if header in ("Minimum Order Quantity", "MOQ", "Minimum Quantity"):
+            gap = next(q for q in detail["open_gaps"]
+                       if q["concept"] == "verified_price_lookup")
+            question_id = gap["question_id"]
+            rejected = client.post(
+                f"/api/assignments/{run_id}/gaps/{question_id}/resolve",
+                json={"resolution": "Use 10 units at 1 USD", "evidence": ""})
+            assert rejected.status_code == 409, rejected.text
+            assert "original price sheet" in rejected.text
+            assert "new quote" in rejected.text
+            after = client.get(f"/api/assignments/{run_id}").json()
+            assert after["assignment"]["status"] == "waiting"
+            remaining = [q for q in after["open_gaps"]
+                         if q["concept"] == "verified_price_lookup"]
+            assert len(remaining) == 1
+            assert remaining[0]["question_id"] == question_id
+            assert all(d["status"] == "pending"
+                       for d in after["assignment"]["deliverables"])
+            assert route_env["calls"]["send"] == 0
+            for deliverable in after["assignment"]["deliverables"]:
+                download = client.get(
+                    f"/api/assignments/{run_id}/deliverables/"
+                    f"{deliverable['deliverable_id']}/download")
+                assert download.status_code == 404
 
 
 def _unit_mismatch_question(

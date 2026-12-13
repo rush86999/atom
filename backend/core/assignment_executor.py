@@ -4827,6 +4827,10 @@ class AssignmentExecutor:
         original resolve_gap implementation.
         """
         question_id = str(question.get("question_id") or "")
+        if str(question.get("concept") or "") == "verified_price_lookup":
+            raise AssignmentError(
+                "This is an existing quote tied to the original price sheet; "
+                "start a new quote with corrected terms or a verified source.")
         mapping = dict((question.get("inputs") or {}).get("mapping") or {})
         plan: Dict[str, Any] = {
             "question_id": question_id,
@@ -5754,6 +5758,15 @@ class AssignmentExecutor:
         resolution_text = str(response or "")
         if not resolution_text.strip() and value not in (None, ""):
             resolution_text = str(value)
+        if str(question.get("concept") or "") == "verified_price_lookup":
+            raise _ExternalReplyStop({
+                "status": "unmatched",
+                "message": (
+                    "This is an existing quote tied to the original price "
+                    "sheet; start a new quote with corrected terms or a "
+                    "verified source. The response was not used to resume "
+                    "work."),
+            })
         plan = self._build_gap_resolution_plan(
             record, question, resolution=resolution_text)
         if plan.get("outcome") != "resolved":

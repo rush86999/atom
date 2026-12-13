@@ -2896,6 +2896,90 @@ test("a verified price lookup gap chooses its source for a new quote without lau
 });
 
 
+test("verified price gap keeps its reason, hides answer controls, and leaves an ordinary gap answer working", async () => {
+  const pinnedReason =
+    "the quote is pinned to the verified price sheet and terms";
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    task_version: 9,
+    can_assign_question_recipient: true,
+    employee_job: {
+      ...detail.employee_job,
+      open_obligations: [{
+        question_id: "q-price",
+        question: "Which price should the new quote use?",
+        kind: "missing_evidence",
+      }],
+    },
+    open_gaps: [
+      {
+        question_id: "q-price",
+        question: "Which price should the new quote use?",
+        reason: pinnedReason,
+        kind: "missing_evidence",
+        concept: "verified_price_lookup",
+        next_retrieval: "read the pinned sheet",
+        resolver: "owner",
+        recipient_binding: { member: "owner-1" },
+      },
+      {
+        question_id: "q-expiry",
+        question: "What expiry applies?",
+        reason: "missing expiry",
+        kind: "missing_evidence",
+        next_retrieval: "ask the owner",
+        resolver: "owner",
+      },
+    ],
+  });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  expect(within(panel).getByTestId(
+    "assignment-verified-price-lookup-reason").textContent)
+    .toContain(pinnedReason);
+  expect(within(panel).getByTestId(
+    "assignment-verified-price-lookup-guidance").textContent)
+    .toContain("This quote uses the original price sheet.");
+  expect(within(panel).getByTestId(
+    "assignment-use-source-for-new-quote")).toBeInTheDocument();
+
+  const pinned = document.getElementById(
+    "assignment-question-q-price") as HTMLElement;
+  expect(pinned).not.toBeNull();
+  expect(pinned).toHaveTextContent("Which price should the new quote use?");
+  expect(pinned).toHaveTextContent(pinnedReason);
+  expect(pinned).toHaveTextContent("Routed to a workspace member");
+  expect(within(pinned).getByTestId(
+    "assignment-verified-price-lookup-gap-note").textContent)
+    .toContain("Typed answers cannot change the price or quantity.");
+  expect(pinned.querySelectorAll("input, select, textarea, button"))
+    .toHaveLength(0);
+
+  const ordinary = document.getElementById(
+    "assignment-question-q-expiry") as HTMLElement;
+  expect(ordinary).not.toBeNull();
+  expect(within(ordinary).getByRole("button", { name: "Ask in app" }))
+    .toBeInTheDocument();
+  fireEvent.change(within(ordinary).getByLabelText("Gap answer"), {
+    target: { value: "2027-01-01" },
+  });
+  fireEvent.click(within(ordinary).getByRole("button", {
+    name: /Resolve gap: What expiry applies/i,
+  }));
+  await waitFor(() => expect(resolveAssignmentGap).toHaveBeenCalledWith(
+    "run-1", "q-expiry", "2027-01-01",
+  ));
+
+  expect(resolveAssignmentGap).not.toHaveBeenCalledWith(
+    "run-1", "q-price", expect.anything());
+  expect(addAssignmentSource).not.toHaveBeenCalled();
+  expect(assignQuestionRecipient).not.toHaveBeenCalled();
+  expect(cancelAssignment).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+
 test.each([false, true])("explains a durable wait with mailbox bound=%s", async (bound) => {
   const waitingDetail = {
     ...detail,

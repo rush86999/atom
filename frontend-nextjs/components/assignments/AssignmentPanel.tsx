@@ -2714,6 +2714,12 @@ export function AssignmentPanel({
                     <p>
                       Open question:{" "}
                       {detail.employee_job.open_obligations[0]?.question}
+                      {pricePinnedGap && primaryOpenGap?.reason ? (
+                        <span data-testid="assignment-verified-price-lookup-reason">
+                          {" · "}
+                          {primaryOpenGap.reason}
+                        </span>
+                      ) : null}
                     </p>
                     <select
                       value={answerSourceKey}
@@ -2751,6 +2757,14 @@ export function AssignmentPanel({
                           price mappings, delivery settings and any correction
                           link in the start form. Check all items and terms before
                           starting. The original quote stays waiting.
+                        </p>
+                        <p
+                          className="text-[10px]"
+                          data-testid="assignment-verified-price-lookup-typed-note"
+                        >
+                          Typed answers cannot change the price or quantity.
+                          Start a new quote with corrected terms or a verified
+                          source.
                         </p>
                         <Button
                           size="sm"
@@ -3430,6 +3444,7 @@ export function AssignmentPanel({
                 const candidates = Array.isArray(mapping?.candidates)
                   ? mapping.candidates
                   : [];
+                const pinnedPriceGap = isVerifiedPriceLookupGap(gap);
                 return (
                 <div
                   key={gap.question_id}
@@ -3440,14 +3455,27 @@ export function AssignmentPanel({
                   <p>{gap.question}</p>
                   <p className="text-[10px] text-muted-foreground">
                     {gap.reason || gap.concept || ""}
-                    {gap.next_retrieval
+                    {!pinnedPriceGap && gap.next_retrieval
                       ? ` · Next: ${gap.next_retrieval}`
                       : ""}
-                    {gap.resolver ? ` · Resolver: ${gap.resolver}` : ""}
+                    {!pinnedPriceGap && gap.resolver
+                      ? ` · Resolver: ${gap.resolver}`
+                      : ""}
                   </p>
+                  {pinnedPriceGap ? (
+                    <p
+                      className="mt-1 text-[10px] text-muted-foreground"
+                      data-testid="assignment-verified-price-lookup-gap-note"
+                    >
+                      Typed answers cannot change the price or quantity. Start a
+                      new quote with corrected terms or a verified source.
+                    </p>
+                  ) : null}
                   {gap.recipient_binding ? (
                     <p className="mt-2 text-xs">Routed to a workspace member</p>
-                  ) : detail.can_assign_question_recipient && detail.task_version ? (
+                  ) : null}
+                  {!pinnedPriceGap && !gap.recipient_binding
+                  && detail.can_assign_question_recipient && detail.task_version ? (
                     <div className="mt-2 flex flex-wrap items-end gap-2">
                       <label className="space-y-1 text-xs">
                         <span className="block">Workspace member email</span>
@@ -3484,7 +3512,8 @@ export function AssignmentPanel({
                       </Button>
                     </div>
                   ) : null}
-                  {detail.can_assign_question_recipient && detail.task_version
+                  {!pinnedPriceGap
+                  && detail.can_assign_question_recipient && detail.task_version
                   && ["missing_evidence", "external_research"].includes(gap.kind) ? (
                     <AssignmentReplySource
                       key={`${detail.run_id}:${gap.question_id}`}
@@ -3494,7 +3523,7 @@ export function AssignmentPanel({
                       replySourceBound={gap.verified_reply_source_bound}
                     />
                   ) : null}
-                  {mapping && candidates.length ? (
+                  {pinnedPriceGap ? null : mapping && candidates.length ? (
                     <div className="mt-2 space-y-1" data-testid="mapping-candidates">
                       <p className="text-[10px] text-muted-foreground">
                         Concept: {String(mapping.concept || "")} · Sheet:{" "}
