@@ -280,6 +280,16 @@ def test_tax_included_in_review_total_and_bounded_fields():
      {"taxes": [{"tax_name": "Tax", "tax_amount": 3}]},
      "The tax amounts on the bill do not add up to its stated tax total.",
      "bill_tax_breakdown_mismatch"),
+    (43, {}, {},
+     {"line_items": [
+         {"item_id": "item-1", "unit": "pcs", "quantity": 5, "line_item_id": 77},
+         {"item_id": "item-1", "unit": "pcs", "quantity": 5, "line_item_id": 77},
+     ]},
+     {"line_items": [
+         {"item_id": "item-1", "unit": "pcs", "quantity": 10, "line_item_id": 77},
+     ]},
+     "duplicate receipt line identifier, check original receiving records",
+     "receipt_line_identity"),
 ])
 def test_corrected_bill_rechecks_original_records(
         route_env, monkeypatch, bill_total, bill_values, order_values, receipt_values,

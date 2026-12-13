@@ -3025,6 +3025,9 @@ export function AssignmentPanel({
               ['receipt_bill_link_mismatch', 'Receipt bill link requires review.'],
               ['receipt_void', 'Supplier receipt or linked bill is void.'],
               ['receipt_quantity_total_mismatch', 'Check the receipt total against its line quantities.'],
+              ['receipt_line_identity', 'Receipt line identifiers must be unique. Check the original receiving records for duplicate or malformed line IDs.'],
+              ['bill_line_identity', 'Bill line identifiers must be unique. Check the original bill records for duplicate or malformed line IDs.'],
+              ['order_line_identity', 'Order line identifiers must be unique. Check the original order records for duplicate or malformed line IDs.'],
             ]);
 
             return (

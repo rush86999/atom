@@ -341,12 +341,42 @@ def _line_total(item, quantity, rate, context):
         raise ValueError("inconsistent %s item_total" % context)
 
 
+_LINE_ID_ACTIONS = {
+    "bill": "bill",
+    "order": "order",
+    "receipt": "receiving",
+}
+
+
+def _check_line_identifier(item, context, kind, seen):
+    raw = item.get("line_item_id", _MISSING)
+    if raw is _MISSING:
+        return
+    try:
+        if isinstance(raw, bool) or not isinstance(raw, (str, int)):
+            raise ValueError
+        identifier = _text(raw, context + " line_item_id")
+    except ValueError:
+        raise ValueError(
+            "malformed %s line identifier, check original %s records"
+            % (kind, _LINE_ID_ACTIONS[kind])
+        )
+    if identifier in seen:
+        raise ValueError(
+            "duplicate %s line identifier, check original %s records"
+            % (kind, _LINE_ID_ACTIONS[kind])
+        )
+    seen.add(identifier)
+
+
 def _map_lines(obj, context):
     mapped = []
+    seen_line_ids = set()
     for index, item in enumerate(_get_lines(obj, context)):
         item = _as_dict(item, "%s line %d" % (context, index + 1))
         line_context = "%s line %d" % (context, index + 1)
         _reject_unexpected(item, line_context)
+        _check_line_identifier(item, line_context, context, seen_line_ids)
 
         item_id = _text(item.get("item_id"), line_context + " item_id")
         unit = _text(item.get("unit"), line_context + " unit")
@@ -424,6 +454,7 @@ def _map_receipts(
     order_by_item = {line["item_id"]: line for line in order_lines}
     mapped = []
     seen = set()
+    seen_line_ids = set()
     for index, raw in enumerate(receipts):
         context = "receipt %d" % (index + 1)
         receipt = _as_dict(raw, context)
@@ -477,6 +508,7 @@ def _map_receipts(
             line_context = "%s line %d" % (context, line_index + 1)
             item = _as_dict(item, line_context)
             _reject_unexpected(item, line_context)
+            _check_line_identifier(item, line_context, "receipt", seen_line_ids)
 
             item_id = _text(item.get("item_id"), line_context + " item_id")
             unit = _text(item.get("unit"), line_context + " unit")

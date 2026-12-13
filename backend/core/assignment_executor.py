@@ -80,7 +80,8 @@ _READ_REVIEW_CODES = (
     "bill_tax_breakdown_mismatch", "order_tax_total_mismatch",
     "order_is_inclusive_tax_mismatch", "order_shipping_charge_mismatch",
     "order_total_mismatch", "receipt_bill_link_mismatch", "receipt_void",
-    "receipt_quantity_total_mismatch",
+    "receipt_quantity_total_mismatch", "receipt_line_identity",
+    "bill_line_identity", "order_line_identity",
 )
 
 

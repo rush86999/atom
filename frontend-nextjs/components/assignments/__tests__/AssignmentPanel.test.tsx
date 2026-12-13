@@ -3893,22 +3893,33 @@ test("review history separates earlier failed reads from the verified record", a
     {step_id: "review", type: "retrieve", operation_id: "attempt-four", status: "failed", review_code: "receipt_void"},
     {step_id: "review", type: "retrieve", operation_id: "attempt-five", status: "failed", review_code: "receipt_quantity_total_mismatch"},
     {step_id: "review", type: "retrieve", operation_id: "attempt-six", status: "failed", review_code: "bill_tax_breakdown_mismatch"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-seven", status: "failed", review_code: "receipt_line_identity"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-eight", status: "failed", review_code: "bill_line_identity"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-nine", status: "failed", review_code: "order_line_identity"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-ten", status: "failed", review_code: "receipt_line_identity"},
   ];
   (getAssignment as jest.Mock).mockResolvedValue(reviewed);
   render(<AssignmentPanel linkedRunId="run-1" />);
-  const summary = await screen.findByText(/Read history \(7\)/);
+  const summary = await screen.findByText(/Read history \(11\)/);
   const history = summary.closest("details")!;
   expect(history).not.toHaveAttribute("open");
   await userEvent.setup().click(summary);
   expect(within(history).getByText("attempt-one")).toBeVisible();
   expect(within(history).getByText("attempt-two")).toBeVisible();
   expect(within(history).getByText("attempt-six")).toBeVisible();
+  expect(within(history).getByText("attempt-ten")).toBeVisible();
   expect(within(history).getByText("Bill total did not match the calculation.")).toBeVisible();
   expect(within(history).getByText("Purchase order tax total did not match the bill.")).toBeVisible();
   expect(within(history).getByText("Receipt bill link requires review.")).toBeVisible();
   expect(within(history).getByText("Supplier receipt or linked bill is void.")).toBeVisible();
   expect(within(history).getByText("Check the receipt total against its line quantities.")).toBeVisible();
   expect(within(history).getByText("Bill tax amounts did not add up to the stated tax total.")).toBeVisible();
+  expect(within(history).getAllByText("Receipt line identifiers must be unique. Check the original receiving records for duplicate or malformed line IDs.")).toHaveLength(2);
+  expect(within(history).getByText("Bill line identifiers must be unique. Check the original bill records for duplicate or malformed line IDs.")).toBeVisible();
+  expect(within(history).getByText("Order line identifiers must be unique. Check the original order records for duplicate or malformed line IDs.")).toBeVisible();
+  expect(within(history).queryByText("receipt_line_identity")).toBeNull();
+  expect(within(history).queryByText("bill_line_identity")).toBeNull();
+  expect(within(history).queryByText("order_line_identity")).toBeNull();
   expect(within(history).queryByText("bill_total_mismatch")).toBeNull();
   expect(within(history).queryByText("order_tax_total_mismatch")).toBeNull();
   expect(within(history).queryByText("receipt_bill_link_mismatch")).toBeNull();

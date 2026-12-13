@@ -46,6 +46,14 @@ from integrations.zoho_inventory_service import zoho_inventory_service as invent
          "receipt_quantity_total_mismatch"),
         (1.25, {"total_quantity_received": 0},
          "receipt_quantity_total_mismatch"),
+        (1.25, {"line_items": [{"item_id": "21", "unit": "kg",
+                                "quantity": 1.25, "rate": 17.5,
+                                "line_item_id": "line-33"}]},
+         "receipt_line_identity"),
+        (1.25, {"line_items": [{"item_id": "21", "unit": "kg",
+                                "quantity": 1.25, "rate": 17.5,
+                                "line_item_id": None}]},
+         "receipt_line_identity"),
     ],
 )
 async def test_supplier_review_reads_both_services(
@@ -63,7 +71,9 @@ async def test_supplier_review_reads_both_services(
     for rid, qty in [("33", 0.75), ("44", second_quantity)]:
         receive = dict(
             receive_id=rid, purchaseorder_id="22", status="received",
-            vendor_id="42", line_items=[dict(product, quantity=qty, rate=17.5)])
+            vendor_id="42", line_items=[dict(
+                product, quantity=qty, rate=17.5,
+                line_item_id="line-%s" % rid)])
         if rid == "44":
             receive.update(second_fields)
         records[f"/inventory/v1/purchasereceives/{rid}"] = {

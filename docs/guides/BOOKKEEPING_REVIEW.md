@@ -34,6 +34,10 @@ Atom can compare a simple list of distinct tax names and amounts. It leaves dupl
 
 ### Correct a mismatch
 
+Two deliveries can contain the same product. Check the **line identifiers** before adding the quantities. For example, if two receiving records each show five units but repeat the same line identifier, ask the warehouse to confirm that both deliveries occurred. A total of ten on the bill is insufficient evidence on its own.
+
+Atom checks repeated line identifiers within a [bill](https://www.zoho.com/books/api/v3/bills/), within a [purchase order](https://www.zoho.com/inventory/api/v1/purchaseorders/) and across the selected [receiving records](https://www.zoho.com/inventory/api/v1/purchasereceives/). Each type of record is checked separately. When a source omits line identifiers, verify delivery references manually. This comparison covers only the records you select. It cannot rule out another bill elsewhere in Books.
+
 Check the item subtotal before freight. For example, ten units at CAD 3.50 add up to CAD 35. If the bill or purchase order in Zoho lists a different subtotal, Atom asks for review even if the final bill total matches. Check the quantities, rates and whether prices include tax. If the supplier uses a different subtotal convention, ask the record owner to explain it before proceeding. Keep the original figures with the explanation.
 
 When a [Zoho receipt](https://www.zoho.com/inventory/api/v1/purchasereceives/) states a total quantity, compare it with the lines on that receipt. For example, if two deliveries contain 0.75 kg and 1.25 kg, the second receipt should show 1.25 kg. The combined 2 kg belongs to the order. Atom requests review when the stated receipt quantity is invalid, differs from its lines or combines different units. If the total is absent, Atom checks the individual lines.

@@ -921,3 +921,138 @@ async def test_bill_taxes_reject_mis_cased_summary(monkeypatch):
 
     _assert_review(result)
     assert bill == original
+
+
+@pytest.mark.parametrize(
+    "second, allowed",
+    [("ABC", False), ("DEF", True), (" ABC ", False)],
+)
+async def test_split_receipt_line_identifiers(monkeypatch, second, allowed):
+    receipts = {"11": _receipt("11", 5), "12": _receipt("12", 5)}
+    for receipt, line_id in zip(receipts.values(), ["ABC", second]):
+        receipt["line_items"][0]["line_item_id"] = line_id
+    _patch_reads(monkeypatch, receipts=receipts)
+
+    result = await _execute(_args(receive_ids=("11", "12")), _context())
+
+    if allowed:
+        _assert_success(result, ["11", "12"])
+    else:
+        _assert_review(result)
+
+
+@pytest.mark.parametrize("target", ["bill", "order", "receipt"])
+async def test_duplicate_line_identifiers_require_review(monkeypatch, target):
+    bill, order, receipt = _bill(), _order(), _receipt()
+    for role, record in (("bill", bill), ("order", order), ("receipt", receipt)):
+        first = record["line_items"][0]
+        first.update(quantity=5, line_item_id="10")
+        record["line_items"].append(
+            dict(
+                first,
+                item_id="item-2",
+                line_item_id="10" if target == role else "20",
+            )
+        )
+    _patch_reads(
+        monkeypatch,
+        bill=bill,
+        order=order,
+        receipts={RECEIVE_ID: receipt},
+    )
+
+    result = await _execute(_args(), _context())
+
+    _assert_review(result)
+
+
+async def test_line_identifier_namespaces_are_independent(monkeypatch):
+    bill, order, receipt = _bill(), _order(), _receipt()
+    for record in (bill, order, receipt):
+        record["line_items"][0]["line_item_id"] = "shared-1"
+    _patch_reads(
+        monkeypatch,
+        bill=bill,
+        order=order,
+        receipts={RECEIVE_ID: receipt},
+    )
+
+    result = await _execute(_args(), _context())
+
+    _assert_success(result, [RECEIVE_ID])
+
+
+async def test_distinct_split_receipt_line_identifiers_success(monkeypatch):
+    receive_ids = ("11", "12", "13")
+    receipts = {
+        "11": _receipt("11", 3),
+        "12": _receipt("12", 3),
+        "13": _receipt("13", 4),
+    }
+    for index, receipt in enumerate(receipts.values(), 1):
+        receipt["line_items"][0]["line_item_id"] = "receipt-line-%d" % index
+    _patch_reads(monkeypatch, receipts=receipts)
+
+    result = await _execute(_args(receive_ids=receive_ids), _context())
+
+    _assert_success(result, receive_ids)
+
+
+@pytest.mark.parametrize("target", ["bill", "order", "receipt"])
+@pytest.mark.parametrize("value", [True, [], {}, "   ", None, "", 1.5, frozenset()])
+async def test_malformed_line_identifiers_require_review(
+    monkeypatch, target, value
+):
+    bill, order, receipt = _bill(), _order(), _receipt()
+    records = {"bill": bill, "order": order, "receipt": receipt}
+    records[target]["line_items"][0]["line_item_id"] = value
+    _patch_reads(
+        monkeypatch,
+        bill=bill,
+        order=order,
+        receipts={RECEIVE_ID: receipt},
+    )
+
+    result = await _execute(_args(), _context())
+
+    _assert_review(result)
+
+
+@pytest.mark.parametrize("target", ["bill", "order", "receipt", "all"])
+async def test_omitted_line_identifiers_remain_supported(monkeypatch, target):
+    bill, order, receipt = _bill(), _order(), _receipt()
+    records = {"bill": bill, "order": order, "receipt": receipt}
+    targets = records.values() if target == "all" else [records[target]]
+    for record in targets:
+        for line in record["line_items"]:
+            line.pop("line_item_id", None)
+    _patch_reads(
+        monkeypatch,
+        bill=bill,
+        order=order,
+        receipts={RECEIVE_ID: receipt},
+    )
+
+    result = await _execute(_args(), _context())
+
+    _assert_success(result, [RECEIVE_ID])
+
+
+async def test_omitted_line_identifiers_can_mix_with_explicit_ones(monkeypatch):
+    bill, order, receipt = _bill(), _order(), _receipt()
+    for record in (bill, order, receipt):
+        first = record["line_items"][0]
+        first.update(quantity=5, line_item_id="explicit-1")
+        second = dict(first, item_id="item-2", quantity=5)
+        second.pop("line_item_id", None)
+        record["line_items"].append(second)
+    _patch_reads(
+        monkeypatch,
+        bill=bill,
+        order=order,
+        receipts={RECEIVE_ID: receipt},
+    )
+
+    result = await _execute(_args(), _context())
+
+    _assert_success(result, [RECEIVE_ID])

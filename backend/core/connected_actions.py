@@ -1217,6 +1217,12 @@ def _supplier_review(message: str) -> Dict[str, Any]:
         "receipt bill link requires review": "receipt_bill_link_mismatch",
         "void supplier receipt or linked bill": "receipt_void",
         "receipt quantity total requires review": "receipt_quantity_total_mismatch",
+        "duplicate receipt line identifier, check original receiving records": "receipt_line_identity",
+        "malformed receipt line identifier, check original receiving records": "receipt_line_identity",
+        "duplicate bill line identifier, check original bill records": "bill_line_identity",
+        "malformed bill line identifier, check original bill records": "bill_line_identity",
+        "duplicate order line identifier, check original order records": "order_line_identity",
+        "malformed order line identifier, check original order records": "order_line_identity",
     }.get(message)
     if review_code is not None:
         result["review_code"] = review_code
