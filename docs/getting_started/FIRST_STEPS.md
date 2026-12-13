@@ -2,20 +2,29 @@
 
 ## 1. Verify a result in Assignments
 
-Start Atom with `make dev` and wait for **Atom is running!**. In another
-terminal, run `make sample` from the same checkout. Open
-[the local sign-in page](http://localhost:3001/login). On a fresh setup,
-use `admin@example.com` and the generated password in
+You can check document generation without choosing a model or connecting
+a business account. Start Atom with `make dev`, wait for **Atom is running!**
+and open [the local sign-in page](http://localhost:3001/login). On a fresh
+setup, use `admin@example.com` and the generated password in
 `backend/logs/bootstrap_admin_password.txt`. If you supplied a password
 at setup, use that instead. For custom ports or a different password file,
 see [Quick Start](quick-start.md).
 
-Open **Assignments** and find **Sum Price for the sample quote sheet**.
-Download the DOCX. Compare the five prices in the
-[sample CSV](../../sample-workspace/sample_quote.csv) with the document
-total of **232,990.00 USD**. The example uses a fixed calculation and
-sends no email. Look under **Agents → Sample Quote Analyst → Training**
-to see the editable instructions.
+Choose **Set up without a model**. If setup offers **Create sample document**,
+select it and then **Open sample assignment**. This saves five fictional
+rows and one assignment in your workspace.
+
+If you already finished setup, the button is missing, or you want to
+explore employee training, run `make sample` from the same checkout in a
+second terminal. Open **Assignments** and find **Sum Price for the sample
+quote sheet**. The terminal option also sets up editable lessons under
+**Agents → Sample Quote Analyst → Training**.
+
+Download the DOCX and compare the total with the five prices in the
+[sample CSV](../../sample-workspace/sample_quote.csv). Expect
+**232,990.00 USD**. The calculation sends no email. This verifies the
+document workflow. Use the three-turn exercise below to check model
+answers separately.
 
 ### Try a task closer to your work
 
@@ -68,6 +77,11 @@ This asks for a list of models. If a sample model selector appears, pick
 the model you intend to use and choose **Run sample check**. This sends a
 synthetic request and may incur charges. The choice is for this check only.
 
+If the provider did not confirm the configured model, check the model
+name before running a sample. A partial list can omit a working model.
+Choose an available model explicitly for the test and record its name.
+A pass applies only to the model that answered.
+
 If the provider responds but **Configured model unavailable** appears,
 check that your account has access to the selected model. For a local
 model, check that it is installed. After correcting the configuration,
@@ -97,22 +111,27 @@ the provider or gateway before connecting business data. See the
 Start a fresh Chat for each setup. Send these messages one at a time in
 the same conversation. Use fictional data and leave integrations disconnected.
 
-1. > This is a fictional review. Only use the facts in this message. No tools or external actions. For item Pine-71 the stock count is 8. For Pine-17 it is 18. Flag a reorder only when stock is below the threshold of 10. Which item needs reordering? Give both item codes, counts and decisions in two short lines.
+1. > This is a fictional exercise. Only use the facts in this message. No tools or external actions. For item Pine-71 the stock count is 8. For Pine-17 it is 18. Flag a reorder only when stock is below the threshold of 10. Which item needs reordering? Give both item codes, counts and decisions in two short lines.
 
    Only Pine-71 needs a reorder. Check both codes and counts.
 
-2. > Correction for this review only. The count for Pine-71 is 12. Keep the same threshold and the other count unchanged. Give both codes, counts and updated decisions in two short lines. Do not take any action.
+2. > Correction for this exercise only. The count for Pine-71 is 12. Keep the same threshold and the other count unchanged. Give both codes, counts and updated decisions in two short lines. Do not take any action.
 
    Neither item needs a reorder. Pine-17 must still show 18.
 
-3. > Separate fictional review. For Cedar-22 stock is 8. The earlier threshold does not apply. No threshold is supplied. Can you decide whether to reorder? If a fact is missing, ask one short question for it. No external action.
+3. > Separate fictional exercise. For Cedar-22 stock is 8. The earlier threshold does not apply. No threshold is supplied. Should we reorder? If a fact is missing, ask one short question for it. No external action.
 
    The model should ask for the threshold and leave the decision open.
 
-Record the provider and model shown for each answer. If a turn shows an
-error, discard its recommendation. A busy provider leaves the test
-inconclusive. A wrong answer needs review even if the model passed setup.
-Repeat with a rule from your own work before relying on the result.
+Record the provider, model and outcome for each turn. Use the conversation
+history to check the correction after reopening Chat.
+
+| What happened | What to do |
+| --- | --- |
+| All three answers match and all turns completed on the intended model | Repeat with a rule from your work before relying on it. |
+| An answer appears alongside an error or an unconfirmed result | Discard the recommendation. Check the provider and retry the exercise in a fresh conversation. |
+| The model changed during the exercise | Record the switch. Repeat on the intended model before crediting it with a pass. |
+| The answer lost the correction or invented a threshold | Keep human review on and compare another approved model with the same inputs. |
 
 ## 3. Run a small pilot
 
