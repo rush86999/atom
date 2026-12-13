@@ -1009,7 +1009,7 @@ describe('OnboardingWizard', () => {
     expect(screen.getByText(/does not qualify a task/i)).toBeInTheDocument();
     expect(screen.getByText(/review each fact against its source/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/run the same synthetic task twice with actions off/i)
+      screen.getByText(/correct one fact, then try a new request/i)
     ).toBeInTheDocument();
     expect(
       screen.getByText(/expect the model to ask rather than guess/i)

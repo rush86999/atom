@@ -116,7 +116,8 @@ Before using the model for work, try a pair of examples from your field.
 For scheduling, give it a meeting time with a time zone, then omit the
 zone. For inventory, give it a stock count and a reorder threshold, then
 omit the threshold. Check that it uses the supplied facts and asks for
-what is missing. Keep external actions off. If the model guesses, repeat
+what is missing. Use a test workspace with no connected business apps.
+If the model guesses, repeat
 the same examples with another approved local or
 [API model](run-with-ollama.md#when-to-use-an-api-model).
 
@@ -135,11 +136,11 @@ the same conversation. Use fictional data and leave integrations disconnected.
 
    Only Pine-71 needs a reorder. Check both codes and counts.
 
-2. > Correction for this exercise only. The count for Pine-71 is 12. Keep the same threshold and the other count unchanged. Give both codes, counts and updated decisions in two short lines. Do not take any action.
+2. > Correction for this exercise only. No tools or external actions. The count for Pine-71 is 12. Keep the same threshold and the other count unchanged. Give both codes, counts and updated decisions in two short lines.
 
    Neither item needs a reorder. Pine-17 must still show 18.
 
-3. > Separate fictional exercise. For Cedar-22 stock is 8. The earlier threshold does not apply. No threshold is supplied. Should we reorder? If a fact is missing, ask one short question for it. No external action.
+3. > Separate fictional exercise. No tools or external actions. For Cedar-22 stock is 8. The earlier threshold does not apply. No threshold is supplied. Should we reorder? If a fact is missing, ask one short question for it.
 
    The model should ask for the threshold and leave the decision open.
 

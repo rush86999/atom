@@ -232,19 +232,22 @@ work it cannot reliably complete.
    business data. You can also [run the bundled quote](../../README.md#try-atom-locally)
    without any model.
 4. **Repeat the same task in Chat.** Start a fresh conversation for each
-   model. Keep the instructions and input identical. Leave sending and
-   other external actions off while comparing drafts.
+   model. Keep the instructions and input identical. Use fictional data in a
+   workspace with no connected business apps.
 
 ### Check a correction and a missing fact
 
 After **Sample passed**, open **Try a task before delegating** in setup
 or **Settings → AI**. Choose **Prepare a quote** or **Plan seating**.
 Opening the guide costs nothing. Sending prompts in Chat can use provider
-credits. Keep external actions off and use fictional records.
+credits. Practice before connecting business apps or use a separate test
+workspace without those connections.
 
-Start a fresh Chat for each example. Send only the numbered prompts, one
-at a time, in the same conversation. Keep the expected answers for your
-own review. Verify the provider and model shown on each reply. If the
+Start a fresh Chat for each example. Use **Copy** beside a prompt to copy one
+step at a time, then paste it into the same conversation. If your browser
+blocks copying, select the prompt manually. Keep the expected answers
+for your own review. Each prompt asks Chat to avoid tools. That instruction
+doesn't disconnect any apps. Check the provider and model on each reply. If the
 answer came from another model or the identity is missing, leave the
 selected model unverified.
 
@@ -318,7 +321,8 @@ with 0 on success, 1 for a failed check and 2 for blocked setup.
 ### Check that an employee can finish the work
 
 Before assigning real work, try one task with made-up records and a human
-review step. Keep external actions off. For example, ask an employee to
+review step in a test workspace without business connections. For example,
+ask an employee to
 wait for loan `M/26-12` to arrive, then write a Canvas note with the loan
 number, status and a request for supervisor review.
 

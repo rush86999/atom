@@ -692,7 +692,7 @@ describe("AIProviderSettings", () => {
     await clickWhenReady(run);
     await expectTitle("Sample passed");
     expect(
-      screen.getByText(/run the same synthetic task twice with actions off/i)
+      screen.getByText(/correct one fact, then try a new request/i)
     ).toBeInTheDocument();
     expect(
       screen.getByText(/expect the model to ask rather than guess/i)

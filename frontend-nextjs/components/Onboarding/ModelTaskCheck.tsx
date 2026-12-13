@@ -1,11 +1,19 @@
 "use client";
 
-import React, { useId, useState } from "react";
+import React, { useId, useRef, useState } from "react";
 
 type ModelTaskCheckProps = { provider: string; model: string };
 type PracticeTask = "quote" | "seating";
 type PracticeStep = { prompt: string; expected: string };
 type PracticeExample = { steps: PracticeStep[] };
+type CopyFeedback = {
+  kind: "copied" | "manual";
+  message: string;
+  index: number;
+};
+
+const PROMPT_DIRECTIVE =
+  "Fictional exercise. No tools or external actions. ";
 
 const PRACTICE_EXAMPLES: Record<PracticeTask, PracticeExample> = {
   quote: {
@@ -53,10 +61,51 @@ const PRACTICE_EXAMPLES: Record<PracticeTask, PracticeExample> = {
 export function ModelTaskCheck({ provider, model }: ModelTaskCheckProps) {
   const practiceTaskId = useId();
   const [practiceTask, setPracticeTask] = useState<PracticeTask>("quote");
+  const [copyFeedback, setCopyFeedback] = useState<CopyFeedback | null>(null);
+  const copyRequestId = useRef(0);
+
   const example = PRACTICE_EXAMPLES[practiceTask];
   const target = [provider || "Not provided", model || "Not provided"].join(
     " / ",
   );
+
+  const handleTaskChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+    copyRequestId.current += 1;
+    setCopyFeedback(null);
+    setPracticeTask(event.target.value as PracticeTask);
+  };
+
+  const handleCopy = async (step: PracticeStep, index: number) => {
+    const requestId = ++copyRequestId.current;
+    setCopyFeedback(null);
+
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard unavailable");
+      }
+      await navigator.clipboard.writeText(
+        `${PROMPT_DIRECTIVE}${step.prompt}`,
+      );
+      if (requestId !== copyRequestId.current) {
+        return;
+      }
+      setCopyFeedback({
+        kind: "copied",
+        message: `Copied prompt ${index + 1}.`,
+        index,
+      });
+    } catch {
+      if (requestId !== copyRequestId.current) {
+        return;
+      }
+      setCopyFeedback({
+        kind: "manual",
+        message:
+          "Clipboard unavailable. Select the prompt text and copy it manually.",
+        index,
+      });
+    }
+  };
 
   return (
     <details className="group rounded-lg border border-slate-200 bg-white text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
@@ -65,9 +114,10 @@ export function ModelTaskCheck({ provider, model }: ModelTaskCheckProps) {
       </summary>
       <div className="space-y-3 border-t border-slate-200 px-4 pb-4 pt-3 text-xs leading-5 text-slate-700 dark:border-slate-700 dark:text-slate-300">
         <p>
-          Opening this guide uses no credits. Chat may incur charges. After
-          setup, open a fresh Chat, send one prompt at a time with external
-          actions off, and verify the actual provider/model on every reply.
+          Opening this guide uses no credits. Sending a Chat message may use
+          provider credits. Practice before connecting business apps or in an
+          isolated test workspace. Use a fresh Chat for each task, send one
+          prompt at a time, and verify the actual provider/model on every reply.
         </p>
         <p>
           <span className="font-semibold text-slate-900 dark:text-slate-100">
@@ -89,9 +139,7 @@ export function ModelTaskCheck({ provider, model }: ModelTaskCheckProps) {
           <select
             className="mt-1 block w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
             id={practiceTaskId}
-            onChange={(event) =>
-              setPracticeTask(event.target.value as PracticeTask)
-            }
+            onChange={handleTaskChange}
             value={practiceTask}
           >
             <option value="quote">Prepare a quote</option>
@@ -104,10 +152,35 @@ export function ModelTaskCheck({ provider, model }: ModelTaskCheckProps) {
               className="border-l-2 border-slate-200 pl-3 dark:border-slate-700"
               key={`${practiceTask}-${index}`}
             >
-              <p className="select-text text-slate-900 dark:text-slate-100">
-                {index + 1}. {step.prompt}
-              </p>
-              <p className="select-text text-slate-600 dark:text-slate-400">
+              <div className="flex items-start justify-between gap-2">
+                <p className="select-text text-slate-900 dark:text-slate-100">
+                  {index + 1}. {PROMPT_DIRECTIVE}
+                  {step.prompt}
+                </p>
+                <button
+                  aria-label={`Copy prompt ${index + 1}`}
+                  className="shrink-0 rounded border border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800 dark:focus-visible:outline-teal-400"
+                  onClick={() => void handleCopy(step, index)}
+                  type="button"
+                >
+                  Copy
+                </button>
+              </div>
+              {copyFeedback && copyFeedback.index === index ? (
+                <p
+                  aria-atomic="true"
+                  aria-live="polite"
+                  className={
+                    copyFeedback.kind === "copied"
+                      ? "text-teal-700 dark:text-teal-300"
+                      : "text-amber-700 dark:text-amber-300"
+                  }
+                  role="status"
+                >
+                  {copyFeedback.message}
+                </p>
+              ) : null}
+              <p className="mt-1 select-text text-slate-600 dark:text-slate-400">
                 <strong>Check</strong> {step.expected}
               </p>
             </li>
