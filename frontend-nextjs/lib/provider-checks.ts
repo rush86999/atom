@@ -5,7 +5,8 @@ type ProviderCheckKind =
     | "auth"
     | "quota"
     | "malformed"
-    | "configured_unavailable";
+    | "configured_unavailable"
+    | "no_sample_target";
 
 export interface ProviderCheckState {
     kind: ProviderCheckKind;
@@ -66,6 +67,13 @@ export const PROVIDER_CHECK_COPY: Record<
             "The returned catalogue does not include the configured model. Update the model or provider in Settings → AI.",
         className:
             "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
+    },
+    no_sample_target: {
+        title: "No model available for the sample",
+        description:
+            "Choose a specific model in Settings → AI and check again, or continue without one.",
+        className:
+            "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
     },
 };
 
@@ -216,6 +224,15 @@ export const parseProviderCheckResponse = (
     }
     if (!catalogue.every((model: unknown) => typeof model === "string")) {
         return { kind: "malformed", models: [], ...metadata };
+    }
+
+    if (
+        vettedModels.length === 0 &&
+        catalogue.length === 0 &&
+        modelCount !== null &&
+        modelCount > 0
+    ) {
+        return { kind: "no_sample_target", models: [], ...metadata };
     }
 
     if (vettedModels.length === 0) return { kind: "empty", models: [], ...metadata };

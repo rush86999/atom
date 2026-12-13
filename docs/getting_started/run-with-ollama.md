@@ -249,3 +249,16 @@ route is unknown, leave the model unverified. Repeat with representative
 examples from the intended workflow. For connected work, verify source
 records, approval decisions and the resulting action separately. A good
 draft alone cannot establish that a workflow sent the right item.
+
+### The provider connects but no sample model appears
+
+The connection check counts distinct model IDs on the page the provider
+returned. The sample picker skips placeholders such as `auto` and
+`default_model` before taking up to five names. A provider can therefore
+return seven IDs and offer only two choices. The list alone does not prove
+that a model can answer a question.
+
+If you see **No model available for the sample**, check that the provider
+exposes a specific model ID your account can use. Run the connection check
+again after correcting the setup. You can finish onboarding without a model.
+Atom does not run a sample when you check the connection.

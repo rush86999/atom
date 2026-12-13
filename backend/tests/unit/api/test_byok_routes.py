@@ -453,6 +453,116 @@ class TestProviderCatalogueProbe:
         assert usage.last_check_ok is True
         assert usage.last_check_model == "model-6"
 
+    def test_sample_models_skip_mixed_case_placeholders(self, catalogue_client):
+        """Placeholders are filtered before the five-entry sample is taken."""
+        client, manager = catalogue_client
+        placeholders = [
+            "auto",
+            "DEFAULT",
+            "Default_Model",
+            "UnKnOwN",
+            "none",
+            "NULL",
+            "N/A",
+        ]
+        entries = [_model_entry(model_id) for model_id in placeholders]
+        entries.extend(_model_entry(f"model-{i}") for i in range(1, 7))
+
+        response = _probe_with_payload(
+            client, manager, "model-6", _complete_payload(entries)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == [f"model-{i}" for i in range(1, 6)]
+        assert data["model_count"] == 13
+        assert data["configured_model_available"] is True
+
+        usage = manager.get_tenant_usage("t-1")["openai"]
+        assert usage.last_check_ok is True
+        assert usage.last_check_model == "model-6"
+
+    def test_placeholder_only_catalogue_offers_no_sample_models(
+        self, catalogue_client
+    ):
+        """A list containing only placeholders has no fallback sample entries."""
+        client, manager = catalogue_client
+        placeholders = [
+            "AUTO",
+            "default",
+            "DEFAULT_MODEL",
+            "unknown",
+            "None",
+            "null",
+            "n/a",
+        ]
+        entries = [_model_entry(model_id) for model_id in placeholders]
+
+        response = _probe_with_payload(
+            client, manager, "n/a", _complete_payload(entries)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == []
+        assert data["model_count"] == len(placeholders)
+        assert data["configured_model_available"] is None
+
+    def test_configured_default_model_stays_unavailable_when_listed(
+        self, catalogue_client
+    ):
+        """A configured placeholder is not available just because it is listed."""
+        client, manager = catalogue_client
+        entries = [
+            _model_entry("default_model"),
+            _model_entry("llama3.1:8b"),
+            _model_entry("ollama/llama3.1:8b"),
+        ]
+
+        response = _probe_with_payload(
+            client, manager, "default_model", _complete_payload(entries)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == [
+            "llama3.1:8b",
+            "ollama/llama3.1:8b",
+        ]
+        assert data["model_count"] == 3
+        assert data["configured_model_available"] is None
+
+    def test_sample_models_do_not_fall_back_to_placeholders(
+        self, catalogue_client
+    ):
+        """Short samples keep only eligible IDs and preserve their order."""
+        client, manager = catalogue_client
+        entries = [
+            _model_entry("auto"),
+            _model_entry("model-1"),
+            _model_entry("DEFAULT"),
+            _model_entry("model-2"),
+            _model_entry("unknown"),
+        ]
+
+        response = _probe_with_payload(
+            client, manager, "model-2", _complete_payload(entries)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == ["model-1", "model-2"]
+        assert data["model_count"] == 5
+        assert data["configured_model_available"] is True
+
     def test_empty_complete_catalogue_reports_zero_and_absent(
         self, catalogue_client
     ):

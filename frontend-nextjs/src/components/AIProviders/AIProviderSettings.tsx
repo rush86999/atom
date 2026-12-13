@@ -518,6 +518,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
         && data?.ok === true
         && data?.provider === provider
         && (parsed.kind === "success"
+          || parsed.kind === "no_sample_target"
           || parsed.kind === "configured_unavailable");
       const detailMessage =
         testData?.message || data?.message
@@ -557,9 +558,11 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
           : "just now";
         toast({
           title: "Connection checked",
-          description: configuredUnavailable
-            ? `Configured model unavailable for ${provider}. Update the model or provider, then recheck. Testing another model does not change your default.`
-            : `${provider} answered a bounded models-list check at ${checkedAt}.`,
+          description: parsed.kind === "no_sample_target"
+            ? "Provider connected. Choose a specific model and check again before running the sample."
+            : configuredUnavailable
+              ? `Configured model unavailable for ${provider}. Update the model or provider, then recheck. Testing another model does not change your default.`
+              : `${provider} answered a bounded models-list check at ${checkedAt}.`,
         });
       } else {
         toast({

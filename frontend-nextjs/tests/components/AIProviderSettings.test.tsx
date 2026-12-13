@@ -750,6 +750,27 @@ describe("AIProviderSettings", () => {
     }));
   });
 
+  test("reports a connected provider without running a sample when the catalogue sample is empty", async () => {
+    const fetchMock = setupFetch({
+      test: providerTestResult({
+        model_count: 7,
+        sample_models: [],
+        configured_model_available: null,
+      }),
+    });
+
+    renderSettings();
+    const card = await findProviderCard();
+    await clickWhenReady(testButton(card));
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Connection checked",
+      description: "Provider connected. Choose a specific model and check again before running the sample.",
+    }));
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+  });
+
   test("posts the selected model to starter-check with auth and JSON", async () => {
     const fetchMock = setupFetch();
 

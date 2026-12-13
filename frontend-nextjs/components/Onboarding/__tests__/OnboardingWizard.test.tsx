@@ -783,6 +783,36 @@ describe('OnboardingWizard', () => {
     expect(screen.getByRole('button', { name: /Start Automating/i })).toBeEnabled();
   });
 
+  it('asks for a specific model when the catalogue sample is empty but models are reported', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              message: 'Models available',
+              model_count: 7,
+              sample_models: [],
+              configured_model_available: null,
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithApiKey();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+    expect(await screen.findByText('No model available for the sample')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Run one sample check/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Start Automating/i })).toBeEnabled();
+  });
+
   it('offers a model selector and runs one sample check only after an explicit click', async () => {
     mockFetch([
       { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },

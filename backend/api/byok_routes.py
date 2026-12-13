@@ -1564,6 +1564,8 @@ def _inspect_model_catalogue(payload: Any) -> Dict[str, Any]:
     also make absence unprovable: a malformed entry could have been the
     configured model, so ``configured_model_available`` must not become false.
     """
+    from core.llm.model_provenance import normalize_model_build_identity
+
     if isinstance(payload, (list, tuple)):
         container = None
         data = payload
@@ -1595,9 +1597,17 @@ def _inspect_model_catalogue(payload: Any) -> Dict[str, Any]:
             seen.add(model_id)
             ids.append(model_id)
 
+    sample_models: List[str] = []
+    for model_id in ids:
+        if normalize_model_build_identity(model_id) is None:
+            continue
+        sample_models.append(model_id)
+        if len(sample_models) == 5:
+            break
+
     return {
         "ids": ids,
-        "sample_models": ids[:5],
+        "sample_models": sample_models,
         "model_count": len(ids),
         "complete": _catalogue_is_complete(container, data) and not malformed,
     }
@@ -1612,8 +1622,12 @@ def _configured_model_availability(
     complete, fully parsed list. None: the configured value is blank/automatic/
     an alias, or the single fetched catalogue cannot prove absence.
     """
+    from core.llm.model_provenance import normalize_model_build_identity
+
     model_id = _coerce_catalogue_model_id(configured_model)
     if model_id is None or _is_non_concrete_model_id(model_id):
+        return None
+    if normalize_model_build_identity(model_id) is None:
         return None
     if model_id in catalogue["ids"]:
         return True
