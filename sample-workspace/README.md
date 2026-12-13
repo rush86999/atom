@@ -31,18 +31,23 @@ The loader uses only the public product API:
 5. start or reopen the same assignment: sum `Price`, cite the source, render a DOCX;
 6. resolve the single compatible `Price` mapping if the planner asks.
 
-The loader verifies the downloaded DOCX against the saved digest before
-printing the completed run ID, result (`232990.00`) and download URL. Open **Assignments** at http://localhost:3001 to inspect the run, or
-**Agents → Sample Quote Analyst → Training** to edit the lessons and run new
-work.
+For the bundled CSV, the loader checks that the source has five rows and
+the saved Price total is **232,990.00 USD**. It also downloads the DOCX
+and compares its checksum with the saved document. Follow `open_in_ui` in
+the command output to review that exact assignment, even if you created
+a similar document during onboarding.
+
+Open **Agents → Sample Quote Analyst → Training** to edit the lessons
+and run new work.
 
 ## Retry a failed first upload
 
-If the upload reports a server error, check the backend log for the cause.
-The first document upload may need internet access to prepare the local FastEmbed
-files. After the files are available or you correct the reported error, run
-`make sample` again. An upload failure stops that attempt before sample agent
-creation, training, or assignment launch.
+After installing dependencies, you can start the app with
+`HF_HUB_OFFLINE=1 make dev` even with an empty embedding cache. The
+calculation works without semantic search. If an upload fails, check the
+backend log and correct the reported error before running `make sample`
+again. Upload failure stops that attempt before employee creation,
+training, or assignment launch.
 
 Rerunning with the same source revision and sample agent reopens the
 assignment created by the current loader. A changed source revision starts a

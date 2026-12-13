@@ -90,14 +90,14 @@ In a second terminal, from the same repository root:
 make sample
 ~~~
 
-The loader signs into your running local app, creates/reuses **Sample Quote
-Analyst**, records editable lessons, uploads the sample CSV and starts one
-read/calculation/document assignment through product routes.
+The loader signs in to your local app and uploads the sample CSV. It creates
+or reuses **Sample Quote Analyst**, adds any missing sample lessons, and
+starts or reopens the calculation and document assignment.
 
 Expected result:
 
 - The command prints `status: passed` and **232990.00**.
-- **Assignments** shows *Sum Price for the sample quote sheet* completed.
+- Follow the `open_in_ui` link to the completed *Sum Price for the sample quote sheet* assignment.
 - Download the generated DOCX from the assignment.
 - Find the employee and editable lessons under **Agents → Sample Quote Analyst → Training**.
 

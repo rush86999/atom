@@ -20,7 +20,9 @@ import mimetypes
 import os
 import sys
 import time
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from urllib.parse import urlencode
 
 import requests
 
@@ -29,6 +31,8 @@ DEFAULT_CSV = ROOT / "sample-workspace" / "sample_quote.csv"
 BUNDLED_SAMPLE_NAME = "sample_quote.csv"
 BUNDLED_SAMPLE_REVISION = "1e02e1384baa9af5c53d37b0ab7d993ff1f87182"
 ATOM_SAMPLE_NAME = "atom_sample_1e02e1384baa.csv"
+BUNDLED_SAMPLE_ROWS = 5
+BUNDLED_SAMPLE_VALUE = Decimal("232990.00")
 
 
 def upload_name(name: str, revision: str) -> str:
@@ -36,6 +40,72 @@ def upload_name(name: str, revision: str) -> str:
     if name == BUNDLED_SAMPLE_NAME and revision == BUNDLED_SAMPLE_REVISION:
         return ATOM_SAMPLE_NAME
     return name
+
+
+def _finite_decimal(value):
+    if isinstance(value, bool):
+        raise ValueError("boolean")
+    if isinstance(value, Decimal):
+        number = value
+    elif isinstance(value, (int, float, str)):
+        text = value.strip() if isinstance(value, str) else str(value)
+        if not text:
+            raise ValueError("empty")
+        number = Decimal(text)
+    else:
+        raise ValueError("unsupported value")
+    if not number.is_finite():
+        raise ValueError("not finite")
+    return number
+
+
+def _assignment_steps(assignment):
+    """Return only mapping steps, tolerating a badly typed steps collection."""
+    if not isinstance(assignment, dict):
+        return []
+    steps = assignment.get("steps")
+    if not isinstance(steps, (list, tuple)):
+        return []
+    return [step for step in steps if isinstance(step, dict)]
+
+
+def _json_result_value(value):
+    """Return None for malformed or non-finite values so JSON stays strict."""
+    try:
+        _finite_decimal(value)
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    return value
+
+
+def verify_bundled_sample(source: dict, assignment: dict):
+    rows = source.get("row_count")
+    if isinstance(rows, bool) or rows != BUNDLED_SAMPLE_ROWS:
+        return (f"Bundled sample requires five source rows (row_count 5); "
+                f"got {rows!r}.")
+    steps = [step for step in _assignment_steps(assignment)
+             if step.get("step_id") == "source-1"]
+    if len(steps) != 1:
+        return (f"Bundled sample requires exactly one source-1 step; "
+                f"found {len(steps)}.")
+    step = steps[0]
+    if step.get("result_measure") != "Price":
+        return ("Bundled sample source-1 result_measure must be 'Price'; "
+                f"got {step.get('result_measure')!r}.")
+    if step.get("result_unit") != "USD":
+        return ("Bundled sample source-1 result_unit must be 'USD'; "
+                f"got {step.get('result_unit')!r}.")
+    if "result_value" not in step:
+        return "Bundled sample source-1 result_value is missing."
+    try:
+        value = _finite_decimal(step["result_value"])
+    except (InvalidOperation, ValueError, TypeError):
+        return ("Bundled sample source-1 result_value must be finite Decimal "
+                f"232990.00; got {step['result_value']!r}.")
+    if value != BUNDLED_SAMPLE_VALUE:
+        return ("Bundled sample source-1 result_value must be 232990.00; "
+                f"got {step['result_value']!r}.")
+    return None
 
 
 def _unwrap(body):
@@ -251,6 +321,8 @@ def main() -> int:
     mime = mimetypes.guess_type(args.csv.name)[0] or "text/csv"
     uploaded_bytes = args.csv.read_bytes()
     revision = hashlib.sha1(uploaded_bytes).hexdigest()
+    bundled = (args.csv.name == BUNDLED_SAMPLE_NAME
+               and revision == BUNDLED_SAMPLE_REVISION)
     name = upload_name(args.csv.name, revision)
     # A catalog row can exist after an upload fails later in ingestion.
     # Confirm the content-addressed upload before trusting its workbook entry.
@@ -319,9 +391,16 @@ def main() -> int:
     assignment = detail.get("assignment") or {}
     completed = assignment.get("status") == "completed"
     artifact = verify_sample_document(session, base, run_id, assignment) if completed else None
+    error = None
+    if not completed:
+        error = f"Assignment ended with status {assignment.get('status')!r}."
+    elif artifact is None:
+        error = "The completed assignment has no verified document download."
+    elif bundled:
+        error = verify_bundled_sample(source, assignment)
     result = {
         "schema": "atom-sample-workspace-1",
-        "status": "passed" if artifact else "failed",
+        "status": "failed" if error else "passed",
         "backend": base,
         "frontend": args.frontend,
         "agent_id": agent_id,
@@ -335,17 +414,18 @@ def main() -> int:
             "columns": source.get("columns"),
             "source_version": source.get("source_version"),
         },
-        "result_value": next((step.get("result_value")
-                              for step in assignment.get("steps") or []
+        "result_value": next((_json_result_value(step.get("result_value"))
+                              for step in _assignment_steps(assignment)
                               if step.get("step_id") == "source-1"), None),
         "artifacts": [artifact] if artifact else [],
-        **({"error": "The completed assignment has no verified document download."}
-           if completed and artifact is None else {}),
-        "open_in_ui": f"{args.frontend}/assignments",
+        **({"error": error} if error else {}),
+        "open_in_ui": (
+            f"{args.frontend.rstrip('/')}/assignments?"
+            f"{urlencode({'run': run_id})}"),
         "teaching": "editable in the employee's Training panel",
         "controlled_effects": "none (this sample is read + local document only)",
     }
-    print(json.dumps(result, indent=2))
+    print(json.dumps(result, indent=2, default=str, allow_nan=False))
     return 0 if result["status"] == "passed" else 1
 
 
