@@ -99,6 +99,12 @@ function summaryTimestamp(
   };
 }
 
+function canLinkCorrection(summary: AssignmentSummary): boolean {
+  return (summary.assignment.state === "completed"
+    || summary.assignment.state === "waiting")
+    && summary.can_link_correction === true;
+}
+
 function sourceKey(source: AssignmentSource): string {
   if (source.document_id) return `document:${source.document_id}`;
   return `${source.dataset_name || ""}::${source.sheet || ""}`;
@@ -684,7 +690,7 @@ export function AssignmentPanel({
     employeeDecides: false,
   });
   const [correctsRunId, setCorrectsRunId] = useState("");
-  const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum">("guided");
+  const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum" | "count">("guided");
   const [quoteLines, setQuoteLines] = useState<QuoteLineDraft[]>([
     emptyQuoteLine(),
   ]);
@@ -727,6 +733,12 @@ export function AssignmentPanel({
     try {
       const rows = await listAssignments();
       setSummaries(rows);
+      setCorrectsRunId((current) => {
+        if (!current) return current;
+        return rows.some(
+          (item) => item.run_id === current && canLinkCorrection(item)
+        ) ? current : "";
+      });
       // Selecting the first row must not change this callback's identity:
       // the initialization effect also restores the pending submission, and
       // rerunning it can unmount a recovery button during a user's click.
@@ -935,10 +947,13 @@ export function AssignmentPanel({
 
   const selectedSource =
     sources.find((source) => sourceKey(source) === selectedSourceKey) || null;
-  const completedSummaries = summaries.filter(
-    (item) =>
-      item.assignment.state === "completed" || item.status === "completed"
-  );
+  const correctionSummaries = summaries.filter(canLinkCorrection);
+  const selectedCorrectsRunId = correctionSummaries.some(
+    (item) => item.run_id === correctsRunId
+  ) ? correctsRunId : "";
+  const selectedCorrection = correctionSummaries.find(
+    (item) => item.run_id === selectedCorrectsRunId
+  ) || null;
   const quoteSourceColumns = realSourceColumns(selectedSource);
   const quotePriceColumns = (selectedSource?.numeric_columns || []).filter(
     (column) =>
@@ -1012,9 +1027,13 @@ export function AssignmentPanel({
     ? quoteGuidedReady
     : quoteMode === "json"
       ? documentReplyLineItemsReady
-      : documentReplySum;
+      : quoteMode === "count"
+        ? Boolean(selectedSource) && !startDraft.discover
+        : documentReplySum;
   const documentReplySubject =
-    quoteMode === "sum" ? "Requested total" : "Your quote";
+    quoteMode === "count"
+      ? "Requested row count"
+      : quoteMode === "sum" ? "Requested total" : "Your quote";
   const rowScopeColumnOptions = realSourceColumns(selectedSource);
   const ordinaryAggregatePath = !isDocumentReply
     && !startDraft.lineItems.trim()
@@ -1032,7 +1051,8 @@ export function AssignmentPanel({
   const rowScopeApplies = Boolean(selectedSource)
     && !startDraft.employeeDecides
     && !startDraft.discover
-    && ((isDocumentReply && quoteMode === "sum") || ordinaryAggregatePath);
+    && ((isDocumentReply && (quoteMode === "sum" || quoteMode === "count"))
+      || ordinaryAggregatePath);
   const rowScopeIncomplete = rowScopeApplies
     && (rowFilterColumn !== "" || rowFilterValue !== "")
     && (!rowFilterColumn || !rowFilterValue.trim());
@@ -1166,7 +1186,9 @@ export function AssignmentPanel({
               content: startDraft.content.trim() || undefined,
             }],
         task_context: taskContext,
-        ...(correctsRunId ? { corrects_run_id: correctsRunId } : {}),
+        ...(selectedCorrectsRunId
+          ? { corrects_run_id: selectedCorrectsRunId }
+          : {}),
       };
       const measureValue = measure === "__custom__"
         ? customMeasure.trim()
@@ -1247,6 +1269,13 @@ export function AssignmentPanel({
             setBusy(false);
             return;
           }
+        } else if (quoteMode === "count") {
+          payload.calculation = {
+            aggregate: {
+              operation: "count",
+              ...(aggregateFilters ? { filters: aggregateFilters } : {}),
+            },
+          };
         } else {
           if (!documentReplySum) {
             setError(
@@ -1488,6 +1517,14 @@ export function AssignmentPanel({
   const invoiceCommitmentSteps = detail
     ? detail.assignment.steps.filter(isAppliedInvoiceReplyStep)
     : [];
+  const recentLinkedCorrections = detail
+    ? summaries.filter(
+        (item) =>
+          item.run_id !== detail.run_id
+          && typeof item.corrects_run_id === "string"
+          && item.corrects_run_id === detail.run_id
+      )
+    : [];
 
   return (
     <div className={`space-y-3 text-xs ${className}`} data-testid="assignment-panel">
@@ -1603,7 +1640,7 @@ export function AssignmentPanel({
           aria-label="Assignment objective"
           data-testid="assignment-objective-input"
         />
-        {!startDraft.employeeDecides && completedSummaries.length ? (
+        {!startDraft.employeeDecides && correctionSummaries.length ? (
           <>
             <details className="rounded border bg-white p-1.5">
               <summary className="cursor-pointer text-[10px] font-medium">
@@ -1611,7 +1648,7 @@ export function AssignmentPanel({
               </summary>
               <div className="mt-1 space-y-1">
                 <select
-                  value={correctsRunId}
+                  value={selectedCorrectsRunId}
                   onChange={(e) => setCorrectsRunId(e.target.value)}
                   className="w-full rounded border px-1.5 py-1"
                   aria-label="Corrects assignment"
@@ -1619,11 +1656,14 @@ export function AssignmentPanel({
                   disabled={busy || pendingLaunch !== null}
                 >
                   <option value="">None</option>
-                  {completedSummaries.map((item) => (
+                  {correctionSummaries.map((item) => (
                     <option key={item.run_id} value={item.run_id}>
                       {item.assignment.objective || "Untitled assignment"}
                       {" · "}
                       {item.run_id}
+                      {item.assignment.state === "waiting"
+                        ? " · waiting for evidence"
+                        : ""}
                     </option>
                   ))}
                 </select>
@@ -1632,14 +1672,19 @@ export function AssignmentPanel({
                 </p>
               </div>
             </details>
-            {correctsRunId ? (
+            {selectedCorrectsRunId ? (
               <p
                 className="rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
                 data-testid="assignment-correction-reminder"
               >
                 This correction will link to run{" "}
-                <span className="break-all font-mono">{correctsRunId}</span>.
-                The original stays unchanged and no settings are copied.
+                <span className="break-all font-mono">
+                  {selectedCorrectsRunId}
+                </span>.
+                {selectedCorrection?.assignment.state === "waiting"
+                  ? " The original stays waiting and can still resume; "
+                    + "nothing is copied or cancelled."
+                  : " The original stays unchanged and no settings are copied."}
               </p>
             ) : null}
           </>
@@ -1819,7 +1864,7 @@ export function AssignmentPanel({
               <select
                 value={quoteMode}
                 onChange={(e) =>
-                  setQuoteMode(e.target.value as "guided" | "json" | "sum")
+                  setQuoteMode(e.target.value as "guided" | "json" | "sum" | "count")
                 }
                 className="min-w-0 flex-1 rounded border px-1.5 py-1"
                 aria-label="Total source"
@@ -1827,6 +1872,7 @@ export function AssignmentPanel({
               >
                 <option value="guided">Quote line items</option>
                 <option value="sum">Sum source rows</option>
+                <option value="count">Count source rows</option>
                 <option value="json">Advanced quote JSON</option>
               </select>
             </>
@@ -2278,6 +2324,12 @@ export function AssignmentPanel({
                 A reply needs one currency across all selected rows. For measurements without a currency, choose Document.
               </p>
             ) : null}
+            {quoteMode === "count" ? (
+              <p data-testid="assignment-document-reply-count-note">
+                This counts source rows, including duplicates. It is a row count,
+                not a count of distinct people, and no reply is sent.
+              </p>
+            ) : null}
             {quoteMode === "json" ? (
               <p data-testid="assignment-document-reply-json-warning">
                 Advanced JSON replaces the guided item lines. Only the JSON is
@@ -2615,6 +2667,49 @@ export function AssignmentPanel({
                   {detail.corrects_run_id}
                 </span>
               </p>
+            ) : null}
+            {recentLinkedCorrections.length ? (
+              <div
+                className="mt-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+                data-testid="assignment-linked-corrections"
+              >
+                <p className="font-medium">Recent linked corrections</p>
+                <p>
+                  These are recent direct corrections from the visible
+                  assignment list. The original remains unchanged.
+                </p>
+                <ul className="mt-1 space-y-0.5">
+                  {recentLinkedCorrections.map((item) => (
+                    <li
+                      key={item.run_id}
+                      className="flex flex-wrap items-center gap-1"
+                      data-testid={`assignment-linked-correction-${item.run_id}`}
+                    >
+                      <span
+                        className={`rounded px-1 py-0.5 font-semibold ${
+                          STATE_STYLES[item.assignment.state]
+                            || STATE_STYLES.planned
+                        }`}
+                      >
+                        {item.assignment.state}
+                      </span>
+                      <span className="break-all font-mono">
+                        {item.run_id}
+                      </span>
+                      <a
+                        className="underline"
+                        data-testid={`assignment-linked-correction-link-${item.run_id}`}
+                        href={`/assignments?run=${encodeURIComponent(
+                          item.run_id
+                        )}`}
+                        aria-label={`Open linked correction ${item.run_id}`}
+                      >
+                        Open linked correction
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : null}
             {detail.employee_job ? (
               <div
@@ -3417,6 +3512,39 @@ export function AssignmentPanel({
                       : ""}
                     {gap.resolver ? ` · Resolver: ${gap.resolver}` : ""}
                   </p>
+                  {(() => {
+                    const review = gap?.inputs?.cell_review as
+                      | { total?: unknown; items?: unknown; sheet?: unknown; file_name?: unknown; version?: unknown }
+                      | undefined
+                    if (!review || typeof review.total !== "number" || !Number.isInteger(review.total) || review.total <= 0) return null
+                    const total: number = review.total
+                    const raw: unknown[] = Array.isArray(review.items) ? review.items : []
+                    const items: string[] = raw
+                      .filter((item: unknown): item is string => typeof item === "string")
+                      .slice(0, Math.min(40, total))
+                    if (!items.length) return null
+                    const asText = (value: unknown, fallback: string): string =>
+                      typeof value === "string" && value.trim() ? value : fallback
+                    const sheet: string = asText(review.sheet, "Unknown sheet")
+                    const fileName: string = asText(review.file_name, "Unknown file")
+                    const version: string = asText(review.version, "Unknown version")
+                    return (
+                      <details className="mt-2 text-xs text-muted-foreground">
+                        <summary className="cursor-pointer select-none">Review {total} source cells</summary>
+                        <p className="mt-1 break-words [overflow-wrap:anywhere]">
+                          <span>{sheet}</span> · <span>{fileName}</span> · <span className="break-words [overflow-wrap:anywhere]">{version}</span>
+                        </p>
+                        <ol className="mt-1 max-h-32 list-decimal overflow-y-auto pl-5">
+                          {items.map((item: string, index: number) => (
+                            <li key={index} className="break-words [overflow-wrap:anywhere]">{item}</li>
+                          ))}
+                        </ol>
+                        {items.length < total ? (
+                          <p className="mt-1">Showing {items.length} of {total} cells</p>
+                        ) : null}
+                      </details>
+                    )
+                  })()}
                   {gap.recipient_binding ? (
                     <p className="mt-2 text-xs">Routed to a workspace member</p>
                   ) : detail.can_assign_question_recipient && detail.task_version ? (

@@ -10688,11 +10688,27 @@ def _value_mentions(value: Any, token: str) -> bool:
     return False
 
 
-def _source_unit_from_path(path: str) -> Tuple[str, str]:
-    """Re-read the current authorized source before validating a correction."""
+def _read_assignment_frame(path: str) -> Any:
+    """Read an assignment Parquet frame while preserving Parquet null semantics.
+
+    PyArrow-backed dtypes keep physical Parquet nulls as nulls (None in record
+    dictionaries) instead of coercing them to NaN, preserve large nullable
+    integers, and leave genuine IEEE NaN and infinity values distinct for
+    serializer rejection.
+    """
     import pandas as pd
 
-    frame = pd.read_parquet(path)
+    if int(pd.__version__.split(".", 1)[0]) >= 2:
+        return pd.read_parquet(path, dtype_backend="pyarrow")
+
+    import pyarrow.parquet as pq
+
+    return pq.read_table(path).to_pandas(types_mapper=pd.ArrowDtype)
+
+
+def _source_unit_from_path(path: str) -> Tuple[str, str]:
+    """Re-read the current authorized source before validating a correction."""
+    frame = _read_assignment_frame(path)
     records = [
         {str(key): value for key, value in row.items()}
         for row in frame.head(50).to_dict(orient="records")
@@ -10816,10 +10832,8 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
                 "detail": path,
             },
         })
-    import pandas as pd
-
     try:
-        frame = await asyncio.to_thread(pd.read_parquet, path)
+        frame = await asyncio.to_thread(_read_assignment_frame, path)
     except Exception as exc:  # noqa: BLE001 — corrupt copy is a refusal
         raise NeedsContext({
             "concept": "dataset_resource",
@@ -10961,15 +10975,13 @@ async def _dataset_aggregate(
             "question": "The authorized dataset copy is unavailable.",
             "kind": "missing_evidence",
         })
-    import pandas as pd
-
     from core.dataset_aggregation import (
         _infer_roles,
         _numeric_measure_candidates,
         aggregate_selected_rows,
     )
 
-    frame = await asyncio.to_thread(pd.read_parquet, path)
+    frame = await asyncio.to_thread(_read_assignment_frame, path)
     columns = [str(column) for column in frame.columns]
     if "__sheet_row" not in columns:
         raise NeedsContext({
@@ -11071,7 +11083,7 @@ async def _dataset_aggregate(
     status = str(result.get("status") or "")
     if status != "complete":
         gaps = result.get("gaps") or []
-        raise NeedsContext({
+        payload = {
             "concept": "calculation_input",
             "reason": str(result.get("answer") or result.get("block")
                           or "the aggregate could not be certified"),
@@ -11087,7 +11099,29 @@ async def _dataset_aggregate(
                 f"selected_rows={len(records)}",
             ],
             "kind": "missing_evidence",
-        })
+        }
+        if len(gaps) > 1:
+            review_items = []
+            for gap in gaps[:40]:
+                row = gap.get("row")
+                cell = gap.get("cell") or f"Row {row}"
+                missing = gap.get("missing") or "missing value"
+                identity = gap.get("identity") or ""
+                review_items.append(f"{cell} — {missing} · {identity}"[:180])
+            payload["reason"] = (
+                f"{len(gaps)} of {len(records)} selected rows have missing or invalid inputs. "
+                "The total was withheld. Correct the source and retry."
+            )
+            payload["inputs"] = {
+                "cell_review": {
+                    "total": len(gaps),
+                    "items": review_items,
+                    "sheet": str(source.get("sheet") or "")[:120],
+                    "file_name": str(source.get("file_name") or "")[:120],
+                    "version": str(source.get("source_version") or "")[:120],
+                }
+            }
+        raise NeedsContext(payload)
     subtotals = dict(result.get("subtotals") or {})
     if operation == "sum" and not records:
         raise NeedsContext({
@@ -12378,9 +12412,9 @@ def _validated_reply_total(
 ) -> Tuple[str, str]:
     """Read the one unambiguous calculated total for a reply draft.
 
-    Only the existing quote line-item calculation or a single-currency sum
-    aggregate can establish a reply total. Missing, mixed, non-numeric or
-    differently-bound results remain a durable gap; nothing is guessed.
+    Accept a line-item quote, a single-currency sum or a verified row count.
+    Counts can span currencies because each selected row contributes one.
+    Missing or inconsistent evidence leaves the draft waiting for review.
     """
     _monetary_pattern = re.compile(
         r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)\Z")
@@ -12513,6 +12547,11 @@ def _validated_reply_total(
             })
         return total, currency
     if adapter == "dataset.aggregate":
+        step_inputs = step.get("inputs")
+        if (isinstance(step_inputs, dict)
+                and str(step_inputs.get("operation") or "").strip().lower()
+                == "count"):
+            return _validated_reply_count(result)
         values = result.get("values")
         entry = (
             values[0] if isinstance(values, list) and len(values) == 1
@@ -12593,6 +12632,59 @@ def _validated_reply_total(
     })
 
 
+def _validated_reply_count(result: Dict[str, Any]) -> Tuple[str, str]:
+    """Validate one applied row-count aggregate for a reply draft."""
+    def _invalid(reason):
+        raise NeedsContext({"concept": "reply_total", "reason": reason,
+            "question": "Which verified count should the reply confirm?",
+            "kind": "missing_evidence"})
+
+    selected, value = result.get("selected_count"), result.get("value")
+    if (str(result.get("operation") or "").strip().lower() != "count"
+            or str(result.get("unit") or "").strip().lower() != "rows"
+            or str(result.get("measure") or "").strip().lower() != "rows"
+            or type(selected) is not int or selected < 0
+            or value != str(selected)):
+        _invalid("the bound aggregate is not one unambiguous row count")
+    # Only combined results supply a separate population count.
+    if result.get("per_source") and result.get("population_count") is None:
+        _invalid("the bound aggregate population count is invalid")
+    if result.get("population_count") is not None:
+        population = result["population_count"]
+        if type(population) is not int or population != selected:
+            _invalid("the bound aggregate population count is invalid")
+    values, subtotals = result.get("values"), result.get("subtotals")
+    if (not isinstance(values, list) or not isinstance(subtotals, dict)
+            or len(values) != len(subtotals)):
+        _invalid("the bound count has no readable per-currency rows")
+    if selected == 0 and (values or subtotals):
+        _invalid("zero count must have no per-currency rows")
+    buckets, grouped = {}, {}
+    for entry in values:
+        if not isinstance(entry, dict):
+            _invalid("the bound count buckets are invalid or duplicated")
+        key, rows = entry.get("currency"), entry.get("rows")
+        if (not isinstance(key, str) or not key or key in buckets
+                or type(rows) is not int or rows <= 0
+                or entry.get("value") != f"{rows}.00"):
+            _invalid("the bound count buckets are invalid or duplicated")
+        buckets[key] = rows
+    for key, entry in subtotals.items():
+        if (not isinstance(key, str) or not key or key in grouped
+                or not isinstance(entry, dict)):
+            _invalid("the bound count buckets are invalid or duplicated")
+        rows = entry.get("rows")
+        if (type(rows) is not int or rows <= 0
+                or entry.get("value") != f"{rows}.00"):
+            _invalid("the bound count bucket rows are invalid or disagree")
+        grouped[key] = rows
+    if buckets != grouped:
+        _invalid("the bound count buckets have no matching subtotals")
+    if sum(buckets.values()) != selected:
+        _invalid("the bound count bucket rows do not sum to selected_count")
+    return str(selected), "rows"
+
+
 def _compose_reply_total_body(
     inputs: Dict[str, Any], context: Dict[str, Any],
 ) -> str:
@@ -12603,10 +12695,13 @@ def _compose_reply_total_body(
         for item in (context.get("assignment") or {}).get("steps") or []
         if isinstance(item, dict)
         and str(item.get("step_id") or "") == calculation_step), "")
-    total_line = (
-        f"The total for your quote is {total} {currency}."
-        if adapter == "quote.calculate"
-        else f"The requested total is {total} {currency}.")
+    if currency == "rows":
+        noun = "row" if total == "1" else "rows"
+        total_line = f"The selected records contain {total} {noun}."
+    elif adapter == "quote.calculate":
+        total_line = f"The total for your quote is {total} {currency}."
+    else:
+        total_line = f"The requested total is {total} {currency}."
     return (
         "Hello,\n\n"
         f"{total_line}\n\n"
