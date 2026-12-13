@@ -984,6 +984,12 @@ class LLMService:
         finish_reason = _normalize_finish_reason(
             finish_reason_sink.get("finish_reason") if sink_passed else None)
 
+        from core.llm.graduation_route import (
+            IDENTITY_CONFLICT,
+            IDENTITY_MISSING,
+            IDENTITY_VERIFIED,
+        )
+
         return {
             "success": True,
             "content": response_text,
@@ -995,6 +1001,22 @@ class LLMService:
             },
             "model": used_model,
             "provider": used_provider,
+            # The served-identity verdict recorded by a sink-capable handler
+            # for THIS call. Exposed only for a completed outcome with a known
+            # verdict; legacy producers are unchanged.
+            **(
+                {"response_model_identity": outcome_sink.get(
+                    "response_model_identity")}
+                if (
+                    outcome_written
+                    and outcome_sink.get("response_model_identity") in (
+                        IDENTITY_VERIFIED,
+                        IDENTITY_MISSING,
+                        IDENTITY_CONFLICT,
+                    )
+                )
+                else {}
+            ),
             # Provider-native stop reason for THIS call ("stop", "length",
             # "max_tokens", ...). Read from the call-local sink the handler
             # wrote at the accepted response; when the handler could not

@@ -700,6 +700,39 @@ describe("AIProviderSettings", () => {
     expect(callsTo(fetchMock, "/starter-check")).toHaveLength(1);
   });
 
+  test("requires an explicit sample when the configured model is unconfirmed", async () => {
+    const fetchMock = setupFetch({
+      test: providerTestResult({
+        configured_model_available: null,
+        sample_models: ["alpha", "beta"],
+      }),
+    });
+
+    renderSettings();
+    const card = await findProviderCard();
+    await clickWhenReady(testButton(card));
+
+    expect(
+      await screen.findByText(/provider did not confirm your configured model/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Configured model not available")
+    ).not.toBeInTheDocument();
+
+    const select = await screen.findByLabelText("Sample model for openai");
+    const run = screen.getByRole("button", { name: "Run sample check" });
+    expect(select).toHaveValue("");
+    expect(run).toBeDisabled();
+    expect(
+      within(select).getByRole("option", { name: /Select a model to test/i })
+    ).toBeInTheDocument();
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+
+    await chooseWhenReady(select, "alpha");
+    await waitFor(() => expect(run).toBeEnabled());
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+  });
+
   test("requires an explicit alternative when the configured model is unavailable", async () => {
     const fetchMock = setupFetch({
       test: providerTestResult({

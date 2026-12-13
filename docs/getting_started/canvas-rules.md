@@ -73,6 +73,16 @@ If the field is read-only, ask the data owner to correct the source and
 bind the corrected file. If the data is correct but no rule covers it,
 keep the record in review unless a policy owner confirms a rule change.
 
+## Check a partial total
+
+For workbook sums and quantity × price calculations, use a period for
+decimals and commas only for groups of three digits. For example,
+`1,234.50` and `1234.50` mean the same amount. If a cell contains
+`12,50`, check the original source before correcting it. Atom flags
+the cell and excludes that row from the subtotal. Recalculate after
+the correction and check that the total is complete. A row count
+can still include a record with a missing or ambiguous amount.
+
 ## Review stock with ordered rules
 
 Use [stock.csv](../../sample-workspace/stock.csv) to classify seven fictional
@@ -157,3 +167,19 @@ Opening these details leaves the Canvas unchanged. A history entry shows
 what was recorded at the time. Use **Data operations** and **Use decisions**
 to check what is authorized now. If an entry lacks assessment details,
 check the original evidence before relying on it.
+
+## Check a sum against a row count
+
+On a table Canvas, try two open rows with **Visit Count** values of 12 and
+23, plus a closed row with 90. In the calculation box, enter each request
+separately and choose **Calculate**.
+
+| Request | Expected result |
+| --- | --- |
+| `sum Visit Count for Open rows` | 35 visits |
+| `count Open rows` | 2 rows |
+
+Both calculations should select the same two rows. Check their source
+references before using the result. A column name such as **Discount** or
+**Account Balance** can also be summed. Use the full column name and ask
+for one calculation at a time.

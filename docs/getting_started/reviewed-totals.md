@@ -51,8 +51,33 @@ holds the reply for clarification. A quote can have a different pre-tax
 subtotal because its final amount includes tax.
 
 For measurements such as energy use, choose **Document** and sum a column
-whose values all use the same unit. For a record count, choose **Document**
-and **Count rows**. The paired reply requires a monetary total.
+whose values all use the same unit.
+
+## Report how many records match
+
+For a training register, select **Document + total reply** and **Count
+source rows**. Choose **Status** in place of **All rows** and enter the
+exact value `Completed`. Check the selected rows in the report before
+using the draft. It states the number of matching rows without including
+names or a currency.
+
+Three completed courses for one employee count as three rows. If you need
+the number of people, use a source with one record per person. A count
+of zero means no rows matched the selected filter. Check the spelling and
+capitalization before relying on that result.
+
+### Find missing values in a sum
+
+If several selected rows need correction, open **Missing information**
+and expand **Review … source cells**. Match the file, sheet and version
+to your workbook. Each entry gives the cell or row, the field to check
+and the record label. For example, `B3 — value (Reading) · MX-02`
+points to the reading in cell B3 for meter MX-02.
+
+The list shows up to 40 entries. If the count is higher, check the rest
+of the selected rows in the source too. Correct the source, refresh the
+connected copy and rerun the calculation. Atom withholds the total until
+the required values are available.
 
 ## Prepare a quote from a price sheet
 
@@ -146,8 +171,11 @@ assignment form. Check the item and price columns, currency, quantities,
 freight and tax before you start. The new quote uses one source version
 for all items.
 
-The earlier run stays in history with its original source. If you no longer
-need it, open that waiting run, verify its ID and choose **Cancel**.
+The earlier run stays in history with its original source. Choosing a new
+sheet clears the correction selection. To keep a link between the runs,
+choose the sheet first, then open **Link a correction** and select the
+waiting run by ID. If you no longer need the original after starting its
+replacement, open that waiting run, verify its ID and choose **Cancel**.
 
 ### When a price column names the currency
 
@@ -211,6 +239,21 @@ Open the document and compare rows **2** and **4** with the source revision.
 The count measures records. If a person has completed two courses, both
 records count. To count people, first use a source with one row per person.
 
+### Show a label beside each matching row
+
+For a document that counts rows or sums a numeric column, choose a row
+label in the same section as **All rows**. For the training example,
+choose **Course** instead of **Automatic**. Check that the findings show
+Writing on row 2 and Music on row 4. A label helps you find a record.
+Two rows with the same label still count twice.
+
+Choose a column whose values you can share with the report’s readers.
+For example, use a case number if names should stay private. **Automatic**
+keeps the existing choice of identifier or source row number. Review the
+download before sharing it. A blank label falls back to the source row.
+When a report retains only a sample, use the source revision to check
+the remaining matches.
+
 ### Verify a zero count
 
 Repeat the training example with **Status** set to `Overdue`. The worksheet
@@ -233,11 +276,28 @@ check the counts and source revisions. A new assignment keeps a separate
 record. It does not withdraw the earlier report.
 
 To record a correction, open **Link a correction** under the objective
-in a guided assignment. Select a completed run you created. Check the
-run ID against **Review evidence** on the original, then enter the new
-settings and source selection. No settings or actions are copied from
-the original. Leave **None** selected for unrelated work.
+in a guided assignment. Select a run you created and check its ID against
+**Review evidence**. You can link a completed run or one waiting for you
+to supply missing evidence. For example, a training report might be waiting
+for an attendance sheet. You can prepare a new report from the corrected
+sheet and link it to that request.
+
+The link records the relationship only. The waiting run can still resume
+if someone supplies the evidence. Check for pending actions before you
+start a replacement. No settings or actions are copied from the original.
+Leave **None** selected for unrelated work.
 
 After the new run starts, use **Open original assignment** to compare
 the two reports. The reference is visible to the requester on the new
 assignment. It does not change the original or cancel any past action.
+
+On the original, look under **Recent linked corrections**. Check the state
+and run ID, then choose **Open linked correction** to review the new work.
+A waiting correction may still need your input. Multiple corrections can
+refer to the same original. Follow each link separately to trace later edits.
+
+These links come from your recent assignment list, which draws from up to
+100 recent workspace runs. Only explicit links appear. Keep the run IDs
+with your review records so you can reopen older reports at
+`/assignments?run=<run-id>`. An empty list does not establish that a report
+was never corrected.
