@@ -4959,7 +4959,7 @@ test("review history separates earlier failed reads from the verified record", a
   expect(within(history).getByText("Bill total did not match the calculation.")).toBeVisible();
   expect(within(history).getByText("Purchase order tax total did not match the bill.")).toBeVisible();
   expect(within(history).getByText("Check the received quantity on each purchase order line against the order and linked receipts.")).toBeVisible();
-  expect(within(history).getByText("Check the bill ID, supplier, currency and purchase order on the receipt against the original bill.")).toBeVisible();
+  expect(within(history).getByText("Check the receipt's billing status and linked bill lines, as well as the bill ID, supplier, currency and purchase order against the original bill.")).toBeVisible();
   expect(within(history).getByText("Check each bill line against its purchase order line.")).toBeVisible();
   expect(within(history).getByText("Check each receipt line against its bill line.")).toBeVisible();
   expect(within(history).getByText("Supplier receipt or linked bill is void.")).toBeVisible();

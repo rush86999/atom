@@ -288,8 +288,45 @@ def _check_receipt_bills(
             raise ValueError(_BILL_LINK_REVIEW)
         _reject_void(linked, context, void_message=_VOID_RECEIPT)
 
+    raw_is_billed = receipt.get("is_billed")
+    is_billed_present = "is_billed" in receipt
+    if is_billed_present and (
+        raw_is_billed is None
+        or (isinstance(raw_is_billed, str) and not raw_is_billed.strip())
+    ):
+        raise ValueError(_BILL_LINK_REVIEW)
+
+    line_bill_links = False
+    for lines_key in ("line_items", "lines"):
+        lines = receipt.get(lines_key)
+        if not isinstance(lines, (list, tuple)):
+            continue
+        if any(
+            isinstance(line, dict) and line.get("bill_line_items")
+            for line in lines
+        ):
+            line_bill_links = True
+            break
+
+    if "billed_status" in receipt:
+        billed_status = receipt.get("billed_status")
+        if not isinstance(billed_status, str):
+            raise ValueError(_BILL_LINK_REVIEW)
+        billed_status = billed_status.strip().lower()
+        if billed_status not in ("billed", "unbilled"):
+            raise ValueError(_BILL_LINK_REVIEW)
+        if is_billed_present and is_billed != (billed_status == "billed"):
+            raise ValueError(_BILL_LINK_REVIEW)
+        if billed_status == "billed":
+            if not bills:
+                raise ValueError(_BILL_LINK_REVIEW)
+        elif bills or line_bill_links:
+            raise ValueError(_BILL_LINK_REVIEW)
+
     if not bills:
         if is_billed:
+            raise ValueError(_BILL_LINK_REVIEW)
+        if is_billed_present and not is_billed and line_bill_links:
             raise ValueError(_BILL_LINK_REVIEW)
         return
     if "is_billed" in receipt and not is_billed:
