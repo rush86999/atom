@@ -1305,7 +1305,7 @@ def validate_manifest(manifest: Any) -> Dict[str, Any]:
             raise CapabilityError(
                 "invalid_manifest",
                 "deterministic assessment requires decision_rules.")
-        from core.assessment_rules import OPS
+        from core.assessment_rules import OPS, validate_condition_operand
 
         if "REVIEW" not in {
                 str(item).strip().upper() for item in decisions}:
@@ -1314,26 +1314,43 @@ def validate_manifest(manifest: Any) -> Dict[str, Any]:
                 "deterministic assessment requires a REVIEW fallback "
                 "decision.")
         for index, rule in enumerate(rules):
+            rule_number = index + 1
             if not isinstance(rule, dict):
                 raise CapabilityError(
                     "invalid_manifest",
-                    f"decision_rules[{index}] must be an object.")
+                    f"decision rule {rule_number} must be an object.")
             if str(rule.get("decision") or "").strip().upper() not in {
                     str(item).strip().upper() for item in decisions}:
                 raise CapabilityError(
                     "invalid_manifest",
-                    f"decision_rules[{index}] decision is not allowed.")
+                    f"decision rule {rule_number} decision is not allowed.")
             conditions = rule.get("when")
             if not isinstance(conditions, list) or not conditions:
                 raise CapabilityError(
                     "invalid_manifest",
-                    f"decision_rules[{index}] requires conditions.")
-            for condition in conditions:
-                if (not isinstance(condition, dict)
-                        or str(condition.get("op") or "").lower() not in OPS):
+                    f"decision rule {rule_number} requires conditions.")
+            for condition_number, condition in enumerate(
+                    conditions, start=1):
+                if not isinstance(condition, dict):
                     raise CapabilityError(
                         "invalid_manifest",
-                        f"decision_rules[{index}] has an invalid condition.")
+                        f"decision rule {rule_number} condition "
+                        f"{condition_number} must be an object.")
+                op = str(condition.get("op") or "").lower()
+                if op not in OPS:
+                    raise CapabilityError(
+                        "invalid_manifest",
+                        f"decision rule {rule_number} condition "
+                        f"{condition_number} has unsupported op '{op}'.")
+                try:
+                    validate_condition_operand(
+                        op, condition,
+                        rule_number=rule_number,
+                        condition_number=condition_number,
+                    )
+                except ValueError as exc:
+                    raise CapabilityError(
+                        "invalid_manifest", str(exc)) from exc
     typed_fields: List[Dict[str, Any]] = []
     typed_actions: List[Dict[str, Any]] = []
     if version == 2:
@@ -1395,6 +1412,7 @@ def sanitize_capability_copy(content: Any, new_canvas_id: str) -> Any:
         "subject_field": (manifest.get("data_binding") or {}).get("subject_field", ""),
         "measure_field": (manifest.get("data_binding") or {}).get("measure_field", ""),
         "status_field": (manifest.get("data_binding") or {}).get("status_field", ""),
+        "currency_field": (manifest.get("data_binding") or {}).get("currency_field", ""),
         "resource_id": f"canvas:{new_canvas_id}",
         "source_version": "",
     }
@@ -2438,7 +2456,6 @@ def calculate_operation(db, canvas: Canvas, user: Any, ask: str) -> Dict[str, An
         )
     # Calculation is over the COMPLETE eligible dataset, never the displayed
     # page. The display cap remains for selection rendering only.
-    selected, _resolved = _select(df, columns, ask_text, max_rows=len(df))
     physical = [c for c in columns if c != "__sheet_row"]
     measure = "" if is_count else _resolve_measure(physical, ask_text, manifest)
     if not is_count and not measure:
@@ -2447,15 +2464,38 @@ def calculate_operation(db, canvas: Canvas, user: Any, ask: str) -> Dict[str, An
             "Name the numeric measure to sum explicitly; no column was guessed.",
             columns=physical,
         )
+    binding = manifest.get("data_binding") or {}
+    currency_field = str(binding.get("currency_field") or "")
+    if not is_count and currency_field and currency_field not in physical:
+        raise CapabilityError(
+            "missing_currency_field",
+            f"The configured currency field '{currency_field}' is not in this "
+            "dataset. Update the data binding to a real currency column or clear "
+            "the mapping; no total was computed.",
+            columns=physical,
+        )
+    # The selection projection only keeps the columns the ask named. Sums also
+    # need every role column so currency, status, and identity are not dropped.
+    required_columns = None
+    if not is_count:
+        required_columns = [
+            measure,
+            str(binding.get("subject_field") or ""),
+            currency_field,
+            str(binding.get("status_field") or ""),
+        ]
+    selected, _resolved = _select(
+        df, columns, ask_text, max_rows=len(df),
+        required_columns=required_columns,
+    )
     records = [
         {"__sheet_row": row.get("row"), **(row.get("cells") or {})}
         for row in (selected.get("rows") or [])
     ]
-    binding = manifest.get("data_binding") or {}
     roles = {
         "identity_column": str(binding.get("subject_field") or ""),
         "status_column": str(binding.get("status_field") or ""),
-        "currency_column": str(binding.get("currency_field") or ""),
+        "currency_column": currency_field,
     }
     source = _dataset_source(canvas)
     upstream = source.get("upstream") or {}
@@ -4908,6 +4948,17 @@ def _assessment_authorization_state(
         }
 
     binding = _assessment_binding(record, digest)
+    if str(manifest.get("assessment_mode") or "model").strip().lower() == "deterministic":
+        try:
+            validate_manifest(manifest)
+        except CapabilityError:
+            return {
+                "state": "stale_assessment",
+                "reason": (
+                    "Correct the invalid decision rule, save it and run a new assessment."
+                ),
+                "binding": binding,
+            }
     # Current authority is re-evaluated from live state, never from the
     # assessment's stored review_required flag. Qualification, task scope AND
     # the owner's present autonomy gate must all still permit this operation.
@@ -5620,6 +5671,19 @@ def export_operation(
     meta.append(["source_resource_id", source.get("resource_id")])
     meta.append(["source_file", source.get("file_name")])
     meta.append(["source_version", source.get("source_version")])
+    upstream = source.get("upstream")
+    if isinstance(upstream, dict):
+        for label, key in (
+            ("upstream_provider", "provider"),
+            ("upstream_external_id", "external_id"),
+            ("upstream_sheet_name", "sheet_name"),
+            ("upstream_content_hash", "content_hash"),
+        ):
+            value = upstream.get(key)
+            if value is None:
+                continue
+            meta.append([label, str(value)])
+            meta.cell(row=meta.max_row, column=2).data_type = "s"
     meta.append(["manifest_revision", manifest.get("manifest_revision")])
     meta.append([
         "capability_revision",

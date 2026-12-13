@@ -21,6 +21,8 @@ decision.
 """
 from __future__ import annotations
 
+import math
+import re
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -32,6 +34,12 @@ OPS = {
     "eq", "ne", "gt", "gte", "lt", "lte", "in", "contains",
     "blank", "not_blank",
 }
+_SCALAR_OPS = {"eq", "ne", "gt", "gte", "lt", "lte", "contains"}
+_NUMERIC_OPS = {"gt", "gte", "lt", "lte"}
+_CONTAINER_TYPES = (list, tuple, set, frozenset, dict)
+_IN_SEQUENCE_TYPES = (list, tuple, set, frozenset)
+_NUMERIC_THRESHOLD = re.compile(
+    r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
 
@@ -46,34 +54,39 @@ def validate_decision_rules(
     allowed_fields = {str(item) for item in columns}
     cleaned: List[Dict[str, Any]] = []
     for index, raw in enumerate(rules):
+        rule_number = index + 1
         if not isinstance(raw, dict):
-            raise ValueError(f"decision_rules[{index}] must be an object")
+            raise ValueError(f"decision rule {rule_number} must be an object")
         decision = _text(raw.get("decision")).upper()
         if decision not in allowed_decisions:
             raise ValueError(
-                f"decision_rules[{index}].decision '{decision}' is not in "
+                f"decision rule {rule_number} decision '{decision}' is not in "
                 "decision_options")
         conditions = raw.get("when")
         if not isinstance(conditions, list) or not conditions:
             raise ValueError(
-                f"decision_rules[{index}].when must be a non-empty list")
+                f"decision rule {rule_number} when must be a non-empty list")
         clean_conditions = []
-        for cond in conditions:
+        for condition_number, cond in enumerate(conditions, start=1):
             if not isinstance(cond, dict):
                 raise ValueError(
-                    f"decision_rules[{index}].when entries must be objects")
+                    f"decision rule {rule_number} condition "
+                    f"{condition_number} must be an object")
             field = _text(cond.get("field"))
             op = _text(cond.get("op")).lower()
             if field not in allowed_fields:
                 raise ValueError(
-                    f"decision_rules[{index}] references unbound field "
-                    f"'{field}'")
+                    f"decision rule {rule_number} condition "
+                    f"{condition_number} references unbound field '{field}'")
             if op not in OPS:
                 raise ValueError(
-                    f"decision_rules[{index}] has unsupported op '{op}'")
-            if op not in ("blank", "not_blank") and "value" not in cond:
-                raise ValueError(
-                    f"decision_rules[{index}] op '{op}' needs a value")
+                    f"decision rule {rule_number} condition "
+                    f"{condition_number} has unsupported op '{op}'")
+            validate_condition_operand(
+                op, cond,
+                rule_number=rule_number,
+                condition_number=condition_number,
+            )
             clean_conditions.append({
                 "field": field, "op": op,
                 "value": cond.get("value"),
@@ -82,7 +95,7 @@ def validate_decision_rules(
             "decision": decision,
             "when": clean_conditions,
             "basis": _text(raw.get("basis")) or (
-                f"Matched taught rule {index + 1} for {decision}"),
+                f"Matched taught rule {rule_number} for {decision}"),
         })
     return cleaned
 
@@ -114,6 +127,91 @@ def _decimal(value: Any) -> "tuple[Optional[Decimal], bool]":
     if not parsed.is_finite():
         return None, True
     return parsed, False
+
+
+def _is_container(value: Any) -> bool:
+    return isinstance(value, _CONTAINER_TYPES)
+
+
+def _is_nonfinite(value: Any) -> bool:
+    """True for actual non-finite numeric types; text labels are allowed."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, float):
+        return not math.isfinite(value)
+    if isinstance(value, Decimal):
+        return not value.is_finite()
+    return False
+
+
+def _is_finite_threshold(value: Any) -> bool:
+    """True for a browser-finite numeric threshold in canonical notation."""
+    text = _text(value)
+    if not _NUMERIC_THRESHOLD.fullmatch(text):
+        return False
+    try:
+        parsed = Decimal(text)
+        numeric = float(text)
+    except (InvalidOperation, ValueError, OverflowError):
+        return False
+    return parsed.is_finite() and math.isfinite(numeric)
+
+
+def validate_condition_operand(
+    op: Any,
+    condition: Dict[str, Any],
+    *,
+    rule_number: int,
+    condition_number: int,
+) -> None:
+    """Validate a condition operand without checking field binding.
+
+    Field/column binding deliberately stays with assessment, where the bound
+    columns are known. Errors use 1-based rule/condition numbers and never echo
+    record data. Raises ValueError.
+    """
+    label = f"rule {rule_number} condition {condition_number}"
+    if not isinstance(condition, dict):
+        raise ValueError(f"{label}: condition must be an object")
+
+    op = _text(op).lower()
+    if op in ("blank", "not_blank"):
+        return
+    if "value" not in condition:
+        raise ValueError(f"{label}: op '{op}' requires a value")
+
+    value = condition.get("value")
+    if op == "in":
+        if isinstance(value, _IN_SEQUENCE_TYPES):
+            values = list(value)
+            if not values:
+                raise ValueError(
+                    f"{label}: op 'in' requires at least one value")
+            for item in values:
+                if (_is_container(item) or _is_absent(item)
+                        or _is_nonfinite(item)):
+                    raise ValueError(
+                        f"{label}: op 'in' requires non-blank scalar values")
+        elif _is_container(value):
+            raise ValueError(
+                f"{label}: op 'in' requires a scalar or a list of values")
+        elif _is_absent(value) or _is_nonfinite(value):
+            raise ValueError(
+                f"{label}: op 'in' requires a non-blank, finite value")
+        return
+
+    if op not in _SCALAR_OPS:
+        return
+
+    if _is_container(value):
+        raise ValueError(f"{label}: op '{op}' requires a scalar value")
+    if _is_absent(value):
+        raise ValueError(f"{label}: op '{op}' requires a non-blank value")
+    if _is_nonfinite(value):
+        raise ValueError(f"{label}: op '{op}' requires a finite value")
+    if op in _NUMERIC_OPS and not _is_finite_threshold(value):
+        raise ValueError(
+            f"{label}: op '{op}' requires a finite numeric value")
 
 
 def _condition(cells: Dict[str, Any], condition: Dict[str, Any]) -> Dict[str, Any]:

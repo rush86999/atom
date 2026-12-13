@@ -1,11 +1,12 @@
 # Prepare a document and a reply for review
 
-Run the [sample workspace](quick-start.md) first. In **Assignments**, select
-**Sample Quote Analyst** and **atom_sample_1e02e1384baa.csv**. This is the
-workspace name for the bundled [sample_quote.csv](../../sample-workspace/sample_quote.csv).
-Choose **Document + total
-reply**. This creates two separate downloads. Atom does not select a recipient,
-attach the document or send a message.
+Run `make sample` as described in the [quick start](quick-start.md) to
+create **Sample Quote Analyst**. Atom uploads the bundled
+[sample_quote.csv](../../sample-workspace/sample_quote.csv) as `atom_sample_1e02e1384baa.csv`.
+Open the completed assignment and check **Review evidence** for the file,
+sheet and source version. In **Assignments**, select that employee and the
+same sheet. Choose **Document + total reply**. This creates two separate
+downloads. Atom does not select a recipient, attach the document or send a message.
 
 ## Find a sheet outside the initial list
 
@@ -94,6 +95,25 @@ Three completed courses for one employee count as three rows. If you need
 the number of people, use a source with one record per person. A count
 of zero means no rows matched the selected filter. Check the spelling and
 capitalization before relying on that result.
+
+### Check which sheets count
+
+For a combined total, include each sheet once. If Atom flags a repeated
+sheet, remove the extra reference and resubmit. Two references can point
+to the same sheet even when one uses a dataset name and the other uses
+a connected file ID. Separate sheets from one workbook can contribute
+to the same total. Check for overlapping rows across sheets yourself.
+
+For a monetary sum across sheets, Atom adds the source amounts before
+rounding each currency total to two decimal places. For example, two USD
+amounts of 10.004 on different sheets add up to 20.008, displayed as
+**20.01 USD**. Keep the original precision when checking the calculation.
+A reply draft requires a single currency.
+
+When calling the API, omit `calculation.source_index` to include every
+selected sheet. To calculate from just one sheet, use its position starting
+at zero. For example, `1` selects the second source. Invalid positions
+stop the calculation.
 
 ### Find missing values in a sum
 
