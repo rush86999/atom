@@ -68,6 +68,50 @@ describe("CanvasCapabilityPanel guided decision rules", () => {
     }));
   });
 
+  it("focuses the first incomplete condition and clears accessible guidance after correction", async () => {
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    fireEvent.click(screen.getByTestId("capability-rule-add"));
+    fireEvent.click(screen.getByTestId("capability-rule-add"));
+
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-field"), {
+      target: { value: "Amount" },
+    });
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-op"), {
+      target: { value: "gte" },
+    });
+    fireEvent.change(screen.getByTestId("capability-rule-0-condition-0-value"), {
+      target: { value: "10" },
+    });
+
+    fireEvent.change(screen.getByTestId("capability-rule-1-condition-0-field"), {
+      target: { value: "Amount" },
+    });
+    fireEvent.change(screen.getByTestId("capability-rule-1-condition-0-op"), {
+      target: { value: "gte" },
+    });
+
+    const missingValue = screen.getByTestId("capability-rule-1-condition-0-value");
+    fireEvent.click(screen.getByTestId("capability-guided-save"));
+
+    await waitFor(() => expect(missingValue).toHaveFocus());
+    const guidance = screen.getByText("Rule 2, condition 1: enter a value.");
+    expect(guidance).toHaveAttribute("role", "alert");
+    expect(screen.getAllByText(/Rule 2, condition 1: enter a value/i)).toHaveLength(1);
+    expect(missingValue).toHaveAttribute("aria-invalid", "true");
+    expect(missingValue).toHaveAttribute("aria-describedby", guidance.id);
+
+    fireEvent.change(missingValue, { target: { value: "20" } });
+
+    await waitFor(() => expect(screen.queryByText(/Rule 2, condition 1: enter a value/i)).not.toBeInTheDocument());
+    expect(missingValue).not.toHaveAttribute("aria-invalid");
+    expect(apiClient.put).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("capability-guided-save"));
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1));
+  });
+
   it("builds deterministic rules from fields without editing JSON", async () => {
     render(<CanvasCapabilityPanel canvasId="canvas-1" />);
     await waitFor(() => expect(screen.getByTestId("capability-effective")).toBeInTheDocument());
