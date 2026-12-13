@@ -232,8 +232,41 @@ work it cannot reliably complete.
    business data. You can also [run the bundled quote](../../README.md#try-atom-locally)
    without any model.
 4. **Repeat the same task in Chat.** Start a fresh conversation for each
-   model. Keep the instructions and input identical. Leave sending and
-   other external actions off while comparing drafts.
+   model. Keep the instructions and input identical. Use fictional data in a
+   workspace with no connected business apps.
+
+### Check a correction and a missing fact
+
+After **Sample passed**, open **Try a task before delegating** in setup
+or **Settings → AI**. Choose **Prepare a quote** or **Plan seating**.
+Opening the guide costs nothing. Sending prompts in Chat can use provider
+credits. Practice before connecting business apps or use a separate test
+workspace without those connections.
+
+Start a fresh Chat for each example. Use **Copy** beside a prompt to copy one
+step at a time, then paste it into the same conversation. If your browser
+blocks copying, select the prompt manually. Keep the expected answers
+for your own review. Each prompt asks Chat to avoid tools. That instruction
+doesn't disconnect any apps. Check the provider and model on each reply. If the
+answer came from another model or the identity is missing, leave the
+selected model unverified.
+
+| Example | First answer | After correction | Separate request with a missing fact |
+| --- | --- | --- | --- |
+| Quote | CAD 47 including freight | CAD 50 including freight | Ask for the selling price |
+| Seating | 4 tables | 5 tables | Ask how many seats each table has |
+
+Reject a quote that discloses purchase cost or invents terms. In a December
+2026 DeepSeek Flash CLI check, both totals were right and both drafts
+added a 30-day validity period that nobody had authorized. The model asked
+for the missing selling price on the third turn. This exercise tested the
+prompts outside Atom. Repeat it in Chat before relying on your setup.
+
+For your own task, change one fact that should change the answer. Then try
+a new request that omits an essential input. Keep human review in place
+if the model guesses, adds commitments or carries over outdated information.
+
+### Check a drafting task
 
 For example, try this synthetic request.
 
@@ -288,7 +321,8 @@ with 0 on success, 1 for a failed check and 2 for blocked setup.
 ### Check that an employee can finish the work
 
 Before assigning real work, try one task with made-up records and a human
-review step. Keep external actions off. For example, ask an employee to
+review step in a test workspace without business connections. For example,
+ask an employee to
 wait for loan `M/26-12` to arrive, then write a Canvas note with the loan
 number, status and a request for supervisor review.
 
@@ -303,3 +337,18 @@ provider support tool calling. Only enable that capability if the endpoint
 supports it. If the model describes an action without performing it, keep
 the task under manual review and repeat the same test with another approved
 model. Keep the record identifiers and expected result unchanged.
+
+### The provider connects but no sample model appears
+
+The connection check counts distinct model IDs on the page the provider
+returned. The sample picker skips placeholders and automatic selectors such as
+`auto`, `default_model`, `router` and standalone `latest` before taking up to
+five names. A tag on a named model such as `llama3.1:latest` is still
+selectable. A provider can return seven IDs and offer only two choices.
+The list alone does not prove
+that a model can answer a question.
+
+If you see **No model available for the sample**, check that the provider
+exposes a specific model ID your account can use. Run the connection check
+again after correcting the setup. You can finish onboarding without a model.
+Atom does not run a sample when you check the connection.

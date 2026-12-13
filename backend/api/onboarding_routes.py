@@ -107,6 +107,8 @@ async def _ollama_model_status(base_url: str, timeout: float = 1.5) -> str:
 
     Returns only a status, never model names or provider error details.
     """
+    from core.chat_model_eligibility import is_known_non_chat_model_id
+
     try:
         async with httpx.AsyncClient(
             timeout=timeout, follow_redirects=False
@@ -124,12 +126,18 @@ async def _ollama_model_status(base_url: str, timeout: float = 1.5) -> str:
         return "unreadable"
     if not models:
         return "empty"
+    has_named_model = False
+    has_eligible_model = False
     for model in models:
         if isinstance(model, dict):
             name = model.get("name")
             if isinstance(name, str) and name.strip():
-                return "available"
-    return "unreadable"
+                has_named_model = True
+                if not is_known_non_chat_model_id(name):
+                    has_eligible_model = True
+    if not has_named_model:
+        return "unreadable"
+    return "available" if has_eligible_model else "empty"
 
 
 class OnboardingUpdate(BaseModel):

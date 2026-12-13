@@ -32,6 +32,12 @@ The trusted live destination is fixed. Any other scheme, host, port, path,
 query, fragment or userinfo is refused before dispatch. No redirect is
 followed, no request is retried, and only `chat/completions` is forwarded.
 
+**Check billing before opting in.** The fixed live destination is Zen.
+The internal `opencode-go` label identifies the route in the test fixture.
+It does not establish subscription coverage. Zen usage may be billed
+separately. Check [workspace billing](https://opencode.ai/docs/console/billing/)
+and model availability first. Use the loopback option for offline verification.
+
 ## What the live transport guarantees
 
 - **Caller-supplied credential only.** The driver reads the key from operator

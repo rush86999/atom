@@ -53,6 +53,7 @@ from core.assignment_plan import (
     normalize_standing_authority,
 )
 from core.task_lifecycle import TaskLifecycleError
+from core.assignment_resources import same_business_source as _same_business_source
 from core.assignment_resources import (
     AssignmentResourceError,
     allocate_output_path,
@@ -3282,6 +3283,7 @@ async def list_assignment_sources(
     metadata, and only the workspace's active entries.
     """
     from core.assignment_resources import _parquet_schema
+    from core.quote_rows import is_quote_price_candidate
     from core.sheet_dataset_service import find_entries_sync
 
     workspace_id = current_user.workspace_id or "default"
@@ -3307,8 +3309,16 @@ async def list_assignment_sources(
             continue
         parquet_path = str(entry.get("parquet_path") or "")
         numeric_columns: List[str] = []
+        actual_columns: List[str] = []
         if parquet_path and Path(parquet_path).is_file():
-            _columns, numeric_columns = _parquet_schema(Path(parquet_path))
+            actual_columns, numeric_columns = _parquet_schema(Path(parquet_path))
+        source_columns = list(entry.get("columns") or [])
+        candidate_columns = actual_columns or source_columns
+        quote_price_columns = [
+            column
+            for column in candidate_columns
+            if is_quote_price_candidate(column, candidate_columns)
+        ]
         file_name = str(entry.get("file_name") or "")
         kind = "workbook" if file_name.lower().endswith(
             (".xlsx", ".xls", ".xlsm", ".csv")) else "document"
@@ -3320,8 +3330,9 @@ async def list_assignment_sources(
             "external_id": entry.get("external_id"),
             "source_version": entry.get("content_hash"),
             "kind": kind,
-            "columns": list(entry.get("columns") or []),
+            "columns": source_columns,
             "numeric_columns": numeric_columns,
+            "quote_price_columns": quote_price_columns,
             "row_count": int(entry.get("row_count") or 0),
             "coverage": entry.get("coverage") or {},
             "ingested_at": entry.get("ingested_at"),
@@ -3756,14 +3767,6 @@ async def add_assignment_source(
     # file uploaded as a new document version. Adding an unrelated authorized
     # source is not a change and must not make the employee repeat accepted
     # business work.
-    def _business_name(binding: Dict[str, Any]) -> str:
-        return str(
-            binding.get("original_file_name") or binding.get("file_name")
-            or "").strip().lower()
-
-    resolved_name = str(
-        resolved.get("original_file_name") or resolved.get("file_name")
-        or "").strip().lower()
     resolved_version = str(resolved.get("source_version") or "")
     same_resource_previous_version = False
     prior_source_step = None
@@ -3776,11 +3779,7 @@ async def add_assignment_source(
         previous_version = str(binding.get("source_version") or "")
         if previous_version and previous_version == resolved_version:
             continue
-        same_resource = str(binding.get("resource_id") or "") == str(
-            resolved.get("resource_id") or "")
-        same_name = bool(resolved_name) and _business_name(
-            binding) == resolved_name
-        if same_resource or same_name:
+        if _same_business_source(binding, resolved):
             same_resource_previous_version = True
             if previous_version and previous_version != resolved_version:
                 prior_source_step = existing_step

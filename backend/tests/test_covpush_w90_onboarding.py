@@ -243,6 +243,38 @@ class TestProbeModels:
         resp, _ = self._get(client, _FakeProbeResponse(payload={"models": []}))
         assert resp.json()["data"]["model_status"] == "empty"
 
+    def test_models_embedding_only_is_empty(self, client):
+        resp, _ = self._get(
+            client,
+            _FakeProbeResponse(
+                payload={
+                    "models": [
+                        {"name": "qwen3-embedding:4b"},
+                        {"name": "all-minilm:latest"},
+                        {"name": "BAAI/bge-m3"},
+                    ]
+                }
+            ),
+        )
+        assert resp.json()["data"]["model_status"] == "empty"
+
+    def test_models_embedding_and_chat_is_available(self, client):
+        resp, _ = self._get(
+            client,
+            _FakeProbeResponse(
+                payload={
+                    "models": [
+                        {"name": "qwen3-embedding:4b"},
+                        {"name": "all-minilm:latest"},
+                        {"name": "BAAI/bge-m3"},
+                        {"name": "qwen3:4b"},
+                        {"name": "acme-private-chat"},
+                    ]
+                }
+            ),
+        )
+        assert resp.json()["data"]["model_status"] == "available"
+
     def test_models_http_error_is_unreadable(self, client):
         resp, _ = self._get(client, _FakeProbeResponse(status_code=500))
         assert resp.json()["data"]["model_status"] == "unreadable"

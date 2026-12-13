@@ -10,7 +10,7 @@ Coverage target: 80%+ for student_training_service.py
 import pytest
 import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from tests.test_promotion_evidence_gate import _grant_qualification, _seed_episodes
@@ -51,7 +51,7 @@ def _record_work(db_session, agent, successes, failures):
         agent.id,
         successes,
         failures,
-        started_at=datetime.now(),
+        started_at=datetime.now(timezone.utc),
     )
 
 
@@ -2525,7 +2525,7 @@ class TestTrainingCompletionPromotion:
         proposal = await service.create_training_proposal(blocked_trigger)
         session = await service.approve_training(proposal.id, "test_user", None)
 
-        before_completion = datetime.now()
+        before_completion = datetime.now(timezone.utc).replace(tzinfo=None)
 
         # Act
         outcome = TrainingOutcome(
@@ -2544,7 +2544,7 @@ class TestTrainingCompletionPromotion:
         # Assert
         db_session.refresh(session)
         assert session.completed_at is not None
-        assert before_completion <= session.completed_at <= datetime.now()
+        assert before_completion <= session.completed_at <= datetime.now(timezone.utc).replace(tzinfo=None)
 
     @pytest.mark.asyncio
     async def test_session_duration_seconds_calculated(self, db_session: Session):
@@ -2583,7 +2583,7 @@ class TestTrainingCompletionPromotion:
         session = await service.approve_training(proposal.id, "test_user", None)
 
         # Set started_at to simulate training start
-        session.started_at = datetime.now() - timedelta(hours=2)  # Started 2 hours ago
+        session.started_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=2)  # Started 2 hours ago
         db_session.commit()
 
         # Act
@@ -4113,7 +4113,7 @@ class TestTrainingHistoryDetailed:
         session = await service.approve_training(proposal.id, "test_user", None)
 
         # Complete with duration
-        session.started_at = datetime.now() - timedelta(hours=5)
+        session.started_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=5)
         db_session.commit()
 
         outcome = TrainingOutcome(

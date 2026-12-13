@@ -685,7 +685,7 @@
       "SECRET_KEY": "ci-test-secret-key",
       "ENVIRONMENT": "development"
     },
-    "run": "quote_root=$(mktemp -d \"${RUNNER_TEMP}/assignment-quote-XXXXXX\")\nDATABASE_URL=\"sqlite:///${quote_root}/quote.db\" \\\n  python -m pytest tests/test_assignment_quote.py \\\n  -q --tb=short --timeout=300 --timeout-method=thread --durations=20\n"
+    "run": "quote_root=$(mktemp -d \"${RUNNER_TEMP}/assignment-quote-XXXXXX\")\nDATABASE_URL=\"sqlite:///${quote_root}/quote.db\" \\\n  python -m pytest tests/test_assignment_quote.py tests/test_verified_row_prices.py tests/test_quote_selling_terms.py tests/test_assignment_price_projection.py tests/test_assignment_reply_total.py \\\n  -q --tb=short --timeout=300 --timeout-method=thread --durations=20\n"
   },
   {
     "name": "Run never-autonomous task boundary controls",

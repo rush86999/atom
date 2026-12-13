@@ -1,3 +1,4 @@
+import { ProviderUsageNote } from "@/components/Onboarding/ProviderUsageNote";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useToast } from "@/components/ui/use-toast";
 import { authHeaders } from "@/lib/auth-headers";
@@ -9,6 +10,7 @@ import {
   STARTER_CHECK_COPY,
   type StarterCheckResult,
 } from "@/lib/provider-checks";
+import { ModelTaskCheck } from "@/components/Onboarding/ModelTaskCheck";
 
 
 // Types shared across both frontends
@@ -513,13 +515,14 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
       if (isStale()) return;
 
       const parsed = parseProviderCheckResponse(
-        testResponse.ok, testResponse.status, testData);
+        testResponse.ok, testResponse.status, testData, provider);
       const data = testData?.data;
       const strictSuccess = testResponse.ok
         && testData?.success === true
         && data?.ok === true
         && data?.provider === provider
         && (parsed.kind === "success"
+          || parsed.kind === "no_sample_target"
           || parsed.kind === "configured_unavailable");
       const detailMessage =
         testData?.message || data?.message
@@ -554,9 +557,11 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
           : "just now";
         toast({
           title: "Connection checked",
-          description: configuredUnavailable
-            ? `Configured model unavailable for ${provider}. Update the model or provider, then recheck. Testing another model does not change your default.`
-            : `${provider} answered a bounded models-list check at ${checkedAt}.`,
+          description: parsed.kind === "no_sample_target"
+            ? "Provider connected. Choose a chat model that supports structured text and check again before running the sample."
+            : configuredUnavailable
+              ? `Configured model unavailable for ${provider}. Update the model or provider, then recheck. Testing another model does not change your default.`
+              : `${provider} answered a bounded models-list check at ${checkedAt}.`,
         });
       } else {
         toast({
@@ -1062,6 +1067,8 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                     {status.provider_info.description}
                   </p>
 
+                  <ProviderUsageNote providerId={provider} />
+
                   <div className="provider-details">
                     <div className="detail">
                       <strong>Models:</strong>{" "}
@@ -1232,6 +1239,14 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                             </p>
                           </div>
                         )}
+                        {result?.kind === "passed" &&
+                          result.provider &&
+                          result.model && (
+                            <ModelTaskCheck
+                              provider={result.provider}
+                              model={result.model}
+                            />
+                          )}
                         {sampleErrors[provider] && (
                           <div className="error-message">
                             {sampleErrors[provider]}

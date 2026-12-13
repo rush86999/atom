@@ -25,6 +25,7 @@ from core.assignment_plan import (
     validate_assignment,
 )
 from core.assignment_readiness import normalize_facts, normalize_requirements
+from core.assignment_resources import same_business_source
 from core.employee_business_outcomes import (
     normalize_business_requirements,
     result_profile,
@@ -60,7 +61,34 @@ def same_source_revision(
     if (not isinstance(old_binding, Mapping)
             or not isinstance(new_binding, Mapping)):
         return False
-    for key in ("resource_id", "sheet", "workspace_id", "tenant_id"):
+
+    def text(binding: Mapping[str, Any], keys: tuple) -> str:
+        return str(next((binding.get(key) for key in keys
+                         if binding.get(key)), "")).strip()
+
+    old_id = text(old_binding, ("resource_id",))
+    new_id = text(new_binding, ("resource_id",))
+    if not old_id or not new_id:
+        return False
+    old_catalog = (text(old_binding, ("representation",))
+                   == "parquet_frame")
+    new_catalog = (text(new_binding, ("representation",))
+                   == "parquet_frame")
+    if old_catalog != new_catalog:
+        return False
+    if old_id != new_id:
+        if not (old_catalog
+                and text(old_binding, ("source", "provider"))
+                and text(new_binding, ("source", "provider"))
+                and text(old_binding, ("external_id",))
+                and text(new_binding, ("external_id",))
+                and text(old_binding, ("sheet", "entity_name"))
+                and text(new_binding, ("sheet", "entity_name"))
+                and same_business_source(old_binding, new_binding)):
+            return False
+    elif old_catalog and not same_business_source(old_binding, new_binding):
+        return False
+    for key in ("sheet", "workspace_id", "tenant_id"):
         old_value = str(old_binding.get(key) or "")
         new_value = str(new_binding.get(key) or "")
         if not old_value or not new_value or old_value != new_value:
@@ -626,20 +654,31 @@ def _retire_resolved_source_revision(
             "the retired and replacement steps must use the same allowed "
             "read adapter and address the same source at different "
             "nonempty versions")
-    for key in ("resource_id", "sheet", "workspace_id", "tenant_id"):
-        old_value = str(old_binding.get(key) or "")
-        new_value = str(replacement_binding.get(key) or "")
-        if not old_value or not new_value or old_value != new_value:
-            raise PlanPatchError(
-                f"resolved source revision does not match {key}")
-        resolved_value = str(resolved.get(key) or "")
-        if resolved_value and resolved_value != old_value:
-            raise PlanPatchError(
-                f"resolved source revision does not match {key}")
+    old_resource_id = str(old_binding.get("resource_id") or "")
+    replacement_resource_id = str(
+        replacement_binding.get("resource_id") or "")
+    changed_id = old_resource_id != replacement_resource_id
     old_version = str(old_binding.get("source_version") or "")
     replacement_version = str(replacement_binding.get("source_version") or "")
+
+    def _match_resolved(key: str, required: bool) -> None:
+        resolved_value = str(resolved.get(key) or "")
+        replacement_value = str(replacement_binding.get(key) or "")
+        if resolved_value:
+            matches = resolved_value == replacement_value
+        else:
+            matches = not required
+        if not matches:
+            raise PlanPatchError(
+                f"resolved source revision does not match {key}")
+
+    for key in ("resource_id", "sheet", "workspace_id", "tenant_id"):
+        _match_resolved(key, changed_id)
+    if changed_id:
+        for key in ("source", "representation", "external_id"):
+            _match_resolved(key, True)
     resolved_version = str(resolved.get("source_version") or "")
-    if not resolved_version or replacement_version != resolved_version:
+    if not resolved_version or resolved_version != replacement_version:
         raise PlanPatchError(
             "the replacement source does not match the resolved version")
     matched_sources = []

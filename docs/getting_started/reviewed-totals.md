@@ -1,10 +1,12 @@
 # Prepare a document and a reply for review
 
 Run `make sample` as described in the [quick start](quick-start.md) to
-create **Sample Quote Analyst**. Open the completed assignment and check
-**Review evidence** for the file, sheet and source version. In **Assignments**,
-select that employee and the same sheet. Choose **Document + total reply**. This creates two separate downloads. Atom does not select a recipient,
-attach the document or send a message.
+create **Sample Quote Analyst**. Atom uploads the bundled
+[sample_quote.csv](../../sample-workspace/sample_quote.csv) as `atom_sample_1e02e1384baa.csv`.
+Open the completed assignment and check **Review evidence** for the file,
+sheet and source version. In **Assignments**, select that employee and the
+same sheet. Choose **Document + total reply**. This creates two separate
+downloads. Atom does not select a recipient, attach the document or send a message.
 
 ## Find a sheet outside the initial list
 
@@ -26,6 +28,38 @@ For example, search for `料金表` to find a sheet with that name. The picker
 returns up to 50 matching sheets. For uploaded documents, search for part
 of the filename, including accents. If nothing appears, check the spelling
 and whether the source has finished syncing.
+
+### Distinguish workbooks with matching names
+
+If two choices show the same file and sheet, check the provider, import
+time when available, and short reference beginning with `#`. If you cannot
+tell which copy is approved, confirm it with the owner before starting.
+When a refresh drops your selection and leaves a same-named copy, choose
+the intended source again. For a checklist, review every remaining choice.
+
+Open **Review evidence** on the result. Compare **Source reference** with
+the picker, then check **Source version** against the approved revision.
+The short reference helps distinguish files. It can stay the same when a
+price changes. Older records without a complete binding can lack a reference.
+
+For a revised customer quote, choose the updated workbook first. Use
+**Link a correction** to select the original run and prepare a new document
+and reply. Check both totals, currency and terms before sharing either file.
+The original downloads remain part of the original run. A linked correction
+does not recall a message or cancel outstanding work.
+
+### Check identifiers with leading zeros
+
+Keep item numbers, postal codes and other identifiers as text in the
+original workbook. For example, `00123` and `123` can refer to different
+items. Check the exact characters in the source and the downloaded document.
+A spreadsheet format that displays zeros around a stored number may lose
+them during export.
+
+If a previous CSV import dropped zeros, create a corrected workbook with
+the identifiers stored as text and import it as a new source. Uploading
+identical bytes can reuse the earlier copy. Check the new source reference
+and link a correction to the earlier assignment before sharing a result.
 
 ## Check one item in a report
 
@@ -143,6 +177,23 @@ price is approved for a particular customer from an item match alone.
 5. Check the document for **680.00 USD** in goods plus freight and tax.
    The document and **Download draft** should both show **788.40 USD**.
 
+Choose the approved selling price even when a purchasing column shows the
+same amount. The quote price picker excludes common purchasing fields such
+as **Purchase Unit Price**, **Last Purchase Cost**, **Vendor Unit Cost**,
+**Supplier Unit Price**, **Cost per Unit** and **Average Cost**. You can
+still use them for other calculations. A custom heading alone cannot
+establish what the amount means.
+
+For example, if a unit costs you USD 6.25 and the contract price is USD 10,
+two units should show USD 20 before tax and freight. Check the column in
+**Price source** and inspect both files before sharing. If you only have
+the purchase cost, ask for the selling price. Never carry a price from an
+unrelated request into the new quote.
+
+If a saved mapping points to a cost or total, check the approved selling
+price with the record owner. Start a new quote with the correct column and
+keep the earlier assignment for review.
+
 Compare the unit price with the source even when the total looks right.
 For example, 1,000 units at 0.004 USD each should show **0.004 USD** per
 unit and **4.00 USD** for the line before discounts. Unit prices keep the
@@ -154,6 +205,35 @@ For example, 1,000 units at 3.00 USD with a 5% discount give a line total
 of **2,850.00 USD**. Check the rate against the agreement. The reply draft
 still gives only the final total. If a line disagrees with the recorded
 calculation, check the source and prepare a new quote before using either file.
+
+Match the product code exactly when checking a discount. For example, a
+rule for `AB` leaves `ab` at its regular price unless another rule applies.
+When Atom asks about two similar codes, check the product on each question
+before answering. A decision for one code should apply only to that code.
+
+Check the selling unit on the discount agreement as well as the price sheet.
+A discount for `MW` does not apply to `mW`. If the same product appears
+twice with different units, confirm which unit applies before continuing.
+When entering a conditional discount, provide each condition in full.
+A blank condition needs correction. Omitting all conditions makes a rate
+general, so use that option only for a discount that applies to every line.
+
+For a dated discount, check the date the agreement says to use for pricing.
+If Atom asks when the discount applies, enter the full date as YYYY-MM-DD.
+An invalid date leaves the question open. Correct it on the same assignment.
+A discount valid from 2028-02-01 through 2028-02-29 includes both dates.
+If either date is invalid or the end comes before the start, correct the
+rule against the agreement and recalculate. Check the resulting rate and
+total in the new quote before using the reply.
+
+When the employee reads a written agreement, keep the rate, scope and dates
+together in one sentence. For example, “Category B lines carry a 5% discount
+valid from 2026-04-01 through 2026-04-30.” Under **Completed work**, expand
+**Discount dates** below the total to compare the pricing date and the
+windows Atom considered with the original agreement. Check the discount
+on each quote line to see which rates applied. If the document says “valid for 30 days”, confirm the start and
+end dates before relying on a total. Atom can miss conditions written in a
+separate paragraph or expressed in an unfamiliar way.
 
 Before using a reply, compare the final amount and currency with the quote.
 When a detailed calculation receipt is available, Atom checks its figures
@@ -168,6 +248,26 @@ matches, confirm which entry applies before preparing another quote. If the
 currency differs, verify the source and terms. If the workbook changed,
 select the current version and check the mapping again. Keep the earlier
 assignment as a review record.
+
+### Check units and selling terms
+
+When the sheet lists a selling unit, pack size or price basis, compare those fields with the requested quote. A price for a case of 12 cannot be used as the price for one item. Atom does not divide a case price or convert units for you.
+
+- **Unit**, **UOM**, **Unit of Measure**, **Selling Unit** and **Price Unit** must match the quoted unit, including capitalization. Use the same spelling on both sides.
+- **Pack Size** and **Units per Pack** must be one for this single-unit lookup.
+- **Price Basis** must match the requested basis, such as `contract` or `list`. Capitalization is ignored for the basis.
+
+Check order limits on the selected price row. For example, a quote for two items needs a different price row if **Minimum Order Quantity** (MOQ) is ten or **Order Multiple** is three. A minimum or maximum of two allows exactly two. If **Price Per Quantity** is 100, ask the supplier for a verified per-unit price. Atom holds both the quote and reply for clarification and leaves the requested quantity unchanged.
+
+When an employee prepares a quote from a workbook, include the order-limit columns in the rows it reads. Atom checks the selected rows before calculating the total. If a limit blocks the quote, verify the terms with the supplier and start a new quote using the corrected source.
+
+Use explicit headings such as **Minimum Quantity**, **Maximum Quantity**, **Order Multiple** and **Price Per Quantity**. Give each a positive numeric value and resolve conflicting copies before retrying. A generic **Quantity** or **Stock Level** column does not establish an order limit. Verify stock separately before promising availability.
+
+Check repeated headings before quoting. For example, a CSV may show two **Unit** columns as `Unit` and `Unit.1`, and an Excel import may show `Unit` and `Unit_2`. If one says “each” and the other says “case”, both downloads wait for clarification. Confirm the correct selling unit with the source owner, correct the workbook and select the updated version. Atom also checks repeated pack size, price basis, price status and price validity fields.
+
+The same check applies to the columns you choose for item ID, unit price and currency, even when you choose the second copy. If one price says 10.00 and the other says 99.00 for the same item, confirm the price with the source owner. Correct the sheet and select the updated source for a new quote. Check both downloads before using the reply. The original stays on hold with the reason for the discrepancy.
+
+If a recognized field is blank, absent from a selected row or contradictory, the quote and draft wait for clarification. Check the approved source and correct the selection before starting a new quote. If the sheet has none of these columns, confirm the terms yourself before sharing the quote.
 
 ### When a price has a status or validity period
 
@@ -188,12 +288,17 @@ For example, a rate valid until 30 June is usable on 30 June UTC.
 
 | Date | Recognized headers |
 | --- | --- |
-| First day | Price Valid From, Price Effective From |
+| First day | Price Valid From, Price Effective From, Price Effective Date |
 | Last day | Price Valid Until, Price Valid To, Price Effective To, Price Expiry Date, Price Expiration Date |
 
 Use `YYYY-MM-DD` or an Excel date without a time of day. If a recognized
 column exists, fill it in for every selected row. An unreadable or conflicting
 date needs review. For an open-ended price list, omit the end column.
+
+When the AI employee maps workbook rows into quote lines, it checks the
+same price dates and statuses. An **Active** supplier row with an expired
+rate still needs review. Confirm the current rate with the source owner
+and use the corrected workbook for the new calculation.
 
 Open **Price source** on the result to review a dated rate. **Checked on**
 shows the UTC day Atom calculated the result. Match each row number to the
@@ -232,6 +337,13 @@ If one item has no verified price, the whole quote waits. The document
 and reply stay pending. Check the exact item code and the approved price
 sheet before proceeding.
 
+A typed answer or incoming reply cannot change the price, quantity or
+source of a quote tied to a verified sheet. The original question remains
+open. Keep its run ID for comparison. After choosing the source, check
+**Link a correction** for that exact ID. If it is missing, the new quote
+will have a separate history. Mentioning an ID in the objective does
+not create a link.
+
 If the price is in a different workbook, select the corrected sheet in
 the open question and choose it for a new quote. This takes you to the
 assignment form. Check the item and price columns, currency, quantities,
@@ -251,6 +363,17 @@ separate currency field. Select those two columns, choose the option for
 no currency column, enter **EUR**, and confirm it applies to every selected
 service. For two hours at 28.50 EUR per hour, check for 57.00 EUR before
 tax or additional charges. Atom does not convert currencies.
+
+Check the price heading against the currency you intend to quote. For
+example, **Unit Price (CAD)** conflicts with a USD quote even if a separate
+**Currency** cell says USD. Atom holds the document and draft until you
+select a consistent source and start a corrected quote. A currency label
+also leaves **Unit Cost (USD)** and **USD Line Total** ineligible as selling
+prices. You can still use those columns for other calculations.
+
+This check recognizes standalone AUD, CAD, CHF, CNY, EUR, GBP, INR, JPY,
+NZD and USD codes. Check custom abbreviations and symbols yourself.
+A dollar sign alone does not identify the currency.
 
 Use the row currency when the sheet provides one. If the header or selling
 terms are ambiguous, check with the source owner before confirming.

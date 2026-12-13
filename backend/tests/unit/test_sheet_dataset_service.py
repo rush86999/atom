@@ -436,3 +436,94 @@ def test_twenty_four_sheet_workbook_preserves_every_sheet_and_types():
     assert len(first) == 2
     last = pd.read_parquet(entries["Region 24"].parquet_path)
     assert last["Code"].iloc[0] == "0023"
+
+
+def test_csv_zero_padded_codes_mixed_with_ints_and_blanks():
+    content = (
+        "Item Number,Price\n"
+        "00123,14145.0\n"
+        "123,14145.5\n"
+        ",14146.0\n"
+        "456,14146.5\n"
+    ).encode()
+    result = _materialize(
+        content=content,
+        file_name="zero-padded-codes.csv",
+        external_id="csv-zero-padded-codes",
+    )
+    assert result["status"] == "materialized"
+    (ds,) = result["datasets"]
+    df = pd.read_parquet(ds["parquet_path"])
+    codes = df.iloc[:, 0]
+    assert codes.tolist()[:2] == ["00123", "123"]
+    assert pd.isna(codes.iloc[2])
+    assert codes.iloc[3] == "456"
+    assert df.iloc[:, 1].tolist() == [14145.0, 14145.5, 14146.0, 14146.5]
+    assert df[SHEET_ROW_COL].tolist() == [2, 3, 4, 5]
+
+
+def test_csv_zero_padded_codes_keep_other_columns_inferred():
+    content = (
+        "Code,Price,Quantity,Discount,Active,Negative,Note\n"
+        "00123,14145.00,7,1e-3,True,-5,\n"
+        "456,3.14,8,2.5E+2,False,-10,hello\n"
+    ).encode()
+    result = _materialize(
+        content=content,
+        file_name="zero-padded-mixed.csv",
+        external_id="csv-zero-padded-mixed",
+    )
+    assert result["status"] == "materialized"
+    (ds,) = result["datasets"]
+    df = pd.read_parquet(ds["parquet_path"])
+    assert df.iloc[:, 0].tolist() == ["00123", "456"]
+    assert df.iloc[:, 1].tolist() == [14145.0, 3.14]
+    assert df.iloc[:, 2].tolist() == [7, 8]
+    assert df.iloc[:, 3].tolist() == [0.001, 250.0]
+    assert df.iloc[:, 4].tolist() == [True, False]
+    assert df.iloc[:, 5].tolist() == [-5, -10]
+    assert pd.isna(df.iloc[:, 6].iloc[0])
+    assert df.iloc[:, 6].iloc[1] == "hello"
+    assert df[SHEET_ROW_COL].tolist() == [2, 3]
+
+
+def test_csv_non_padded_numeric_columns_keep_pandas_inference():
+    content = (
+        "Decimal,Scientific,Negative,Missing\n"
+        "0.50,1e-3,-5,\n"
+        "12.75,2.5E+2,-10,3\n"
+    ).encode()
+    result = _materialize(
+        content=content,
+        file_name="non-padded-numeric.csv",
+        external_id="csv-non-padded-numeric",
+    )
+    assert result["status"] == "materialized"
+    (ds,) = result["datasets"]
+    df = pd.read_parquet(ds["parquet_path"])
+    assert df.iloc[:, 0].tolist() == [0.5, 12.75]
+    assert df.iloc[:, 1].tolist() == [0.001, 250.0]
+    assert df.iloc[:, 2].tolist() == [-5, -10]
+    assert pd.isna(df.iloc[:, 3].iloc[0])
+    assert df.iloc[:, 3].iloc[1] == 3
+    assert df[SHEET_ROW_COL].tolist() == [2, 3]
+
+
+def test_csv_zero_padded_codes_with_duplicate_headers():
+    content = (
+        "Code,Code,Price\n"
+        "00123,123,1.5\n"
+        "456,789,2.5\n"
+    ).encode()
+    result = _materialize(
+        content=content,
+        file_name="zero-padded-duplicate-headers.csv",
+        external_id="csv-zero-padded-duplicate-headers",
+    )
+    assert result["status"] == "materialized"
+    (ds,) = result["datasets"]
+    df = pd.read_parquet(ds["parquet_path"])
+    assert df.iloc[:, 0].tolist() == ["00123", "456"]
+    assert df.iloc[:, 1].tolist() == [123, 789]
+    assert df.iloc[:, 2].tolist() == [1.5, 2.5]
+    assert df[SHEET_ROW_COL].tolist() == [2, 3]

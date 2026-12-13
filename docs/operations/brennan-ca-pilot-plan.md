@@ -1,5 +1,7 @@
 # Brennan.ca Local Pilot — AI Teammates for a Small Business
 
+For the first owner-reviewed trial, use the [quote rehearsal and private pilot checklist](../demo/REVIEWED_QUOTE.md). Measure time to a reviewed draft separately from delivery. The four-week targets below remain proposals.
+
 **Status:** Proposed (2026-08-17) · **Duration:** 4 weeks + demo day · **Deployment:** single-org, one self-hosted box (Personal Edition stack), remote employees over HTTPS/Telegram · **Business:** brennan.ca (metal fabrication distributor, owner-operated, remote team)
 
 **Goal:** run a real pilot with brennan.ca employees using Atom as advertised in the main README — *autonomous AI teammates per employee role* — on the business's actual app stack, produce a demo that shows value to other users, and validate the journey that a future multitenant SaaS would repeat.

@@ -29,6 +29,81 @@ import { configureLocalMonaco } from "@/lib/monaco-local";
 // Editor's own effect, so configuring later would race the CDN default.
 configureLocalMonaco();
 
+function nonEmptyString(value: unknown): string | undefined {
+    return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+}
+
+// An immutable training-session snapshot is a document-shaped payload, not
+// a draft: its original lesson is read-only and must never be dumped into
+// the text editor as stale JSON. A real editable text body still wins.
+function isTrainingSessionSnapshot(component: string, data: any): boolean {
+    if (component !== "document" || data === null || typeof data !== "object" || Array.isArray(data)) {
+        return false;
+    }
+    if (data.type !== "training_session" || isTextBodyEnvelope(data)) return false;
+    const sessionId = data.session_id;
+    return (typeof sessionId === "string" && sessionId.trim().length > 0)
+        || (typeof sessionId === "number" && Number.isFinite(sessionId));
+}
+
+interface TrainingSessionView {
+    studentName?: string;
+    domain?: string;
+    mentor?: string;
+    objective?: string;
+    tasks: string[];
+    materials?: string;
+    sessionId: string;
+}
+
+// Read only the durable lesson fields. Live/stale evaluation fields
+// (completed, performance_score, student.tier, confidence) deliberately
+// never pass through this view.
+function materialsText(value: unknown): string | undefined {
+    if (Array.isArray(value)) {
+        const entries = value
+            .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+            .map((entry) => entry.trim());
+        return entries.length > 0 ? entries.join("\n") : undefined;
+    }
+    return nonEmptyString(value);
+}
+
+function trainingSessionView(data: any): TrainingSessionView {
+    const source = data.lesson !== null && typeof data.lesson === "object" && !Array.isArray(data.lesson)
+        ? data.lesson
+        : data;
+    const student = source.student !== null && typeof source.student === "object" && !Array.isArray(source.student)
+        ? source.student
+        : null;
+    return {
+        studentName: nonEmptyString(student?.name),
+        domain: nonEmptyString(source.domain),
+        mentor: nonEmptyString(source.mentor),
+        objective: nonEmptyString(source.objective),
+        tasks: Array.isArray(source.tasks)
+            ? source.tasks.filter((task: unknown): task is string => nonEmptyString(task) !== undefined)
+            : [],
+        materials: materialsText(source.materials),
+        sessionId: String(data.session_id ?? source.session_id ?? ""),
+    };
+}
+
+function trainingSessionText(view: TrainingSessionView): string {
+    const lines: string[] = [];
+    if (view.studentName) lines.push(`Student: ${view.studentName}`);
+    if (view.domain) lines.push(`Domain: ${view.domain}`);
+    if (view.mentor) lines.push(`Mentor: ${view.mentor}`);
+    if (view.objective) lines.push(`Objective: ${view.objective}`);
+    if (view.tasks.length > 0) {
+        lines.push(`Tasks:\n${view.tasks.map((task, index) => `${index + 1}. ${task}`).join("\n")}`);
+    }
+    if (view.materials) lines.push(`Materials: ${view.materials}`);
+    lines.push(`Session ID: ${view.sessionId}`);
+    lines.push("Use the Training tab for current evidence, edits to this lesson, and supervisor feedback.");
+    return lines.join("\n");
+}
+
 interface CanvasState {
     id?: string;
     visible: boolean;
@@ -847,6 +922,17 @@ export function CanvasPanel({
                     draft: hasUnsavedChanges,
                 };
             case "document":
+                if (isTrainingSessionSnapshot(state.component, state.data)) {
+                    return {
+                        type: "docs" as const,
+                        title: state.title || "Original training plan",
+                        format: "docx" as const,
+                        sections: [{
+                            heading: "Original training plan",
+                            body: trainingSessionText(trainingSessionView(state.data)),
+                        }],
+                    };
+                }
                 return {
                     type: "docs" as const,
                     title: state.title || "Document",
@@ -933,6 +1019,8 @@ export function CanvasPanel({
     useCanvasStateRegistration(canvasId, canvasState as any);
 
     if (!state || !state.visible) return null;
+    // This immutable snapshot has no editable body to preview or export.
+    const trainingSnapshot = isTrainingSessionSnapshot(state.component, state.data);
 
     return (
         <div data-testid={CANVAS.CONTAINER} className="flex flex-col h-full bg-white dark:bg-[#020617] relative animate-in fade-in duration-500 overflow-hidden">
@@ -1081,7 +1169,7 @@ export function CanvasPanel({
                     <button className="text-[10px] text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 flex items-center gap-1 transition-colors">
                         <History className="h-3 w-3" /> History
                     </button>
-                    {(state.component === "markdown" || state.component === "document" || state.component.startsWith("office_")) && (
+                    {(state.component === "markdown" || state.component === "document" || state.component.startsWith("office_")) && !trainingSnapshot && (
                         <button
                             onClick={() => setShowPreview(!showPreview)}
                             className={`text-[10px] flex items-center gap-1 transition-colors ${showPreview ? "text-indigo-600 dark:text-indigo-400" : "text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300"}`}
@@ -1089,7 +1177,7 @@ export function CanvasPanel({
                             <Globe className="h-3 w-3" /> {showPreview ? "Edit Mode" : "Preview Mode"}
                         </button>
                     )}
-                    {(state.component === "document" || state.component === "markdown") && (
+                    {(state.component === "document" || state.component === "markdown") && !trainingSnapshot && (
                         <button
                             onClick={() => void handleOfficeExport()}
                             disabled={starterPending || exportingOffice || isSaving || autosaveBlocked
@@ -1154,6 +1242,76 @@ function CanvasIcon({ component }: { component: string }) {
     }
 }
 
+function TrainingSessionDocument({ data }: { data: any }) {
+    const view = trainingSessionView(data);
+    return (
+        <article
+            data-testid="canvas-training-session"
+            aria-labelledby="training-session-heading"
+            className="h-full overflow-auto custom-scrollbar bg-white dark:bg-[#020617]"
+        >
+            <div className="max-w-3xl mx-auto p-6 space-y-5 text-sm text-zinc-800 dark:text-zinc-200">
+                <header className="space-y-1">
+                    <h2 id="training-session-heading" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                        Original training plan
+                    </h2>
+                    <p className="text-[11px] text-zinc-500">
+                        Read-only snapshot. Use the Training tab for current evidence, edits to this lesson, and supervisor feedback.
+                    </p>
+                </header>
+                <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[9rem,1fr]">
+                    {view.studentName && (
+                        <>
+                            <dt className="text-zinc-500">Student</dt>
+                            <dd>{view.studentName}</dd>
+                        </>
+                    )}
+                    {view.domain && (
+                        <>
+                            <dt className="text-zinc-500">Domain</dt>
+                            <dd>{view.domain}</dd>
+                        </>
+                    )}
+                    {view.mentor && (
+                        <>
+                            <dt className="text-zinc-500">Mentor</dt>
+                            <dd>{view.mentor}</dd>
+                        </>
+                    )}
+                    {view.objective && (
+                        <>
+                            <dt className="text-zinc-500">Objective</dt>
+                            <dd className="whitespace-pre-wrap">{view.objective}</dd>
+                        </>
+                    )}
+                    <dt className="text-zinc-500">Session ID</dt>
+                    <dd className="font-mono text-xs break-all">{view.sessionId}</dd>
+                </dl>
+                {view.tasks.length > 0 && (
+                    <section aria-labelledby="training-session-tasks">
+                        <h3 id="training-session-tasks" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                            Tasks
+                        </h3>
+                        <ol aria-label="Tasks" className="mt-2 ml-5 list-decimal space-y-1">
+                            {view.tasks.map((task, index) => (
+                                <li key={index}>{task}</li>
+                            ))}
+                        </ol>
+                    </section>
+                )}
+                {view.materials && (
+                    <section aria-labelledby="training-session-materials">
+                        <h3 id="training-session-materials" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                            Materials
+                        </h3>
+                        <p className="mt-2 whitespace-pre-wrap">{view.materials}</p>
+                    </section>
+                )}
+            </div>
+        </article>
+    );
+}
+
 function resolveChartData(data: any): any[] {
     // Accept: raw array (present flow / DB content), {data: [...]} (WS
     // present message), {content: [...]} (PUT update flow).
@@ -1200,6 +1358,10 @@ function CanvasContent({
     onContentChange: (val: string) => void
 }) {
     if (data == null && component !== "sheet" && component !== "form") return <div className="text-zinc-500 p-4">No data to display</div>;
+
+    if (isTrainingSessionSnapshot(component, data)) {
+        return <TrainingSessionDocument data={data} />;
+    }
 
     // The renderer must use the same body extraction as the incoming
     // frame/ref path: empty string is a valid body, not a signal to dump the

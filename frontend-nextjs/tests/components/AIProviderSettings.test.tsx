@@ -692,12 +692,34 @@ describe("AIProviderSettings", () => {
     await clickWhenReady(run);
     await expectTitle("Sample passed");
     expect(
-      screen.getByText(/run the same synthetic task twice with actions off/i)
+      screen.getByText(/correct one fact, then try a new request/i)
     ).toBeInTheDocument();
     expect(
       screen.getByText(/expect the model to ask rather than guess/i)
     ).toBeInTheDocument();
     expect(callsTo(fetchMock, "/starter-check")).toHaveLength(1);
+
+    const details = screen
+      .getByText("Try a task before delegating")
+      .closest("details");
+    expect(details).not.toHaveAttribute("open");
+
+    const fetchCallsBefore = fetchMock.mock.calls.length;
+    fireEvent.click(screen.getByText("Try a task before delegating"));
+    expect(details).toHaveAttribute("open");
+
+    const practiceTask = screen.getByLabelText("Practice task") as HTMLSelectElement;
+    expect(practiceTask.tagName).toBe("SELECT");
+    expect(
+      screen.getByRole("option", { name: "Prepare a quote" })
+    ).toBeInTheDocument();
+    const planSeating = screen.getByRole("option", {
+      name: "Plan seating",
+    }) as HTMLOptionElement;
+    fireEvent.change(practiceTask, { target: { value: planSeating.value } });
+    expect(practiceTask.value).toBe(planSeating.value);
+
+    expect(fetchMock.mock.calls).toHaveLength(fetchCallsBefore);
   });
 
   test("requires an explicit sample when the configured model is unconfirmed", async () => {
@@ -783,6 +805,27 @@ describe("AIProviderSettings", () => {
     }));
   });
 
+  test("reports a connected provider without running a sample when the catalogue sample is empty", async () => {
+    const fetchMock = setupFetch({
+      test: providerTestResult({
+        model_count: 7,
+        sample_models: [],
+        configured_model_available: null,
+      }),
+    });
+
+    renderSettings();
+    const card = await findProviderCard();
+    await clickWhenReady(testButton(card));
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Connection checked",
+      description: "Provider connected. Choose a chat model that supports structured text and check again before running the sample.",
+    }));
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+  });
+
   test("posts the selected model to starter-check with auth and JSON", async () => {
     const fetchMock = setupFetch();
 
@@ -853,6 +896,9 @@ describe("AIProviderSettings", () => {
     await expectTitle("Sample did not pass");
     expectNoTitle("Sample passed");
     expectNoTitle("Sample routed elsewhere");
+    expect(
+      screen.queryByText("Try a task before delegating")
+    ).not.toBeInTheDocument();
   });
 
   test("clears the prior sample result when the selected model changes", async () => {
@@ -935,6 +981,55 @@ describe("AIProviderSettings", () => {
     expect(select).toHaveValue((option as HTMLOptionElement).value);
   });
 
+  test("does not offer an ineligible configured model and requires an eligible choice", async () => {
+    const test = providerTestResult({
+      model: "text-embedding-3-small",
+      model_count: 2,
+      sample_models: ["text-embedding-3-small", "gpt-5.3"],
+      configured_model_available: true,
+      configured_model_sample_eligible: false,
+    });
+    setupFetch({ test });
+
+    renderSettings();
+    const { select } = await revealSampleChoices();
+
+    const values = Array.from(select.querySelectorAll("option")).map(
+      (option) => (option as HTMLOptionElement).value
+    );
+    expect(values).toContain("gpt-5.3");
+    expect(values).not.toContain("text-embedding-3-small");
+    expect(select).toHaveValue("");
+  });
+
+  test("explains when the configured model cannot run the text sample", async () => {
+    const test = providerTestResult({
+      model: "text-embedding-3-small",
+      model_count: 1,
+      sample_models: ["text-embedding-3-small"],
+      configured_model_available: true,
+      configured_model_sample_eligible: false,
+    });
+    const fetchMock = setupFetch({ test });
+
+    renderSettings();
+    const card = await findProviderCard();
+    await clickWhenReady(testButton(card));
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Connection checked",
+      description: "Provider connected. Choose a chat model that supports structured text and check again before running the sample.",
+    }));
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+    expect(
+      screen.queryByLabelText("Sample model for openai")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Run sample check" })
+    ).not.toBeInTheDocument();
+  });
+
   test("clears the prior sample result when the API key is updated", async () => {
     setupFetch();
 
@@ -954,5 +1049,34 @@ describe("AIProviderSettings", () => {
     expect(
       screen.queryByLabelText("Sample model for openai")
     ).not.toBeInTheDocument();
+  });
+
+  test('shows the OpenCode notes on their matching provider cards', async () => {
+    (global.fetch as jest.Mock) = jest.fn((url: string) =>
+      Promise.resolve({
+        ok: true,
+        json: async () =>
+          String(url).includes('/ai/providers')
+            ? { success: true, data: {
+                providers: [['opencode-go', 'OpenCode Go'], ['opencode', 'OpenCode'], ['openai', 'OpenAI']].map(([id, name]) => ({
+                  provider: { id, name, description: '', base_url: null, supported_tasks: ['coding'], model: 'default' },
+                  has_api_keys: false, status: 'inactive', usage: {},
+                })),
+                total_providers: 3,
+              } }
+            : { api_key: 'sat' },
+      })
+    );
+
+    renderSettings();
+    await screen.findByRole('heading', { name: 'OpenCode Go' });
+
+    const goCard = screen.getByText("OpenCode Go").closest(".provider-card")!;
+    const opencodeCard = screen.getByText("OpenCode").closest(".provider-card")!;
+
+    expect(goCard.textContent).toMatch(/Go is designed for coding agents/i);
+    expect(goCard.textContent).not.toMatch(/billed separately from Go/i);
+    expect(opencodeCard.textContent).toMatch(/billed separately from Go/i);
+    expect(opencodeCard.textContent).not.toMatch(/Go is designed for coding agents/i);
   });
 });

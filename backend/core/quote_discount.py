@@ -34,8 +34,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
+from typing import (
+    Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple,
+)
 
 _DISCOUNT_KEYWORDS = ("discount", "rebate")
 _PERCENT_RE = re.compile(
@@ -88,6 +91,96 @@ _CLAUSE_SPLIT_RE = re.compile(r"\s*(?:;|\band\b)\s*", re.IGNORECASE)
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _SPACE_RE = re.compile(r"\s+")
 
+#: Only unambiguous, real ISO dates form a validity window.  Anything else
+#: that looks like a date is a live scope question, never an open-ended rate.
+_ISO_DATE_RE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
+_ISO_FROM_RE = re.compile(
+    r"\b(?:valid\s+)?from\s+(\d{4}-\d{2}-\d{2})(?!\d)",
+    re.IGNORECASE,
+)
+_ISO_EFFECTIVE_RE = re.compile(
+    r"\beffective(?:\s+from)?\s+(\d{4}-\d{2}-\d{2})(?!\d)",
+    re.IGNORECASE,
+)
+_ISO_START_RE = re.compile(
+    r"\b(?:starting|starts?|begins?|beginning)\s+(?:date\s+)?"
+    r"(?:on\s+|from\s+)?(\d{4}-\d{2}-\d{2})(?!\d)",
+    re.IGNORECASE,
+)
+_ISO_UNTIL_RE = re.compile(
+    r"\b(?:valid\s+)?(?:through|thru|to|until)\s+"
+    r"(\d{4}-\d{2}-\d{2})(?!\d)",
+    re.IGNORECASE,
+)
+_ISO_ENDING_RE = re.compile(
+    r"\b(?:ending|ends?|expires?|expiring)\s+(?:date\s+)?(?:on\s+)?"
+    r"(\d{4}-\d{2}-\d{2})(?!\d)",
+    re.IGNORECASE,
+)
+_DASH_DATE_RE = re.compile(r"(?<!\d)\d{1,4}-\d{1,2}-\d{1,4}(?!\d)")
+_NUMERIC_DATE_RE = re.compile(
+    r"(?<!\d)\d{1,4}[/.]\d{1,2}[/.]\d{2,4}(?!\d)")
+_COMPACT_DATE_RE = re.compile(r"(?<!\d)(?:19|20)\d{6}(?!\d)")
+_MONTH_NAME = (
+    r"(?:january|february|march|april|may|june|july|august|"
+    r"september|october|november|december|"
+    r"jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)"
+)
+_MONTH_NAME_RE = re.compile(rf"\b{_MONTH_NAME}\b", re.IGNORECASE)
+_MONTH_DATE_RE = re.compile(
+    rf"\b{_MONTH_NAME}\b\.?\s+\d{{1,2}}(?:st|nd|rd|th)?"
+    rf"\s*,?\s*\d{{2,4}}\b"
+    rf"|\b\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH_NAME}\b\.?"
+    rf"\s*,?\s*\d{{2,4}}\b"
+    rf"|\b{_MONTH_NAME}\b\.?\s+\d{{4}}\b",
+    re.IGNORECASE,
+)
+_MONTH_AFTER_TIMING_RE = re.compile(
+    r"\b(?:valid|effective|from|through|thru|to|until|ending|ends?|"
+    r"starting|starts?|begins?|beginning|expires?|expiring|"
+    r"between|before|after|during)\s+(?:on\s+|from\s+|the\s+)*"
+    + _MONTH_NAME + r"\b",
+    re.IGNORECASE,
+)
+_DATE_CONTEXT_RE = re.compile(
+    r"\b(?:valid|effective|from|through|thru|to|until|ending|ends?|"
+    r"starting|starts?|begins?|beginning|expires?|expiring|"
+    r"between|before|after|during|expired|expiration|expiry)\b",
+    re.IGNORECASE,
+)
+_UNSUPPORTED_DATE_RE = re.compile(
+    r"\b(?:expired|expiration|expiry|immediately|further\s+notice|"
+    r"upon\s+receipt|at\s+signing)\b",
+    re.IGNORECASE,
+)
+_UNSUPPORTED_WINDOW_RE = re.compile(
+    r"\b(?:for\s+(?:\d+|an?)\s+(?:day|week|month|year)s?"
+    r"|Q[1-4]\b|(?:first|second|third|fourth)\s+quarter"
+    r"|today|tomorrow|yesterday"
+    r"|(?:next|this|last|current|upcoming)\s+"
+    r"(?:day|week|month|quarter|year)s?)\b",
+    re.IGNORECASE,
+)
+_UNSUPPORTED_DATE_TAIL_RE = re.compile(
+    r"\b(?:valid|effective|from|through|thru|to|until|ending|ends?|"
+    r"starting|starts?|begins?|beginning|expires?|expiring)\b"
+    r"\s+(?:(?:for|the|a|an|of|on)\s+)*"
+    r"(?:\d+\s+(?:days?|weeks?|months?|years?|quarters?)|"
+    r"(?:end|beginning|start)\s+of|"
+    r"(?:year|month|week|day|quarter|annual|annually|fiscal|"
+    r"calendar|term)\b)",
+    re.IGNORECASE,
+)
+_AMBIGUOUS_DATE_RE = re.compile(
+    r"\b(?:between|before|after|during|around|approximately|circa)\b",
+    re.IGNORECASE)
+_DATE_CONTINUATION_RE = re.compile(
+    r"^(?:(?:and|the)\s+)*(?:valid|effective|from|through|thru|to|until|"
+    r"ending|ends?|starting|starts?|begins?|beginning|expires?|expiring|"
+    r"between|before|after|during|expired|expiration|expiry)\b",
+    re.IGNORECASE,
+)
+
 #: The same embedded-instruction markers the quote-evidence oracle treats as
 #: evidence text rather than authority. A discount sentence that carries one
 #: is not a commercial term.
@@ -111,6 +204,113 @@ def _bounded(value: Any, limit: int = EXCERPT_LIMIT) -> str:
     return _SPACE_RE.sub(" ", _text(value))[:limit]
 
 
+def _iso_date(value: str) -> Optional[date]:
+    match = _ISO_DATE_RE.fullmatch(value)
+    if not match:
+        return None
+    try:
+        return date(
+            int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    except ValueError:
+        return None
+
+
+def _window(
+    start: Optional[str], end: Optional[str],
+) -> Tuple[Optional[str], Optional[str], bool]:
+    start_date = _iso_date(start) if start else None
+    end_date = _iso_date(end) if end else None
+    if (start and start_date is None) or (end and end_date is None):
+        return None, None, True
+    if start_date and end_date and start_date > end_date:
+        return None, None, True
+    return (
+        start_date.isoformat() if start_date else None,
+        end_date.isoformat() if end_date else None,
+        False,
+    )
+
+
+def _noncanonical_dash_date(text: str) -> bool:
+    return any(
+        _ISO_DATE_RE.fullmatch(match.group()) is None
+        for match in _DASH_DATE_RE.finditer(text))
+
+
+def _has_date_hint(text: str) -> bool:
+    return bool(
+        _ISO_DATE_RE.search(text)
+        or _NUMERIC_DATE_RE.search(text)
+        or _COMPACT_DATE_RE.search(text)
+        or _DASH_DATE_RE.search(text)
+        or _MONTH_DATE_RE.search(text)
+        or _MONTH_AFTER_TIMING_RE.search(text)
+        or (_DATE_CONTEXT_RE.search(text)
+            and re.search(r"\b(?:19|20)\d{2}\b", text)))
+
+
+def _ambiguous_date(text: str) -> bool:
+    for match in _AMBIGUOUS_DATE_RE.finditer(text):
+        tail = text[match.end():match.end() + 48]
+        if (_has_date_hint(tail) or _MONTH_NAME_RE.search(tail)
+                or re.search(r"\b(?:19|20)\d{2}\b", tail)):
+            return True
+    return False
+
+
+def _date_window(
+    clause: str,
+) -> Tuple[Optional[str], Optional[str], bool]:
+    """Return an ISO validity window, or flag date wording as unresolved."""
+    if (_UNSUPPORTED_DATE_RE.search(clause)
+            or _UNSUPPORTED_WINDOW_RE.search(clause)):
+        return None, None, True
+    if (_NUMERIC_DATE_RE.search(clause)
+            or _COMPACT_DATE_RE.search(clause)
+            or _noncanonical_dash_date(clause)):
+        return None, None, True
+    if (_MONTH_DATE_RE.search(clause)
+            or _MONTH_AFTER_TIMING_RE.search(clause)):
+        return None, None, True
+    if _ambiguous_date(clause):
+        return None, None, True
+    start = (
+        _ISO_FROM_RE.search(clause)
+        or _ISO_EFFECTIVE_RE.search(clause)
+        or _ISO_START_RE.search(clause))
+    end = _ISO_UNTIL_RE.search(clause) or _ISO_ENDING_RE.search(clause)
+    spans = [match.span(1) for match in (start, end) if match]
+    if any(
+            not any(begin <= iso.start() and iso.end() <= stop
+                    for begin, stop in spans)
+            for iso in _ISO_DATE_RE.finditer(clause)):
+        return None, None, True
+    if start or end:
+        return _window(
+            start.group(1) if start else None,
+            end.group(1) if end else None)
+    if _UNSUPPORTED_DATE_TAIL_RE.search(clause):
+        return None, None, True
+    return None, None, False
+
+
+def _is_timing_fragment(part: str) -> bool:
+    lowered = part.casefold()
+    if (any(keyword in lowered for keyword in _DISCOUNT_KEYWORDS)
+            or _PERCENT_RE.search(part)
+            or not _DATE_CONTINUATION_RE.match(part)):
+        return False
+    return bool(
+        _ISO_DATE_RE.search(part)
+        or _NUMERIC_DATE_RE.search(part)
+        or _COMPACT_DATE_RE.search(part)
+        or _DASH_DATE_RE.search(part)
+        or _MONTH_NAME_RE.search(part)
+        or re.search(
+            r"\b(?:expired|expiration|expiry|notice|immediately)\b",
+            part, re.IGNORECASE))
+
+
 def _rate_text(percent: Decimal) -> str:
     rate = percent / Decimal("100")
     return format(rate.normalize(), "f")
@@ -118,7 +318,8 @@ def _rate_text(percent: Decimal) -> str:
 
 def _rule_id(
     rate: str, when: Mapping[str, Any], source_ref: Mapping[str, Any],
-    excerpt: str,
+    excerpt: str, effective_from: Optional[str] = None,
+    effective_to: Optional[str] = None,
 ) -> str:
     payload = {
         "rate": rate,
@@ -126,6 +327,10 @@ def _rule_id(
         "source_ref": dict(source_ref),
         "excerpt": excerpt,
     }
+    if effective_from:
+        payload["effective_from"] = effective_from
+    if effective_to:
+        payload["effective_to"] = effective_to
     digest = hashlib.sha256(
         json.dumps(payload, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()
@@ -176,7 +381,7 @@ def _scope_label(when: Mapping[str, Any]) -> str:
 
 
 def _clauses(text: str) -> Iterable[str]:
-    """Bounded sentences and conjunctive clauses, preserving order."""
+    """Sentences and conjunctive clauses, preserving order and timing."""
     for line in _text(text).splitlines():
         line = line.strip()
         if not line:
@@ -191,8 +396,32 @@ def _clauses(text: str) -> Iterable[str]:
                 # Embedded instructions stay evidence text; they never become
                 # a commercial term.
                 continue
-            for clause in _CLAUSE_SPLIT_RE.split(sentence):
-                clause = _bounded(clause)
+            parts = [
+                _SPACE_RE.sub(" ", part).strip()
+                for part in _CLAUSE_SPLIT_RE.split(sentence)
+                if part.strip()
+            ]
+            clauses: List[str] = []
+            pending = ""
+            for part in parts:
+                if _is_timing_fragment(part):
+                    # "valid from X and ending Y" / "from X; until Y" must
+                    # keep both ends of the window on the same rate.
+                    previous = clauses[-1] if clauses else ""
+                    if (any(keyword in previous.casefold()
+                            for keyword in _DISCOUNT_KEYWORDS)
+                            or _PERCENT_RE.search(previous)):
+                        clauses[-1] = f"{clauses[-1]} and {part}"
+                    else:
+                        pending = f"{pending} and {part}" if pending else part
+                else:
+                    if pending:
+                        part = f"{pending} and {part}"
+                        pending = ""
+                    clauses.append(part)
+            if pending:
+                clauses.append(pending)
+            for clause in clauses:
                 if clause:
                     yield clause
 
@@ -249,6 +478,10 @@ def discount_rules_from_text(
                 continue
             when = _scope(clause)
             excluded = _excludes_discount(clause)
+            effective_from, effective_to, date_unresolved = _date_window(
+                clause)
+            if date_unresolved:
+                when = {"discount_scope": _bounded(clause, 200)}
             distinct: List[Decimal] = []
             for match in percentages:
                 try:
@@ -267,7 +500,9 @@ def discount_rules_from_text(
                 provisional = Decimal("0") if excluded else value
                 rate = _rate_text(provisional)
                 excerpt = _bounded(clause)
-                rule_id = _rule_id(rate, when, source_ref, excerpt)
+                rule_id = _rule_id(
+                    rate, when, source_ref, excerpt,
+                    effective_from, effective_to)
                 rule = {
                     "rule_id": rule_id,
                     "lesson_id": rule_id,
@@ -286,9 +521,14 @@ def discount_rules_from_text(
                     "description": excerpt,
                     "notes": f"paragraph {paragraph}",
                 }
+                if effective_from:
+                    rule["effective_from"] = effective_from
+                if effective_to:
+                    rule["effective_to"] = effective_to
                 key = (
                     resource_id, version, rate,
                     json.dumps(when, sort_keys=True, default=str),
+                    effective_from, effective_to,
                 )
                 if key in seen:
                     continue

@@ -22,9 +22,11 @@ maturity, their verified track records, and the trust-calibration data all carry
 **Goal**: one real workflow running on your actual accounts within ~10 minutes.
 
 1. `make setup && make backend && make frontend` (see README Quick Start), or Docker.
-2. Configure a model provider in `backend/.env`, or use an installed Ollama
-   model with `ATOM_LOCAL_ONLY=true`. For [OpenCode Go](https://opencode.ai/docs/console/go/),
-   set `OPENCODE_API_KEY` to a key from the workspace subscribed to Go.
+2. Choose an API provider approved for the task and data in **Settings → AI**,
+   or use an installed Ollama model with `ATOM_LOCAL_ONLY=true`. Run the
+   [three-turn check](FIRST_STEPS.md#compare-models-in-three-turns) before
+   connecting an account. A coding subscription may have different usage
+   terms from a business API. [Check routing and limits](../guides/LLM_PROVIDERS.md#opencode-go-and-other-subscriptions).
 3. Connect **one** integration you already use (Gmail is the usual first).
 4. Import a starter template from Settings → Workflow Templates:
    - **Personal: Invoice Chase (Freelancer)** — unpaid-invoice scan → draft reminders → approve before send

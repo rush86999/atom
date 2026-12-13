@@ -1477,3 +1477,119 @@ describe('CanvasPanel (extended coverage)', () => {
     clickSpy.mockRestore();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Immutable training-session document snapshots
+// ---------------------------------------------------------------------------
+describe('CanvasPanel (training session snapshot)', () => {
+  const snapshot = {
+    type: 'training_session',
+    session_id: 'sess-42',
+    student: { name: 'Avery Quinn', tier: 'platinum' },
+    domain: 'Welding',
+    mentor: 'Jordan Lee',
+    objective: 'Complete the safety certification.',
+    tasks: ['Read the safety brief', 'Complete the practice weld', 'Submit the assessment'],
+    materials: 'Safety brief (PDF)\nPractice plate',
+    completed: true,
+    performance_score: 98,
+    confidence: 0.97,
+  };
+
+  const send = (data: any) => {
+    const message = {
+      type: 'canvas:update',
+      data: {
+        action: 'present',
+        component: 'document',
+        title: 'Training session',
+        data,
+        id: 'session-doc-1',
+        version: 4,
+      },
+    };
+    const { rerender } = render(<CanvasPanel lastMessage={null} />);
+    rerender(<CanvasPanel lastMessage={message} />);
+    return rerender;
+  };
+
+  it('renders the original lesson as a readable accessible read-only document', async () => {
+    send(snapshot);
+
+    expect(await screen.findByRole('heading', { name: 'Original training plan' })).toBeInTheDocument();
+    expect(screen.getByText('Avery Quinn')).toBeInTheDocument();
+    expect(screen.getByText('Welding')).toBeInTheDocument();
+    expect(screen.getByText('Jordan Lee')).toBeInTheDocument();
+    expect(screen.getByText('Complete the safety certification.')).toBeInTheDocument();
+    expect(screen.getByText('sess-42')).toBeInTheDocument();
+    expect(screen.getByText(/Safety brief \(PDF\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Training tab/)).toBeInTheDocument();
+    expect(screen.getByText(/current evidence/)).toBeInTheDocument();
+    expect(screen.getByText(/supervisor feedback/)).toBeInTheDocument();
+
+    const tasks = screen.getByRole('list', { name: 'Tasks' });
+    expect(tasks.tagName).toBe('OL');
+    expect(tasks.querySelectorAll('li')).toHaveLength(3);
+    expect(Array.from(tasks.querySelectorAll('li')).map((li) => li.textContent)).toEqual(snapshot.tasks);
+  });
+
+  it('renders materials arrays with valid strings and skips non-string entries', async () => {
+    send({
+      ...snapshot,
+      materials: ['Safety brief (PDF)', { url: 'unsafe' }, '', '   ', 'Practice plate'],
+    });
+    await screen.findByText('Original training plan');
+
+    expect(screen.getByText(/Safety brief \(PDF\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Practice plate/)).toBeInTheDocument();
+    expect(screen.queryByText(/unsafe/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\[object Object\]/)).not.toBeInTheDocument();
+  });
+
+  it('never shows stale completion, score, tier, or confidence as current', async () => {
+    send(snapshot);
+    await screen.findByText('Original training plan');
+
+    expect(screen.queryByText(/completed/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/performance_score/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/platinum/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/98/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/0\.97/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/confidence/i)).not.toBeInTheDocument();
+  });
+
+  it('renders no editor and hides preview/export actions for the snapshot only', async () => {
+    send(snapshot);
+    await screen.findByText('Original training plan');
+
+    expect(screen.queryByTestId('canvas-editor')).not.toBeInTheDocument();
+    expect(screen.queryByText('Preview Mode')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('canvas-office-export')).not.toBeInTheDocument();
+    expect(screen.queryByText('Download DOCX')).not.toBeInTheDocument();
+    expect(screen.queryByText('Download PPTX')).not.toBeInTheDocument();
+    expect(screen.queryByText('Save Changes')).not.toBeInTheDocument();
+  });
+
+  it('skips malformed lesson fields instead of dumping raw JSON', async () => {
+    send({
+      ...snapshot,
+      tasks: ['Valid task', { nested: 'unsafe' }],
+      materials: { url: 'unsafe' },
+      objective: { text: 'unsafe' },
+    });
+    await screen.findByText('Original training plan');
+
+    expect(screen.getByText('Valid task')).toBeInTheDocument();
+    expect(screen.queryByText(/nested/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/unsafe/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\{/)).not.toBeInTheDocument();
+  });
+
+  it('still renders ordinary document canvases with the editor and export controls', async () => {
+    send('# Lesson notes');
+
+    expect(await screen.findByTestId('canvas-editor')).toHaveValue('# Lesson notes');
+    expect(screen.getByText('Preview Mode')).toBeInTheDocument();
+    expect(screen.getByTestId('canvas-office-export')).toBeInTheDocument();
+  });
+});

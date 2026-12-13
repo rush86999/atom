@@ -33,7 +33,7 @@ receipt path the product uses; they never fabricate a passed receipt.
 import os
 import tempfile
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -88,8 +88,7 @@ def db():
         engine.dispose()
 
 
-@pytest.fixture(autouse=True)
-def _promotion_supervisor(db):
+def _seed_promotion_users(db):
     if db.get(User, "supervisor") is None:
         db.add(User(
             id="supervisor", email="supervisor@example.invalid",
@@ -108,6 +107,11 @@ def _promotion_supervisor(db):
             is_active=True, tenant_id=None, workspace_id=None,
         ))
         db.commit()
+
+
+@pytest.fixture(autouse=True)
+def _promotion_supervisor(db):
+    _seed_promotion_users(db)
 
 
 def _hire(db, agent_id="sales-rep-1", confidence=0.5, user_id="supervisor"):
@@ -130,7 +134,7 @@ def _seed_episodes(db, agent_id, successes, failures=0, started_at=None):
     """Seed outcome-tracked episodes. ``started_at`` defaults to an hour ago
     so pre-seeded history stays OUTSIDE any session's evidence window; the
     in-session evidence helper stamps work inside the window instead."""
-    started_at = started_at or (datetime.now() - timedelta(hours=1))
+    started_at = started_at or (datetime.now(timezone.utc) - timedelta(hours=1))
     for i in range(successes):
         db.add(AgentEpisode(
             agent_id=agent_id,
@@ -176,7 +180,9 @@ async def _run_session(db, agent, score=0.9, successes=3, failures=0):
     proposal = await service.create_training_proposal(blocked)
     assert proposal.user_id == agent.user_id == "supervisor"
     session = await service.approve_training(proposal.id, "supervisor", None)
-    _seed_episodes(db, agent.id, successes, failures, started_at=datetime.now())
+    _seed_episodes(
+        db, agent.id, successes, failures,
+        started_at=datetime.now(timezone.utc))
     return await service.complete_training_session(session.id, TrainingOutcome(
         performance_score=score,
         supervisor_feedback="ok",

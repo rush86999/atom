@@ -1041,7 +1041,7 @@ export default function ApprovalsPage() {
 
   const saveLesson = async (sid: string) => {
     const draft = lessonDrafts[sid];
-    if (!draft) return;
+    if (!draft || draft.saving || taskSuggestions[sid]?.sending) return;
     setLessonDrafts((prev) => ({ ...prev, [sid]: { ...draft, saving: true } }));
     try {
       const res = await fetch(`${API}/api/maturity/training/sessions/${sid}/guidance`, {
@@ -1059,7 +1059,7 @@ export default function ApprovalsPage() {
     } catch (e) {
       setError(`Lesson save failed: ${String(e)}`);
     } finally {
-      setLessonDrafts((prev) => ({ ...prev, [sid]: { ...draft, saving: false } }));
+      setLessonDrafts((prev) => ({ ...prev, [sid]: { ...(prev[sid] || draft), saving: false } }));
     }
   };
 
@@ -1079,8 +1079,9 @@ export default function ApprovalsPage() {
   const suggestTask = async (p: TrainingProposal, sid: string) => {
     const st = taskSuggestions[sid];
     const text = (st?.text || "").trim();
-    if (!text) return;
+    if (!text || st?.sending || lessonDrafts[sid]?.saving) return;
     setTaskSuggestions((prev) => ({ ...prev, [sid]: { text, sending: true } }));
+    const taskLine = `Supervisor task: ${text}`;
     const pins = pinnedRecords[sid] || [];
     const scopeQ = recordSearch[sid]?.q?.trim();
     const scopedMessage =
@@ -1098,25 +1099,62 @@ export default function ApprovalsPage() {
           agent_id: p.agent_id,
         }),
       });
-      if (!res.ok) {
+      let chatBody: any = null;
+      try { chatBody = await res.json(); } catch { /* no response body */ }
+      if (!res.ok || chatBody?.success === false) {
         setError(`Task send failed (${res.status}).`);
         setTaskSuggestions((prev) => ({ ...prev, [sid]: { text, sending: false } }));
         return;
       }
-      // record it in the lesson plan for the training record
+      // Append to the saved lesson instead of replacing it from a stale proposal.
+      const plan = p.lesson_plan || {};
+      let appendOk = false;
+      let savedTasks: string[] | undefined;
       try {
-        const plan = p.lesson_plan || {};
-        const tasks = [...(plan.tasks || []), `Supervisor task: ${text}`];
-        await fetch(`${API}/api/maturity/training/sessions/${sid}/guidance`, {
+        const appendRes = await fetch(`${API}/api/maturity/training/sessions/${sid}/guidance`, {
           method: "PATCH",
           headers: headers(),
           body: JSON.stringify({
-            lesson_plan: { ...plan, tasks },
+            append_task: taskLine,
             supervisor_note: `Supervisor suggested task: ${text}`,
           }),
         });
-      } catch { /* lesson persistence is best-effort */ }
-      setNotice(`Task sent to ${p.agent_name || "the agent"}. It will work it in the training chat.`);
+        let appendBody: any = null;
+        try { appendBody = await appendRes.json(); } catch { /* no response body */ }
+        savedTasks = Array.isArray(appendBody?.lesson_plan?.tasks) ? appendBody.lesson_plan.tasks : undefined;
+        appendOk =
+          appendRes.ok &&
+          appendBody?.success === true &&
+          Array.isArray(savedTasks) &&
+          savedTasks.includes(taskLine);
+      } catch { /* handled below */ }
+
+      // Keep the sent task in the local draft even if persistence failed, so a
+      // manual Save lesson can persist it without resending the chat message.
+      setLessonDrafts((prev) => {
+        const current = prev[sid];
+        const baseTasksText = current
+          ? current.tasks_text
+          : (savedTasks || plan.tasks || []).join("\n");
+        const existingTasks = baseTasksText.split("\n").map((t) => t.trim()).filter(Boolean);
+        const tasksText = existingTasks.includes(taskLine)
+          ? baseTasksText
+          : [...existingTasks, taskLine].join("\n");
+        return {
+          ...prev,
+          [sid]: {
+            ...(current || {}),
+            objective: current?.objective ?? plan.objective ?? "",
+            tasks_text: tasksText,
+          },
+        };
+      });
+
+      if (appendOk) {
+        setNotice(`Task sent to ${p.agent_name || "the agent"}. It will work it in the training chat.`);
+      } else {
+        setError("Task sent but not saved. Use Save lesson to save it, and do not resend the task.");
+      }
       setTaskSuggestions((prev) => ({ ...prev, [sid]: { text: "", sending: false } }));
       loadProposals();
     } catch (e) {
@@ -1441,7 +1479,8 @@ export default function ApprovalsPage() {
                           <div className="flex gap-2 mt-2">
                             <button
                               onClick={() => saveLesson(sid)}
-                              className="px-3 py-1.5 rounded-lg bg-gray-700 hover:bg-gray-600 text-xs font-medium"
+                              disabled={lessonDrafts[sid]?.saving || taskSuggestions[sid]?.sending}
+                              className="px-3 py-1.5 rounded-lg bg-gray-700 hover:bg-gray-600 text-xs font-medium disabled:opacity-50"
                             >
                               Save lesson
                             </button>
@@ -1504,13 +1543,13 @@ export default function ApprovalsPage() {
                               <input
                                 value={st.text}
                                 onChange={(e) => updateTaskSuggestion(sid, { text: e.target.value })}
-                                onKeyDown={(e) => { if (e.key === "Enter" && !st.sending) suggestTask(p, sid); }}
+                                onKeyDown={(e) => { if (e.key === "Enter" && !st.sending && !lessonDrafts[sid]?.saving) suggestTask(p, sid); }}
                                 placeholder="Suggest a training task… e.g. Qualify the Northline lead over email"
                                 className="flex-1 px-3 py-2 rounded-md bg-gray-800 border border-gray-700 text-sm text-gray-200"
                               />
                               <button
                                 onClick={() => suggestTask(p, sid)}
-                                disabled={st.sending || !st.text.trim()}
+                                disabled={st.sending || lessonDrafts[sid]?.saving || !st.text.trim()}
                                 className="px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-xs font-medium disabled:opacity-50"
                               >
                                 {st.sending ? "Sending…" : "Suggest task"}

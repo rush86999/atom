@@ -199,16 +199,35 @@ def resolve_pinned_provider_model(
 
     Used by pin sites whose model is operator-tunable; the fallback behavior in
     :func:`pinned_structured_call` applies identically whether or not a pin
-    resolved.
+    resolved. An implicit default that a fresh catalogue does not advertise is
+    skipped, so the established unpinned routing applies.
     """
     import os
 
     raw = (os.getenv(env_var) or "").strip()
     if not raw:
         if provider and default:
-            return build_provider_model_pin(
+            pin = build_provider_model_pin(
                 llm_service, provider, default,
                 workspace_id=workspace_id, tenant_id=tenant_id)
+            if pin:
+                try:
+                    from core.llm import model_route_registry
+                    route = model_route_registry.evaluate_route(
+                        provider, default)
+                    if (route.reason
+                            == model_route_registry.REASON_NOT_IN_CATALOG
+                            and route.freshness == "fresh"):
+                        logger.debug(
+                            "Skipping implicit default pin %s:%s: not in "
+                            "fresh provider catalogue", provider, default)
+                        return {}
+                except Exception:
+                    logger.debug(
+                        "Could not evaluate catalogue for implicit default "
+                        "pin %s:%s; retaining pin", provider, default,
+                        exc_info=True)
+            return pin
         return {}
     if ":" in raw:
         prov, model = raw.split(":", 1)

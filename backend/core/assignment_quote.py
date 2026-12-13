@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import json
+from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -152,6 +153,25 @@ def validate_discount_rules(rules: Sequence[Dict[str, Any]]) -> None:
                 f"discount rule {rule_name!r} uses unsupported material "
                 f"field(s): {', '.join(unknown)}. Only a simple rate is "
                 "implemented.")
+        if "when" in raw:
+            when = raw["when"]
+            if not isinstance(when, dict):
+                raise QuoteInputError(
+                    f"discount rule {rule_name!r} condition 'when' must be "
+                    "an object mapping condition names to scalar values.")
+            for raw_key, expected in when.items():
+                if not isinstance(raw_key, str) or not raw_key.strip():
+                    raise QuoteInputError(
+                        f"discount rule {rule_name!r} condition keys must be "
+                        "nonblank strings.")
+                if isinstance(expected, (dict, list, tuple, set, frozenset)):
+                    raise QuoteInputError(
+                        f"discount rule {rule_name!r} condition "
+                        f"{raw_key!r} must be a scalar value, not a collection.")
+                if _is_missing(expected):
+                    raise QuoteInputError(
+                        f"discount rule {rule_name!r} condition "
+                        f"{raw_key!r} must have a nonblank scalar value.")
         for field in ("type", "basis", "discount_type"):
             value = _text(raw.get(field)).lower()
             if value and value not in _SUPPORTED_RATE_TYPES:
@@ -171,6 +191,32 @@ def validate_discount_rules(rules: Sequence[Dict[str, Any]]) -> None:
             raise QuoteInputError(
                 f"discount rule {rule_name!r} rate must be a fraction "
                 "between 0 and 1")
+        effective_bounds = {}
+        for field in ("effective_from", "effective_to"):
+            value = _text(raw.get(field))
+            if not value:
+                continue
+            try:
+                parsed = date.fromisoformat(value)
+            except (TypeError, ValueError) as exc:
+                raise QuoteInputError(
+                    f"discount rule {rule_name!r} {field} must be a valid "
+                    f"calendar date in strict YYYY-MM-DD format, got "
+                    f"{value!r}") from exc
+            if parsed.isoformat() != value:
+                raise QuoteInputError(
+                    f"discount rule {rule_name!r} {field} must use strict "
+                    f"YYYY-MM-DD format, got {value!r}")
+            effective_bounds[field] = parsed
+        if (
+            "effective_from" in effective_bounds
+            and "effective_to" in effective_bounds
+            and effective_bounds["effective_from"] > effective_bounds["effective_to"]
+        ):
+            raise QuoteInputError(
+                f"discount rule {rule_name!r} effective_from "
+                f"{effective_bounds['effective_from'].isoformat()} is after "
+                f"effective_to {effective_bounds['effective_to'].isoformat()}")
 
 
 def _pricing_signature(rule: Dict[str, Any]) -> Tuple[Any, ...]:
@@ -202,6 +248,19 @@ def _rule_specificity(rule: Dict[str, Any]) -> int:
                 if str(key).strip() and not _is_missing(value)])
 
 
+def _parse_iso_date(field: str, value: str) -> date:
+    try:
+        parsed = date.fromisoformat(value)
+    except (TypeError, ValueError) as exc:
+        raise QuoteInputError(
+            f"{field} must be a valid calendar date in strict "
+            f"YYYY-MM-DD format, got {value!r}") from exc
+    if parsed.isoformat() != value:
+        raise QuoteInputError(
+            f"{field} must use strict YYYY-MM-DD format, got {value!r}")
+    return parsed
+
+
 def _effective_state(rule: Dict[str, Any], as_of: str) -> str:
     """Applicability of a dated rule: true, false or unknown.
 
@@ -216,9 +275,12 @@ def _effective_state(rule: Dict[str, Any], as_of: str) -> str:
     as_of_text = _text(as_of)
     if not as_of_text:
         return "unknown"
-    if effective_from and as_of_text < effective_from:
+    as_of_date = _parse_iso_date("as_of", as_of_text)
+    if effective_from and as_of_date < _parse_iso_date(
+            "effective_from", effective_from):
         return "false"
-    if effective_to and as_of_text > effective_to:
+    if effective_to and as_of_date > _parse_iso_date(
+            "effective_to", effective_to):
         return "false"
     return "true"
 
@@ -236,14 +298,15 @@ def _rule_state(
     missing: List[str] = []
     for raw_key, expected in when.items():
         key = str(raw_key)
-        if not key.strip() or _is_missing(expected):
-            continue
         actual = line.get(key)
         if _is_missing(actual):
             if key not in missing:
                 missing.append(key)
             continue
-        if _text(actual).casefold() != _text(expected).casefold():
+        if key in ("unit", "item_id", "sku"):
+            if _text(actual) != _text(expected):
+                return "false", []
+        elif _text(actual).casefold() != _text(expected).casefold():
             return "false", []
     effective = _effective_state(rule, as_of)
     if effective == "false":
@@ -354,7 +417,8 @@ def _discount_gap(
     item = identity["item_id"] or "line"
     fields = [str(field) for field in missing_fields if str(field).strip()]
     binding_key = (
-        f"discount:{mode}:{item.casefold()}:{','.join(sorted(fields)) or '-'}")
+        f"{_discount_binding_prefix(mode, item, fields)}:"
+        f"{item.encode('utf-8').hex()}")
     binding = {
         "binding_key": binding_key,
         "mode": mode,
@@ -549,9 +613,9 @@ def calculate_line_items(
             if not item_id:
                 raise QuoteInputError(
                     f"line {index + 1} requires an item_id/sku")
-            identity_key = item_id.lower()
+            identity_key = item_id
             identity = {
-                "unit": str(line.get("unit") or "").strip().lower(),
+                "unit": _text(line.get("unit")),
                 "pack_size": str(line.get("pack_size") or "").strip(),
             }
             previous = seen_identity.get(identity_key)
@@ -660,6 +724,14 @@ def calculate_line_items(
                     "name": rule.get("name"),
                     "revision": rule.get("revision"),
                     "when": dict(rule.get("when") or {}),
+                    **(
+                        {"effective_from": rule["effective_from"]}
+                        if rule.get("effective_from") is not None else {}
+                    ),
+                    **(
+                        {"effective_to": rule["effective_to"]}
+                        if rule.get("effective_to") is not None else {}
+                    ),
                 }
             else:
                 rate = Decimal("0")
@@ -775,10 +847,35 @@ def calculate_line_items(
                     "source": rule.get("source"),
                     "source_version": rule.get("source_version"),
                     "source_ref": dict(rule.get("source_ref") or {}),
+                    **(
+                        {"effective_from": rule["effective_from"]}
+                        if rule.get("effective_from") is not None else {}
+                    ),
+                    **(
+                        {"effective_to": rule["effective_to"]}
+                        if rule.get("effective_to") is not None else {}
+                    ),
                 }
                 for rule in (discount_rules or [])
                 if isinstance(rule, dict)
             ],
+            **(
+                {
+                    "discount_as_of": (
+                        as_of.isoformat()
+                        if hasattr(as_of, "isoformat") else as_of
+                    ),
+                }
+                if as_of and any(
+                    isinstance(candidate, dict)
+                    and (
+                        candidate.get("effective_from") is not None
+                        or candidate.get("effective_to") is not None
+                    )
+                    for candidate in (discount_rules or [])
+                )
+                else {}
+            ),
         }
         if gross_margin is not None:
             receipt.update({
@@ -879,18 +976,28 @@ def _rule_revisions(rules: Sequence[Dict[str, Any]]) -> List[str]:
 def _find_line(
     inputs: Dict[str, Any], line_item_id: str,
 ) -> Tuple[Optional[Dict[str, Any]], int]:
-    wanted = _text(line_item_id).casefold()
+    wanted = _text(line_item_id)
     if not wanted:
         return None, -1
     for index, raw in enumerate(inputs.get("line_items") or []):
         if not isinstance(raw, dict):
             continue
         identity = _line_identity(raw)
-        candidates = {identity["item_id"].casefold(),
-                      identity["sku"].casefold()}
-        if wanted in candidates:
+        if identity["item_id"] == wanted:
             return raw, index
     return None, -1
+
+
+def _discount_binding_prefix(
+    mode: str,
+    line_item_id: str,
+    missing_fields: Sequence[str],
+) -> str:
+    fields = sorted(
+        str(field) for field in missing_fields if str(field).strip())
+    return (
+        f"discount:{mode}:{line_item_id.casefold()}:"
+        f"{','.join(fields) or '-'}")
 
 
 def _resolved_discount_bindings(
@@ -924,6 +1031,14 @@ def _resolved_discount_bindings(
             or (raw_inputs or {}).get("binding_key"))
         if not binding_key:
             continue
+        legacy_key = _discount_binding_prefix(
+            _text(binding.get("mode")),
+            _text(binding.get("line_item_id")),
+            binding.get("missing_fields") or [],
+        )
+        if binding_key == legacy_key:
+            line_item_id = _text(binding.get("line_item_id"))
+            binding_key = f"{legacy_key}:{line_item_id.encode('utf-8').hex()}"
         resolved_at = _text(item.get("resolved_at"))
         previous = latest.get(binding_key)
         if previous is not None and previous[0] > resolved_at:
@@ -990,6 +1105,15 @@ def _answer_values(
     if len(fields) == 1:
         return {fields[0]: text}
     return {field: text for field in fields}
+
+
+def validate_effective_date_answer(
+        binding: Dict[str, Any], value: str) -> str:
+    """Return the validated effective date from a scope answer."""
+    values = _answer_values(binding, value)
+    effective_date = _text(values.get("effective_date", value))
+    _parse_iso_date("effective date", effective_date)
+    return effective_date
 
 
 def _conflict_rate(
@@ -1466,6 +1590,37 @@ def _apply_verified_price_lookup(
                 "the verified price lookup date columns are invalid",
                 "Which explicit price-date columns apply to these rows?")
         lookup["date_columns"] = list(date_columns)
+    term_columns = raw_lookup.get("term_columns")
+    if term_columns is not None:
+        if (not isinstance(term_columns, (list, tuple))
+                or any(not isinstance(column, str)
+                       for column in term_columns)):
+            raise _price_lookup_gap(
+                "the verified price lookup term columns for unit, pack size and price basis are invalid",
+                "Which explicit term columns for unit, pack size and price basis apply to these rows?")
+        lookup["term_columns"] = list(term_columns)
+    mapped_columns = raw_lookup.get("mapped_columns")
+    if mapped_columns is not None:
+        if not isinstance(mapped_columns, dict):
+            raise _price_lookup_gap(
+                "the verified price lookup repeated column groups are invalid",
+                "Which repeated item, price and currency columns apply?")
+        cleaned_mapped: Dict[str, List[str]] = {}
+        for kind in ("item", "price", "currency"):
+            headers = mapped_columns.get(kind)
+            if headers is None:
+                continue
+            if (not isinstance(headers, (list, tuple))
+                    or any(not isinstance(column, str) or not column
+                           for column in headers)):
+                raise _price_lookup_gap(
+                    "the verified price lookup repeated column groups are "
+                    "invalid",
+                    "Which repeated item, price and currency columns apply?")
+            if headers:
+                cleaned_mapped[kind] = list(headers)
+        if cleaned_mapped:
+            lookup["mapped_columns"] = cleaned_mapped
     resource_id = _text(
         raw_lookup.get("resource_id") or source_binding.get("resource_id"))
     version = _text(

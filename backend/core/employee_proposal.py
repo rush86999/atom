@@ -20,6 +20,7 @@ from typing import Any, Dict, Iterable, List, Literal, Mapping, Optional, Sequen
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.assignment_resources import same_business_source
 from core.assignment_resources import resource_binding
 from core.employee_business_outcomes import (
     business_requirement_views, verified_receiving_reply_version,
@@ -932,6 +933,8 @@ def completed_operations(
         if isinstance(step, Mapping)
     ]
     by_id = {str(step.get("step_id") or ""): step for step in steps}
+    order = {str(step.get("step_id") or ""): index
+             for index, step in enumerate(steps)}
     applied_sources = []
     for step in steps:
         if str(step.get("status") or "") != "applied":
@@ -948,6 +951,7 @@ def completed_operations(
                 "step_id": str(step.get("step_id") or ""),
                 "name": name,
                 "version": str(binding.get("source_version") or ""),
+                "binding": binding,
             })
     completed: List[Dict[str, Any]] = []
     quote_chains = [
@@ -960,14 +964,33 @@ def completed_operations(
         parent = by_id.get(str(parent_id or "")) or {}
         source_id = (parent.get("depends_on") or [None])[0]
         source = by_id.get(str(source_id or "")) or {}
+        source_index = order.get(str(source_id or ""))
         source_binding = ((source.get("inputs") or {}).get(
             "resource_binding") or {})
         name = _binding_business_name(source_binding)
         version = str(source_binding.get("source_version") or "")
-        newer_version = any(
-            item["name"] == name and version
-            and item["version"] not in ("", version)
-            for item in applied_sources)
+        source_is_catalog = (
+            str(source_binding.get("representation") or "")
+            == "parquet_frame")
+        newer_version = False
+        for item in applied_sources:
+            if not (version and item["version"]
+                    and item["version"] != version):
+                continue
+            item_is_catalog = (
+                str(item["binding"].get("representation") or "")
+                == "parquet_frame")
+            if source_is_catalog or item_is_catalog:
+                if not same_business_source(
+                        source_binding, item["binding"]):
+                    continue
+                if (source_index is None
+                        or order.get(item["step_id"], -1) <= source_index):
+                    continue
+            elif item["name"] != name:
+                continue
+            newer_version = True
+            break
         if newer_version:
             continue
         completed.append({

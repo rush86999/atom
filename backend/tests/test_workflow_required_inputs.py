@@ -142,3 +142,207 @@ def test_target_date_rejects_invalid_on_enable_without_mutation(world, kind):
     assert "step-one" in detail and "target_date" in detail and "YYYY-MM-DD" in detail
     assert "2030-02-30" not in detail
     assert catalog.read_bytes() == before
+
+
+INVALID_CLASSIFY_CATEGORY_CASES = [
+    pytest.param(
+        ["Private Label", "private label"],
+        ("Private Label", "private label"),
+        id="duplicate-casefold-label",
+    ),
+    pytest.param(
+        ["Straße", "STRASSE"],
+        ("Straße", "STRASSE"),
+        id="duplicate-casefold-expansion",
+    ),
+    pytest.param(
+        ["Private Label", ""],
+        ("Private Label",),
+        id="empty-label",
+    ),
+    pytest.param(
+        ["Private Label", "   "],
+        ("Private Label",),
+        id="space-only-label",
+    ),
+    pytest.param(
+        ["Private Label", "\t\n"],
+        ("Private Label",),
+        id="tab-newline-label",
+    ),
+    pytest.param(
+        ["x" * 101],
+        ("x" * 101,),
+        id="label-over-100-characters",
+    ),
+    pytest.param(
+        [f"Private Label {index}" for index in range(51)],
+        ("Private Label 0", "Private Label 50"),
+        id="over-50-labels",
+    ),
+    pytest.param(None, (), id="none-categories"),
+    pytest.param(42, (), id="number-categories"),
+    pytest.param({"Private Label": True}, ("Private Label",), id="object-categories"),
+    pytest.param(["Private Label", 42], ("Private Label", "42"), id="number-label"),
+    pytest.param(["Private Label", None], ("Private Label",), id="null-label"),
+    pytest.param("Private Label", ("Private Label",), id="literal-categories-string"),
+]
+
+
+@pytest.mark.parametrize("kind", ["graph", "step"])
+@pytest.mark.parametrize("categories,secrets", INVALID_CLASSIFY_CATEGORY_CASES)
+def test_classify_text_enabled_save_rejects_invalid_categories(world, kind, categories, secrets):
+    client, catalog, *_, original = world
+    payload = body(
+        original, kind, "ai", "classify_text",
+        {"text": "Private text", "categories": categories},
+    )
+    result = client.post("/workflows", json=payload)
+    assert result.status_code == 400, result.text
+    detail = str(result.json()["detail"])
+    assert "step-one" in detail and "categories" in detail
+    for secret in secrets:
+        assert secret not in detail
+
+
+INVALID_CLASSIFY_TEXT_CASES = [
+    pytest.param("", None, id="empty-text"),
+    pytest.param("   ", None, id="space-only-text"),
+    pytest.param("\t\n", None, id="tab-newline-text"),
+    pytest.param(None, None, id="null-text"),
+    pytest.param(42, None, id="number-text"),
+    pytest.param(["Private Text Sentry"], "Private Text Sentry", id="list-text"),
+]
+
+
+@pytest.mark.parametrize("kind", ["graph", "step"])
+@pytest.mark.parametrize("text,secret", INVALID_CLASSIFY_TEXT_CASES)
+def test_classify_text_enabled_save_rejects_invalid_text(world, kind, text, secret):
+    client, catalog, *_, original = world
+    category_secret = "Private Category Sentry"
+    payload = body(
+        original, kind, "ai", "classify_text",
+        {"text": text, "categories": [category_secret]},
+    )
+    result = client.post("/workflows", json=payload)
+    assert result.status_code == 400, result.text
+    detail = str(result.json()["detail"])
+    assert "step-one" in detail and "text" in detail
+    assert category_secret not in detail
+    if secret is not None:
+        assert secret not in detail
+
+
+@pytest.mark.parametrize("kind", ["graph", "step"])
+def test_classify_text_disabled_draft_edit_and_activate_with_same_revision(world, kind):
+    client, catalog, *_, original = world
+    invalid_parameters = {
+        "text": "Private text",
+        "categories": ["Private Label", "private label"],
+    }
+    draft = body(original, kind, "ai", "classify_text", invalid_parameters, enabled=False)
+    assert client.post("/workflows", json=draft).status_code == 200
+
+    revision = client.get("/workflows/workflow-one").json()["revision"]
+    edited_parameters = {
+        "text": "Private text edited",
+        "categories": invalid_parameters["categories"],
+    }
+    edit = body(original, kind, "ai", "classify_text", edited_parameters, enabled=False)
+    edit.update(revision=revision, reason="Edit draft")
+    editable = client.put("/workflows/workflow-one", json=edit)
+    assert editable.status_code == 200, editable.text
+
+    revision = client.get("/workflows/workflow-one").json()["revision"]
+    before = catalog.read_bytes()
+    activate = copy.deepcopy(edit)
+    activate.update(enabled=True, revision=revision, reason="Activate workflow")
+    rejected = client.put("/workflows/workflow-one", json=activate)
+    assert rejected.status_code == 400, rejected.text
+    detail = str(rejected.json()["detail"])
+    assert "step-one" in detail and "categories" in detail
+    assert "Private Label" not in detail and "private label" not in detail
+    assert catalog.read_bytes() == before
+    assert client.get("/workflows/workflow-one").json()["revision"] == revision
+
+    corrected = body(
+        original, kind, "ai", "classify_text",
+        {"text": "Private text edited", "categories": ["Customer Support", "Billing Issue"]},
+    )
+    corrected.update(revision=revision, reason="Activate workflow")
+    accepted = client.put("/workflows/workflow-one", json=corrected)
+    assert accepted.status_code == 200, accepted.text
+
+
+ALLOWED_CLASSIFY_CATEGORY_CASES = [
+    pytest.param("${input.event.payload.categories}", id="whole-list-reference"),
+    pytest.param(
+        ["${input.event.payload.category}", "Customer Support"],
+        id="dynamic-and-static-labels",
+    ),
+    pytest.param(
+        ["${input.event.payload.category}", "Support ${input.event.payload.tier}"],
+        id="dynamic-label-expressions",
+    ),
+]
+
+
+@pytest.mark.parametrize("kind", ["graph", "step"])
+@pytest.mark.parametrize("categories", ALLOWED_CLASSIFY_CATEGORY_CASES)
+def test_classify_text_allows_dynamic_categories(world, kind, categories):
+    client, catalog, *_, original = world
+    payload = body(
+        original, kind, "ai", "classify_text",
+        {"text": "Private text", "categories": categories},
+    )
+    result = client.post("/workflows", json=payload)
+    assert result.status_code == 200, result.text
+
+
+INVALID_DYNAMIC_CLASSIFY_CATEGORY_CASES = [
+    pytest.param(
+        ["${input.event.payload.category}", ""],
+        (),
+        id="dynamic-with-empty-static-sibling",
+    ),
+    pytest.param(
+        ["${input.event.payload.category}", "   "],
+        (),
+        id="dynamic-with-whitespace-static-sibling",
+    ),
+    pytest.param(
+        ["${input.event.payload.category}", "x" * 101],
+        ("x" * 101,),
+        id="dynamic-with-overlong-static-sibling",
+    ),
+    pytest.param(
+        ["${input.event.payload.category}", "Private Label", "private label"],
+        ("Private Label", "private label"),
+        id="dynamic-with-duplicate-static-siblings",
+    ),
+    pytest.param(
+        ["${input.event.payload.category}", 42],
+        ("42",),
+        id="dynamic-with-non-string-static-sibling",
+    ),
+]
+
+
+@pytest.mark.parametrize("kind", ["graph", "step"])
+@pytest.mark.parametrize(
+    "categories,secrets", INVALID_DYNAMIC_CLASSIFY_CATEGORY_CASES
+)
+def test_classify_text_still_rejects_invalid_static_category_siblings(
+    world, kind, categories, secrets
+):
+    client, catalog, *_, original = world
+    payload = body(
+        original, kind, "ai", "classify_text",
+        {"text": "Private text", "categories": categories},
+    )
+    result = client.post("/workflows", json=payload)
+    assert result.status_code == 400, result.text
+    detail = str(result.json()["detail"])
+    assert "step-one" in detail and "categories" in detail
+    for secret in secrets:
+        assert secret not in detail

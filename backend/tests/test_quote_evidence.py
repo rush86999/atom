@@ -111,6 +111,90 @@ def test_current_agreement_beats_obsolete_and_supplier_cost():
                for item in result["excluded"])
 
 
+def test_requested_date_excludes_future_only_agreement():
+    future = _agreement(
+        resource_id="wd-agreement-future", version="v4",
+        effective_date="2026-12-01",
+        fields={**_agreement()["fields"], "effective_date": "2026-12-01"})
+    result = _validation([_customer(), _rows(), future],
+                         effective_date="2026-11-15")
+    assert result["status"] == "needs_clarification", result
+    assert "agreement" not in result["evidence_packet"]
+    assert all(item["resource_id"] != "wd-agreement-future"
+               for item in result["selected"])
+    assert any(item["key"] == "effective_date"
+               for item in result["obligations"])
+    assert any(item["resource_id"] == "wd-agreement-future"
+               and item["reason"] == "effective_after_requested_date"
+               for item in result["excluded"])
+
+
+def test_invalid_requested_effective_date_requires_clarification():
+    result = _validation(effective_date="2026-11-31")
+    assert result["status"] == "needs_clarification", result
+    assert "agreement" not in result["evidence_packet"]
+    assert all(item["resource_id"] != "wd-agreement-current"
+               for item in result["selected"])
+    assert any(item["key"] == "effective_date"
+               for item in result["obligations"])
+
+
+def test_requested_effective_date_boundary_is_inclusive():
+    result = _validation(effective_date="2026-10-01")
+    assert result["status"] == "ready", result
+    assert result["evidence_packet"]["agreement"]["resource_id"] == \
+        "wd-agreement-current"
+
+
+def test_requested_date_selects_latest_eligible_agreement():
+    older = _agreement(
+        resource_id="wd-agreement-older", version="v2",
+        effective_date="2026-09-01",
+        fields={**_agreement()["fields"], "effective_date": "2026-09-01"})
+    future = _agreement(
+        resource_id="wd-agreement-future", version="v4",
+        effective_date="2026-12-01",
+        fields={**_agreement()["fields"], "effective_date": "2026-12-01"})
+    result = _validation([_customer(), _rows(), older, future],
+                         effective_date="2026-10-15")
+    assert result["status"] == "ready", result
+    assert result["evidence_packet"]["agreement"]["resource_id"] == \
+        "wd-agreement-older"
+    assert any(item["resource_id"] == "wd-agreement-future"
+               and item["reason"] == "effective_after_requested_date"
+               for item in result["excluded"])
+
+
+def test_effective_date_falls_back_to_fields():
+    fields_only = _agreement(
+        resource_id="wd-agreement-fields", version="v5",
+        effective_date=None,
+        fields={**_agreement()["fields"], "effective_date": "2026-10-01"})
+    result = _validation([_customer(), _rows(), fields_only],
+                         effective_date="2026-10-01")
+    assert result["status"] == "ready", result
+    assert result["evidence_packet"]["agreement"]["resource_id"] == \
+        "wd-agreement-fields"
+    assert result["evidence_packet"]["effective_date"] == "2026-10-01"
+
+
+def test_requirement_requested_value_drives_effective_date():
+    requirements = derive_quote_requirements(
+        "Prepare a Brennan customer quote",
+        requested={"customer_id": "cust-brennan",
+                   "effective_date": "2026-11-15"})
+    future = _agreement(
+        resource_id="wd-agreement-future", version="v4",
+        effective_date="2026-12-01",
+        fields={**_agreement()["fields"], "effective_date": "2026-12-01"})
+    result = validate_quote_evidence(
+        requirements, [_customer(), _rows(), _agreement(), future],
+        requested={"customer_id": "cust-brennan"})
+    assert result["status"] == "ready", result
+    assert result["evidence_packet"]["agreement"]["resource_id"] == \
+        "wd-agreement-current"
+
+
 def test_equally_current_conflicting_agreements_do_not_pick_a_winner():
     other = _agreement(resource_id="wd-agreement-other", version="v3")
     result = _validation([_customer(), _rows(), _agreement(), other])

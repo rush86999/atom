@@ -453,6 +453,281 @@ class TestProviderCatalogueProbe:
         assert usage.last_check_ok is True
         assert usage.last_check_model == "model-6"
 
+    def test_mixed_catalogue_filters_known_non_chat_before_sample_cap(
+            self, catalogue_client):
+        """Known non-chat families never consume the five-entry sample."""
+        client, manager = catalogue_client
+        entries = [
+            _model_entry("openai/text-embedding-3-small"),
+            _model_entry("nomic-ai/nomic-embed-text:v1.5"),
+            _model_entry("whisper-1"),
+            _model_entry("tts-1"),
+            _model_entry("dall-e-3"),
+            _model_entry("gpt-image-1"),
+            _model_entry("cohere/rerank-english-v3.0"),
+            _model_entry("qwen3-embedding:4b"),
+            _model_entry("all-minilm:latest"),
+            _model_entry("BAAI/bge-m3"),
+            _model_entry("openai/gpt-4o-transcribe"),
+            _model_entry("gpt-4o-mini-transcribe"),
+            _model_entry("gpt-4o-mini-tts"),
+            _model_entry("acme-private-chat"),
+            _model_entry("acme-embedding-tuned-chat"),
+            _model_entry("acme-private-chat-2"),
+            _model_entry("qwen3:4b"),
+        ]
+
+        response = _probe_with_payload(
+            client, manager, "acme-private-chat-2", _complete_payload(entries)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == [
+            "acme-private-chat",
+            "acme-embedding-tuned-chat",
+            "acme-private-chat-2",
+            "qwen3:4b",
+        ]
+        assert data["model_count"] == len(entries)
+        assert data["configured_model_available"] is True
+        assert data["configured_model_sample_eligible"] is True
+
+    def test_configured_embedding_stays_available_but_not_sample_eligible(
+            self, catalogue_client):
+        """Filtering the sample does not change availability or the count."""
+        client, manager = catalogue_client
+        entries = [_model_entry("text-embedding-3-large")]
+        entries.extend(_model_entry(f"chat-{i}") for i in range(1, 7))
+
+        response = _probe_with_payload(
+            client, manager, "text-embedding-3-large",
+            _complete_payload(entries),
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == [f"chat-{i}" for i in range(1, 6)]
+        assert data["model_count"] == 7
+        assert data["configured_model_available"] is True
+        assert data["configured_model_sample_eligible"] is False
+
+    def test_explicit_non_text_mode_applies_to_duplicate_ids(
+            self, catalogue_client):
+        """A duplicate entry's explicit non-text mode still excludes the ID."""
+        client, manager = catalogue_client
+        entries = [
+            {"id": "private-embedding-mode", "mode": "chat"},
+            {"id": "private-embedding-mode", "mode": "embedding"},
+            _model_entry("private-chat"),
+            _model_entry("private-chat-2"),
+        ]
+
+        response = _probe_with_payload(
+            client, manager, "private-embedding-mode",
+            _complete_payload(entries),
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == ["private-chat", "private-chat-2"]
+        assert data["model_count"] == 3
+        assert data["configured_model_available"] is True
+        assert data["configured_model_sample_eligible"] is False
+
+    def test_sample_models_skip_mixed_case_placeholders(self, catalogue_client):
+        """Placeholders are filtered before the five-entry sample is taken."""
+        client, manager = catalogue_client
+        placeholders = [
+            "auto",
+            "DEFAULT",
+            "Default_Model",
+            "UnKnOwN",
+            "none",
+            "NULL",
+            "N/A",
+        ]
+        entries = [_model_entry(model_id) for model_id in placeholders]
+        entries.extend(_model_entry(f"model-{i}") for i in range(1, 7))
+
+        response = _probe_with_payload(
+            client, manager, "model-6", _complete_payload(entries)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == [f"model-{i}" for i in range(1, 6)]
+        assert data["model_count"] == 13
+        assert data["configured_model_available"] is True
+
+        usage = manager.get_tenant_usage("t-1")["openai"]
+        assert usage.last_check_ok is True
+        assert usage.last_check_model == "model-6"
+
+    def test_sample_models_skip_automatic_selectors(self, catalogue_client):
+        """Automatic selectors never occupy sample slots before real models."""
+        client, manager = catalogue_client
+        selectors = [
+            "automatic",
+            "any",
+            "*",
+            "latest",
+            "current",
+            "router",
+            "smart",
+            " Automatic ",
+            "ANY",
+            "Latest",
+            "CURRENT",
+            "Router",
+            "SmArT",
+        ]
+        entries = [_model_entry(model_id) for model_id in selectors]
+        entries.extend(
+            _model_entry(model_id)
+            for model_id in (
+                "chat-22",
+                "llama3.1:latest",
+                "model-1",
+                "model-2",
+                "model-3",
+            )
+        )
+
+        response = _probe_with_payload(
+            client, manager, "chat-22", _complete_payload(entries)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == [
+            "chat-22",
+            "llama3.1:latest",
+            "model-1",
+            "model-2",
+            "model-3",
+        ]
+        assert data["model_count"] == len(entries)
+        assert data["configured_model_available"] is True
+
+    def test_incomplete_catalogue_page_omits_router_defaults(
+            self, catalogue_client):
+        """A has_more page without router metadata cannot resolve the model."""
+        client, manager = catalogue_client
+        entries = [
+            _model_entry(model_id)
+            for model_id in (
+                "automatic",
+                "any",
+                "*",
+                "latest",
+                "current",
+                "smart",
+                "chat-22",
+                "llama3.1:latest",
+            )
+        ]
+        payload = _complete_payload(entries, has_more=True)
+
+        response = _probe_with_payload(client, manager, "router", payload)
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["model_count"] == len(entries)
+        assert data["configured_model_available"] is None
+        assert data["configured_model_sample_eligible"] is False
+
+    def test_placeholder_only_catalogue_offers_no_sample_models(
+        self, catalogue_client
+    ):
+        """A list containing only placeholders has no fallback sample entries."""
+        client, manager = catalogue_client
+        placeholders = [
+            "AUTO",
+            "default",
+            "DEFAULT_MODEL",
+            "unknown",
+            "None",
+            "null",
+            "n/a",
+        ]
+        entries = [_model_entry(model_id) for model_id in placeholders]
+
+        response = _probe_with_payload(
+            client, manager, "n/a", _complete_payload(entries)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == []
+        assert data["model_count"] == len(placeholders)
+        assert data["configured_model_available"] is None
+
+    def test_configured_default_model_stays_unavailable_when_listed(
+        self, catalogue_client
+    ):
+        """A configured placeholder is not available just because it is listed."""
+        client, manager = catalogue_client
+        entries = [
+            _model_entry("default_model"),
+            _model_entry("llama3.1:8b"),
+            _model_entry("ollama/llama3.1:8b"),
+        ]
+
+        response = _probe_with_payload(
+            client, manager, "default_model", _complete_payload(entries)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == [
+            "llama3.1:8b",
+            "ollama/llama3.1:8b",
+        ]
+        assert data["model_count"] == 3
+        assert data["configured_model_available"] is None
+
+    def test_sample_models_do_not_fall_back_to_placeholders(
+        self, catalogue_client
+    ):
+        """Short samples keep only eligible IDs and preserve their order."""
+        client, manager = catalogue_client
+        entries = [
+            _model_entry("auto"),
+            _model_entry("model-1"),
+            _model_entry("DEFAULT"),
+            _model_entry("model-2"),
+            _model_entry("unknown"),
+        ]
+
+        response = _probe_with_payload(
+            client, manager, "model-2", _complete_payload(entries)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        data = body["data"]
+        assert body["success"] is True
+        assert data["sample_models"] == ["model-1", "model-2"]
+        assert data["model_count"] == 5
+        assert data["configured_model_available"] is True
+
     def test_empty_complete_catalogue_reports_zero_and_absent(
         self, catalogue_client
     ):
@@ -683,6 +958,59 @@ class TestStarterModelCheck:
         payload.update(body)
         return client.post(
             "/api/ai/providers/openai/starter-check", json=payload)
+
+    def test_known_non_chat_model_is_refused_without_service_call(
+            self, client, monkeypatch):
+        routes = self._routes()
+        calls = self._install(monkeypatch, result=self._expected(routes))
+
+        for model in (
+            "text-embedding-3-small",
+            "nomic-embed-text:v1.5",
+            "openai/whisper-1",
+            "tts-1",
+            "dall-e-3",
+            "gpt-image-1",
+            "rerank-english-v3.0",
+            "qwen3-embedding:4b",
+            "all-minilm:latest",
+            "BAAI/bge-m3",
+            "openai/gpt-4o-transcribe",
+            "gpt-4o-mini-transcribe",
+            "gpt-4o-mini-tts",
+        ):
+            response = self._post(client, model=model)
+
+            assert response.status_code == 200
+            data = response.json()["data"]
+            assert data["status"] == "refused"
+            assert data["passed"] is False
+            assert data["model"] == model
+
+        assert calls == {}
+
+    def test_automatic_selectors_are_refused_without_service_call(
+            self, client, monkeypatch):
+        routes = self._routes()
+        calls = self._install(monkeypatch, result=self._expected(routes))
+
+        for model in (
+            " Automatic ",
+            " aNy ",
+            " * ",
+            " LATEST ",
+            " Current ",
+            " RoUtEr ",
+            " smart ",
+        ):
+            response = self._post(client, model=model)
+
+            assert response.status_code == 200
+            data = response.json()["data"]
+            assert data["status"] == "refused"
+            assert data["passed"] is False
+
+        assert calls == {}
 
     def test_passes_with_accepted_verified_transport_and_expected_result(
             self, client, monkeypatch):
