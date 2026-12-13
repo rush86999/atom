@@ -29,6 +29,45 @@ from typing import Any, Dict, List, Optional, Tuple
 from core.assignment_plan import canonical_sha256
 
 
+def same_business_source(previous: Dict[str, Any], current: Dict[str, Any]) -> bool:
+    """Return whether two bindings describe the same business source."""
+    def text(binding: Dict[str, Any], keys: tuple) -> str:
+        return str(next((binding.get(key) for key in keys
+                         if binding.get(key)), "")).strip()
+    def name(binding: Dict[str, Any]) -> str:
+        return text(binding, ("original_file_name", "file_name")).lower()
+    def catalog(binding: Dict[str, Any]) -> bool:
+        return text(binding, ("representation",)) == "parquet_frame"
+    previous_catalog = catalog(previous)
+    if previous_catalog != catalog(current):
+        return False
+    previous_id = text(previous, ("resource_id",))
+    current_id = text(current, ("resource_id",))
+    same_id = bool(previous_id) and previous_id == current_id
+    if not previous_catalog:
+        previous_name = name(previous)
+        return same_id or (bool(previous_name)
+                           and previous_name == name(current))
+    if (text(previous, ("source", "provider")).lower()
+            != text(current, ("source", "provider")).lower()):
+        return False
+    previous_sheet = text(previous, ("sheet", "entity_name")).lower()
+    current_sheet = text(current, ("sheet", "entity_name")).lower()
+    if not previous_sheet or previous_sheet != current_sheet:
+        return False
+    previous_external = text(previous, ("external_id",))
+    current_external = text(current, ("external_id",))
+    if not previous_external or not current_external:
+        return same_id
+    if previous_external == current_external:
+        return True
+    if (previous_external.startswith("sha1:")
+            and current_external.startswith("sha1:")):
+        previous_name = name(previous)
+        return bool(previous_name) and previous_name == name(current)
+    return False
+
+
 class AssignmentResourceError(ValueError):
     def __init__(self, code: str, message: str, *, status: int = 400,
                  candidates: Optional[List[Dict[str, Any]]] = None):

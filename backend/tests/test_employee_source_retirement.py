@@ -317,3 +317,102 @@ class AssignmentProjectionHistoricalSourceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _parquet_binding(version="v1", resource_id="resource-1", **overrides):
+    binding = _binding(version=version)
+    binding.update({
+        "resource_id": resource_id,
+        "representation": "parquet_frame",
+        "source": "google_drive",
+        "external_id": "external-1",
+    })
+    binding.update(overrides)
+    return binding
+
+
+def _parquet_scenario(new_id="resource-2"):
+    assignment, plan, info = _scenario()
+    old_binding = _parquet_binding("v1", "resource-1")
+    replacement_binding = _parquet_binding(
+        "v2", new_id, columns=["new", "extra"])
+    plan["steps"][0]["inputs"]["resource_binding"] = copy.deepcopy(old_binding)
+    plan["steps"][1]["inputs"]["resource_binding"] = copy.deepcopy(
+        replacement_binding)
+    plan["sources"] = [{"binding": copy.deepcopy(old_binding)}]
+    info["resolved"] = copy.deepcopy(replacement_binding)
+    return assignment, plan, info
+
+
+class SourceRevisionRetirementTests(unittest.TestCase):
+    def test_unchanged_nonparquet_id_still_retires(self):
+        _retire_resolved_source_revision(*_scenario())
+
+    def test_changed_parquet_id_is_retired(self):
+        _retire_resolved_source_revision(*_parquet_scenario())
+
+    def test_changed_nonparquet_id_is_rejected(self):
+        assignment, plan, info = _scenario()
+        plan["steps"][1]["inputs"]["resource_binding"]["resource_id"] = (
+            "resource-2")
+        info["resolved"]["resource_id"] = "resource-2"
+        with self.assertRaises(PlanPatchError):
+            _retire_resolved_source_revision(assignment, plan, info)
+
+    def test_changed_parquet_id_requires_resolved_new_id(self):
+        assignment, plan, info = _parquet_scenario()
+        info["resolved"]["resource_id"] = "resource-1"
+        with self.assertRaises(PlanPatchError):
+            _retire_resolved_source_revision(assignment, plan, info)
+
+    def test_changed_parquet_id_requires_replacement_scope(self):
+        assignment, plan, info = _parquet_scenario()
+        info["resolved"]["tenant_id"] = "tenant-2"
+        with self.assertRaises(PlanPatchError):
+            _retire_resolved_source_revision(assignment, plan, info)
+
+    def test_changed_parquet_id_requires_replacement_version(self):
+        assignment, plan, info = _parquet_scenario()
+        info["resolved"]["source_version"] = "v1"
+        with self.assertRaises(PlanPatchError):
+            _retire_resolved_source_revision(assignment, plan, info)
+
+    def test_equal_parquet_id_rejects_changed_identity(self):
+        assignment, plan, info = _parquet_scenario(new_id="resource-1")
+        plan["steps"][1]["inputs"]["resource_binding"]["source"] = "other"
+        with self.assertRaises(PlanPatchError):
+            _retire_resolved_source_revision(assignment, plan, info)
+
+    def test_changed_parquet_id_rejects_contradictory_resolved_external_id(self):
+        assignment, plan, info = _parquet_scenario()
+        info["resolved"]["external_id"] = "external-2"
+        with self.assertRaises(PlanPatchError):
+            _retire_resolved_source_revision(assignment, plan, info)
+
+    def test_changed_parquet_id_requires_nonblank_source(self):
+        assignment, plan, info = _parquet_scenario()
+        plan["steps"][0]["inputs"]["resource_binding"].pop("source")
+        plan["steps"][1]["inputs"]["resource_binding"].pop("source")
+        with self.assertRaises(PlanPatchError):
+            _retire_resolved_source_revision(assignment, plan, info)
+
+    def test_changed_parquet_id_requires_exact_sheet(self):
+        assignment, plan, info = _parquet_scenario()
+        plan["steps"][1]["inputs"]["resource_binding"]["sheet"] = "sheet1"
+        info["resolved"]["sheet"] = "sheet1"
+        with self.assertRaises(PlanPatchError):
+            _retire_resolved_source_revision(assignment, plan, info)
+
+    def test_changed_parquet_id_requires_new_version(self):
+        assignment, plan, info = _parquet_scenario()
+        plan["steps"][1]["inputs"]["resource_binding"]["source_version"] = "v1"
+        info["resolved"]["source_version"] = "v1"
+        with self.assertRaises(PlanPatchError):
+            _retire_resolved_source_revision(assignment, plan, info)
+
+    def test_changed_parquet_id_keeps_retained_original(self):
+        assignment, plan, info = _parquet_scenario()
+        plan["sources"] = [{"binding": copy.deepcopy(
+            plan["steps"][1]["inputs"]["resource_binding"])}]
+        with self.assertRaises(PlanPatchError):
+            _retire_resolved_source_revision(assignment, plan, info)

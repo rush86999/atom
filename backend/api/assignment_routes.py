@@ -53,6 +53,7 @@ from core.assignment_plan import (
     normalize_standing_authority,
 )
 from core.task_lifecycle import TaskLifecycleError
+from core.assignment_resources import same_business_source as _same_business_source
 from core.assignment_resources import (
     AssignmentResourceError,
     allocate_output_path,
@@ -3717,44 +3718,6 @@ async def advance_assignment(
         }
     except Exception as exc:  # noqa: BLE001 — durable state remains
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-def _same_business_source(previous: Dict[str, Any], current: Dict[str, Any]) -> bool:
-    def text(binding: Dict[str, Any], keys: tuple) -> str:
-        return str(next((binding.get(key) for key in keys
-                         if binding.get(key)), "")).strip()
-    def name(binding: Dict[str, Any]) -> str:
-        return text(binding, ("original_file_name", "file_name")).lower()
-    def catalog(binding: Dict[str, Any]) -> bool:
-        return text(binding, ("representation",)) == "parquet_frame"
-    previous_catalog = catalog(previous)
-    if previous_catalog != catalog(current):
-        return False
-    previous_id = text(previous, ("resource_id",))
-    current_id = text(current, ("resource_id",))
-    same_id = bool(previous_id) and previous_id == current_id
-    if not previous_catalog:
-        previous_name = name(previous)
-        return same_id or (bool(previous_name)
-                           and previous_name == name(current))
-    if (text(previous, ("source", "provider")).lower()
-            != text(current, ("source", "provider")).lower()):
-        return False
-    previous_sheet = text(previous, ("sheet", "entity_name")).lower()
-    current_sheet = text(current, ("sheet", "entity_name")).lower()
-    if not previous_sheet or previous_sheet != current_sheet:
-        return False
-    previous_external = text(previous, ("external_id",))
-    current_external = text(current, ("external_id",))
-    if not previous_external or not current_external:
-        return same_id
-    if previous_external == current_external:
-        return True
-    if (previous_external.startswith("sha1:")
-            and current_external.startswith("sha1:")):
-        previous_name = name(previous)
-        return bool(previous_name) and previous_name == name(current)
-    return False
 
 
 @router.post("/{run_id}/sources")

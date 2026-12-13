@@ -26,6 +26,25 @@ returns up to 50 matching sheets. For uploaded documents, search for part
 of the filename, including accents. If nothing appears, check the spelling
 and whether the source has finished syncing.
 
+### Distinguish workbooks with matching names
+
+If two choices show the same file and sheet, check the provider, import
+time when available, and short reference beginning with `#`. If you cannot
+tell which copy is approved, confirm it with the owner before starting.
+When a refresh drops your selection and leaves a same-named copy, choose
+the intended source again. For a checklist, review every remaining choice.
+
+Open **Review evidence** on the result. Compare **Source reference** with
+the picker, then check **Source version** against the approved revision.
+The short reference helps distinguish files. It can stay the same when a
+price changes. Older records without a complete binding can lack a reference.
+
+For a revised customer quote, choose the updated workbook first. Use
+**Link a correction** to select the original run and prepare a new document
+and reply. Check both totals, currency and terms before sharing either file.
+The original downloads remain part of the original run. A linked correction
+does not recall a message or cancel outstanding work.
+
 ## Check one item in a report
 
 1. Enter an objective such as “Summarize equipment expenses for the laser nozzle pack.”
