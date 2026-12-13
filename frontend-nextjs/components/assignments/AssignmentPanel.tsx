@@ -201,6 +201,23 @@ function realSourceColumns(source: AssignmentSource | null): string[] {
   );
 }
 
+const EXCEL_MAX_ROW = 1048576;
+
+function isWorkDriveXlsxSheet(source: AssignmentSource): boolean {
+  return source.source === "zoho_workdrive"
+    && Boolean(source.sheet)
+    && (source.file_name || "").toLowerCase().endsWith(".xlsx");
+}
+
+function exactExcelRow(value: string): number | null {
+  const text = value.trim();
+  if (!/^\d+$/.test(text)) return null;
+  const row = Number(text);
+  return Number.isSafeInteger(row) && row >= 1 && row <= EXCEL_MAX_ROW
+    ? row
+    : null;
+}
+
 const STATE_STYLES: Record<string, string> = {
   completed: "bg-emerald-100 text-emerald-800",
   running: "bg-indigo-100 text-indigo-800",
@@ -904,6 +921,10 @@ export function AssignmentPanel({
   const [rowFilterColumn, setRowFilterColumn] = useState("");
   const [rowLabelColumn, setRowLabelColumn] = useState("");
   const [rowFilterValue, setRowFilterValue] = useState("");
+  const [formulaColumn, setFormulaColumn] = useState("");
+  const [formulaRow, setFormulaRow] = useState("");
+  const [formulaCategory, setFormulaCategory] = useState("");
+  const [formulaUnit, setFormulaUnit] = useState("");
   const [pendingLaunch, setPendingLaunch] = useState<LaunchIntent | null>(null);
   const [launchReady, setLaunchReady] = useState(false);
   const refreshLaunch = useCallback(async () => {
@@ -1074,6 +1095,10 @@ export function AssignmentPanel({
     setRowFilterColumn("");
     setRowLabelColumn("");
     setRowFilterValue("");
+    setFormulaColumn("");
+    setFormulaRow("");
+    setFormulaCategory("");
+    setFormulaUnit("");
     setMeasurementUnitColumn("");
     setMeasurementUnit("");
     setQuotePriceMapping({
@@ -1266,6 +1291,39 @@ export function AssignmentPanel({
   const rowScopeIncomplete = rowScopeApplies
     && (rowFilterColumn !== "" || rowFilterValue !== "")
     && (!rowFilterColumn || !rowFilterValue.trim());
+  const formulaCandidates = startDraft.employeeDecides && !startDraft.discover
+    ? selectedSourceKeys
+        .map((key) => sources.find((source) => sourceKey(source) === key))
+        .filter((source): source is AssignmentSource => Boolean(source))
+    : [];
+  const formulaSource = formulaCandidates.length === 1
+    && isWorkDriveXlsxSheet(formulaCandidates[0])
+      ? formulaCandidates[0]
+      : null;
+  const formulaSourceKey = formulaSource ? sourceKey(formulaSource) : "";
+  const formulaColumnOptions = realSourceColumns(formulaSource);
+  const formulaRowNumber = exactExcelRow(formulaRow);
+  const formulaScopeCategory = formulaCategory.trim();
+  const formulaScopeUnit = formulaUnit.trim();
+  const formulaFieldsTouched = Boolean(formulaColumn)
+    || formulaRow.trim() !== ""
+    || formulaScopeCategory !== ""
+    || formulaScopeUnit !== "";
+  const formulaReady = Boolean(formulaSource)
+    && formulaColumnOptions.includes(formulaColumn)
+    && formulaRowNumber !== null
+    && Boolean(formulaScopeCategory)
+    && Boolean(formulaScopeUnit);
+  const formulaIncomplete = Boolean(formulaSource)
+    && formulaFieldsTouched
+    && !formulaReady;
+
+  useEffect(() => {
+    setFormulaColumn("");
+    setFormulaRow("");
+    setFormulaCategory("");
+    setFormulaUnit("");
+  }, [formulaSourceKey]);
 
   const start = async () => {
     setBusy(true);
@@ -1276,6 +1334,13 @@ export function AssignmentPanel({
       }
       if (rowScopeIncomplete) {
         setError("Enter an exact row scope value, or choose all rows.");
+        setBusy(false);
+        return;
+      }
+      if (formulaIncomplete) {
+        setError(
+          "Complete all quote formula details, or clear them before starting."
+        );
         setBusy(false);
         return;
       }
@@ -1295,6 +1360,15 @@ export function AssignmentPanel({
             external_id: source.external_id,
             source_version: source.source_version,
             sheet: source.sheet,
+            ...(formulaReady
+              && formulaRowNumber !== null
+              && formulaSourceKey !== ""
+              && sourceKey(source) === formulaSourceKey
+              ? {
+                  formula_column: formulaColumn,
+                  formula_row: formulaRowNumber,
+                }
+              : {}),
           }));
       let parsedTeachingTerms: Record<string, unknown> | undefined;
       if (startDraft.employeeDecides && teachingTerms.trim()) {
@@ -1319,6 +1393,15 @@ export function AssignmentPanel({
           ? { qualification: qualification.trim() }
           : {}),
         ...(taskScope.trim() ? { task_scope: taskScope.trim() } : {}),
+        ...(formulaReady
+          ? {
+              formula_scope: {
+                task: "quote",
+                category: formulaScopeCategory,
+                unit: formulaScopeUnit,
+              },
+            }
+          : {}),
       };
       if (startDraft.employeeDecides) {
         const payload = {
@@ -1365,6 +1448,10 @@ export function AssignmentPanel({
         setRowFilterColumn("");
         setRowLabelColumn("");
         setRowFilterValue("");
+        setFormulaColumn("");
+        setFormulaRow("");
+        setFormulaCategory("");
+        setFormulaUnit("");
         setQuotePriceCurrencyMode("column");
         setQuotePriceCurrencyConfirmed(false);
         setSelected(result.run_id);
@@ -1619,6 +1706,10 @@ export function AssignmentPanel({
       setRowFilterColumn("");
       setRowLabelColumn("");
       setRowFilterValue("");
+      setFormulaColumn("");
+      setFormulaRow("");
+      setFormulaCategory("");
+      setFormulaUnit("");
       setMeasure("");
       setCustomMeasure("");
       setQualification("");
@@ -2020,6 +2111,78 @@ export function AssignmentPanel({
                 || sourceBaseLabel(selectedSource)
               : undefined}
           />
+        ) : null}
+        {formulaSource ? (
+          <details
+            className="rounded border bg-white p-1.5"
+            data-testid="assignment-formula-setup"
+            aria-label="Quote freight workbook formula"
+          >
+            <summary className="cursor-pointer text-[10px] font-medium">
+              Quote freight formula (optional)
+            </summary>
+            <div className="mt-1 space-y-1">
+              <p className="text-[10px] text-muted-foreground">
+                Enter the original Excel row and the category and measurement
+                unit that apply to this quote.
+              </p>
+              <select
+                value={formulaColumn}
+                onChange={(e) => setFormulaColumn(e.target.value)}
+                className="w-full rounded border px-1.5 py-1"
+                aria-label="Formula column"
+                data-testid="assignment-formula-column-select"
+              >
+                <option value="">Choose a formula column</option>
+                {formulaColumnOptions.map((column) => (
+                  <option key={column} value={column}>
+                    {column}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                value={formulaRow}
+                onChange={(e) => setFormulaRow(e.target.value)}
+                inputMode="numeric"
+                min={1}
+                max={EXCEL_MAX_ROW}
+                step={1}
+                placeholder="Original Excel row (1-1048576)"
+                className="w-full rounded border px-1.5 py-1"
+                aria-label="Formula row"
+                data-testid="assignment-formula-row-input"
+              />
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                <input
+                  value={formulaCategory}
+                  onChange={(e) => setFormulaCategory(e.target.value)}
+                  placeholder="Category"
+                  className="w-full rounded border px-1.5 py-1"
+                  aria-label="Formula category"
+                  data-testid="assignment-formula-category-input"
+                />
+                <input
+                  value={formulaUnit}
+                  onChange={(e) => setFormulaUnit(e.target.value)}
+                  placeholder="Measurement unit"
+                  className="w-full rounded border px-1.5 py-1"
+                  aria-label="Formula measurement unit"
+                  data-testid="assignment-formula-unit-input"
+                />
+              </div>
+              {formulaIncomplete ? (
+                <p
+                  className="text-[10px] text-rose-700"
+                  data-testid="assignment-formula-incomplete"
+                >
+                  Choose a formula column, enter an exact Excel row from 1 to
+                  1048576, and enter the category and measurement unit. Or
+                  clear all four fields.
+                </p>
+              ) : null}
+            </div>
+          </details>
         ) : null}
         {!sourcesLoading && !sources.length ? (
           <p className="text-[10px] text-muted-foreground" data-testid="assignment-empty-source-notice">
@@ -2814,7 +2977,8 @@ export function AssignmentPanel({
               && hasStaleSelectedSources) ||
             (startDraft.discover && !startDraft.scopeQuery.trim()) ||
             (isDocumentReply && !documentReplyCalculationReady) ||
-            rowScopeIncomplete
+            rowScopeIncomplete ||
+            formulaIncomplete
           }
           onClick={start}
           data-testid="assignment-start-button"
@@ -3144,6 +3308,10 @@ export function AssignmentPanel({
                             });
                             setQuotePriceCurrencyMode("column");
                             setQuotePriceCurrencyConfirmed(false);
+                            setFormulaColumn("");
+                            setFormulaRow("");
+                            setFormulaCategory("");
+                            setFormulaUnit("");
                             setNotice(
                               "This source is selected for a new quote in the "
                               + "start form. The original assignment stays "

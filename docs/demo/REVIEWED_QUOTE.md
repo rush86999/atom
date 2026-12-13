@@ -65,12 +65,12 @@ to demonstrate the same review habit with a different measure.
 
 ## Review a workbook formula for reuse
 
-For a connected WorkDrive workbook, an assignment can read one exact formula
-cell. In the assignment API, supply the catalog source with its exact
-`formula_column` and original Excel `formula_row`. For a quote that should
-consult saved freight guidance, declare the confirmed item category and
-measurement unit in `task_context.formula_scope` with `task` set to `quote`.
-
+In **Assignments**, choose **Employee decides** and select one WorkDrive
+workbook sheet. Open **Quote freight formula** and select the formula
+column. Enter the original Excel row, confirmed item category and
+measurement unit. Use the same fields on later eligible quote assignments.
+The worksheet row refers to the original workbook even if the catalog
+preview is filtered or sorted.
 The reviewer opens **Formula source** to see the actual cell, formula,
 inputs, computed amount and workbook revision. A supervisor can open
 **Mentor formula approval** to record the business category, measurement

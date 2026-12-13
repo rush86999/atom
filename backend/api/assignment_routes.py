@@ -4892,8 +4892,22 @@ async def approve_formula_guidance(
     if agent is None:
         raise HTTPException(status_code=404, detail="Employee agent not found.")
     fingerprint = canonical_sha256([guidance, body.output_currency, body.output_role])
+    def matching_lessons():
+        return [
+            entry for entry in get_agent_lessons(
+                db, str(agent.id), include_workspace=False, include_context_bound=True, limit=50)
+            if (entry.get("provenance") or {}).get("guidance_fingerprint") == fingerprint
+        ]
+
+    previous = matching_lessons()
+    approved = next((entry for entry in previous if not entry.get("edited_at")), None)
+    if approved:
+        return {"status": "duplicate", "lesson_id": approved["id"]}
+    review_identity = canonical_sha256([fingerprint, [
+        [entry["id"], entry.get("edited_at")] for entry in previous
+    ]])
     delivered = deliver_teacher_lesson(
-        db, str(agent.id), f"Reviewed workbook formula guidance [{fingerprint[:24]}]",
+        db, str(agent.id), f"Reviewed workbook formula guidance [{review_identity[:24]}]",
         topic="formula_guidance", teacher_agent_id="human_supervisor",
         context={"task": body.task, "category": body.category},
         workspace_id=actor.workspace_id,
@@ -4915,13 +4929,7 @@ async def approve_formula_guidance(
     )
     if delivered.get("status") not in ("ok", "duplicate"):
         raise HTTPException(status_code=409, detail="Formula guidance could not be saved.")
-    lessons = get_agent_lessons(
-        db, str(agent.id), include_workspace=False, include_context_bound=True,
-        limit=50,
-    )
-    lesson = next((entry for entry in lessons
-                   if (entry.get("provenance") or {}).get("guidance_fingerprint")
-                   == fingerprint), {})
+    lesson = next((entry for entry in matching_lessons() if not entry.get("edited_at")), {})
     return {"status": delivered["status"], "lesson_id": lesson.get("id")}
 
 

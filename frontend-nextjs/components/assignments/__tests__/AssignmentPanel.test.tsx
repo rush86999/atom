@@ -5011,3 +5011,46 @@ test("a supervisor can approve only an explicitly scoped workbook formula", asyn
   }));
   expect(await screen.findByText("Formula guidance saved.")).toBeInTheDocument();
 });
+
+test("quote launch pins the exact WorkDrive formula cell and supplied scope", async () => {
+  const source = {
+    dataset_name: "rates", sheet: "Rates", kind: "workbook", file_name: "Rates.xlsx",
+    source: "zoho_workdrive", external_id: "workbook-1", source_version: "v1",
+    columns: ["Item", "Freight", "__sheet_row"],
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([source]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-source-select");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote the selected machine" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  const fields = await screen.findByTestId("assignment-formula-setup");
+  fireEvent.click(within(fields).getByText("Quote freight formula (optional)"));
+  fireEvent.change(within(fields).getByLabelText("Formula column"), { target: { value: "Freight" } });
+  fireEvent.change(within(fields).getByLabelText("Formula row"), { target: { value: "0" } });
+  fireEvent.change(within(fields).getByLabelText("Formula category"), { target: { value: "machinery" } });
+  fireEvent.change(within(fields).getByLabelText("Formula measurement unit"), { target: { value: "lb" } });
+  expect(within(fields).getByTestId("assignment-formula-incomplete")).toBeInTheDocument();
+  fireEvent.change(within(fields).getByLabelText("Formula row"), { target: { value: "180" } });
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/from-objective",
+    expect.objectContaining({
+      sources: [expect.objectContaining({
+        dataset_name: "rates", source_version: "v1", sheet: "Rates",
+        formula_column: "Freight", formula_row: 180,
+      })],
+      task_context: {
+        formula_scope: { task: "quote", category: "machinery", unit: "lb" },
+      },
+    }), { timeout: 300000, retry: false }
+  ));
+});

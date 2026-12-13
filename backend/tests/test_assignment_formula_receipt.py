@@ -215,13 +215,15 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     assert question["concept"] == "quote_freight"
     assert "workbook formula" in question["question"]
     source = original["assignment"]["steps"][0]
-    response = client.post(f"/api/assignments/{original['run_id']}/formula-guidance", json={
+    approval_url = f"/api/assignments/{original['run_id']}/formula-guidance"
+    approval_request = {
         "source_step_id": source["step_id"],
         "task": "quote", "category": "machinery",
         "measurement_cell": "G2", "unit": "lb", "maximum": "500",
         "output_currency": "USD", "output_role": "freight_amount",
         "expected_task_version": original["task_version"],
-    })
+    }
+    response = client.post(approval_url, json=approval_request)
     assert response.status_code == 200, response.text
     lesson_id = response.json()["lesson_id"]
     assert lesson_id
@@ -252,4 +254,12 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     assert correction_question["concept"] == "quote_freight"
     assert not any(item["fact_id"] == "freight"
                    for item in after_correction["assignment"]["facts"])
+    renewed = client.post(approval_url, json=approval_request)
+    assert renewed.status_code == 200, renewed.text
+    assert renewed.json()["lesson_id"] != lesson_id
+    final_quote = start(3, "machinery")
+    assert not open_unresolved_questions(final_quote)
+    final_fact, = [item for item in final_quote["assignment"]["facts"]
+                   if item["fact_id"] == "freight"]
+    assert final_fact["source_refs"][0]["id"] == renewed.json()["lesson_id"]
     assert route_env["calls"]["send"] == 0
