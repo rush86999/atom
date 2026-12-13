@@ -107,15 +107,61 @@ function canLinkCorrection(summary: AssignmentSummary): boolean {
 
 function sourceKey(source: AssignmentSource): string {
   if (source.document_id) return `document:${source.document_id}`;
+  const provider = typeof source.source === "string" ? source.source.trim() : "";
+  const externalId = typeof source.external_id === "string" ? source.external_id.trim() : "";
+  if (provider && externalId) {
+    return JSON.stringify([source.dataset_name || "", source.sheet || "", source.source, source.external_id]);
+  }
   return `${source.dataset_name || ""}::${source.sheet || ""}`;
+}
+
+function sourceBaseLabel(source: AssignmentSource): string {
+  const name = source.file_name || source.dataset_name || "";
+  return source.sheet ? `${name} / ${source.sheet}` : name;
+}
+
+function shortFingerprint(value: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+  }
+  return (hash >>> 0).toString(36).padStart(7, "0");
+}
+
+function collisionLabel(source: AssignmentSource): string {
+  const raw = typeof source.source === "string" ? source.source.trim() : "";
+  const provider = /^https?:\/\//i.test(raw) ? "" : raw.replace(/[_-]+/g, " ");
+  const date = source.ingested_at ? new Date(source.ingested_at) : null;
+  const time = date && !Number.isNaN(date.getTime()) ? date.toISOString().slice(0, 16).replace("T", " ") : "";
+  return [provider, time, `#${shortFingerprint(sourceKey(source))}`].filter(Boolean).join(" · ");
+}
+
+function sourceDisplayLabels(sources: AssignmentSource[]): Map<string, string> {
+  const groups = new Map<string, AssignmentSource[]>();
+  for (const source of sources) {
+    const label = sourceBaseLabel(source);
+    const group = groups.get(label);
+    if (group) group.push(source);
+    else groups.set(label, [source]);
+  }
+  const labels = new Map<string, string>();
+  for (const [label, group] of groups) {
+    for (const source of group) {
+      const display = group.length < 2 ? label : `${label} · ${collisionLabel(source)}`;
+      labels.set(sourceKey(source), display);
+    }
+  }
+  return labels;
 }
 
 function SelectedSourceName({
   source,
   testId,
+  label,
 }: {
   source?: AssignmentSource | null;
   testId: string;
+  label?: string;
 }) {
   const name = source?.file_name || source?.dataset_name;
   if (!name) return null;
@@ -124,8 +170,12 @@ function SelectedSourceName({
       className="min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere] text-[10px] text-muted-foreground"
       data-testid={testId}
     >
-      {name}
-      {source?.sheet ? ` / ${source.sheet}` : ""}
+      {label || (
+        <>
+          {name}
+          {source?.sheet ? ` / ${source.sheet}` : ""}
+        </>
+      )}
     </p>
   );
 }
@@ -646,6 +696,7 @@ export function AssignmentPanel({
   const [responseDraft, setResponseDraft] = useState("");
   const [resolutionValue, setResolutionValue] = useState("");
   const [sources, setSources] = useState<AssignmentSource[]>([]);
+  const sourcesRef = useRef<AssignmentSource[]>([]);
   const [agents, setAgents] = useState<AssignmentAgent[]>([]);
   const [sourcesLoading, setSourcesLoading] = useState(true);
   const [sourceQuery, setSourceQuery] = useState("");
@@ -663,6 +714,8 @@ export function AssignmentPanel({
   const [answerSourceKeys, setAnswerSourceKeys] = useState<
     Record<string, string>
   >({});
+  const answerSourceLabels = useRef<Record<string, string>>({});
+  const sourceLabelsByKey = useRef<Record<string, string>>({});
   const newAssignmentSourceRef = useRef<HTMLSelectElement>(null);
   const focusNewAssignmentSourceRef = useRef(false);
   const [selectedAgentId, setSelectedAgentId] = useState("");
@@ -771,17 +824,36 @@ export function AssignmentPanel({
     try {
       const rows = await listAssignmentSources();
       if (request !== sourceRequest.current) return;
+      const previousSources = sourcesRef.current;
+      previousSources.forEach((source) => {
+        sourceLabelsByKey.current[sourceKey(source)] = sourceBaseLabel(source);
+      });
+      rows.forEach((source) => {
+        sourceLabelsByKey.current[sourceKey(source)] = sourceBaseLabel(source);
+      });
+      const hasSameNameSibling = (key: string) => {
+        const previousLabel = sourceLabelsByKey.current[key];
+        if (!previousLabel) return false;
+        return rows.some(
+          (source) => sourceKey(source) !== key
+            && sourceBaseLabel(source) === previousLabel,
+        );
+      };
       setSources(rows);
+      sourcesRef.current = rows;
       setDefaultAnswerSourceKey(rows[0] ? sourceKey(rows[0]) : "");
       setSelectedSourceKey((current) => {
         if (current && rows.some((row) => sourceKey(row) === current)) {
           return current;
         }
+        if (current && hasSameNameSibling(current)) return current;
         return rows[0] ? sourceKey(rows[0]) : "";
       });
       setSelectedSourceKeys((current) => {
         const available = rows.map(sourceKey);
-        const kept = current.filter((key) => available.includes(key));
+        const kept = current.filter(
+          (key) => available.includes(key) || hasSameNameSibling(key),
+        );
         return kept.length ? kept : (available[0] ? [available[0]] : []);
       });
     } catch (err) {
@@ -814,7 +886,9 @@ export function AssignmentPanel({
           known.add(key);
           return true;
         });
-        return additions.length ? [...current, ...additions] : current;
+        const next = additions.length ? [...current, ...additions] : current;
+        sourcesRef.current = next;
+        return next;
       });
       setSourceSearchNotice(
         rows.length
@@ -947,6 +1021,14 @@ export function AssignmentPanel({
 
   const selectedSource =
     sources.find((source) => sourceKey(source) === selectedSourceKey) || null;
+  const availableSourceKeys = new Set(sources.map(sourceKey));
+  const hasStaleSelectedSources = selectedSourceKeys.some(
+    (key) => !availableSourceKeys.has(key),
+  );
+  const sourceLabels = useMemo(
+    () => sourceDisplayLabels(sources),
+    [sources],
+  );
   const correctionSummaries = summaries.filter(canLinkCorrection);
   const selectedCorrectsRunId = correctionSummaries.some(
     (item) => item.run_id === correctsRunId
@@ -1483,8 +1565,17 @@ export function AssignmentPanel({
   const storedAnswerSourceKey = answerScopeKey
     ? answerSourceKeys[answerScopeKey] || ""
     : "";
-  const answerSourceKey = storedAnswerSourceKey
-    && sources.some((source) => sourceKey(source) === storedAnswerSourceKey)
+  const storedAnswerSourceLabel = answerScopeKey
+    ? answerSourceLabels.current[answerScopeKey] || ""
+    : "";
+  const storedAnswerSourceAvailable = Boolean(storedAnswerSourceKey) && (
+    sources.some((source) => sourceKey(source) === storedAnswerSourceKey)
+    || (Boolean(storedAnswerSourceLabel) && sources.some(
+      (source) => sourceKey(source) !== storedAnswerSourceKey
+        && sourceBaseLabel(source) === storedAnswerSourceLabel,
+    ))
+  );
+  const answerSourceKey = storedAnswerSourceAvailable
     ? storedAnswerSourceKey
     : (defaultAnswerSourceKey
       && sources.some((source) => sourceKey(source) === defaultAnswerSourceKey)
@@ -1736,6 +1827,7 @@ export function AssignmentPanel({
           >
             {sources.map((source) => {
               const key = sourceKey(source);
+              const label = sourceLabels.get(key) || sourceBaseLabel(source);
               return (
                 <label key={key} className="flex items-center gap-1 text-[10px]">
                   <input
@@ -1744,26 +1836,34 @@ export function AssignmentPanel({
                       source.file_name || source.dataset_name || key)}`}
                     checked={selectedSourceKeys.includes(key)}
                     onChange={(event) =>
-                      setSelectedSourceKeys((current) =>
-                        event.target.checked
-                          ? Array.from(new Set([...current, key]))
-                          : current.filter((item) => item !== key)
-                      )
+                      setSelectedSourceKeys((current) => {
+                        const currentAvailable = current.filter(
+                          (item) => availableSourceKeys.has(item),
+                        );
+                        return event.target.checked
+                          ? Array.from(new Set([...currentAvailable, key]))
+                          : currentAvailable.filter((item) => item !== key);
+                      })
                     }
                   />
                   <span>
-                    {source.file_name || source.dataset_name}
-                    {source.sheet ? ` / ${source.sheet}` : ""}
+                    {label}
                     {source.row_count ? ` · ${source.row_count} rows` : ""}
                   </span>
                 </label>
               );
             })}
+            {hasStaleSelectedSources ? (
+              <p className="text-[10px] text-amber-700">
+                Some selected sources are no longer available. Reselect to
+                continue.
+              </p>
+            ) : null}
           </div>
         ) : (
         <select
           ref={newAssignmentSourceRef}
-          value={selectedSourceKey}
+          value={selectedSource ? selectedSourceKey : ""}
           onChange={(e) => {
             setSelectedSourceKey(e.target.value);
             setMeasure("");
@@ -1777,22 +1877,29 @@ export function AssignmentPanel({
             <option value="">
               {sourcesLoading ? "Loading data…" : "No data available yet"}
             </option>
-          ) : !selectedSourceKey ? (
+          ) : !selectedSource ? (
             <option value="">Choose a data source</option>
           ) : null}
-          {sources.map((source) => (
-            <option key={sourceKey(source)} value={sourceKey(source)}>
-              {source.file_name || source.dataset_name}
-              {source.sheet ? ` / ${source.sheet}` : ""}
-              {source.row_count ? ` · ${source.row_count} rows` : ""}
-            </option>
-          ))}
+          {sources.map((source) => {
+            const key = sourceKey(source);
+            const label = sourceLabels.get(key) || sourceBaseLabel(source);
+            return (
+              <option key={key} value={key}>
+                {label}
+                {source.row_count ? ` · ${source.row_count} rows` : ""}
+              </option>
+            );
+          })}
         </select>
         )}
         {!startDraft.employeeDecides && !startDraft.discover ? (
           <SelectedSourceName
             source={selectedSource}
             testId="assignment-selected-source-name"
+            label={selectedSource
+              ? sourceLabels.get(sourceKey(selectedSource))
+                || sourceBaseLabel(selectedSource)
+              : undefined}
           />
         ) : null}
         {!sourcesLoading && !sources.length ? (
@@ -2536,6 +2643,8 @@ export function AssignmentPanel({
             !startDraft.objective.trim() ||
             (!startDraft.discover && !startDraft.employeeDecides
               && !selectedSource) ||
+            (startDraft.employeeDecides && !startDraft.discover
+              && hasStaleSelectedSources) ||
             (startDraft.discover && !startDraft.scopeQuery.trim()) ||
             (isDocumentReply && !documentReplyCalculationReady) ||
             rowScopeIncomplete
@@ -2783,29 +2892,45 @@ export function AssignmentPanel({
                       {detail.employee_job.open_obligations[0]?.question}
                     </p>
                     <select
-                      value={answerSourceKey}
-                      onChange={(e) =>
+                      value={answerSource ? answerSourceKey : ""}
+                      onChange={(e) => {
+                        const key = e.target.value;
+                        const source = sources.find(
+                          (item) => sourceKey(item) === key,
+                        );
+                        answerSourceLabels.current[answerScopeKey] = source
+                          ? sourceBaseLabel(source)
+                          : "";
                         setAnswerSourceKeys((current) => ({
                           ...current,
-                          [answerScopeKey]: e.target.value,
-                        }))}
+                          [answerScopeKey]: key,
+                        }));
+                      }}
                       className="w-full min-w-0 max-w-full rounded border px-1.5 py-1"
                       aria-label="Source that answers the open question"
                       data-testid="assignment-answer-source-select"
                     >
-                      {!answerSourceKey && sources.length ? (
+                      {!answerSource && sources.length ? (
                         <option value="">Choose a source</option>
                       ) : null}
-                      {sources.map((source) => (
-                        <option key={sourceKey(source)} value={sourceKey(source)}>
-                          {source.file_name || source.dataset_name}
-                          {source.sheet ? ` / ${source.sheet}` : ""}
-                        </option>
-                      ))}
+                      {sources.map((source) => {
+                        const key = sourceKey(source);
+                        const label = sourceLabels.get(key)
+                          || sourceBaseLabel(source);
+                        return (
+                          <option key={key} value={key}>
+                            {label}
+                          </option>
+                        );
+                      })}
                     </select>
                     <SelectedSourceName
                       source={answerSource}
                       testId="assignment-answer-source-name"
+                      label={answerSource
+                        ? sourceLabels.get(sourceKey(answerSource))
+                          || sourceBaseLabel(answerSource)
+                        : undefined}
                     />
                     {pricePinnedGap ? (
                       <>
