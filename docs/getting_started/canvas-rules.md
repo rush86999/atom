@@ -122,6 +122,20 @@ again. Compare the draft with the expected groups before selecting
 Only D and E should change after the edits. The original CSV still has
 two blanks. The corrections belong to the Canvas snapshot.
 
+## Verify which workbook supplied the data
+
+For a connected table, open the exported XLSX file and select
+**Provenance**. Compare `upstream_provider`, `upstream_external_id`
+and `upstream_sheet_name` with the file and tab you intended to use.
+The `upstream_content_hash` identifies the connected data used at
+import. The `source_version` identifies the local Canvas snapshot.
+
+Save a copy before correcting a value. Export again after the edit.
+The snapshot version should change and the upstream hash should stay
+the same. A Canvas edit leaves the connected workbook untouched.
+If the source itself changed, refresh the binding and review the new
+rows before relying on the result.
+
 ## Check what an approval covers
 
 Before approving, compare the record IDs, decisions and evidence with

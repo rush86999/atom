@@ -5557,6 +5557,19 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     meta.append(["source_resource_id", source.get("resource_id")])
     meta.append(["source_file", source.get("file_name")])
     meta.append(["source_version", source.get("source_version")])
+    upstream = source.get("upstream")
+    if isinstance(upstream, dict):
+        for label, key in (
+            ("upstream_provider", "provider"),
+            ("upstream_external_id", "external_id"),
+            ("upstream_sheet_name", "sheet_name"),
+            ("upstream_content_hash", "content_hash"),
+        ):
+            value = upstream.get(key)
+            if value is None:
+                continue
+            meta.append([label, str(value)])
+            meta.cell(row=meta.max_row, column=2).data_type = "s"
     meta.append(["manifest_revision", manifest.get("manifest_revision")])
     meta.append(["policy_revision", policy_revision(manifest)])
     meta.append(["exported_at", _now().isoformat()])
