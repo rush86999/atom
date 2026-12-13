@@ -3597,6 +3597,75 @@ def test_discount_clarification_is_durable_and_resumes_the_same_work(
             "attempts"] == attempts_after_resolution
 
 
+def test_invalid_effective_date_does_not_consume_discount_question(
+        env, monkeypatch):
+    import pytest
+    from core.assignment_executor import AssignmentError
+
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(env["tmp"]))
+    steps = _discount_clarification_steps()
+    steps[1]["inputs"]["path"] = str(env["tmp"] / "quote.docx")
+    steps[0]["inputs"].update(
+        as_of="",
+        discount_rules=[dict(
+            name="April", rate="0.05",
+            effective_from="2026-04-01", effective_to="2026-04-30")])
+    objective = "Prepare the Acme quote with the April discount"
+    run_id, _plan = _create(
+        env, objective=objective, steps=steps, teaching=_teaching(),
+        authorized_actions=["calculate", "present", "edit"])
+
+    first = _run(env["executor"].execute(run_id))
+    assert first["assignment"]["status"] == "waiting", first
+    record = env["lifecycle"].get_task(run_id)
+    gap = next(item for item in record["task_revision"]["unresolved"]
+               if item["status"] == "open")
+    question_id = gap["question_id"]
+    assignment_id = env["lifecycle"].get_assignment(run_id)["assignment_id"]
+    operations = len(record["operations"])
+    assert "effective_date" in gap["inputs"]["quote_discount"][
+        "missing_fields"]
+
+    with pytest.raises(AssignmentError, match="YYYY-MM-DD"):
+        env["executor"].resolve_gap(
+            run_id, question_id, resolution="2026-02-30",
+            resolved_by="pricing owner", evidence="accepted policy")
+
+    unchanged = env["lifecycle"].get_task(run_id)
+    still_open = [
+        item for item in unchanged["task_revision"]["unresolved"]
+        if item["status"] == "open"]
+    assert [item["question_id"] for item in still_open] == [question_id]
+    assert len(unchanged["operations"]) == operations
+    assignment = env["lifecycle"].get_assignment(run_id)
+    assert assignment["assignment_id"] == assignment_id
+    assert step_by_id(assignment, "calculate").get("result") is None
+    assert step_by_id(assignment, "deliverable-1")["status"] == "pending"
+    assert step_by_id(assignment, "email-draft")["status"] == "pending"
+
+    restarted = AssignmentExecutor(env["lifecycle"], adapters=env["registry"])
+    again = _run(restarted.execute(run_id))
+    assert again["assignment"]["status"] == "waiting", again
+    still_open = [
+        item for item in
+        (env["lifecycle"].get_task(run_id)["task_revision"]["unresolved"])
+        if item["status"] == "open"]
+    assert [item["question_id"] for item in still_open] == [question_id]
+
+    resolved = restarted.resolve_gap(
+        run_id, question_id, resolution="2026-04-15",
+        resolved_by="pricing owner", evidence="accepted policy")
+    assert resolved["status"] == "resolved"
+    completed = _run(restarted.execute(run_id))
+    assert completed["assignment"]["status"] == "completed", completed
+    assignment = env["lifecycle"].get_assignment(run_id)
+    assert assignment["assignment_id"] == assignment_id
+    assert step_by_id(assignment, "calculate")["result"]["value"] == "95.00"
+    assert step_by_id(assignment, "deliverable-1")["status"] == "applied"
+    assert step_by_id(assignment, "email-draft")["status"] == "applied"
+    assert (env["tmp"] / "quote.docx").exists()
+
+
 def test_uncertain_action_envelope_blocks_dependents_until_reconciled(
         env, monkeypatch):
     """A returned uncertain envelope is not an applied provider effect.

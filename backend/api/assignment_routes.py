@@ -3283,6 +3283,7 @@ async def list_assignment_sources(
     metadata, and only the workspace's active entries.
     """
     from core.assignment_resources import _parquet_schema
+    from core.quote_rows import is_quote_price_candidate
     from core.sheet_dataset_service import find_entries_sync
 
     workspace_id = current_user.workspace_id or "default"
@@ -3310,6 +3311,12 @@ async def list_assignment_sources(
         numeric_columns: List[str] = []
         if parquet_path and Path(parquet_path).is_file():
             _columns, numeric_columns = _parquet_schema(Path(parquet_path))
+        source_columns = list(entry.get("columns") or [])
+        quote_price_columns = [
+            column
+            for column in numeric_columns
+            if is_quote_price_candidate(column, source_columns)
+        ]
         file_name = str(entry.get("file_name") or "")
         kind = "workbook" if file_name.lower().endswith(
             (".xlsx", ".xls", ".xlsm", ".csv")) else "document"
@@ -3321,8 +3328,9 @@ async def list_assignment_sources(
             "external_id": entry.get("external_id"),
             "source_version": entry.get("content_hash"),
             "kind": kind,
-            "columns": list(entry.get("columns") or []),
+            "columns": source_columns,
             "numeric_columns": numeric_columns,
+            "quote_price_columns": quote_price_columns,
             "row_count": int(entry.get("row_count") or 0),
             "coverage": entry.get("coverage") or {},
             "ingested_at": entry.get("ingested_at"),
