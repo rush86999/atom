@@ -271,7 +271,8 @@ _RECEIPT_BILL_LINE_LINK_REVIEW = "receipt bill line link requires review"
 
 
 def _check_receipt_bills(
-    receipt, context, bill_id, organization_id, bill_total
+    receipt, context, bill_id, organization_id, bill_total,
+    order_vendor_id, order_currency, order_po_id,
 ):
     try:
         is_billed = _bool(receipt.get("is_billed"), context + " is_billed")
@@ -303,6 +304,27 @@ def _check_receipt_bills(
     except ValueError:
         raise ValueError(_BILL_LINK_REVIEW)
     if linked_bill_id != bill_id:
+        raise ValueError(_BILL_LINK_REVIEW)
+
+    try:
+        linked_vendor = _alias_text(
+            linked, ("vendor_id",), context + " vendor_id", required=False
+        )
+        if linked_vendor is not _MISSING and linked_vendor != order_vendor_id:
+            raise ValueError("vendor conflict")
+        linked_currency = _alias_text(
+            linked, ("currency_code", "currency"), context + " currency",
+            required=False,
+        )
+        if linked_currency is not _MISSING and linked_currency != order_currency:
+            raise ValueError("currency conflict")
+        if any(
+            _present(linked.get(key))
+            for key in _DIRECT_PO_KEYS + _LIST_PO_KEYS
+        ):
+            if _bill_po_id(linked) != order_po_id:
+                raise ValueError("wrong purchase order link")
+    except ValueError:
         raise ValueError(_BILL_LINK_REVIEW)
 
     raw_total = linked.get("total", _MISSING)
@@ -548,7 +570,8 @@ def _map_receipts(
         _check_org(receipt, organization_id, context)
         _reject_void(receipt, context, void_message=_VOID_RECEIPT)
         _check_receipt_bills(
-            receipt, context, bill_id, organization_id, bill_total
+            receipt, context, bill_id, organization_id, bill_total,
+            order_vendor_id, order_currency, order_po_id,
         )
         _reject_unexpected(receipt, context)
 
