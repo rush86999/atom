@@ -10688,11 +10688,27 @@ def _value_mentions(value: Any, token: str) -> bool:
     return False
 
 
-def _source_unit_from_path(path: str) -> Tuple[str, str]:
-    """Re-read the current authorized source before validating a correction."""
+def _read_assignment_frame(path: str) -> Any:
+    """Read an assignment Parquet frame while preserving Parquet null semantics.
+
+    PyArrow-backed dtypes keep physical Parquet nulls as nulls (None in record
+    dictionaries) instead of coercing them to NaN, preserve large nullable
+    integers, and leave genuine IEEE NaN and infinity values distinct for
+    serializer rejection.
+    """
     import pandas as pd
 
-    frame = pd.read_parquet(path)
+    if int(pd.__version__.split(".", 1)[0]) >= 2:
+        return pd.read_parquet(path, dtype_backend="pyarrow")
+
+    import pyarrow.parquet as pq
+
+    return pq.read_table(path).to_pandas(types_mapper=pd.ArrowDtype)
+
+
+def _source_unit_from_path(path: str) -> Tuple[str, str]:
+    """Re-read the current authorized source before validating a correction."""
+    frame = _read_assignment_frame(path)
     records = [
         {str(key): value for key, value in row.items()}
         for row in frame.head(50).to_dict(orient="records")
@@ -10816,10 +10832,8 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
                 "detail": path,
             },
         })
-    import pandas as pd
-
     try:
-        frame = await asyncio.to_thread(pd.read_parquet, path)
+        frame = await asyncio.to_thread(_read_assignment_frame, path)
     except Exception as exc:  # noqa: BLE001 — corrupt copy is a refusal
         raise NeedsContext({
             "concept": "dataset_resource",
@@ -10961,15 +10975,13 @@ async def _dataset_aggregate(
             "question": "The authorized dataset copy is unavailable.",
             "kind": "missing_evidence",
         })
-    import pandas as pd
-
     from core.dataset_aggregation import (
         _infer_roles,
         _numeric_measure_candidates,
         aggregate_selected_rows,
     )
 
-    frame = await asyncio.to_thread(pd.read_parquet, path)
+    frame = await asyncio.to_thread(_read_assignment_frame, path)
     columns = [str(column) for column in frame.columns]
     if "__sheet_row" not in columns:
         raise NeedsContext({
