@@ -6,6 +6,7 @@ Provides AI-based training duration estimation and confidence boosting.
 """
 
 from datetime import datetime, timedelta, timezone
+import copy
 import json
 import logging
 import os
@@ -797,11 +798,7 @@ After completing this training, the agent will be able to handle similar tasks a
             supervisor_id=str(actor.id),
             # The evidence window opens here: only work the agent records
             # AFTER approval counts toward this session's completion.
-            started_at=(
-                datetime.now(timezone.utc)
-                if self.db.get_bind().dialect.name == "postgresql"
-                else datetime.now()
-            ),
+            started_at=self._session_utc_now(),
             total_tasks=len((proposal.proposal_data or {}).get("learning_objectives", []))
         )
 
@@ -1035,22 +1032,82 @@ After completing this training, the agent will be able to handle similar tasks a
         self.db.commit()
         return True
 
+    @staticmethod
+    def _as_utc(value: Optional[datetime]) -> Optional[datetime]:
+        """Normalize a datetime for arithmetic; SQLite stores naive UTC."""
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    def _session_utc_now(self, reference: Optional[datetime] = None) -> datetime:
+        """UTC now, naive for SQLite and timezone-aware for PostgreSQL."""
+        aware = (
+            reference.tzinfo is not None
+            if reference is not None
+            else self.db.get_bind().dialect.name == "postgresql"
+        )
+        now = datetime.now(timezone.utc)
+        return now if aware else now.replace(tzinfo=None)
+
+    @classmethod
+    def _training_duration_seconds(
+        cls,
+        started_at: Optional[datetime],
+        completed_at: Optional[datetime],
+    ) -> int:
+        start = cls._as_utc(started_at)
+        end = cls._as_utc(completed_at)
+        if start is None or end is None:
+            return 0
+        return int((end - start).total_seconds())
+
+    @staticmethod
+    def _stored_evidence_snapshot(
+        session: TrainingSession,
+    ) -> Optional[Dict[str, Any]]:
+        outcomes = session.outcomes if isinstance(session.outcomes, dict) else None
+        if not outcomes:
+            return None
+        evidence = outcomes.get("evidence")
+        if not isinstance(evidence, dict):
+            return None
+        episodes = evidence.get("episodes")
+        successes = evidence.get("successes")
+        if (
+            not isinstance(episodes, int)
+            or isinstance(episodes, bool)
+            or not isinstance(successes, int)
+            or isinstance(successes, bool)
+            or episodes < 0
+            or successes < 0
+            or successes > episodes
+        ):
+            return None
+        return evidence
+
     def get_session_evidence(self, session: TrainingSession) -> Dict[str, Any]:
         """Work the agent actually recorded during this session's window.
 
-        Evidence = AgentEpisode rows (the outcome-tracked work ledger) for
-        the session's agent with ``started_at`` inside
-        ``[session.started_at, now]``. Only execution-backed runs qualify —
-        an episode with no timestamp cannot be attributed to the window.
-        This is what completion is graded on; the supervisor's claimed
-        score never overrides it.
+        Completed sessions return the exact snapshot they were graded on
+        (including a legacy window that no longer matches UTC timestamps);
+        only sessions without a usable stored snapshot are recomputed.
+        Active sessions count episodes in ``[session.started_at, UTC now]``
+        so future-dated rows cannot inflate evidence.
         """
+        if (session.status or "").lower() == "completed":
+            stored = self._stored_evidence_snapshot(session)
+            if stored is not None:
+                return copy.deepcopy(stored)
+
         window_start = session.started_at or session.created_at
         # Completed sessions stop accumulating evidence: the window closes at
-        # completion. Without the upper bound a completed session's displayed
-        # counts kept growing with every later episode — the panel showed
-        # evidence the session was never graded on.
+        # completion. Active windows close at UTC now so future-dated rows
+        # cannot count.
         window_end = session.completed_at
+        if window_end is None:
+            window_end = self._session_utc_now(window_start)
         query = self.db.query(AgentEpisode).filter(
             AgentEpisode.agent_id == session.agent_id,
         )
@@ -1193,12 +1250,10 @@ After completing this training, the agent will be able to handle similar tasks a
 
         # Update session with outcomes
         session.status = "completed"
-        session.completed_at = datetime.now(
-            session.started_at.tzinfo if session.started_at else None
+        session.completed_at = self._session_utc_now(session.started_at)
+        session.duration_seconds = self._training_duration_seconds(
+            session.started_at, session.completed_at
         )
-        session.duration_seconds = int(
-            (session.completed_at - session.started_at).total_seconds()
-        ) if session.started_at else 0
         session.outcomes = {
             "performance_score": effective_score,
             "supervisor_claimed_performance_score": claimed_score,

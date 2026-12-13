@@ -12,7 +12,7 @@ import os
 
 os.environ.setdefault("TESTING", "1")
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import create_engine
@@ -75,6 +75,27 @@ def _student(db):
     db.add(row)
     db.commit()
     return row
+
+
+def _start_session(db):
+    service = StudentTrainingService(db)
+    proposal = asyncio.run(service.start_training(
+        "student-1", "supervisor-1", reason="regression"))
+    session = asyncio.run(service.approve_training(
+        proposal.id, "supervisor-1"))
+    return service, session
+
+
+def _training_outcome():
+    return TrainingOutcome(
+        performance_score=1.0,
+        supervisor_feedback="regression pass",
+        errors_count=0,
+        tasks_completed=3,
+        total_tasks=3,
+        capabilities_developed=[],
+        capability_gaps_remaining=[],
+    )
 
 
 def test_start_creates_only_a_pending_proposal_with_guidance(db):
@@ -220,6 +241,114 @@ def test_approve_creates_session_with_guidance_then_completion_promotes(db):
     assert db.query(AgentRegistry).filter(
         AgentRegistry.id == "student-1").first().confidence_score == (
             agent.confidence_score)
+
+
+def test_completed_reload_uses_stored_evidence_snapshot(db):
+    """Reopening a completed session shows the exact graded snapshot, even
+    when a legacy local-time completed_at no longer matches UTC episodes."""
+    _student(db)
+    service, session = _start_session(db)
+
+    for index in range(3):
+        db.add(AgentEpisode(
+            id=f"reload-ep-{index}", agent_id="student-1",
+            tenant_id="default", maturity_at_time="student",
+            outcome="success", success=True, status="completed",
+            started_at=datetime.now(timezone.utc),
+        ))
+    db.commit()
+    asyncio.run(service.complete_training_session(
+        session.id, _training_outcome(), actor_id="supervisor-1"))
+
+    stored = db.query(TrainingSession).filter(
+        TrainingSession.id == session.id).first()
+    snapshot = dict(stored.outcomes["evidence"])
+
+    # A legacy Toronto-local completion would make a fresh window query
+    # report zero against episodes stamped in UTC.
+    stored.completed_at = stored.completed_at - timedelta(hours=5)
+    db.commit()
+
+    fresh = sessionmaker(bind=db.get_bind())()
+    try:
+        reopened = fresh.query(TrainingSession).filter(
+            TrainingSession.id == session.id).first()
+        evidence = StudentTrainingService(fresh).get_session_evidence(reopened)
+        assert evidence == snapshot
+        assert evidence["episodes"] == 3
+        assert evidence["successes"] == 3
+        # Defensive copy: mutating the returned snapshot must not rewrite
+        # the stored graded record.
+        evidence["episodes"] = 0
+        assert reopened.outcomes["evidence"]["episodes"] == 3
+    finally:
+        fresh.close()
+
+
+def test_active_evidence_window_excludes_future_episodes(db):
+    _student(db)
+    service, session = _start_session(db)
+
+    now = datetime.now(timezone.utc)
+    for index, (outcome, success, offset) in enumerate([
+        ("success", True, timedelta(hours=-1)),
+        ("success", True, timedelta(0)),
+        ("failure", False, timedelta(0)),
+        ("success", True, timedelta(hours=1)),
+    ]):
+        db.add(AgentEpisode(
+            id=f"future-ep-{index}", agent_id="student-1",
+            tenant_id="default", maturity_at_time="student",
+            outcome=outcome, success=success, status="completed",
+            started_at=now + offset,
+        ))
+    db.commit()
+
+    evidence = service.get_session_evidence(session)
+    assert evidence["episodes"] == 2
+    assert evidence["successes"] == 1
+    assert evidence["success_ratio"] == pytest.approx(0.5)
+
+
+def test_completed_snapshot_survives_later_ledger_changes_and_falls_back(db):
+    _student(db)
+    service, session = _start_session(db)
+
+    for index in range(3):
+        db.add(AgentEpisode(
+            id=f"graded-ep-{index}", agent_id="student-1",
+            tenant_id="default", maturity_at_time="student",
+            outcome="success", success=True, status="completed",
+            started_at=datetime.now(timezone.utc),
+        ))
+    db.commit()
+    asyncio.run(service.complete_training_session(
+        session.id, _training_outcome(), actor_id="supervisor-1"))
+
+    stored = db.query(TrainingSession).filter(
+        TrainingSession.id == session.id).first()
+    snapshot = dict(stored.outcomes["evidence"])
+
+    # Later ledger rows (inside the old window) cannot rewrite the snapshot.
+    for index in range(2):
+        db.add(AgentEpisode(
+            id=f"later-ep-{index}", agent_id="student-1",
+            tenant_id="default", maturity_at_time="student",
+            outcome="failure", success=False, status="completed",
+            started_at=stored.started_at,
+        ))
+    db.commit()
+
+    assert service.get_session_evidence(stored) == snapshot
+    assert service.get_session_evidence(stored)["episodes"] == 3
+
+    # Without a usable snapshot the window query is authoritative again.
+    stored.outcomes = {}
+    db.commit()
+    fallback = service.get_session_evidence(stored)
+    assert fallback["episodes"] == 5
+    assert fallback["successes"] == 3
+    assert fallback["success_ratio"] == pytest.approx(3 / 5)
 
 
 def test_canvas_failure_still_persists_approval_and_scheduled_session(

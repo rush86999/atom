@@ -514,6 +514,32 @@ export async function updateTrainingGuidance(
   return res.json();
 }
 
+export async function appendTrainingTask(
+  sessionId: string,
+  task: string,
+  supervisorNote: string
+): Promise<{ success: boolean; lesson_plan: Record<string, unknown> | null }> {
+  const res = await fetchJson(
+    `/api/maturity/training/sessions/${sessionId}/guidance`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ append_task: task, supervisor_note: supervisorNote }),
+    }
+  );
+  if (!res.ok) throw new Error(`Training task save failed (${res.status})`);
+  const data = (await res.json()) as {
+    success?: boolean;
+    lesson_plan?: Record<string, unknown> | null;
+  };
+  const plan = data.lesson_plan ?? null;
+  const tasks = plan && Array.isArray(plan.tasks) ? plan.tasks : [];
+  if (data.success !== true || !tasks.includes(task)) {
+    throw new Error('Training task was not saved to the lesson plan');
+  }
+  return data as { success: boolean; lesson_plan: Record<string, unknown> | null };
+}
+
 export interface GraduationReadiness {
   ready?: boolean;
   score?: number;
