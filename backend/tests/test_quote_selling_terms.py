@@ -1,5 +1,6 @@
 """Verify quoted selling terms against a real catalog read and both deliverables."""
 import hashlib
+import io
 from pathlib import Path
 
 import pandas as pd
@@ -10,18 +11,52 @@ from tests import test_assignment_routes as routes
 route_env = routes.route_env
 
 
-@pytest.mark.parametrize("unit,pack,basis,allowed", [
-    ("each", 1, "Contract", True), ("case", 1, "contract", False),
-    ("each", 12, "contract", False), ("each", 1, "list", False),
+@pytest.mark.parametrize("unit,pack,basis,allowed,header,first,second,ext", [
+    ("each", 1, "Contract", True, None, None, None, None),
+    ("case", 1, "contract", False, None, None, None, None),
+    ("each", 12, "contract", False, None, None, None, None),
+    ("each", 1, "list", False, None, None, None, None),
+    ("each", 1, "contract", False, "Unit", "each", "case", "csv"),
+    ("each", 1, "contract", False, "Unit", "each", "case", "xlsx"),
+    ("each", 1, "contract", False, "Price Status", "active", "expired", "csv"),
+    ("each", 1, "contract", False, "Price Status", "active", "expired", "xlsx"),
+    ("each", 1, "contract", False, "Price Valid Until", "2099-01-01",
+     "2000-01-01", "csv"),
+    ("each", 1, "contract", False, "Price Valid Until", "2099-01-01",
+     "2000-01-01", "xlsx"),
+    ("each", 1, "contract", False, "Pack Size", 1, 12, "csv"),
+    ("each", 1, "contract", False, "Pack Size", 1, 12, "xlsx"),
+    ("each", 1, "contract", False, "Price Basis", "contract", "list", "csv"),
+    ("each", 1, "contract", False, "Price Basis", "contract", "list", "xlsx"),
+    ("each", 1, "contract", True, "Unit", "each", "each", "csv"),
+    ("each", 1, "contract", True, "Unit", "each", "each", "xlsx"),
+    ("each", 1, "contract", True, "Unit_2", "case", None, "csv"),
+    ("each", 1, "contract", True, "Unit_2", "case", None, "xlsx"),
 ])
 def test_quote_draft_requires_consistent_selling_terms(
-        route_env, tmp_path, monkeypatch, unit, pack, basis, allowed):
+        route_env, tmp_path, monkeypatch, unit, pack, basis, allowed,
+        header, first, second, ext):
     entry = routes._scotch_catalog(route_env, tmp_path, monkeypatch)
     path = Path(entry.parquet_path)
     frame = pd.read_parquet(path)
-    frame["Unit"] = [unit, "case", "each"]
-    frame["Pack Size"] = [pack, 24, 1]
-    frame["Price Basis"] = [basis, "list", "list"]
+    if ext:
+        frame = frame.drop(columns=["__sheet_row"])
+        frame.insert(len(frame.columns), header, first, allow_duplicates=True)
+        if second is not None:
+            frame.insert(
+                len(frame.columns), header, second, allow_duplicates=True)
+        buffer = io.BytesIO()
+        if ext == "xlsx":
+            frame.to_excel(buffer, index=False)
+        else:
+            frame.to_csv(buffer, index=False)
+        from core.sheet_dataset_service import _extract_sheet_frames
+        frame = _extract_sheet_frames(
+            buffer.getvalue(), ext, "file." + ext)[0][1]
+    else:
+        frame["Unit"] = [unit, "case", "each"]
+        frame["Pack Size"] = [pack, 24, 1]
+        frame["Price Basis"] = [basis, "list", "list"]
     frame.to_parquet(path, index=False)
     entry.columns_json = {**entry.columns_json, "columns": [
         {"name": key, "samples": frame[key].tolist()} for key in frame.columns]}

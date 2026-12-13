@@ -85,6 +85,8 @@ When the sheet lists a selling unit, pack size or price basis, compare those fie
 - **Pack Size** and **Units per Pack** must be one for this single-unit lookup.
 - **Price Basis** must match the requested basis, such as `contract` or `list`. Capitalization is ignored for the basis.
 
+Check repeated headings before quoting. For example, a CSV may show two **Unit** columns as `Unit` and `Unit.1`, and an Excel import may show `Unit` and `Unit_2`. If one says “each” and the other says “case”, both downloads wait for clarification. Confirm the correct selling unit with the source owner, correct the workbook and select the updated version. Atom also checks repeated pack size, price basis, price status and price validity fields.
+
 If a recognized field is blank, absent from a selected row or contradictory, the quote and draft wait for clarification. Check the approved source and correct the selection before starting a new quote. If the sheet has none of these columns, confirm the terms yourself before sharing the quote.
 
 ### When a price has a status or validity period

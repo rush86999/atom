@@ -54,8 +54,45 @@ def _field_key(key: Any) -> str:
         character for character in str(key).lower() if character.isalnum())
 
 
-def _status_field(column: Any) -> str:
-    key = _field_key(column)
+_DUPLICATE_HEADER_SUFFIX = re.compile(r"(.+)(?:\.(\d+)|_(\d+))\Z")
+
+
+def _source_header(
+    column: Any, columns: Optional[Sequence[Any]] = None,
+) -> Any:
+    """Return the original header behind a generated duplicate suffix.
+
+    CSV duplicate headers become ``Header.1`` while XLSX uses ``Header_2``.
+    A suffix is only stripped when its exact base is present in the same
+    column set, so standalone numbered fields stay unrelated. Repeating the
+    check also supports nested collisions built from an already suffixed name.
+    """
+    if columns is None or not isinstance(column, str):
+        return column
+    current = column
+    while True:
+        match = _DUPLICATE_HEADER_SUFFIX.fullmatch(current)
+        if not match:
+            return current
+        dot_number, underscore_number = match.group(2), match.group(3)
+        number_text = dot_number if dot_number is not None else underscore_number
+        if number_text is None or number_text.startswith("0"):
+            return current
+        number = int(number_text)
+        if dot_number is not None and number < 1:
+            return current
+        if underscore_number is not None and number < 2:
+            return current
+        base = match.group(1)
+        if base not in columns:
+            return current
+        current = base
+
+
+def _status_field(
+    column: Any, columns: Optional[Sequence[Any]] = None,
+) -> str:
+    key = _field_key(_source_header(column, columns))
     if key == "status":
         return "status"
     if key == "pricestatus":
@@ -65,16 +102,19 @@ def _status_field(column: Any) -> str:
     return ""
 
 
-def _price_date_bound(column: Any) -> str:
-    return _PRICE_DATE_FIELDS.get(_field_key(column), "")
+def _price_date_bound(
+    column: Any, columns: Optional[Sequence[Any]] = None,
+) -> str:
+    return _PRICE_DATE_FIELDS.get(_field_key(_source_header(column, columns)), "")
 
 
 def price_status_columns(columns: Sequence[Any]) -> List[str]:
     """Declared status headers, in source order and without duplicates."""
+    source = list(columns or [])
     selected: List[str] = []
     seen = set()
-    for column in columns or []:
-        if not isinstance(column, str) or not _status_field(column):
+    for column in source:
+        if not isinstance(column, str) or not _status_field(column, source):
             continue
         if column in seen:
             continue
@@ -85,10 +125,11 @@ def price_status_columns(columns: Sequence[Any]) -> List[str]:
 
 def price_date_columns(columns: Sequence[Any]) -> List[str]:
     """Declared explicit price-date headers, in source order, deduplicated."""
+    source = list(columns or [])
     selected: List[str] = []
     seen = set()
-    for column in columns or []:
-        if not isinstance(column, str) or not _price_date_bound(column):
+    for column in source:
+        if not isinstance(column, str) or not _price_date_bound(column, source):
             continue
         if column in seen:
             continue
@@ -161,8 +202,9 @@ def current_quote_rows(
         if not isinstance(row, Mapping) or _text(row.get(item_column)) != item:
             continue
         suppliers, statuses = set(), set()
+        column_set = list(row.keys())
         for key, value in row.items():
-            field = _header_text(key)
+            field = _header_text(_source_header(key, column_set))
             text = _text(value)
             if text and field in ("supplier", "supplier id", "vendor", "vendor id"):
                 suppliers.add(text)
@@ -208,9 +250,11 @@ def _price_lookup_gap(
     })
 
 
-def _price_term_kind(key: Any) -> str:
+def _price_term_kind(
+    key: Any, columns: Optional[Sequence[Any]] = None,
+) -> str:
     """Return the price-term concept for a header, or an empty string."""
-    key = _field_key(key)
+    key = _field_key(_source_header(key, columns))
     if key in {"unit", "uom", "unitofmeasure", "priceunit", "sellingunit"}:
         return "unit"
     if key == "pricebasis":
@@ -222,10 +266,11 @@ def _price_term_kind(key: Any) -> str:
 
 def price_term_columns(columns: Sequence[Any]) -> List[str]:
     """Declared price-term headers, in source order and without duplicates."""
+    source = list(columns or [])
     selected = [
         column
-        for column in columns or []
-        if isinstance(column, str) and _price_term_kind(column)
+        for column in source
+        if isinstance(column, str) and _price_term_kind(column, source)
     ]
     return list(dict.fromkeys(selected))
 
@@ -275,8 +320,9 @@ def _require_selected_row_terms(
         text = value.strip()
         return text if re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,15}", text) else ""
 
-    for column in price_term_columns([*declared_columns, *row.keys()]):
-        kind = _price_term_kind(column)
+    column_set = [*declared_columns, *row.keys()]
+    for column in price_term_columns(column_set):
+        kind = _price_term_kind(column, column_set)
         if column not in row:
             gap(column, kind, "a missing")
         sheet_value = normalized(kind, column, row[column])
@@ -305,11 +351,12 @@ def _require_selected_row_status(
     so only its known negative states block.
     """
     entries: List[tuple[str, str, Any]] = []
+    column_set = [*declared_columns, *row.keys()]
     seen = set()
     for column in declared_columns:
         if not isinstance(column, str):
             continue
-        field = _status_field(column)
+        field = _status_field(column, column_set)
         if not field:
             continue
         seen.add(column)
@@ -318,7 +365,7 @@ def _require_selected_row_status(
     for key in row:
         if key in seen:
             continue
-        field = _status_field(key)
+        field = _status_field(key, column_set)
         if not field:
             continue
         entries.append((field, str(key), row.get(key)))
@@ -422,11 +469,12 @@ def _require_selected_row_dates(
     """
     reference_day = today or _utc_today()
     entries: List[Tuple[str, str, Any]] = []
+    column_set = [*declared_columns, *row.keys()]
     seen = set()
     for column in declared_columns:
         if not isinstance(column, str):
             continue
-        bound = _price_date_bound(column)
+        bound = _price_date_bound(column, column_set)
         if not bound:
             continue
         seen.add(column)
@@ -435,7 +483,7 @@ def _require_selected_row_dates(
     for key in row:
         if key in seen:
             continue
-        bound = _price_date_bound(key)
+        bound = _price_date_bound(key, column_set)
         if not bound:
             continue
         entries.append((bound, str(key), row.get(key)))

@@ -1116,7 +1116,8 @@ def test_current_exact_quote_uses_verified_item_supplier_and_status(active_count
 
 @pytest.mark.parametrize("extra", [
     None, {"Status": "active"}, {"Status": ""}, {"Price Status": "superseded"},
-    {"Vendor": "SUP-8"},
+    {"Vendor": "SUP-8"}, {"Supplier.1": "SUP-8"}, {"Supplier_2": "SUP-8"},
+    {"Status.1": "expired"}, {"Status_2": "expired"},
 ])
 def test_current_quote_mixed_register_retains_only_the_exact_active_row(extra):
     import asyncio
