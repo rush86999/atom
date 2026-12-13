@@ -1395,6 +1395,7 @@ def sanitize_capability_copy(content: Any, new_canvas_id: str) -> Any:
         "subject_field": (manifest.get("data_binding") or {}).get("subject_field", ""),
         "measure_field": (manifest.get("data_binding") or {}).get("measure_field", ""),
         "status_field": (manifest.get("data_binding") or {}).get("status_field", ""),
+        "currency_field": (manifest.get("data_binding") or {}).get("currency_field", ""),
         "resource_id": f"canvas:{new_canvas_id}",
         "source_version": "",
     }
@@ -2438,7 +2439,6 @@ def calculate_operation(db, canvas: Canvas, user: Any, ask: str) -> Dict[str, An
         )
     # Calculation is over the COMPLETE eligible dataset, never the displayed
     # page. The display cap remains for selection rendering only.
-    selected, _resolved = _select(df, columns, ask_text, max_rows=len(df))
     physical = [c for c in columns if c != "__sheet_row"]
     measure = "" if is_count else _resolve_measure(physical, ask_text, manifest)
     if not is_count and not measure:
@@ -2447,15 +2447,38 @@ def calculate_operation(db, canvas: Canvas, user: Any, ask: str) -> Dict[str, An
             "Name the numeric measure to sum explicitly; no column was guessed.",
             columns=physical,
         )
+    binding = manifest.get("data_binding") or {}
+    currency_field = str(binding.get("currency_field") or "")
+    if not is_count and currency_field and currency_field not in physical:
+        raise CapabilityError(
+            "missing_currency_field",
+            f"The configured currency field '{currency_field}' is not in this "
+            "dataset. Update the data binding to a real currency column or clear "
+            "the mapping; no total was computed.",
+            columns=physical,
+        )
+    # The selection projection only keeps the columns the ask named. Sums also
+    # need every role column so currency, status, and identity are not dropped.
+    required_columns = None
+    if not is_count:
+        required_columns = [
+            measure,
+            str(binding.get("subject_field") or ""),
+            currency_field,
+            str(binding.get("status_field") or ""),
+        ]
+    selected, _resolved = _select(
+        df, columns, ask_text, max_rows=len(df),
+        required_columns=required_columns,
+    )
     records = [
         {"__sheet_row": row.get("row"), **(row.get("cells") or {})}
         for row in (selected.get("rows") or [])
     ]
-    binding = manifest.get("data_binding") or {}
     roles = {
         "identity_column": str(binding.get("subject_field") or ""),
         "status_column": str(binding.get("status_field") or ""),
-        "currency_column": str(binding.get("currency_field") or ""),
+        "currency_column": currency_field,
     }
     source = _dataset_source(canvas)
     upstream = source.get("upstream") or {}

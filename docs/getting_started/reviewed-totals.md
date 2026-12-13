@@ -63,6 +63,12 @@ to the same sheet even when one uses a dataset name and the other uses
 a connected file ID. Separate sheets from one workbook can contribute
 to the same total. Check for overlapping rows across sheets yourself.
 
+For a monetary sum across sheets, Atom adds the source amounts before
+rounding each currency total to two decimal places. For example, two USD
+amounts of 10.004 on different sheets add up to 20.008, displayed as
+**20.01 USD**. Keep the original precision when checking the calculation.
+A reply draft requires a single currency.
+
 When calling the API, omit `calculation.source_index` to include every
 selected sheet. To calculate from just one sheet, use its position starting
 at zero. For example, `1` selects the second source. Invalid positions

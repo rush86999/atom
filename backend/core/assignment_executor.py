@@ -10960,7 +10960,8 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
               "requires_resource": True,
               "allow_standing_authorization": False})
 async def _dataset_aggregate(
-    inputs: Dict[str, Any], context: Dict[str, Any],
+    inputs: Dict[str, Any], context: Dict[str, Any], *,
+    intermediate_sum: bool = False,
 ) -> Dict[str, Any]:
     bindings = inputs.get("resource_bindings")
     if isinstance(bindings, list) and bindings:
@@ -11079,6 +11080,7 @@ async def _dataset_aggregate(
         coverage=coverage,
         operation=operation,
         value_column=value_column,
+        intermediate_sum=intermediate_sum,
     )
     status = str(result.get("status") or "")
     if status != "complete":
@@ -11249,7 +11251,9 @@ async def _aggregate_across_sources(
         single = dict(base)
         single["resource_binding"] = dict(binding or {})
         try:
-            parts.append(await _dataset_aggregate(single, context))
+            # Keep each part lossless; the final combination rounds once.
+            parts.append(await _dataset_aggregate(
+                single, context, intermediate_sum=True))
         except NeedsContext as exc:
             gap = dict(exc.gap)
             label = _source_label(_connected_source_block(

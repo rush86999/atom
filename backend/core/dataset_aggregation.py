@@ -330,8 +330,13 @@ def _clarification_block(
 
 
 
-def format_measure_total(value: Decimal, operation: str, bucket: str) -> str:
-    if operation == "sum" and bucket == "(unstated)":
+def format_measure_total(
+    value: Decimal, operation: str, bucket: str, *,
+    intermediate_sum: bool = False,
+) -> str:
+    # Intermediate multi-source parts stay lossless; the final combination
+    # rounds once, so rounding each part would drop fractional cents.
+    if operation == "sum" and (bucket == "(unstated)" or intermediate_sum):
         exponent = value.as_tuple().exponent
         if abs(exponent) > 1000 or abs(value.adjusted()) > 1000:
             return str(value)
@@ -355,6 +360,7 @@ def _aggregate_generic(
     operation: str,
     value_column: str,
     sheet_rows: List[int],
+    intermediate_sum: bool = False,
 ) -> Dict[str, Any]:
     """Sum/count over selected rows with the same honesty guarantees.
 
@@ -435,7 +441,10 @@ def _aggregate_generic(
             "identity": identity,
             "identity_source": identity_source,
             "row": sheet_row,
-            "value": format_measure_total(value, operation, bucket_key),
+            # Row evidence keeps raw operand precision; the final total
+            # still rounds once.
+            "value": format_measure_total(
+                value, operation, bucket_key, intermediate_sum=True),
             "currency": currency,
             "value_cell": _cell_for(columns, value_column, sheet_row),
         })
@@ -443,7 +452,9 @@ def _aggregate_generic(
     rendered_subtotals = {
         key: {
             "rows": v["rows"],
-            "value": format_measure_total(v["value"], operation, key),
+            "value": format_measure_total(
+                v["value"], operation, key,
+                intermediate_sum=intermediate_sum),
         }
         for key, v in subtotals.items()
     }
@@ -658,6 +669,7 @@ def aggregate_selected_rows(
     source_status_counts: Optional[Dict[str, int]] = None,
     operation: str = "line_total",
     value_column: str = "",
+    intermediate_sum: bool = False,
 ) -> Dict[str, Any]:
     """Deterministic calculation over already-selected detail rows.
 
@@ -712,7 +724,7 @@ def aggregate_selected_rows(
             coverage=coverage,
             source_status_counts=source_status_counts,
             operation=operation, value_column=value_column,
-            sheet_rows=sheet_rows,
+            intermediate_sum=intermediate_sum, sheet_rows=sheet_rows,
         )
 
     subtotals: Dict[str, Dict[str, Any]] = {}
