@@ -11,13 +11,14 @@ integrity bug.
 import asyncio
 import os
 import tempfile
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import create_engine, exc
 from sqlalchemy.orm import sessionmaker
 
 from core.database import Base
-from core.models import AgentRegistry, AgentStatus, TrainingSession
+from core.models import AgentEpisode, AgentRegistry, AgentStatus, TrainingSession
 from core.student_training_service import StudentTrainingService, TrainingOutcome
 
 
@@ -43,6 +44,28 @@ def db():
         engine.dispose()
 
 
+def _seed_graded_episodes(db, agent_id, *, started_at=None):
+    """Record real completed outcomes inside the session's evidence window.
+
+    Completion is graded on outcome-tracked episodes, so these idempotency
+    checks seed genuine graded work with explicit start times instead of
+    bypassing the evidence gate.
+    """
+    started_at = started_at or datetime.now(timezone.utc)
+    for i in range(3):
+        db.add(AgentEpisode(
+            agent_id=agent_id,
+            tenant_id="tenant-1",
+            task_description=f"graded session work {i + 1}",
+            outcome="success",
+            success=True,
+            status="completed",
+            maturity_at_time=AgentStatus.STUDENT.value,
+            started_at=started_at,
+        ))
+    db.commit()
+
+
 @pytest.fixture
 def student_and_session(db):
     agent = AgentRegistry(
@@ -63,6 +86,7 @@ def student_and_session(db):
         agent_name="Trainee",
         supervisor_id="supervisor-1",
         status="in_progress",
+        started_at=datetime.now(timezone.utc) - timedelta(minutes=5),
     )
     db.add_all([agent, session])
     db.commit()
@@ -83,6 +107,7 @@ def _outcome():
 
 def test_double_completion_applies_boost_once(db, student_and_session):
     agent, _session = student_and_session
+    _seed_graded_episodes(db, agent.id)
     svc = StudentTrainingService(db)
 
     first = asyncio.run(svc.complete_training_session("sess-1", _outcome()))
@@ -97,7 +122,8 @@ def test_double_completion_applies_boost_once(db, student_and_session):
 
 
 def test_duplicate_completion_reports_already_completed(db, student_and_session):
-    _agent, _session = student_and_session
+    agent, _session = student_and_session
+    _seed_graded_episodes(db, agent.id)
     svc = StudentTrainingService(db)
 
     asyncio.run(svc.complete_training_session("sess-1", _outcome()))
@@ -109,30 +135,18 @@ def test_duplicate_completion_reports_already_completed(db, student_and_session)
 
 def test_session_counts_not_inflated_by_retries(db, student_and_session):
     """The evidence gate counts completed sessions — retries must not add."""
-    from core.models import AgentEpisode
-
     agent, _session = student_and_session
-    # Give the agent exactly one clean episode so a single legit completion
-    # could satisfy ratio floors but repeated counting would inflate.
-    db.add(AgentEpisode(
-        agent_id="agent-stu",
-        tenant_id="tenant-1",
-        task_description="rehearsal",
-        outcome="success",
-        maturity_at_time="student",
-    ))
-    db.commit()
+    # Give the agent the minimum graded evidence so one legitimate completion
+    # can occur; a retry must not count as another completed session.
+    _seed_graded_episodes(db, agent.id)
 
     svc = StudentTrainingService(db)
     asyncio.run(svc.complete_training_session("sess-1", _outcome()))
-    snapshot_first = dict(
-        svc._evaluate_intern_readiness(agent)
-    ) if hasattr(svc, "_evaluate_intern_readiness") else {}
+    before_retry = svc._evaluate_intern_readiness(agent)
+    assert before_retry["training_sessions"] == 1
 
     asyncio.run(svc.complete_training_session("sess-1", _outcome()))
     after_retry = svc._evaluate_intern_readiness(agent)
-
-    if snapshot_first:
-        assert after_retry.get("completed_sessions") == snapshot_first.get(
-            "completed_sessions"
-        ), "retry inflated completed-session count"
+    assert after_retry["training_sessions"] == 1, (
+        "retry inflated completed-session count"
+    )

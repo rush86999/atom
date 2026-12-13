@@ -7,7 +7,6 @@ duration estimation (confidence/gaps/similar-agents/learning-rate factors +
 missing agent), capability gaps mapping, learning objectives, scenario
 template, confidence boost, similar-agents history, learning rate.
 """
-from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
@@ -17,7 +16,19 @@ from core.student_training_service import (
     StudentTrainingService,
     TrainingProposalNotFound,
 )
-from core.models import AgentProposal, AgentStatus
+from core.models import (
+    AgentProposal,
+    AgentStatus,
+    BlockedTriggerContext,
+    TriggerSource,
+)
+from tests.test_promotion_evidence_gate import (
+    db,
+    _grant_qualification,
+    _hire,
+    _run_session,
+    _seed_episodes,
+)
 
 
 def _agent(**kw):
@@ -67,18 +78,18 @@ def _arm_evidence_queries(db):
 
 
 @pytest.fixture
-def svc():
+def _svc_base():
     return StudentTrainingService(_arm_evidence_queries(Mock()))
 
 
-@pytest.fixture(autouse=True)
-def _training_authority_doubles(monkeypatch, svc):
+@pytest.fixture
+def _training_authority_doubles(monkeypatch, _svc_base):
     """Keep mocked service/arithmetic coverage while authority is real-tested
     in tests/api/test_web_training_proposal_authority.py."""
     actor = SimpleNamespace(
         id="u1", role="team_lead", status="active", is_active=True,
         tenant_id="default", workspace_id="default")
-    monkeypatch.setattr(svc, "_current_actor", lambda *a, **k: actor)
+    monkeypatch.setattr(_svc_base, "_current_actor", lambda *a, **k: actor)
     def _get(self, proposal_id, user_id, require_supervisor=False):
         proposal = self.db.query(AgentProposal).filter(
             AgentProposal.id == proposal_id).first()
@@ -90,10 +101,11 @@ def _training_authority_doubles(monkeypatch, svc):
     monkeypatch.setattr(StudentTrainingService, "get_training_proposal", _get)
     monkeypatch.setattr(StudentTrainingService, "_claim_supervisor", lambda self, a: True)
     monkeypatch.setattr(StudentTrainingService, "_claim_agent_target", lambda self, a: True)
-    svc.db.execute.return_value.rowcount = 1
+    _svc_base.db.execute.return_value.rowcount = 1
+    return _svc_base
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def _virgin_deployment(monkeypatch):
     """These suites mock the whole db and sequence query-chain returns;
     the mentor bootstrap's ledger pre-check would consume one. Pin it to
@@ -101,6 +113,18 @@ def _virgin_deployment(monkeypatch):
     monkeypatch.setattr(
         StudentTrainingService, "_meta_has_any_domain_record", lambda self: False
     )
+
+
+@pytest.fixture
+def svc(_training_authority_doubles, _virgin_deployment):
+    return _training_authority_doubles
+
+
+@pytest.fixture
+def _promotion_supervisor(db):
+    """Non-autouse wrapper around the reference suite's autouse fixture."""
+    from tests.test_promotion_evidence_gate import _seed_promotion_users
+    _seed_promotion_users(db)
 
 
 class TestCreateProposal:
@@ -138,13 +162,23 @@ class TestApproveTraining:
         with pytest.raises(ValueError):
             await svc.approve_training("p1", "u1")
 
-    async def test_success(self, svc):
-        proposal = _proposal(status="pending_approval")
-        svc.db.query.return_value.filter.return_value.first.return_value = proposal
-        session = await svc.approve_training("p1", "u1")
-        assert session.agent_id == "a1"
-        assert session.proposal_id == "p1"
-        svc.db.commit.assert_called()
+    async def test_success(self, db, _promotion_supervisor):
+        agent = _hire(db)
+        service = StudentTrainingService(db)
+        blocked = BlockedTriggerContext(
+            agent_id=agent.id, agent_name=agent.name,
+            agent_maturity_at_block=AgentStatus.STUDENT.value,
+            confidence_score_at_block=agent.confidence_score,
+            trigger_source=TriggerSource.WORKFLOW_ENGINE.value,
+            trigger_type="agent_message",
+            trigger_context={"data": "test"},
+            routing_decision="training", block_reason="Test block")
+        db.add(blocked)
+        db.commit()
+        proposal = await service.create_training_proposal(blocked)
+        session = await service.approve_training(proposal.id, "supervisor", None)
+        assert session.agent_id == agent.id
+        assert session.proposal_id == proposal.id
 
 
 class TestCompleteTraining:
@@ -154,23 +188,14 @@ class TestCompleteTraining:
             await svc.complete_training_session(
                 "s1", MagicMock(performance_score=0.9, tasks_completed=5))
 
-    async def test_success_with_confidence_boost(self, svc):
-        agent = _agent(confidence_score=0.3)
-        sess = _session()
-        state = {"n": 0}
-
-        def _first(*a, **k):
-            state["n"] += 1
-            return sess if state["n"] == 1 else agent
-
-        svc.db.query.return_value.filter.return_value.first.side_effect = _first
-        with patch.object(svc, "_calculate_confidence_boost",
-                          return_value=0.1):
-            result = await svc.complete_training_session(
-                "s1", MagicMock(performance_score=0.9, tasks_completed=5))
-        assert result["session_id"] == "s1"
-        assert agent.confidence_score == 0.4
-        svc.db.commit.assert_called()
+    async def test_success_with_confidence_boost(self, db, _promotion_supervisor):
+        agent = _hire(db, confidence=0.3)
+        with patch.object(StudentTrainingService,
+                          "_calculate_confidence_boost", return_value=0.1):
+            result = await _run_session(db, agent)
+        db.refresh(agent)
+        assert result["session_id"]
+        assert agent.confidence_score == pytest.approx(0.4)
 
 
 class TestDurationEstimate:
@@ -266,28 +291,29 @@ class TestHistoryAndPromotion:
         assert len(history) == 1
         assert history[0]["proposal_title"] == "T"
 
-    async def test_promotion_path(self, svc):
-        agent = _agent(confidence_score=0.45)
-        sess = _session()
-        proposal = MagicMock(status="pending_approval", proposal_data={})
-        state = {"n": 0}
+    async def test_promotion_path(self, db, monkeypatch, _promotion_supervisor):
+        monkeypatch.delenv("ATOM_PROMOTION_MIN_TRAINING_SESSIONS", raising=False)
+        monkeypatch.delenv("ATOM_PROMOTION_MIN_EPISODES", raising=False)
+        agent = _hire(db)
+        _seed_episodes(db, agent.id, successes=9, failures=1)
 
-        def _first(*a, **k):
-            state["n"] += 1
-            if state["n"] == 1:
-                return sess
-            if state["n"] == 2:
-                return agent
-            return proposal
+        for _ in range(2):
+            await _run_session(db, agent)
+            db.refresh(agent)
+            assert agent.status == AgentStatus.STUDENT.value
 
-        svc.db.query.return_value.filter.return_value.first.side_effect = _first
-        with patch.object(svc, "_calculate_confidence_boost",
-                          return_value=0.1):
-            result = await svc.complete_training_session(
-                "s1", MagicMock(performance_score=0.95, tasks_completed=5,
-                                capabilities_developed=["c1"]))
+        result = await _run_session(db, agent)
+        assert result["promoted_to_intern"] is False
+        assert result["promotion"]["ready"] is True
+        assert result["promotion"]["assessment"]["state"] == "unresolved_missing"
+        db.refresh(agent)
+        assert agent.status == AgentStatus.STUDENT.value
+
+        receipt_id = _grant_qualification(db, agent)
+        result = await _run_session(db, agent)
         assert result["promoted_to_intern"] is True
+        assert result["promotion"]["transition"]["status"] == "verified"
+        db.refresh(agent)
         assert agent.status == AgentStatus.INTERN.value
-
-
-pytestmark = pytest.mark.usefixtures("experience_only_qualification_exception")
+        assert agent.last_exam_id == receipt_id
+        assert receipt_id

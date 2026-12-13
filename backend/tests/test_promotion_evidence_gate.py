@@ -88,8 +88,7 @@ def db():
         engine.dispose()
 
 
-@pytest.fixture(autouse=True)
-def _promotion_supervisor(db):
+def _seed_promotion_users(db):
     if db.get(User, "supervisor") is None:
         db.add(User(
             id="supervisor", email="supervisor@example.invalid",
@@ -108,6 +107,11 @@ def _promotion_supervisor(db):
             is_active=True, tenant_id=None, workspace_id=None,
         ))
         db.commit()
+
+
+@pytest.fixture(autouse=True)
+def _promotion_supervisor(db):
+    _seed_promotion_users(db)
 
 
 def _hire(db, agent_id="sales-rep-1", confidence=0.5, user_id="supervisor"):
