@@ -35,6 +35,19 @@ clear request and an unrelated message from your own domain before adding
 connected actions. For example, a room booking and a report of a lost bag
 near the booking desk should take different paths.
 
+### Check ambiguous requests before enabling a workflow
+
+Try these checks with internal notifications first. With categories
+`quote review` and `service request`, “Please move the quote review meeting
+to Friday” should take the unmatched path. The requested action is scheduling.
+Reverse the category order and repeat. The destination should stay the same.
+
+Try two equally important requests in one message, each matching a different
+category. Atom asks the model to return `null` for that case. Connect the
+unmatched path to a person who can split the work. A model can still choose
+the wrong category, so check **Step Results** and keep approval on for
+consequential actions.
+
 ### Send only one topic to a particular action
 
 The starter sends **both billing and support** to **Topic matched**.

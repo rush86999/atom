@@ -683,6 +683,14 @@ class TestAiTextExecutor:
             json.dumps(params["text"]))
         assert json.dumps(params["text"]) in prompt
         assert "Billing" in prompt
+        assert "wants done" in prompt
+        assert "negated or previous" in prompt
+        assert "independent main requests" in prompt
+        assert "human review" in prompt
+        example_block = prompt[prompt.index("Example output"):prompt.index(
+            "Input text")]
+        assert json.dumps("<configured category>") in example_block
+        assert json.dumps(params["categories"][0]) not in example_block
         assert generate.call_args.kwargs["temperature"] == 0.0
         assert generate.call_args.kwargs["caller_deadline"] == 123.5
         assert generate.call_args.kwargs["workspace_id"] == "ws-1"

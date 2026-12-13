@@ -255,14 +255,20 @@ def _classify_text_request(
         "location or context. If no category describes the main point, "
         "return null.",
         "",
+        "For requests, classify what the user wants done, not what a meeting "
+        "or discussion is about, and not a negated or previous task.",
+        "If two independent main requests fit different categories equally "
+        "well, return null for human review.",
+        "",
         "Configured categories:",
     ]
     lines.extend(f"- {json.dumps(category)}" for category in categories)
     lines.extend([
         "",
-        "Example output:",
-        '{"category": ' + json.dumps(categories[0]) + '}',
-        "or",
+        "Example output shape (replace the placeholder with one configured "
+        "category, copied exactly):",
+        '{"category": ' + json.dumps("<configured category>") + '}',
+        "or, when no category fits:",
         '{"category": null}',
         "",
         "A category mentioned only as a landmark, venue or background detail "
