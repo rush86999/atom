@@ -184,6 +184,8 @@ For a training team, try two categories, `course enrollment` and `certificate co
 | My certificate has the wrong name. | Corrections | `${classify.result.result.category} == 'certificate corrections'` |
 | Where can I park? | Review | `not ${classify.result.result.matched}` |
 
+Use the **matched** flag for the review route. Avoid `not (${classify.result.result.category} == 'course enrollment')`. That expression can send a known second category to review as well as its own route. When the classifier returns no category, the expression can be unavailable and leave the item without a review notification.
+
 Download each receipt and check which connection matched. When the classifier returns no category, both category comparisons should show `not_matched` and the review connection should show `matched`. If a connection shows `unavailable`, check the step ID and output field before enabling the workflow. A missing field is different from a classifier explicitly returning no category.
 
 Choose the action for each route in the editor. Test matching, ambiguous, and unrelated inputs before enabling unattended execution. The model and provider used for classification appear in the action result.
