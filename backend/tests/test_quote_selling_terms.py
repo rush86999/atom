@@ -65,3 +65,60 @@ def test_quote_draft_requires_consistent_selling_terms(
         assert plan["status"] == "waiting", plan["status"]
         assert any(q["concept"] == "verified_price_lookup" for q in detail["open_gaps"])
         assert all(d["status"] == "pending" for d in plan["deliverables"])
+
+
+def _unit_mismatch_question(
+        route_env, tmp_path, monkeypatch, unit, idempotency_key):
+    entry = routes._scotch_catalog(route_env, tmp_path, monkeypatch)
+    path = Path(entry.parquet_path)
+    frame = pd.read_parquet(path)
+    frame["Unit"] = [unit, "case", "each"]
+    frame["Pack Size"] = [1, 24, 1]
+    frame["Price Basis"] = ["contract", "list", "list"]
+    frame.to_parquet(path, index=False)
+    entry.columns_json = {**entry.columns_json, "columns": [
+        {"name": key, "samples": frame[key].tolist()} for key in frame.columns]}
+    entry.column_count = len(frame.columns)
+    entry.content_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+    route_env["db"].commit()
+    response = route_env["client"].post("/api/assignments", json={
+        "objective": "Quote two SC-1 items at the contract price and draft a reply",
+        "agent_id": routes._teaching_agent(route_env, "Quote analyst", "Arial", "reviewer"),
+        "idempotency_key": idempotency_key,
+        "sources": [{"kind": "workbook", "dataset_name": entry.dataset_name,
+                     "sheet": entry.entity_name}],
+        "calculation": {
+            "line_items": [{"item_id": "SC-1", "quantity": 2, "unit": "each",
+                            "price_basis": "contract", "pack_size": 1, "currency": "USD"}],
+            "price_lookup": {"item_column": "Item Number", "price_column": "Unit Price",
+                             "currency_column": "Currency"},
+            "currency": "USD", "freight": "0", "tax": {"basis": "none"}},
+        "deliverables": [{"kind": "document", "description": "Quote"},
+                         {"kind": "email_draft", "description": "Reply for review",
+                          "subject": "Your quote", "reply_from_total": True}],
+        "task_context": {"audience": "reviewer"}})
+    assert response.status_code in (200, 201), response.text
+    detail = route_env["client"].get(
+        f"/api/assignments/{response.json()['run_id']}").json()
+    return next(
+        gap["question"] for gap in detail["open_gaps"]
+        if gap["concept"] == "verified_price_lookup")
+
+
+def test_quote_unit_mismatch_question_compares_sheet_and_requested(
+        route_env, tmp_path, monkeypatch):
+    question = _unit_mismatch_question(
+        route_env, tmp_path, monkeypatch, "case", "test-unit-question-safe")
+    assert "sheet unit is 'case'" in question
+    assert "requested unit is 'each'" in question
+    assert "quote using the sheet unit" in question
+
+
+@pytest.mark.parametrize("unit", ["case's", "a" * 17])
+def test_quote_unit_mismatch_question_omits_unsafe_or_long_values(
+        route_env, tmp_path, monkeypatch, unit):
+    question = _unit_mismatch_question(
+        route_env, tmp_path, monkeypatch, unit,
+        f"test-unit-question-unsafe-{len(unit)}")
+    assert unit not in question
+    assert "sheet unit is" not in question

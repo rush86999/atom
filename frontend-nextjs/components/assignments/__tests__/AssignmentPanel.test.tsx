@@ -2227,6 +2227,10 @@ test("answers an open prerequisite with the selected authorized source", async (
     ...detail,
     employee_job: {
       ...detail.employee_job,
+      business_outcome: {
+        ...detail.employee_job.business_outcome,
+        basis: "criteria_not_met",
+      },
       open_obligations: [{
         question_id: "q-invoice",
         question: "Which authorized source contains the invoice for PO-8?",
@@ -2238,6 +2242,19 @@ test("answers an open prerequisite with the selected authorized source", async (
     status: "applied", resolved_question_ids: ["q-invoice"],
   });
   render(<AssignmentPanel />);
+  const job = await screen.findByTestId("assignment-employee-job");
+  expect(within(job).getByText("Waiting for your answer"))
+    .toBeInTheDocument();
+  const rawStatus = within(job).getByTestId(
+    "assignment-outcome-raw-status");
+  expect(rawStatus.tagName).toBe("DETAILS");
+  expect(rawStatus).not.toHaveAttribute("open");
+  expect(rawStatus).toHaveTextContent("unresolved · criteria_not_met");
+  const answerSource = await screen.findByTestId(
+    "assignment-answer-source-summary");
+  expect(answerSource).toHaveTextContent("supplier-invoices / Invoices");
+  expect(answerSource).toHaveClass("break-words");
+  expect(answerSource.className).not.toContain("truncate");
   const button = await screen.findByTestId("assignment-use-source");
   fireEvent.click(button);
   await waitFor(() =>

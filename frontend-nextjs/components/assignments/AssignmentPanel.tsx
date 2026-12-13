@@ -1453,6 +1453,10 @@ export function AssignmentPanel({
   const invoiceCommitmentSteps = detail
     ? detail.assignment.steps.filter(isAppliedInvoiceReplyStep)
     : [];
+  const employeeJobOutcome = detail?.employee_job?.business_outcome;
+  const waitingForYourAnswer = Boolean(
+    detail?.employee_job?.open_obligations?.length
+  ) && employeeJobOutcome?.basis === "criteria_not_met";
 
   return (
     <div className={`space-y-3 text-xs ${className}`} data-testid="assignment-panel">
@@ -2560,13 +2564,37 @@ export function AssignmentPanel({
               >
                 <p>
                   Business outcome:{" "}
-                  <span className="font-semibold">
-                    {detail.employee_job.business_outcome?.state || "unresolved"}
-                  </span>
-                  {detail.employee_job.business_outcome?.basis
-                    ? ` · ${detail.employee_job.business_outcome.basis}`
-                    : ""}
+                  {waitingForYourAnswer ? (
+                    <span className="font-semibold">
+                      Waiting for your answer
+                    </span>
+                  ) : (
+                    <>
+                      <span className="font-semibold">
+                        {employeeJobOutcome?.state || "unresolved"}
+                      </span>
+                      {employeeJobOutcome?.basis
+                        ? ` · ${employeeJobOutcome.basis}`
+                        : ""}
+                    </>
+                  )}
                 </p>
+                {waitingForYourAnswer ? (
+                  <details
+                    className="mt-0.5 text-[10px] text-muted-foreground"
+                    data-testid="assignment-outcome-raw-status"
+                  >
+                    <summary className="cursor-pointer font-medium">
+                      Raw status
+                    </summary>
+                    <p className="break-words">
+                      {employeeJobOutcome?.state || "unresolved"}
+                      {employeeJobOutcome?.basis
+                        ? ` · ${employeeJobOutcome.basis}`
+                        : ""}
+                    </p>
+                  </details>
+                ) : null}
                 {detail.employee_job.routing_notice ? (
                   <div
                     className="mt-1 rounded border border-rose-300 bg-rose-50 px-2 py-1 text-[10px] text-rose-800"
@@ -2645,6 +2673,15 @@ export function AssignmentPanel({
                         </option>
                       ))}
                     </select>
+                    {answerSource ? (
+                      <p
+                        className="break-words text-[10px] text-muted-foreground"
+                        data-testid="assignment-answer-source-summary"
+                      >
+                        {answerSource.file_name || answerSource.dataset_name}
+                        {answerSource.sheet ? ` / ${answerSource.sheet}` : ""}
+                      </p>
+                    ) : null}
                     {pricePinnedGap ? (
                       <>
                         <p

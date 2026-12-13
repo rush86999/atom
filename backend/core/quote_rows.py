@@ -240,9 +240,18 @@ def _require_selected_row_terms(
     """Require one consistent, usable value for every selected price term."""
     labels = {"unit": "unit", "price_basis": "price basis", "pack_size": "pack size"}
 
-    def gap(column: Any, kind: str, detail: str) -> None:
+    def gap(
+        column: Any, kind: str, detail: str,
+        unit_comparison: Optional[Tuple[str, str]] = None,
+    ) -> None:
         reason = f"The selected row has {detail} {labels[kind]} in column {column!r} for item {item_id!r}."
         question = f"What is the verified {labels[kind]} in column {column!r} for item {item_id!r}?"
+        if unit_comparison:
+            sheet_unit, requested_unit = unit_comparison
+            question += (
+                f" The sheet unit is {sheet_unit!r} but the requested unit is "
+                f"{requested_unit!r}. Check the quantity before you "
+                "start a new quote using the sheet unit.")
         raise _price_lookup_gap(reason, question, subjects=[item_id])
 
     def normalized(kind: str, column: Any, value: Any) -> Any:
@@ -260,14 +269,26 @@ def _require_selected_row_terms(
             return 1
         gap(column, kind, "an invalid")
 
+    def safe_unit(value: Any) -> str:
+        if not isinstance(value, str):
+            return ""
+        text = value.strip()
+        return text if re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,15}", text) else ""
+
     for column in price_term_columns([*declared_columns, *row.keys()]):
         kind = _price_term_kind(column)
         if column not in row:
             gap(column, kind, "a missing")
-        if normalized(kind, column, row[column]) != normalized(
-            kind, column, line.get(kind)
-        ):
-            gap(column, kind, "a mismatched")
+        sheet_value = normalized(kind, column, row[column])
+        requested_value = normalized(kind, column, line.get(kind))
+        if sheet_value != requested_value:
+            unit_comparison = None
+            if kind == "unit":
+                sheet_unit = safe_unit(row[column])
+                requested_unit = safe_unit(line.get(kind))
+                if sheet_unit and requested_unit:
+                    unit_comparison = (sheet_unit, requested_unit)
+            gap(column, kind, "a mismatched", unit_comparison)
 
 
 def _require_selected_row_status(
