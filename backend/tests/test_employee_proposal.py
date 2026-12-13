@@ -137,6 +137,8 @@ def test_model_proposal_is_captured_with_scoped_json_mode():
     assert fake.kwargs["cascade"] is False
     assert fake.kwargs["allow_moa"] is False
     assert "CONTEXT:" in fake.kwargs["prompt"]
+    assert "customer-facing question" in fake.kwargs["prompt"]
+    assert "invented example IDs" in fake.kwargs["prompt"]
 
 
 def test_invalid_model_output_falls_back_and_preserves_errors():
