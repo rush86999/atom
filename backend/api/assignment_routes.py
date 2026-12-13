@@ -111,6 +111,21 @@ class AssignmentGapResolution(BaseModel):
     evidence: str = ""
 
 
+class AssignmentFormulaGuidance(BaseModel):
+    """Explicit supervisor review of one durable workbook formula proof."""
+
+    source_step_id: str = Field(min_length=1, max_length=255)
+    task: str = Field(min_length=1, max_length=500)
+    category: str = Field(min_length=1, max_length=200)
+    measurement_cell: str = Field(min_length=1, max_length=128)
+    unit: str = Field(min_length=1, max_length=64)
+    output_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    #: Passed through exactly as reviewed; ``build_guidance`` owns its
+    #: numerical/domain validation so this route never coerces a bound.
+    maximum: str = Field(min_length=1, max_length=80)
+    expected_task_version: int = Field(strict=True, ge=1)
+
+
 class AssignmentRetry(BaseModel):
     reason: str = "retry a failed step after the cause was repaired"
 
@@ -4781,6 +4796,96 @@ async def reconcile_assignment_step(
         return result
     result["assignment"] = await executor.resume(run_id)
     return result
+
+
+@router.post("/{run_id}/formula-guidance")
+async def approve_formula_guidance(
+    run_id: str,
+    body: AssignmentFormulaGuidance,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Store a supervisor's scoped approval of a durable workbook calculation."""
+    from core.assignment_executor import NeedsContext, _recheck_binding
+    from core.assignment_plan import assignment_projection, step_by_id
+    from core.audit_access import AuditAccessDenied, authoritative_actor
+    from core.mentor_formula_guidance import build_guidance
+    from core.student_learning_service import deliver_teacher_lesson, get_agent_lessons
+
+    try:
+        actor = authoritative_actor(db, current_user)
+    except AuditAccessDenied as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
+    if not user_meets_role(actor, UserRole.TEAM_LEAD):
+        raise HTTPException(status_code=403, detail="Only a supervisor may teach formula guidance.")
+    run = _scoped_run(run_id, actor)
+    lifecycle = _executor(run).lifecycle
+    record = lifecycle.get_task(run_id) or {}
+    assignment = record.get("assignment") or {}
+    if record.get("task_version") != body.expected_task_version or assignment.get("status") == "cancelled":
+        raise HTTPException(status_code=409, detail="Refresh the assignment before reviewing its formula.")
+    step = step_by_id(assignment, body.source_step_id) or {}
+    visible_step = step_by_id(assignment_projection(assignment), body.source_step_id) or {}
+    if not visible_step.get("formula_proof") or visible_step.get("historical_result"):
+        raise HTTPException(status_code=409, detail="The current step has no reviewable formula evidence.")
+    binding = (step.get("inputs") or {}).get("resource_binding") or {}
+    proof = (step.get("result") or {}).get("formula_proof") or {}
+    resource_id = binding.get("resource_id")
+    version = binding.get("source_version")
+    if not resource_id or not version or version != proof.get("workbook_revision"):
+        raise HTTPException(status_code=409, detail="The workbook proof is no longer bound to the source.")
+    context = {"workspace_id": actor.workspace_id, "tenant_id": actor.tenant_id}
+    try:
+        await run_in_threadpool(_recheck_binding, binding, context)
+        guidance = build_guidance(
+            proof, resource_id, body.task, body.category,
+            body.unit, body.maximum, body.measurement_cell,
+        )
+    except NeedsContext:
+        raise HTTPException(status_code=409, detail="Recheck access to the current workbook before approving.") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if (lifecycle.get_task(run_id) or {}).get("task_version") != body.expected_task_version:
+        raise HTTPException(status_code=409, detail="The assignment changed during review.")
+    agent_id = (assignment.get("provenance") or {}).get("agent_id")
+    agent = db.query(AgentRegistry).filter(
+        AgentRegistry.id == agent_id,
+        AgentRegistry.workspace_id == actor.workspace_id,
+        AgentRegistry.tenant_id == actor.tenant_id,
+    ).with_for_update().first()
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Employee agent not found.")
+    fingerprint = canonical_sha256([guidance, body.output_currency])
+    delivered = deliver_teacher_lesson(
+        db, str(agent.id), f"Reviewed workbook formula guidance [{fingerprint[:24]}]",
+        topic="formula_guidance", teacher_agent_id="human_supervisor",
+        context={"task": body.task, "category": body.category},
+        workspace_id=actor.workspace_id,
+        provenance={
+            "kind": "reviewed_workbook_formula_v1",
+            "guidance": guidance,
+            "guidance_fingerprint": fingerprint,
+            "output_currency": body.output_currency,
+            "actor_id": str(actor.id),
+            "agent_id": str(agent.id),
+            "workspace_id": actor.workspace_id,
+            "tenant_id": actor.tenant_id,
+            "source_run_id": run_id,
+            "source_step_id": body.source_step_id,
+            "resource_id": resource_id,
+            "source_version": version,
+        },
+    )
+    if delivered.get("status") not in ("ok", "duplicate"):
+        raise HTTPException(status_code=409, detail="Formula guidance could not be saved.")
+    lessons = get_agent_lessons(
+        db, str(agent.id), include_workspace=False, include_context_bound=True,
+        limit=50,
+    )
+    lesson = next((entry for entry in lessons
+                   if (entry.get("provenance") or {}).get("guidance_fingerprint")
+                   == fingerprint), {})
+    return {"status": delivered["status"], "lesson_id": lesson.get("id")}
 
 
 # ---------------------------------------------------------------------------
