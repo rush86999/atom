@@ -23,6 +23,27 @@ def _text(value: Any) -> str:
     return "" if value is None else str(value).strip()
 
 
+def _unit_key(value: Any) -> str:
+    text = _text(value)
+    folded = text.casefold()
+    known = {
+        "kg",
+        "each",
+        "ea",
+        "unit",
+        "units",
+        "piece",
+        "pieces",
+        "case",
+        "cases",
+        "pack",
+        "packs",
+        "box",
+        "boxes",
+    }
+    return folded if folded in known else text
+
+
 def _label(value: Any, limit: int = 240) -> str:
     return " ".join(_text(value).split())[:limit]
 
@@ -178,8 +199,11 @@ def _check_invoice_observations(invoice, purchase, receiving, fields,
                     continue
                 text = _text(payload.get(key))
                 if text:
-                    values.append(
-                        (text, text.casefold() if case_insensitive else text))
+                    if field == "unit":
+                        normalized = _unit_key(text)
+                    else:
+                        normalized = text.casefold() if case_insensitive else text
+                    values.append((text, normalized))
             if values:
                 found[role] = values
         return found
@@ -415,9 +439,9 @@ def _combine_receipts(receiving, additional, fields):
             sku = ident(line.get("sku"))
             prior = seen_items.get(item_id)
             if prior is None:
-                seen_items[item_id] = {"unit": unit.casefold(), "sku": sku}
+                seen_items[item_id] = {"unit": _unit_key(unit), "sku": sku}
             else:
-                if prior["unit"] != unit.casefold():
+                if prior["unit"] != _unit_key(unit):
                     fail(
                         "receiving_identity",
                         f"item {item_id} has conflicting units",

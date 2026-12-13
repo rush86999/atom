@@ -464,25 +464,81 @@ def _split_receipt(
     return receipt
 
 
-def _split_line_item_inputs() -> Dict[str, Any]:
+def _split_line_item_inputs(
+    *, unit: str = "kg", additional_unit: str = "kg"
+) -> Dict[str, Any]:
     primary = _split_receipt(
         "receipt1",
         version="rec-v1",
         line_items=[
-            {"item_id": "A", "unit": "kg", "received_quantity": "0.75"},
+            {"item_id": "A", "unit": unit, "received_quantity": "0.75"},
         ],
     )
     additional = _split_receipt(
         "receipt2",
         version="rec-v2",
         line_items=[
-            {"item_id": "A", "unit": "kg", "received_quantity": "1.25"},
+            {"item_id": "A", "unit": additional_unit, "received_quantity": "1.25"},
             {"item_id": "B", "unit": "cases", "received_quantity": "3"},
         ],
     )
     inputs = _line_item_inputs(receiving=primary)
+    for key in ("invoice", "purchase_order", "receiving"):
+        inputs[key]["line_items"][0]["unit"] = unit
     inputs["additional_receiving"] = [additional]
     return inputs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("unit", "receiving_unit"),
+    [
+        ("mW", "MW"),
+        ("mg", "Mg"),
+        ("mL", "ML"),
+        ("mm", "Mm"),
+        ("mWh", "MWh"),
+    ],
+)
+async def test_line_item_reconcile_case_ambiguous_units_needs_context(
+    unit: str, receiving_unit: str
+) -> None:
+    data = _inputs(_invoice(unit=unit, currency="CAD", unit_price="50"))
+    data["purchase_order"].update(unit=unit)
+    data["receiving"].update(unit=receiving_unit)
+
+    with pytest.raises(NeedsContext):
+        await _reconcile(data)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("unit", "receiving_unit"),
+    [
+        ("mW", "mW"),
+        ("mg", "mg"),
+        ("mL", "mL"),
+        ("mm", "mm"),
+        ("mWh", "mWh"),
+        ("each", "EACH"),
+    ],
+)
+async def test_line_item_reconcile_identical_units_succeeds(
+    unit: str, receiving_unit: str
+) -> None:
+    data = _inputs(_invoice(unit=unit, currency="CAD", unit_price="50"))
+    data["purchase_order"].update(unit=unit)
+    data["receiving"].update(unit=receiving_unit)
+
+    result = await _reconcile(data)
+
+    _assert_total(result, "113.00")
+
+
+@pytest.mark.asyncio
+async def test_split_line_item_ambiguous_receiving_unit_needs_context() -> None:
+    with pytest.raises(NeedsContext):
+        await _reconcile(_split_line_item_inputs(unit="mg", additional_unit="Mg"))
 
 
 @pytest.mark.asyncio

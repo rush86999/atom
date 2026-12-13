@@ -44,6 +44,8 @@ Check the billing status on each [Zoho Inventory receipt](https://www.zoho.com/i
 - **Unbilled** — A receipt without bill links can support a comparison before posting. If a receipt line already points to a bill, ask the record owner to reconcile the status and links.
 - **Partially billed** — Identify the quantities covered by each bill before proceeding. Keep the original records for review.
 
+Check the unit on each delivery before combining quantities. In [SI notation](https://www.nist.gov/pml/special-publication-811/nist-guide-si-chapter-4-two-classes-si-units-and-si-prefixes), `mg` means milligrams and `Mg` means megagrams. Atom holds this mismatch for review even when the numbers agree. Confirm the units with the record owner before correcting a source. Atom does not convert these quantities.
+
 Two deliveries can contain the same product. Check the **line identifiers** before adding the quantities. For example, if two receiving records each show five units but repeat the same line identifier, ask the warehouse to confirm that both deliveries occurred. A total of ten on the bill is insufficient evidence on its own.
 
 Atom checks repeated line identifiers within a [bill](https://www.zoho.com/books/api/v3/bills/), within a [purchase order](https://www.zoho.com/inventory/api/v1/purchaseorders/) and across the selected [receiving records](https://www.zoho.com/inventory/api/v1/purchasereceives/). Each type of record is checked separately. When a source omits line identifiers, verify delivery references manually. This comparison covers only the records you select. It cannot rule out another bill elsewhere in Books.
