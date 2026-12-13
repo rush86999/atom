@@ -1186,3 +1186,41 @@ def test_public_advance_preserves_matching_declared_wait(
         "payload": dict(DECLARED_WAIT_EXACT)})
     assert woken.status_code == 200, woken.text
     assert woken.json()["woke"] == [run_id]
+
+
+_CONTRADICTORY_WAIT_SPEC = {
+    "event": "customer_reply", "correlation_id": "corr-1"}
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["ADVANCE", "REVISE_CURRENT", "SKIP", "BRANCH_NEW_CANVAS", "DONE"],
+)
+def test_non_wait_decision_with_wait_spec_is_held(monkeypatch, kind):
+    router = _scripted_router(monkeypatch, {
+        "decision": kind,
+        "rationale": "contradictory output",
+        "wait_spec": _CONTRADICTORY_WAIT_SPEC,
+        "parameter_updates": {"stage": "won"},
+        "confidence": 0.9,
+    })
+
+    out = asyncio.run(router.decide(_router_context()))
+
+    assert out["decision"] == "ASK_HUMAN", out
+    assert out["parameter_updates"] == {}, out
+    assert "unusable decision" in out["rationale"]
+
+
+@pytest.mark.parametrize("wait_spec", [None, {}])
+def test_advance_with_empty_wait_spec_still_advances(monkeypatch, wait_spec):
+    router = _scripted_router(monkeypatch, {
+        "decision": "ADVANCE",
+        "rationale": "keep going",
+        "wait_spec": wait_spec,
+        "confidence": 0.9,
+    })
+
+    out = asyncio.run(router.decide(_router_context()))
+
+    assert out["decision"] == "ADVANCE", out
