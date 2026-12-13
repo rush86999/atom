@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from core import assignment_executor, quote_rows
 from tests import test_assignment_routes as routes
 
 route_env = routes.route_env
@@ -83,6 +84,11 @@ route_env = routes.route_env
     ("each", 1, "contract", True, "Stock Level", 0, None, "xlsx"),
     ("each", 1, "contract", True, "Quantity", 99, None, "csv"),
     ("each", 1, "contract", True, "Quantity", 99, None, "xlsx"),
+    # Cost-looking headers are numeric but not verified selling prices.
+    ("each", 1, "contract", False, "Unit Cost", 6.25, None, "csv"),
+    ("each", 1, "contract", False, "Unit Cost", 6.25, None, "xlsx"),
+    ("each", 1, "contract", False, "Purchase Price", 6.25, None, "csv"),
+    ("each", 1, "contract", False, "Purchase Price", 6.25, None, "xlsx"),
 ])
 def test_quote_draft_requires_consistent_selling_terms(
         route_env, tmp_path, monkeypatch, unit, pack, basis, allowed,
@@ -114,7 +120,24 @@ def test_quote_draft_requires_consistent_selling_terms(
     entry.column_count = len(frame.columns)
     entry.content_hash = hashlib.sha256(path.read_bytes()).hexdigest()
     route_env["db"].commit()
+    price_column = (
+        header if header in ("Unit Cost", "Purchase Price") else "Unit Price")
     client = route_env["client"]
+    if header in ("Unit Cost", "Purchase Price"):
+        sources_response = client.get("/api/assignments/sources")
+        assert sources_response.status_code == 200, sources_response.text
+        sources_payload = sources_response.json()
+        sources = (
+            sources_payload.get("sources", sources_payload)
+            if isinstance(sources_payload, dict) else sources_payload)
+        if isinstance(sources, dict):
+            sources = list(sources.values())
+        source = next(
+            item for item in sources
+            if item.get("dataset_name") == entry.dataset_name)
+        assert header in source["numeric_columns"]
+        assert header not in source["quote_price_columns"]
+        assert "Unit Price" in source["quote_price_columns"]
     response = client.post("/api/assignments", json={
         "objective": "Quote two SC-1 items at the contract price and draft a reply",
         "agent_id": routes._teaching_agent(route_env, "Quote analyst", "Arial", "reviewer"),
@@ -124,7 +147,7 @@ def test_quote_draft_requires_consistent_selling_terms(
         "calculation": {
             "line_items": [{"item_id": "SC-1", "quantity": 2, "unit": "each",
                             "price_basis": "contract", "pack_size": 1, "currency": "USD"}],
-            "price_lookup": {"item_column": "Item Number", "price_column": "Unit Price",
+            "price_lookup": {"item_column": "Item Number", "price_column": price_column,
                              "currency_column": "Currency"},
             "currency": "USD", "freight": "0", "tax": {"basis": "none"}},
         "deliverables": [{"kind": "document", "description": "Quote"},
@@ -353,3 +376,71 @@ def test_quote_duplicate_mapped_headers_support_arbitrary_labels(
         allowed, use_suffix,
         "test-arbitrary-mapped-{}-{}-{}-{}".format(
             header.replace(" ", "-"), first, ext, use_suffix))
+
+
+
+def _columns_for(column):
+    if column.endswith(".1"):
+        return [column.rsplit(".", 1)[0], column]
+    return [column]
+
+
+@pytest.mark.parametrize("column", [
+    "Cost.1",
+    "Unit_Cost",
+    "total",
+    "quantity",
+    "qty",
+    "MOQ",
+    "price per quantity",
+    "internal cost",
+    "landed cost",
+    "margin",
+    "freight",
+    "discount",
+])
+def test_is_quote_price_candidate_rejects_non_selling_columns(column):
+    assert not quote_rows.is_quote_price_candidate(
+        column, _columns_for(column))
+
+
+@pytest.mark.parametrize("column", [
+    "Customer Rate",
+    "Unit Price",
+    "Cost Plus Price",
+])
+def test_is_quote_price_candidate_accepts_selling_price_columns(column):
+    assert quote_rows.is_quote_price_candidate(column, [column])
+
+
+def test_lines_from_rows_refuses_cost_mapped_as_unit_price():
+    row = {
+        "Item Number": "SC-1",
+        "Description": "Widget",
+        "Unit Cost": 6.25,
+        "Quantity": 1,
+        "Unit": "each",
+        "Pack Size": 1,
+        "Price Basis": "contract",
+        "Currency": "USD",
+    }
+    columns = {
+        "item_id": "Item Number",
+        "description": "Description",
+        "unit_price": "Unit Cost",
+        "quantity": "Quantity",
+        "unit": "Unit",
+        "pack_size": "Pack Size",
+        "price_basis": "Price Basis",
+        "currency": "Currency",
+    }
+    defaults = {
+        "quantity": 1,
+        "unit": "each",
+        "pack_size": 1,
+        "price_basis": "contract",
+        "currency": "USD",
+    }
+    with pytest.raises(assignment_executor.NeedsContext):
+        quote_rows.lines_from_rows(
+            rows=[row], columns=columns, defaults=defaults)

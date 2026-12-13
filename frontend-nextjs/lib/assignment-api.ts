@@ -196,6 +196,7 @@ export interface AssignmentSource {
   kind: string;
   columns: string[];
   numeric_columns: string[];
+  quote_price_columns?: string[];
   row_count: number;
   coverage: Record<string, unknown>;
   ingested_at?: string | null;

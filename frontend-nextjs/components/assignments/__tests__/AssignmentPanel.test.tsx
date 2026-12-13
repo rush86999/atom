@@ -1203,8 +1203,9 @@ test("guided source prices require three distinct real columns and omit manual p
     source: "onedrive",
     external_id: "price-1",
     source_version: "v1",
-    columns: ["Item", "SellingPrice", "Currency", "__row_id"],
-    numeric_columns: ["SellingPrice"],
+    columns: ["Item", "SellingPrice", "Currency", "Unit Cost", "Total", "__row_id"],
+    numeric_columns: ["SellingPrice", "Unit Cost", "Total"],
+    quote_price_columns: ["SellingPrice"],
   }]);
   (apiClient.post as jest.Mock).mockImplementation(
     async (_url, request) => launchResult(request));
@@ -1254,11 +1255,22 @@ test("guided source prices require three distinct real columns and omit manual p
   const currency = screen.getByTestId(
     "assignment-quote-price-lookup-currency-column");
   expect(within(item).getAllByRole("option").map((o) => o.textContent))
-    .toEqual(["Select item column", "Item", "SellingPrice", "Currency"]);
+    .toEqual([
+      "Select item column", "Item", "SellingPrice", "Currency", "Unit Cost",
+      "Total",
+    ]);
   expect(within(price).getAllByRole("option").map((o) => o.textContent))
     .toEqual(["Select numeric price column", "SellingPrice"]);
   expect(within(currency).getAllByRole("option").map((o) => o.textContent))
-    .toEqual(["Select currency column", "Item", "SellingPrice", "Currency"]);
+    .toEqual([
+      "Select currency column", "Item", "SellingPrice", "Currency", "Unit Cost",
+      "Total",
+    ]);
+  expect(
+    screen.getByTestId("assignment-quote-price-lookup-price-column-help")
+  ).toHaveTextContent(
+    "Costs, quantities, and totals cannot serve as approved selling prices."
+  );
 
   fireEvent.change(item, { target: { value: "Item" } });
   fireEvent.change(price, { target: { value: "SellingPrice" } });

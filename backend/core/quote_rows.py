@@ -325,6 +325,48 @@ def price_term_columns(columns: Sequence[Any]) -> List[str]:
     return list(dict.fromkeys(selected))
 
 
+_NON_SELLING_QUOTE_PRICE_KEYS = frozenset({
+    "cost", "unitcost", "costprice", "internalcost", "landedcost",
+    "purchaseprice", "purchasecost", "vendorcost", "suppliercost",
+    "wholesalecost", "total", "linetotal", "grandtotal", "subtotal",
+    "extendedprice", "quantity", "qty", "tax", "taxrate", "discount",
+    "freight", "shipping", "margin"})
+
+
+def is_quote_price_candidate(
+    column: Any, columns: Optional[Sequence[Any]] = None,
+) -> bool:
+    """Return whether a column is eligible to be an approved selling price.
+
+    Eligibility only rejects headers that cannot be selling prices; it does
+    not prove that the column's values were approved.
+    """
+    if not isinstance(column, str) or not column.strip():
+        return False
+    source = list(columns or [])
+    if _price_term_kind(column, source):
+        return False
+    base = column
+    while True:
+        match = _DUPLICATE_HEADER_SUFFIX.fullmatch(base)
+        if not match:
+            break
+        dot_number, underscore_number = match.group(2), match.group(3)
+        number_text = dot_number if dot_number is not None else underscore_number
+        if number_text is None or number_text.startswith("0"):
+            break
+        if dot_number is not None and int(number_text) < 1:
+            break
+        if underscore_number is not None and int(number_text) < 2:
+            break
+        base = match.group(1)
+    if _field_key(base) in _NON_SELLING_QUOTE_PRICE_KEYS:
+        return False
+    if _price_term_kind(base, source):
+        return False
+    return True
+
+
 def _require_selected_row_terms(
     row: Mapping[Any, Any],
     *,
@@ -814,6 +856,13 @@ def resolve_price_lookup_lines(
     if not isinstance(declared_mapped, dict):
         declared_mapped = {}
 
+    if not is_quote_price_candidate(price_column, real_columns):
+        raise _price_lookup_gap(
+            "the selected price column is not an approved selling price: "
+            + str(price_column),
+            "Which real column contains the approved selling price?",
+            checked=[price_column])
+
     def mapped_headers(kind: str, literal: str) -> List[str]:
         headers: List[str] = []
         declared = declared_mapped.get(kind)
@@ -1138,6 +1187,19 @@ def lines_from_rows(
     """
     columns = dict(columns or {})
     defaults = dict(defaults or {})
+    mapped_unit_price = columns.get("unit_price")
+    if mapped_unit_price and not is_quote_price_candidate(
+        mapped_unit_price, list(columns.values())
+    ):
+        raise NeedsContext({
+            "concept": "quote_row",
+            "reason": (
+                "the employee-mapped unit_price column is not an approved "
+                f"selling price: {mapped_unit_price!r}"
+            ),
+            "question": "Which column contains the selling price for these rows?",
+            "kind": "business_decision",
+        })
     mode = str(discount_mode or "percent").strip().lower()
     if mode not in ("percent", "amount"):
         raise NeedsContext({

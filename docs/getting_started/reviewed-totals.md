@@ -71,6 +71,17 @@ price is approved for a particular customer from an item match alone.
 5. Check the document for **680.00 USD** in goods plus freight and tax.
    The document and **Download draft** should both show **788.40 USD**.
 
+If the sheet also contains **Unit Cost**, **Quantity** or **Total**, those
+columns remain available for other calculations. The quote price picker
+excludes these common headings. For example, when a unit costs you USD 6.25
+and the contract price is USD 10, two units should show USD 20 before tax
+and freight. Verify the selected column in **Price source** before sharing
+either file. A custom heading alone cannot establish what the amount means.
+
+If a saved mapping points to a cost or total, check the approved selling
+price with the record owner. Start a new quote with the correct column and
+keep the earlier assignment for review.
+
 The lookup needs a unique exact match for each item. If more than one row
 matches, confirm which entry applies before preparing another quote. If the
 currency differs, verify the source and terms. If the workbook changed,

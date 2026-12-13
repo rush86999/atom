@@ -940,11 +940,19 @@ export function AssignmentPanel({
       item.assignment.state === "completed" || item.status === "completed"
   );
   const quoteSourceColumns = realSourceColumns(selectedSource);
-  const quotePriceColumns = (selectedSource?.numeric_columns || []).filter(
+  const quoteNumericColumns = (selectedSource?.numeric_columns || []).filter(
     (column) =>
       typeof column === "string" && column !== "" && !column.startsWith("_")
       && (!quoteSourceColumns.length || quoteSourceColumns.includes(column))
   );
+  const quotePriceColumnNames = selectedSource?.quote_price_columns;
+  const quotePriceColumns = quoteNumericColumns.filter(
+    (column) =>
+      !Array.isArray(quotePriceColumnNames)
+      || quotePriceColumnNames.includes(column)
+  );
+  const quotePriceColumnsExcluded =
+    quotePriceColumns.length < quoteNumericColumns.length;
   const quoteHasClearCurrencyColumn = quoteSourceColumns.some(
     isClearCurrencyColumn
   );
@@ -2004,6 +2012,12 @@ export function AssignmentPanel({
                       matches are exact and case-sensitive. Duplicate item rows
                       or currency conflicts stop the quote; nothing is sent.
                     </p>
+                    {quotePriceColumnsExcluded && (
+                      <p data-testid="assignment-quote-price-lookup-price-column-help">
+                        Costs, quantities, and totals cannot serve as approved
+                        selling prices.
+                      </p>
+                    )}
                     <select
                       required
                       value={quotePriceMapping.item_column}
