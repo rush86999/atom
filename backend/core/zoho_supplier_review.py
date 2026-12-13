@@ -261,6 +261,7 @@ def _currency(obj, context):
 
 _VOID_RECEIPT = "void supplier receipt or linked bill"
 _BILL_LINK_REVIEW = "receipt bill link requires review"
+_RECEIPT_BILL_TOTAL_REVIEW = "receipt linked bill total requires review"
 _RECEIPT_QTY_TOTAL_REVIEW = "receipt quantity total requires review"
 _ORDER_RECEIVED_QTY_REVIEW = (
     "order received quantity does not match order quantity"
@@ -269,7 +270,9 @@ _BILL_PO_LINE_LINK_REVIEW = "bill purchase order line link requires review"
 _RECEIPT_BILL_LINE_LINK_REVIEW = "receipt bill line link requires review"
 
 
-def _check_receipt_bills(receipt, context, bill_id, organization_id):
+def _check_receipt_bills(
+    receipt, context, bill_id, organization_id, bill_total
+):
     try:
         is_billed = _bool(receipt.get("is_billed"), context + " is_billed")
     except ValueError:
@@ -301,6 +304,15 @@ def _check_receipt_bills(receipt, context, bill_id, organization_id):
         raise ValueError(_BILL_LINK_REVIEW)
     if linked_bill_id != bill_id:
         raise ValueError(_BILL_LINK_REVIEW)
+
+    raw_total = linked.get("total", _MISSING)
+    if raw_total is not _MISSING:
+        try:
+            linked_total = _decimal(raw_total, context + " linked bill total")
+        except ValueError:
+            raise ValueError(_RECEIPT_BILL_TOTAL_REVIEW)
+        if linked_total != bill_total:
+            raise ValueError(_RECEIPT_BILL_TOTAL_REVIEW)
 
 
 def _bool(value, field):
@@ -523,7 +535,7 @@ def _check_receipt_bill_line_links(item, item_id, effective, bill_by_line_id):
 
 def _map_receipts(
     receipts, order_po_id, organization_id, order_vendor_id, order_currency,
-    order_lines, bill_id, bill_by_line_id,
+    order_lines, bill_id, bill_total, bill_by_line_id,
 ):
     order_by_item = {line["item_id"]: line for line in order_lines}
     mapped = []
@@ -535,7 +547,9 @@ def _map_receipts(
         _reject_envelopes(receipt, context)
         _check_org(receipt, organization_id, context)
         _reject_void(receipt, context, void_message=_VOID_RECEIPT)
-        _check_receipt_bills(receipt, context, bill_id, organization_id)
+        _check_receipt_bills(
+            receipt, context, bill_id, organization_id, bill_total
+        )
         _reject_unexpected(receipt, context)
 
         receipt_vendor = _alias_text(
@@ -769,7 +783,7 @@ def normalize_supplier_evidence(bill, order, receipts, organization_id):
 
     receiving = _map_receipts(
         receipts, order_po_id, organization_id, order_vendor_id, currency,
-        order_lines, bill_id, bill_by_line_id,
+        order_lines, bill_id, total, bill_by_line_id,
     )
 
     result = {

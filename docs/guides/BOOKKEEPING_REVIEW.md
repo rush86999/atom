@@ -56,6 +56,10 @@ If a single connected read fails, check the reason under **Check source records*
 
 Check the bill links on each [Inventory receipt](https://www.zoho.com/inventory/api/v1/purchasereceives/). A receipt for the same order can belong to a different bill. If the receipt lists several bills, review the allocation manually. If it is marked billed but lacks a bill link, ask the record owner to confirm the allocation. A receipt with no billing information can support the quantity comparison but cannot establish which bill used it.
 
+When a [receipt lists a linked bill total](https://www.zoho.com/inventory/api/v1/purchasereceives/), compare it with the **full original total** in Books. A payment changes the outstanding balance. For example, a CAD 43 bill with CAD 2 left to pay should still show a linked total of CAD 43. If two deliveries refer to the same bill, check each reference against CAD 43. Do not add the references together.
+
+A missing total field leaves the other checks in place. A blank, invalid or conflicting total needs review. Compare the bill ID and amount in both apps before rechecking.
+
 If the receipt or its linked bill was voided, find the replacement record before continuing. Keep the old record ID with the reason for the change.
 
 Once the record owner has corrected the evidence at the source, choose **Recheck records**. Atom reads the same IDs again on the same assignment. If an ID itself was wrong, start a new review with the correct IDs. The recheck does not edit the source or post a bill.
