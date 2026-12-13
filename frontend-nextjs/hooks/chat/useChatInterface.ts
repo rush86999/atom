@@ -198,7 +198,8 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                             ? historyItem.response : {};
                         const failed = isFailedHistoryResponse(responseObject);
                         const errorCode = failed
-                            ? (optionalHistoryString(responseObject.failure_reason)
+                            ? (optionalHistoryString(responseObject.error_code)
+                                || optionalHistoryString(responseObject.failure_reason)
                                 || optionalHistoryString(responseObject.outcome))
                             : undefined;
                         const persistedModel = optionalHistoryString(responseObject.model);

@@ -39815,6 +39815,11 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                 _msg_meta["model"] = str(response.get("model"))[:120]
                             if response.get("provider"):
                                 _msg_meta["provider"] = str(response.get("provider"))[:120]
+                            if response.get("success") is False:
+                                _msg_meta["success"] = False
+                                _error_code = response.get("error_code")
+                                if isinstance(_error_code, str) and _error_code.strip():
+                                    _msg_meta["error_code"] = _error_code.strip()[:120]
                             # ANSWER AUTHORSHIP rides the SAME durable carrier
                             # as model/provider. ``agent_id`` is the effective
                             # registered persona that authored a DIRECT reply

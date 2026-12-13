@@ -82,19 +82,29 @@ def test_review_contract_requires_a_real_decision_schema(monkeypatch):
     from integrations.chat_orchestrator import ChatOrchestrator
 
     orch = ChatOrchestrator.__new__(ChatOrchestrator)
-    monkeypatch.setattr(
-        orch, "_agent_lessons",
-        lambda agent_id, text, limit=10: [{
-            "lesson": "Review the workbook and report the lowest price.",
-        }])
-    assert orch._review_contract_available(
-        "agent", "Review the prices in orders.xlsx") is False
+    calls = []
+
+    def _lessons_mock(lessons):
+        def _mock(agent_id, text, limit=10, *, include_workspace):
+            calls.append((agent_id, include_workspace))
+            return lessons
+        return _mock
 
     monkeypatch.setattr(
         orch, "_agent_lessons",
-        lambda agent_id, text, limit=10: [{
+        _lessons_mock([{
+            "lesson": "Review the workbook and report the lowest price.",
+        }]))
+    assert orch._review_contract_available(
+        "agent", "Review the prices in orders.xlsx") is False
+    assert calls == [("agent", False)]
+
+    monkeypatch.setattr(
+        orch, "_agent_lessons",
+        _lessons_mock([{
             "lesson": "Recommend routine orders; escalate exceptions.",
             "decision_options": ["Process", "Escalate"],
-        }])
+        }]))
     assert orch._review_contract_available(
         "agent", "Review O-1001 against policy") is True
+    assert calls == [("agent", False), ("agent", False)]

@@ -201,11 +201,33 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                 </Avatar>
                 <div className="flex flex-col max-w-[80%] items-start">
                     <Card className="border-amber-200 bg-amber-50 shadow-sm">
-                        <CardContent className="p-3 text-sm whitespace-pre-wrap text-amber-900">
+                        <CardContent className="p-3 text-sm whitespace-pre-wrap text-amber-900 break-words [overflow-wrap:anywhere]">
                             <Badge variant="outline" className="text-[10px] h-5 mb-2 border-amber-300 text-amber-700">
                                 Error
                             </Badge>
-                            <div>{message.content}</div>
+                            {message.errorCode === 'turn_objective_not_met' ? (
+                                <>
+                                    <div className="font-bold mb-1">Request incomplete</div>
+                                    <div className="mb-2 break-words [overflow-wrap:anywhere]">
+                                        Do not rely on this answer yet. Check the source and decision rules, then retry.
+                                    </div>
+                                    <div className="border-t border-amber-200 pt-2 mt-2 break-words [overflow-wrap:anywhere]">
+                                        {message.content}
+                                    </div>
+                                </>
+                            ) : message.errorCode === 'outcome_unconfirmed' ? (
+                                <>
+                                    <div className="font-bold mb-1">Result unconfirmed</div>
+                                    <div className="mb-2 break-words [overflow-wrap:anywhere]">
+                                        Check the destination before retrying to avoid a duplicate.
+                                    </div>
+                                    <div className="border-t border-amber-200 pt-2 mt-2 break-words [overflow-wrap:anywhere]">
+                                        {message.content}
+                                    </div>
+                                </>
+                            ) : (
+                                <div>{message.content}</div>
+                            )}
                         </CardContent>
                     </Card>
                 </div>

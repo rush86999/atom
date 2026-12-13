@@ -239,6 +239,24 @@ admin user was created on, OR the password file was regenerated.
 
 ## LLM / agent issues
 
+### Chat shows an answer inside an error card
+
+**Request incomplete** means the answer did not meet the task requirements.
+Keep it out of customer replies and approvals. For a review, check that the
+agent has the right source, the records to review and the decision rules.
+Correct the missing input before retrying. For a model check, use the
+[three-turn exercise](FIRST_STEPS.md#compare-models-in-three-turns) in a
+fresh conversation with fictional data.
+
+**Result unconfirmed** means Atom could not verify the outcome. Check the
+destination before retrying. For example, if you asked for a task, look for
+it on the target board and compare the title, owner and time. If it already
+exists, keep its link for review and avoid creating it again. If you cannot
+check the destination, ask someone with access to verify it first.
+
+Older history may show only **Error**. Keep the original request and any
+receipt available when asking for help.
+
 ### Agents return errors or "no provider configured"
 
 The [sample assignment](quick-start.md#4-load-the-sample) runs without
