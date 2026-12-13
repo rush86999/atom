@@ -73,6 +73,16 @@ If the field is read-only, ask the data owner to correct the source and
 bind the corrected file. If the data is correct but no rule covers it,
 keep the record in review unless a policy owner confirms a rule change.
 
+## Check a partial total
+
+For workbook sums and quantity × price calculations, use a period for
+decimals and commas only for groups of three digits. For example,
+`1,234.50` and `1234.50` mean the same amount. If a cell contains
+`12,50`, check the original source before correcting it. Atom flags
+the cell and excludes that row from the subtotal. Recalculate after
+the correction and check that the total is complete. A row count
+can still include a record with a missing or ambiguous amount.
+
 ## Review stock with ordered rules
 
 Use [stock.csv](../../sample-workspace/stock.csv) to classify seven fictional
@@ -154,6 +164,37 @@ operations** before trying again. **Use decisions** reads the current
 authorized assessment. Check its execution reference against the assessment
 you reviewed. If the source, rules or assessment changed, review the new
 result before using it.
+
+## Keep a workbook before and after a correction
+
+Export the table as XLSX before editing, then export it again after the
+correction. Each export has its own file and download link. Compare the
+two **Data** sheets. On each **Provenance** sheet, compare the Canvas
+revision, source version and manifest revision. The manifest identifies the
+fields and rules in effect when the workbook was created. The export audit entry includes the file’s SHA-256 digest, the
+Canvas revision and the source and manifest versions.
+
+Check the measure column before using Excel’s SUM. Canvas keeps ordinary
+amounts numeric and stores values that would lose precision as text.
+For example, a reading of `0.123456789012345678` stays exact, but Excel
+skips text cells in a range sum. Compare totals with the original data
+before relying on them.
+
+If another reviewer changes the data or rules after you open the Canvas,
+**Export XLSX** can stop before creating a file. Reload the Canvas, check
+the updated values and rules, then choose **Export XLSX** again. Reloading
+alone never starts a download.
+
+For API clients, send the revision from the capability response as
+`expected_revision`, the manifest’s `manifest_revision` and the dataset
+source’s `source_version` in the export request. A conflict returns HTTP 409.
+Older clients that send no body export the current saved state, which may
+have changed since the reviewer opened it.
+
+Canvas recognizes the ten most recent export links per table. Save any
+copies you need for longer-term review in your records system. Expiring a
+link does not delete the file from server storage. Operators should include
+the Office directory in storage monitoring and retention planning.
 
 ## Trace a correction after reopening the Canvas
 

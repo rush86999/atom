@@ -63,6 +63,8 @@ class TestSpawnSessionCanvases:
         db = Mock()
         db.add = Mock()
         db.commit = Mock()
+        db.flush = Mock()
+        db.get = Mock(return_value=None)  # no existing chat unless set by a test
         return db
 
     def _captured(self, db):
@@ -92,6 +94,63 @@ class TestSpawnSessionCanvases:
             assert canvas.created_by == "supervisor-1"
         assert len(spawned) == len(canvases)
         db.commit.assert_called_once()
+
+    def test_spawn_reuses_matching_training_chat(self):
+        from core.role_template_registry import ROLE_TEMPLATES, spawn_session_canvases
+
+        db = self._db()
+        existing = SimpleNamespace(
+            id="sess-1",
+            user_id="supervisor-1",
+            metadata_json={
+                "training_session_id": "sess-1",
+                "role_template": "sales",
+                "keep": True,
+            },
+        )
+        db.get.return_value = existing
+        session = SimpleNamespace(id="sess-1", tenant_id="t1", agent_id="a1")
+        spawned = spawn_session_canvases(
+            db, session, "supervisor-1", template=ROLE_TEMPLATES["sales"]
+        )
+
+        chat, canvases, audits = self._captured(db)
+        # Same user + same training_session_id: reuse, don't insert a duplicate.
+        assert not chat
+        assert len(canvases) == len(ROLE_TEMPLATES["sales"]["canvas_set"])
+        assert len(audits) == len(canvases)
+        # Existing role and unrelated metadata survive the reuse.
+        assert existing.metadata_json["role_template"] == "sales"
+        assert existing.metadata_json["keep"] is True
+        assert len(spawned) == len(canvases)
+
+    @pytest.mark.parametrize(
+        "user_id, training_id",
+        [
+            ("someone-else", "sess-1"),
+            ("supervisor-1", "another-session"),
+        ],
+    )
+    def test_spawn_refuses_unrelated_chat_collision(self, user_id, training_id):
+        from core.role_template_registry import ROLE_TEMPLATES, spawn_session_canvases
+
+        db = self._db()
+        db.get.return_value = SimpleNamespace(
+            id="sess-1",
+            user_id=user_id,
+            metadata_json={"training_session_id": training_id},
+        )
+        session = SimpleNamespace(id="sess-1", tenant_id="t1", agent_id="a1")
+
+        with pytest.raises(ValueError):
+            spawn_session_canvases(
+                db, session, "supervisor-1", template=ROLE_TEMPLATES["sales"]
+            )
+
+        _, canvases, audits = self._captured(db)
+        assert not canvases
+        assert not audits
+        db.commit.assert_not_called()
 
     def test_spawn_empty_template_returns_empty(self):
         from core.role_template_registry import spawn_session_canvases

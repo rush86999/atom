@@ -251,8 +251,12 @@ def _blank(value: Any) -> bool:
 def _dec(value: Any) -> Optional[Decimal]:
     if _blank(value):
         return None
+    text = str(value).strip()
+    if "," in text and re.fullmatch(
+            r"[-+]?\d{1,3}(?:,\d{3})*(?:\.\d+)?", text) is None:
+        return None
     try:
-        parsed = Decimal(str(value).replace(",", "").strip())
+        parsed = Decimal(text.replace(",", ""))
     except (InvalidOperation, ValueError):
         return None
     return parsed if parsed.is_finite() else None
@@ -480,12 +484,14 @@ def _aggregate_generic(
         "rows": rows,
         "coverage": coverage or {},
     }
-    result["block"] = _render(result)
+    result["block"] = _render_generic(result, currency_column=currency_column)
     result["answer"] = result["block"].split("\n", 1)[1]
     return result
 
 
-def _render_generic(result: Dict[str, Any]) -> str:
+def _render_generic(
+        result: Dict[str, Any], *,
+        currency_column: Any = ...) -> str:
     file_name = result.get("file_name") or ""
     sheet = result.get("sheet") or ""
     operation = result.get("operation") or "sum"
@@ -517,13 +523,25 @@ def _render_generic(result: Dict[str, Any]) -> str:
             f"{coverage.get('source_row_count')} rows — no complete total "
             "can be certified from this copy.")
     subtotals = result.get("subtotals") or {}
+    neutral_currency = (
+        not currency_column
+        and len(subtotals) == 1
+        and "(unstated)" in subtotals
+    )
     if subtotals:
-        lines.append("| Currency | Rows | Value |")
-        lines.append("|---|---:|---:|")
+        if neutral_currency:
+            lines.append("| Rows | Value |")
+            lines.append("|---:|---:|")
+        else:
+            lines.append("| Currency | Rows | Value |")
+            lines.append("|---|---:|---:|")
         for currency in sorted(subtotals):
             row = subtotals[currency]
-            lines.append(
-                f"| {currency} | {row['rows']} | {row['value']} |")
+            if neutral_currency:
+                lines.append(f"| {row['rows']} | {row['value']} |")
+            else:
+                lines.append(
+                    f"| {currency} | {row['rows']} | {row['value']} |")
     gaps = result.get("gaps") or []
     if gaps:
         lines.append("Gaps:")
@@ -536,12 +554,14 @@ def _render_generic(result: Dict[str, Any]) -> str:
         lines.append("Completeness: complete. All selected rows had required inputs.")
     else:
         if subtotals:
+            if neutral_currency:
+                known = "; ".join(
+                    f"{v['value']}" for cur, v in sorted(subtotals.items()))
+            else:
+                known = "; ".join(
+                    f"{v['value']} {cur}" for cur, v in sorted(subtotals.items()))
             lines.append(
-                "Known subtotal (complete rows only): "
-                + "; ".join(
-                    f"{v['value']} {cur}" for cur, v in sorted(subtotals.items())
-                )
-            )
+                "Known subtotal (complete rows only): " + known)
         lines.append(
             "Completeness: INCOMPLETE. Complete/grand total withheld: "
             + (f"{len(gaps)} required-input gap(s)." if gaps
@@ -554,9 +574,12 @@ def _render_generic(result: Dict[str, Any]) -> str:
                 lines.append(
                     f"- row {row['row']} ({row['identity']}): counted")
             else:
+                value = f"{row['value']}"
+                if not neutral_currency:
+                    value += f" {row['currency']}"
                 lines.append(
                     f"- row {row['row']} ({row['identity']}): "
-                    f"{row['value']} {row['currency']}"
+                    f"{value}"
                     + (f" [{row.get('value_cell')}]" if row.get("value_cell") else ""))
         remaining = len(result["rows"]) - len(shown)
         if remaining > 0:

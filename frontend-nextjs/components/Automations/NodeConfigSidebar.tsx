@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import {
     X,
-    Save,
     Info,
     Zap,
     ChevronDown,
@@ -108,6 +107,49 @@ const applyActionPropDefaults = (
     });
     return withDefaults || config;
 };
+
+const parseList = (raw: string) => raw.split(',').map((item) => item.trim());
+
+const ArrayTextarea = ({ value, onChange, placeholder, displayName }: {
+    value: unknown; onChange: (value: string[]) => void; placeholder?: string; displayName: string;
+}) => {
+    const formatted = Array.isArray(value) ? value.join(', ') : String(value ?? '');
+    const [draft, setDraft] = useState<string | null>(null);
+    useEffect(() => {
+        setDraft(current => {
+            if (current !== null && parseList(current).join(', ') !== formatted) return null;
+            return current;
+        });
+    }, [formatted]);
+    return (
+        <Textarea
+            value={draft ?? formatted}
+            onChange={(event) => {
+                const next = event.target.value;
+                setDraft(next);
+                onChange(parseList(next));
+            }}
+            onBlur={() => setDraft(null)}
+            placeholder={placeholder || 'Item 1, Item 2...'}
+            aria-label={`${displayName} (List)`}
+            className="text-sm min-h-[60px]"
+        />
+    );
+};
+const ArrayFieldInput = ({ value, onChange, displayName, required, placeholder, description }: {
+    value: unknown; onChange: (value: string[]) => void; displayName: string;
+    required?: boolean; placeholder?: string; description?: React.ReactNode;
+}) => (
+    <div className="space-y-1.5">
+        <Label className="text-xs font-semibold flex items-center gap-1">
+            {displayName} (List)
+            {required && <span className="text-red-500">*</span>}
+        </Label>
+        <ArrayTextarea value={value} onChange={onChange} placeholder={placeholder} displayName={displayName} />
+        <p className="text-[10px] text-gray-500 dark:text-gray-400">Comma-separated values</p>
+        {description && <p className="text-[10px] text-gray-500 dark:text-gray-400">{description}</p>}
+    </div>
+);
 
 const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     selectedNode,
@@ -500,23 +542,16 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                         />
                     </div>
                 );
-            case 'ARRAY':
-                // Simple array implementation (comma separated for now, could be better)
-                return (
-                    <div className="space-y-1.5">
-                        <Label className="text-xs font-semibold flex items-center gap-1">
-                            {displayName} (List)
-                            {prop.required && <span className="text-red-500">*</span>}
-                        </Label>
-                        <Textarea
-                            value={Array.isArray(value) ? value.join(', ') : value}
-                            onChange={(e) => handleInputChange(key, e.target.value.split(',').map((s: string) => s.trim()))}
-                            placeholder={prop.placeholder || "Item 1, Item 2..."}
-                            className="text-sm min-h-[60px]"
-                        />
-                        <p className="text-[10px] text-gray-500 dark:text-gray-400">Comma-separated values</p>
-                    </div>
-                );
+            case 'ARRAY': return (
+                <ArrayFieldInput key={`${selectedNode?.id ?? ''}:${key}`}
+                    value={value}
+                    onChange={(nextValue) => handleInputChange(key, nextValue)}
+                    displayName={displayName}
+                    required={prop.required}
+                    placeholder={prop.placeholder}
+                    description={typeof prop.description === 'string' ? prop.description : undefined}
+                />
+            );
             case 'OBJECT':
             case 'JSON_OBJECT':
                 return (
@@ -607,7 +642,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                         <p className="text-[10px] text-gray-500 dark:text-gray-400 font-medium uppercase tracking-wider">{selectedNode.type}</p>
                     </div>
                 </div>
-                <Button variant="ghost" size="icon" onClick={onClose} className="h-8 w-8 rounded-full">
+                <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label="Close step settings" className="h-8 w-8 rounded-full">
                     <X className="h-4 w-4" />
                 </Button>
             </div>
@@ -733,15 +768,12 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
 
             {/* Footer */}
             <div className="p-4 border-t bg-gray-50 dark:bg-gray-800/80 mt-auto">
-                <div className="flex gap-2">
-                    <Button variant="outline" className="flex-1 h-9 text-xs" onClick={onClose}>
-                        Cancel
-                    </Button>
-                    <Button className="flex-1 h-9 text-xs bg-purple-600 hover:bg-purple-700" onClick={onClose}>
-                        <Save className="h-3 w-3 mr-1.5" />
-                        Save Step
-                    </Button>
-                </div>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+                    Edits stay in this draft. Select Save in the workflow toolbar to keep them.
+                </p>
+                <Button type="button" className="w-full h-9 text-xs bg-purple-600 hover:bg-purple-700" onClick={onClose}>
+                    Done
+                </Button>
             </div>
 
             {/* Manage Connections Modal */}

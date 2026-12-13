@@ -41,12 +41,19 @@ on each branch. For instance, test a quote-review category with a notification
 to yourself before attaching a connected action. The starter runs manually
 and sends in-app notifications to its caller.
 
+### Editing a step
+
+Each field updates the workflow draft as you type. **Done** and the close button
+both keep those edits in the draft. To correct a value, reopen the step and
+edit it before selecting **Save** in the workflow toolbar. Reopen the saved
+workflow to check the change before running it.
+
 ## Create a follow-up goal
 
 1. Open **Visual Builder**. Search for **Atom Goals** and select **Create Goal**.
 2. Open the new step. Enter a title such as “Review workshop attendance” and
    a target date in `YYYY-MM-DD` format.
-3. Choose **Save Step**, then **Save**. Reopen the workflow in **My Workflows**
+3. Choose **Done**, then **Save** in the workflow toolbar. Reopen the workflow in **My Workflows**
    to check the title and date before running it.
 
 The step creates a goal in your Atom workspace when the workflow runs.
@@ -174,7 +181,7 @@ The server needs a public HTTPS callback base in `ATOM_PUBLIC_WEBHOOK_BASE_URL` 
 ### Forward emails with a matching subject
 
 1. Add and connect a **New email** trigger as described above. Use the Outlook account whose inbox should drive this rule.
-2. Add **Outlook → Forward Email**, and connect it to the trigger. For **Message ID**, use `${input.event.payload.message_id}`. Enter the email addresses in **To recipients (List)** as comma-separated values, then select **Save Step**.
+2. Add **Outlook → Forward Email**, and connect it to the trigger. For **Message ID**, use `${input.event.payload.message_id}`. Enter the email addresses in **To recipients (List)** as comma-separated values, then select **Done**.
 3. On the connection from the trigger to the forward action, select **Add condition**. Enter `${input.event.payload.subject} == 'invoice'` and select **Apply**. This expression matches the exact subject `invoice`.
 4. Select **Save** on the workflow. Reopen the workflow to check the connection condition and recipient list. After a matching event arrives, review the workflow run for the forwarding result. **Provider accepted** means Outlook accepted the request. Recipient delivery requires its own confirmation.
 

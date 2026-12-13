@@ -389,4 +389,28 @@ describe("CanvasCapabilityPanel guided decision rules", () => {
     expect(screen.getByTestId("capability-guided-policy")).toHaveValue(policyBefore);
   });
 
+  it("reload presents updated policy after a stale export before retry", async () => {
+    const snap = (version: string) => {
+      const state = deterministicState(`policy ${version}`);
+      return {
+        ...state,
+        manifest: { ...state.manifest, manifest_revision: version },
+        dataset: { ...state.dataset, source: { source_version: "s1" } },
+      };
+    };
+    (apiClient.get as jest.Mock)
+      .mockResolvedValueOnce({ data: snap("old") })
+      .mockResolvedValue({ data: snap("new") });
+    (apiClient.post as jest.Mock).mockRejectedValue({
+      response: { status: 409, data: { error: { code: "stale_manifest", message: "Rules changed" } } },
+    });
+    render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+    await screen.findByTestId("capability-effective");
+    fireEvent.click(screen.getByRole("button", { name: /Data operations/i }));
+    expect(screen.getByTestId("capability-guided-policy")).toHaveValue("policy old");
+    fireEvent.click(screen.getByTestId("capability-export"));
+    fireEvent.click(await screen.findByTestId("capability-export-reload"));
+    await waitFor(() => expect(screen.getByTestId("capability-guided-policy")).toHaveValue("policy new"));
+    expect(apiClient.post).toHaveBeenCalledTimes(1);
+  });
 });

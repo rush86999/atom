@@ -283,6 +283,52 @@ describe('TrainingPanel', () => {
     );
   });
 
+  test('supervisor feedback expands from the completed summary', async () => {
+    const feedback = 'Strong triage.\nThiswordisverylongandshouldwrapinsidethepanelwithoutoverflowing.';
+    mockApi.getCanvasTrainingContext.mockResolvedValue(
+      makeContext({
+        linked_session: {
+          ...makeContext().linked_session!,
+          status: 'completed',
+          supervisor_feedback: feedback,
+        },
+      })
+    );
+    render(<TrainingPanel canvasId="cv-1" />);
+
+    const summary = await screen.findByText('Supervisor feedback');
+    const details = summary.closest('details');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+
+    summary.click();
+    expect(details).toHaveAttribute('open');
+
+    const feedbackText = screen.getByTestId('supervisor-feedback-text');
+    expect(feedbackText.textContent).toBe(feedback);
+    expect(feedbackText.className).toContain('whitespace-pre-wrap');
+    expect(feedbackText.className).toContain('break-words');
+  });
+
+  test('non-supervisor does not see supervisor feedback', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(
+      makeContext({
+        viewer_is_supervisor: false,
+        linked_session: {
+          ...makeContext().linked_session!,
+          status: 'completed',
+          supervisor_feedback: 'Private supervisor note.',
+        },
+      })
+    );
+    render(<TrainingPanel canvasId="cv-1" />);
+
+    await waitFor(() => screen.getByTestId('training-agent-name'));
+    expect(screen.queryByTestId('supervisor-feedback')).not.toBeInTheDocument();
+    expect(screen.queryByText('Supervisor feedback')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Private supervisor note/)).not.toBeInTheDocument();
+  });
+
   test('completion is gated on recorded evidence', async () => {
     mockApi.getCanvasTrainingContext.mockResolvedValue(
       makeContext({
