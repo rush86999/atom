@@ -143,6 +143,13 @@ price is approved for a particular customer from an item match alone.
 5. Check the document for **680.00 USD** in goods plus freight and tax.
    The document and **Download draft** should both show **788.40 USD**.
 
+If freight or tax still needs confirmation, leave that amount blank. Atom
+reads the price source and asks for each missing amount before making the
+quote and reply available. Answer with an amount and the quote currency,
+such as `20.00 USD`. Use `0 USD` when the charge does not apply to that
+USD quote. The same assignment records the answers and continues after
+both terms are available.
+
 Compare the unit price with the source even when the total looks right.
 For example, 1,000 units at 0.004 USD each should show **0.004 USD** per
 unit and **4.00 USD** for the line before discounts. Unit prices keep the
