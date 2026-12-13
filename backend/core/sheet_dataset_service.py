@@ -840,18 +840,9 @@ def _xlsx_raw_grid_frames(content: bytes) -> List[tuple]:
                         break
                     if len(grid[rn]) < 2 or not _header_like(rn):
                         break
+                    from core.header_terms import has_header_label
                     vals = [str(v).strip() for v in grid[rn].values() if str(v).strip()]
-                    has_label = any(
-                        re.search(
-                            r"id|name|code|sku|item|model|part|product|description|"
-                            r"date|time|status|version|quantity|qty|stock|weight|"
-                            r"price|cost|amount|value|rate|lead|expiry|expiration|"
-                            r"certification|organization|company|minimum|required",
-                            value,
-                            re.IGNORECASE,
-                        )
-                        for value in vals
-                    )
+                    has_label = has_header_label(vals)
                     if not has_label:
                         break
                     header_rows.append(rn)
@@ -972,6 +963,8 @@ def _frame_coverage(df) -> Dict[str, Any]:
 def _frame_with_inferred_headers(df):
     import pandas as pd
 
+    from core.header_terms import has_header_label
+
     raw = df.copy()
     values = raw.to_numpy(dtype=object)
     primary = None
@@ -1000,17 +993,7 @@ def _frame_with_inferred_headers(df):
                 bool(re.fullmatch(r"[-+]?\d+(?:\.\d+)?", value))
                 for value in nonempty
             )
-            has_label = any(
-                re.search(
-                    r"id|name|code|sku|item|model|part|product|description|"
-                    r"date|time|status|version|quantity|qty|stock|weight|"
-                    r"price|cost|amount|value|rate|lead|expiry|expiration|"
-                    r"certification|organization|company|minimum|required",
-                    value,
-                    re.IGNORECASE,
-                )
-                for value in nonempty
-            )
+            has_label = has_header_label(nonempty)
             if numeric > max(1, int(len(nonempty) * 0.4)) or not has_label:
                 break
             header_indices.append(index)
