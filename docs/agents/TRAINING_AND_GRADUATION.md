@@ -38,6 +38,15 @@ and any role-specific canvases with the audit entries.
 
 The **Original training plan** shows the lesson as it was assigned.
 Open **Training** to see the current lesson, evidence and review controls.
+
+As the assigned supervisor, use **Save lesson** to update a scheduled or
+in-progress lesson. Sending a task in Canvas or Approvals sends it to the
+training chat and adds it to the saved plan. Save any other edits separately.
+If the task reached chat but the lesson save failed, check the task list
+and use **Save lesson** while the session is active. Sending it again could
+give the agent the same assignment twice. Completed and cancelled lessons
+are locked. Editing a lesson does not count as evidence of completed work.
+
 New sessions use UTC for the evidence window. A work run that started before
 approval or has a future start time does not count toward the current grade.
 
