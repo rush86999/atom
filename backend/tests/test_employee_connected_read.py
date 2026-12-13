@@ -477,3 +477,108 @@ def test_corrected_bill_rechecks_original_records(
     assert "correction_note" not in stored[updated["operation_id"]]
     assert "correction_note" not in stored[updated["operation_id"]]["receipt"]
     assert "correction_note" not in public[1]
+
+
+def test_failed_rechecks_stop_before_exhaustion(
+        route_env, monkeypatch):
+    bill = _bill(total=44)
+    order = _order()
+    receipt = _receipt()
+    reads = _patch_reads(
+        monkeypatch, bill=bill, order=order, receipts={"11": receipt})
+
+    async def propose(context, **kwargs):
+        return {"proposal": _proposal(ARGS), "source": "controlled_proposal",
+                "technical_fallback": False, "errors": []}
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    start = client.post("/api/assignments/from-objective", json=_request())
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+    plan = start.json()["assignment"]["assignment"]
+    step, = plan["steps"]
+    step_id = step["step_id"]
+    assert plan["status"] == "failed"
+    assert step["status"] == "failed"
+    assert step["attempts"] == 0
+    assert len(reads) == 3
+
+    def get_step():
+        response = client.get(f"/api/assignments/{run_id}")
+        assert response.status_code == 200, response.text
+        status = response.json().get("assignment") or response.json()
+        if "steps" not in status:
+            status = status["assignment"]
+        return next(item for item in status["steps"]
+                    if item["step_id"] == step_id)
+
+    assert get_step()["rechecks_remaining"] == 2
+
+    path = f"/api/assignments/{run_id}/retry/{step_id}"
+    first_note = "First recheck still sees the bad total."
+    first = client.post(path, json={
+        "reason": "Recheck the uncorrected bill",
+        "expected_operation_id": step["operation_id"],
+        "correction_note": first_note,
+    })
+    assert first.status_code == 200, first.text
+    first_step, = first.json()["assignment"]["steps"]
+    assert first_step["status"] == "failed"
+    assert first_step["attempts"] == 1
+    assert first_step["operation_id"] != step["operation_id"]
+    assert get_step()["rechecks_remaining"] == 1
+
+    second_note = "Second recheck still sees the bad total."
+    second = client.post(path, json={
+        "reason": "Recheck the uncorrected bill again",
+        "expected_operation_id": first_step["operation_id"],
+        "correction_note": second_note,
+    })
+    assert second.status_code == 200, second.text
+    second_step, = second.json()["assignment"]["steps"]
+    assert second_step["status"] == "failed"
+    assert second_step["attempts"] == 2
+    assert second_step["operation_id"] != first_step["operation_id"]
+    assert get_step()["rechecks_remaining"] == 0
+
+    latest_operation_id = second_step["operation_id"]
+    third_note = "This note must never be recorded."
+    denied = client.post(path, json={
+        "reason": "Recheck after the budget is exhausted",
+        "correction_note": third_note,
+        "expected_operation_id": latest_operation_id,
+    })
+    assert denied.status_code == 409
+    assert "exhausted" in denied.text
+
+    denied_missing_reference = client.post(path, json={})
+    assert denied_missing_reference.status_code == 409
+    assert "exhausted" in denied_missing_reference.text
+
+    unchanged = get_step()
+    assert unchanged["operation_id"] == latest_operation_id
+    assert unchanged["attempts"] == 2
+    assert unchanged["rechecks_remaining"] == 0
+
+    state = route_env["lifecycle"].get_task(run_id)
+    note_texts = [
+        op["correction_note"]["text"] for op in state["operations"]
+        if op.get("correction_note")]
+    assert note_texts == [first_note, second_note]
+    assert note_texts[0] != note_texts[1]
+    assert third_note not in note_texts
+
+    latest = client.get(f"/api/assignments/{run_id}")
+    assert latest.status_code == 200
+    public = [op for op in latest.json()["operations"]
+              if op["step_id"] == step_id and op["type"] == "retrieve"]
+    assert public[-1]["operation_id"] == latest_operation_id
+    assert all((op.get("correction_note") or {}).get("text") != third_note
+               for op in public)
+
+    assert bill["total"] == 44
+    assert len(reads) == 9
+    assert reads[:3] == reads[3:6] == reads[6:]
+    assert route_env["calls"]["send"] == 0

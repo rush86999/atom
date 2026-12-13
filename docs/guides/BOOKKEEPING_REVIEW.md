@@ -82,6 +82,8 @@ Once the record owner has corrected the evidence at the source, you can add a **
 
 Choose **Recheck records**. Atom reads the same IDs again on the same assignment. If an ID itself was wrong, start a new review with the correct IDs. The recheck does not edit the source or post a bill.
 
+If a recheck still fails, compare the latest failure with the earlier one. Each note stays with the attempt it explains. When no rechecks remain, fix the source records and start a new review. Keep the earlier assignment ID with the new review for reference.
+
 Expand **Read history** to distinguish the earlier failed attempt from the new one. Each has its own operation ID. For new reviews, the failed attempt also identifies a mismatch in the bill’s tax breakdown, the bill total, either subtotal, or the order’s tax amount, tax inclusion, freight or total when Atom detected one of those discrepancies. Use the failed entry to see whether to check a line identifier, the link from the bill to the order, the link from a receipt to the bill, or a voided record. Earlier attempts and other failure types may show only the status and ID. Keep the original source documents and correction notes for the exact figures. A successful read confirms access to the record. Check the calculation and sources separately before approving any business action.
 
 ### Calling the action directly

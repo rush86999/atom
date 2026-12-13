@@ -4895,6 +4895,42 @@ test("accountant review note flags unavailable versions for recheck", async () =
   expect(draft.value).toContain("Recheck sources marked Version unavailable before filing.");
 });
 
+test("shows the recheck limit guidance and keeps the failure message when no rechecks remain", async () => {
+  const failed = JSON.parse(JSON.stringify(detail));
+  failed.assignment.status = "failed";
+  failed.assignment.steps = [{
+    ...failed.assignment.steps[0], step_id: "review", status: "failed",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-one", rechecks_remaining: 0,
+    failure: {message: "registered action connected.example did not apply: bill total does not reconcile"},
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  expect(await screen.findByText("bill total does not reconcile")).toBeVisible();
+  expect(screen.getByText(/recheck limit reached/i)).toBeVisible();
+  expect(screen.getByText(/kept for history/i)).toBeVisible();
+  expect(screen.queryByLabelText(/correction note/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", {name: "Recheck records"})).not.toBeInTheDocument();
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
+});
+
+test("warns when exactly one recheck remains", async () => {
+  const failed = JSON.parse(JSON.stringify(detail));
+  failed.assignment.status = "failed";
+  failed.assignment.steps = [{
+    ...failed.assignment.steps[0], step_id: "review", status: "failed",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-one", rechecks_remaining: 1,
+    failure: {message: "registered action connected.example did not apply: bill total does not reconcile"},
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  expect(await screen.findByText(/one recheck left/i)).toBeVisible();
+  expect(screen.getByLabelText(/correction note/i)).toBeVisible();
+  expect(screen.getByRole("button", {name: "Recheck records"})).toBeVisible();
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
+});
+
 test("rechecks the failed read once against the displayed operation", async () => {
   const failed = JSON.parse(JSON.stringify(detail));
   failed.assignment.status = "failed";

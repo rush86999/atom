@@ -12,6 +12,7 @@ export interface AssignmentStep {
   recovery_class: string;
   operation_id: string | null;
   attempts: number;
+  rechecks_remaining?: number;
   result_summary: string | null;
   result_value?: string | null;
   result_unit?: string | null;

@@ -4033,41 +4033,55 @@ export function AssignmentPanel({
             const rawMessage = String(s.failure?.message || "The source records could not be verified.");
             const cleanedMessage = rawMessage.replace(/^registered action [\s\S]*? did not apply:\s*/i, "");
             const message = cleanedMessage.length > 240 ? `${cleanedMessage.slice(0, 240)}…` : cleanedMessage;
+            const rechecksRemaining = s.rechecks_remaining;
             return (
               <div key={s.step_id} className="mb-2 rounded border border-amber-300 bg-amber-50 p-2">
                 <p className="font-medium text-amber-900">Check source records</p>
                 <p className="text-[10px] text-amber-800">{message}</p>
-                <p className="text-[10px] text-amber-800">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
-                <div className="mt-1 space-y-1">
-                  <label className="block text-[10px] font-medium text-amber-900" htmlFor={`correction-note-${s.step_id}`}>
-                    Correction note (optional)
-                  </label>
-                  <textarea
-                    id={`correction-note-${s.step_id}`}
-                    key={`${detail.run_id}:${s.operation_id}`}
-                    ref={correctionNoteRef}
-                    maxLength={300}
-                    rows={2}
-                    className="w-full rounded border border-amber-300 bg-white p-1 text-[10px] text-amber-900"
-                    placeholder="What changed? Do not include sensitive details."
-                  />
-                  <Button
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => {
-                      const correctionNote = correctionNoteRef.current?.value.trim();
-                      act(
-                        () =>
-                          correctionNote
-                            ? recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id), correctionNote)
-                            : recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id)),
-                        detail.run_id
-                      );
-                    }}
-                  >
-                    Recheck records
-                  </Button>
-                </div>
+                {rechecksRemaining === 0 ? (
+                  <p className="text-[10px] text-amber-800" role="status">
+                    Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.
+                  </p>
+                ) : (
+                  <>
+                    {rechecksRemaining === 1 && (
+                      <p className="text-[10px] font-medium text-amber-800" role="status">
+                        One recheck left.
+                      </p>
+                    )}
+                    <p className="text-[10px] text-amber-800">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
+                    <div className="mt-1 space-y-1">
+                      <label className="block text-[10px] font-medium text-amber-900" htmlFor={`correction-note-${s.step_id}`}>
+                        Correction note (optional)
+                      </label>
+                      <textarea
+                        id={`correction-note-${s.step_id}`}
+                        key={`${detail.run_id}:${s.operation_id}`}
+                        ref={correctionNoteRef}
+                        maxLength={300}
+                        rows={2}
+                        className="w-full rounded border border-amber-300 bg-white p-1 text-[10px] text-amber-900"
+                        placeholder="What changed? Do not include sensitive details."
+                      />
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          const correctionNote = correctionNoteRef.current?.value.trim();
+                          act(
+                            () =>
+                              correctionNote
+                                ? recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id), correctionNote)
+                                : recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id)),
+                            detail.run_id
+                          );
+                        }}
+                      >
+                        Recheck records
+                      </Button>
+                    </div>
+                  </>
+                )}
               </div>
             );
           })}

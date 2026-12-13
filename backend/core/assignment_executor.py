@@ -219,6 +219,38 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _failed_single_registered_read_step(assignment, step):
+    """Whether ``step`` is the sole failed registry read in ``assignment``."""
+    if not step or not step.get("operation_id"):
+        return False
+    steps = assignment.get("steps") or []
+    return bool(
+        assignment.get("status") == "failed"
+        and step.get("status") == "failed"
+        and len(steps) == 1
+        and step.get("effect") == "read_only"
+        and step.get("adapter") == "action.registry"
+        and step.get("operation_type") == "retrieve"
+    )
+
+
+def _step_attempt_limit(assignment, step):
+    """Effective attempt ceiling, honouring the assignment's budget."""
+    return int(
+        step.get("max_attempts")
+        or (assignment.get("budget") or {}).get("max_attempts_per_step")
+        or 3)
+
+
+def _step_rechecks_remaining(assignment, step):
+    """How many further rechecks are still permitted for ``step``."""
+    return max(
+        0,
+        _step_attempt_limit(assignment, step)
+        - int(step.get("attempts") or 0)
+        - 1)
+
+
 #: One-shot bounded wakes for accepted-evidence claims whose recorded owner
 #: cannot finish them (crashed after claiming, before continuation). Keyed by
 #: run id so concurrent boots do not pile up duplicate waits. This is an
@@ -2938,6 +2970,12 @@ class AssignmentExecutor:
         steps = assignment.get("steps") or []
         steps_by_id = {
             step.get("step_id"): step for step in steps}
+        for projected_step in projected.get("steps") or []:
+            step = steps_by_id.get(projected_step.get("step_id"))
+            if step is not None and _failed_single_registered_read_step(
+                    assignment, step):
+                projected_step["rechecks_remaining"] = (
+                    _step_rechecks_remaining(assignment, step))
         plan_revision = assignment.get("plan_revision")
         required = [step for step in steps if step.get("required", True)]
         projected["progress"] = {
@@ -6536,18 +6574,14 @@ class AssignmentExecutor:
             step = step_by_id(assignment, step_id)
             if step is None:
                 raise AssignmentError(f"unknown step {step_id!r}")
+            operation_id = step.get("operation_id")
+            recheckable = _failed_single_registered_read_step(
+                assignment, step)
             if expected_operation_id is not None:
-                operation_id = step.get("operation_id")
-                steps = assignment.get("steps") or []
                 if (
                     not operation_id
                     or operation_id != expected_operation_id
-                    or assignment.get("status") != "failed"
-                    or step.get("status") != "failed"
-                    or len(steps) != 1
-                    or step.get("effect") != "read_only"
-                    or step.get("adapter") != "action.registry"
-                    or step.get("operation_type") != "retrieve"
+                    or not recheckable
                 ):
                     raise AssignmentError(
                         "The reviewed operation no longer matches "
@@ -6559,11 +6593,17 @@ class AssignmentExecutor:
             # that never reached the adapter.
             budget_blocked = (
                 failure.get("reason") == "assignment_budget_exhausted")
-            if (not budget_blocked
-                    and int(step.get("attempts") or 0) >= int(
-                        step.get("max_attempts") or 3)):
-                raise AssignmentError(
-                    f"step {step_id} exhausted its attempt budget")
+            attempts = int(step.get("attempts") or 0)
+            if not budget_blocked:
+                if recheckable:
+                    # Reserve the next attempt before recording a correction
+                    # note or clearing the reviewed operation id.
+                    if attempts + 1 >= _step_attempt_limit(assignment, step):
+                        raise AssignmentError(
+                            f"step {step_id} exhausted its attempt budget")
+                elif attempts >= int(step.get("max_attempts") or 3):
+                    raise AssignmentError(
+                        f"step {step_id} exhausted its attempt budget")
             note = (correction_note or "").strip()
             if note:
                 if not expected_operation_id or not reviewer_id:
