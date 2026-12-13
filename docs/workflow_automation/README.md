@@ -58,11 +58,27 @@ condition can run both actions. Manual review here catches messages with
 no matching category. A configured category without its own connection
 can go unhandled.
 
-Use the exact category spelling, including spaces. For example, a service
-team could use `quote review` and `service request`. Start with three
-notifications to yourself. Test one example for each destination and
-check that the downloaded receipt shows only the intended branch as
-matched. The starter runs manually until you configure an event source.
+Use the exact category spelling, including spaces. When you rename a
+category, update its connection condition too. Start with notifications
+to yourself and check the run receipt for each destination.
+
+### Test a message that mentions the right topic but asks for something else
+
+“Please move the quote review meeting to Friday” asks for a schedule
+change. In a synthetic test, DeepSeek Flash classified a message like this
+as `quote review`. With the more specific labels below, it sent the
+meeting request to review and recognized both business requests.
+
+| Try this request | Expected category |
+| --- | --- |
+| Check the price and terms in my draft quote before I reply. | `check prices and terms in a draft quote` |
+| Arrange service for our leaking pump. The quote was approved last month. | `arrange equipment service` |
+| Move the quote review meeting to Friday. No changes to the quote are needed. | No match, send to manual review |
+
+These examples used the workflow prompt through the OpenCode Go CLI.
+Test your configured model with your own examples before enabling a
+connected action. Check the category as well as the branch. A valid
+category can still be the wrong choice.
 
 ## Create a follow-up goal
 
