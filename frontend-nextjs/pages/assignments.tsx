@@ -12,7 +12,7 @@ export default function AssignmentsPage() {
       <Head>
         <title>Assignments · ATOM</title>
       </Head>
-      <main className="mx-auto max-w-3xl p-6">
+      <main className="mx-auto max-w-3xl p-4 sm:p-6">
         <h1 className="mb-4 text-lg font-semibold">Assignments</h1>
         <p className="mb-4 text-sm text-muted-foreground">
           See saved progress, review results, and respond when an assignment
