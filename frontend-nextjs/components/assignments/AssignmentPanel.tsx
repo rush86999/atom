@@ -867,7 +867,7 @@ export function AssignmentPanel({
       }
     } catch (err) {
       if (request === sourceRequest.current) {
-        setError(userFacingError(err, "Could not load the data catalog"));
+        setSourceSearchError(userFacingError(err, "Could not load the data catalog"));
       }
     } finally {
       if (request === sourceRequest.current) setSourcesLoading(false);
@@ -1793,16 +1793,18 @@ export function AssignmentPanel({
             type="file"
             data-testid="assignment-source-upload"
             aria-label="Upload an authorized source"
+            disabled={busy}
             onChange={async (event) => {
               const file = event.target.files?.[0];
               if (!file) return;
+              setNotice(null);
               setBusy(true);
               setError(null);
               try {
                 await uploadAssignmentSource(file);
                 await refreshSources();
                 setNotice(
-                  `Uploaded ${file.name}; it is now selectable.`);
+                  `Uploaded ${file.name}. Check the selected file and sheet before starting. If missing, refresh or search for it.`);
               } catch (err) {
                 setError(userFacingError(err, "Source upload failed"));
               } finally {
