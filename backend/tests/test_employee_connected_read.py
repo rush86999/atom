@@ -4,7 +4,7 @@ import copy
 import pytest
 
 from tests import test_assignment_routes as assignment_fixtures
-from tests.test_zoho_supplier_review import _bill, _patch_reads
+from tests.test_zoho_supplier_review import _bill, _order, _patch_reads
 
 route_env = assignment_fixtures.route_env
 
@@ -259,9 +259,23 @@ def test_tax_included_in_review_total_and_bounded_fields():
         assert _review_breakdown({**fields, **invalid}, "40.00") is None
 
 
-def test_corrected_bill_rechecks_original_records(route_env, monkeypatch):
-    bill = _bill(total=44)
-    reads = _patch_reads(monkeypatch, bill=bill)
+@pytest.mark.parametrize("bill_total, order_values, correction, message, review_code", [
+    (44, {}, {}, "bill total does not reconcile", "bill_total_mismatch"),
+    (43, {"total": 44}, {"total": 43},
+     "order total conflicts with bill", "order_total_mismatch"),
+    (43, {"shipping_charge": 6}, {"shipping_charge": 5},
+     "order shipping_charge conflicts with bill", "order_shipping_charge_mismatch"),
+    (43, {"tax_total": 4}, {"tax_total": 3},
+     "order tax_total conflicts with bill", "order_tax_total_mismatch"),
+    (43, {"is_inclusive_tax": True}, {"is_inclusive_tax": False},
+     "order is_inclusive_tax conflicts with bill", "order_is_inclusive_tax_mismatch"),
+])
+def test_corrected_bill_rechecks_original_records(
+        route_env, monkeypatch, bill_total, order_values, correction, message, review_code):
+    bill = _bill(total=bill_total)
+    order = _order()
+    order.update(order_values)
+    reads = _patch_reads(monkeypatch, bill=bill, order=order)
 
     async def propose(context, **kwargs):
         return {"proposal": _proposal(ARGS), "source": "controlled_proposal",
@@ -282,11 +296,14 @@ def test_corrected_bill_rechecks_original_records(route_env, monkeypatch):
     path = f"/api/assignments/{run_id}/retry/{step['step_id']}"
     body = {"reason": "Corrected records in source system",
             "expected_operation_id": step["operation_id"]}
-    assert "bill total does not reconcile" in step["failure"]["message"]
+    assert message in step["failure"]["message"]
     stale = client.post(path, json=dict(body, expected_operation_id="wrong"))
     assert stale.status_code == 409
     assert len(reads) == 3
-    bill["total"] = 43
+    if order_values:
+        order.update(correction)
+    else:
+        bill["total"] = 43
     retry = client.post(path, json=body)
     assert retry.status_code == 200, retry.text
     result = retry.json()["assignment"]
@@ -302,8 +319,7 @@ def test_corrected_bill_rechecks_original_records(route_env, monkeypatch):
     assert history[step["operation_id"]] == "failed", history
     assert history[updated["operation_id"]] == "applied", history
     stored = {op["operation_id"]: op for op in state["operations"]}
-    assert stored[step["operation_id"]]["receipt"]["review_code"] == (
-        "bill_total_mismatch")
+    assert stored[step["operation_id"]]["receipt"]["review_code"] == review_code
     assert "review_code" not in stored[updated["operation_id"]]["receipt"]
     assert reads[:3] == reads[3:] and len(reads) == 6
     assert route_env["calls"]["send"] == 0
@@ -314,5 +330,5 @@ def test_corrected_bill_rechecks_original_records(route_env, monkeypatch):
     assert shown == [(step["operation_id"], "failed"), (updated["operation_id"], "applied")]
     public = [op for op in latest.json()["operations"]
               if op["step_id"] == step["step_id"] and op["type"] == "retrieve"]
-    assert public[0]["review_code"] == "bill_total_mismatch"
+    assert public[0]["review_code"] == review_code
     assert "review_code" not in public[1]

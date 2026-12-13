@@ -77,6 +77,8 @@ IDLE_LEDGER_SCHEMA = 2
 
 _READ_REVIEW_CODES = (
     "bill_total_mismatch", "bill_subtotal_mismatch", "order_subtotal_mismatch",
+    "order_tax_total_mismatch", "order_is_inclusive_tax_mismatch",
+    "order_shipping_charge_mismatch", "order_total_mismatch",
 )
 
 

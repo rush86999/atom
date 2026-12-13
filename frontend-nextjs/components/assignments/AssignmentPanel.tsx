@@ -3017,6 +3017,10 @@ export function AssignmentPanel({
               ['bill_total_mismatch', 'Bill total did not match the calculation.'],
               ['bill_subtotal_mismatch', 'Bill subtotal did not match its line items.'],
               ['order_subtotal_mismatch', 'Purchase order subtotal did not match its line items.'],
+              ['order_tax_total_mismatch', 'Purchase order tax total did not match the bill.'],
+              ['order_is_inclusive_tax_mismatch', 'Purchase order tax treatment did not match the bill.'],
+              ['order_shipping_charge_mismatch', 'Purchase order shipping charge did not match the bill.'],
+              ['order_total_mismatch', 'Purchase order total did not match the bill.'],
             ]);
 
             return (

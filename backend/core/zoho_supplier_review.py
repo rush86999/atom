@@ -282,6 +282,34 @@ def _declared_subtotal(record, context, lines):
     return computed
 
 
+def _check_order_financials(order, tax_total, total, inclusive, shipping):
+    order_tax_total = _decimal_alias(
+        order, ("tax_total", "tax_amount"), "order tax_total", required=False
+    )
+    if order_tax_total is not _MISSING and order_tax_total != tax_total:
+        raise ValueError("order tax_total conflicts with bill")
+
+    if _present(order.get("is_inclusive_tax")):
+        order_inclusive = _bool(
+            order.get("is_inclusive_tax"), "order is_inclusive_tax"
+        )
+        if order_inclusive != inclusive:
+            raise ValueError("order is_inclusive_tax conflicts with bill")
+
+    order_shipping = _decimal_alias(
+        order, ("shipping_charge", "freight"), "order shipping_charge",
+        required=False,
+    )
+    if order_shipping is not _MISSING and order_shipping != shipping:
+        raise ValueError("order shipping_charge conflicts with bill")
+
+    order_total = _decimal_alias(
+        order, ("total", "total_amount"), "order total", required=False
+    )
+    if order_total is not _MISSING and order_total != total:
+        raise ValueError("order total conflicts with bill")
+
+
 def _map_receipts(
     receipts, order_po_id, organization_id, order_vendor_id, order_currency,
     order_lines,
@@ -492,6 +520,8 @@ def normalize_supplier_evidence(bill, order, receipts, organization_id):
     _require_cents(total, "total")
     _require_cents(tax_total, "tax_total")
     _require_cents(shipping, "shipping")
+
+    _check_order_financials(order, tax_total, total, inclusive, shipping)
 
     receiving = _map_receipts(
         receipts, order_po_id, organization_id, order_vendor_id, currency,

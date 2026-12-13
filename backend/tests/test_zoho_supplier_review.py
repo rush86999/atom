@@ -173,11 +173,11 @@ async def _execute(args, context):
     return await action_registry.execute_action(ACTION, args, context)
 
 
-def _assert_success(result, receive_ids):
+def _assert_success(result, receive_ids, expected_total="43.00"):
     assert result["status"] == "success"
 
     data = result["data"]
-    assert data["total"] == "43.00"
+    assert data["total"] == expected_total
     if "currency" in data:
         assert data["currency"] == "CAD"
     else:
@@ -595,6 +595,160 @@ async def test_unrelated_review_has_no_review_code(monkeypatch):
 
     _assert_review(result)
     assert "review_code" not in result
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"tax_total": 3},
+        {"tax_amount": "3.00"},
+        {"tax_total": 3, "tax_amount": "3"},
+        {"is_inclusive_tax": False},
+        {"is_inclusive_tax": "false"},
+        {"shipping_charge": 5},
+        {"freight": "5.00"},
+        {"shipping_charge": 5, "freight": "5"},
+        {"total": 43},
+        {"total_amount": "43.00"},
+        {"total": 43, "total_amount": "43.00"},
+        {
+            "tax_total": 3,
+            "is_inclusive_tax": False,
+            "shipping_charge": 5,
+            "total": 43,
+        },
+    ],
+)
+async def test_order_financial_fields_match_bill(monkeypatch, overrides):
+    order = _order(**overrides)
+    _patch_reads(monkeypatch, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_success(result, [RECEIVE_ID])
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"tax_total": 9},
+        {"tax_amount": "2.99"},
+        {"is_inclusive_tax": True},
+        {"shipping_charge": 6},
+        {"freight": "4.99"},
+        {"total": 35},
+        {"total_amount": "43.01"},
+    ],
+)
+async def test_order_financial_conflict_requires_review(
+    monkeypatch, overrides
+):
+    order = _order(**overrides)
+    _patch_reads(monkeypatch, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+
+
+async def test_order_inclusive_tax_conflict_reported_by_runtime(monkeypatch):
+    order = _order(tax_total=9, is_inclusive_tax=True, total=35)
+    _patch_reads(monkeypatch, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+
+
+@pytest.mark.parametrize(
+    "bill_overrides, order_overrides",
+    [
+        ({"tax_total": 0, "total": 40}, {"tax_total": 0}),
+        ({"tax_total": 0, "total": 40}, {"tax_amount": "0.00"}),
+        ({"shipping_charge": 0, "total": 38}, {"shipping_charge": 0}),
+        ({"shipping_charge": 0, "total": 38}, {"freight": "0"}),
+    ],
+)
+async def test_zero_order_financial_fields_match_bill(
+    monkeypatch, bill_overrides, order_overrides
+):
+    bill = _bill(**bill_overrides)
+    order = _order(**order_overrides)
+    _patch_reads(monkeypatch, bill=bill, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_success(
+        result,
+        [RECEIVE_ID],
+        expected_total=f"{bill_overrides['total']:.2f}",
+    )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"tax_total": "invalid"},
+        {"tax_amount": -1},
+        {"tax_total": True},
+        {"is_inclusive_tax": "maybe"},
+        {"shipping_charge": "NaN"},
+        {"freight": "invalid"},
+        {"total": "invalid"},
+        {"total_amount": -1},
+    ],
+)
+async def test_invalid_order_financial_fields_require_review(
+    monkeypatch, overrides
+):
+    order = _order(**overrides)
+    _patch_reads(monkeypatch, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"tax_total": 3, "tax_amount": 9},
+        {"shipping_charge": 5, "freight": 6},
+        {"total": 43, "total_amount": 44},
+    ],
+)
+async def test_conflicting_order_financial_aliases_require_review(
+    monkeypatch, overrides
+):
+    order = _order(**overrides)
+    _patch_reads(monkeypatch, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+
+
+async def test_order_financial_matches_do_not_mutate_records(monkeypatch):
+    bill = _bill()
+    order = _order(
+        tax_total=3,
+        is_inclusive_tax=False,
+        shipping_charge=5,
+        total=43,
+    )
+    receipt = _receipt(RECEIVE_ID, 10)
+    original = copy.deepcopy((bill, order, receipt))
+    _patch_reads(
+        monkeypatch,
+        bill=bill,
+        order=order,
+        receipts={RECEIVE_ID: receipt},
+    )
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_success(result, [RECEIVE_ID])
+    assert (bill, order, receipt) == original
 
 
 async def test_mapper_preserves_originals_and_holds_subcent_freight():

@@ -1209,6 +1209,10 @@ def _supplier_review(message: str) -> Dict[str, Any]:
         "bill total does not reconcile": "bill_total_mismatch",
         "bill sub_total does not match line items": "bill_subtotal_mismatch",
         "order sub_total does not match line items": "order_subtotal_mismatch",
+        "order tax_total conflicts with bill": "order_tax_total_mismatch",
+        "order is_inclusive_tax conflicts with bill": "order_is_inclusive_tax_mismatch",
+        "order shipping_charge conflicts with bill": "order_shipping_charge_mismatch",
+        "order total conflicts with bill": "order_total_mismatch",
     }.get(message)
     if review_code is not None:
         result["review_code"] = review_code

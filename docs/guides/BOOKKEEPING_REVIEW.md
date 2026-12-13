@@ -32,13 +32,17 @@ For a successful comparison, expand **Verify sources** beside the amount to chec
 
 Check the item subtotal before freight. For example, ten units at CAD 3.50 add up to CAD 35. If the bill or purchase order in Zoho lists a different subtotal, Atom asks for review even if the final bill total matches. Check the quantities, rates and whether prices include tax. If the supplier uses a different subtotal convention, ask the record owner to explain it before proceeding. Keep the original figures with the explanation.
 
+For a whole-order Zoho comparison, check the tax amount, whether tax is included, freight and total on both records. Atom holds a difference in any of these fields when the order supplies it. A missing order amount remains unconfirmed. A stated zero counts as a figure to compare.
+
+For example, a CAD 43 bill and a CAD 43 order can still disagree. If the order lists CAD 5 tax and CAD 3 freight while the bill lists CAD 3 tax and CAD 5 freight, ask the record owner to explain the difference. Keep the original documents and the explanation. If the difference is legitimate, leave the case for manual review. Only correct a source that is actually wrong.
+
 For manually supplied invoice evidence, Atom checks an explicit `item_subtotal`, `sub_total` or `subtotal` against the line items. If no subtotal is supplied, the displayed item subtotal is calculated from the lines.
 
 If a single connected read fails, check the reason under **Check source records**. Compare the original bill, order and receiving records. For example, if the components add to CAD 43 and the bill says CAD 44, investigate the unexplained dollar before accepting a correction.
 
 Once the record owner has corrected the evidence at the source, choose **Recheck records**. Atom reads the same IDs again on the same assignment. If an ID itself was wrong, start a new review with the correct IDs. The recheck does not edit the source or post a bill.
 
-Expand **Read history** to distinguish the earlier failed attempt from the new one. Each has its own operation ID. For new reviews, the failed attempt also identifies a mismatch in the bill total, bill subtotal or purchase order subtotal when Atom detected one of those discrepancies. Earlier attempts and other failure types may show only the status and ID. Keep the original source documents and correction notes for the exact figures. A successful read confirms access to the record. Check the calculation and sources separately before approving any business action.
+Expand **Read history** to distinguish the earlier failed attempt from the new one. Each has its own operation ID. For new reviews, the failed attempt also identifies a mismatch in the bill total, either subtotal, or the order’s tax amount, tax inclusion, freight or total when Atom detected one of those discrepancies. Earlier attempts and other failure types may show only the status and ID. Keep the original source documents and correction notes for the exact figures. A successful read confirms access to the record. Check the calculation and sources separately before approving any business action.
 
 ### Calling the action directly
 
