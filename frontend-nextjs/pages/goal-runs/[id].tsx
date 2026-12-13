@@ -175,6 +175,119 @@ function WaitIdentifierList({
     );
 }
 
+interface ParameterUpdateRow {
+    path: string;
+    current: unknown;
+    currentPresent: boolean;
+    proposed: unknown;
+}
+
+/** Mirror the backend's one-level merge. A nested dict keeps its untouched
+    keys and takes only the proposed nested keys; every other value replaces. */
+function parameterUpdateRows(
+    parameters: Record<string, unknown>,
+    updates: Record<string, unknown>,
+): ParameterUpdateRow[] {
+    const rows: ParameterUpdateRow[] = [];
+    for (const [key, update] of Object.entries(updates)) {
+        const currentPresent = Object.prototype.hasOwnProperty.call(
+            parameters, key);
+        const current = parameters[key];
+        if (isRecord(current) && isRecord(update)) {
+            for (const [nestedKey, proposed] of Object.entries(update)) {
+                rows.push({
+                    path: `${key}.${nestedKey}`,
+                    current: current[nestedKey],
+                    currentPresent: Object.prototype.hasOwnProperty.call(
+                        current, nestedKey),
+                    proposed,
+                });
+            }
+            continue;
+        }
+        rows.push({ path: key, current, currentPresent, proposed: update });
+    }
+    return rows;
+}
+
+/** Missing, null, false and zero stay visibly distinct. */
+function formatParameterValue(value: unknown, present: boolean): string {
+    if (!present) return "missing";
+    if (value === null) return "null";
+    if (value === undefined) return "undefined";
+    if (typeof value === "string") return value === "" ? '""' : value;
+    if (typeof value === "number" || typeof value === "boolean") {
+        return String(value);
+    }
+    try {
+        const json = JSON.stringify(value);
+        if (typeof json === "string") return json;
+    } catch {
+        /* fall back to String below */
+    }
+    return String(value);
+}
+
+function ParameterUpdatesPreview({
+    parameters, updates,
+}: {
+    parameters: Record<string, unknown>;
+    updates: Record<string, unknown>;
+}) {
+    const rows = parameterUpdateRows(parameters, updates);
+    if (rows.length === 0) return null;
+    return (
+        <div className="break-words rounded-md border border-border bg-muted/30 px-3 py-2"
+             data-testid="parameter-updates">
+            <p className="text-xs font-medium">Proposed parameter changes</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+                Only affected fields are shown. These changes apply if you
+                approve. Compare each current value with its proposed value.
+            </p>
+            <div className="mt-2 overflow-x-auto">
+                <table className="w-full table-fixed text-xs">
+                    <caption className="sr-only">
+                        Current and proposed parameter values
+                    </caption>
+                    <thead>
+                        <tr className="text-left text-muted-foreground">
+                            <th scope="col" className="w-1/3 pr-2 font-medium">
+                                Field
+                            </th>
+                            <th scope="col" className="w-1/3 pr-2 font-medium">
+                                Current
+                            </th>
+                            <th scope="col" className="w-1/3 font-medium">
+                                Proposed
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows.map((row) => (
+                            <tr key={row.path}
+                                data-testid="parameter-update-row">
+                                <th scope="row"
+                                    className="break-all break-words whitespace-pre-wrap py-1 pr-2 text-left align-top font-mono font-normal">
+                                    {row.path}
+                                </th>
+                                <td className="break-all break-words whitespace-pre-wrap py-1 pr-2 align-top"
+                                    data-testid="parameter-update-current">
+                                    {formatParameterValue(
+                                        row.current, row.currentPresent)}
+                                </td>
+                                <td className="break-all break-words whitespace-pre-wrap py-1 align-top font-medium"
+                                    data-testid="parameter-update-proposed">
+                                    {formatParameterValue(row.proposed, true)}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    );
+}
+
 /** What the supervisor should know/do RIGHT NOW, per state. */
 export function guidanceFor(run: GoalRun): RunGuidance {
     if (run.status === "paused_hitl" || run.pending_decision) {
@@ -525,6 +638,13 @@ export default function GoalRunDetailPage() {
     if (!run) return null;
 
     const pending = run.pending_decision;
+    const proposedUpdates = pending?.parameter_updates;
+    let pendingParameterUpdates: Record<string, unknown> | null = null;
+    if (!assignmentOwned &&
+        isRecord(proposedUpdates) &&
+        Object.keys(proposedUpdates).length > 0) {
+        pendingParameterUpdates = proposedUpdates;
+    }
     // The exact reviewed binding for the public approval. The backend refuses
     // an unbound/stale approval instead of applying it to a newer decision.
     const pendingReview = pending
@@ -679,6 +799,12 @@ export default function GoalRunDetailPage() {
                     </CardHeader>
                     <CardContent className="space-y-3">
                         <p className="text-sm">{pending.rationale}</p>
+                        {pendingParameterUpdates && (
+                            <ParameterUpdatesPreview
+                                parameters={run.parameters || {}}
+                                updates={pendingParameterUpdates}
+                            />
+                        )}
                         {!assignmentOwned && rejectedWait && (
                             <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm break-words"
                                  data-testid="rejected-wait">
@@ -1226,8 +1352,18 @@ export default function GoalRunDetailPage() {
                                         </p>
                                     )}
                                     {d.parameter_diff && Object.keys(d.parameter_diff).length > 0 && (
-                                        <p className="text-xs text-muted-foreground">
-                                            parameters: {Object.keys(d.parameter_diff).join(", ")}
+                                        <p className="break-words text-xs text-muted-foreground"
+                                           data-testid="decision-parameter-diff">
+                                            Applied parameters{" "}
+                                            {Object.keys(d.parameter_diff).join(", ")}
+                                        </p>
+                                    )}
+                                    {d.proposed_parameter_diff &&
+                                        Object.keys(d.proposed_parameter_diff).length > 0 && (
+                                        <p className="break-words text-xs text-muted-foreground"
+                                           data-testid="decision-proposed-parameter-diff">
+                                            Proposed parameters{" "}
+                                            {Object.keys(d.proposed_parameter_diff).join(", ")}
                                         </p>
                                     )}
                                 </li>
