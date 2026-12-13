@@ -1930,6 +1930,46 @@ def test_public_training_invalid_concrete_proposal_keeps_updates_unapplied(
     assert not _has_applied_amount(after, 85)
 
 
+@pytest.mark.parametrize("mode", ["training", "shadow"])
+def test_public_zero_replan_budget_empty_new_plan_holds_updates(
+        route_world, monkeypatch, mode):
+    """An empty replan at budget 0 is held, never replayed or applied."""
+    _script_default_router(monkeypatch, _late_hold_decision("BROKEN_PLAN"))
+    client = _make_client(route_world, "gr-lead")
+    run_id = _create_with_parameters(
+        client, mode=mode,
+        parameters={"amount": 35, "replan_budget": 0})
+    url = f"/api/goal-runs/{run_id}"
+
+    held = _fresh_run_detail(route_world, client, url)
+    pending = held["pending_decision"]
+    assert pending, held["status"]
+    assert held["status"] == "paused_hitl"
+    assert pending["decision"] == "ASK_HUMAN"
+    assert pending["invalid_decision"]["decision"] == "REPLAN"
+    assert pending["invalid_decision"]["new_plan"] == []
+    assert pending["invalid_decision"]["parameter_updates"] == (
+        _LATE_HOLD_UPDATES)
+    assert "original_decision" not in pending
+    assert "parameter_updates" not in pending
+    assert pending["validation_errors"]
+    assert held["parameters"]["amount"] == 35
+    assert not _has_applied_amount(held, 85)
+
+    resumed = client.post(f"{url}/resume", json={
+        "approved": True,
+        "guidance": "The empty replan is refused.",
+        "decision_id": pending["decision_id"],
+        "decision_binding": pending["decision_binding"],
+    })
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["resumed"] is True
+    after = _fresh_run_detail(route_world, client, url)
+    assert after["pending_decision"] is None
+    assert after["parameters"]["amount"] == 35
+    assert not _has_applied_amount(after, 85)
+
+
 def test_public_training_true_done_approval_is_fresh_after_cas(
         route_world, monkeypatch):
     _script_default_router(monkeypatch, {

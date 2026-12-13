@@ -1144,12 +1144,6 @@ class GoalRunService:
         if parameter_updates and not will_hold and not late_hold:
             run = self.patch_parameters(run_id, parameter_updates)
 
-        if run["supervision_mode"] == "training":
-            # Training checkpoints before execute_decision runs, so validate
-            # the concrete proposal here as well. Invalid WAIT/REPLAN holds
-            # must never carry actionable updates that approval could apply.
-            decision = self._apply_invalid_concrete_hold(decision)
-
         # 5. Training mode: every decision is an automatic HITL checkpoint
         # before execution (§3.7B). ASK_HUMAN always checkpoints.
         if (run["supervision_mode"] == "training"
@@ -1216,6 +1210,27 @@ class GoalRunService:
                     decision,
                     "invalid REPLAN: " + "; ".join(validation_errors),
                     validation_errors)
+        return decision
+
+    def _sanitize_invalid_concrete_hold(
+            self, decision: Dict[str, Any]) -> Dict[str, Any]:
+        """Make an invalid WAIT/REPLAN proposal non-actionable before holding.
+
+        This covers a training checkpoint (which is installed before
+        execute_decision) and a guardrail hold that wrapped the proposal
+        (replan budget, wait ceiling). The rejected updates stay on
+        ``invalid_decision`` only, and no ``original_decision`` replay link
+        survives, so approval can never apply or replay the invalid action.
+        An already-synthesized invalid hold passes through unchanged.
+        """
+        decision = self._apply_invalid_concrete_hold(decision)
+        if decision.get("decision") == "ASK_HUMAN":
+            original = decision.get("original_decision")
+            if isinstance(original, dict):
+                replacement = self._apply_invalid_concrete_hold(original)
+                if (replacement.get("decision") == "ASK_HUMAN"
+                        and replacement.get("invalid_decision")):
+                    return replacement
         return decision
 
     async def execute_decision(self, run_id: str, decision: Dict[str, Any],
@@ -1379,6 +1394,7 @@ class GoalRunService:
         from core.goals.goal_run_binding import install_pending_decision
         from core.models import HITLAction, HITLActionStatus
         run = self.get_run(run_id)
+        decision = self._sanitize_invalid_concrete_hold(decision)
         pending = dict(decision)
         with self._sessions()() as session:
             db_run = self._load(session, run_id)
