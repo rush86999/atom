@@ -461,6 +461,7 @@ _EXECUTABLE_FIELDS = frozenset({
     "rows", "items", "line_items", "records", "data", "payload", "payloads",
     "content", "content_b64", "documents", "attachments", "evidence",
     "provider_receipt", "read_receipt", "receipt", "verification", "conflicts",
+    "formula_proof",
 })
 _MAX_EXECUTABLE_STRING = 2_000_000
 _MAX_EXECUTABLE_LIST = 10_000
@@ -9482,6 +9483,7 @@ class AssignmentExecutor:
             "per_source": result.get("per_source"),
             "source_label": result.get("source_label"),
             "formulas": result.get("formulas"),
+            "formula_proof": result.get("formula_proof"),
             "matched_count": result.get("matched_count"),
             "selected_count": result.get("selected_count"),
             "retained_count": result.get("retained_count"),
