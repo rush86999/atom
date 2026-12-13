@@ -397,6 +397,8 @@ class TestBusinessFacts:
     async def test_get_relevant_business_facts_success(self, world_model_service):
         """Test retrieving relevant business facts via semantic search"""
         world_model_service.db.search = Mock(return_value=[
+            {"metadata": {"id": "old", "fact": "Prior rule", "verification_status": "outdated"}},
+            {"metadata": {"id": "gone", "fact": "Removed rule", "verification_status": "Deleted"}},
             {
                 "metadata": {
                     "id": "fact_123",
@@ -432,6 +434,162 @@ class TestBusinessFacts:
         assert facts[0].fact == "Invoices > $500 need VP approval"
         assert facts[0].verification_status == "verified"
         assert facts[1].fact == "All expenses require manager approval"
+
+    @pytest.mark.asyncio
+    async def test_get_relevant_business_facts_filters_before_applying_limit(self, world_model_service):
+        """Deleted and outdated facts are skipped before the requested limit is applied."""
+        rows = [
+            {"metadata": {"id": "deleted_fact", "fact": "Deleted packing unit rule", "verification_status": "Deleted"}},
+            {"metadata": {"id": "outdated_fact", "fact": "Outdated packing unit rule", "verification_status": "outdated"}},
+            {"metadata": {"id": "corrected_fact", "fact": "Corrected packing unit rule", "verification_status": "verified"}},
+            {"metadata": {"id": "live_fact", "fact": "Another live packing unit fact", "verification_status": "verified"}},
+            {"metadata": {"id": "extra_live_fact", "fact": "Extra live packing unit fact", "verification_status": "verified"}},
+        ]
+        world_model_service.db.search = Mock(side_effect=lambda **kwargs: rows[:kwargs["limit"]])
+
+        result = await world_model_service.get_relevant_business_facts("packing unit", limit=1)
+        assert [fact.id for fact in result] == ["corrected_fact"]
+        assert world_model_service.db.search.call_count == 1
+
+        world_model_service.db.search.reset_mock()
+        result = await world_model_service.get_relevant_business_facts("packing unit", limit=2)
+        assert [fact.id for fact in result] == ["corrected_fact", "live_fact"]
+        assert world_model_service.db.search.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_get_relevant_business_facts_skips_search_for_non_positive_limit(self, world_model_service):
+        """Zero and negative limits return no facts without searching."""
+        world_model_service.db.search = Mock()
+
+        assert await world_model_service.get_relevant_business_facts("packing unit", limit=0) == []
+        assert await world_model_service.get_relevant_business_facts("packing unit", limit=-1) == []
+        world_model_service.db.search.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_get_relevant_business_facts_finds_corrected_fact_after_many_skips_and_caps_retry(self, world_model_service):
+        """The corrected fact is returned even after 17 stale hits and malformed metadata, with retries capped at 192."""
+        rows = [
+            {
+                "metadata": {
+                    "id": f"stale_fact_{index}",
+                    "fact": f"Stale packing unit rule {index}",
+                    "verification_status": "Deleted" if index % 2 == 0 else "outdated",
+                }
+            }
+            for index in range(17)
+        ]
+        rows.append({"metadata": None})
+        rows.append(
+            {
+                "metadata": {
+                    "id": "corrected_fact",
+                    "fact": "Corrected packing unit rule",
+                    "verification_status": "verified",
+                }
+            }
+        )
+        rows.extend(
+            {
+                "metadata": {
+                    "id": f"deleted_filler_{index}",
+                    "fact": f"Deleted filler rule {index}",
+                    "verification_status": "Deleted",
+                }
+            }
+            for index in range(200)
+        )
+        world_model_service.db.search = Mock(side_effect=lambda **kwargs: rows[:kwargs["limit"]])
+
+        result = await world_model_service.get_relevant_business_facts("packing unit", limit=20)
+
+        assert [fact.id for fact in result] == ["corrected_fact"]
+        search_limits = [call.kwargs["limit"] for call in world_model_service.db.search.call_args_list]
+        assert search_limits == [60, 192]
+        assert max(search_limits) <= 192
+
+    @pytest.mark.asyncio
+    async def test_get_relevant_business_facts_skips_duplicate_ids_missing_metadata_and_non_dict_rows(self, world_model_service):
+        """Duplicate IDs use one result slot, and rows without usable metadata are ignored."""
+        rows = [
+            {"metadata": {"id": "duplicate_fact", "fact": "First duplicate rule", "verification_status": "verified"}},
+            {"metadata": {"id": "duplicate_fact", "fact": "Second duplicate rule", "verification_status": "verified"}},
+            {"fact": "Metadata is missing entirely", "verification_status": "verified"},
+            "not a row",
+            {"metadata": {"id": "second_fact", "fact": "Second distinct rule", "verification_status": "verified"}},
+            {"metadata": {"id": "third_fact", "fact": "Third distinct rule", "verification_status": "verified"}},
+        ]
+        world_model_service.db.search = Mock(side_effect=lambda **kwargs: rows[:kwargs["limit"]])
+
+        result = await world_model_service.get_relevant_business_facts("packing unit", limit=2)
+
+        assert [fact.id for fact in result] == ["duplicate_fact", "second_fact"]
+        assert world_model_service.db.search.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_get_relevant_business_facts_stops_all_deleted_widening_at_192(self, world_model_service):
+        """Repeated full pages of deleted facts keep widening until the 192 candidate cap."""
+        rows = [
+            {
+                "metadata": {
+                    "id": f"deleted_fact_{index}",
+                    "fact": f"Deleted packing unit rule {index}",
+                    "verification_status": "Deleted",
+                }
+            }
+            for index in range(250)
+        ]
+        world_model_service.db.search = Mock(side_effect=lambda **kwargs: rows[:kwargs["limit"]])
+
+        result = await world_model_service.get_relevant_business_facts("packing unit", limit=1)
+
+        assert result == []
+        assert [call.kwargs["limit"] for call in world_model_service.db.search.call_args_list] == [3, 12, 48, 192]
+
+    @pytest.mark.asyncio
+    async def test_get_relevant_business_facts_does_not_retry_short_underfilled_results(self, world_model_service):
+        """A short result is not widened even when filtering leaves fewer facts than requested."""
+        rows = [
+            {"metadata": {"id": "deleted_fact", "fact": "Deleted packing unit rule", "verification_status": "Deleted"}},
+            {"metadata": {"id": "live_fact", "fact": "Live packing unit rule", "verification_status": "verified"}},
+        ]
+        world_model_service.db.search = Mock(side_effect=lambda **kwargs: rows[:kwargs["limit"]])
+
+        result = await world_model_service.get_relevant_business_facts("packing unit", limit=5)
+
+        assert [fact.id for fact in result] == ["live_fact"]
+        assert world_model_service.db.search.call_count == 1
+        assert world_model_service.db.search.call_args.kwargs["limit"] == 15
+
+    @pytest.mark.asyncio
+    async def test_get_relevant_business_facts_uses_distinct_query_embedding_mappings_across_queries(self, world_model_service):
+        """Each query gets its own embedding mapping, reused for every widened page of that query."""
+        rows = [
+            {
+                "metadata": {
+                    "id": f"deleted_fact_{index}",
+                    "fact": f"Deleted packing unit rule {index}",
+                    "verification_status": "Deleted",
+                }
+            }
+            for index in range(250)
+        ]
+        world_model_service.db.search = Mock(side_effect=lambda **kwargs: rows[:kwargs["limit"]])
+
+        await world_model_service.get_relevant_business_facts("packing unit", limit=1)
+        packing_calls = list(world_model_service.db.search.call_args_list)
+
+        world_model_service.db.search.reset_mock()
+        await world_model_service.get_relevant_business_facts("loading dock", limit=1)
+        loading_calls = list(world_model_service.db.search.call_args_list)
+
+        packing_mappings = [call.kwargs["_query_embeddings"] for call in packing_calls]
+        loading_mappings = [call.kwargs["_query_embeddings"] for call in loading_calls]
+
+        assert len(packing_mappings) == 4
+        assert len(loading_mappings) == 4
+        assert all(mapping is packing_mappings[0] for mapping in packing_mappings)
+        assert all(mapping is loading_mappings[0] for mapping in loading_mappings)
+        assert packing_mappings[0] is not loading_mappings[0]
 
     @pytest.mark.asyncio
     async def test_get_relevant_business_facts_empty(self, world_model_service):

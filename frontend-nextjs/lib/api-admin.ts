@@ -18,6 +18,7 @@ import type {
   WorkerControlResponse,
   CacheWarmResponse,
   BusinessFact,
+  BusinessFactRevision,
   BusinessFactFilters,
   CreateBusinessFactRequest,
   UpdateBusinessFactRequest,
@@ -234,6 +235,14 @@ export const businessFactsAPI = {
     ),
 
   /**
+   * Get revision history for a specific fact (newest first)
+   */
+  getFactHistory: (factId: string) =>
+    adminApiClient.get<BusinessFactRevision[]>(
+      `/api/admin/governance/facts/${encodeURIComponent(factId)}/history`
+    ),
+
+  /**
    * Create a new business fact
    */
   createFact: (request: CreateBusinessFactRequest) =>
@@ -253,11 +262,20 @@ export const businessFactsAPI = {
 
   /**
    * Delete (soft delete) a fact
+   *
+   * When a revision is provided it is sent as `expected_revision` so the
+   * backend can reject stale deletes with a 409 instead of removing a fact
+   * that changed since it was loaded.
    */
-  deleteFact: (factId: string) =>
-    adminApiClient.delete<DeleteBusinessFactResponse>(
-      `/api/admin/governance/facts/${factId}`
-    ),
+  deleteFact: (factId: string, revision?: string) => {
+    const url = `/api/admin/governance/facts/${encodeURIComponent(factId)}`;
+
+    return revision !== undefined
+      ? adminApiClient.delete<DeleteBusinessFactResponse>(url, {
+          params: { expected_revision: revision },
+        })
+      : adminApiClient.delete<DeleteBusinessFactResponse>(url);
+  },
 };
 
 /**

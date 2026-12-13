@@ -64,6 +64,7 @@ def _exp_result(
     agent_id="agent_1",
     agent_role="finance",
     created_at=None,
+    task_type="reconciliation",
     score=0.85,
     feedback_score=None,
 ):
@@ -75,7 +76,7 @@ def _exp_result(
         "metadata": {
             "agent_id": agent_id,
             "agent_role": agent_role,
-            "task_type": "reconciliation",
+            "task_type": task_type,
             "outcome": outcome,
             "confidence_score": confidence,
             "feedback_score": feedback_score,
@@ -321,7 +322,7 @@ class TestFacts:
         assert len(facts) == 1
         assert facts[0].fact == "Revenue is 50k MRR"
         assert facts[0].verification_status == "verified"
-        assert svc.db.search.call_args.kwargs["limit"] == 3
+        assert svc.db.search.call_args.kwargs["limit"] == 9  # Three candidates per requested fact before filtering.
 
     async def test_relevant_facts_exception(self, svc):
         svc.db.search.side_effect = RuntimeError("boom")
@@ -384,28 +385,43 @@ class TestIntegrationRecall:
 
     async def test_recall_integration_success(self, svc):
         svc.db.db = Mock()
-        svc.db.search.return_value = [_exp_result(text="Task: x\nInput: Reconcile SKU\nLearnings: retry")]
+        svc.db.search.return_value = [
+            _exp_result(experience_id="wrong-task"),
+            _exp_result(
+                experience_id="wrong-role",
+                agent_role="marketing",
+                task_type="integration_stripe_sync",
+            ),
+            _exp_result(
+                experience_id="expected",
+                text="Task: x\nInput: Reconcile SKU\nLearnings: retry",
+                task_type="integration_stripe_sync",
+            ),
+        ]
         result = await svc.recall_integration_experiences("finance", "stripe", "sync")
-        assert len(result) == 1
+        assert [r.id for r in result] == ["expected"]
         assert result[0].input_summary == "Reconcile SKU"
         assert result[0].learnings == " retry"
         filter_str = svc.db.search.call_args.kwargs["filter_str"]
-        assert "integration_stripe_sync" in filter_str
-        assert "finance" in filter_str
+        compact_filter = filter_str.replace(" ", "")
+        assert "strpos(metadata" in filter_str
+        assert '"agent_role":"finance"' in compact_filter
+        assert '"task_type":"integration_stripe_sync"' in compact_filter
 
     async def test_recall_integration_escapes_quotes(self, svc):
         svc.db.db = Mock()
         svc.db.search.return_value = []
         await svc.recall_integration_experiences("fi'nance", "stri'pe", "sync")
         filter_str = svc.db.search.call_args.kwargs["filter_str"]
-        assert "integration_stri''pe_sync" in filter_str
-        assert "agent_role = 'fi''nance'" in filter_str
+        compact_filter = filter_str.replace(" ", "")
+        assert "integration_stri''pe_sync" in compact_filter
+        assert "fi''nance" in compact_filter
 
     async def test_recall_integration_parse_failure_skipped(self, svc):
         svc.db.db = Mock()
         svc.db.search.return_value = [
             {"id": "bad", "text": "x", "created_at": "not-a-date", "metadata": {}},
-            _exp_result(experience_id="good"),
+            _exp_result(experience_id="good", task_type="integration_stripe_sync"),
         ]
         result = await svc.recall_integration_experiences("finance", "stripe", "sync")
         assert [r.id for r in result] == ["good"]

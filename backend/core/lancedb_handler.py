@@ -1430,6 +1430,11 @@ class LanceDBHandler:
         skip_ai_triggers: bool = False,
         extra_columns: Union[dict[str, Any], None] = None,
         allow_unembedded: bool = False,
+        replace_existing: bool = False,
+        expected_revision: Union[str, None] = None,
+        write_revision: Union[str, None] = None,
+        fact_actor: Union[str, None] = None,
+        fact_action: Union[str, None] = None,
     ) -> bool:
         """
         Add a single document to memory
@@ -1447,6 +1452,7 @@ class LanceDBHandler:
             skip_ai_triggers: If True, skip AI trigger coordinator and workflow triggers
                              (Use for system-generated updates to prevent loops)
             allow_unembedded: Permit documents to retain text with a null vector.
+            replace_existing: Update exactly one existing workspace business fact.
             extra_columns: Optional dict of top-level columns merged into the
                 record. These ARE natively filterable via ``filter_str`` (e.g.
                 ``outcome``, ``agent_id``) — the discriminator fields that
@@ -1522,7 +1528,11 @@ class LanceDBHandler:
                 "text": text,
                 "source": source,
                 "metadata": serialized_metadata,
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": (
+                    write_revision
+                    if table_name == "business_facts" and write_revision is not None
+                    else datetime.now(timezone.utc).isoformat()
+                ),
                 "vector": vector,
             }
             # Top-level filterable columns (outcome, agent_id, …). These must
@@ -1562,12 +1572,180 @@ class LanceDBHandler:
                                     f"Could not migrate columns {missing} on "
                                     f"'{table_name}': {col_err}"
                                 )
+                    # Durable fact revision history lives in its own top-level
+                    # string column so it is filterable and never embedded in
+                    # the serialized metadata JSON.
+                    if table_name == "business_facts" and fact_action:
+                        # Integration inserts can race with competing creators
+                        # between an earlier existence check and this append.
+                        # Re-check under the write guard so an existing fact is
+                        # never inserted twice, and fail closed on read errors.
+                        if not replace_existing and user_id == "integration_sync":
+                            escaped_id = record["id"].replace("'", "''")
+                            escaped_workspace_id = record["workspace_id"].replace(
+                                "'", "''"
+                            )
+                            try:
+                                existing_count = table.count_rows(
+                                    f"id = '{escaped_id}' AND "
+                                    f"workspace_id = '{escaped_workspace_id}'"
+                                )
+                            except Exception as count_err:
+                                logger.error(
+                                    f"Could not verify integration fact "
+                                    f"uniqueness for '{record['id']}': {count_err}"
+                                )
+                                return False
+                            if existing_count != 0:
+                                return False
+
+                        if not self._has_column(table, "fact_history"):
+                            try:
+                                table.add_columns({"fact_history": "CAST(NULL AS string)"})
+                            except Exception as col_err:
+                                logger.error(
+                                    f"Could not add fact_history to "
+                                    f"'{table_name}': {col_err}"
+                                )
+                                return False
+
+                        history: list[dict[str, Any]] = []
+                        prior_history_json = None
+                        if replace_existing:
+                            escaped_id = record["id"].replace("'", "''")
+                            escaped_workspace_id = record["workspace_id"].replace(
+                                "'", "''"
+                            )
+                            previous_rows = (
+                                table.to_lance()
+                                .to_table(
+                                    columns=[
+                                        "metadata",
+                                        "created_at",
+                                        "fact_history",
+                                    ],
+                                    filter=(
+                                        f"id = '{escaped_id}' AND "
+                                        f"workspace_id = '{escaped_workspace_id}'"
+                                    ),
+                                    limit=2,
+                                )
+                                .to_pylist()
+                            )
+                            if len(previous_rows) != 1:
+                                return False
+                            previous = previous_rows[0]
+                            prior_history_json = previous.get("fact_history")
+                            if prior_history_json:
+                                try:
+                                    loaded_history = json.loads(prior_history_json)
+                                except (TypeError, ValueError) as history_err:
+                                    logger.error(
+                                        f"Unreadable fact history for "
+                                        f"'{record['id']}': {history_err}"
+                                    )
+                                    return False
+                                if not isinstance(loaded_history, list) or any(
+                                    not isinstance(item, dict)
+                                    for item in loaded_history
+                                ):
+                                    logger.error(
+                                        f"Unreadable fact history for "
+                                        f"'{record['id']}': expected a list of "
+                                        "objects"
+                                    )
+                                    return False
+                                history = loaded_history
+                            if not history:
+                                baseline = self._legacy_fact_history_snapshot(
+                                    previous
+                                )
+                                if baseline is None:
+                                    logger.error(
+                                        f"Unreadable fact metadata for "
+                                        f"'{record['id']}'"
+                                    )
+                                    return False
+                                history = [baseline]
+
+                        def fact_value(key: str) -> Any:
+                            if metadata and key in metadata:
+                                return metadata[key]
+                            if extra_columns and key in extra_columns:
+                                return extra_columns[key]
+                            return record.get(key)
+
+                        snapshot = {
+                            "action": fact_action,
+                            "actor": fact_actor or "unknown",
+                            "revision": record["created_at"],
+                            "fact": fact_value("fact") or text,
+                            "citations": fact_value("citations"),
+                            "reason": fact_value("reason"),
+                            "domain": fact_value("domain"),
+                            "verification_status": fact_value(
+                                "verification_status"
+                            ),
+                        }
+                        content_keys = (
+                            "fact",
+                            "citations",
+                            "reason",
+                            "domain",
+                            "verification_status",
+                        )
+                        action_lower = str(fact_action).lower()
+                        is_background_verified = (
+                            fact_actor == "system"
+                            and "verif" in action_lower
+                        )
+                        unchanged_background = (
+                            is_background_verified
+                            and bool(history)
+                            and all(
+                                history[-1].get(key) == snapshot[key]
+                                for key in content_keys
+                            )
+                        )
+                        if unchanged_background:
+                            record["fact_history"] = (
+                                prior_history_json
+                                if prior_history_json
+                                else json.dumps(history)
+                            )
+                        else:
+                            history.append(snapshot)
+                            record["fact_history"] = json.dumps(history)
                     records = [record]
                     if vector is None:
                         # Preserve the fixed-size vector type even in a batch
                         # where the only vector is null.
                         records = pa.Table.from_pylist(records, schema=table.schema)
-                    self._add_with_retry(table, records)
+                    if replace_existing:
+                        if table_name != "business_facts":
+                            return False
+                        escaped_id = record["id"].replace("'", "''")
+                        escaped_workspace_id = record["workspace_id"].replace("'", "''")
+                        existing_count = table.count_rows(
+                            f"id = '{escaped_id}' AND workspace_id = '{escaped_workspace_id}'"
+                        )
+                        if existing_count != 1:
+                            return False
+                        merge = table.merge_insert(["workspace_id", "id"])
+                        if expected_revision is not None:
+                            escaped_expected_revision = expected_revision.replace("'", "''")
+                            merge = merge.when_matched_update_all(
+                                where=(
+                                    "target.created_at = "
+                                    f"'{escaped_expected_revision}'"
+                                )
+                            )
+                        else:
+                            merge = merge.when_matched_update_all()
+                        result = merge.execute(records)
+                        return result.num_updated_rows == 1
+                    else:
+                        self._add_with_retry(table, records)
                 logger.info(f"Document added to '{table_name}': {doc_id}")
                 return True
             except Exception as e:
@@ -1577,6 +1755,110 @@ class LanceDBHandler:
         except Exception as e:
             logger.error(f"Failed to add document to '{table_name}': {e}")
             return False
+
+    def _legacy_fact_history_snapshot(
+        self, row: dict[str, Any]
+    ) -> Union[dict[str, Any], None]:
+        """Build the baseline history entry for a row written before history existed."""
+        import json
+
+        metadata = row.get("metadata")
+        if metadata:
+            try:
+                parsed_metadata = json.loads(metadata)
+            except (TypeError, ValueError):
+                return None
+            if not isinstance(parsed_metadata, dict):
+                return None
+        else:
+            parsed_metadata = {}
+        return {
+            "action": "baseline",
+            "actor": "unknown",
+            "revision": row.get("created_at"),
+            "fact": parsed_metadata.get("fact"),
+            "citations": parsed_metadata.get("citations"),
+            "reason": parsed_metadata.get("reason"),
+            "domain": parsed_metadata.get("domain"),
+            "verification_status": parsed_metadata.get("verification_status"),
+        }
+
+    def list_fact_history(
+        self, fact_id: str
+    ) -> Union[list[dict[str, Any]], None]:
+        """Return a fact's revision history in chronological order.
+
+        Returns ``None`` when the fact is missing, ambiguous, or its stored
+        history cannot be validated (fail closed).
+        """
+        import json
+
+        try:
+            if self.db is None:
+                self._ensure_db()
+            if self.db is None:
+                return None
+            table = self.get_table("business_facts")
+            if table is None:
+                return None
+
+            escaped_id = str(fact_id).replace("'", "''")
+            escaped_workspace_id = str(self.workspace_id).replace("'", "''")
+            columns = ["metadata", "created_at"]
+            if self._has_column(table, "fact_history"):
+                columns.append("fact_history")
+            rows = (
+                table.to_lance()
+                .to_table(
+                    columns=columns,
+                    filter=(
+                        f"id = '{escaped_id}' AND "
+                        f"workspace_id = '{escaped_workspace_id}'"
+                    ),
+                    limit=2,
+                )
+                .to_pylist()
+            )
+            if len(rows) != 1:
+                return None
+
+            row = rows[0]
+            raw_history = row.get("fact_history")
+            if not raw_history:
+                baseline = self._legacy_fact_history_snapshot(row)
+                return [baseline] if baseline is not None else None
+
+            try:
+                history = json.loads(raw_history)
+            except (TypeError, ValueError):
+                return None
+            if not isinstance(history, list):
+                return None
+
+            required_keys = {
+                "action",
+                "actor",
+                "revision",
+                "fact",
+                "citations",
+                "reason",
+                "domain",
+                "verification_status",
+            }
+            for entry in history:
+                if not isinstance(entry, dict):
+                    return None
+                if set(entry.keys()) != required_keys:
+                    return None
+                if not isinstance(entry["revision"], str):
+                    return None
+            try:
+                return sorted(history, key=lambda entry: entry["revision"])
+            except (KeyError, TypeError):
+                return None
+        except Exception as e:
+            logger.error(f"Failed to read fact history for '{fact_id}': {e}")
+            raise
 
     def index_stored_text_document(
         self, doc_id: str, workspace_id: str, content_hash: str,
@@ -1751,6 +2033,7 @@ class LanceDBHandler:
         filter_str: str = None,
         include_stale: bool = False,
         raise_on_error: bool = False,
+        _query_embeddings: dict = None,
     ) -> list[dict[str, Any]]:
         """Search for documents in memory with optional user filtering.
 
@@ -1780,8 +2063,16 @@ class LanceDBHandler:
             if table is None:
                 return []
 
-            # Generate embedding for query
-            query_vector = self.embed_text(query)
+            # Reuse the caller's per-call scratch embedding when supplied.
+            # Compare against None explicitly — embeddings may be numpy arrays,
+            # whose truth value is ambiguous.
+            query_vector = None
+            if _query_embeddings is not None:
+                query_vector = _query_embeddings.get(query)
+            if query_vector is None:
+                query_vector = self.embed_text(query)
+                if _query_embeddings is not None:
+                    _query_embeddings[query] = query_vector
             if query_vector is None:
                 if raise_on_error:
                     raise DocumentSearchUnavailable(
@@ -1891,6 +2182,7 @@ class LanceDBHandler:
                         filter_str=filter_str,
                         include_stale=include_stale,
                         raise_on_error=raise_on_error,
+                        _query_embeddings=_query_embeddings,
                     )
                 except Exception as retry_err:  # noqa: BLE001 — degrade, don't raise
                     logger.error(
@@ -2406,6 +2698,54 @@ class LanceDBHandler:
         except Exception as e:
             logger.error(f"Failed to delete rows from '{table_name}': {e}")
             return False
+
+    def list_business_fact_rows(self, *, limit: int, status=None, domain=None) -> list[dict[str, Any]]:
+        self._ensure_db()
+        if self.db is None:
+            raise DocumentListingUnavailable
+
+        table = self.get_table("business_facts")
+        if table is None:
+            return []
+
+        rows: list[dict[str, Any]] = []
+        if limit <= 0:
+            return rows
+
+        escaped_workspace_id = str(self.workspace_id).replace("'", "''")
+        scanner = table.to_lance().scanner(
+            columns=["metadata", "created_at"],
+            filter=f"workspace_id = '{escaped_workspace_id}'",
+            batch_size=256,
+        )
+
+        for batch in scanner.to_batches():
+            for item in batch.to_pylist():
+                try:
+                    meta = json.loads(item.get("metadata"))
+                except (TypeError, ValueError):
+                    continue
+
+                if not isinstance(meta, dict):
+                    continue
+                if not meta.get("id") or not meta.get("fact"):
+                    continue
+
+                if status is not None:
+                    if meta.get("verification_status") != status:
+                        continue
+                elif meta.get("verification_status") == "deleted":
+                    continue
+
+                if domain is not None and (meta.get("domain") or "general") != domain:
+                    continue
+
+                meta["domain"] = meta.get("domain") or "general"
+                rows.append({"metadata": meta, "created_at": item.get("created_at")})
+                if len(rows) >= limit:
+                    return rows
+
+        return rows
 
     def list_documents(
         self, table_name: str, limit: int = 20, offset: int = 0

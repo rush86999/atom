@@ -65,9 +65,12 @@ def _decimal(raw: Any, field: str) -> Decimal:
     return value
 
 
-def _money_text(value: Decimal, scale: int) -> str:
+def _money_text(value: Decimal, scale: int, *, preserve_rate: bool = False) -> str:
     quant = Decimal(1).scaleb(-scale)
-    return str(value.quantize(quant, rounding=ROUND_HALF_UP))
+    rounded = value.quantize(quant, rounding=ROUND_HALF_UP)
+    if preserve_rate and value != rounded:
+        return str(value)
+    return str(rounded)
 
 
 #: Rule keys that describe identity, provenance or applicability rather than
@@ -674,7 +677,8 @@ def calculate_line_items(
                 "quantity": str(quantity),
                 "unit": unit,
                 "pack_size": str(pack_size),
-                "unit_price": _money_text(unit_price, scale),
+                "unit_price": _money_text(
+                    unit_price, scale, preserve_rate=True),
                 "price_basis": price_basis,
                 "currency": currency,
                 "gross": _money_text(gross, scale),

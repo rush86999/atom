@@ -969,6 +969,26 @@ async def _retry_unembedded_text_upload(handler, doc_id, content_hash, workspace
     )
 
 
+_SAMPLE_UPLOAD_FILENAME = "atom_sample_1e02e1384baa.csv"
+_SAMPLE_UPLOAD_SHA1 = "1e02e1384baa9af5c53d37b0ab7d993ff1f87182"
+
+
+def _sample_upload_external_id(filename, content_bytes, doc_id):
+    """Stable identity for the bundled sample CSV within one workspace.
+
+    Sample-workspace setup re-uploads this exact file. Pinning its
+    external_id to the workspace-scoped document id lets a repeat setup
+    replace that one sample dataset instead of superseding an unrelated user
+    upload that merely shares its name. Keeping the document id in the key
+    also prevents two workspaces from sharing one global external_id.
+    """
+    if filename != _SAMPLE_UPLOAD_FILENAME:
+        return None
+    if hashlib.sha1(content_bytes).hexdigest() != _SAMPLE_UPLOAD_SHA1:
+        return None
+    return f"atom-sample:{doc_id}"
+
+
 @router.post("/upload", response_model=DocumentResponse)
 async def upload_document(
     file: UploadFile = File(...),
@@ -1122,7 +1142,8 @@ async def upload_document(
                         source="upload",
                         user_id=str(current_user.id) if current_user else None,
                         workspace_id=ws_id or "default",
-                        external_id=None,
+                        external_id=_sample_upload_external_id(
+                            filename, content_bytes, doc_id),
                         # Exact lineage: the derived catalog row records the
                         # document whose upload produced it, so a verified
                         # delete can revoke it (never by filename).

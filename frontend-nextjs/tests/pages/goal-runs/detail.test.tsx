@@ -12,7 +12,7 @@
  * fetch failing (unknown role) stays fail-open — the backend enforces.
  */
 import React from "react";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { toast } from "sonner";
 
@@ -1116,5 +1116,175 @@ describe("GoalRun detail — decision log identity", () => {
     await waitFor(() => screen.getByTestId("decision-rationale"));
     expect(screen.queryByTestId("decision-reviewer")).toBeNull();
     expect(screen.queryByTestId("decision-guidance-scope")).toBeNull();
+  });
+});
+
+/**
+ * Native pending parameter updates (2026-12-12). A reviewer must see exactly
+ * what approval would change, using the backend's one-level merge semantics —
+ * never a raw dump of all run parameters.
+ */
+describe("GoalRun detail — proposed parameter updates", () => {
+  beforeEach(() => {
+    mockUseUserRole.mockReturnValue(supervisorRole);
+  });
+
+  const rowFor = (path: string) => {
+    const row = screen.getAllByTestId("parameter-update-row").find(
+      (candidate) => candidate.querySelector("th")?.textContent === path,
+    );
+    if (!row) throw new Error(`Missing parameter update row ${path}`);
+    return row;
+  };
+
+  it("compares only affected fields and distinguishes missing, null, false and zero", async () => {
+    getGoalRun.mockResolvedValue(run({
+      status: "paused_hitl",
+      parameters: {
+        scalar: "before",
+        untouched: "hidden parameter",
+        zero: 4,
+        falsy: true,
+        list: ["old"],
+        nested: { change: "old", keep: "hidden nested" },
+      },
+      pending_decision: {
+        ts: "", kind: "decision", decision: "UPDATE_PARAMETERS",
+        rationale: "Apply new inputs",
+        parameter_updates: {
+          scalar: "after",
+          missing: null,
+          zero: 0,
+          falsy: false,
+          list: ["a", "b"],
+          nested: { change: "new" },
+        },
+      } as any,
+    }));
+    render(<GoalRunDetailPage />);
+
+    const preview = await screen.findByTestId("parameter-updates");
+    expect(preview.textContent).toContain("Proposed parameter changes");
+    expect(preview.textContent).not.toContain("untouched");
+    expect(preview.textContent).not.toContain("hidden parameter");
+    expect(preview.textContent).not.toContain("hidden nested");
+    expect(screen.getAllByTestId("parameter-update-row")).toHaveLength(6);
+
+    expect(within(rowFor("scalar")).getByTestId("parameter-update-current"))
+      .toHaveTextContent("before");
+    expect(within(rowFor("scalar")).getByTestId("parameter-update-proposed"))
+      .toHaveTextContent("after");
+
+    expect(within(rowFor("missing")).getByTestId("parameter-update-current"))
+      .toHaveTextContent("missing");
+    expect(within(rowFor("missing")).getByTestId("parameter-update-proposed"))
+      .toHaveTextContent("null");
+
+    expect(within(rowFor("zero")).getByTestId("parameter-update-current"))
+      .toHaveTextContent("4");
+    expect(within(rowFor("zero")).getByTestId("parameter-update-proposed"))
+      .toHaveTextContent("0");
+
+    expect(within(rowFor("falsy")).getByTestId("parameter-update-current"))
+      .toHaveTextContent("true");
+    expect(within(rowFor("falsy")).getByTestId("parameter-update-proposed"))
+      .toHaveTextContent("false");
+
+    expect(within(rowFor("list")).getByTestId("parameter-update-current"))
+      .toHaveTextContent("[\"old\"]");
+    expect(within(rowFor("list")).getByTestId("parameter-update-proposed"))
+      .toHaveTextContent("[\"a\",\"b\"]");
+  });
+
+  it("shows an affected nested key but leaves its siblings out", async () => {
+    getGoalRun.mockResolvedValue(run({
+      status: "paused_hitl",
+      parameters: {
+        pricing: { currency: "USD", discount: 5, note: "keep hidden" },
+        unrelated: "hide too",
+      },
+      pending_decision: {
+        ts: "", kind: "decision", decision: "UPDATE_PARAMETERS",
+        rationale: "Adjust the discount",
+        parameter_updates: { pricing: { discount: 10 } },
+      } as any,
+    }));
+    render(<GoalRunDetailPage />);
+
+    const preview = await screen.findByTestId("parameter-updates");
+    expect(preview.textContent).toContain("pricing.discount");
+    expect(preview.textContent).toContain("5");
+    expect(preview.textContent).toContain("10");
+    expect(preview.textContent).not.toContain("pricing.currency");
+    expect(preview.textContent).not.toContain("USD");
+    expect(preview.textContent).not.toContain("pricing.note");
+    expect(preview.textContent).not.toContain("keep hidden");
+    expect(preview.textContent).not.toContain("unrelated");
+    expect(preview.textContent).not.toContain("hide too");
+    expect(screen.getAllByTestId("parameter-update-row")).toHaveLength(1);
+    expect(screen.getByTestId("parameter-update-proposed").className)
+      .toContain("break-all");
+  });
+
+  it("omits updates from assignment-owned runs and nested original decisions", async () => {
+    getGoalRun.mockResolvedValue(run({
+      status: "paused_hitl",
+      parameters: {
+        task_lifecycle: {
+          task_version: 2,
+          task_revision: { revision: 2 },
+          operations: [],
+        },
+      },
+      decision_log: [{ ts: "2026-11-02T00:00:00Z", kind: "task_created" }],
+      pending_decision: {
+        ts: "", kind: "decision", decision: "ADVANCE",
+        rationale: "assignment projection",
+        parameter_updates: { hidden_assignment: true },
+      } as any,
+    }));
+    const assignment = render(<GoalRunDetailPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("assignment-continuation")).toBeInTheDocument());
+    expect(screen.queryByTestId("parameter-updates")).toBeNull();
+    assignment.unmount();
+
+    getGoalRun.mockResolvedValue(run({
+      status: "paused_hitl",
+      pending_decision: {
+        ts: "", kind: "decision", decision: "ADVANCE",
+        rationale: "legacy nested shape",
+        original_decision: {
+          parameter_updates: { nested_hidden: true },
+        },
+      } as any,
+    }));
+    render(<GoalRunDetailPage />);
+    await waitFor(() => screen.getByTestId("pending-decision"));
+    expect(screen.queryByTestId("parameter-updates")).toBeNull();
+  });
+
+  it("labels decision-log applied and proposed parameter keys separately", async () => {
+    getGoalRun.mockResolvedValue(run({
+      status: "active",
+      decision_log: [{
+        ts: "2026-12-01T10:00:00Z",
+        kind: "decision",
+        decision: "ADVANCE",
+        parameter_diff: { applied_key: 1 },
+        proposed_parameter_diff: { proposed_key: 2 },
+      } as any],
+    }));
+    render(<GoalRunDetailPage />);
+
+    const applied = await screen.findByTestId("decision-parameter-diff");
+    expect(applied).toHaveTextContent("Applied parameters");
+    expect(applied).toHaveTextContent("applied_key");
+    expect(applied).not.toHaveTextContent("proposed_key");
+
+    const proposed = screen.getByTestId("decision-proposed-parameter-diff");
+    expect(proposed).toHaveTextContent("Proposed parameters");
+    expect(proposed).toHaveTextContent("proposed_key");
+    expect(proposed).not.toHaveTextContent("applied_key");
   });
 });

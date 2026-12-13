@@ -232,9 +232,6 @@ class TestFormulaMemoryBugs:
         mock_session = Mock()
         mock_session.query.return_value.filter.return_value.first.return_value = mock_row
 
-        mock_table = Mock()
-        manager._lancedb.get_table.return_value = mock_table
-
         with patch(
             "core.database.get_db_session",
             return_value=_db_session_context(mock_session),
@@ -243,7 +240,6 @@ class TestFormulaMemoryBugs:
 
         assert result is True
         # The vector card MUST be removed from LanceDB alongside the SQL row.
-        mock_table.delete.assert_called(), (
-            "delete_formula removed the SQL row but left the LanceDB formula "
-            "card in place (the LanceDB delete branch is a no-op `pass`)."
+        manager._lancedb.delete_rows_by_filter.assert_called_once_with(
+            "formula_cards", 'metadata LIKE \'%"formula_id": "formula_123"%\''
         )

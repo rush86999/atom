@@ -4738,21 +4738,22 @@ def _canvas_cas_predicates(
     if dialect == "postgresql":
         predicates = [
             func.coalesce(
-                Canvas.content["capability_revision"].astext, "0")
+                Canvas.content["capability_revision"].as_string(), "0")
             == str(revision),
         ]
         if source_version:
             predicates.append(
-                Canvas.content["dataset"]["source"]["source_version"].astext
+                Canvas.content["dataset"]["source"][
+                    "source_version"].as_string()
                 == str(source_version))
         if manifest_revision:
             predicates.append(
                 Canvas.content["capability_manifest"][
-                    "manifest_revision"].astext == str(manifest_revision))
+                    "manifest_revision"].as_string() == str(manifest_revision))
         if clarification_id:
             predicates.append(
                 Canvas.content["capability_derive_clarification"][
-                    "id"].astext == str(clarification_id))
+                    "id"].as_string() == str(clarification_id))
         return predicates
     raise CapabilityError(
         "cas_unsupported",
@@ -4832,10 +4833,12 @@ def _assessment_cas_predicates(
         )
     if dialect == "postgresql":
         return (
-            Canvas.content["capability_revision"].astext == str(revision),
-            Canvas.content["assessment_review"]["execution_id"].astext
+            Canvas.content["capability_revision"].as_string()
+            == str(revision),
+            Canvas.content["assessment_review"]["execution_id"].as_string()
             == execution_id,
-            Canvas.content["assessment_review"]["assessment_revision"].astext
+            Canvas.content["assessment_review"][
+                "assessment_revision"].as_string()
             == str(assessment_revision),
         )
     return None
@@ -5475,10 +5478,66 @@ def decisions_operation(canvas: Canvas, db=None, user: Any = None) -> Dict[str, 
     }
 
 
-def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
+def _safe_measure_value(value: Any) -> Any:
+    import re
+    from decimal import Decimal, InvalidOperation
+
+    if isinstance(value, bool) or not (
+            isinstance(value, str) or type(value) in (int, float)):
+        return value
+    is_text = isinstance(value, str)
+    text = value if is_text else str(value)
+    stripped = text.strip()
+    unsafe = value if is_text else text
+    if is_text and (stripped.startswith("+") or "e" in stripped.lower()):
+        return unsafe
+    if "," in stripped:
+        if not re.fullmatch(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?", stripped):
+            return unsafe
+        stripped = stripped.replace(",", "")
+    elif not re.fullmatch(
+            r"-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+            if not is_text else
+            r"-?(?:\d+(?:\.\d*)?|\.\d+)",
+            stripped):
+        return unsafe
+    try:
+        number = Decimal(stripped)
+    except (InvalidOperation, ValueError):
+        return unsafe
+    if not number.is_finite():
+        return unsafe
+    significant = list(number.as_tuple().digits)
+    while len(significant) > 1 and significant[-1] == 0:
+        significant.pop()
+    if len(significant) > 15:
+        return unsafe
+    if number and not -307 <= number.adjusted() <= 307:
+        return unsafe
+    try:
+        if Decimal(format(float(number), ".16g")) != number:
+            return unsafe
+    except (InvalidOperation, ValueError, OverflowError):
+        return unsafe
+    if number == number.to_integral_value():
+        return int(number)
+    return float(number)
+
+
+def export_operation(
+    db,
+    canvas: Canvas,
+    user: Any,
+    *,
+    expected_revision=None,
+    manifest_revision_value=None,
+    source_version=None,
+) -> Dict[str, Any]:
     import openpyxl
     from core.office_service import _validate_office_path
 
+    canvas = _reload_canvas(db, canvas)
+    original_content = copy.deepcopy(_canvas_content(canvas))
     manifest = _require_effective(canvas, "export")
     _require_approval(canvas, manifest, "export", user)
     _assert_bound_source_access(db, canvas, user)
@@ -5489,6 +5548,32 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     columns = list(dataset.get("columns") or [])
     rows = dataset.get("rows") or []
     source = _dataset_source(canvas)
+    if expected_revision is not None:
+        if int(expected_revision) != current_revision(canvas):
+            raise CapabilityError(
+                "stale_revision",
+                f"Expected revision {expected_revision} but canvas is at "
+                f"{current_revision(canvas)}. Nothing was exported.",
+                409,
+            )
+    if manifest_revision_value is not None:
+        if str(manifest_revision_value or "") != str(
+                manifest.get("manifest_revision") or ""):
+            raise CapabilityError(
+                "stale_manifest",
+                "The typed fields or rules changed after this export was "
+                "prepared. Reload the manifest and try again.",
+                409,
+            )
+    if source_version is not None:
+        if str(source_version or "") != str(
+                source.get("source_version") or ""):
+            raise CapabilityError(
+                "stale_source",
+                "The source data changed after this export was prepared. "
+                "Reload the dataset and try again.",
+                409,
+            )
     binding = manifest.get("teaching_binding") or {}
     teaching = {}
     if binding.get("agent_id"):
@@ -5535,14 +5620,15 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     office_dir = resolve_local_path(os.getenv("ATOM_OFFICE_DIR") or os.path.join("data", "office"))
     office_dir.mkdir(parents=True, exist_ok=True)
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in canvas.name)[:50] or "canvas"
-    target = _validate_office_path(str(office_dir / f"{safe}-{canvas.id[:8]}.xlsx"))
+    target = _validate_office_path(
+        str(office_dir / f"{safe}-{canvas.id[:8]}-{uuid.uuid4().hex}.xlsx")
+    )
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Data"
     ws.append(columns)
     measure_field = str((manifest.get("data_binding") or {}).get("measure_field") or "")
     numeric_fields = {measure_field} if measure_field else set()
-    import re as _re
     for row in rows:
         ws.append(list(row))
         excel_row = ws.max_row
@@ -5554,12 +5640,12 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
                 cell.value = value
                 cell.data_type = "s"
                 continue
-            if column in numeric_fields and isinstance(value, str):
-                text = value.strip().replace(",", "")
-                if _re.fullmatch(r"-?\d+", text):
-                    cell.value = int(text)
-                elif _re.fullmatch(r"-?\d*\.\d+", text):
-                    cell.value = float(text)
+            if column in numeric_fields and not isinstance(value, bool) and (
+                    isinstance(value, str) or type(value) in (int, float)):
+                converted = _safe_measure_value(value)
+                cell.value = converted
+                if isinstance(converted, str):
+                    cell.data_type = "s"
     spreadsheet_spec = (teaching or {}).get("spec") or {}
     if spreadsheet_spec:
         from openpyxl.styles import Font
@@ -5584,33 +5670,71 @@ def export_operation(db, canvas: Canvas, user: Any) -> Dict[str, Any]:
     meta.append(["source_file", source.get("file_name")])
     meta.append(["source_version", source.get("source_version")])
     meta.append(["manifest_revision", manifest.get("manifest_revision")])
+    meta.append([
+        "capability_revision",
+        int(original_content.get("capability_revision") or 0),
+    ])
     meta.append(["policy_revision", policy_revision(manifest)])
     meta.append(["exported_at", _now().isoformat()])
-    wb.save(target)
-    content = _canvas_content(canvas)
-    exports = [str(p) for p in (content.get("capability_exports") or [])]
-    if str(target) not in exports:
-        exports.append(str(target))
-    content["capability_exports"] = exports[-10:]
-    canvas.content = content
-    _audit(db, canvas, user, "capability_export", {
-        "artifact": target,
-        "source_version": source.get("source_version"),
-        "rows": len(rows),
-        "teaching": teaching,
-    })
-    db.commit()
+    created = False
+    try:
+        with open(target, "xb") as handle:
+            created = True
+            wb.save(handle)
+        sha256 = hashlib.sha256(Path(target).read_bytes()).hexdigest()
+        content = copy.deepcopy(original_content)
+        exports = [str(p) for p in (content.get("capability_exports") or [])]
+        if str(target) not in exports:
+            exports.append(str(target))
+        content["capability_exports"] = exports[-10:]
+        _audit(db, canvas, user, "capability_export", {
+            "artifact": target,
+            "sha256": sha256,
+            "capability_revision":
+                int(original_content.get("capability_revision") or 0),
+            "manifest_revision": manifest.get("manifest_revision"),
+            "source_version": source.get("source_version"),
+            "content": content,
+            "rows": len(rows),
+            "teaching": teaching,
+        })
+        result = db.execute(
+            update(Canvas)
+            .where(Canvas.id == canvas.id, Canvas.content == original_content)
+            .values(content=content)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            raise CapabilityError(
+                "concurrent_edit",
+                "Canvas changed during export. Refresh and export again.",
+                409,
+            )
+    except Exception:
+        db.rollback()
+        if created:
+            try:
+                Path(target).unlink()
+            except OSError:
+                pass
+        raise
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return {
         "success": True,
         "operation": "export",
         "canvas_id": canvas.id,
+        "revision": int(original_content.get("capability_revision") or 0),
         "artifact": {
             "file_path": target,
             "file_name": Path(target).name,
             "format": "xlsx",
             "rows": len(rows),
             "columns": columns,
-            "sha256": hashlib.sha256(Path(target).read_bytes()).hexdigest(),
+            "sha256": sha256,
         },
         "source": source,
         "manifest_revision": manifest.get("manifest_revision"),

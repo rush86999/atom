@@ -262,6 +262,39 @@ class TestVerifySingleCitation:
         assert worker._metrics.failed_count == 1
 
 
+    @pytest.mark.asyncio
+    async def test_missing_citation_marks_only_target_fact_outdated(self, worker, fake_cache):
+        fact = _fact("f1", citations=["c1", "c2"], status="verified")
+        deleted = _fact("f2", citations=["c1"], status="deleted")
+        fake_cache.verify_citation.side_effect = lambda citation_id: MagicMock(
+            exists=citation_id == "c1"
+        )
+        wm = MagicMock()
+        wm.list_all_facts = AsyncMock(return_value=[fact, deleted])
+        wm.update_fact_verification = AsyncMock(return_value=True)
+        with patch("core.jit_verification_worker.WorldModelService", return_value=wm):
+            ok = await worker._verify_single_citation(VerificationJob("f1", "c1"))
+        assert ok is True
+        wm.update_fact_verification.assert_awaited_once_with("f1", "outdated")
+        assert worker._metrics.stale_facts == 1
+
+    @pytest.mark.asyncio
+    async def test_update_failure_fails_job_without_stale_fact(self, worker, fake_cache):
+        fact = _fact("f1", citations=["c1", "c2"], status="verified")
+        fake_cache.verify_citation.side_effect = lambda citation_id: MagicMock(
+            exists=citation_id == "c1"
+        )
+        wm = MagicMock()
+        wm.list_all_facts = AsyncMock(return_value=[fact])
+        wm.update_fact_verification = AsyncMock(return_value=False)
+        with patch("core.jit_verification_worker.WorldModelService", return_value=wm):
+            ok = await worker._verify_single_citation(VerificationJob("f1", "c1"))
+        assert ok is False
+        wm.update_fact_verification.assert_awaited_once_with("f1", "outdated")
+        assert worker._metrics.failed_count == 1
+        assert worker._metrics.stale_facts == 0
+
+
 class TestVerifyFactCitations:
     @pytest.mark.asyncio
     async def test_fact_not_found_returns_empty(self, worker):
@@ -303,7 +336,8 @@ class TestVerifyFactCitations:
 
 class TestGlobals:
     def test_get_worker_singleton(self):
-        with patch("core.jit_verification_worker.os.getenv", return_value="7200"):
+        with patch("core.jit_verification_worker._worker", None), \
+             patch("core.jit_verification_worker.os.getenv", return_value="7200"):
             w1 = get_jit_verification_worker()
             w2 = get_jit_verification_worker()
         assert w1 is w2

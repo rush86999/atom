@@ -30,7 +30,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, DecimalException, InvalidOperation, ROUND_HALF_UP, localcontext
 from pathlib import Path
 from typing import (
     Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple,
@@ -954,7 +954,7 @@ def _collect_evidence(
                 })
             else:
                 for currency, item in (result.get("subtotals") or {}).items():
-                    unit = "" if currency == "(unstated)" else str(currency)
+                    unit = str(result.get("unit") or "") if currency == "(unstated)" else str(currency)
                     facts.append({
                         "step_id": step_id,
                         "label": (
@@ -10952,6 +10952,94 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
     }
 
 
+def _validated_measurement_reply(
+    inputs: Dict[str, Any], result: Dict[str, Any]
+) -> Tuple[str, str]:
+    def missing_context() -> None:
+        raise NeedsContext(
+            {
+                "concept": "reply_total",
+                "kind": "missing_evidence",
+                "question": "Which measured total should the reply use?",
+                "reason": "The measurement evidence does not agree.",
+            }
+        )
+
+    if not valid_measurement_spec(inputs):
+        missing_context()
+
+    value = result.get("value")
+    unit = result.get("unit")
+    selected_count = result.get("selected_count")
+
+    if (
+        result.get("operation") != "sum"
+        or result.get("measure") != inputs.get("value_column")
+        or unit != inputs.get("measurement_unit")
+        or type(selected_count) is not int
+        or selected_count <= 0
+        or not isinstance(value, str)
+        or not re.fullmatch(r"[+-]?[0-9]+(?:\.[0-9]+)?", value)
+    ):
+        missing_context()
+
+    population_count = result.get("population_count")
+    if population_count is not None and (
+        type(population_count) is not int or population_count != selected_count
+    ):
+        missing_context()
+
+    def check_evidence(entry: Any) -> None:
+        if (
+            not isinstance(entry, dict)
+            or entry.get("value") != value
+            or type(entry.get("rows")) is not int
+            or entry.get("rows") != selected_count
+        ):
+            missing_context()
+
+    values = result.get("values")
+    if not isinstance(values, list) or len(values) != 1:
+        missing_context()
+    value_entry = values[0]
+    if (
+        not isinstance(value_entry, dict)
+        or value_entry.get("currency") != "(unstated)"
+    ):
+        missing_context()
+    check_evidence(value_entry)
+
+    subtotals = result.get("subtotals")
+    if (
+        not isinstance(subtotals, dict)
+        or len(subtotals) != 1
+        or "(unstated)" not in subtotals
+    ):
+        missing_context()
+    check_evidence(subtotals["(unstated)"])
+
+    return value, unit
+
+
+def valid_measurement_spec(inputs: Dict[str, Any]) -> bool:
+    if inputs.get("operation") != "sum":
+        return False
+    value_column = inputs.get("value_column")
+    unit_column = inputs.get("unit_column")
+    if not isinstance(value_column, str) or not value_column.strip():
+        return False
+    if not isinstance(unit_column, str) or not unit_column.strip():
+        return False
+    value_column = value_column.strip()
+    unit_column = unit_column.strip()
+    if value_column == unit_column:
+        return False
+    unit = inputs.get("measurement_unit")
+    if not isinstance(unit, str) or unit.lower() == "rows":
+        return False
+    return bool(re.fullmatch(r"[A-Za-zµ°][A-Za-z0-9µ°²³/]{0,23}", unit))
+
+
 @register_assignment_adapter(
     "dataset.aggregate",
     description="Aggregate rows from a materialized Parquet dataset",
@@ -11064,6 +11152,26 @@ async def _dataset_aggregate(
     roles = _infer_roles({"value_column": value_column}, columns)
     if "identity_column" in inputs:
         roles["identity_column"] = identity_column
+    if "unit_column" in inputs or "measurement_unit" in inputs:
+        if not (
+            valid_measurement_spec(inputs)
+            and inputs["unit_column"] in columns
+            and not roles.get("currency_column")
+            and all(
+                isinstance(record.get(inputs["unit_column"]), str)
+                and record.get(inputs["unit_column"]) == inputs["measurement_unit"]
+                for record in records
+            )
+        ):
+            raise NeedsContext({
+                "concept": "measurement_unit",
+                "reason": "The selected rows do not establish a single matching unit.",
+                "question": (
+                    "Which unit applies to every selected row? Check for blank or "
+                    "mixed units and currency columns."
+                ),
+                "kind": "missing_evidence",
+            })
     source = _connected_source_block(resolved, binding)
     source_label = _source_label(source)
     coverage = dict(source.get("coverage") or {})
@@ -11154,7 +11262,7 @@ async def _dataset_aggregate(
     elif len(values) == 1:
         unit = values[0]["currency"]
         value = str(values[0]["value"])
-        unit = "" if unit == "(unstated)" else unit
+        unit = (inputs.get("measurement_unit") or "") if unit == "(unstated)" else unit
     else:
         value = None
         unit = ""
@@ -11340,10 +11448,21 @@ async def _aggregate_across_sources(
     elif len(values) == 1:
         unit = values[0]["currency"]
         value = str(values[0]["value"])
-        unit = "" if unit == "(unstated)" else unit
+        unit = (inputs.get("measurement_unit") or "") if unit == "(unstated)" else unit
     else:
         value = None
         unit = ""
+    if "measurement_unit" in inputs and any(
+        part.get("unit") != inputs["measurement_unit"] for part in parts
+    ):
+        raise NeedsContext(
+            {
+                "concept": "measurement_unit",
+                "question": "Which unit applies to all sheets?",
+                "reason": "Units disagree across sheets.",
+                "kind": "missing_evidence",
+            }
+        )
     measure = str(inputs.get("value_column") or "") or (
         "rows" if operation == "count" else str(
             parts[0].get("measure") or "rows"))
@@ -12065,15 +12184,18 @@ def _paired_reply_quote_step(
     return None
 
 
-def _quote_money_text(value: Any, scale: int) -> Optional[str]:
+def _quote_money_text(
+        value: Any, scale: int, *, preserve_rate: bool = False) -> Optional[str]:
     """Format one exact quote amount at the calculation's own scale."""
     amount = _decimal_value(value)
-    if amount is None:
+    if amount is None or not amount.is_finite():
         return None
     try:
         quantum = Decimal(1).scaleb(-scale)
-        return format(
-            amount.quantize(quantum, rounding=ROUND_HALF_UP), "f")
+        rounded = amount.quantize(quantum, rounding=ROUND_HALF_UP)
+        if preserve_rate and amount != rounded:
+            return str(amount)
+        return format(rounded, "f")
     except (InvalidOperation, ValueError):
         return None
 
@@ -12081,6 +12203,32 @@ def _quote_money_text(value: Any, scale: int) -> Optional[str]:
 def _quote_cell(value: Any) -> str:
     return str(value if value is not None else "").replace(
         "|", "/").replace("\n", " ").strip()
+
+
+def _strict_quote_decimal(value: Any) -> Optional[Decimal]:
+    """Parse an exact quote value without accepting comma-separated input."""
+    try:
+        amount = Decimal(str(value))
+    except (DecimalException, ValueError):
+        return None
+    return amount if amount.is_finite() else None
+
+
+def _quote_percentage_text(rate: Decimal) -> str:
+    """Format a discount rate as an exact percentage."""
+    sign, digits, exponent = rate.as_tuple()
+    percentage = Decimal((sign, digits, exponent + 2))
+
+    if percentage.is_zero():
+        return "0%"
+
+    if percentage.adjusted() < -12:
+        return f"{percentage}%"
+
+    text = format(percentage, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return f"{text}%"
 
 
 def _compose_paired_reply_quote_content(
@@ -12135,27 +12283,74 @@ def _compose_paired_reply_quote_content(
             or _decimal_value(validated_total) != total):
         refuse("the paired quote calculation has contradictory totals")
 
-    rendered_rows: List[str] = []
+    parsed_rows: List[Dict[str, Any]] = []
     net_sum = Decimal("0")
-    for row in rows:
-        if not isinstance(row, dict) or any(
-                row.get(key) in (None, "")
-                for key in ("item_id", "quantity", "unit", "unit_price",
-                            "currency", "net")):
-            refuse("a calculated quote line is incomplete")
-        if str(row["currency"]).strip().upper() != currency:
-            refuse("the paired quote calculation mixes currencies")
-        unit_price = _decimal_value(row["unit_price"])
-        net = _decimal_value(row["net"])
-        unit_price_text = _quote_money_text(unit_price, scale)
-        net_text = _quote_money_text(net, scale)
-        if unit_price_text is None or net_text is None:
-            refuse("a calculated quote line has no finite amount")
-        net_sum += net
-        rendered_rows.append(
-            f"| {_quote_cell(row['item_id'])} | "
-            f"{_quote_cell(row['quantity'])} {_quote_cell(row['unit'])} | "
-            f"{unit_price_text} {currency} | {net_text} {currency} |")
+    quantum = Decimal(1).scaleb(-scale)
+    try:
+        with localcontext() as decimal_context:
+            decimal_context.prec = 28
+            for row in rows:
+                if not isinstance(row, dict) or any(
+                        row.get(key) in (None, "")
+                        for key in ("item_id", "quantity", "unit", "unit_price",
+                                    "currency", "gross", "discount_rate",
+                                    "discount_amount", "net")):
+                    refuse("a calculated quote line is incomplete")
+                if str(row["currency"]).strip().upper() != currency:
+                    refuse("the paired quote calculation mixes currencies")
+                quantity = _strict_quote_decimal(row["quantity"])
+                unit_price = _strict_quote_decimal(row["unit_price"])
+                rate = _strict_quote_decimal(row["discount_rate"])
+                gross = _strict_quote_decimal(row["gross"])
+                discount_amount = _strict_quote_decimal(
+                    row["discount_amount"])
+                net = _strict_quote_decimal(row["net"])
+                if None in (quantity, unit_price, rate, gross,
+                            discount_amount, net):
+                    refuse("a calculated quote line has a malformed amount")
+                if quantity <= 0 or unit_price < 0 or not 0 <= rate <= 1:
+                    refuse("a calculated quote line has an invalid quantity, "
+                           "price or discount rate")
+                expected_gross = quantity * unit_price
+                expected_discount = expected_gross * rate
+                expected_net = expected_gross - expected_discount
+                if (gross != expected_gross.quantize(
+                        quantum, rounding=ROUND_HALF_UP)
+                        or discount_amount != expected_discount.quantize(
+                            quantum, rounding=ROUND_HALF_UP)
+                        or net != expected_net.quantize(
+                            quantum, rounding=ROUND_HALF_UP)):
+                    refuse("the calculated quote line does not match its "
+                           "arithmetic")
+                unit_price_text = _quote_money_text(
+                    unit_price, scale, preserve_rate=True)
+                net_text = _quote_money_text(net, scale)
+                if unit_price_text is None or net_text is None:
+                    refuse("a calculated quote line has no finite amount")
+                parsed_rows.append({
+                    "item_id": row["item_id"],
+                    "quantity": row["quantity"],
+                    "unit": row["unit"],
+                    "unit_price_text": unit_price_text,
+                    "net": net,
+                    "net_text": net_text,
+                    "rate": rate,
+                })
+                net_sum += net
+    except DecimalException:
+        refuse("a calculated quote line has an invalid amount")
+
+    show_discount = any(item["rate"] != 0 for item in parsed_rows)
+    rendered_rows: List[str] = []
+    for item in parsed_rows:
+        rendered = (
+            f"| {_quote_cell(item['item_id'])} | "
+            f"{_quote_cell(item['quantity'])} {_quote_cell(item['unit'])} | "
+            f"{item['unit_price_text']} {currency} | ")
+        if show_discount:
+            rendered += f"{_quote_percentage_text(item['rate'])} | "
+        rendered += f"{item['net_text']} {currency} |"
+        rendered_rows.append(rendered)
     if net_sum != subtotal:
         refuse("the calculated line totals do not sum to the subtotal")
     if subtotal + freight + tax_amount != total:
@@ -12168,11 +12363,18 @@ def _compose_paired_reply_quote_content(
     if None in (subtotal_text, freight_text, tax_text, total_text):
         refuse("the paired quote calculation has a non-finite amount")
 
+    if show_discount:
+        item_header = "| Item | Quantity | Unit price | Discount | Line total |"
+        item_separator = "|---|---|---|---|---|"
+    else:
+        item_header = "| Item | Quantity | Unit price | Line total |"
+        item_separator = "|---|---|---|---|"
+
     lines = [
         "# Quote",
         "",
-        "| Item | Quantity | Unit price | Line total |",
-        "|---|---|---|---|",
+        item_header,
+        item_separator,
         *rendered_rows,
         "",
         "| Summary | Amount |",
@@ -12478,6 +12680,14 @@ def _validated_reply_total(
         })
     adapter = str(step.get("adapter") or "").strip()
     if adapter == "quote.calculate":
+        def _refuse(reason):
+            raise NeedsContext({
+                "concept": "reply_total", "reason": reason,
+                "question": "Which validated quote total should the reply confirm?",
+                "kind": "missing_evidence"})
+
+        if "result" in step and step["result"] != result:
+            _refuse("the bound quote calculation result is stale")
         evidence = result.get("evidence")
         receipt = (
             evidence[0] if isinstance(evidence, list) and len(evidence) == 1
@@ -12518,6 +12728,8 @@ def _validated_reply_total(
                 "kind": "missing_evidence",
             })
         if (_currency(result.get("unit")) != currency
+                or (result.get("currency") is not None
+                    and _currency(result.get("currency")) != currency)
                 or _currency(entry.get("currency")) != currency
                 or _strict_money(result.get("value")) != total_value
                 or _strict_money(entry.get("value")) != total_value):
@@ -12545,9 +12757,54 @@ def _validated_reply_total(
                     "Which validated quote total should the reply confirm?"),
                 "kind": "missing_evidence",
             })
+        if "calculation_receipt" in result:
+            detail = result["calculation_receipt"]
+            if not isinstance(detail, dict):
+                _refuse("the quote receipt is not an object")
+            if (_currency(detail.get("currency")) != currency
+                    or _strict_money(detail.get("total")) != total_value):
+                _refuse("the quote receipt total or currency disagrees")
+            has_margin = "gross_margin" in detail
+            if has_margin != ("selling_subtotal" in detail):
+                _refuse("the quote receipt margin keys are incomplete")
+            subtotal = _strict_money(detail.get("subtotal"))
+            freight = _strict_money(detail.get("freight"))
+            tax = detail.get("tax")
+            tax_amount = (
+                _strict_money(tax.get("amount"))
+                if isinstance(tax, dict) else None)
+            if subtotal is None or freight is None or tax_amount is None:
+                _refuse("the quote receipt arithmetic is unreadable")
+            tax_basis = (
+                str(tax.get("basis") or "").strip().lower()
+                if isinstance(tax, dict) else "")
+            if (tax_basis in {"none", "zero", "exempt"}
+                    and tax_amount != 0):
+                _refuse("the quote receipt tax amount disagrees with its basis")
+            try:
+                with localcontext() as ctx:
+                    ctx.prec = max(
+                        28,
+                        len(str(total_value)) + len(str(subtotal))
+                        + len(str(freight)) + len(str(tax_amount)) + 10)
+                    if has_margin:
+                        selling = _strict_money(detail.get("selling_subtotal"))
+                        if selling is None:
+                            _refuse("the quote margin subtotal is invalid")
+                        expected = selling + tax_amount
+                    else:
+                        expected = subtotal + freight + tax_amount
+            except DecimalException:
+                _refuse("the quote receipt arithmetic is invalid")
+            if expected != total_value:
+                _refuse("the quote receipt total arithmetic disagrees")
         return total, currency
     if adapter == "dataset.aggregate":
         step_inputs = step.get("inputs")
+        if (isinstance(step_inputs, dict)
+                and ("unit_column" in step_inputs
+                     or "measurement_unit" in step_inputs)):
+            return _validated_measurement_reply(step_inputs, result)
         if (isinstance(step_inputs, dict)
                 and str(step_inputs.get("operation") or "").strip().lower()
                 == "count"):
