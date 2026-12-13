@@ -83,5 +83,6 @@ when the source revision, category, unit, formula and fixed inputs match,
 and the measurement is below the approved maximum. Review the saved quote's
 freight receipt to see which lesson supplied the amount. A different job
 category or an uncertain source sends the employee back to the freight
-question. Retain the original assignment and review a corrected workbook
-revision before using it again.
+question. To withdraw an approved rule, correct the teaching point in the
+employee’s training journal. Retain the original assignment for its receipt
+and have the supervisor review the updated rule on the current workbook.

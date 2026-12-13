@@ -241,4 +241,15 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     parts_question, = open_unresolved_questions(parts)
     assert parts_question["concept"] == "quote_freight"
     assert not any(item["fact_id"] == "freight" for item in parts["assignment"]["facts"])
+
+    from core.student_learning_service import update_teaching_point
+
+    correction = update_teaching_point(
+        db, agent_id, lesson_id, text="Withdraw this rate pending a new workbook review.")
+    assert correction["status"] == "ok"
+    after_correction = start(3, "machinery")
+    correction_question, = open_unresolved_questions(after_correction)
+    assert correction_question["concept"] == "quote_freight"
+    assert not any(item["fact_id"] == "freight"
+                   for item in after_correction["assignment"]["facts"])
     assert route_env["calls"]["send"] == 0

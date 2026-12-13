@@ -73,7 +73,7 @@ def reviewed_freight_fact(assignment: dict, lessons: list[dict]) -> dict | None:
             continue
         for lesson in lessons:
             approval = lesson.get("provenance") or {}
-            if (lesson.get("source") != "teacher"
+            if (lesson.get("source") != "teacher" or lesson.get("edited_at")
                     or lesson.get("teacher_agent_id") != "human_supervisor"
                     or approval.get("kind") != REVIEWED_FORMULA
                     or approval.get("output_role") != ROLE_FREIGHT_AMOUNT
