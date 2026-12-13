@@ -1050,7 +1050,6 @@ export function AssignmentPanel({
     (item) => item.run_id === selectedCorrectsRunId
   ) || null;
   const quoteSourceColumns = realSourceColumns(selectedSource);
-  const quoteSourceColumns = realSourceColumns(selectedSource);
   const quoteNumericColumns = (selectedSource?.numeric_columns || []).filter(
     (column) =>
       typeof column === "string" && column !== "" && !column.startsWith("_")
