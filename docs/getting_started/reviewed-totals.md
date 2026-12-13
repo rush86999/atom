@@ -123,6 +123,26 @@ price is approved for a particular customer from an item match alone.
 5. Check the document for **680.00 USD** in goods plus freight and tax.
    The document and **Download draft** should both show **788.40 USD**.
 
+Compare the unit price with the source even when the total looks right.
+For example, 1,000 units at 0.004 USD each should show **0.004 USD** per
+unit and **4.00 USD** for the line before discounts. Unit prices keep the
+extra digits needed to reproduce the calculation. If an older document
+shows a rounded rate, prepare a fresh quote from the approved source.
+
+When a line has a discount, the paired quote shows a **Discount** column.
+For example, 1,000 units at 3.00 USD with a 5% discount give a line total
+of **2,850.00 USD**. Check the rate against the agreement. The reply draft
+still gives only the final total. If a line disagrees with the recorded
+calculation, check the source and prepare a new quote before using either file.
+
+Before using a reply, compare the final amount and currency with the quote.
+When a detailed calculation receipt is available, Atom checks its figures
+against the reply total. For the sample, 680.00 in goods plus 20.00 freight
+and 88.40 tax gives 788.40 USD. If the saved calculation and reply figures
+disagree, reopen the assignment and check the price source, freight and tax.
+Keep the original for review and prepare a corrected quote from the verified
+inputs. Editing only the downloaded reply leaves the discrepancy unresolved.
+
 The lookup needs a unique exact match for each item. If more than one row
 matches, confirm which entry applies before preparing another quote. If the
 currency differs, verify the source and terms. If the workbook changed,
