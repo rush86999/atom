@@ -151,7 +151,7 @@ def test_wait_ceiling_forces_human_signoff(backend):
     far = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
     out = advance(svc, rid, {
         "decision": "WAIT", "rationale": "long game",
-        "wait_spec": {"event": "email_reply", "deadline": far},
+        "wait_spec": {"event": "timer", "deadline": far},
         "confidence": 0.95})
     assert out["decision"] == "ASK_HUMAN"
     assert "ceiling" in (out.get("reason") or "")
@@ -165,14 +165,52 @@ def test_wait_within_ceiling_and_override(backend):
     far = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
     out = advance(svc, rid, {
         "decision": "WAIT", "rationale": "give the lead a week",
-        "wait_spec": {"event": "email_reply", "deadline": near},
+        "wait_spec": {"event": "timer", "deadline": near},
         "confidence": 0.95})
     assert out["decision"] == "WAIT"
-    assert svc.get_run(rid)["status"] == "waiting"
+    run = svc.get_run(rid)
+    assert run["status"] == "waiting"
+    assert run["waiting_on"]["event"] == "timer"
+    assert run["waiting_on"]["deadline"] == near
     # Supervisor grants a longer ceiling per run via parameters.
     rid2 = make(parameters={"wait_ceiling_days": 60})
     out2 = advance(svc, rid2, {
         "decision": "WAIT", "rationale": "long nurture",
-        "wait_spec": {"event": "email_reply", "deadline": far},
+        "wait_spec": {"event": "timer", "deadline": far},
         "confidence": 0.95})
     assert out2["decision"] == "WAIT"
+    run2 = svc.get_run(rid2)
+    assert run2["status"] == "waiting"
+    assert run2["waiting_on"]["event"] == "timer"
+    assert run2["waiting_on"]["deadline"] == far
+
+
+def test_external_event_wait_strips_deadline_and_keeps_identifiers(backend):
+    """#1419 control: external-event scheduling is not model authority.
+
+    A far deadline on an external event must be stripped BEFORE the ceiling
+    check (so it does not force sign-off), while the event name and its
+    correlation identifiers survive unchanged.
+    """
+    svc, _, make = backend
+    rid = make()  # shadow: 14d ceiling
+    far = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    out = advance(svc, rid, {
+        "decision": "WAIT", "rationale": "wait for the reply",
+        "wait_spec": {
+            "event": "email_reply",
+            "deadline": far,
+            "watchdog": {"seconds": 3600},
+            "match": {"from": "acme@x.com"},
+            "match_exact": {"thread_id": "thread-42"},
+        },
+        "confidence": 0.95})
+    assert out["decision"] == "WAIT"
+    run = svc.get_run(rid)
+    assert run["status"] == "waiting"
+    waiting_on = run["waiting_on"]
+    assert waiting_on["event"] == "email_reply"
+    assert "deadline" not in waiting_on
+    assert "watchdog" not in waiting_on
+    assert waiting_on["match"] == {"from": "acme@x.com"}
+    assert waiting_on["match_exact"] == {"thread_id": "thread-42"}

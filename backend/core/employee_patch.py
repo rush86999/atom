@@ -34,6 +34,40 @@ PATCH_SCHEMA = "atom-employee-plan-patch-1"
 MAX_ADDED_STEPS = 8
 MAX_PATCH_HISTORY = 20
 _IMMUTABLE_STATUSES = frozenset({"running", "uncertain"})
+_SOURCE_REVISION_ADAPTERS = frozenset({
+    "dataset.read", "document.text", "workbook.read", "document.read",
+})
+
+
+def same_source_revision(
+    old_step: Mapping[str, Any],
+    new_step: Mapping[str, Any],
+) -> bool:
+    """True when both steps read the same source at different versions."""
+    if not isinstance(old_step, Mapping) or not isinstance(new_step, Mapping):
+        return False
+    old_adapter = str(old_step.get("adapter") or "")
+    new_adapter = str(new_step.get("adapter") or "")
+    if (old_adapter not in _SOURCE_REVISION_ADAPTERS
+            or new_adapter != old_adapter):
+        return False
+    old_inputs = old_step.get("inputs")
+    new_inputs = new_step.get("inputs")
+    old_binding = (old_inputs.get("resource_binding")
+                   if isinstance(old_inputs, Mapping) else None)
+    new_binding = (new_inputs.get("resource_binding")
+                   if isinstance(new_inputs, Mapping) else None)
+    if (not isinstance(old_binding, Mapping)
+            or not isinstance(new_binding, Mapping)):
+        return False
+    for key in ("resource_id", "sheet", "workspace_id", "tenant_id"):
+        old_value = str(old_binding.get(key) or "")
+        new_value = str(new_binding.get(key) or "")
+        if not old_value or not new_value or old_value != new_value:
+            return False
+    old_version = str(old_binding.get("source_version") or "")
+    new_version = str(new_binding.get("source_version") or "")
+    return bool(old_version and new_version and old_version != new_version)
 
 
 class PlanPatchError(Exception):
@@ -555,6 +589,124 @@ def validate_plan_patch(
     }
 
 
+def _retire_resolved_source_revision(
+    assignment: Mapping[str, Any],
+    new_plan: Dict[str, Any],
+    info: Mapping[str, Any],
+) -> None:
+    """Retire only the stale applied receipt of a same-resource revision."""
+    resolved = info.get("resolved")
+    old_id = str(info.get("previous_step_id") or "")
+    replacement_id = str(info.get("replacement_step_id") or "")
+    if not isinstance(resolved, Mapping) or not old_id or not replacement_id:
+        raise PlanPatchError("resolved source revision is incomplete")
+    if str(assignment.get("status") or "") != "completed":
+        raise PlanPatchError("only completed work may retire a source receipt")
+    steps = {str(item.get("step_id") or ""): item
+             for item in new_plan.get("steps") or []}
+    old_step = steps.get(old_id)
+    replacement_step = steps.get(replacement_id)
+    if old_step is None or replacement_step is None:
+        raise PlanPatchError("the resolved source revision has no durable step")
+    if str(old_step.get("status") or "") != "applied":
+        raise PlanPatchError("only an applied source receipt can be retired")
+    old_inputs = old_step.get("inputs")
+    old_binding = (old_inputs.get("resource_binding")
+                   if isinstance(old_inputs, Mapping) else None)
+    replacement_inputs = replacement_step.get("inputs")
+    replacement_binding = (
+        replacement_inputs.get("resource_binding")
+        if isinstance(replacement_inputs, Mapping) else None)
+    if not isinstance(old_binding, Mapping):
+        raise PlanPatchError("the applied source receipt has no binding")
+    if not isinstance(replacement_binding, Mapping):
+        raise PlanPatchError("the replacement source step has no binding")
+    if not same_source_revision(old_step, replacement_step):
+        raise PlanPatchError(
+            "the retired and replacement steps must use the same allowed "
+            "read adapter and address the same source at different "
+            "nonempty versions")
+    for key in ("resource_id", "sheet", "workspace_id", "tenant_id"):
+        old_value = str(old_binding.get(key) or "")
+        new_value = str(replacement_binding.get(key) or "")
+        if not old_value or not new_value or old_value != new_value:
+            raise PlanPatchError(
+                f"resolved source revision does not match {key}")
+        resolved_value = str(resolved.get(key) or "")
+        if resolved_value and resolved_value != old_value:
+            raise PlanPatchError(
+                f"resolved source revision does not match {key}")
+    old_version = str(old_binding.get("source_version") or "")
+    replacement_version = str(replacement_binding.get("source_version") or "")
+    resolved_version = str(resolved.get("source_version") or "")
+    if not resolved_version or replacement_version != resolved_version:
+        raise PlanPatchError(
+            "the replacement source does not match the resolved version")
+    matched_sources = []
+    for source in new_plan.get("sources") or []:
+        if not isinstance(source, dict):
+            continue
+        binding = (source.get("binding")
+                   if isinstance(source.get("binding"), dict) else source)
+        if (str(binding.get("resource_id") or "")
+                != str(old_binding.get("resource_id") or "")
+                or str(binding.get("sheet") or "")
+                != str(old_binding.get("sheet") or "")
+                or str(binding.get("workspace_id") or "")
+                != str(old_binding.get("workspace_id") or "")
+                or str(binding.get("tenant_id") or "")
+                != str(old_binding.get("tenant_id") or "")
+                or str(binding.get("source_version") or "") != old_version):
+            continue
+        matched_sources.append((source, binding))
+    if not matched_sources:
+        raise PlanPatchError(
+            "the retired source is not present in the retained sources")
+    affected_steps = []
+    for step_id in downstream_step_ids(new_plan, [old_id]):
+        if str(step_id) == old_id:
+            continue
+        step = steps.get(str(step_id)) or {}
+        if (str(step.get("status") or "") != "applied"
+                or str(step.get("effect") or "local") == "external"):
+            raise PlanPatchError(
+                f"descendant {step_id} is not applied internal work; refusing "
+                "to retire the source receipt")
+        affected_steps.append(step)
+    deliverable_ids = set()
+    for step in affected_steps:
+        step_inputs = step.get("inputs")
+        if isinstance(step_inputs, Mapping):
+            deliverable_id = str(step_inputs.get("deliverable_id") or "")
+            if deliverable_id:
+                deliverable_ids.add(deliverable_id)
+    old_step.update({
+        "historical_source_replaced_by": replacement_id,
+        "status": "superseded", "required": False,
+        "updated_at": _utc_now_iso(),
+    })
+    refreshed = copy.deepcopy(dict(replacement_binding))
+    refreshed["source_version"] = replacement_version
+    for source, binding in matched_sources:
+        if binding is source:
+            source.update(copy.deepcopy(refreshed))
+        else:
+            source["binding"] = copy.deepcopy(refreshed)
+        for key in ("resource_id", "sheet", "workspace_id", "tenant_id",
+                    "source_version"):
+            if key in refreshed:
+                source[key] = copy.deepcopy(refreshed[key])
+    for deliverable in new_plan.get("deliverables") or []:
+        if not isinstance(deliverable, dict):
+            continue
+        deliverable_id = str(deliverable.get("deliverable_id") or "")
+        if (deliverable_id and deliverable_id in deliverable_ids
+                and str(deliverable.get("status") or "") in
+                ("applied", "completed")):
+            deliverable["status"] = "outdated"
+            deliverable["updated_at"] = _utc_now_iso()
+
+
 def apply_plan_patch(
     lifecycle: Any,
     run_id: str,
@@ -562,6 +714,7 @@ def apply_plan_patch(
     *,
     rationale: Optional[str] = None,
     bind_employee_work: bool = False,
+    resolved_revision_source: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Adopt one patch atomically through the existing task lifecycle CAS."""
     record = lifecycle.get_task(run_id)
@@ -814,6 +967,9 @@ def apply_plan_patch(
                     f"set_requires names unknown step {step_id!r}")
             target["requires"] = normalize_requirements(requirements)
             target["updated_at"] = _utc_now_iso()
+        if resolved_revision_source is not None:
+            _retire_resolved_source_revision(
+                assignment, new_plan, resolved_revision_source)
         new_plan["status"] = "planned"
         new_plan["completed_at"] = None
         result_summary = {

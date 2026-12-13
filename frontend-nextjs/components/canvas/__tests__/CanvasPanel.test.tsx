@@ -1057,6 +1057,119 @@ describe('CanvasPanel', () => {
       jest.useRealTimers();
     }
   });
+
+  it('opens a marker-only starter as an empty draft without idle Saved or export', async () => {
+    const { rerender } = render(<CanvasPanel lastMessage={null} emptyTextStarter />);
+    rerender(
+      <CanvasPanel
+        lastMessage={{
+          type: 'canvas:update',
+          data: {
+            action: 'present',
+            component: 'markdown',
+            title: 'Goal brief',
+            data: { goal_run_directive: 'Draft the brief' },
+            id: 'goal-starter-1',
+            version: 1,
+          },
+        }}
+        emptyTextStarter
+      />
+    );
+
+    const editor = await screen.findByTestId('canvas-editor');
+    expect(editor).toHaveValue('');
+    expect(screen.getByText('Goal brief')).toBeInTheDocument();
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+    expect(screen.getByTestId('canvas-office-export')).toBeDisabled();
+  });
+
+  it('keeps an unrelated content object in starter mode instead of blanking it', async () => {
+    const unrelated = { status: 'ready', note: 'incoming map' };
+    const { rerender } = render(<CanvasPanel lastMessage={null} emptyTextStarter />);
+    rerender(
+      <CanvasPanel
+        lastMessage={{
+          type: 'canvas:update',
+          data: {
+            action: 'present',
+            component: 'markdown',
+            title: 'Goal brief',
+            data: unrelated,
+            id: 'goal-starter-unrelated',
+            version: 1,
+          },
+        }}
+        emptyTextStarter
+      />
+    );
+
+    // Only the exact {goal_run_directive} marker may open blank — an
+    // unrelated incoming map must keep its content instead of being dropped.
+    const editor = await screen.findByTestId('canvas-editor');
+    expect(editor).toHaveValue(JSON.stringify(unrelated, null, 2));
+  });
+
+  it('reports a confirmed starter save and restores normal starter behavior', async () => {
+    const onEmptyStarterSaved = jest.fn();
+    server.use(
+      rest.put('*/api/canvas/:canvasId', async (req, res, ctx) => {
+        savedCanvasPuts.push({ url: req.url.toString(), body: req.body });
+        return res(ctx.status(200), ctx.json({
+          success: true,
+          canvas_id: req.params.canvasId,
+          audit_id: 'rev-saved',
+          revision_audit_id: 'rev-saved',
+          verification: { status: 'verified', effect: 'committed' },
+        }));
+      }),
+    );
+    const lastMessage = {
+      type: 'canvas:present',
+      data: {
+        action: 'present',
+        component: 'markdown',
+        title: 'Goal brief',
+        data: { content: '' },
+        id: 'goal-starter-2',
+        version: 1,
+        revision_audit_id: 'rev-prior',
+      },
+    };
+    const { rerender } = render(
+      <CanvasPanel
+        lastMessage={null}
+        emptyTextStarter
+        onEmptyStarterSaved={onEmptyStarterSaved}
+      />
+    );
+    rerender(
+      <CanvasPanel
+        lastMessage={lastMessage}
+        emptyTextStarter
+        onEmptyStarterSaved={onEmptyStarterSaved}
+      />
+    );
+
+    const editor = await screen.findByTestId('canvas-editor');
+    expect(editor).toHaveValue('');
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+    expect(screen.getByTestId('canvas-office-export')).toBeDisabled();
+
+    fireEvent.change(editor, { target: { value: 'Confirmed body' } });
+    fireEvent.click(await screen.findByText('Save Changes'));
+
+    await waitFor(() => expect(onEmptyStarterSaved).toHaveBeenCalledTimes(1));
+    expect(onEmptyStarterSaved).toHaveBeenCalledWith({
+      canvasId: 'goal-starter-2',
+      content: 'Confirmed body',
+      revision: 'rev-saved',
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('canvas-office-export')).not.toBeDisabled()
+    );
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+  });
 });
 
 // ---------------------------------------------------------------------------
