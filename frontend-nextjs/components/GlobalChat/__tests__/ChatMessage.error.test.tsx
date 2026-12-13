@@ -7,7 +7,7 @@
  * when the backend returns error_code="budget_exceeded".
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { ChatMessage, ChatMessageData } from '../ChatMessage';
 
 describe('ChatMessage error variant', () => {
@@ -113,5 +113,134 @@ describe('ChatMessage error variant', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByText('Request incomplete')).not.toBeInTheDocument();
     expect(screen.queryByText('Result unconfirmed')).not.toBeInTheDocument();
+  });
+
+  it('renders a collapsed Check answer disclosure for an assistant message with a model', () => {
+    const assistantMsg: ChatMessageData = {
+      id: 'assistant-model-1',
+      type: 'assistant',
+      content: 'Here is the answer.',
+      timestamp: new Date(),
+      provider: 'openai',
+      model: 'gpt-4.1',
+    };
+
+    render(<ChatMessage message={assistantMsg} onActionClick={baseActionClick} />);
+
+    const summary = screen.getByText('Check answer');
+    const details = summary.closest('details');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+    expect(screen.getByTitle('Actual answering provider/model')).toHaveTextContent(
+      'via openai/gpt-4.1',
+    );
+  });
+
+  it('opens the Check answer disclosure when the summary is clicked', () => {
+    const assistantMsg: ChatMessageData = {
+      id: 'assistant-model-2',
+      type: 'assistant',
+      content: 'Here is the answer.',
+      timestamp: new Date(),
+      model: 'gpt-4.1',
+    };
+
+    render(<ChatMessage message={assistantMsg} onActionClick={baseActionClick} />);
+
+    const summary = screen.getByText('Check answer');
+    const details = summary.closest('details') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+
+    fireEvent.click(summary);
+
+    expect(details.open).toBe(true);
+    expect(screen.getByText(/Compare the record ID, version and units/i)).toBeInTheDocument();
+  });
+
+  it('links the Check answer guidance to Assignments', () => {
+    const assistantMsg: ChatMessageData = {
+      id: 'assistant-model-3',
+      type: 'assistant',
+      content: 'Here is the answer.',
+      timestamp: new Date(),
+      model: 'gpt-4.1',
+    };
+
+    render(<ChatMessage message={assistantMsg} onActionClick={baseActionClick} />);
+
+    fireEvent.click(screen.getByText('Check answer'));
+
+    const link = screen.getByRole('link', { name: 'Assignments' });
+    expect(link).toHaveAttribute('href', '/assignments');
+  });
+
+  it('does not render the Check answer disclosure on an error message', () => {
+    const errorMsg: ChatMessageData = {
+      id: 'error-with-model',
+      type: 'error',
+      content: 'Budget limit reached.',
+      timestamp: new Date(),
+      provider: 'openai',
+      model: 'gpt-4.1',
+    };
+
+    render(<ChatMessage message={errorMsg} onActionClick={baseActionClick} />);
+
+    expect(screen.queryByText('Check answer')).not.toBeInTheDocument();
+  });
+
+  it('renders the model badge but not the Check answer disclosure on a system message', () => {
+    const systemMsg: ChatMessageData = {
+      id: 'system-with-model',
+      type: 'system',
+      content: 'System context.',
+      timestamp: new Date(),
+      provider: 'openai',
+      model: 'gpt-4.1',
+    };
+
+    render(<ChatMessage message={systemMsg} onActionClick={baseActionClick} />);
+
+    expect(screen.getByTitle('Actual answering provider/model')).toHaveTextContent(
+      'via openai/gpt-4.1',
+    );
+    expect(screen.queryByText('Check answer')).not.toBeInTheDocument();
+  });
+
+  it('does not render the Check answer disclosure on a user message', () => {
+    const userMsg: ChatMessageData = {
+      id: 'user-with-model',
+      type: 'user',
+      content: 'What is the total?',
+      timestamp: new Date(),
+      provider: 'openai',
+      model: 'gpt-4.1',
+    };
+
+    render(<ChatMessage message={userMsg} onActionClick={baseActionClick} />);
+
+    expect(screen.queryByText('Check answer')).not.toBeInTheDocument();
+  });
+
+  it('does not render the Check answer disclosure when the model is missing or blank', () => {
+    const assistantMsg: ChatMessageData = {
+      id: 'assistant-no-model',
+      type: 'assistant',
+      content: 'Here is the answer.',
+      timestamp: new Date(),
+    };
+
+    const { rerender } = render(
+      <ChatMessage message={assistantMsg} onActionClick={baseActionClick} />,
+    );
+    expect(screen.queryByText('Check answer')).not.toBeInTheDocument();
+
+    rerender(
+      <ChatMessage
+        message={{ ...assistantMsg, model: '   ' }}
+        onActionClick={baseActionClick}
+      />,
+    );
+    expect(screen.queryByText('Check answer')).not.toBeInTheDocument();
   });
 });

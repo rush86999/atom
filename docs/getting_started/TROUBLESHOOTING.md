@@ -242,7 +242,12 @@ admin user was created on, OR the password file was regenerated.
 ### Chat gives a plausible but incorrect total
 
 A completed Chat reply can still contain arithmetic errors or use the
-wrong source. For customer pricing, use [Quote line items in Assignments](reviewed-totals.md#prepare-a-quote-from-a-price-sheet)
+wrong source. Expand **Check answer** beside the model name for a manual
+review checklist. Opening it leaves the conversation unchanged. To correct
+a reply, specify which input changed and which facts should stay the same.
+Check the revised result against the original record.
+
+For customer pricing, use [Quote line items in Assignments](reviewed-totals.md#prepare-a-quote-from-a-price-sheet)
 with an approved selling price. Compare each line, freight, tax and currency
 against the source before sharing either file.
 

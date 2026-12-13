@@ -359,11 +359,14 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                     </details>
                 )}
 
-                <span className="text-[10px] text-muted-foreground mt-1 px-1 flex items-center gap-1.5">
-                    {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    {!isUser && message.model && (
+                <div className="text-[10px] text-muted-foreground mt-1 px-1 flex flex-wrap items-center gap-1.5">
+                    <span>
+                        {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                    {!isUser && typeof message.model === 'string' && message.model.trim() && (
                         <span
-                            className="inline-flex items-center rounded-md bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground"
+                            className="inline-flex max-w-full items-center rounded-md bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground break-words [overflow-wrap:anywhere]"
+                            style={{ overflowWrap: 'anywhere' }}
                             title="Actual answering provider/model"
                         >
                             via {message.provider
@@ -371,7 +374,34 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                                 : message.model}
                         </span>
                     )}
-                </span>
+                    {message.type === 'assistant' &&
+                        typeof message.model === 'string' &&
+                        message.model.trim() && (
+                            <details className="min-w-0 max-w-full">
+                                <summary className="cursor-pointer select-none py-1.5 text-xs font-medium text-muted-foreground">
+                                    Check answer
+                                </summary>
+                                <div className="mt-1 max-w-xs space-y-1 text-sm leading-relaxed text-foreground">
+                                    <p>
+                                        Compare the record ID, version and units with your original input.
+                                        Recalculate the totals. If something differs, reply with the corrected
+                                        input and ask for a revised answer.
+                                    </p>
+                                    <p>
+                                        See{' '}
+                                        <Link
+                                            href="/assignments"
+                                            prefetch={false}
+                                            className="underline underline-offset-2"
+                                        >
+                                            Assignments
+                                        </Link>{' '}
+                                        for source-based calculations and correction history.
+                                    </p>
+                                </div>
+                            </details>
+                        )}
+                </div>
 
                 {/* Memory transparency (UI gap #5): what the agent recalled to
                     answer this turn. Collapsed by default. */}
