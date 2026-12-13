@@ -21,6 +21,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 os.environ["TESTING"] = "1"
 
 import pytest
+from tests.fixtures.agent_material import approved_material  # noqa: F401
 
 import core.generic_agent as ga
 from core.generic_agent import GenericAgent
@@ -50,7 +51,7 @@ def env(monkeypatch):
     mocks["world"] = world
 
     reflection = MagicMock()
-    reflection.generate_critique = AsyncMock(return_value=None)
+    reflection.add_critique = AsyncMock(return_value=None)
     reflection.get_relevant_critiques = AsyncMock(return_value=[])
     mocks["reflection"] = reflection
 
@@ -333,14 +334,18 @@ class TestExecuteLoop:
         assert "[CRITIQUE]" in second_prompt
 
     @pytest.mark.asyncio
-    async def test_compression_replaces_verbose_output(self, env):
+    async def test_compression_replaces_verbose_output(self, env, monkeypatch):
         from core.llm import compression
 
         def _compress(text):
             return ("[compressed]", SimpleNamespace(savings_tokens=50))
 
-        compression.get_compression_pipeline = MagicMock(
-            return_value=SimpleNamespace(compress_tool_output=_compress)
+        monkeypatch.setattr(
+            compression,
+            "get_compression_pipeline",
+            MagicMock(
+                return_value=SimpleNamespace(compress_tool_output=_compress)
+            ),
         )
         env["llm"].generate_structured.side_effect = [
             _step(tool="browser_navigate"),
@@ -352,13 +357,17 @@ class TestExecuteLoop:
         assert "[compressed]" in _prompt_from(env, 1)
 
     @pytest.mark.asyncio
-    async def test_compression_zero_savings_keeps_output(self, env):
+    async def test_compression_zero_savings_keeps_output(self, env, monkeypatch):
         from core.llm import compression
 
-        compression.get_compression_pipeline = MagicMock(
-            return_value=SimpleNamespace(
-                compress_tool_output=lambda t: (t, SimpleNamespace(savings_tokens=0))
-            )
+        monkeypatch.setattr(
+            compression,
+            "get_compression_pipeline",
+            MagicMock(
+                return_value=SimpleNamespace(
+                    compress_tool_output=lambda t: (t, SimpleNamespace(savings_tokens=0))
+                )
+            ),
         )
         env["llm"].generate_structured.side_effect = [
             _step(tool="browser_navigate"),
@@ -435,14 +444,18 @@ class TestExecuteLoop:
         assert "[CRITIQUE]" in _prompt_from(env, 1)
 
     @pytest.mark.asyncio
-    async def test_compression_exception_never_breaks_loop(self, env):
+    async def test_compression_exception_never_breaks_loop(self, env, monkeypatch):
         def _boom(text):
             raise RuntimeError("compression down")
 
         from core.llm import compression
 
-        compression.get_compression_pipeline = MagicMock(
-            return_value=SimpleNamespace(compress_tool_output=_boom)
+        monkeypatch.setattr(
+            compression,
+            "get_compression_pipeline",
+            MagicMock(
+                return_value=SimpleNamespace(compress_tool_output=_boom)
+            ),
         )
         env["llm"].generate_structured.side_effect = [
             _step(tool="browser_navigate"),
@@ -471,7 +484,7 @@ class TestExecuteLoop:
         assert action_events[0]["output"] == "tool result"
 
     @pytest.mark.asyncio
-    async def test_step_act_hitl_paused_callback(self, env):
+    async def test_step_act_hitl_paused_callback(self, env, approved_material):
         env["gov"].can_perform_action_async = AsyncMock(
             return_value={
                 "allowed": True,
@@ -510,7 +523,7 @@ class TestExecuteLoop:
         assert await agent._wait_for_all_approvals(["a1", "a2"]) is False
 
     @pytest.mark.asyncio
-    async def test_parallel_batch_hitl_paused_callback_and_approve(self, env):
+    async def test_parallel_batch_hitl_paused_callback_and_approve(self, env, approved_material):
         env["gov"].can_perform_action_async = AsyncMock(
             return_value={
                 "allowed": True,
@@ -601,11 +614,14 @@ class TestExecuteLoop:
         agent = _agent(env, config={"max_steps": 3, "specialty": "data"})
         result = await agent.execute("task")
         assert result["status"] == "failed"
-        env["reflection"].generate_critique.assert_awaited_once()
+        env["reflection"].add_critique.assert_awaited_once()
+        kwargs = env["reflection"].add_critique.call_args.kwargs
+        assert kwargs["intent"] == "data"
+        assert kwargs["outcome_state"] == "failed"
 
     @pytest.mark.asyncio
     async def test_critique_failure_is_nonfatal(self, env):
-        env["reflection"].generate_critique = AsyncMock(
+        env["reflection"].add_critique = AsyncMock(
             side_effect=RuntimeError("reflection down")
         )
         env["llm"].generate_structured.side_effect = RuntimeError("boom")
@@ -810,13 +826,17 @@ class TestReactStep:
         assert "verify outputs" in _prompt_from(env)
 
     @pytest.mark.asyncio
-    async def test_field_guide_appended(self, env):
+    async def test_field_guide_appended(self, env, monkeypatch):
         from core import field_guide_service
 
-        field_guide_service.get_field_guide_service = MagicMock(
-            return_value=SimpleNamespace(
-                get_field_guide_context=lambda ws: "FIELD GUIDE BLOCK"
-            )
+        monkeypatch.setattr(
+            field_guide_service,
+            "get_field_guide_service",
+            MagicMock(
+                return_value=SimpleNamespace(
+                    get_field_guide_context=lambda ws: "FIELD GUIDE BLOCK"
+                )
+            ),
         )
         env["llm"].generate_structured.return_value = _step(final="ok")
         agent = _agent(env, config={"max_steps": 3})
@@ -824,14 +844,16 @@ class TestReactStep:
         assert "FIELD GUIDE BLOCK" in _prompt_from(env)
 
     @pytest.mark.asyncio
-    async def test_field_guide_failure_ignored(self, env):
+    async def test_field_guide_failure_ignored(self, env, monkeypatch):
         from core import field_guide_service
 
         def _boom(ws):
             raise RuntimeError("guide down")
 
-        field_guide_service.get_field_guide_service = MagicMock(
-            return_value=SimpleNamespace(get_field_guide_context=_boom)
+        monkeypatch.setattr(
+            field_guide_service,
+            "get_field_guide_service",
+            MagicMock(return_value=SimpleNamespace(get_field_guide_context=_boom)),
         )
         env["llm"].generate_structured.return_value = _step(final="ok")
         agent = _agent(env, config={"max_steps": 3})
@@ -893,11 +915,14 @@ class TestStepAct:
         obs = await agent._step_act("browser_navigate", {"url": "x"})
         assert obs == "executed"
         env["gov"].can_perform_action_async.assert_awaited_once_with(
-            "agent-123", "browser_navigate"
+            "agent-123",
+            "browser_navigate",
+            task_profile=None,
+            never_clearance=None,
         )
 
     @pytest.mark.asyncio
-    async def test_hitl_approval_flows_through(self, env):
+    async def test_hitl_approval_flows_through(self, env, approved_material):
         env["gov"].can_perform_action_async = AsyncMock(
             return_value={
                 "allowed": True,
@@ -1030,7 +1055,9 @@ class TestRecordExecution:
         exp = env["world"].record_experience.await_args_list[0].args[0]
         assert exp.confidence_score == 1.0
         assert exp.task_type == "custom_task_react"
-        env["gov"].record_outcome.assert_awaited_once_with("agent-123", success=True)
+        env["gov"].record_outcome.assert_awaited_once_with(
+            "agent-123", success=True, task_summary="task"
+        )
         env["graduation"].check_skill_promotion.assert_awaited_once()
 
     @pytest.mark.asyncio
@@ -1059,7 +1086,9 @@ class TestRecordExecution:
         await agent._record_execution("task", result)
         exp = env["world"].record_experience.await_args_list[0].args[0]
         assert exp.confidence_score == 0.0
-        env["gov"].record_outcome.assert_awaited_once_with("agent-123", success=False)
+        env["gov"].record_outcome.assert_awaited_once_with(
+            "agent-123", success=False, task_summary="task"
+        )
 
     @pytest.mark.asyncio
     async def test_max_steps_half_confidence(self, env):
@@ -1227,9 +1256,17 @@ class TestExecuteParallelTools:
 
     @pytest.mark.asyncio
     async def test_gather_exception_recorded(self, env):
-        async def _boom(tool, args, context=None, step_callback=None, pre_approved=False):
+        async def _boom(
+            tool,
+            args,
+            context=None,
+            step_callback=None,
+            pre_approved=False,
+            dispatch_evidence=None,
+            approval_action_id=None,
+            approval_reviewed_check=None,
+        ):
             raise RuntimeError("tool died")
-
         agent = _agent(env, config={"tools": "*"})
         agent._step_act = _boom
         with patch(
@@ -1289,10 +1326,14 @@ class TestSkillInjection:
         monkeypatch.setattr(
             "core.hallucination_config.is_skill_injection_enabled", lambda: True
         )
-        skill_retrieval_service.get_skill_retrieval_service = MagicMock(
-            return_value=SimpleNamespace(
-                retrieve_top_skills=lambda db, tenant, ws, task, limit: "SKILL BLOCK"
-            )
+        monkeypatch.setattr(
+            skill_retrieval_service,
+            "get_skill_retrieval_service",
+            MagicMock(
+                return_value=SimpleNamespace(
+                    retrieve_top_skills=lambda db, tenant, ws, task, limit: "SKILL BLOCK"
+                )
+            ),
         )
         agent = _agent(env)
         assert agent._retrieve_skill_instructions("task") == "SKILL BLOCK"

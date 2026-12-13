@@ -1373,7 +1373,8 @@ class TestRecordExecution:
         with patch("core.atom_meta_agent.AgentGovernanceService", return_value=gov):
             await agent._record_execution("req", {"status": "success", "final_output": "ok", "actions_executed": []}, AgentTriggerMode.MANUAL)
         agent.world_model.record_experience.assert_awaited_once()
-        gov.record_outcome.assert_awaited_once_with("atom_main", success=True)
+        gov.record_outcome.assert_awaited_once_with(
+            "atom_main", success=True, task_summary="req")
 
     @pytest.mark.asyncio
     async def test_record_execution_governance_error(self, meta_agent):
