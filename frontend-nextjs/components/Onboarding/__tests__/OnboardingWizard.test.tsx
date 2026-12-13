@@ -552,6 +552,37 @@ describe('OnboardingWizard', () => {
     expect(screen.getByRole('button', { name: /Save key & continue/i })).toBeEnabled();
   });
 
+  test('shows the OpenCode Go note from dynamically loaded providers and swaps notes', async () => {
+    mockFetch([
+      { match: '/api/onboarding/probe-ollama', res: () => ({ ok: false, status: 200 }) },
+      { match: '/api/ai/providers', res: () => ({ ok: true, json: { success: true, data: {
+        providers: [['opencode-go', 'OpenCode Go'], ['opencode', 'OpenCode'], ['openai', 'OpenAI']].map(([id, name]) => ({
+          provider: { id, name, description: '', base_url: null, supported_tasks: ['coding'], model: 'default' },
+          has_api_keys: false, status: 'inactive', usage: {},
+        })),
+        total_providers: 3,
+      } } }) },
+    ]);
+
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveTextContent(/OpenCode Go/i));
+    const combobox = screen.getByRole('combobox');
+
+    fireEvent.change(combobox, { target: { value: 'opencode-go' } });
+    expect(await screen.findByText(/Go is designed for coding agents/i)).toBeInTheDocument();
+    expect(screen.queryByText(/billed separately from Go/i)).not.toBeInTheDocument();
+
+    fireEvent.change(combobox, { target: { value: 'opencode' } });
+    expect(await screen.findByText(/billed separately from Go/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Go is designed for coding agents/i)).not.toBeInTheDocument();
+
+    fireEvent.change(combobox, { target: { value: 'openai' } });
+    expect(screen.queryByText(/Go is designed for coding agents/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/billed separately from Go/i)).not.toBeInTheDocument();
+  });
+
   it('saves a valid API key for the selected provider and advances to Ready', async () => {
     mockFetch([
       { match: '/api/ai/providers/anthropic/keys', res: () => ({ ok: true, json: {} }) },
@@ -1461,36 +1492,5 @@ describe('OnboardingWizard', () => {
     expect(options).toEqual(
       expect.arrayContaining(['openai', 'openrouter', 'anthropic', 'deepseek', 'glm'])
     );
-  });
-
-  test('shows the OpenCode Go note from dynamically loaded providers and swaps notes', async () => {
-    mockFetch([
-      { match: '/api/onboarding/probe-ollama', res: () => ({ ok: false, status: 200 }) },
-      { match: '/api/ai/providers', res: () => ({ ok: true, json: { success: true, data: {
-        providers: [['opencode-go', 'OpenCode Go'], ['opencode', 'OpenCode'], ['openai', 'OpenAI']].map(([id, name]) => ({
-          provider: { id, name, description: '', base_url: null, supported_tasks: ['coding'], model: 'default' },
-          has_api_keys: false, status: 'inactive', usage: {},
-        })),
-        total_providers: 3,
-      } } }) },
-    ]);
-
-    renderWizard();
-    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
-    await waitFor(() => expect(screen.getByRole('combobox')).toHaveTextContent(/OpenCode Go/i));
-    const combobox = screen.getByRole('combobox');
-
-    fireEvent.change(combobox, { target: { value: 'opencode-go' } });
-    expect(await screen.findByText(/Go is designed for coding agents/i)).toBeInTheDocument();
-    expect(screen.queryByText(/billed separately from Go/i)).not.toBeInTheDocument();
-
-    fireEvent.change(combobox, { target: { value: 'opencode' } });
-    expect(await screen.findByText(/billed separately from Go/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Go is designed for coding agents/i)).not.toBeInTheDocument();
-
-    fireEvent.change(combobox, { target: { value: 'openai' } });
-    expect(screen.queryByText(/Go is designed for coding agents/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/billed separately from Go/i)).not.toBeInTheDocument();
   });
 });
