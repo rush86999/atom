@@ -33,6 +33,7 @@ export interface AssignmentStep {
     }>;
   };
   prior_result_count?: number;
+  historical_result?: boolean;
   artifact_revision: string | null;
   gap_ids: string[];
   waiting: Record<string, unknown>;

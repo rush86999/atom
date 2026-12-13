@@ -1,5 +1,7 @@
 """Final turn-envelope resolution — controlled clock regressions."""
 
+import pytest
+
 from core.turn_resolution import resolve_review_envelope
 
 
@@ -87,6 +89,97 @@ def test_unvalidated_review_fails_the_turn():
         current_success=True,
         current_outcome="completed",
         current_error_code=None,
+    )
+    assert success is False
+    assert outcome == "failed"
+    assert error == "turn_objective_not_met"
+
+
+@pytest.mark.parametrize(
+    "review_result",
+    [None, _review(ok=False)],
+    ids=["absent-review", "uncertified-review"],
+)
+@pytest.mark.parametrize(
+    "current_outcome",
+    [None, "completed"],
+    ids=["missing-outcome", "completed-outcome"],
+)
+def test_model_busy_survives_an_uncertified_required_review(
+        review_result, current_outcome):
+    success, outcome, error = resolve_review_envelope(
+        review_required=True,
+        review_result=review_result,
+        reviewed_at_elapsed_s=None if review_result is None else 40.0,
+        deadline_total_s=95.0,
+        cancelled=False,
+        current_success=False,
+        current_outcome=current_outcome,
+        current_error_code="model_busy",
+    )
+    assert success is False
+    assert outcome == "failed"
+    assert error == "model_busy"
+
+
+def test_stale_model_busy_code_does_not_override_a_successful_envelope():
+    success, outcome, error = resolve_review_envelope(
+        review_required=True,
+        review_result=None,
+        reviewed_at_elapsed_s=None,
+        deadline_total_s=95.0,
+        cancelled=False,
+        current_success=True,
+        current_outcome="completed",
+        current_error_code="model_busy",
+    )
+    assert success is False
+    assert outcome == "failed"
+    assert error == "turn_objective_not_met"
+
+
+def test_other_failures_still_become_objective_not_met_without_a_review():
+    success, outcome, error = resolve_review_envelope(
+        review_required=True,
+        review_result=None,
+        reviewed_at_elapsed_s=None,
+        deadline_total_s=95.0,
+        cancelled=False,
+        current_success=False,
+        current_outcome="failed",
+        current_error_code="outcome_unconfirmed",
+    )
+    assert success is False
+    assert outcome == "failed"
+    assert error == "turn_objective_not_met"
+
+
+def test_model_busy_does_not_block_an_accepted_timely_review():
+    success, outcome, error = resolve_review_envelope(
+        review_required=True,
+        review_result=_review(),
+        reviewed_at_elapsed_s=80.0,
+        deadline_total_s=95.0,
+        cancelled=False,
+        current_success=False,
+        current_outcome="failed",
+        current_error_code="model_busy",
+    )
+    assert success is True
+    assert outcome == "completed"
+    assert error is None
+
+
+def test_late_review_does_not_preserve_model_busy():
+    success, outcome, error = resolve_review_envelope(
+        review_required=True,
+        review_result=_review(),
+        reviewed_at_elapsed_s=95.2,
+        deadline_total_s=95.0,
+        cancelled=False,
+        current_success=False,
+        current_outcome="failed",
+        current_error_code="model_busy",
     )
     assert success is False
     assert outcome == "failed"

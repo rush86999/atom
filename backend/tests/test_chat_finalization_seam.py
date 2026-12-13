@@ -491,3 +491,40 @@ def test_model_busy_early_return_preserves_retryable_envelope_and_session(
     assert body["session_id"] == "session-busy"
     assert body.get("recovery_url") is None
     assert "/settings" not in str(body)
+
+
+def test_reserved_model_stream_error_frame_matches_exact_full_frames():
+    from integrations.chat_orchestrator import (
+        _is_reserved_model_stream_error_frame,
+    )
+
+    assert _is_reserved_model_stream_error_frame(
+        "\n\n[Error: All LLM providers are busy serving another request. "
+        "Please retry in a moment.]"
+    )
+    assert _is_reserved_model_stream_error_frame(
+        "\n\n[Error: All LLM providers failed. Please check your API key "
+        "configuration and try again.]"
+    )
+
+
+def test_reserved_model_stream_error_frame_rejects_quoted_and_partial():
+    from integrations.chat_orchestrator import (
+        _is_reserved_model_stream_error_frame,
+    )
+
+    assert not _is_reserved_model_stream_error_frame(
+        '"[Error: All LLM providers are busy serving another request. '
+        'Please retry in a moment.]"'
+    )
+    assert not _is_reserved_model_stream_error_frame(
+        '"[Error: All LLM providers failed. Please check your API key '
+        'configuration and try again.]"'
+    )
+    assert not _is_reserved_model_stream_error_frame(
+        "[Error: All LLM providers are busy serving another request.]"
+    )
+    assert not _is_reserved_model_stream_error_frame(
+        "prefix [Error: All LLM providers failed. Please check your API key "
+        "configuration and try again.]"
+    )

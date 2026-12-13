@@ -1,6 +1,8 @@
 # Atom in practice — verified local workflows
 
-**Recommended snapshot:** `successor-first-use-2026-11-01`.
+For the current app, follow the [quick start](../getting_started/quick-start.md).
+
+**November 2026 snapshot for reproduction** — `successor-first-use-2026-11-01`.
 See the [successor notes](../acceptance/SUCCESSOR_RELEASE_2026-11-01.md) for the
 post-acceptance correctness fixes.
 
@@ -24,7 +26,8 @@ running; it does not include dependency installation, the frontend build or
 login. See
 [`FIRST_USE_TEST_2026-11-01.md`](FIRST_USE_TEST_2026-11-01.md).
 
-Reproduce now from the recommended fixed snapshot:
+To repeat the November setup, use a separate checkout. Later features
+described in this guide may require the current default branch.
 
 ```bash
 git clone https://github.com/rush86999/atom.git && cd atom
@@ -136,6 +139,27 @@ budget controls separately prove that working time is not erased by retries:
   waiting, restart/resume and bounded controlled actions.
 - Checkout-verifiable evidence: 97 manifest entries, all tracked and hash
   matched from Git at the accepted evidence commit.
+
+## Check a revised spreadsheet after work is complete
+
+This separate [assignment API regression](../../backend/tests/test_employee_evidence_reassessment_g5.py)
+uses synthetic data and scripted model choices. It exercises real spreadsheet
+reads, calculations and DOCX generation outside the historical campaign.
+
+1. Start with a completed quote for **105.00**. Explicitly add a new version
+   of the same authorized sheet to that assignment. Check the revised
+   document for **165.00** and the assignment history for the original total.
+2. Submit the same version again. The operation IDs should stay the same.
+3. In the test, the owner raises the step limit from 9 to 16 before adding a
+   third version. The current document should show **185.00** and omit both
+   earlier totals. The budget change records who approved it and why.
+4. In the failure case, the assignment marks the affected document outdated.
+   Its download returns HTTP 409. Wait for a successful recalculation and
+   verify the new document before using it.
+
+The replacement check requires matching resource, sheet, workspace, tenant
+and read adapter, plus a different version. A matching filename alone cannot
+retire an earlier read. This check does not send a reply or test a live provider.
 
 ## What not to claim
 

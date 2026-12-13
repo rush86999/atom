@@ -819,6 +819,7 @@ test("non-sales expense report sum uses the requested total without quote fields
     .map((option) => option.textContent)).toEqual([
       "Quote line items",
       "Sum source rows",
+      "Count source rows",
       "Advanced quote JSON",
     ]);
   fireEvent.change(modeSelect, { target: { value: "sum" } });
@@ -859,6 +860,95 @@ test("non-sales expense report sum uses the requested total without quote fields
   expect(body.deliverables[1]).not.toHaveProperty("recipient");
   expect(body.deliverables[1]).not.toHaveProperty("send");
   expect(body.calculation.aggregate.filters).toBeUndefined();
+});
+
+test("row label column shows shareable labels and sends an explicit choice", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "expense-report",
+    sheet: "Expenses",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "expenses-1",
+    source_version: "v1",
+    columns: ["Article", "Stage", "__sheet_row", "__row_id"],
+    numeric_columns: [],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Count rows by article" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "__count__" },
+  });
+  const labelSelect = screen.getByTestId("assignment-row-label-column");
+  expect(within(labelSelect).getAllByRole("option")
+    .map((option) => option.textContent))
+    .toEqual(["Automatic", "Article", "Stage"]);
+  expect(within(labelSelect).queryByRole("option", { name: "__sheet_row" }))
+    .toBeNull();
+  expect(within(labelSelect).queryByRole("option", { name: "__row_id" }))
+    .toBeNull();
+  fireEvent.change(labelSelect, { target: { value: "Article" } });
+  expect(labelSelect).toHaveValue("Article");
+  expect(screen.getByText(/Selected label values appear in the report/))
+    .toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual({
+    aggregate: {
+      operation: "count",
+      identity_column: "Article",
+    },
+  });
+});
+
+test("row label identity column is omitted by default", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "expense-report",
+    sheet: "Expenses",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "expenses-1",
+    source_version: "v1",
+    columns: ["Article", "Stage", "__sheet_row", "Amount"],
+    numeric_columns: ["Amount"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Total expense amount" },
+  });
+  await screen.findByRole("option", { name: "Sum Amount" });
+  fireEvent.change(screen.getByTestId("assignment-measure-select"), {
+    target: { value: "Amount" },
+  });
+  expect(screen.getByTestId("assignment-row-label-column")).toHaveValue("");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.calculation).toEqual({
+    aggregate: {
+      operation: "sum",
+      value_column: "Amount",
+    },
+  });
+  expect(body.calculation.aggregate.identity_column).toBeUndefined();
 });
 
 test("scoped expense sum totals only exact matching rows", async () => {
@@ -918,6 +1008,68 @@ test("scoped expense sum totals only exact matching rows", async () => {
     },
   });
   expect(body.calculation.line_items).toBeUndefined();
+});
+
+test("filtered document_reply count with no numeric columns uses the requested row count without sending", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "contact-list",
+    sheet: "Contacts",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "contacts-1",
+    source_version: "v1",
+    columns: ["Status"],
+    numeric_columns: [],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Count open contact rows for review" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  expect(screen.getByRole("option", { name: "Document + total reply" }))
+    .toBeInTheDocument();
+  const modeSelect = screen.getByLabelText("Total source");
+  expect(within(modeSelect).getByRole("option", { name: "Count source rows" }))
+    .toBeInTheDocument();
+  fireEvent.change(modeSelect, { target: { value: "count" } });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-column"), {
+    target: { value: "Status" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-row-scope-value"), {
+    target: { value: "Open" },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.deliverables).toEqual([
+    { kind: "document", description: "Count open contact rows for review" },
+    {
+      kind: "email_draft",
+      description: "Reply for review",
+      subject: "Requested row count",
+      reply_from_total: true,
+    },
+  ]);
+  expect(body.calculation).toEqual({
+    aggregate: {
+      operation: "count",
+      filters: [{ column: "Status", operator: "eq", value: "Open" }],
+    },
+  });
+  expect(body.calculation.aggregate.value_column).toBeUndefined();
+  expect((apiClient.post as jest.Mock).mock.calls.some(
+    ([path]) => path !== "/api/assignments" && /send/i.test(String(path))))
+    .toBe(false);
 });
 
 test("scoped count totals rows matching an exact source value", async () => {
@@ -2044,6 +2196,53 @@ test("explicit advanced JSON mode sends only the JSON alternative", async () => 
   expect(body.calculation.freight).toBe("2");
 });
 
+test("shows the first 40 reviewed cells and a truncation note", async () => {
+  const items = Array.from({ length: 60 }, (_, index) => `Cell ${index + 1}`);
+  const scoped = JSON.parse(JSON.stringify(detail));
+  scoped.open_gaps[0].inputs = {
+    cell_review: {
+      total: 60,
+      items,
+      sheet: "Sheet1",
+      file_name: "workbook.xlsx",
+      version: "v1",
+    },
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const summary = await screen.findByText("Review 60 source cells");
+  fireEvent.click(summary);
+
+  expect(screen.getByText("Cell 40")).toBeInTheDocument();
+  expect(screen.queryByText("Cell 41")).not.toBeInTheDocument();
+  expect(screen.getByText(/Showing 40 of 60 cells/)).toBeInTheDocument();
+  expect(screen.getByText("Sheet1")).toBeInTheDocument();
+  expect(screen.getByText("workbook.xlsx")).toBeInTheDocument();
+  expect(screen.getByText("v1")).toBeInTheDocument();
+});
+
+test("ignores invalid cell review data", async () => {
+  const scoped = JSON.parse(JSON.stringify(detail));
+  scoped.open_gaps[0].inputs = {
+    cell_review: {
+      total: 0,
+      items: "not-an-array",
+      sheet: null,
+      file_name: null,
+      version: null,
+    },
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  await screen.findByTestId("assignment-detail");
+  expect(screen.queryByText("Review 0 source cells")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Showing 0 of 0 cells/)).not.toBeInTheDocument();
+});
+
 test("shows objective, completed work, gaps, waiting party and approval payload", async () => {
   render(<AssignmentPanel />);
   const detailNode = await screen.findByTestId("assignment-detail");
@@ -2404,10 +2603,15 @@ test("answers an open prerequisite with the selected authorized source", async (
 
 
 test("an open-question source choice stays independent of the new assignment draft", async () => {
+  const selectedFileName =
+    "quarterly-price-list-alpha-from-preferred-supplier-with-long-file-name.xlsx";
+  const answerFileName =
+    "quarterly-price-list-beta-from-alternate-supplier-with-long-file-name.xlsx";
   (listAssignmentSources as jest.Mock).mockResolvedValue([
     {
       dataset_name: "price-list-a",
       sheet: "Prices",
+      file_name: selectedFileName,
       kind: "workbook",
       source: "onedrive",
       external_id: "price-a",
@@ -2418,6 +2622,7 @@ test("an open-question source choice stays independent of the new assignment dra
     {
       dataset_name: "price-list-b",
       sheet: "Prices",
+      file_name: answerFileName,
       kind: "workbook",
       source: "onedrive",
       external_id: "price-b",
@@ -2461,6 +2666,10 @@ test("an open-question source choice stays independent of the new assignment dra
 
   expect(screen.getByTestId("assignment-answer-source-select"))
     .toHaveValue("price-list-b::Prices");
+  expect(screen.getByTestId("assignment-selected-source-name"))
+    .toHaveTextContent(`${selectedFileName} / Prices`);
+  expect(screen.getByTestId("assignment-answer-source-name"))
+    .toHaveTextContent(`${answerFileName} / Prices`);
   expect(screen.getByTestId("assignment-source-select"))
     .toHaveValue("price-list-a::Prices");
   expect(screen.getByTestId(
@@ -3509,6 +3718,132 @@ test("review evidence skips malformed values and states what is missing", async 
   expect(content.queryByText("string-revision")).not.toBeInTheDocument();
   expect(content.queryByText("negative-revision")).not.toBeInTheDocument();
   expect(content.queryByText("email-1")).not.toBeInTheDocument();
+});
+
+test("historical applied results are shown as previous results without current treatment", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      status: "completed",
+      steps: detail.assignment.steps.map((step) => {
+        if (step.step_id === "doc") {
+          return {
+            ...step,
+            historical_result: true,
+            result_value: "42",
+            result_unit: "USD",
+            result_measure: "total",
+            row_scope: { column: "Invoice", selected_count: 2 },
+            price_proof: {
+              sheet: "Invoices",
+              version: "v1",
+              column: "Amount",
+              rows: [2, 3],
+            },
+          };
+        }
+        if (step.step_id === "send") {
+          return {
+            ...step,
+            status: "applied",
+            result_value: "7",
+            result_unit: "USD",
+          };
+        }
+        return step;
+      }),
+    },
+  });
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  const historical = within(panel).getByTestId("assignment-result-doc");
+  expect(historical).toHaveTextContent("Previous result: 42 USD");
+  expect(historical).not.toHaveTextContent(/^Result: 42 USD/);
+  expect(within(panel).getByTestId("assignment-result-row-scope-doc")).toBeInTheDocument();
+  expect(within(panel).getByTestId("assignment-result-price-proof-doc")).toBeInTheDocument();
+  expect(within(panel).getByTestId("assignment-result-price-proof-reminder-doc")).toHaveTextContent(
+    "Prices use the saved workbook values",
+  );
+
+  const current = within(panel).getByTestId("assignment-result-send");
+  expect(current).toHaveTextContent("Result: 7 USD");
+  expect(current).not.toHaveTextContent(/^Previous result/);
+
+  const previousWork = within(panel).getByText("Previous").closest("li");
+  expect(previousWork).toHaveTextContent("Render response");
+  expect(previousWork?.querySelector(".text-emerald-600")).toBeNull();
+});
+
+test("outdated artifacts show guidance instead of a download while valid artifacts remain downloadable", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    can_download_email_drafts: true,
+    assignment: {
+      ...detail.assignment,
+      deliverables: [
+        {
+          ...detail.assignment.deliverables[0],
+          deliverable_id: "old-1",
+          description: "Superseded workbook",
+          status: "outdated",
+          artifact_path: "/tmp/old.xlsx",
+        },
+        {
+          ...detail.assignment.deliverables[0],
+          deliverable_id: "new-1",
+          description: "Updated workbook",
+          status: "applied",
+          artifact_path: "/tmp/new.xlsx",
+        },
+      ],
+    },
+  });
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  expect(within(panel).getByText("Superseded workbook")).toBeVisible();
+  expect(within(panel).queryByTestId("assignment-download-old-1")).not.toBeInTheDocument();
+  expect(
+    within(panel).getByTestId("assignment-outdated-guidance-old-1"),
+  ).toHaveTextContent(
+    "Source changed. Review the updated result before downloading.",
+  );
+  expect(within(panel).getByTestId("assignment-download-new-1")).toBeVisible();
+});
+
+test("outdated email drafts stay hidden even for an authorized owner", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    can_download_email_drafts: true,
+    assignment: {
+      ...detail.assignment,
+      deliverables: [
+        {
+          ...detail.assignment.deliverables[0],
+          deliverable_id: "email-old-1",
+          kind: "email_draft",
+          description: "Superseded reviewer note",
+          status: "outdated",
+          artifact_path: "/tmp/old-email.txt",
+        },
+      ],
+    },
+  });
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+
+  expect(within(panel).getByText("Superseded reviewer note")).toBeVisible();
+  expect(within(panel).queryByRole("button", { name: "Download draft" })).not.toBeInTheDocument();
+  expect(
+    within(panel).getByTestId("assignment-outdated-guidance-email-old-1"),
+  ).toHaveTextContent(
+    "Source changed. Review the updated result before downloading.",
+  );
 });
 
 test.each([true, false])("email draft download respects owner access (%s)", async (owner) => {

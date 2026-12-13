@@ -34,6 +34,12 @@ and whether the source has finished syncing.
 4. Start the assignment. Check that the result shows one matching row and
    **340.00 USD**. Download the document and compare it with the reply draft.
 
+Keep the two files together when you compare corrections. For example,
+`equipment-expenses-0a1b2c3d.docx` pairs with
+`equipment-expenses-0a1b2c3d-reply.txt`. A new assignment gets its own
+filename. If you see `email-draft.txt`, check the assignment and total
+before matching it to a document. Always review both files before sending.
+
 The objective describes the job. The selected column and exact value control
 which rows count. Capitalization matters. A sum includes every matching row,
 including duplicates. An unmatched sum waits for clarification. Selecting
@@ -45,8 +51,33 @@ holds the reply for clarification. A quote can have a different pre-tax
 subtotal because its final amount includes tax.
 
 For measurements such as energy use, choose **Document** and sum a column
-whose values all use the same unit. For a record count, choose **Document**
-and **Count rows**. The paired reply requires a monetary total.
+whose values all use the same unit.
+
+## Report how many records match
+
+For a training register, select **Document + total reply** and **Count
+source rows**. Choose **Status** in place of **All rows** and enter the
+exact value `Completed`. Check the selected rows in the report before
+using the draft. It states the number of matching rows without including
+names or a currency.
+
+Three completed courses for one employee count as three rows. If you need
+the number of people, use a source with one record per person. A count
+of zero means no rows matched the selected filter. Check the spelling and
+capitalization before relying on that result.
+
+### Find missing values in a sum
+
+If several selected rows need correction, open **Missing information**
+and expand **Review … source cells**. Match the file, sheet and version
+to your workbook. Each entry gives the cell or row, the field to check
+and the record label. For example, `B3 — value (Reading) · MX-02`
+points to the reading in cell B3 for meter MX-02.
+
+The list shows up to 40 entries. If the count is higher, check the rest
+of the selected rows in the source too. Correct the source, refresh the
+connected copy and rerun the calculation. Atom withholds the total until
+the required values are available.
 
 ## Prepare a quote from a price sheet
 
@@ -204,6 +235,21 @@ Start the assignment. Check that the result shows **2 matching rows**.
 Open the document and compare rows **2** and **4** with the source revision.
 The count measures records. If a person has completed two courses, both
 records count. To count people, first use a source with one row per person.
+
+### Show a label beside each matching row
+
+For a document that counts rows or sums a numeric column, choose a row
+label in the same section as **All rows**. For the training example,
+choose **Course** instead of **Automatic**. Check that the findings show
+Writing on row 2 and Music on row 4. A label helps you find a record.
+Two rows with the same label still count twice.
+
+Choose a column whose values you can share with the report’s readers.
+For example, use a case number if names should stay private. **Automatic**
+keeps the existing choice of identifier or source row number. Review the
+download before sharing it. A blank label falls back to the source row.
+When a report retains only a sample, use the source revision to check
+the remaining matches.
 
 ### Verify a zero count
 
