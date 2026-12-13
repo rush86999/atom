@@ -393,6 +393,120 @@ describe('WorkflowBuilder', () => {
   });
 
   // ------------------------------------------------------------------
+  // Topic routing warnings
+  // ------------------------------------------------------------------
+  it('shows a topic routing warning when a broad rule overlaps a specific rule', () => {
+    render(
+      <WorkflowBuilder
+        initialData={{
+          nodes: [
+            {
+              id: 'classify',
+              type: 'action',
+              position: { x: 0, y: 0 },
+              data: {
+                service: 'ai',
+                action: 'classify_text',
+                categories: ['billing', 'support'],
+                label: 'Classify topic',
+              },
+            },
+            {
+              id: 'billing-target',
+              type: 'action',
+              position: { x: 0, y: 150 },
+              data: { label: 'Billing path' },
+            },
+            {
+              id: 'support-target',
+              type: 'action',
+              position: { x: 250, y: 150 },
+              data: { label: 'Support path' },
+            },
+          ],
+          edges: [
+            {
+              id: 'broad-match',
+              source: 'classify',
+              target: 'support-target',
+              data: { condition: '${classify.result.result.matched}' },
+            },
+            {
+              id: 'billing-rule',
+              source: 'classify',
+              target: 'billing-target',
+              data: {
+                condition: '${classify.result.result.category} == "billing"',
+              },
+            },
+          ],
+        }}
+      />
+    );
+
+    const warning = screen.getByRole('status', {
+      name: /check topic routing/i,
+    });
+    expect(warning).toHaveTextContent(/classify|overlap|broad/i);
+  });
+
+  it('does not show a topic routing warning for corrected exact topic rules', () => {
+    render(
+      <WorkflowBuilder
+        initialData={{
+          nodes: [
+            {
+              id: 'classify',
+              type: 'action',
+              position: { x: 0, y: 0 },
+              data: {
+                service: 'ai',
+                action: 'classify_text',
+                categories: ['billing', 'support'],
+                label: 'Classify topic',
+              },
+            },
+            {
+              id: 'billing-target',
+              type: 'action',
+              position: { x: 0, y: 150 },
+              data: { label: 'Billing path' },
+            },
+            {
+              id: 'support-target',
+              type: 'action',
+              position: { x: 250, y: 150 },
+              data: { label: 'Support path' },
+            },
+          ],
+          edges: [
+            {
+              id: 'support-rule',
+              source: 'classify',
+              target: 'support-target',
+              data: {
+                condition: '${classify.result.result.category} == "support"',
+              },
+            },
+            {
+              id: 'billing-rule',
+              source: 'classify',
+              target: 'billing-target',
+              data: {
+                condition: '${classify.result.result.category} == "billing"',
+              },
+            },
+          ],
+        }}
+      />
+    );
+
+    expect(
+      screen.queryByRole('status', { name: /check topic routing/i })
+    ).not.toBeInTheDocument();
+  });
+
+  // ------------------------------------------------------------------
   // Empty state / rendering
   // ------------------------------------------------------------------
   it('renders header, empty-state hint, and default pieces sidebar', () => {

@@ -1389,6 +1389,14 @@ describe('WorkflowAutomation', () => {
       screen.getByRole('button', { name: /topic routing starter/i })
     ).toBeInTheDocument();
 
+    const billingOnlyExpression = within(disclosure).getByText(
+      '${classify.result.result.category} == "billing"',
+      { selector: 'code' }
+    );
+    expect(billingOnlyExpression.textContent).toBe(
+      '${classify.result.result.category} == "billing"'
+    );
+
     const reviewButton = within(disclosure).getByTestId(
       'topic-routing-review-example'
     );
