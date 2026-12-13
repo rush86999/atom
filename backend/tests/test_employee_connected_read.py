@@ -420,12 +420,16 @@ def test_corrected_bill_rechecks_original_records(
     assert not step.get("result_value")
     assert len(reads) == 3
     path = f"/api/assignments/{run_id}/retry/{step['step_id']}"
+    correction_note = "  Corrected records in source system after review.  "
     body = {"reason": "Corrected records in source system",
-            "expected_operation_id": step["operation_id"]}
+            "expected_operation_id": step["operation_id"],
+            "correction_note": correction_note}
     assert message in step["failure"]["message"]
     stale = client.post(path, json=dict(body, expected_operation_id="wrong"))
     assert stale.status_code == 409
     assert len(reads) == 3
+    stale_state = route_env["lifecycle"].get_task(run_id)
+    assert all("correction_note" not in op for op in stale_state["operations"])
     if bill_values:
         bill.update(correction)
     elif receipt_values:
@@ -462,3 +466,14 @@ def test_corrected_bill_rechecks_original_records(
               if op["step_id"] == step["step_id"] and op["type"] == "retrieve"]
     assert public[0]["review_code"] == review_code
     assert "review_code" not in public[1]
+    shown_note = public[0]["correction_note"]
+    assert shown_note == {
+        "text": correction_note.strip(),
+        "reviewer_id": "lead-1",
+        "at": stored[step["operation_id"]]["correction_note"]["at"],
+    }
+    assert shown_note["at"]
+    assert "correction_note" not in stored[step["operation_id"]]["receipt"]
+    assert "correction_note" not in stored[updated["operation_id"]]
+    assert "correction_note" not in stored[updated["operation_id"]]["receipt"]
+    assert "correction_note" not in public[1]

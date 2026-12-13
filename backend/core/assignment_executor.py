@@ -2980,6 +2980,28 @@ class AssignmentExecutor:
                         and operation["receipt"].get("review_code")
                         in _READ_REVIEW_CODES
                     ) else {}),
+                    **({
+                        "correction_note": {
+                            "text": operation["correction_note"].get("text"),
+                            "reviewer_id": operation["correction_note"].get(
+                                "reviewer_id"),
+                            "at": operation["correction_note"].get("at"),
+                        },
+                    } if (
+                        operation.get("status") == "failed"
+                        and operation.get("operation_type") == "retrieve"
+                        and (steps_by_id.get(operation.get("step_id")) or {}).get(
+                            "adapter") == "action.registry"
+                        and (steps_by_id.get(operation.get("step_id")) or {}).get(
+                            "effect") == "read_only"
+                        and isinstance(operation.get("correction_note"), dict)
+                        and all(
+                            isinstance(
+                                operation["correction_note"].get(key), str)
+                            and operation["correction_note"].get(key)
+                            for key in ("text", "reviewer_id", "at")
+                        )
+                    ) else {}),
                     "needs_reconciliation": bool(
                         operation.get("needs_reconciliation")),
                     "outlook_verification_available":
@@ -6506,6 +6528,8 @@ class AssignmentExecutor:
     def retry_step(
         self, run_id: str, step_id: str, *, reason: str = "",
         expected_operation_id: Optional[str] = None,
+        correction_note: Optional[str] = None,
+        reviewer_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Explicitly retry a failed step as a NEW operation attempt."""
         def compute(record, assignment):
@@ -6540,6 +6564,34 @@ class AssignmentExecutor:
                         step.get("max_attempts") or 3)):
                 raise AssignmentError(
                     f"step {step_id} exhausted its attempt budget")
+            note = (correction_note or "").strip()
+            if note:
+                if not expected_operation_id or not reviewer_id:
+                    raise AssignmentError(
+                        "A correction note requires the reviewed operation "
+                        "and reviewer."
+                    )
+                prior_operation = next(
+                    (
+                        operation for operation in (record.get("operations") or [])
+                        if operation.get("operation_id") == expected_operation_id
+                        and operation.get("step_id") == step_id
+                        and operation.get("operation_type") == "retrieve"
+                        and operation.get("status") == "failed"
+                    ),
+                    None,
+                )
+                if prior_operation is None:
+                    raise AssignmentError(
+                        "The reviewed operation no longer matches "
+                        "the failed step. Refresh the review before retrying."
+                    )
+                if not prior_operation.get("correction_note"):
+                    prior_operation["correction_note"] = {
+                        "text": note,
+                        "reviewer_id": reviewer_id,
+                        "at": _utc_now_iso(),
+                    }
             # Migration/recovery: assignments created before wait time was
             # excluded could fail a completed durable wait with
             # ``assignment_budget_exhausted``. Credit only the actual interval

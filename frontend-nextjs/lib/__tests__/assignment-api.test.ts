@@ -47,6 +47,31 @@ test("keeps assignment replies on the legacy mail registration, not a calendar d
   ]);
 });
 
+test("sends a trimmed correction note only when the note is nonblank", async () => {
+  (apiClient.post as jest.Mock).mockResolvedValue({ data: { run_id: "a/b" } });
+  await recheckAssignmentRead("a/b", "x?y", "op-1", "  bill total corrected  ");
+  expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/a%2Fb/retry/x%3Fy",
+    {
+      expected_operation_id: "op-1",
+      reason: "Recheck requested",
+      correction_note: "bill total corrected",
+    },
+    expect.objectContaining({retry: false}),
+  );
+
+  (apiClient.post as jest.Mock).mockClear();
+  await recheckAssignmentRead("a/b", "x?y", "op-1", "   ");
+  expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/a%2Fb/retry/x%3Fy",
+    {
+      expected_operation_id: "op-1",
+      reason: "Recheck requested",
+    },
+    expect.objectContaining({retry: false}),
+  );
+});
+
 test("rechecks one operation without automatic transport retries", async () => {
   (apiClient.post as jest.Mock).mockResolvedValue({ data: { run_id: "a/b" } });
   await recheckAssignmentRead("a/b", "x?y", "op-1");

@@ -4915,6 +4915,89 @@ test("rechecks the failed read once against the displayed operation", async () =
   expect(resumeAssignment).not.toHaveBeenCalled();
 });
 
+test("sends a trimmed optional correction note with the recheck", async () => {
+  const failed = JSON.parse(JSON.stringify(detail));
+  failed.assignment.status = "failed";
+  failed.assignment.steps = [{
+    ...failed.assignment.steps[0], step_id: "review", status: "failed",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-one",
+    failure: {message: "registered action connected.example did not apply: bill total does not reconcile"},
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const retry = await screen.findByRole("button", {name: "Recheck records"});
+  const note = screen.getByLabelText("Correction note (optional)");
+  expect(note).toHaveAttribute("maxlength", "300");
+  await userEvent.setup().type(note, "  bill total corrected  ");
+  await userEvent.setup().click(retry);
+  await waitFor(() => expect(recheckAssignmentRead).toHaveBeenCalledWith(
+    "run-1", "review", "attempt-one", "bill total corrected",
+  ));
+});
+
+test("does not send a blank correction note with the recheck", async () => {
+  const failed = JSON.parse(JSON.stringify(detail));
+  failed.assignment.status = "failed";
+  failed.assignment.steps = [{
+    ...failed.assignment.steps[0], step_id: "review", status: "failed",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-one",
+    failure: {message: "registered action connected.example did not apply: bill total does not reconcile"},
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const retry = await screen.findByRole("button", {name: "Recheck records"});
+  await userEvent.setup().type(screen.getByLabelText("Correction note (optional)"), "   ");
+  await userEvent.setup().click(retry);
+  await waitFor(() => expect(recheckAssignmentRead).toHaveBeenCalledWith(
+    "run-1", "review", "attempt-one",
+  ));
+});
+
+test("shows a valid correction note only under a failed read", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.status = "completed";
+  reviewed.assignment.steps = [{
+    ...reviewed.assignment.steps[0], step_id: "review", status: "applied",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-two",
+  }];
+  reviewed.operations = [
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-one", status: "failed",
+      review_code: "bill_total_mismatch",
+      correction_note: {
+        text: "Bill total now matches the purchase order.",
+        reviewer_id: "reviewer-7",
+        at: "2026-12-13T10:00:00Z",
+      },
+    },
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-two", status: "applied",
+      review_code: "unmapped_review_code",
+      correction_note: {
+        text: "This note belongs to a successful read.",
+        reviewer_id: "reviewer-8",
+        at: "2026-12-13T11:00:00Z",
+      },
+    },
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-three", status: "failed",
+      review_code: "receipt_void",
+      correction_note: {text: 42, reviewer_id: {bad: true}, at: null},
+    },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const history = (await screen.findByText(/Read history/)).closest("details")!;
+  await userEvent.setup().click(within(history).getByText(/Read history/));
+  expect(within(history).getByText("Bill total now matches the purchase order.")).toBeVisible();
+  expect(within(history).getByText("reviewer-7")).toBeVisible();
+  expect(within(history).getByText("2026-12-13T10:00:00Z")).toBeVisible();
+  expect(within(history).queryByText("This note belongs to a successful read.")).toBeNull();
+});
+
 test("review history separates earlier failed reads from the verified record", async () => {
   const reviewed = JSON.parse(JSON.stringify(detail));
   reviewed.assignment.status = "completed";

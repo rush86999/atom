@@ -745,6 +745,7 @@ export function AssignmentPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const correctionNoteRef = useRef<HTMLTextAreaElement>(null);
 
   const refreshList = useCallback(async () => {
     try {
@@ -3286,6 +3287,31 @@ export function AssignmentPanel({
                       {operation.status === 'failed' && reviewCodeReasons.has(operation.review_code) && (
                         <div className="mt-0.5">{reviewCodeReasons.get(operation.review_code)}</div>
                       )}
+                      {operation.status === 'failed' && (() => {
+                        const rawNote = (operation as unknown as { correction_note?: unknown }).correction_note;
+                        if (!rawNote || typeof rawNote !== 'object' || Array.isArray(rawNote)) {
+                          return null;
+                        }
+                        const note = rawNote as { text?: unknown; reviewer_id?: unknown; at?: unknown };
+                        const text = typeof note.text === 'string' ? note.text.trim() : '';
+                        if (!text) {
+                          return null;
+                        }
+                        const reviewerId = typeof note.reviewer_id === 'string' ? note.reviewer_id.trim() : '';
+                        const at = typeof note.at === 'string' ? note.at.trim() : '';
+                        return (
+                          <div className="mt-0.5 break-words text-[11px] text-slate-600">
+                            <p className="whitespace-pre-wrap">{text}</p>
+                            {(reviewerId || at) && (
+                              <p className="text-[10px] text-slate-500">
+                                {reviewerId && <>Reviewer: <span>{reviewerId}</span></>}
+                                {reviewerId && at && ' · '}
+                                {at && <>Time: <time dateTime={at}>{at}</time></>}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </li>
                   ))}
                 </ol>
@@ -4012,11 +4038,32 @@ export function AssignmentPanel({
                 <p className="font-medium text-amber-900">Check source records</p>
                 <p className="text-[10px] text-amber-800">{message}</p>
                 <p className="text-[10px] text-amber-800">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
-                <div className="mt-1">
+                <div className="mt-1 space-y-1">
+                  <label className="block text-[10px] font-medium text-amber-900" htmlFor={`correction-note-${s.step_id}`}>
+                    Correction note (optional)
+                  </label>
+                  <textarea
+                    id={`correction-note-${s.step_id}`}
+                    key={`${detail.run_id}:${s.operation_id}`}
+                    ref={correctionNoteRef}
+                    maxLength={300}
+                    rows={2}
+                    className="w-full rounded border border-amber-300 bg-white p-1 text-[10px] text-amber-900"
+                    placeholder="What changed? Do not include sensitive details."
+                  />
                   <Button
                     size="sm"
                     disabled={busy}
-                    onClick={() => act(() => recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id)), detail.run_id)}
+                    onClick={() => {
+                      const correctionNote = correctionNoteRef.current?.value.trim();
+                      act(
+                        () =>
+                          correctionNote
+                            ? recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id), correctionNote)
+                            : recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id)),
+                        detail.run_id
+                      );
+                    }}
                   >
                     Recheck records
                   </Button>

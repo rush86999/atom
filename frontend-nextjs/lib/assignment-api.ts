@@ -318,13 +318,16 @@ export async function getAssignment(runId: string): Promise<AssignmentDetail> {
 export async function recheckAssignmentRead(
   runId: string,
   stepId: string,
-  operationId: string
+  operationId: string,
+  correctionNote?: string
 ): Promise<AssignmentDetail> {
+  const note = correctionNote?.trim();
   const { data } = await apiClient.post<AssignmentDetail>(
     `/api/assignments/${encodeURIComponent(runId)}/retry/${encodeURIComponent(stepId)}`,
     {
       expected_operation_id: operationId,
-      reason: 'Reviewer requested a new read after correcting the source records'
+      reason: 'Recheck requested',
+      ...(note ? { correction_note: note } : {})
     },
     { timeout: 300000, retry: false }
   );
