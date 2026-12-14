@@ -89,7 +89,7 @@ _READ_REVIEW_CODES = (
     "receipt_bill_link_mismatch", "receipt_bill_total_mismatch",
     "bill_order_line_link", "receipt_bill_line_link", "receipt_void",
     "receipt_quantity_total_mismatch", "receipt_line_identity",
-    "bill_line_identity", "order_line_identity",
+    "bill_line_identity", "bill_item_unlinked", "order_line_identity",
 )
 
 

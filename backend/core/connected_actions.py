@@ -1203,8 +1203,20 @@ def _supplier_is_id(value: Any) -> bool:
 
 
 def _supplier_review(message: str) -> Dict[str, Any]:
+    import re
+
     result = _error("zoho_books", "review_supplier_bill", "review_required",
                     message)
+    unlinked_line = re.fullmatch(
+        r"missing or malformed bill line ([1-9][0-9]*) item_id", message)
+    if unlinked_line is not None:
+        line_number = unlinked_line.group(1)
+        result["error"] = (
+            f"Bill line {line_number} has no usable item link. Ask your mentor "
+            "whether this is a separate charge such as freight, or whether the "
+            "merchandise needs an item link.")
+        result["review_code"] = "bill_item_unlinked"
+        return result
     review_code = {
         "bill total does not reconcile": "bill_total_mismatch",
         "bill sub_total does not match line items": "bill_subtotal_mismatch",

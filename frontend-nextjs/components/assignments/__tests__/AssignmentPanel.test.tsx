@@ -5865,10 +5865,11 @@ test("review history separates earlier failed reads from the verified record", a
     {step_id: "review", type: "retrieve", operation_id: "attempt-fourteen", status: "failed", review_code: "receipt_bill_total_mismatch"},
     {step_id: "review", type: "retrieve", operation_id: "attempt-fifteen", status: "failed", review_code: "order_bill_link_mismatch"},
     {step_id: "review", type: "retrieve", operation_id: "attempt-sixteen", status: "failed", review_code: "order_receipt_link_mismatch"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-seventeen", status: "failed", review_code: "bill_item_unlinked"},
   ];
   (getAssignment as jest.Mock).mockResolvedValue(reviewed);
   render(<AssignmentPanel linkedRunId="run-1" />);
-  const summary = await screen.findByText(/Read history \(17\)/);
+  const summary = await screen.findByText(/Read history \(18\)/);
   const history = summary.closest("details")!;
   expect(history).not.toHaveAttribute("open");
   await userEvent.setup().click(summary);
@@ -5882,6 +5883,8 @@ test("review history separates earlier failed reads from the verified record", a
   expect(within(history).getByText("attempt-fourteen")).toBeVisible();
   expect(within(history).getByText("attempt-fifteen")).toBeVisible();
   expect(within(history).getByText("attempt-sixteen")).toBeVisible();
+  expect(within(history).getByText("attempt-seventeen")).toBeVisible();
+  expect(within(history).getByText("Is this a separate charge such as freight, or does the merchandise need an item link? Check the original bill before retrying.")).toBeVisible();
   expect(within(history).getByText("Compare the linked bill total on the receipt with the original bill total, not the balance due.")).toBeVisible();
   expect(within(history).getByText("Compare the purchase order linked bill with the original bill ID, number and total.")).toBeVisible();
   expect(within(history).getByText("Compare the purchase order receipt list against the selected deliveries, including split receipts.")).toBeVisible();
@@ -5912,6 +5915,7 @@ test("review history separates earlier failed reads from the verified record", a
   expect(within(history).queryByText("receipt_void")).toBeNull();
   expect(within(history).queryByText("receipt_quantity_total_mismatch")).toBeNull();
   expect(within(history).queryByText("bill_tax_breakdown_mismatch")).toBeNull();
+  expect(within(history).queryByText("bill_item_unlinked")).toBeNull();
   expect(within(history).queryByText("unmapped_review_code")).toBeNull();
   expect(within(history).queryByText("unrelated")).toBeNull();
   expect(screen.queryByRole("button", {name: "Recheck records"})).toBeNull();

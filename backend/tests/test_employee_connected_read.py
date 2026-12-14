@@ -391,6 +391,16 @@ def test_tax_included_in_review_total_and_bounded_fields():
          {"item_id": "item-1", "unit": "pcs", "quantity": 10},
      ]},
      "receipt bill line link requires review", "receipt_bill_line_link"),
+    (43, {"line_items": [
+        {key: value for key, value in line.items() if key != "item_id"}
+        if index == 0 else line
+        for index, line in enumerate(copy.deepcopy(_bill()["line_items"]))
+    ]}, {}, {},
+     {"line_items": copy.deepcopy(_bill()["line_items"])},
+     "Bill line 1 has no usable item link. Ask your mentor whether this is a "
+     "separate charge such as freight, or whether the merchandise needs an "
+     "item link.",
+     "bill_item_unlinked"),
 ])
 def test_corrected_bill_rechecks_original_records(
         route_env, monkeypatch, bill_total, bill_values, order_values, receipt_values,
