@@ -397,10 +397,6 @@ def _validate_price_lookup_source_columns(
         column for column in (source.get("columns") or [])
         if isinstance(column, str)
     }
-    numeric_columns = {
-        column for column in (source.get("numeric_columns") or [])
-        if isinstance(column, str)
-    }
     confirmed = "confirmed_price_currency" in mapping
     if confirmed and any(_obvious_currency_header(column) for column in columns):
         raise AssignmentPlanError(
@@ -416,11 +412,6 @@ def _validate_price_lookup_source_columns(
             raise AssignmentPlanError(
                 f"calculation.price_lookup.{key} must name a resolved "
                 f"source.columns entry; {column!r} is not present")
-    if mapping["price_column"] not in numeric_columns:
-        raise AssignmentPlanError(
-            "calculation.price_lookup.price_column must name a resolved "
-            f"source.numeric_columns entry; {mapping['price_column']!r} is "
-            "not numeric")
 
 
 def _price_lookup_line_items(

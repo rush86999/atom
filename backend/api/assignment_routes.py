@@ -3359,13 +3359,15 @@ async def list_assignment_sources(
             continue
         parquet_path = str(entry.get("parquet_path") or "")
         numeric_columns: List[str] = []
+        actual_columns: List[str] = []
         if parquet_path and Path(parquet_path).is_file():
-            _columns, numeric_columns = _parquet_schema(Path(parquet_path))
+            actual_columns, numeric_columns = _parquet_schema(Path(parquet_path))
         source_columns = list(entry.get("columns") or [])
+        candidate_columns = actual_columns or source_columns
         quote_price_columns = [
             column
-            for column in numeric_columns
-            if is_quote_price_candidate(column, source_columns)
+            for column in candidate_columns
+            if is_quote_price_candidate(column, candidate_columns)
         ]
         file_name = str(entry.get("file_name") or "")
         kind = "workbook" if file_name.lower().endswith(

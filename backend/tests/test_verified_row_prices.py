@@ -192,8 +192,11 @@ def _run_error(inputs=None, context=None):
         _calculate(inputs, context)
 
 
-def test_plan_projects_exact_items_and_binds_the_server_read(tmp_path):
-    plan = plan_assignment(**_plan_kwargs(tmp_path))
+@pytest.mark.parametrize("numeric_columns", [["Price"], []])
+def test_plan_projects_exact_items_and_binds_the_server_read(
+        tmp_path, numeric_columns):
+    plan = plan_assignment(**_plan_kwargs(
+        tmp_path, sources=[_source(numeric_columns=numeric_columns)]))
     steps = {step["step_id"]: step for step in plan["steps"]}
     source = steps["source-1"]
     assert source["adapter"] == "dataset.read"
@@ -238,7 +241,6 @@ def test_plan_projects_exact_items_and_binds_the_server_read(tmp_path):
         numeric_columns=["Price", "__sheet_row"],
     )]}, "hidden column"),
     ({"sources": [_source(columns=["Item", "Price"])]}, "source.columns"),
-    ({"sources": [_source(numeric_columns=["Currency"])]}, "numeric_columns"),
     ({"calculation": _calculation(line_items=[{
         "item_id": "A-1",
         "quantity": 1,
