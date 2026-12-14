@@ -39,7 +39,10 @@ The focused suite used controlled provider responses and synthetic records.
   held the unlinked charge for mentor review. Zoho revoked the temporary grant
   after the run. [Assignment history](https://github.com/rush86999/atom/pull/1539)
   preserves the figures after retry, which was verified with synthetic records.
-  Live assignment history and reconciliation after mentor guidance remain open.
+  A live run through Assignments also retained the original variance after the
+  grant was revoked and the history was reopened offline. [Supervisor review](https://github.com/rush86999/atom/pull/1542)
+  records a decision on that attempt. A live supervisor decision and its
+  persisted readback remain open.
 - **Generated application persistence (Goals 5 and 16).** A [hosted Linux diagnostic](https://github.com/rush86999/atom/actions/runs/49173941814)
   used two distinct guests and retained generated inventory records across an
   API restart. The [host guide](../deployment/FIRECRACKER_HOST_SETUP.md) gives
@@ -77,9 +80,9 @@ from USD 20.00 to USD 27.50, left the originals intact and produced no
 duplicate run on replay. Nothing was sent. See the
 [review guide](../getting_started/reviewed-totals.md#distinguish-workbooks-with-matching-names).
 
-**Still open.** The customer pilot needs approved pricing and terms.
-The supplier-bill workflow needs a live read with matching Books and
-Inventory records. The shared WorkDrive replay does not cover the
+**Open at this checkpoint.** The customer pilot needed approved pricing and terms.
+The live Books and Inventory read was pending at this checkpoint and is
+recorded in the December 14 update above. The shared WorkDrive replay does not cover the
 separate registered benchmark. Live Outlook intake, model qualification,
 production recovery and the other acceptance gaps below remain open.
 
