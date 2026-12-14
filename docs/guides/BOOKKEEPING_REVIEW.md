@@ -45,6 +45,8 @@ For example, a USD 125 bill exceeds a USD 100 order by USD 25. An unlinked line 
 - For a separate charge, keep it out of received quantities. If the bill already includes freight in its subtotal, avoid adding it again. Leave a legitimate variance for manual review.
 - For merchandise, ask the record owner to check the item link. After a source correction, add a **Correction note** and choose **Recheck records**.
 
+A supervisor can add a **Review note** and choose **Record review** on an eligible failed read. Include what you checked and your decision for that bill. Atom records the reviewer, time, and note on the original attempt. The assignment stays unreconciled and recording a review makes no request to Zoho. Use **Recheck records** after correcting the source.
+
 Expand **Read history** to see the original failed attempt. When both totals use the same currency and Atom can verify the amounts, the entry shows the bill total, order total, difference and unlinked line amount. **Unreconciled** describes that attempt, even after a later recheck succeeds. If figures are missing, compare the original records directly.
 
 Check the billing status on each [Zoho Inventory receipt](https://www.zoho.com/inventory/api/v1/purchasereceives/). A receipt can be fully received and only partly billed. For a whole-order comparison, Atom leaves partial billing for review even when the quantities add up.
