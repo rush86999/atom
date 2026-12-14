@@ -6,8 +6,8 @@ preserves **143 original claim identities**, **18 canonical goals**, the
 historical **111/123 functional result (90.2%)**, and `app_complete: false`.
 No readiness percentage is invented, no claim is re-scored, and no bounded test
 is promoted to whole-goal acceptance. The
-[December 13 checkpoint](#december-13-controlled-verification-checkpoint)
-separates merged changes from work under review.
+[December 14 checkpoint](#december-14-business-pilot-verification)
+records what landed for the business pilot and what needs live verification.
 
 When this map was created, the current-tense banner in
 [the November 14 readiness index](CURRENT_READINESS_EVIDENCE_INDEX_2026_11_14.md)
@@ -15,6 +15,38 @@ still named the #972 release cut and described #932/#919 as drafts after both
 had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
+
+## December 14 business pilot verification
+
+The pilot changes are on `b01d90a7c`. The merged tree passed 490 focused
+backend tests, 136 Assignments panel tests, and full TypeScript checking.
+The focused suite used controlled provider responses and synthetic records.
+
+- **Quotes and workbook learning (Goals 4, 6, 10, 11).** [Row-specific prices](https://github.com/rush86999/atom/pull/1530)
+  and [guided quote continuation](https://github.com/rush86999/atom/pull/1531)
+  preserve the selected source and resume review when missing terms arrive.
+  [Workbook mentor evidence](https://github.com/rush86999/atom/pull/1532)
+  shows the selected formula and records the lesson and source revision applied.
+- **Inventory formula reuse (Goals 4 and 6).** In a served browser walkthrough,
+  a mentor approved a formula for one synthetic inventory row. A new assignment
+  reused it on a different eligible row and showed the saved lesson in its audit
+  receipt. [Inventory mentorship](https://github.com/rush86999/atom/pull/1533)
+  also routes negative replenishment results to review.
+- **Supplier bill review (Goals 3, 4 and 11).** [Supplier review](https://github.com/rush86999/atom/pull/1516)
+  uses controlled Zoho Books and Inventory responses to show the bill, purchase
+  order, and received quantities in one review. Live acceptance still needs an
+  approved set of matching records.
+- **Generated application persistence (Goals 5 and 16).** A [hosted Linux diagnostic](https://github.com/rush86999/atom/actions/runs/49173941814)
+  used two distinct guests and retained generated inventory records across an
+  API restart. The [host guide](../deployment/FIRECRACKER_HOST_SETUP.md) gives
+  the tested configuration. Production recovery and load require their own
+  acceptance runs.
+
+The Brennan pilot has a verified workbook read and a controlled quote replay.
+Customer-specific terms and delivery still require review. Live Outlook intake,
+the original registered workbook benchmark, representative model qualification,
+and recovery on the intended deployment remain open. The original goal and
+claim records remain the acceptance criteria.
 
 ## December 13 controlled verification checkpoint
 
