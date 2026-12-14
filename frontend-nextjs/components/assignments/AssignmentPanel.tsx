@@ -1283,8 +1283,8 @@ export function AssignmentPanel({
       && (quoteUseSourcePrices || isNonNegativeNumber(line.unit_price))
       && isAllowedPriceBasis(line.price_basis.trim()))
     && isThreeLetterCurrency(quoteCurrency)
-    && isNonNegativeNumber(quoteFreight)
-    && isNonNegativeNumber(quoteTax)
+    && (quoteFreight.trim() === "" || isNonNegativeNumber(quoteFreight))
+    && (quoteTax.trim() === "" || isNonNegativeNumber(quoteTax))
     && quotePriceMappingReady;
   const measurementUnitColumnValid = Boolean(measurementUnitColumn)
     && realSourceColumns(selectedSource).includes(measurementUnitColumn)
@@ -1541,7 +1541,8 @@ export function AssignmentPanel({
                   : "Choose three different source columns for item, numeric "
                     + "price and currency before starting."
                 : "Complete every quote item line and enter a three-letter "
-                  + "currency, freight and tax (use 0 when a charge does not apply)."
+                  + "currency. Leave freight and tax blank to confirm during "
+                  + "review, or enter 0 when none."
             );
             setBusy(false);
             return;
@@ -1575,8 +1576,12 @@ export function AssignmentPanel({
                 }
               : {}),
             currency,
-            freight: quoteFreight.trim(),
-            tax: { basis: "amount", amount: quoteTax.trim() },
+            ...(quoteFreight.trim() === ""
+              ? {}
+              : { freight: quoteFreight.trim() }),
+            ...(quoteTax.trim() === ""
+              ? {}
+              : { tax: { basis: "amount", amount: quoteTax.trim() } }),
           };
         } else if (quoteMode === "json") {
           if (!startDraft.lineItems.trim()) {
@@ -2771,7 +2776,7 @@ export function AssignmentPanel({
                   <input
                     value={quoteFreight}
                     onChange={(e) => setQuoteFreight(e.target.value)}
-                    placeholder="Freight (required, 0 if none)"
+                    placeholder="Freight amount"
                     inputMode="decimal"
                     className="w-full rounded border px-1.5 py-1"
                     aria-label="Quote freight amount"
@@ -2780,13 +2785,17 @@ export function AssignmentPanel({
                   <input
                     value={quoteTax}
                     onChange={(e) => setQuoteTax(e.target.value)}
-                    placeholder="Tax (required, 0 if none)"
+                    placeholder="Tax amount"
                     inputMode="decimal"
                     className="w-full rounded border px-1.5 py-1"
                     aria-label="Quote tax amount"
                     data-testid="assignment-quote-tax"
                   />
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  Leave freight or tax blank to confirm it during review.
+                  Enter 0 when a charge does not apply.
+                </p>
               </div>
             ) : null}
             {quoteMode === "sum" ? (

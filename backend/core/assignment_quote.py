@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -24,6 +25,7 @@ from core.assignment_executor import (
     NeedsContext,
     register_assignment_adapter,
 )
+from core.assignment_plan import canonical_sha256
 from core.employee_business_outcomes import confirmed_lead_time, quote_wait_steps
 from core.employee_money_terms import (
     ROLE_CURRENCY,
@@ -1734,6 +1736,99 @@ def _verify_quote_supplier_replies(
     return evidence
 
 
+GUIDED_QUOTE_TERM_ANSWER = "guided_quote_term_amount_v1"
+_GUIDED_QUOTE_TERM_RE = re.compile(
+    r"([0-9]{1,12}(?:\.[0-9]{1,6})?)\s+([A-Za-z]{3})")
+
+
+def _guided_quote_term_binding(term, step, currency, run_id, assignment_id):
+    return {
+        "term": term, "step_id": step["step_id"],
+        "run_id": run_id,
+        "assignment_id": assignment_id,
+        "currency": str(currency or ""),
+        "inputs_hash": canonical_sha256(step.get("inputs") or {}),
+    }
+
+
+def _parse_guided_quote_term_answer(resolution, currency):
+    match = _GUIDED_QUOTE_TERM_RE.fullmatch(str(resolution or "").strip())
+    if match is None or match[2].upper() != currency:
+        raise QuoteInputError(
+            f"Enter a non-negative amount in {currency}, such as 12.50 {currency}.")
+    return match[1]
+
+
+def _guided_quote_term_answer(binding, context):
+    for gap in context.get("resolved_gaps") or []:
+        metadata = gap.get("inputs") or {}
+        if (gap.get("status") == "resolved"
+                and metadata.get("answer_contract") == GUIDED_QUOTE_TERM_ANSWER
+                and metadata.get("quote_term") == binding
+                and gap.get("step_id") == binding["step_id"]):
+            return _parse_guided_quote_term_answer(
+                gap["resolution_value"], binding["currency"])
+    return None
+
+
+def _apply_guided_quote_terms(merged_inputs, inputs, context):
+    if (merged_inputs.get("term_receipt") is not None
+            or merged_inputs.get("term_binding_required")
+            or merged_inputs.get("gross_margin") is not None):
+        return merged_inputs
+    step = context.get("step") or {}
+    run_id = context.get("run_id")
+    assignment_id = context.get("assignment_id")
+    currency = str(inputs.get("currency") or "").strip().upper()
+    if not (step.get("step_id") and run_id and assignment_id
+            and re.fullmatch(r"[A-Z]{3}", currency)):
+        return merged_inputs
+    for term in ("freight", "tax"):
+        if term in merged_inputs and merged_inputs[term] is not None:
+            continue
+        binding = _guided_quote_term_binding(
+            term, step, currency, run_id, assignment_id)
+        answer = _guided_quote_term_answer(binding, context)
+        if answer is None:
+            raise NeedsContext({
+                "concept": "quote_input",
+                "reason": f"the quote is missing its {term} amount",
+                "question": f"What is the {term} amount? Enter an amount in {currency}, such as 12.50 {currency}.",
+                "kind": "missing_evidence",
+                "next_retrieval": "confirm the missing quote term",
+                "next_action": "read authorized evidence and retry",
+                "resolver": "quote owner",
+                "inputs": {
+                    "quote_term": binding,
+                    "binding_key": canonical_sha256(binding),
+                    "answer_contract": GUIDED_QUOTE_TERM_ANSWER,
+                },
+            })
+        merged_inputs[term] = (
+            answer if term == "freight" else {"basis": "amount", "amount": answer}
+        )
+    return merged_inputs
+
+
+def validate_guided_quote_term_answer(record, question, step, resolution,
+                                      run_id=""):
+    inputs = question.get("inputs") or {}
+    binding = inputs.get("quote_term") or {}
+    term = binding.get("term")
+    if (term not in ("freight", "tax") or not step
+            or step.get("adapter") != "quote.calculate"):
+        raise QuoteInputError("The guided quote term binding is invalid.")
+    assignment = record.get("assignment") or {}
+    currency = str((step.get("inputs") or {}).get("currency") or "").strip().upper()
+    expected = _guided_quote_term_binding(
+        term, step, currency, run_id, assignment.get("assignment_id"))
+    if binding != expected:
+        raise QuoteInputError(
+            "the guided quote term no longer matches the persisted quote step")
+    return _parse_guided_quote_term_answer(
+        resolution, expected["currency"])
+
+
 @register_assignment_adapter(
     "quote.calculate",
     description="Calculate evidence-backed line items with exact decimals",
@@ -1761,6 +1856,8 @@ async def _quote_calculate(
                     or bound_margin.get("basis") != taught_margin):
                 raise QuoteInputError("quote omitted or replaced its applicable gross margin")
         line_items = _apply_verified_price_lookup(merged_inputs, context)
+        merged_inputs = _apply_guided_quote_terms(
+            merged_inputs, inputs, context)
         supplier_replies = _verify_quote_supplier_replies(assignment, line_items)
         result = calculate_line_items(
             line_items=line_items,

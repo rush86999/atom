@@ -5147,6 +5147,18 @@ class AssignmentExecutor:
                     record, assignment, fresh_question,
                     _step_for_gap_question(assignment, fresh_question)):
                 raise AssignmentError("The question's declared binding changed before settlement")
+            if (fresh_question.get("inputs") or {}).get(
+                    "answer_contract") == "guided_quote_term_amount_v1":
+                from core.assignment_quote import (
+                    QuoteInputError, validate_guided_quote_term_answer)
+                try:
+                    validate_guided_quote_term_answer(
+                        record, fresh_question,
+                        _step_for_gap_question(
+                            assignment, fresh_question),
+                        resolution, run_id=run_id)
+                except QuoteInputError as exc:
+                    raise AssignmentError(str(exc)) from exc
             new_plan = copy.deepcopy(assignment)
             if freight_answer is not None:
                 provenance = assignment.get("provenance") or {}

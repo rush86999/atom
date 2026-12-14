@@ -2744,14 +2744,14 @@ def test_quote_controlled_commercial_update_duplicate_and_uncertain(
     assert len(calls) == before_cancel_calls
 
 
-def test_quote_missing_tax_is_a_typed_clarification_not_zero(
+def test_quote_resolves_missing_freight_and_tax_on_the_same_run(
         route_env, tmp_path, monkeypatch):
     _scotch_catalog(route_env, tmp_path, monkeypatch)
     agent_id = _teaching_agent(
         route_env, "Clarifying quote employee", "Arial", "quote-reviewer")
     _quote_lesson(route_env, agent_id, "0.05", "5% category B")
     response = route_env["client"].post("/api/assignments", json={
-        "objective": "Prepare a quote with an unstated tax treatment",
+        "objective": "Prepare a quote with unstated freight and tax",
         "agent_id": agent_id,
         "sources": [
             {"kind": "workbook",
@@ -2763,7 +2763,7 @@ def test_quote_missing_tax_is_a_typed_clarification_not_zero(
                 "item_id": "A", "category": "A", "quantity": "1",
                 "unit": "each", "pack_size": "1", "unit_price": "10.00",
                 "price_basis": "contract", "currency": "USD"}],
-            "currency": "USD", "freight": "0",
+            "currency": "USD",
             "rounding": "half_up", "scale": 2,
             "rounding_authority": "agreement",
         },
@@ -2771,17 +2771,45 @@ def test_quote_missing_tax_is_a_typed_clarification_not_zero(
         "task_context": {"audience": "quote-reviewer"},
     })
     assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["assignment"]["assignment"]["status"] == "waiting", body
-    gaps = body["assignment"]["open_gaps"]
-    assert any(gap.get("concept") == "quote_input" for gap in gaps), gaps
-    tax_question = next(
-        gap for gap in gaps if gap.get("concept") == "quote_input")
-    assert "tax" in tax_question["question"].lower()
-    calc = next(step for step in body["assignment"]["assignment"]["steps"]
-                if step["step_id"] == "calculate")
-    assert calc["status"] == "waiting"
-    assert calc["result_value"] is None
+    client = route_env["client"]
+    run_id = response.json()["run_id"]
+    url = f"/api/assignments/{run_id}"
+    initial = client.get(url).json()
+    assignment = initial["assignment"]
+    assert assignment["status"] == "waiting"
+    freight, = initial["open_gaps"]
+    assert "freight" in freight["question"].lower()
+    quote_file, = assignment["deliverables"]
+    download = f"{url}/deliverables/{quote_file['deliverable_id']}/download"
+    assert client.get(download).status_code == 404
+    freight_url = f"{url}/gaps/{freight['question_id']}/resolve"
+    for bad_answer in ("about two dollars", "2.00 CAD"):
+        assert client.post(freight_url, json={"resolution": bad_answer}).status_code == 409
+        assert client.get(url).json()["open_gaps"] == [freight]
+
+    answer = {"resolution": "2.00 USD"}
+    assert client.post(freight_url, json=answer).status_code == 200
+    waiting = client.get(url).json()
+    assert waiting["assignment"]["status"] == "waiting"
+    tax, = waiting["open_gaps"]
+    assert "tax" in tax["question"].lower()
+    assert tax["question_id"] != freight["question_id"]
+    assert client.post(freight_url, json=answer).json()["status"] == "already_resolved"
+    assert client.post(freight_url, json={"resolution": "3.00 USD"}).status_code == 409
+    assert client.get(download).status_code == 404
+
+    tax_url = f"{url}/gaps/{tax['question_id']}/resolve"
+    assert client.post(tax_url, json={"resolution": "1.00 USD"}).status_code == 200
+    final = client.get(url).json()
+    assert final["assignment"]["assignment_id"] == assignment["assignment_id"]
+    assert final["assignment"]["status"] == "completed"
+    assert final["open_gaps"] == []
+    steps = final["assignment"]["steps"]
+    assert all(step["adapter"] != "email.send" for step in steps)
+    calculation = next(step for step in steps if step["adapter"] == "quote.calculate")
+    assert calculation["result_value"] == "13.00"
+    assert client.get(download).status_code == 200
+
 
 
 def test_source_revision_change_invalidates_dependent_artifact(

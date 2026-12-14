@@ -566,7 +566,7 @@ test("document + reply draft starts an internal document with a review reply dra
   expect(body.deliverables[0]).not.toHaveProperty("content");
 });
 
-test("guided document + reply draft requires complete item lines, currency, freight and tax", async () => {
+test("guided document + reply draft requires complete item lines and currency, with optional freight and tax", async () => {
   (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => launchResult(request));
   render(<AssignmentPanel />);
   await screen.findByTestId("assignment-start");
@@ -617,12 +617,20 @@ test("guided document + reply draft requires complete item lines, currency, frei
   fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
     target: { value: "" },
   });
+  expect(start).toBeEnabled();
+  fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
+    target: { value: "-1" },
+  });
   expect(start).toBeDisabled();
   fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
     target: { value: "0" },
   });
   fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
     target: { value: "" },
+  });
+  expect(start).toBeEnabled();
+  fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
+    target: { value: "-1" },
   });
   expect(start).toBeDisabled();
   fireEvent.change(screen.getByTestId("assignment-quote-tax"), {
@@ -637,6 +645,18 @@ test("guided document + reply draft requires complete item lines, currency, frei
   fireEvent.click(screen.getByTestId("assignment-quote-remove-item-1"));
   expect(start).toBeEnabled();
   expect(apiClient.post).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByTestId("assignment-quote-freight"), {
+    target: { value: "" },
+  });
+  fireEvent.click(start);
+  const calls = (apiClient.post as jest.Mock).mock.calls;
+  await waitFor(() =>
+    expect(calls.some(([url]) => url === "/api/assignments")).toBe(true));
+  const request = calls.find(([url]) => url === "/api/assignments")![1];
+  expect(request.calculation).toMatchObject({
+    currency: "USD", tax: { basis: "amount", amount: "0" },
+  });
+  expect(request.calculation).not.toHaveProperty("freight");
 });
 
 test("guided document + reply draft requires a positive quantity and a valid price basis", async () => {
