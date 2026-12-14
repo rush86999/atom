@@ -342,7 +342,11 @@ async def _handle_callback_logic(provider: str, code: str, config: Any, request:
                             try:
                                 from urllib.parse import urlparse as _urlparse
                                 _base = f"{_urlparse(config.auth_url).scheme}://{_urlparse(config.auth_url).netloc}"
-                                meta = existing_integration.credential_metadata or {}
+                                # Copy instead of mutating the existing JSON dict in
+                                # place: reassigning the same object leaves
+                                # SQLAlchemy history unchanged, so the new issuer
+                                # would never be persisted on reconnect.
+                                meta = dict(existing_integration.credential_metadata or {})
                                 meta["accounts_base"] = _base
                                 existing_integration.credential_metadata = meta
                             except Exception:

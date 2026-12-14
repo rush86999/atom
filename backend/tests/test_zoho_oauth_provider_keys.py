@@ -65,9 +65,10 @@ def test_zoho_default_scopes_are_valid_names():
     assert "WorkDrive.teams.READ" not in scopes
 
 
-def _make_db():
+def _make_db(existing_integrations=None):
     """Mock DB: OAuthToken lookup empty, one ACTIVE user, capture IntegrationToken adds."""
     added = []
+    existing_integrations = existing_integrations or {}
 
     def query(model):
         q = MagicMock()
@@ -78,7 +79,13 @@ def _make_db():
                 MagicMock(id="u-admin", tenant_id="default", status="active")
             ]
         elif model is IntegrationToken:
-            q.filter.return_value.first.return_value = None
+            def integration_filter(*criteria):
+                matching = MagicMock()
+                provider = criteria[-1].right.value
+                matching.first.return_value = existing_integrations.get(provider)
+                return matching
+
+            q.filter.side_effect = integration_filter
         return q
 
     db = MagicMock()
@@ -87,28 +94,49 @@ def _make_db():
     return db, added
 
 
-def _run_callback(db, user=None):
+def _run_callback(
+    db,
+    user=None,
+    *,
+    auth_url="https://accounts.zoho.com/oauth/v2/auth",
+    token_data=None,
+):
     """Drive _handle_callback_logic with a fake Zoho token exchange."""
+    if token_data is None:
+        token_data = {
+            "access_token": "at_zoho_" + uuid.uuid4().hex[:8],
+            "refresh_token": "rt_zoho_" + uuid.uuid4().hex[:8],
+            "token_type": "Bearer",
+            "scope": (
+                "ZohoBooks.fullaccess.all,ZohoInventory.fullaccess.all,"
+                "ZohoCRM.modules.ALL,WorkDrive.files.ALL"
+            ),
+            "expires_in": 3600,
+        }
     handler_cls = MagicMock()
-    handler_cls.return_value.exchange_code_for_tokens = AsyncMock(return_value={
-        "access_token": "at_zoho_" + uuid.uuid4().hex[:8],
-        "refresh_token": "rt_zoho_" + uuid.uuid4().hex[:8],
-        "token_type": "Bearer",
-        "scope": (
-            "ZohoBooks.fullaccess.all,ZohoInventory.fullaccess.all,"
-            "ZohoCRM.modules.ALL,WorkDrive.files.ALL"
-        ),
-        "expires_in": 3600,
-    })
+    handler_cls.return_value.exchange_code_for_tokens = AsyncMock(return_value=token_data)
     request = MagicMock()
+    fake_service = MagicMock()
+    fake_service.sync_integration_data = AsyncMock(return_value={"success": True})
+
+    def discard_task(coro):
+        coro.close()
+        return MagicMock()
+
     with patch("api.oauth_routes.OAuthHandler", handler_cls), patch(
         "core.privsec.token_encryption.encrypt_token",
         side_effect=lambda x: f"enc:{x}",
+    ), patch(
+        "core.hybrid_data_ingestion.get_hybrid_ingestion_service",
+        return_value=fake_service,
+    ), patch(
+        "api.oauth_routes.asyncio.create_task",
+        side_effect=discard_task,
     ):
         return asyncio.run(v1._handle_callback_logic(
             provider="zoho",
             code="fake-auth-code",
-            config=MagicMock(auth_url="https://accounts.zoho.com/oauth/v2/auth"),
+            config=MagicMock(auth_url=auth_url),
             request=request,
             db=db,
             user=user or MagicMock(id="u-admin", tenant_id="default", status="active"),
@@ -148,6 +176,140 @@ def test_zoho_callback_rows_share_encrypted_credentials():
     assert len({r.refresh_token for r in added}) == 1
     for row in added:
         assert row.access_token.startswith("enc:")
+        assert row.status == "active"
+
+
+_CANADIAN_ACCOUNTS_URL = "https://accounts.zohocloud.ca/oauth/v2/auth"
+_CANADIAN_ACCOUNTS_BASE = "https://accounts.zohocloud.ca"
+_CANADIAN_API_DOMAIN = "https://www.zohoapis.ca"
+_GRANTED_SCOPES = (
+    "ZohoBooks.fullaccess.all",
+    "ZohoInventory.fullaccess.all",
+    "ZohoCRM.modules.ALL",
+    "ZohoProjects.projects.all",
+    "WorkDrive.files.ALL",
+)
+_GRANTED_SCOPE_CSV = ",".join(_GRANTED_SCOPES)
+_GRANTED_SCOPE_STORED = " ".join(_GRANTED_SCOPES)
+
+
+def test_zoho_canadian_callback_create_stores_issuer_and_api_domain():
+    """A Canadian create records the .ca accounts issuer and API domain on
+    both the canonical row and the Books alias, with every granted scope."""
+    db, added = _make_db()
+    _run_callback(
+        db,
+        auth_url=_CANADIAN_ACCOUNTS_URL,
+        token_data={
+            "access_token": "at_zoho_ca_create",
+            "refresh_token": "rt_zoho_ca_create",
+            "token_type": "Bearer",
+            "scope": _GRANTED_SCOPE_CSV,
+            "expires_in": 3600,
+            "api_domain": _CANADIAN_API_DOMAIN,
+        },
+    )
+
+    by_provider = {row.provider: row for row in added}
+    assert set(by_provider) == {
+        "zoho",
+        "zoho_books",
+        "zoho_inventory",
+        "zoho_crm",
+        "zoho_workdrive",
+    }
+    for provider in ("zoho", "zoho_books"):
+        row = by_provider[provider]
+        assert row.instance_url == _CANADIAN_API_DOMAIN
+        assert row.credential_metadata == {
+            "accounts_base": _CANADIAN_ACCOUNTS_BASE,
+        }
+        assert row.access_token == "enc:at_zoho_ca_create"
+        assert row.refresh_token == "enc:rt_zoho_ca_create"
+        assert row.scope == _GRANTED_SCOPE_STORED
+    for provider in ("zoho_inventory", "zoho_crm", "zoho_workdrive"):
+        row = by_provider[provider]
+        assert row.instance_url is None
+        assert row.credential_metadata is None
+        assert row.scope == _GRANTED_SCOPE_STORED
+
+
+def test_zoho_canadian_reconnect_updates_us_rows_without_mutating_old_metadata():
+    """Reconnecting to the Canadian DC replaces the prior US issuer with a
+    fresh metadata dict while retaining existing entries and updating tokens,
+    scopes, and the API domain on the canonical and Books alias rows."""
+    old_zoho_metadata = {
+        "accounts_base": "https://accounts.zoho.com",
+        "source": "us-migration",
+        "retained": "zoho-entry",
+    }
+    old_books_metadata = {
+        "accounts_base": "https://accounts.zoho.com",
+        "source": "us-migration",
+        "retained": "books-entry",
+    }
+    existing = {
+        "zoho": SimpleNamespace(
+            provider="zoho",
+            access_token="enc:old-at",
+            refresh_token="enc:old-rt",
+            expires_at=None,
+            status="active",
+            scope="old.scope",
+            instance_url="https://www.zohoapis.com",
+            credential_metadata=old_zoho_metadata,
+        ),
+        "zoho_books": SimpleNamespace(
+            provider="zoho_books",
+            access_token="enc:old-books-at",
+            refresh_token="enc:old-books-rt",
+            expires_at=None,
+            status="active",
+            scope="old.books.scope",
+            instance_url="https://www.zohoapis.com",
+            credential_metadata=old_books_metadata,
+        ),
+    }
+    db, added = _make_db(existing_integrations=existing)
+
+    _run_callback(
+        db,
+        auth_url=_CANADIAN_ACCOUNTS_URL,
+        token_data={
+            "access_token": "at_zoho_ca_reconnect",
+            "refresh_token": "rt_zoho_ca_reconnect",
+            "token_type": "Bearer",
+            "scope": _GRANTED_SCOPE_CSV,
+            "expires_in": 3600,
+            "api_domain": _CANADIAN_API_DOMAIN,
+        },
+    )
+
+    assert {row.provider for row in added} == {
+        "zoho_inventory",
+        "zoho_crm",
+        "zoho_workdrive",
+    }
+    for provider, old_metadata, retained in (
+        ("zoho", old_zoho_metadata, "zoho-entry"),
+        ("zoho_books", old_books_metadata, "books-entry"),
+    ):
+        row = existing[provider]
+        assert row.instance_url == _CANADIAN_API_DOMAIN
+        assert row.credential_metadata is not old_metadata
+        assert row.credential_metadata == {
+            "accounts_base": _CANADIAN_ACCOUNTS_BASE,
+            "source": "us-migration",
+            "retained": retained,
+        }
+        assert old_metadata == {
+            "accounts_base": "https://accounts.zoho.com",
+            "source": "us-migration",
+            "retained": retained,
+        }
+        assert row.access_token == "enc:at_zoho_ca_reconnect"
+        assert row.refresh_token == "enc:rt_zoho_ca_reconnect"
+        assert row.scope == _GRANTED_SCOPE_STORED
         assert row.status == "active"
 
 
