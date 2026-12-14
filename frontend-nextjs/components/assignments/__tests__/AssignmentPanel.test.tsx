@@ -5921,6 +5921,136 @@ test("review history separates earlier failed reads from the verified record", a
   expect(screen.queryByRole("button", {name: "Recheck records"})).toBeNull();
 });
 
+test("failed bill_item_unlinked history shows validated source arithmetic alongside the reason", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.status = "completed";
+  reviewed.assignment.steps = [{
+    ...reviewed.assignment.steps[0], step_id: "review", status: "applied",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-success",
+  }];
+  reviewed.operations = [
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-positive", status: "failed",
+      review_code: "bill_item_unlinked",
+      review_arithmetic: "Source totals (USD): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.",
+    },
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-negative", status: "failed",
+      review_code: "bill_item_unlinked",
+      review_arithmetic: "Source totals (EUR): bill 100.00, PO 125.50, difference -25.50. Line 1 amount 125.50. Unreconciled.",
+    },
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-zero", status: "failed",
+      review_code: "bill_item_unlinked",
+      review_arithmetic: "Source totals (CAD): bill 0.00, PO 0.00, difference 0.00. Line 999999999 amount 0.00. Unreconciled.",
+    },
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-max", status: "failed",
+      review_code: "bill_item_unlinked",
+      review_arithmetic: "Source totals (JPY): bill 999999999999.99, PO 0.00, difference +999999999999.99. Line 123456789 amount 999999999999.99. Unreconciled.",
+    },
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-applied", status: "applied",
+      review_code: "bill_item_unlinked",
+      review_arithmetic: "Source totals (GBP): bill 10.00, PO 0.00, difference +10.00. Line 1 amount 10.00. Unreconciled.",
+    },
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-wrong-code", status: "failed",
+      review_code: "bill_total_mismatch",
+      review_arithmetic: "Source totals (AUD): bill 10.00, PO 0.00, difference +10.00. Line 1 amount 10.00. Unreconciled.",
+    },
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-success", status: "applied",
+    },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const summary = await screen.findByText(/Read history \(7\)/);
+  const history = summary.closest("details")!;
+  await userEvent.setup().click(summary);
+  expect(within(history).getAllByText("Is this a separate charge such as freight, or does the merchandise need an item link? Check the original bill before retrying.")).toHaveLength(4);
+  for (const arithmetic of [
+    "Source totals (USD): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.",
+    "Source totals (EUR): bill 100.00, PO 125.50, difference -25.50. Line 1 amount 125.50. Unreconciled.",
+    "Source totals (CAD): bill 0.00, PO 0.00, difference 0.00. Line 999999999 amount 0.00. Unreconciled.",
+    "Source totals (JPY): bill 999999999999.99, PO 0.00, difference +999999999999.99. Line 123456789 amount 999999999999.99. Unreconciled.",
+  ]) {
+    expect(within(history).getByText(arithmetic)).toBeVisible();
+  }
+  expect(within(history).queryByText("Source totals (GBP): bill 10.00, PO 0.00, difference +10.00. Line 1 amount 10.00. Unreconciled.")).toBeNull();
+  expect(within(history).queryByText("Source totals (AUD): bill 10.00, PO 0.00, difference +10.00. Line 1 amount 10.00. Unreconciled.")).toBeNull();
+});
+
+test("failed bill_item_unlinked history rejects raw text and malformed source arithmetic", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.status = "completed";
+  reviewed.assignment.steps = [{
+    ...reviewed.assignment.steps[0], step_id: "review", status: "applied",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-success",
+  }];
+  const valid = "Source totals (USD): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.";
+  const invalid = [
+    "Bill is 25.00 higher than the PO on line 2.",
+    `${valid} `,
+    ` ${valid}`,
+    `${valid}\n`,
+    "Source totals (usd): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.",
+    "Source totals (US1): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.",
+    "Source totals (US): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.",
+    "Source totals (USDT): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.",
+    "Source totals (USD): bill 125.0, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.",
+    "Source totals (USD): bill 1234567890123.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.",
+    "Source totals (USD): bill 125.00, PO 100.00, difference +25.00. Line 2 amount .00. Unreconciled.",
+    "Source totals (USD): bill 125.00, PO 100.00, difference 25.00. Line 2 amount 25.00. Unreconciled.",
+    "Source totals (USD): bill 125.00, PO 100.00, difference +0.00. Line 2 amount 25.00. Unreconciled.",
+    "Source totals (USD): bill 125.00, PO 100.00, difference -0.00. Line 2 amount 25.00. Unreconciled.",
+    "Source totals (USD): bill 125.00, PO 100.00, difference 0.00. Line 0 amount 25.00. Unreconciled.",
+    "Source totals (USD): bill 125.00, PO 100.00, difference 0.00. Line 02 amount 25.00. Unreconciled.",
+    "Source totals (USD): bill 125.00, PO 100.00, difference 0.00. Line 1234567890 amount 25.00. Unreconciled.",
+    "Source totals (USD): bill 125.00, PO 100.00, difference 0.00. Line 2 amount 1234567890123.00. Unreconciled.",
+    "Source totals (USD): bill 125.00, PO 100.00, difference 0.00. Line 2 amount 25.00. unreconciled.",
+    "Source totals (USD): bill 125.00, PO 100.00, difference 0.00. Line 2 amount 25.00. Unreconciled",
+    "Source totals (USD): bill 125.00, PO 100.00, difference 0.00. Line 2 amount 25.00 Unreconciled.",
+    "Source totals (USD): bill 125.00, PO 100.00, difference +25.000. Line 2 amount 25.00. Unreconciled.",
+    "Source totals (USD): bill 125.00, PO 100.00, difference --25.00. Line 2 amount 25.00. Unreconciled.",
+    `${valid.slice(0, -1)} ${valid}`,
+  ];
+  reviewed.operations = [
+    ...invalid.map((review_arithmetic, index) => ({
+      step_id: "review", type: "retrieve", operation_id: `attempt-invalid-${index}`, status: "failed",
+      review_code: "bill_item_unlinked", review_arithmetic,
+    })),
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-invalid-object", status: "failed",
+      review_code: "bill_item_unlinked", review_arithmetic: { text: valid },
+    },
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-invalid-number", status: "failed",
+      review_code: "bill_item_unlinked", review_arithmetic: 42,
+    },
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-valid", status: "failed",
+      review_code: "bill_item_unlinked", review_arithmetic: valid,
+    },
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-success", status: "applied",
+    },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const summary = await screen.findByText(`Read history (${invalid.length + 4})`, { exact: false });
+  const history = summary.closest("details")!;
+  await userEvent.setup().click(summary);
+  expect(within(history).getByText(valid)).toBeVisible();
+  for (const arithmetic of invalid) {
+    expect(within(history).queryByText(arithmetic, { trim: false, collapseWhitespace: false })).toBeNull();
+  }
+  expect(within(history).getAllByText("Is this a separate charge such as freight, or does the merchandise need an item link? Check the original bill before retrying.")).toHaveLength(invalid.length + 3);
+  expect(within(history).queryByText("Bill is 25.00 higher than the PO on line 2.")).toBeNull();
+});
+
 test("assignment review shows the workbook formula and inputs", async () => {
   const reviewed = JSON.parse(JSON.stringify(detail));
   reviewed.assignment.steps[0].formula_proof = {

@@ -1292,9 +1292,11 @@ def _supplier_unlinked_note(bill: Any, order: Any, message: str) -> Any:
     difference = bill_total - order_total
     difference_text = (f"+{difference:.2f}" if difference > 0
                        else f"{difference:.2f}")
-    return (f"Source totals ({bill_currency}): bill {bill_total:.2f}, "
+    note = (f"Source totals ({bill_currency}): bill {bill_total:.2f}, "
             f"PO {order_total:.2f}, difference {difference_text}. "
             f"Line {line_number} amount {line_amount:.2f}. Unreconciled.")
+    from core.assignment_executor import _valid_review_arithmetic
+    return _valid_review_arithmetic(note)
 
 
 def _supplier_review(message: str) -> Dict[str, Any]:
@@ -1463,6 +1465,7 @@ async def books_review_supplier_bill(args: Dict[str, Any],
             note = _supplier_unlinked_note(bill, order, message)
             if note:
                 result["error"] = f"{result['error']} {note}"
+                result["review_arithmetic"] = note
         return result
     except Exception:
         return _supplier_review(

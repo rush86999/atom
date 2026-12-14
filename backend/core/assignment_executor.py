@@ -92,6 +92,90 @@ _READ_REVIEW_CODES = (
     "bill_line_identity", "bill_item_unlinked", "order_line_identity",
 )
 
+_REVIEW_ARITHMETIC_ACTION = "connected.books.review_supplier_bill"
+_REVIEW_ARITHMETIC_PATTERN = re.compile(
+    r"Source totals \(([A-Z]{3})\): bill ([0-9]{1,12}\.[0-9]{2}), "
+    r"PO ([0-9]{1,12}\.[0-9]{2}), difference "
+    r"(\+[0-9]{1,12}\.[0-9]{2}|-[0-9]{1,12}\.[0-9]{2}|"
+    r"[0-9]{1,12}\.[0-9]{2})\. "
+    r"Line ([1-9][0-9]{0,8}) amount ([0-9]{1,12}\.[0-9]{2})\. "
+    r"Unreconciled\.")
+
+
+def _valid_review_arithmetic(value: Any) -> Optional[str]:
+    """Return the bounded note only when it is exact and self-consistent."""
+    if not isinstance(value, str) or len(value) > 200:
+        return None
+    match = _REVIEW_ARITHMETIC_PATTERN.fullmatch(value)
+    if match is None:
+        return None
+    _currency, bill_text, order_text, difference_text, _line, _amount = (
+        match.groups())
+    try:
+        bill = Decimal(bill_text)
+        order = Decimal(order_text)
+        difference = Decimal(difference_text)
+    except (DecimalException, ValueError):
+        return None
+    if difference != bill - order:
+        return None
+    if difference > 0:
+        if not difference_text.startswith("+"):
+            return None
+    elif difference < 0:
+        if not difference_text.startswith("-"):
+            return None
+    elif difference_text[:1] in ("+", "-"):
+        return None
+    return value
+
+
+def _registered_action_name(step: Optional[Mapping[str, Any]]) -> str:
+    if not isinstance(step, Mapping):
+        return ""
+    inputs = step.get("inputs")
+    if not isinstance(inputs, Mapping):
+        return ""
+    return str(inputs.get("action") or "").strip()
+
+
+def _failed_read_review_arithmetic(
+    step: Optional[Mapping[str, Any]],
+    result: Mapping[str, Any],
+    observed_status: str,
+) -> Optional[str]:
+    if (observed_status != "failed_before_effect"
+            or not isinstance(step, Mapping)
+            or not isinstance(result, Mapping)
+            or step.get("adapter") != "action.registry"
+            or step.get("effect") != "read_only"
+            or step.get("operation_type") != "retrieve"
+            or _registered_action_name(step) != _REVIEW_ARITHMETIC_ACTION
+            or result.get("review_code") != "bill_item_unlinked"):
+        return None
+    return _valid_review_arithmetic(result.get("review_arithmetic"))
+
+
+def _public_review_arithmetic(
+    operation: Mapping[str, Any],
+    step: Optional[Mapping[str, Any]],
+) -> Dict[str, str]:
+    if (not isinstance(operation, Mapping)
+            or not isinstance(step, Mapping)
+            or operation.get("status") != "failed"
+            or operation.get("operation_type") != "retrieve"
+            or step.get("adapter") != "action.registry"
+            or step.get("effect") != "read_only"
+            or _registered_action_name(step) != _REVIEW_ARITHMETIC_ACTION):
+        return {}
+    receipt = operation.get("receipt")
+    if (not isinstance(receipt, Mapping)
+            or receipt.get("operation_id") != operation.get("operation_id")
+            or receipt.get("review_code") != "bill_item_unlinked"):
+        return {}
+    arithmetic = _valid_review_arithmetic(receipt.get("review_arithmetic"))
+    return {"review_arithmetic": arithmetic} if arithmetic else {}
+
 
 class AssignmentError(TaskLifecycleError):
     """A plan/execution error that leaves the durable assignment intact."""
@@ -3024,6 +3108,8 @@ class AssignmentExecutor:
                         and operation["receipt"].get("review_code")
                         in _READ_REVIEW_CODES
                     ) else {}),
+                    **_public_review_arithmetic(
+                        operation, steps_by_id.get(operation.get("step_id"))),
                     **({
                         "correction_note": {
                             "text": operation["correction_note"].get("text"),
@@ -7109,6 +7195,8 @@ class AssignmentExecutor:
         if not any(value not in (None, "", [], {}) for value in
                    remote_identity.values()):
             remote_identity = None
+        review_arithmetic = _failed_read_review_arithmetic(
+            step, result, observed_status)
         return {
             "receipt_version": 1,
             "operation_id": operation.get("operation_id"),
@@ -7124,6 +7212,8 @@ class AssignmentExecutor:
                and step.get("operation_type") == "retrieve"
                and result.get("review_code") in _READ_REVIEW_CODES
                else {}),
+            **({"review_arithmetic": review_arithmetic}
+               if review_arithmetic else {}),
             "reconciliation_required": bool(reconciliation_required),
             "oracle_verified": result.get("oracle_verified"),
             "oracle_evidence": result.get("oracle_evidence"),
@@ -10506,6 +10596,13 @@ async def _action_registry_adapter(
             "data": safe,
             **identity,
         }
+    review_arithmetic = None
+    if (not mutating
+            and name == _REVIEW_ARITHMETIC_ACTION
+            and payload.get("error_kind") == "review_required"
+            and payload.get("review_code") == "bill_item_unlinked"):
+        review_arithmetic = _valid_review_arithmetic(
+            payload.get("review_arithmetic"))
     return {
         "status": "failed",
         "message": (
@@ -10520,6 +10617,8 @@ async def _action_registry_adapter(
            and payload.get("error_kind") == "review_required"
            and payload.get("review_code") in _READ_REVIEW_CODES
            else {}),
+        **({"review_arithmetic": review_arithmetic}
+           if review_arithmetic else {}),
     }
 
 

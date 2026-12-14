@@ -489,6 +489,80 @@ def test_corrected_bill_rechecks_original_records(
     assert "correction_note" not in public[1]
 
 
+def test_unlinked_review_arithmetic_survives_retry_in_public_history(
+        route_env, monkeypatch):
+    from core import assignment_invoice
+    from core import zoho_supplier_review
+
+    bill, order = _unlinked_note_sources("valid_plain")
+    reads = _patch_reads(monkeypatch, bill=bill, order=order,
+                         receipts={"11": _receipt()})
+    monkeypatch.setattr(zoho_supplier_review, "normalize_supplier_evidence",
+                        lambda *args, **kwargs: {})
+    reconcile_calls = []
+
+    async def reconcile(*args, **kwargs):
+        reconcile_calls.append(1)
+        if len(reconcile_calls) == 1:
+            raise ValueError("missing or malformed bill line 2 item_id")
+        return {"status": "applied", "summary": "Reconciled",
+                "data": {"total": "125.00", "currency": "USD"}}
+
+    monkeypatch.setattr(assignment_invoice, "_invoice_reconcile", reconcile)
+
+    async def propose(context, **kwargs):
+        return {"proposal": _proposal(ARGS), "source": "controlled_proposal",
+                "technical_fallback": False, "errors": []}
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    start = client.post("/api/assignments/from-objective", json=_request())
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+    step, = start.json()["assignment"]["assignment"]["steps"]
+    assert step["status"] == "failed"
+    assert step["failure"]["message"].endswith(
+        f"{UNLINKED_LINE_TWO_MESSAGE} {VALID_UNLINKED_NOTE}")
+    state = route_env["lifecycle"].get_task(run_id)
+    stored = {op["operation_id"]: op for op in state["operations"]}
+    assert stored[step["operation_id"]]["receipt"]["review_arithmetic"] == (
+        VALID_UNLINKED_NOTE)
+
+    retry = client.post(
+        f"/api/assignments/{run_id}/retry/{step['step_id']}",
+        json={"reason": "Corrected item link after review",
+              "expected_operation_id": step["operation_id"],
+              "correction_note": "Corrected item link in source system."})
+    assert retry.status_code == 200, retry.text
+    result = retry.json()["assignment"]
+    updated, = result["steps"]
+    assert result["status"] == "completed"
+    assert updated["operation_id"] != step["operation_id"]
+
+    state = route_env["lifecycle"].get_task(run_id)
+    stored = {op["operation_id"]: op for op in state["operations"]}
+    failed_op = stored[step["operation_id"]]
+    applied_op = stored[updated["operation_id"]]
+    assert failed_op["status"] == "failed"
+    assert applied_op["status"] == "applied"
+    assert failed_op["receipt"]["review_code"] == "bill_item_unlinked"
+    assert failed_op["receipt"]["review_arithmetic"] == VALID_UNLINKED_NOTE
+    assert "review_arithmetic" not in applied_op["receipt"]
+
+    latest = client.get(f"/api/assignments/{run_id}")
+    assert latest.status_code == 200
+    public = [op for op in latest.json()["operations"]
+              if op["step_id"] == step["step_id"] and op["type"] == "retrieve"]
+    assert [op["operation_id"] for op in public] == [
+        step["operation_id"], updated["operation_id"]]
+    assert public[0]["review_code"] == "bill_item_unlinked"
+    assert public[0]["review_arithmetic"] == VALID_UNLINKED_NOTE
+    assert "review_arithmetic" not in public[1]
+    assert len(reads) == 6
+    assert route_env["calls"]["send"] == 0
+
+
 def test_failed_rechecks_stop_before_exhaustion(
         route_env, monkeypatch):
     bill = _bill(total=44)
@@ -713,7 +787,109 @@ def test_bill_item_unlinked_note_is_bounded_source_arithmetic(
     assert step["failure"]["message"].endswith(expected)
     state = route_env["lifecycle"].get_task(run_id)
     stored = {op["operation_id"]: op for op in state["operations"]}
-    assert (stored[step["operation_id"]]["receipt"]["review_code"]
-            == "bill_item_unlinked")
+    receipt = stored[step["operation_id"]]["receipt"]
+    assert receipt["review_code"] == "bill_item_unlinked"
+    if expected_note:
+        assert receipt["review_arithmetic"] == expected_note
+    else:
+        assert "review_arithmetic" not in receipt
+    latest = client.get(f"/api/assignments/{run_id}")
+    assert latest.status_code == 200
+    public = [op for op in latest.json()["operations"]
+              if op["operation_id"] == step["operation_id"]]
+    assert len(public) == 1
+    assert public[0]["review_code"] == "bill_item_unlinked"
+    if expected_note:
+        assert public[0]["review_arithmetic"] == expected_note
+    else:
+        assert "review_arithmetic" not in public[0]
     assert reads and len(reads) == 3
     assert route_env["calls"]["send"] == 0
+
+
+VALID_ZERO_ARITHMETIC = (
+    "Source totals (USD): bill 100.00, PO 100.00, difference 0.00. "
+    "Line 2 amount 25.00. Unreconciled.")
+VALID_NEGATIVE_ARITHMETIC = (
+    "Source totals (USD): bill 75.00, PO 100.00, difference -25.00. "
+    "Line 2 amount 25.00. Unreconciled.")
+
+
+@pytest.mark.parametrize("value", [
+    VALID_UNLINKED_NOTE,
+    VALID_ZERO_ARITHMETIC,
+    VALID_NEGATIVE_ARITHMETIC,
+])
+def test_review_arithmetic_validator_accepts_exact_consistent_notes(value):
+    from core.assignment_executor import _valid_review_arithmetic
+    assert _valid_review_arithmetic(value) == value
+
+
+@pytest.mark.parametrize("value", [
+    None, "", 125, {}, [],
+    "raw provider error",
+    VALID_UNLINKED_NOTE + " extra",
+    VALID_UNLINKED_NOTE + "\n",
+    VALID_UNLINKED_NOTE.replace("USD", "usd"),
+    VALID_UNLINKED_NOTE.replace("USD", "US"),
+    VALID_UNLINKED_NOTE.replace("USD", "US1"),
+    VALID_UNLINKED_NOTE.replace("bill 125.00", "bill 125.0"),
+    VALID_UNLINKED_NOTE.replace("bill 125.00", "bill 125.000"),
+    VALID_UNLINKED_NOTE.replace("bill 125.00", "bill -125.00"),
+    VALID_UNLINKED_NOTE.replace("bill 125.00", "bill 1234567890123.00"),
+    VALID_UNLINKED_NOTE.replace("PO 100.00", "PO +100.00"),
+    VALID_UNLINKED_NOTE.replace("difference +25.00", "difference 25.00"),
+    VALID_UNLINKED_NOTE.replace("difference +25.00", "difference -25.00"),
+    VALID_UNLINKED_NOTE.replace("difference +25.00", "difference +26.00"),
+    VALID_UNLINKED_NOTE.replace("difference +25.00", "difference +0.00"),
+    VALID_UNLINKED_NOTE.replace("difference +25.00", "difference -0.00"),
+    VALID_UNLINKED_NOTE.replace("difference +25.00", "difference 0.00"),
+    VALID_UNLINKED_NOTE.replace("Line 2", "Line 0"),
+    VALID_UNLINKED_NOTE.replace("Line 2", "Line 02"),
+    VALID_UNLINKED_NOTE.replace("Line 2", "Line 1234567890"),
+    VALID_UNLINKED_NOTE.replace("Line 2", "Line 2 extra"),
+    VALID_UNLINKED_NOTE.replace("amount 25.00", "amount 25.001"),
+    VALID_NEGATIVE_ARITHMETIC.replace("difference -25.00",
+                                      "difference 25.00"),
+    VALID_NEGATIVE_ARITHMETIC.replace("bill 75.00", "bill 125.00"),
+    VALID_ZERO_ARITHMETIC.replace("difference 0.00", "difference +0.00"),
+    VALID_ZERO_ARITHMETIC.replace("difference 0.00", "difference -0.00"),
+])
+def test_review_arithmetic_validator_rejects_malformed_negatives(value):
+    from core.assignment_executor import _valid_review_arithmetic
+    assert _valid_review_arithmetic(value) is None
+
+
+@pytest.mark.parametrize("value, expected", [
+    (VALID_UNLINKED_NOTE, {"review_arithmetic": VALID_UNLINKED_NOTE}),
+    (VALID_ZERO_ARITHMETIC, {"review_arithmetic": VALID_ZERO_ARITHMETIC}),
+    (VALID_NEGATIVE_ARITHMETIC,
+     {"review_arithmetic": VALID_NEGATIVE_ARITHMETIC}),
+    ("raw provider error", {}),
+    (VALID_UNLINKED_NOTE.replace("difference +25.00", "difference +26.00"),
+     {}),
+    (VALID_UNLINKED_NOTE.replace("USD", "usd"), {}),
+    (None, {}),
+])
+def test_synthetic_public_history_gates_review_arithmetic(value, expected):
+    from core.assignment_executor import _public_review_arithmetic
+    step = {"adapter": "action.registry", "effect": "read_only",
+            "operation_type": "retrieve", "inputs": {"action": ACTION}}
+    operation = {
+        "operation_id": "op-1", "status": "failed", "operation_type": "retrieve",
+        "receipt": {"operation_id": "op-1", "review_code": "bill_item_unlinked",
+                    "review_arithmetic": value},
+    }
+    assert _public_review_arithmetic(operation, step) == expected
+    applied = copy.deepcopy(operation)
+    applied["status"] = "applied"
+    assert _public_review_arithmetic(applied, step) == {}
+    other_code = copy.deepcopy(operation)
+    other_code["receipt"]["review_code"] = "bill_total_mismatch"
+    assert _public_review_arithmetic(other_code, step) == {}
+    other_action = copy.deepcopy(step)
+    other_action["inputs"]["action"] = "connected.inventory.get_purchase_order"
+    assert _public_review_arithmetic(operation, other_action) == {}
+    wrong_receipt = copy.deepcopy(operation)
+    wrong_receipt["receipt"]["operation_id"] = "op-2"
+    assert _public_review_arithmetic(wrong_receipt, step) == {}
