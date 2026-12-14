@@ -698,7 +698,16 @@ class ZohoInventoryService(IntegrationService):
             if payload.get("code") != 0:
                 return None
 
-            record = payload.get(envelope)
+            if isinstance(envelope, str):
+                envelope_keys = (envelope,)
+            else:
+                envelope_keys = tuple(envelope)
+            if "purchase_receive" in envelope_keys:
+                envelope_keys = ("purchase_receive", "purchasereceive")
+            present_envelopes = [key for key in envelope_keys if key in payload]
+            if len(present_envelopes) != 1:
+                return None
+            record = payload[present_envelopes[0]]
             if not isinstance(record, dict):
                 return None
             if str(record.get(id_field)) != record_id:
