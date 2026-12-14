@@ -207,13 +207,97 @@ def _is_zeroish(value):
         return False
 
 
+_HEADER_METADATA_KEYS = frozenset((
+    "discount_setting",
+    "tds_calculation_type",
+    "tax_rounding",
+    "track_discount_in_account",
+    "adjustment_description",
+    "is_discount_before_tax",
+    "tax_override_preference",
+))
+_LINE_METADATA_KEYS = frozenset((
+    "tax_type",
+    "product_tax_category",
+))
+_METADATA_KEYS_LOWER = frozenset(
+    key.lower() for key in _HEADER_METADATA_KEYS | _LINE_METADATA_KEYS
+)
+_TDS_CALCULATION_TYPES = frozenset(("tds_item_level",))
+_LINE_TAX_TYPES = frozenset(("tax",))
+_PRODUCT_TAX_CATEGORY_KEYS = frozenset((
+    "description",
+    "tax_category_code",
+    "tax_category_name",
+))
+
+
+def _blank_metadata(value):
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, (list, tuple, dict)):
+        return not value
+    return False
+
+
+def _header_metadata_ok(key, value):
+    if key == "discount_setting":
+        return isinstance(value, str) and value == "flat"
+    if key == "tds_calculation_type":
+        return isinstance(value, str) and value in _TDS_CALCULATION_TYPES
+    if key == "tax_rounding":
+        return isinstance(value, str) and value == "entity_level"
+    if key in ("track_discount_in_account", "is_discount_before_tax"):
+        return isinstance(value, bool)
+    if key == "adjustment_description":
+        return isinstance(value, str)
+    if key == "tax_override_preference":
+        return isinstance(value, str) and value == "no_override"
+    return False
+
+
+def _product_tax_category_ok(value):
+    if not isinstance(value, dict):
+        return False
+    for key, item in value.items():
+        if not isinstance(key, str) or key not in _PRODUCT_TAX_CATEGORY_KEYS:
+            return False
+        if not isinstance(item, str):
+            return False
+    return True
+
+
+def _line_metadata_ok(key, value):
+    if key == "tax_type":
+        return isinstance(value, str) and value in _LINE_TAX_TYPES
+    if key == "product_tax_category":
+        return _product_tax_category_ok(value)
+    return False
+
+
 def _reject_unexpected(obj, context, allowed_tax=()):
     allowed_tax = set(allowed_tax)
     allowed_tax_lower = {name.lower() for name in allowed_tax}
+    is_header = context in ("bill", "order")
+    is_line = context.startswith(("bill line ", "order line "))
     for key, value in obj.items():
         if not isinstance(key, str):
             raise ValueError("unexpected non-string key %r in %s" % (key, context))
         lowered = key.lower()
+        if lowered in _METADATA_KEYS_LOWER:
+            if key in _HEADER_METADATA_KEYS:
+                if is_header and (
+                    _blank_metadata(value) or _header_metadata_ok(key, value)
+                ):
+                    continue
+            elif key in _LINE_METADATA_KEYS:
+                if is_line and (
+                    _blank_metadata(value) or _line_metadata_ok(key, value)
+                ):
+                    continue
+            raise ValueError("unexpected %s in %s" % (key, context))
         if "tax" in lowered and key not in allowed_tax:
             if lowered in allowed_tax_lower or not _is_zeroish(value):
                 raise ValueError("unexpected %s in %s" % (key, context))
