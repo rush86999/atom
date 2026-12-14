@@ -6074,6 +6074,37 @@ const failedRegisteredReadDetail = (
   return failed;
 };
 
+test("shows validated arithmetic for a single failed unlinked read before review", async () => {
+  const arithmetic =
+    "Source totals (CAD): bill 640.75, PO 512.25, difference +128.50. Line 3 amount 128.50. Unreconciled.";
+  const failed = failedRegisteredReadDetail({
+    failure: {
+      message: "registered action connected.example did not apply: bill item is unlinked",
+    },
+  });
+  failed.operations = [{
+    step_id: "review",
+    type: "retrieve",
+    operation_id: "attempt-one",
+    status: "failed",
+    review_code: "bill_item_unlinked",
+    review_arithmetic: arithmetic,
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  expect(await screen.findByRole("button", { name: "Record review" })).toBeVisible();
+  const summary = await screen.findByText(/Read history \(1\)/);
+  const history = summary.closest("details")!;
+  expect(history).toHaveAttribute("open");
+  expect(within(history).getByText("attempt-one")).toBeVisible();
+  expect(within(history).getByText(
+    "Is this a separate charge such as freight, or does the merchandise need an item link? Check the original bill before retrying.",
+  )).toBeVisible();
+  expect(within(history).getByText(arithmetic)).toBeVisible();
+  expect(within(history).queryByText(/Review recorded/)).toBeNull();
+});
+
 test("records a required bounded review note separately from a recheck", async () => {
   const failed = failedRegisteredReadDetail();
   const reviewed = JSON.parse(JSON.stringify(failed));
