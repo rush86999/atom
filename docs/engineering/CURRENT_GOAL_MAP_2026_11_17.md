@@ -34,8 +34,12 @@ The focused suite used controlled provider responses and synthetic records.
   also routes negative replenishment results to review.
 - **Supplier bill review (Goals 3, 4 and 11).** [Supplier review](https://github.com/rush86999/atom/pull/1516)
   uses controlled Zoho Books and Inventory responses to show the bill, purchase
-  order, and received quantities in one review. Live acceptance still needs an
-  approved set of matching records.
+  order, and received quantities in one review. A read-only live pilot retrieved
+  the bill, purchase order and receipt, then showed the exact difference and
+  held the unlinked charge for mentor review. Zoho revoked the temporary grant
+  after the run. [Assignment history](https://github.com/rush86999/atom/pull/1539)
+  preserves the figures after retry, which was verified with synthetic records.
+  Live assignment history and reconciliation after mentor guidance remain open.
 - **Generated application persistence (Goals 5 and 16).** A [hosted Linux diagnostic](https://github.com/rush86999/atom/actions/runs/49173941814)
   used two distinct guests and retained generated inventory records across an
   API restart. The [host guide](../deployment/FIRECRACKER_HOST_SETUP.md) gives
