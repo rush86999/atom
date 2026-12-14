@@ -17,10 +17,12 @@ from integrations.atom_communication_ingestion_pipeline import (
 
 
 @pytest.fixture
-def mock_memory_manager():
-    """Create a mock LanceDBMemoryManager"""
+def mock_memory_manager(tmp_path):
+    """Create a mock LanceDBMemoryManager with isolated poll state"""
     manager = Mock(spec=LanceDBMemoryManager)
     manager.db = Mock()
+    manager.db_path = tmp_path / "atom_memory"
+    manager.db_path.mkdir(parents=True, exist_ok=True)
     manager.ingest_communication = Mock(return_value=True)
     return manager
 
@@ -89,10 +91,8 @@ class TestSlackAPIIntegration:
             ingestion_pipeline.configure_app(CommunicationAppType.SLACK, slack_config)
             ingestion_pipeline.app_configs["slack"]["monitored_channels"] = ["C123456"]
 
-            # Mock AsyncWebClient at the point where it's used
-            with patch('integrations.atom_communication_ingestion_pipeline.slack_sdk') as mock_slack_sdk:
-                mock_client_class = Mock()
-                mock_slack_sdk.web.async_client = Mock(return_value=AsyncMock())
+            # Mock AsyncWebClient at the import source used by _fetch_slack_messages
+            with patch('slack_sdk.web.async_client.AsyncWebClient') as mock_client_class:
                 mock_client = AsyncMock()
                 mock_client_class.return_value = mock_client
 
@@ -143,7 +143,7 @@ class TestSlackAPIIntegration:
             ingestion_pipeline.configure_app(CommunicationAppType.SLACK, slack_config)
             ingestion_pipeline.app_configs["slack"]["monitored_channels"] = ["C123456"]
 
-            with patch('integrations.atom_communication_ingestion_pipeline.AsyncWebClient') as mock_client_class:
+            with patch('slack_sdk.web.async_client.AsyncWebClient') as mock_client_class:
                 mock_client = AsyncMock()
                 mock_client_class.return_value = mock_client
 
@@ -186,7 +186,7 @@ class TestSlackAPIIntegration:
             ingestion_pipeline.configure_app(CommunicationAppType.SLACK, slack_config)
             ingestion_pipeline.app_configs["slack"]["monitored_channels"] = ["C123456"]
 
-            with patch('integrations.atom_communication_ingestion_pipeline.AsyncWebClient') as mock_client_class:
+            with patch('slack_sdk.web.async_client.AsyncWebClient') as mock_client_class:
                 mock_client = AsyncMock()
                 mock_client_class.return_value = mock_client
 
@@ -228,17 +228,24 @@ class TestSlackAPIIntegration:
             ingestion_pipeline.configure_app(CommunicationAppType.SLACK, slack_config)
             ingestion_pipeline.app_configs["slack"]["monitored_channels"] = ["C123456"]
 
-            with patch('integrations.atom_communication_ingestion_pipeline.AsyncWebClient') as mock_client_class:
+            with patch('slack_sdk.web.async_client.AsyncWebClient') as mock_client_class:
                 from slack_sdk.errors import SlackApiError
 
                 mock_client = AsyncMock()
                 mock_client_class.return_value = mock_client
 
-                # Mock rate limit error
+                class SlackRateLimitResponse(dict):
+                    def __init__(self, payload, headers):
+                        super().__init__(payload)
+                        self.headers = headers
+
+                # Mock rate limit error (SlackApiError takes message + response)
                 rate_limit_error = SlackApiError(
                     message="Rate limited",
-                    response={"error": "ratelimited"},
-                    headers={"Retry-After": "60"}
+                    response=SlackRateLimitResponse(
+                        {"error": "ratelimited"},
+                        {"Retry-After": "60"},
+                    ),
                 )
 
                 mock_client.conversations_history = AsyncMock(side_effect=rate_limit_error)
@@ -255,7 +262,7 @@ class TestSlackAPIIntegration:
             ingestion_pipeline.configure_app(CommunicationAppType.SLACK, slack_config)
             ingestion_pipeline.app_configs["slack"]["monitored_channels"] = ["C123456"]
 
-            with patch('integrations.atom_communication_ingestion_pipeline.AsyncWebClient') as mock_client_class:
+            with patch('slack_sdk.web.async_client.AsyncWebClient') as mock_client_class:
                 mock_client = AsyncMock()
                 mock_client_class.return_value = mock_client
 
@@ -292,7 +299,7 @@ class TestSlackAPIIntegration:
             ingestion_pipeline.configure_app(CommunicationAppType.SLACK, slack_config)
             ingestion_pipeline.app_configs["slack"]["monitored_channels"] = ["C111", "C222"]
 
-            with patch('integrations.atom_communication_ingestion_pipeline.AsyncWebClient') as mock_client_class:
+            with patch('slack_sdk.web.async_client.AsyncWebClient') as mock_client_class:
                 mock_client = AsyncMock()
                 mock_client_class.return_value = mock_client
 
@@ -336,7 +343,7 @@ class TestSlackMessageNormalization:
         pipeline = CommunicationIngestionPipeline(Mock())
 
         # Mock the client and channel lookup
-        with patch('integrations.atom_communication_ingestion_pipeline.AsyncWebClient') as mock_client_class:
+        with patch('slack_sdk.web.async_client.AsyncWebClient') as mock_client_class:
             mock_client = AsyncMock()
             mock_client_class.return_value = mock_client
 
@@ -391,7 +398,7 @@ class TestSlackErrorHandling:
         with patch.dict('os.environ', {'SLACK_BOT_TOKEN': 'token'}):
             pipeline.app_configs["slack"] = {"monitored_channels": ["C123"]}
 
-            with patch('integrations.atom_communication_ingestion_pipeline.AsyncWebClient') as mock_client_class:
+            with patch('slack_sdk.web.async_client.AsyncWebClient') as mock_client_class:
                 mock_client = AsyncMock()
                 mock_client_class.return_value = mock_client
 
@@ -414,7 +421,7 @@ class TestSlackErrorHandling:
         with patch.dict('os.environ', {'SLACK_BOT_TOKEN': 'token'}):
             pipeline.app_configs["slack"] = {"monitored_channels": ["C123"]}
 
-            with patch('integrations.atom_communication_ingestion_pipeline.AsyncWebClient') as mock_client_class:
+            with patch('slack_sdk.web.async_client.AsyncWebClient') as mock_client_class:
                 mock_client = AsyncMock()
                 mock_client_class.return_value = mock_client
 
@@ -468,7 +475,7 @@ class TestSlackIngestionIntegration:
             )
             pipeline.app_configs["slack"]["monitored_channels"] = ["C123"]
 
-            with patch('integrations.atom_communication_ingestion_pipeline.AsyncWebClient') as mock_client_class:
+            with patch('slack_sdk.web.async_client.AsyncWebClient') as mock_client_class:
                 mock_client = AsyncMock()
                 mock_client_class.return_value = mock_client
 
@@ -492,14 +499,18 @@ class TestSlackIngestionIntegration:
                 messages = await pipeline._fetch_slack_messages(None)
 
                 assert len(messages) == 1
+                expected_timestamp = messages[0]["timestamp"]
+                assert isinstance(expected_timestamp, datetime)
 
                 # Ingest messages
                 for msg in messages:
                     result = await pipeline.ingest_message("slack", msg)
-                    assert result is not None
+                    assert result is True
 
-                # Verify ingest was called
+                # Verify ingest was called with the timestamp preserved
                 assert mock_manager.ingest_communication.call_count == 1
+                ingested = mock_manager.ingest_communication.call_args.args[0]
+                assert ingested.timestamp == expected_timestamp
 
 
 if __name__ == "__main__":
