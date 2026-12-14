@@ -7313,8 +7313,13 @@ def _record_r4_source_counter(
 
 
 _REVIEW_HEADING_RE = re.compile(
-    r"^\s*(?P<label>(?:[\w'’-]+\s+){0,4})(?P<review>review)\b"
-    r"(?=\s*(?:[.!?;:]|$))",
+    r"^[ \t]*(?P<markdown>#{1,6}[ \t]+)?"
+    r"(?P<label>(?:[\w'’-]+[ \t]+){0,4})(?P<review>review)\b"
+    r"(?=[ \t]*(?:[.!?;:]|$))",
+    re.IGNORECASE | re.MULTILINE,
+)
+_PLAIN_CONTEXT_PREFIX_RE = re.compile(
+    r"^[ \t]*(?:fictional|sample|mock)\b",
     re.IGNORECASE,
 )
 _HEADING_IMPERATIVE_RE = re.compile(
@@ -7351,7 +7356,11 @@ def _assessment_request(text: str) -> bool:
     if heading and heading.group("label").strip():
         later_text = normalized[heading.end():]
         label = heading.group("label")
-        if (not _HEADING_IMPERATIVE_RE.search(label)
+        prefix = _PLAIN_CONTEXT_PREFIX_RE.match(label)
+        explicit_label = bool(heading.group("markdown") or prefix)
+        checked_label = label[prefix.end():] if prefix else label
+        if (explicit_label
+                and not _HEADING_IMPERATIVE_RE.search(checked_label)
                 and _LATER_DRAFTING_COMMAND_RE.search(later_text)):
             start, end = heading.span("review")
             return bool(re.search(pattern, normalized[:start] + normalized[end:]))

@@ -191,13 +191,23 @@ def test_nominal_review_heading_before_quote_reply_is_not_a_review():
     assert review_requested(None, message) is False
 
 
-def test_nominal_review_heading_before_supplier_reply_is_not_a_review():
+def test_explicit_markdown_supplier_heading_before_drafting_is_not_a_review():
     message = (
-        "Supplier performance review: Draft a reply with the supplied "
-        "delivery date."
+        "# Supplier performance review\n\n"
+        "Draft a reply with the supplied delivery date."
     )
 
     assert review_requested(None, message) is False
+
+
+def test_unmarked_imperative_or_ambiguous_plain_headings_stay_reviews():
+    for message in (
+        "Undertake invoice review. Draft a reply.",
+        "Initiate supplier review. Draft a reply.",
+        "Supplier performance review: Draft a reply with the supplied "
+        "delivery date.",
+    ):
+        assert review_requested(None, message) is True
 
 
 def test_later_review_after_heading_and_facts_stays_a_review():
