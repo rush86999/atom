@@ -38,6 +38,15 @@ Atom can compare a simple list of distinct tax names and amounts. It leaves dupl
 
 ### Correct a mismatch
 
+**When a bill line has no item link**, open the original bill and check the line number Atom identifies. Ask the reviewer whether it represents a separate charge such as freight or merchandise that needs an inventory link.
+
+For example, a USD 125 bill exceeds a USD 100 order by USD 25. An unlinked line for USD 25 explains the arithmetic. The reviewer still needs to confirm what the charge covers and whether it was authorized.
+
+- For a separate charge, keep it out of received quantities. If the bill already includes freight in its subtotal, avoid adding it again. Leave a legitimate variance for manual review.
+- For merchandise, ask the record owner to check the item link. After a source correction, add a **Correction note** and choose **Recheck records**.
+
+Expand **Read history** to see the original failed attempt. When both totals use the same currency and Atom can verify the amounts, the entry shows the bill total, order total, difference and unlinked line amount. **Unreconciled** describes that attempt, even after a later recheck succeeds. If figures are missing, compare the original records directly.
+
 Check the billing status on each [Zoho Inventory receipt](https://www.zoho.com/inventory/api/v1/purchasereceives/). A receipt can be fully received and only partly billed. For a whole-order comparison, Atom leaves partial billing for review even when the quantities add up.
 
 - **Billed** — Check that the receipt links to the bill you selected.
