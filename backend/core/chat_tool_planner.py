@@ -7312,6 +7312,25 @@ def _record_r4_source_counter(
     return "written"
 
 
+_REVIEW_HEADING_RE = re.compile(
+    r"^\s*(?P<label>(?:[\w'’-]+\s+){0,4})(?P<review>review)\b"
+    r"(?=\s*(?:[.!?;:]|$))",
+    re.IGNORECASE,
+)
+_HEADING_IMPERATIVE_RE = re.compile(
+    r"\b(?:please|kindly|do|read|check|perform|conduct|complete|finish|"
+    r"draft|write|compose|prepare|produce|create|generate|can|could|would|"
+    r"should|will|shall|may|might|must|i|we|you|is|are|was|were|be|been|"
+    r"being|has|have|had|a|an|the|and|or)\b",
+    re.IGNORECASE,
+)
+_LATER_DRAFTING_COMMAND_RE = re.compile(
+    r"(?:^|[.!?;:]\s+)\s*"
+    r"(?:draft|write|compose|prepare|produce|create|generate)\b",
+    re.IGNORECASE,
+)
+
+
 def _assessment_request(text: str) -> bool:
     """Whether the ask requests an assessment/judgment-shaped response.
 
@@ -7321,11 +7340,22 @@ def _assessment_request(text: str) -> bool:
     assessment verb stays a lookup even when the agent has decision options.
     """
     normalized = str(text or "").lower()
-    return bool(re.search(
+    pattern = (
         r"\b(?:assess|evaluate|review|classify|decide|determine|recommend|"
-        r"score|rank|triage)\b",
-        normalized,
-    ))
+        r"score|rank|triage)\b"
+    )
+    if not re.search(pattern, normalized):
+        return False
+
+    heading = _REVIEW_HEADING_RE.match(normalized)
+    if heading and heading.group("label").strip():
+        later_text = normalized[heading.end():]
+        label = heading.group("label")
+        if (not _HEADING_IMPERATIVE_RE.search(label)
+                and _LATER_DRAFTING_COMMAND_RE.search(later_text)):
+            start, end = heading.span("review")
+            return bool(re.search(pattern, normalized[:start] + normalized[end:]))
+    return True
 
 
 def review_requested(

@@ -179,3 +179,58 @@ def test_final_response_fact_extraction_eligibility_rejects_failures():
     for message in ("", "   ", None):
         assert _final_response_fact_extraction_eligible(
             {"success": True, "message": message}, message) is False
+
+
+def test_nominal_review_heading_before_quote_reply_is_not_a_review():
+    message = (
+        "Fictional quote review. No tools or external actions. "
+        "Use only supplied facts. SKU AB-71 has approved price CAD 10.50. "
+        "Draft a two-line customer reply showing the SKU and total."
+    )
+
+    assert review_requested(None, message) is False
+
+
+def test_nominal_review_heading_before_supplier_reply_is_not_a_review():
+    message = (
+        "Supplier performance review: Draft a reply with the supplied "
+        "delivery date."
+    )
+
+    assert review_requested(None, message) is False
+
+
+def test_later_review_after_heading_and_facts_stays_a_review():
+    message = (
+        "Quote review. No tools or external actions. Use only supplied facts. "
+        "Draft the reply. Review the prices."
+    )
+
+    assert review_requested(None, message) is True
+
+
+def test_imperative_review_before_drafting_command_stays_a_review():
+    for message in (
+        "Do a review. Draft a reply.",
+        "Please quickly review. Draft a reply.",
+        "Read and review. Draft a reply.",
+        "Evaluate quote review. Draft a reply.",
+    ):
+        assert review_requested(None, message) is True
+
+
+def test_complete_or_finish_review_before_drafting_command_stays_a_review():
+    for message in (
+        "Complete the review. Draft a reply.",
+        "Finish invoice review. Draft a reply.",
+    ):
+        assert review_requested(None, message) is True
+
+
+def test_plain_review_requests_stay_reviews():
+    for message in (
+        "Review O-17",
+        "Can you read and review the supplier report",
+        "Draft a review of supplier performance",
+    ):
+        assert review_requested(None, message) is True
