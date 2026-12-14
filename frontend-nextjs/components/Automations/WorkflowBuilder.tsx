@@ -55,9 +55,15 @@ interface WorkflowBuilderProps {
     workflowId?: string;
     saving?: boolean;
     onRun?: () => void;
+    /**
+     * Authoring (adding/moving/configuring steps and saving) is limited to
+     * supervisors by the parent component. When false, keep the canvas and
+     * Run/Performance/Logs view actions, but omit editing and Save controls.
+     */
+    canAuthor?: boolean;
 }
 
-const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, initialData, workflowId, saving, onRun }) => {
+const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, initialData, workflowId, saving, onRun, canAuthor = true }) => {
     // Use prop data if available, otherwise fallback to default initialNodes
     const [nodes, setNodes, onNodesChange] = useNodesState(initialData?.nodes || initialNodes);
     const [edges, setEdges, onEdgesChange] = useEdgesState(initialData?.edges || initialEdges);
@@ -219,6 +225,7 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
     // Keyboard Shortcuts
     React.useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
+            if (!canAuthor) return;
             if ((event.metaKey || event.ctrlKey) && event.key === 'z') {
                 if (event.shiftKey) {
                     redo();
@@ -235,7 +242,7 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [undo, redo]);
+    }, [undo, redo, canAuthor]);
 
     // Sidebar state - default to visible
     const [showSidebar, setShowSidebar] = useState(true);
@@ -533,6 +540,7 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
     };
 
     const onSave = async () => {
+        if (!canAuthor) return;
         // This local guard, plus the parent's in-flight guard, prevents a
         // double-click from issuing two writes for the same save.
         if (saveInFlightRef.current || saving) return;
@@ -744,74 +752,80 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
     return (
         <div className="h-[700px] w-full border rounded-lg bg-white dark:bg-gray-900 shadow-sm flex flex-col overflow-hidden">
             {/* AI Copilot Header - Promoted Position */}
-            <div className="bg-gradient-to-r from-purple-50 via-blue-50 to-purple-50 border-b p-4">
-                <div className="flex items-center gap-3 mb-3">
-                    <div className="bg-purple-100 p-2 rounded-full">
-                        <Sparkles className="w-5 h-5 text-purple-600" />
+            {canAuthor && (
+                <div className="bg-gradient-to-r from-purple-50 via-blue-50 to-purple-50 border-b p-4">
+                    <div className="flex items-center gap-3 mb-3">
+                        <div className="bg-purple-100 p-2 rounded-full">
+                            <Sparkles className="w-5 h-5 text-purple-600" />
+                        </div>
+                        <div>
+                            <h3 className="font-bold text-gray-800 dark:text-gray-200">AI Workflow Builder</h3>
+                            <p className="text-xs text-gray-500 dark:text-gray-400">Describe what you want to automate</p>
+                        </div>
                     </div>
-                    <div>
-                        <h3 className="font-bold text-gray-800 dark:text-gray-200">AI Workflow Builder</h3>
-                        <p className="text-xs text-gray-500 dark:text-gray-400">Describe what you want to automate</p>
-                    </div>
+                    <form onSubmit={handleChatSubmit} className="flex gap-2 items-center">
+                        <VoiceInput
+                            onTranscriptChange={(text) => setChatInput(text)}
+                            className="mr-1"
+                        />
+                        <input
+                            className="flex-1 text-base border rounded-lg px-4 py-3 outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-100 disabled:bg-gray-100 dark:bg-gray-800 shadow-sm"
+                            placeholder="e.g., 'When I get an email, summarize it with AI and post to Slack'"
+                            value={chatInput}
+                            onChange={(e) => setChatInput(e.target.value)}
+                            disabled={isProcessing}
+                        />
+                        <Button type="submit" disabled={isProcessing} className="bg-purple-600 hover:bg-purple-700">
+                            {isProcessing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1" />}
+                            {isProcessing ? 'Generating...' : 'Generate'}
+                        </Button>
+                    </form>
                 </div>
-                <form onSubmit={handleChatSubmit} className="flex gap-2 items-center">
-                    <VoiceInput
-                        onTranscriptChange={(text) => setChatInput(text)}
-                        className="mr-1"
-                    />
-                    <input
-                        className="flex-1 text-base border rounded-lg px-4 py-3 outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-100 disabled:bg-gray-100 dark:bg-gray-800 shadow-sm"
-                        placeholder="e.g., 'When I get an email, summarize it with AI and post to Slack'"
-                        value={chatInput}
-                        onChange={(e) => setChatInput(e.target.value)}
-                        disabled={isProcessing}
-                    />
-                    <Button type="submit" disabled={isProcessing} className="bg-purple-600 hover:bg-purple-700">
-                        {isProcessing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1" />}
-                        {isProcessing ? 'Generating...' : 'Generate'}
-                    </Button>
-                </form>
-            </div>
+            )}
 
             {/* Toolbar */}
             <div className="p-3 border-b flex justify-between items-center bg-gray-50 dark:bg-gray-800">
                 <div className="flex items-center gap-2">
-                    <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setShowSidebar(!showSidebar)}
-                        className="text-gray-600 dark:text-gray-400"
-                    >
-                        {showSidebar ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeft className="w-4 h-4" />}
-                    </Button>
+                    {canAuthor && (
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setShowSidebar(!showSidebar)}
+                            className="text-gray-600 dark:text-gray-400"
+                        >
+                            {showSidebar ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeft className="w-4 h-4" />}
+                        </Button>
+                    )}
                     <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
                         {nodes.length} steps • {edges.length} connections
                     </span>
                 </div>
                 <div className="flex gap-1 flex-wrap items-center">
-                    <div className="flex bg-white dark:bg-gray-900 rounded-md border mr-2 items-center">
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-gray-500 dark:text-gray-400 hover:text-black"
-                            onClick={undo}
-                            disabled={!canUndo}
-                            title="Undo (Ctrl+Z)"
-                        >
-                            <Undo className="w-4 h-4" />
-                        </Button>
-                        <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-800"></div>
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-gray-500 dark:text-gray-400 hover:text-black"
-                            onClick={redo}
-                            disabled={!canRedo}
-                            title="Redo (Ctrl+Shift+Z)"
-                        >
-                            <Redo className="w-4 h-4" />
-                        </Button>
-                    </div>
+                    {canAuthor && (
+                        <div className="flex bg-white dark:bg-gray-900 rounded-md border mr-2 items-center">
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-gray-500 dark:text-gray-400 hover:text-black"
+                                onClick={undo}
+                                disabled={!canUndo}
+                                title="Undo (Ctrl+Z)"
+                            >
+                                <Undo className="w-4 h-4" />
+                            </Button>
+                            <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-800"></div>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-gray-500 dark:text-gray-400 hover:text-black"
+                                onClick={redo}
+                                disabled={!canRedo}
+                                title="Redo (Ctrl+Shift+Z)"
+                            >
+                                <Redo className="w-4 h-4" />
+                            </Button>
+                        </div>
+                    )}
 
                     <Button
                         size="sm"
@@ -834,15 +848,17 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
                     </Button>
 
 
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        className="bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
-                        onClick={handleOptimize}
-                    >
-                        <Sparkles className="w-3 h-3 mr-1" />
-                        Optimize
-                    </Button>
+                    {canAuthor && (
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            className="bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+                            onClick={handleOptimize}
+                        >
+                            <Sparkles className="w-3 h-3 mr-1" />
+                            Optimize
+                        </Button>
+                    )}
 
                     <Button
                         size="sm"
@@ -854,33 +870,37 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
                         Logs
                     </Button>
 
-                    <Button size="sm" variant="outline" onClick={() => addNode('condition')}>
-                        <Plus className="w-3 h-3 mr-1" /> Condition
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => addNode('loop')}>
-                        <svg className="w-3 h-3 mr-1 text-teal-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                        </svg>
-                        Loop
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => addNode('code')}>
-                        <svg className="w-3 h-3 mr-1 text-slate-600 dark:text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-                        </svg>
-                        Code
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => addNode('ai_node')}>
-                        <Zap className="w-3 h-3 mr-1 text-purple-500" /> AI
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => addNode('approval')}>
-                        <svg className="w-3 h-3 mr-1 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                        </svg>
-                        Approval
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => addNode('timer')}>
-                        <Clock className="w-3 h-3 mr-1" /> Delay
-                    </Button>
+                    {canAuthor && (
+                        <>
+                            <Button size="sm" variant="outline" onClick={() => addNode('condition')}>
+                                <Plus className="w-3 h-3 mr-1" /> Condition
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => addNode('loop')}>
+                                <svg className="w-3 h-3 mr-1 text-teal-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                                </svg>
+                                Loop
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => addNode('code')}>
+                                <svg className="w-3 h-3 mr-1 text-slate-600 dark:text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                                </svg>
+                                Code
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => addNode('ai_node')}>
+                                <Zap className="w-3 h-3 mr-1 text-purple-500" /> AI
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => addNode('approval')}>
+                                <svg className="w-3 h-3 mr-1 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                                </svg>
+                                Approval
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => addNode('timer')}>
+                                <Clock className="w-3 h-3 mr-1" /> Delay
+                            </Button>
+                        </>
+                    )}
                     {onRun && (
                         <Button
                             size="sm"
@@ -893,32 +913,36 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
                             <Play className="w-3 h-3 mr-1" /> Run
                         </Button>
                     )}
-                    <label htmlFor="workflow-save-reason" className="sr-only">
-                        Save reason
-                    </label>
-                    <input
-                        id="workflow-save-reason"
-                        data-testid="workflow-save-reason"
-                        aria-label="Save reason"
-                        className="h-8 w-44 rounded-md border bg-white dark:bg-gray-900 px-2 text-xs outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-100 disabled:bg-gray-100 dark:disabled:bg-gray-800"
-                        placeholder="Reason for change"
-                        value={saveReason}
-                        onChange={(e) => setSaveReason(e.target.value)}
-                        disabled={isSaving || saving}
-                    />
-                    <Button
-                        size="sm"
-                        onClick={onSave}
-                        disabled={isSaving || saving}
-                        className="ml-2"
-                    >
-                        {isSaving || saving ? (
-                            <Loader2 className="w-3 h-3 mr-1 animate-spin" />
-                        ) : (
-                            <Save className="w-3 h-3 mr-1" />
-                        )}
-                        Save
-                    </Button>
+                    {canAuthor && (
+                        <>
+                            <label htmlFor="workflow-save-reason" className="sr-only">
+                                Save reason
+                            </label>
+                            <input
+                                id="workflow-save-reason"
+                                data-testid="workflow-save-reason"
+                                aria-label="Save reason"
+                                className="h-8 w-44 rounded-md border bg-white dark:bg-gray-900 px-2 text-xs outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-100 disabled:bg-gray-100 dark:disabled:bg-gray-800"
+                                placeholder="Reason for change"
+                                value={saveReason}
+                                onChange={(e) => setSaveReason(e.target.value)}
+                                disabled={isSaving || saving}
+                            />
+                            <Button
+                                size="sm"
+                                onClick={onSave}
+                                disabled={isSaving || saving}
+                                className="ml-2"
+                            >
+                                {isSaving || saving ? (
+                                    <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                                ) : (
+                                    <Save className="w-3 h-3 mr-1" />
+                                )}
+                                Save
+                            </Button>
+                        </>
+                    )}
                 </div>
             </div>
 
@@ -951,7 +975,7 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
             {/* Main Content Area */}
             <div className="flex-1 flex min-h-0">
                 {/* Pieces Sidebar */}
-                {showSidebar && (
+                {canAuthor && showSidebar && (
                     <PiecesSidebar onSelectPiece={handlePieceSelect} className="w-72 flex-shrink-0" />
                 )}
                 {/* Flow Canvas */}
@@ -972,8 +996,11 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
                             }))}
                             onNodesChange={onNodesChange}
                             onEdgesChange={onEdgesChange}
-                            onConnect={onConnect}
-                            onNodeClick={onNodeClick}
+                            onConnect={canAuthor ? onConnect : undefined}
+                            onNodeClick={canAuthor ? onNodeClick : undefined}
+                            nodesDraggable={canAuthor}
+                            nodesConnectable={canAuthor}
+                            elementsSelectable={canAuthor}
                             nodeTypes={nodeTypes}
                             edgeTypes={edgeTypes}
                             fitView
@@ -1008,7 +1035,7 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
 
 
                 {/* Node Configuration Sidebar */}
-                {selectedNodeId && (
+                {canAuthor && selectedNodeId && (
                     <div className="absolute top-0 right-0 h-full z-20 pointer-events-auto">
                         <NodeConfigSidebar
                             selectedNode={nodes.find(n => n.id === selectedNodeId)}
@@ -1033,7 +1060,7 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
                 )}
 
                 {/* Smart Suggestions Panel */}
-                {nodes.length > 0 && (
+                {canAuthor && nodes.length > 0 && (
                     <div className="absolute bottom-4 right-4 w-72 z-10 pointer-events-auto">
                         <SmartSuggestions
                             nodes={nodes}
@@ -1045,15 +1072,17 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
             </div>
 
             {/* Optimization Panel */}
-            <OptimizationPanel
-                open={isOptimizationOpen}
-                onOpenChange={setIsOptimizationOpen}
-                isLoading={isOptimizing}
-                suggestions={optimizationSuggestions}
-                onApply={(suggestion) => {
-                    toast({ title: "Feature Pending", description: "Auto-fix is coming soon!", variant: "default" });
-                }}
-            />
+            {canAuthor && (
+                <OptimizationPanel
+                    open={isOptimizationOpen}
+                    onOpenChange={setIsOptimizationOpen}
+                    isLoading={isOptimizing}
+                    suggestions={optimizationSuggestions}
+                    onApply={(suggestion) => {
+                        toast({ title: "Feature Pending", description: "Auto-fix is coming soon!", variant: "default" });
+                    }}
+                />
+            )}
         </div>
     );
 };

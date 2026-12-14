@@ -12,6 +12,7 @@ import FlowVersioning from '@/components/Automations/FlowVersioning';
 import AgentWorkflowGenerator from '@/components/Automations/AgentWorkflowGenerator';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { useUserRole } from '@/lib/user-role';
 
 type TabType = 'flows' | 'agents' | 'templates' | 'tables' | 'versions';
 
@@ -26,6 +27,14 @@ const TABS = [
 const AutomationsPage: React.FC = () => {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabType>('flows');
+  // Workflow authoring (including starting a new automation or using the AI
+  // agent generator) is restricted to supervisors (team_lead and above) by the
+  // backend. Cookie-authenticated sessions resolve the role via /api/auth/me;
+  // members keep access to viewing, running, scheduling and history.
+  const { isSupervisor } = useUserRole({ allowCookieAuth: true });
+  const visibleTabs = TABS.filter(
+    (tab) => tab.id !== 'agents' || isSupervisor
+  );
 
   const [triggerNew, setTriggerNew] = useState(0);
 
@@ -56,6 +65,11 @@ const AutomationsPage: React.FC = () => {
                 </div>
               </div>
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+                {!isSupervisor && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400 sm:max-w-xs">
+                    Workflow authoring is limited to team leads and above. You can still view and run workflows.
+                  </p>
+                )}
                 {/* P3.3: link out to the schedule UI so recurring workflows are discoverable. */}
                 <Link href="/workflows/schedule" className="block w-full sm:w-auto">
                   <Button variant="outline" className="w-full sm:w-auto">
@@ -63,16 +77,18 @@ const AutomationsPage: React.FC = () => {
                     Schedule
                   </Button>
                 </Link>
-                <Button className="w-full sm:w-auto" onClick={() => { setActiveTab('flows'); setTriggerNew(function(n) { return n + 1; }); }}>
-                  <Plus className="w-4 h-4 mr-2" />
-                  New Automation
-                </Button>
+                {isSupervisor && (
+                  <Button className="w-full sm:w-auto" onClick={() => { setActiveTab('flows'); setTriggerNew(function(n) { return n + 1; }); }}>
+                    <Plus className="w-4 h-4 mr-2" />
+                    New Automation
+                  </Button>
+                )}
               </div>
             </div>
 
             {/* Tab Navigation */}
             <div className="grid grid-cols-2 gap-1 sm:flex sm:gap-1">
-              {TABS.map((tab) => {
+              {visibleTabs.map((tab) => {
                 const Icon = tab.icon;
                 return (
                   <button
@@ -100,7 +116,7 @@ const AutomationsPage: React.FC = () => {
             <WorkflowAutomation triggerNew={triggerNew} />
           )}
 
-          {activeTab === 'agents' && (
+          {activeTab === 'agents' && isSupervisor && (
             <AgentWorkflowGenerator
               onWorkflowGenerated={(wf) => console.log('Generated:', wf)}
               onDeployWorkflow={(wf, result) => {
