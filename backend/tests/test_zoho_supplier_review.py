@@ -1416,3 +1416,400 @@ async def test_order_purchasereceive_set_must_match_split_receipts(
         _assert_success(result, list(receive_ids))
     else:
         _assert_review(result)
+
+
+@pytest.mark.parametrize("target", ["bill", "order"])
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("discount_setting", "flat"),
+        ("tds_calculation_type", "tds_item_level"),
+        ("tax_rounding", "entity_level"),
+        ("track_discount_in_account", True),
+        ("track_discount_in_account", False),
+        ("adjustment_description", "Allocated freight adjustment"),
+        ("adjustment_description", ""),
+        ("is_discount_before_tax", True),
+        ("is_discount_before_tax", False),
+        ("tax_override_preference", "no_override"),
+    ],
+)
+async def test_bill_order_header_nonfinancial_metadata_supported(
+    monkeypatch, target, key, value
+):
+    bill, order = _bill(), _order()
+    (bill if target == "bill" else order)[key] = value
+    _patch_reads(monkeypatch, bill=bill, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_success(result, [RECEIVE_ID])
+
+
+@pytest.mark.parametrize("target", ["bill", "order"])
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("discount_setting", "percentage"),
+        ("discount_setting", "flat "),
+        ("discount_setting", 0),
+        ("discount_setting", True),
+        ("tds_calculation_type", "based_on_item"),
+        ("tds_calculation_type", "based_on_entity"),
+        ("tds_calculation_type", "entity_level"),
+        ("tds_calculation_type", "item_level"),
+        ("tds_calculation_type", "manual"),
+        ("tds_calculation_type", "TDS_ITEM_LEVEL"),
+        ("tds_calculation_type", " tds_item_level"),
+        ("tds_calculation_type", 0),
+        ("tds_calculation_type", 1),
+        ("tds_calculation_type", True),
+        ("tds_calculation_type", ["tds_item_level"]),
+        ("tax_rounding", "item_level"),
+        ("track_discount_in_account", 1),
+        ("track_discount_in_account", "true"),
+        ("adjustment_description", 5),
+        ("adjustment_description", True),
+        ("adjustment_description", ["freight"]),
+        ("is_discount_before_tax", 1),
+        ("is_discount_before_tax", "false"),
+        ("tax_override_preference", "override"),
+        ("tax_override_preference", "No_Override"),
+        ("tax_override_preference", False),
+    ],
+)
+async def test_bill_order_header_malformed_nonfinancial_metadata_requires_review(
+    monkeypatch, target, key, value
+):
+    bill, order = _bill(), _order()
+    (bill if target == "bill" else order)[key] = value
+    _patch_reads(monkeypatch, bill=bill, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+
+
+@pytest.mark.parametrize("target", ["bill", "order"])
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("tax_type", "tax"),
+        ("product_tax_category", {}),
+        ("product_tax_category", {"description": "Standard supplies"}),
+        ("product_tax_category", {"tax_category_code": "STD"}),
+        ("product_tax_category", {"tax_category_name": "Standard"}),
+        (
+            "product_tax_category",
+            {
+                "description": "Standard supplies",
+                "tax_category_code": "STD",
+                "tax_category_name": "Standard",
+            },
+        ),
+        (
+            "product_tax_category",
+            {
+                "description": "",
+                "tax_category_code": "",
+                "tax_category_name": "",
+            },
+        ),
+    ],
+)
+async def test_bill_order_line_nonfinancial_metadata_supported(
+    monkeypatch, target, key, value
+):
+    bill, order = _bill(), _order()
+    (bill if target == "bill" else order)["line_items"][0][key] = value
+    _patch_reads(monkeypatch, bill=bill, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_success(result, [RECEIVE_ID])
+
+
+@pytest.mark.parametrize("target", ["bill", "order"])
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("tax_type", "invalid"),
+        ("tax_type", "tds"),
+        ("tax_type", "Tax"),
+        ("tax_type", " tax"),
+        ("tax_type", 0),
+        ("tax_type", 1),
+        ("tax_type", True),
+        ("tax_type", ["tax"]),
+        ("product_tax_category", "cat"),
+        ("product_tax_category", ["cat"]),
+        ("product_tax_category", {"id": "cat-1"}),
+        ("product_tax_category", {"name": "Standard"}),
+        ("product_tax_category", {"id": "cat-1", "name": "Standard"}),
+        ("product_tax_category", {"id": 123, "name": "Standard"}),
+        ("product_tax_category", {"description": "x", "extra": "x"}),
+        ("product_tax_category", {"tax_id": "cat-1"}),
+        ("product_tax_category", {"description": {"nested": "x"}}),
+        ("product_tax_category", {"tax_category_name": ["Standard"]}),
+        ("product_tax_category", {"description": True}),
+        ("product_tax_category", {"tax_category_code": -1}),
+        ("product_tax_category", {"tax_category_name": 5}),
+        ("product_tax_category", {"tax_category_code": float("nan")}),
+        ("product_tax_category", {"tax_category_code": None}),
+        ("product_tax_category", {1: "Standard"}),
+        (
+            "product_tax_category",
+            {"tax_category_code": "cat-1", "tax_amount": 0},
+        ),
+    ],
+)
+async def test_bill_order_line_malformed_nonfinancial_metadata_requires_review(
+    monkeypatch, target, key, value
+):
+    bill, order = _bill(), _order()
+    (bill if target == "bill" else order)["line_items"][0][key] = value
+    _patch_reads(monkeypatch, bill=bill, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+
+
+@pytest.mark.parametrize("target", ["bill", "order"])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "discount_setting",
+        "tds_calculation_type",
+        "tax_rounding",
+        "track_discount_in_account",
+        "adjustment_description",
+        "is_discount_before_tax",
+        "tax_override_preference",
+    ],
+)
+@pytest.mark.parametrize(
+    "value",
+    [None, "", "   ", [], {}],
+    ids=["null", "empty-string", "blank-string", "empty-list", "empty-dict"],
+)
+async def test_bill_order_header_blank_null_or_empty_metadata_is_benign(
+    monkeypatch, target, key, value
+):
+    bill, order = _bill(), _order()
+    (bill if target == "bill" else order)[key] = value
+    _patch_reads(monkeypatch, bill=bill, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_success(result, [RECEIVE_ID])
+
+
+@pytest.mark.parametrize("target", ["bill", "order"])
+@pytest.mark.parametrize("key", ["tax_type", "product_tax_category"])
+@pytest.mark.parametrize(
+    "value",
+    [None, "", "   ", [], {}],
+    ids=["null", "empty-string", "blank-string", "empty-list", "empty-dict"],
+)
+async def test_bill_order_line_blank_null_or_empty_metadata_is_benign(
+    monkeypatch, target, key, value
+):
+    bill, order = _bill(), _order()
+    (bill if target == "bill" else order)["line_items"][0][key] = value
+    _patch_reads(monkeypatch, bill=bill, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_success(result, [RECEIVE_ID])
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "receipt_header",
+        "receipt_line",
+        "bill_header_line_metadata",
+        "order_header_line_metadata",
+        "bill_line_header_metadata",
+        "order_line_header_metadata",
+    ],
+)
+async def test_metadata_only_supported_in_exact_bill_order_scope(
+    monkeypatch, target
+):
+    bill, order, receipt = _bill(), _order(), _receipt()
+    header_metadata = {
+        "discount_setting": "flat",
+        "tds_calculation_type": "tds_item_level",
+        "tax_rounding": "entity_level",
+        "track_discount_in_account": False,
+        "adjustment_description": "",
+        "is_discount_before_tax": False,
+        "tax_override_preference": "no_override",
+    }
+    line_metadata = {
+        "tax_type": "tax",
+        "product_tax_category": {"tax_category_code": "cat-1"},
+    }
+    if target == "receipt_header":
+        receipt.update(header_metadata)
+    elif target == "receipt_line":
+        receipt["line_items"][0].update(line_metadata)
+    elif target == "bill_header_line_metadata":
+        bill.update(line_metadata)
+    elif target == "order_header_line_metadata":
+        order.update(line_metadata)
+    elif target == "bill_line_header_metadata":
+        bill["line_items"][0].update(header_metadata)
+    else:
+        order["line_items"][0].update(header_metadata)
+    _patch_reads(
+        monkeypatch,
+        bill=bill,
+        order=order,
+        receipts={RECEIVE_ID: receipt},
+    )
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+
+
+@pytest.mark.parametrize(
+    "target, key",
+    [
+        ("receipt_header", "tds_calculation_type"),
+        ("receipt_line", "tax_type"),
+        ("bill_header_line_metadata", "tax_type"),
+        ("order_header_line_metadata", "product_tax_category"),
+        ("bill_line_header_metadata", "tds_calculation_type"),
+        ("order_line_header_metadata", "discount_setting"),
+    ],
+)
+@pytest.mark.parametrize(
+    "value",
+    [None, "", "   ", [], {}],
+    ids=["null", "empty-string", "blank-string", "empty-list", "empty-dict"],
+)
+async def test_blank_null_or_empty_metadata_still_rejected_outside_scope(
+    monkeypatch, target, key, value
+):
+    bill, order, receipt = _bill(), _order(), _receipt()
+    if target == "receipt_header":
+        receipt[key] = value
+    elif target == "receipt_line":
+        receipt["line_items"][0][key] = value
+    elif target == "bill_header_line_metadata":
+        bill[key] = value
+    elif target == "order_header_line_metadata":
+        order[key] = value
+    elif target == "bill_line_header_metadata":
+        bill["line_items"][0][key] = value
+    else:
+        order["line_items"][0][key] = value
+    _patch_reads(
+        monkeypatch,
+        bill=bill,
+        order=order,
+        receipts={RECEIVE_ID: receipt},
+    )
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+
+
+@pytest.mark.parametrize(
+    "target, key, value",
+    [
+        ("header", "Discount_Setting", "flat"),
+        ("header", "TDS_Calculation_Type", "tds_item_level"),
+        ("header", "Tax_Rounding", "entity_level"),
+        ("header", "Track_Discount_In_Account", False),
+        ("header", "Adjustment_Description", "x"),
+        ("header", "Is_Discount_Before_Tax", False),
+        ("header", "Tax_Override_Preference", "no_override"),
+        ("line", "Tax_Type", "tax"),
+        ("line", "Product_Tax_Category", {}),
+    ],
+)
+async def test_miscased_metadata_requires_review(
+    monkeypatch, target, key, value
+):
+    bill = _bill()
+    if target == "header":
+        bill[key] = value
+    else:
+        bill["line_items"][0][key] = value
+    _patch_reads(monkeypatch, bill=bill)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
+
+
+@pytest.mark.parametrize(
+    "target, field, value",
+    [
+        ("bill_header", "discount", 1),
+        ("bill_header", "discount_amount", 1),
+        ("bill_header", "adjustment", 1),
+        ("bill_header", "adjustment_amount", 1),
+        ("bill_header", "tds_amount", 1),
+        ("bill_header", "tax_rounding_amount", 1),
+        ("order_header", "discount", 1),
+        ("order_header", "adjustment_amount", 1),
+        ("order_header", "tds_amount", 1),
+        ("order_header", "tax_override_extra", 1),
+        ("bill_line", "discount", 1),
+        ("bill_line", "discount_amount", 1),
+        ("bill_line", "adjustment", 1),
+        ("bill_line", "tax_amount", 1),
+        ("bill_line", "tax_percentage", 5),
+        ("bill_line", "tds_amount", 1),
+        ("bill_line", "tax_type_code", "tax"),
+        ("order_line", "discount", 1),
+        ("order_line", "adjustment_amount", 1),
+        ("order_line", "tax_amount", 1),
+        ("order_line", "tax_type_code", "tax"),
+    ],
+)
+async def test_metadata_does_not_relax_financial_or_unknown_field_rejection(
+    monkeypatch, target, field, value
+):
+    bill, order = _bill(), _order()
+    header_metadata = {
+        "discount_setting": "flat",
+        "tds_calculation_type": "tds_item_level",
+        "tax_rounding": "entity_level",
+        "track_discount_in_account": False,
+        "adjustment_description": "adjustment",
+        "is_discount_before_tax": False,
+        "tax_override_preference": "no_override",
+    }
+    line_metadata = {
+        "tax_type": "tax",
+        "product_tax_category": {
+            "description": "Standard supplies",
+            "tax_category_code": "cat-1",
+            "tax_category_name": "Standard",
+        },
+    }
+    if target == "bill_header":
+        bill.update(header_metadata)
+        bill[field] = value
+    elif target == "order_header":
+        order.update(header_metadata)
+        order[field] = value
+    elif target == "bill_line":
+        bill["line_items"][0].update(line_metadata)
+        bill["line_items"][0][field] = value
+    else:
+        order["line_items"][0].update(line_metadata)
+        order["line_items"][0][field] = value
+    _patch_reads(monkeypatch, bill=bill, order=order)
+
+    result = await _execute(_args(receive_ids=(RECEIVE_ID,)), _context())
+
+    _assert_review(result)
