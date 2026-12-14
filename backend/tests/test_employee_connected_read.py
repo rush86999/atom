@@ -592,3 +592,128 @@ def test_failed_rechecks_stop_before_exhaustion(
     assert len(reads) == 9
     assert reads[:3] == reads[3:6] == reads[6:]
     assert route_env["calls"]["send"] == 0
+
+
+UNLINKED_LINE_TWO_MESSAGE = (
+    "Bill line 2 has no usable item link. Ask your mentor whether this is a "
+    "separate charge such as freight, or whether the merchandise needs an "
+    "item link.")
+VALID_UNLINKED_NOTE = (
+    "Source totals (USD): bill 125.00, PO 100.00, difference +25.00. "
+    "Line 2 amount 25.00. Unreconciled.")
+
+
+def _unlinked_note_sources(case):
+    bill = _bill(total="125.00")
+    bill["currency_code"] = "USD"
+    bill["line_items"] = [
+        {"item_id": "item-1", "item_total": "100.00"},
+        {"quantity": 1, "item_total": "25.00"},
+    ]
+    order = _order()
+    order["currency_code"] = "USD"
+    order["total"] = "100.00"
+    for record in (bill, order):
+        record.pop("total_amount", None)
+    if case == "valid_alias_numeric":
+        bill["line_items"][0].update({
+            "quantity": 1, "unit": "pcs", "rate": 100, "item_total": "100.00",
+        })
+        bill["total"] = 125
+        bill["total_amount"] = "125.00"
+        order.pop("total", None)
+        order["total_amount"] = 100
+        bill["line_items"][1]["item_total"] = 25
+    elif case == "valid_zero_difference":
+        bill["total"] = "100"
+        order["total"] = 100.0
+    elif case == "valid_negative_difference":
+        bill["total"] = "90.00"
+    elif case == "currency_mismatch":
+        order["currency_code"] = "CAD"
+    elif case == "currency_not_uppercase":
+        bill["currency_code"] = "usd"
+        order["currency_code"] = "usd"
+    elif case == "missing_currency":
+        order.pop("currency_code", None)
+    elif case == "conflicting_total_alias":
+        bill["total_amount"] = "124.00"
+    elif case == "invalid_total_nonfinite":
+        order["total"] = "NaN"
+    elif case == "negative_order_total":
+        order["total"] = "-100.00"
+    elif case == "line_amount_too_precise":
+        bill["line_items"][1]["item_total"] = "25.001"
+    elif case == "line_amount_missing":
+        bill["line_items"][1].pop("item_total")
+    elif case == "indexed_line_missing":
+        bill["line_items"] = bill["line_items"][:1]
+    elif case == "line_amount_huge":
+        bill["line_items"][1]["item_total"] = "1000000000000.00"
+    else:
+        assert case == "valid_plain"
+    return bill, order
+
+
+@pytest.mark.parametrize("case, expected_note", [
+    ("valid_plain", VALID_UNLINKED_NOTE),
+    ("valid_alias_numeric", VALID_UNLINKED_NOTE),
+    ("valid_zero_difference",
+     "Source totals (USD): bill 100.00, PO 100.00, difference 0.00. "
+     "Line 2 amount 25.00. Unreconciled."),
+    ("valid_negative_difference",
+     "Source totals (USD): bill 90.00, PO 100.00, difference -10.00. "
+     "Line 2 amount 25.00. Unreconciled."),
+    ("currency_mismatch", None),
+    ("currency_not_uppercase", None),
+    ("missing_currency", None),
+    ("conflicting_total_alias", None),
+    ("invalid_total_nonfinite", None),
+    ("negative_order_total", None),
+    ("line_amount_too_precise", None),
+    ("line_amount_missing", None),
+    ("indexed_line_missing", None),
+    ("line_amount_huge", None),
+])
+def test_bill_item_unlinked_note_is_bounded_source_arithmetic(
+        route_env, monkeypatch, case, expected_note):
+    from core import assignment_invoice
+    from core import zoho_supplier_review
+
+    bill, order = _unlinked_note_sources(case)
+    reads = _patch_reads(monkeypatch, bill=bill, order=order,
+                         receipts={"11": _receipt()})
+    if case != "valid_alias_numeric":
+        monkeypatch.setattr(zoho_supplier_review, "normalize_supplier_evidence",
+                            lambda *args, **kwargs: {})
+
+        async def unlinked(*args, **kwargs):
+            raise ValueError("missing or malformed bill line 2 item_id")
+
+        monkeypatch.setattr(assignment_invoice, "_invoice_reconcile", unlinked)
+
+    async def propose(context, **kwargs):
+        return {"proposal": _proposal(ARGS), "source": "controlled_proposal",
+                "technical_fallback": False, "errors": []}
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    start = client.post("/api/assignments/from-objective", json=_request())
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+    plan = start.json()["assignment"]["assignment"]
+    step, = plan["steps"]
+    assert plan["status"] == "failed"
+    assert step["status"] == "failed"
+    assert not step.get("result_value")
+    expected = UNLINKED_LINE_TWO_MESSAGE
+    if expected_note:
+        expected = f"{expected} {expected_note}"
+    assert step["failure"]["message"].endswith(expected)
+    state = route_env["lifecycle"].get_task(run_id)
+    stored = {op["operation_id"]: op for op in state["operations"]}
+    assert (stored[step["operation_id"]]["receipt"]["review_code"]
+            == "bill_item_unlinked")
+    assert reads and len(reads) == 3
+    assert route_env["calls"]["send"] == 0
