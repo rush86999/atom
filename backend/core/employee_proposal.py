@@ -504,6 +504,11 @@ def build_employee_context(
                 "action": _text(item.get("action") or item.get("name"), 200),
                 "effect": _text(item.get("effect") or "read_only", 40),
                 "description": _text(item.get("description"), 300),
+                **(
+                    {"parameters_schema": item["parameters_schema"]}
+                    if isinstance(item.get("parameters_schema"), Mapping)
+                    else {}
+                ),
             }
             for item in (action_views or [])[:40]
             if isinstance(item, Mapping)
@@ -1251,6 +1256,74 @@ def validate_employee_proposal(
                     "cannot be proposed by the reasoning layer")
             if not isinstance(read.arguments, dict):
                 errors.append(f"{where} arguments must be an object")
+            elif isinstance(action_view, Mapping):
+                parameters_schema = action_view.get("parameters_schema")
+                if isinstance(parameters_schema, Mapping):
+                    import jsonschema
+
+                    strict_schema = dict(parameters_schema)
+                    strict_schema["additionalProperties"] = False
+                    try:
+                        jsonschema.validate(
+                            instance=read.arguments, schema=strict_schema)
+                    except jsonschema.ValidationError as exc:
+                        errors.append(
+                            f"{where} arguments for action {action!r} do not "
+                            f"match the trusted schema: {exc.message}")
+
+                    objective = context.get("objective")
+                    if not isinstance(objective, str):
+                        objective = ""
+                    for key, value in read.arguments.items():
+                        values = value if isinstance(value, list) else [value]
+                        for item in values:
+                            if not isinstance(item, str):
+                                continue
+                            if not item.strip():
+                                errors.append(
+                                    f"{where} argument {key!r} must not be "
+                                    "an empty string")
+                                continue
+                            if (
+                                re.fullmatch(
+                                    r"\s*(?:<[^<>]*>|\{\{[^{}]*\}\}|"
+                                    r"\$\{[^{}]*\}|\.{2,}|…)\s*",
+                                    item,
+                                )
+                                or item.strip().lower() in {
+                                    "placeholder", "todo", "tbd", "n/a",
+                                    "unknown", "null",
+                                }
+                            ):
+                                errors.append(
+                                    f"{where} argument {key!r} contains a "
+                                    "placeholder")
+                                continue
+
+                            token_pattern = (
+                                r"(?<![A-Za-z0-9_.:-])"
+                                + re.escape(item)
+                                + r"(?![A-Za-z0-9_:/-]|"
+                                r"\.[A-Za-z0-9_:/-])"
+                            )
+                            match_texts = [objective]
+                            connected_read_answer = context.get("connected_read_answer")
+                            if isinstance(connected_read_answer, dict):
+                                question_id = connected_read_answer.get("question_id")
+                                if question_id:
+                                    for obligation in context.get("resolved_obligations") or []:
+                                        if (
+                                            isinstance(obligation, dict)
+                                            and obligation.get("question_id") == question_id
+                                        ):
+                                            resolution_value = obligation.get("resolution_value")
+                                            if isinstance(resolution_value, str) and resolution_value.strip():
+                                                match_texts.append(resolution_value)
+                            if all(re.search(token_pattern, text) is None for text in match_texts):
+                                errors.append(
+                                    f"{where} argument {key!r} value "
+                                    f"{item!r} does not appear verbatim in "
+                                    "the objective")
         if read.requires:
             try:
                 from core.assignment_readiness import normalize_requirements
@@ -1313,10 +1386,28 @@ def _proposal_prompt(context: Mapping[str, Any]) -> str:
         "action and leave source_id empty. Do not write 'retrieve' in action "
         "when using source_id.\n"
         "- Use only source_id values and action names present in the context.\n"
+        "- When an action_views entry includes parameters_schema, build that "
+        "action's arguments from the schema and include every required key. "
+        "If a required argument is missing from the context, ask for the "
+        "missing key instead of guessing a value.\n"
+        "- Only the connected_read_answer marker enables this: it carries "
+        "only a question_id, never a resolution. When that question_id is "
+        "truthy and matches an entry in resolved_obligations, a required "
+        "argument may also match verbatim in that entry's nonempty "
+        "resolution_value string, alongside the objective. Read resolution_value "
+        "only from the matching resolved_obligations entry, never from "
+        "connected_read_answer itself, and do not join the objective and "
+        "resolution_value or use annotated resolution or question text. If the resolution is sufficient, "
+        "request exactly one read.\n"
         "- Ask a question only when the missing fact materially changes the "
         "result or allowed action and cannot be read from an authorized "
         "source.\n"
         "- A question must name the exact fact/choice and what it unblocks.\n"
+        "- Write clarification.question and clarification.unblocks as a "
+        "concise customer-facing question and consequence in plain language: "
+        "no regex, schema or field names, JSON, invented example IDs, action "
+        "keys, or integration-specific wording. Copy needed identifiers "
+        "exactly; keep structured arguments unchanged.\n"
         "- Do not ask the user to choose implementation steps or provide "
         "data already available from an authorized source.\n"
         "- context.sources entries carry read:true/false. When the accepted "

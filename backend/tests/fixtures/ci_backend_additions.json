@@ -868,7 +868,7 @@
       "SECRET_KEY": "ci-test-secret-key",
       "ENVIRONMENT": "development"
     },
-    "run": "python -m pytest tests/test_assignment_observation_binding.py -q --tb=short --timeout=120 --timeout-method=thread\n"
+    "run": "python -m pytest tests/test_assignment_observation_binding.py tests/test_invoice_stated_totals.py tests/test_purchase_order_read.py tests/test_purchase_receive.py tests/test_supplier_review_http.py tests/test_zoho_supplier_review.py tests/test_employee_connected_read.py tests/test_covpush_w97_zoho_inventory.py -q --tb=short --timeout=120 --timeout-method=thread\n"
   },
   {
     "name": "Run explicit workflow event contract upgrade controls",

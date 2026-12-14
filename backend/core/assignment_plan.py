@@ -1188,6 +1188,142 @@ def _projected_price_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return proof
 
 
+def _review_breakdown(fields, value):
+    from decimal import Decimal, InvalidOperation
+
+    pattern = re.compile(r"\A[0-9]{1,16}(?:\.[0-9]{1,2}0{0,18})?\Z")
+
+    def is_plain_amount(amount):
+        return isinstance(amount, str) and pattern.fullmatch(amount) is not None
+
+    if not isinstance(fields, dict):
+        return None
+
+    item_subtotal = fields.get("item_subtotal")
+    freight = fields.get("freight")
+    tax_amount = fields.get("tax_amount")
+    tax_treatment = fields.get("tax_treatment")
+    tax_included = fields.get("tax_included")
+    is_inclusive_tax = fields.get("is_inclusive_tax")
+
+    if not all(is_plain_amount(amount) for amount in (item_subtotal, freight, tax_amount, value)):
+        return None
+
+    if tax_treatment == "added":
+        if tax_included is not False or is_inclusive_tax is not False:
+            return None
+        charged_tax = tax_amount
+    elif tax_treatment == "included":
+        if tax_included is not True or is_inclusive_tax is not True:
+            return None
+        charged_tax = "0"
+    else:
+        return None
+
+    try:
+        subtotal_value = Decimal(item_subtotal)
+        freight_value = Decimal(freight)
+        tax_value = Decimal(tax_amount)
+        total_value = Decimal(value)
+        charged_tax_value = Decimal(charged_tax)
+    except InvalidOperation:
+        return None
+
+    if subtotal_value + freight_value + charged_tax_value != total_value:
+        return None
+
+    if tax_treatment == "included" and tax_value > total_value:
+        return None
+
+    return {
+        "item_subtotal": f"{subtotal_value:.2f}",
+        "freight": f"{freight_value:.2f}",
+        "tax_amount": f"{tax_value:.2f}",
+        "tax_treatment": tax_treatment,
+    }
+
+
+def _projected_read_review(step):
+    if not isinstance(step, dict):
+        return None
+    if (
+        step.get("status") != "applied"
+        or step.get("effect") != "read_only"
+        or step.get("adapter") != "action.registry"
+    ):
+        return None
+    result = step.get("result")
+    payload = result.get("data") if isinstance(result, dict) else None
+    if not isinstance(payload, dict) or payload.get("status") != "success":
+        return None
+    review, receipt = payload.get("review_result"), payload.get("read_receipt")
+    if (
+        not isinstance(review, dict)
+        or not isinstance(receipt, dict)
+        or receipt.get("access") != "granted"
+    ):
+        return None
+    fields = receipt.get("fields")
+    if (
+        not isinstance(fields, dict)
+        or fields.get("sources") != review.get("sources")
+        or fields.get("total") != review.get("value")
+        or fields.get("currency") != review.get("unit")
+    ):
+        return None
+    resource_id = receipt.get("resource_id")
+    if not isinstance(resource_id, str) or not resource_id or len(resource_id) > 128:
+        return None
+    value = review.get("value")
+    if isinstance(value, bool):
+        return None
+    value = str(value) if isinstance(value, (int, float)) else value
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value) > 64
+        or re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)", value) is None
+    ):
+        return None
+    unit = review.get("unit")
+    if not isinstance(unit, str) or re.fullmatch(r"[A-Z]{3}", unit) is None:
+        return None
+    sources = review.get("sources")
+    if not isinstance(sources, list) or not 1 <= len(sources) <= 35:
+        return None
+    projected, matched = [], False
+    for source in sources:
+        if not isinstance(source, dict) or set(source) != {
+            "kind",
+            "resource_id",
+            "version",
+        }:
+            return None
+        kind, sid, version = source["kind"], source["resource_id"], source["version"]
+        if (
+            not isinstance(kind, str)
+            or not kind
+            or len(kind) > 80
+            or not isinstance(sid, str)
+            or not sid
+            or len(sid) > 128
+            or not isinstance(version, str)
+            or len(version) > 128
+        ):
+            return None
+        matched = matched or sid == resource_id
+        projected.append({"kind": kind, "resource_id": sid, "version": version})
+    if not matched:
+        return None
+    result = {"result_value": value, "result_unit": unit, "result_sources": projected}
+    if "item_subtotal" in fields:
+        result_breakdown = _review_breakdown(fields, value)
+        if result_breakdown is None:
+            return None
+        result["result_breakdown"] = result_breakdown
+    return result
+
+
 _FORMULA_PROOF_MAX_DEPENDENCIES = 20
 _FORMULA_PROOF_DEPENDENCY_FIELDS = (
     "sheet", "cell", "role", "value", "formula", "source",
@@ -1387,6 +1523,8 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
         price_proof = _projected_price_proof(step)
         if price_proof is not None:
             step_view["price_proof"] = price_proof
+        if proof := _projected_read_review(step):
+            step_view.update(proof)
         formula_proof = _projected_formula_proof(step)
         if formula_proof is not None:
             step_view["formula_proof"] = formula_proof

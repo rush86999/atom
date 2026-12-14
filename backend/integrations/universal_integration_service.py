@@ -3509,6 +3509,43 @@ class UniversalIntegrationService:
                     user_id=context.get("user_id"))}
             if action == "list_items":
                 return {"status": "success", "data": await fin_service.get_items(token)}
+            if action == "get_purchase_receive":
+                receive_id = params.get("receive_id")
+                organization_id = params.get("organization_id")
+                context_organization_id = context.get("organization_id")
+                if not receive_id or not organization_id:
+                    return {"status": "error", "error": "receive_id and organization_id are required"}
+                if context_organization_id and context_organization_id != organization_id:
+                    return {"status": "error", "error": "organization_id does not match context"}
+                result = await fin_service.get_purchase_receive(
+                    receive_id,
+                    token=context.get("access_token") or token,
+                    organization_id=organization_id,
+                    tenant_id=context.get("tenant_id"),
+                )
+                if isinstance(result, dict) and "error" in result:
+                    return {"status": "error", "error": result["error"]}
+                return {"status": "success", "data": result}
+            if action == "get_purchase_order":
+                purchaseorder_id = params.get("purchaseorder_id")
+                organization_id = params.get("organization_id")
+                context_organization_id = context.get("organization_id")
+                access_token = context.get("access_token")
+                if not purchaseorder_id or not organization_id:
+                    return {"status": "error", "error": "purchaseorder_id and organization_id are required"}
+                if context_organization_id and context_organization_id != organization_id:
+                    return {"status": "error", "error": "organization_id does not match context"}
+                if not access_token:
+                    return {"status": "error", "error": "access_token is required"}
+                result = await fin_service.get_purchase_order(
+                    purchaseorder_id,
+                    token=access_token,
+                    organization_id=organization_id,
+                    tenant_id=context.get("tenant_id"),
+                )
+                if isinstance(result, dict) and "error" in result:
+                    return {"status": "error", "error": result["error"]}
+                return {"status": "success", "data": result}
         elif service == "aws_ses":
             if action == "send_email":
                 return {"status": "success", "data": await fin_service.send_email(

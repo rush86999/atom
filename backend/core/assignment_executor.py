@@ -80,6 +80,18 @@ logger = logging.getLogger(__name__)
 #: waits. Overlapping waits therefore cannot inflate credited pause time.
 IDLE_LEDGER_SCHEMA = 2
 
+_READ_REVIEW_CODES = (
+    "bill_total_mismatch", "bill_subtotal_mismatch", "order_subtotal_mismatch",
+    "bill_tax_breakdown_mismatch", "order_tax_total_mismatch",
+    "order_is_inclusive_tax_mismatch", "order_shipping_charge_mismatch",
+    "order_total_mismatch", "order_received_quantity_mismatch",
+    "order_bill_link_mismatch", "order_receipt_link_mismatch",
+    "receipt_bill_link_mismatch", "receipt_bill_total_mismatch",
+    "bill_order_line_link", "receipt_bill_line_link", "receipt_void",
+    "receipt_quantity_total_mismatch", "receipt_line_identity",
+    "bill_line_identity", "order_line_identity",
+)
+
 
 class AssignmentError(TaskLifecycleError):
     """A plan/execution error that leaves the durable assignment intact."""
@@ -210,6 +222,38 @@ def register_assignment_adapter(
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _failed_single_registered_read_step(assignment, step):
+    """Whether ``step`` is the sole failed registry read in ``assignment``."""
+    if not step or not step.get("operation_id"):
+        return False
+    steps = assignment.get("steps") or []
+    return bool(
+        assignment.get("status") == "failed"
+        and step.get("status") == "failed"
+        and len(steps) == 1
+        and step.get("effect") == "read_only"
+        and step.get("adapter") == "action.registry"
+        and step.get("operation_type") == "retrieve"
+    )
+
+
+def _step_attempt_limit(assignment, step):
+    """Effective attempt ceiling, honouring the assignment's budget."""
+    return int(
+        step.get("max_attempts")
+        or (assignment.get("budget") or {}).get("max_attempts_per_step")
+        or 3)
+
+
+def _step_rechecks_remaining(assignment, step):
+    """How many further rechecks are still permitted for ``step``."""
+    return max(
+        0,
+        _step_attempt_limit(assignment, step)
+        - int(step.get("attempts") or 0)
+        - 1)
 
 
 #: One-shot bounded wakes for accepted-evidence claims whose recorded owner
@@ -2932,6 +2976,12 @@ class AssignmentExecutor:
         steps = assignment.get("steps") or []
         steps_by_id = {
             step.get("step_id"): step for step in steps}
+        for projected_step in projected.get("steps") or []:
+            step = steps_by_id.get(projected_step.get("step_id"))
+            if step is not None and _failed_single_registered_read_step(
+                    assignment, step):
+                projected_step["rechecks_remaining"] = (
+                    _step_rechecks_remaining(assignment, step))
         plan_revision = assignment.get("plan_revision")
         required = [step for step in steps if step.get("required", True)]
         projected["progress"] = {
@@ -2959,6 +3009,43 @@ class AssignmentExecutor:
                     "step_id": operation.get("step_id"),
                     "type": operation.get("operation_type"),
                     "status": operation.get("status"),
+                    **({
+                        "review_code": operation["receipt"]["review_code"],
+                    } if (
+                        operation.get("status") == "failed"
+                        and operation.get("operation_type") == "retrieve"
+                        and (steps_by_id.get(operation.get("step_id")) or {}).get(
+                            "adapter") == "action.registry"
+                        and (steps_by_id.get(operation.get("step_id")) or {}).get(
+                            "effect") == "read_only"
+                        and isinstance(operation.get("receipt"), dict)
+                        and operation["receipt"].get("operation_id")
+                        == operation.get("operation_id")
+                        and operation["receipt"].get("review_code")
+                        in _READ_REVIEW_CODES
+                    ) else {}),
+                    **({
+                        "correction_note": {
+                            "text": operation["correction_note"].get("text"),
+                            "reviewer_id": operation["correction_note"].get(
+                                "reviewer_id"),
+                            "at": operation["correction_note"].get("at"),
+                        },
+                    } if (
+                        operation.get("status") == "failed"
+                        and operation.get("operation_type") == "retrieve"
+                        and (steps_by_id.get(operation.get("step_id")) or {}).get(
+                            "adapter") == "action.registry"
+                        and (steps_by_id.get(operation.get("step_id")) or {}).get(
+                            "effect") == "read_only"
+                        and isinstance(operation.get("correction_note"), dict)
+                        and all(
+                            isinstance(
+                                operation["correction_note"].get(key), str)
+                            and operation["correction_note"].get(key)
+                            for key in ("text", "reviewer_id", "at")
+                        )
+                    ) else {}),
                     "needs_reconciliation": bool(
                         operation.get("needs_reconciliation")),
                     "outlook_verification_available":
@@ -6522,23 +6609,73 @@ class AssignmentExecutor:
 
     def retry_step(
         self, run_id: str, step_id: str, *, reason: str = "",
+        expected_operation_id: Optional[str] = None,
+        correction_note: Optional[str] = None,
+        reviewer_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Explicitly retry a failed step as a NEW operation attempt."""
         def compute(record, assignment):
             step = step_by_id(assignment, step_id)
             if step is None:
                 raise AssignmentError(f"unknown step {step_id!r}")
+            operation_id = step.get("operation_id")
+            recheckable = _failed_single_registered_read_step(
+                assignment, step)
+            if expected_operation_id is not None:
+                if (
+                    not operation_id
+                    or operation_id != expected_operation_id
+                    or not recheckable
+                ):
+                    raise AssignmentError(
+                        "The reviewed operation no longer matches "
+                        "the failed step. Refresh the review before retrying."
+                    )
             failure = step.get("failure") or {}
             # A pre-dispatch budget refusal is not an execution attempt. It
             # must not consume the retry budget or permanently wedge a step
             # that never reached the adapter.
             budget_blocked = (
                 failure.get("reason") == "assignment_budget_exhausted")
-            if (not budget_blocked
-                    and int(step.get("attempts") or 0) >= int(
-                        step.get("max_attempts") or 3)):
-                raise AssignmentError(
-                    f"step {step_id} exhausted its attempt budget")
+            attempts = int(step.get("attempts") or 0)
+            if not budget_blocked:
+                if recheckable:
+                    # Reserve the next attempt before recording a correction
+                    # note or clearing the reviewed operation id.
+                    if attempts + 1 >= _step_attempt_limit(assignment, step):
+                        raise AssignmentError(
+                            f"step {step_id} exhausted its attempt budget")
+                elif attempts >= int(step.get("max_attempts") or 3):
+                    raise AssignmentError(
+                        f"step {step_id} exhausted its attempt budget")
+            note = (correction_note or "").strip()
+            if note:
+                if not expected_operation_id or not reviewer_id:
+                    raise AssignmentError(
+                        "A correction note requires the reviewed operation "
+                        "and reviewer."
+                    )
+                prior_operation = next(
+                    (
+                        operation for operation in (record.get("operations") or [])
+                        if operation.get("operation_id") == expected_operation_id
+                        and operation.get("step_id") == step_id
+                        and operation.get("operation_type") == "retrieve"
+                        and operation.get("status") == "failed"
+                    ),
+                    None,
+                )
+                if prior_operation is None:
+                    raise AssignmentError(
+                        "The reviewed operation no longer matches "
+                        "the failed step. Refresh the review before retrying."
+                    )
+                if not prior_operation.get("correction_note"):
+                    prior_operation["correction_note"] = {
+                        "text": note,
+                        "reviewer_id": reviewer_id,
+                        "at": _utc_now_iso(),
+                    }
             # Migration/recovery: assignments created before wait time was
             # excluded could fail a completed durable wait with
             # ``assignment_budget_exhausted``. Credit only the actual interval
@@ -6980,6 +7117,13 @@ class AssignmentExecutor:
             "binding_sha256": operation.get("binding_sha256"),
             "observed_status": observed_status,
             "error_class": error_class,
+            **({"review_code": result.get("review_code")}
+               if observed_status == "failed_before_effect"
+               and step.get("adapter") == "action.registry"
+               and step.get("effect") == "read_only"
+               and step.get("operation_type") == "retrieve"
+               and result.get("review_code") in _READ_REVIEW_CODES
+               else {}),
             "reconciliation_required": bool(reconciliation_required),
             "oracle_verified": result.get("oracle_verified"),
             "oracle_evidence": result.get("oracle_evidence"),
@@ -7166,8 +7310,18 @@ class AssignmentExecutor:
         objective_met = None
         if assignment.get("completion_criteria"):
             from core.task_outcome_contract import build_assignment_outcome
-            objective_met = build_assignment_outcome(
-                assignment, record, state=state).get("verdict")
+            business_outcome = build_assignment_outcome(
+                assignment, record, state=state)
+            objective_met = business_outcome.get("verdict")
+            verified = business_outcome.get("outcome") or {}
+            outcome_calculation = verified.get("calculation") or {}
+            outcome_delivery = verified.get("delivery") or {}
+            if (not calculation
+                    and outcome_calculation.get("adapter") == "action.registry"
+                    and outcome_delivery.get("calculation_verified") is True):
+                calculation = outcome_calculation
+                delivery["calculation_verified"] = outcome_delivery.get("calculation_verified")
+                delivery["calculated_value"] = outcome_delivery.get("calculated_value")
         else:
             objective_met = state == "completed"
         outcome = build_task_outcome(
@@ -10361,6 +10515,11 @@ async def _action_registry_adapter(
             payload.get("error_kind") or "proven_not_applied"),
         "data": _json_safe(result),
         **identity,
+        **({"review_code": payload.get("review_code")}
+           if not mutating
+           and payload.get("error_kind") == "review_required"
+           and payload.get("review_code") in _READ_REVIEW_CODES
+           else {}),
     }
 
 

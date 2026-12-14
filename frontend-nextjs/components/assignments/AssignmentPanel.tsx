@@ -15,6 +15,7 @@ import {
   Send,
   XCircle,
 } from "lucide-react";
+import { ConnectedReadPicker } from "./ConnectedReadPicker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,6 +47,7 @@ import {
   reconcileAssignmentStep,
   recordAssignmentResponse,
   resolveAssignmentGap,
+  recheckAssignmentRead,
   resumeAssignment,
   uploadAssignmentSource,
 } from "@/lib/assignment-api";
@@ -79,6 +81,19 @@ function userFacingError(err: unknown, fallback: string): string {
   }
   if (anyErr?.message) return String(anyErr.message);
   return fallback;
+}
+
+function isConnectedReadPlanningUnavailable(err: unknown): boolean {
+  const anyErr = err as any;
+  const response = anyErr?.response || anyErr?.technical?.response;
+  if (response?.status !== 422) return false;
+  const data = response?.data;
+  return [data, data?.detail].some(
+    (body) =>
+      body !== null
+      && typeof body === "object"
+      && body.error === "connected_read_planning_unavailable",
+  );
 }
 
 function summaryTimestamp(
@@ -1001,6 +1016,7 @@ export function AssignmentPanel({
   const sourceRequest = useRef(0);
   const [selectedSourceKey, setSelectedSourceKey] = useState("");
   const [selectedSourceKeys, setSelectedSourceKeys] = useState<string[]>([]);
+  const [automaticSourceKey, setAutomaticSourceKey] = useState("");
   const [defaultAnswerSourceKey, setDefaultAnswerSourceKey] = useState("");
   const [answerSourceKeys, setAnswerSourceKeys] = useState<
     Record<string, string>
@@ -1012,6 +1028,7 @@ export function AssignmentPanel({
   const [measure, setMeasure] = useState("");
   const [customMeasure, setCustomMeasure] = useState("");
   const [businessContext, setBusinessContext] = useState("");
+  const [connectedRead, setConnectedRead] = useState("");
   const [teachingTerms, setTeachingTerms] = useState("");
   const [qualification, setQualification] = useState("");
   const [taskScope, setTaskScope] = useState("");
@@ -1080,6 +1097,7 @@ export function AssignmentPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const correctionNoteRef = useRef<HTMLTextAreaElement>(null);
 
   const refreshList = useCallback(async () => {
     try {
@@ -1131,6 +1149,7 @@ export function AssignmentPanel({
       if (firstKey && !selectedSourceKeysInitialized.current) {
         selectedSourceKeysInitialized.current = true;
         setSelectedSourceKeys([firstKey]);
+        setAutomaticSourceKey(firstKey);
       }
     } catch (err) {
       if (request === sourceRequest.current) {
@@ -1305,8 +1324,11 @@ export function AssignmentPanel({
 
   const selectedSource =
     sources.find((source) => sourceKey(source) === selectedSourceKey) || null;
+  const employeeSourceKeys = connectedRead
+    ? selectedSourceKeys.filter((key) => key !== automaticSourceKey)
+    : selectedSourceKeys;
   const availableSourceKeys = new Set(sources.map(sourceKey));
-  const hasStaleSelectedSources = selectedSourceKeys.some(
+  const hasStaleSelectedSources = employeeSourceKeys.some(
     (key) => !availableSourceKeys.has(key),
   );
   const sourceLabels = useMemo(
@@ -1522,7 +1544,7 @@ export function AssignmentPanel({
         return;
       }
       const chosenSources = startDraft.employeeDecides
-        ? selectedSourceKeys
+        ? employeeSourceKeys
             .map((key) => sources.find(
               (source) => sourceKey(source) === key))
             .filter((source): source is AssignmentSource => Boolean(source))
@@ -1583,6 +1605,8 @@ export function AssignmentPanel({
           : {}),
       };
       if (startDraft.employeeDecides) {
+        const authorizedActions = ["retrieve", "calculate"];
+        if (connectedRead) authorizedActions.push(connectedRead);
         const payload = {
           objective: startDraft.objective,
           agent_id: selectedAgentId || agentId || undefined,
@@ -1591,7 +1615,7 @@ export function AssignmentPanel({
             ? { query: startDraft.scopeQuery }
             : undefined,
           task_context: taskContext,
-          authorized_actions: ["retrieve", "calculate"],
+          authorized_actions: authorizedActions,
           teaching_terms: parsedTeachingTerms,
           requested_output:
             startDraft.deliverableKind === "document" ||
@@ -1604,7 +1628,19 @@ export function AssignmentPanel({
         const scope = await currentLaunchScope();
         const intent = beginLaunchIntent(scope, payload, "employee_objective");
         setPendingLaunch(intent);
-        const result = await runLaunchIntent(intent, "submit");
+        let result: any;
+        try {
+          result = await runLaunchIntent(intent, "submit");
+        } catch (err) {
+          if (isConnectedReadPlanningUnavailable(err)) {
+            const discarded = await runLaunchIntent(intent, "discard");
+            if (discarded.cancelled === true) {
+              finishLaunchIntent(intent);
+              setPendingLaunch(null);
+            }
+          }
+          throw err;
+        }
         finishLaunchIntent(intent);
         setPendingLaunch(null);
         if (result.cancelled === true) {
@@ -1623,6 +1659,10 @@ export function AssignmentPanel({
           scopeQuery: "",
           employeeDecides: false,
         });
+        setConnectedRead("");
+        const firstKey = sources[0] ? sourceKey(sources[0]) : "";
+        setAutomaticSourceKey(firstKey);
+        setSelectedSourceKeys(firstKey ? [firstKey] : []);
         setCorrectsRunId("");
         setRowFilterColumn("");
         setRowLabelColumn("");
@@ -1888,6 +1928,9 @@ export function AssignmentPanel({
         employeeDecides: false,
       });
       setCorrectsRunId("");
+      const firstKey = sources[0] ? sourceKey(sources[0]) : "";
+      setAutomaticSourceKey(firstKey);
+      setSelectedSourceKeys(firstKey ? [firstKey] : []);
       setQuoteMode("guided");
       setQuoteLines([emptyQuoteLine()]);
       setQuoteCurrency("");
@@ -1998,6 +2041,7 @@ export function AssignmentPanel({
       )
     : undefined;
   const pricePinnedGap = isVerifiedPriceLookupGap(primaryOpenGap);
+  const businessDecisionGap = primaryOpenGap?.kind === "business_decision";
   const waitingParty = (step?.waiting?.party as string) || "";
   const uncertain = detail?.assignment.steps.find(
     (s) => s.status === "uncertain"
@@ -2247,17 +2291,19 @@ export function AssignmentPanel({
                     type="checkbox"
                     data-testid={`assignment-source-checkbox-${testIdPart(
                       source.file_name || source.dataset_name || key)}`}
-                    checked={selectedSourceKeys.includes(key)}
-                    onChange={(event) =>
+                    checked={employeeSourceKeys.includes(key)}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      if (key === automaticSourceKey) setAutomaticSourceKey("");
                       setSelectedSourceKeys((current) => {
                         const currentAvailable = current.filter(
                           (item) => availableSourceKeys.has(item),
                         );
-                        return event.target.checked
+                        return checked
                           ? Array.from(new Set([...currentAvailable, key]))
                           : currentAvailable.filter((item) => item !== key);
-                      })
-                    }
+                      });
+                    }}
                   />
                   <span>
                     {label}
@@ -2449,7 +2495,14 @@ export function AssignmentPanel({
             )}
           </p>
         ) : null}
-        {startDraft.employeeDecides && !sourcesLoading && !sources.length ? (
+        {startDraft.employeeDecides ? (
+          <ConnectedReadPicker
+            value={connectedRead}
+            onChange={setConnectedRead}
+            disabled={busy || pendingLaunch !== null}
+          />
+        ) : null}
+        {startDraft.employeeDecides && !connectedRead && !sourcesLoading && !sources.length ? (
           <p className="text-[10px] text-muted-foreground">
             You can save the task now. The employee will ask for an authorized
             source before reading data or preparing a result.
@@ -2471,6 +2524,7 @@ export function AssignmentPanel({
                   : d.discover,
               }));
               if (deliverableKind === "document_reply") {
+                setConnectedRead("");
                 setQuoteMode("guided");
                 setFormulaInventoryQuantity(false);
                 setFormulaOutputUnit("");
@@ -3075,6 +3129,7 @@ export function AssignmentPanel({
             type="checkbox"
             checked={startDraft.employeeDecides}
             onChange={(e) => {
+              setConnectedRead("");
               setCorrectsRunId("");
               setFormulaInventoryQuantity(false);
               setFormulaOutputUnit("");
@@ -3521,6 +3576,26 @@ export function AssignmentPanel({
                         </span>
                       ) : null}
                     </p>
+                    {businessDecisionGap ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        data-testid="assignment-review-question"
+                        disabled={busy}
+                        onClick={() => {
+                          const questionId = String(
+                            primaryOpenObligation?.question_id ?? "");
+                          if (!questionId) return;
+                          document
+                            .getElementById(`assignment-question-${questionId}`)
+                            ?.focus();
+                        }}
+                      >
+                        Review question
+                      </Button>
+                    ) : null}
+                    {businessDecisionGap ? null : (
+                    <>
                     <select
                       value={answerSource ? answerSourceKey : ""}
                       onChange={(e) => {
@@ -3556,7 +3631,9 @@ export function AssignmentPanel({
                           || sourceBaseLabel(answerSource)
                         : undefined}
                     />
-                    {pricePinnedGap ? (
+                    </>
+                    )}
+                    {businessDecisionGap ? null : pricePinnedGap ? (
                       <>
                         <p
                           className="rounded border border-amber-300 bg-amber-50 p-1.5 text-[10px]"
@@ -3907,6 +3984,96 @@ export function AssignmentPanel({
             );
           })}
 
+          {detail.assignment.steps.map((step) => {
+            if (step.adapter !== 'action.registry' || step.effect !== 'read_only' || step.operation_type !== 'retrieve') {
+              return null;
+            }
+
+            const matchingOperations = (detail.operations || []).filter((operation) => (
+              operation.step_id === step.step_id
+              && operation.type === 'retrieve'
+              && typeof operation.operation_id === 'string'
+              && operation.operation_id.length > 0
+            ));
+
+            const hasFailure = matchingOperations.some((operation) => operation.status === 'failed');
+
+            if (matchingOperations.length < 2 || !hasFailure) {
+              return null;
+            }
+
+            const reviewCodeReasons = new Map<string, string>([
+              ['bill_total_mismatch', 'Bill total did not match the calculation.'],
+              ['bill_subtotal_mismatch', 'Bill subtotal did not match its line items.'],
+              ['bill_tax_breakdown_mismatch', 'Bill tax amounts did not add up to the stated tax total.'],
+              ['order_subtotal_mismatch', 'Purchase order subtotal did not match its line items.'],
+              ['order_tax_total_mismatch', 'Purchase order tax total did not match the bill.'],
+              ['order_is_inclusive_tax_mismatch', 'Purchase order tax treatment did not match the bill.'],
+              ['order_shipping_charge_mismatch', 'Purchase order shipping charge did not match the bill.'],
+              ['order_total_mismatch', 'Purchase order total did not match the bill.'],
+              ['order_received_quantity_mismatch', 'Check the received quantity on each purchase order line against the order and linked receipts.'],
+              ['order_bill_link_mismatch', 'Compare the purchase order linked bill with the original bill ID, number and total.'],
+              ['order_receipt_link_mismatch', 'Compare the purchase order receipt list against the selected deliveries, including split receipts.'],
+              ['receipt_bill_link_mismatch', "Check the receipt's billing status and linked bill lines, as well as the bill ID, supplier, currency and purchase order against the original bill."],
+              ['receipt_bill_total_mismatch', 'Compare the linked bill total on the receipt with the original bill total, not the balance due.'],
+              ['bill_order_line_link', 'Check each bill line against its purchase order line.'],
+              ['receipt_bill_line_link', 'Check each receipt line against its bill line.'],
+              ['receipt_void', 'Supplier receipt or linked bill is void.'],
+              ['receipt_quantity_total_mismatch', 'Check the receipt total against its line quantities.'],
+              ['receipt_line_identity', 'Receipt line identifiers must be unique. Check the original receiving records for duplicate or malformed line IDs.'],
+              ['bill_line_identity', 'Bill line identifiers must be unique. Check the original bill records for duplicate or malformed line IDs.'],
+              ['order_line_identity', 'Order line identifiers must be unique. Check the original order records for duplicate or malformed line IDs.'],
+            ]);
+
+            return (
+              <details key={step.step_id} className="text-xs">
+                <summary className="cursor-pointer">
+                  Read history ({matchingOperations.length}) — {step.title}
+                </summary>
+                <ol className="mt-1 list-decimal space-y-1 pl-4">
+                  {matchingOperations.map((operation) => (
+                    <li key={operation.operation_id}>
+                      {operation.status === 'applied'
+                        ? 'Read succeeded'
+                        : operation.status === 'failed'
+                          ? 'Failed'
+                          : 'Pending review'}{' '}
+                      <code className="break-all">{operation.operation_id}</code>
+                      {operation.status === 'failed' && reviewCodeReasons.has(operation.review_code) && (
+                        <div className="mt-0.5">{reviewCodeReasons.get(operation.review_code)}</div>
+                      )}
+                      {operation.status === 'failed' && (() => {
+                        const rawNote = (operation as unknown as { correction_note?: unknown }).correction_note;
+                        if (!rawNote || typeof rawNote !== 'object' || Array.isArray(rawNote)) {
+                          return null;
+                        }
+                        const note = rawNote as { text?: unknown; reviewer_id?: unknown; at?: unknown };
+                        const text = typeof note.text === 'string' ? note.text.trim() : '';
+                        if (!text) {
+                          return null;
+                        }
+                        const reviewerId = typeof note.reviewer_id === 'string' ? note.reviewer_id.trim() : '';
+                        const at = typeof note.at === 'string' ? note.at.trim() : '';
+                        return (
+                          <div className="mt-0.5 break-words text-[11px] text-slate-600">
+                            <p className="whitespace-pre-wrap">{text}</p>
+                            {(reviewerId || at) && (
+                              <p className="text-[10px] text-slate-500">
+                                {reviewerId && <>Reviewer: <span>{reviewerId}</span></>}
+                                {reviewerId && at && ' · '}
+                                {at && <>Time: <time dateTime={at}>{at}</time></>}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            );
+          })}
+
           <div>
             <p className="mb-1 font-medium">Completed work</p>
             <ul className="space-y-0.5">
@@ -3965,6 +4132,86 @@ export function AssignmentPanel({
                         <span className="text-muted-foreground">
                           {" "}· {s.result_measure}
                         </span>
+                      ) : null}
+                      {s.result_sources?.length ? (
+                        <details className="text-xs leading-tight">
+                          <summary className="cursor-pointer font-medium text-muted-foreground">
+                            Verify sources ({s.result_sources.length})
+                          </summary>
+                          {s.result_breakdown ? (
+                            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs leading-tight">
+                              <dt className="text-muted-foreground">Item subtotal</dt>
+                              <dd className="text-right tabular-nums">{s.result_breakdown.item_subtotal} {s.result_unit}</dd>
+                              <dt className="text-muted-foreground">Freight</dt>
+                              <dd className="text-right tabular-nums">{s.result_breakdown.freight} {s.result_unit}</dd>
+                              {s.result_breakdown.tax_treatment === "included" ? (
+                                <>
+                                  <dt className="text-muted-foreground">Tax included</dt>
+                                  <dd className="text-right tabular-nums">{s.result_breakdown.tax_amount} {s.result_unit}</dd>
+                                  <dd className="col-span-2 text-muted-foreground">Tax is already included and is not added again.</dd>
+                                </>
+                              ) : (
+                                <>
+                                  <dt className="text-muted-foreground">Tax added</dt>
+                                  <dd className="text-right tabular-nums">{s.result_breakdown.tax_amount} {s.result_unit}</dd>
+                                </>
+                              )}
+                            </dl>
+                          ) : null}
+                          <ul className="mt-1 space-y-0.5 pl-4 text-muted-foreground">
+                            {s.result_sources.map((source, index) => (
+                              <li key={`${source.kind}:${source.resource_id}:${source.version}:${index}`}>
+                                {source.kind.replace(/[_\s]+/g, " ").trim()} · {source.resource_id} ·{" "}
+                                {source.version || "Version unavailable"}
+                              </li>
+                            ))}
+                          </ul>
+                          {s.result_breakdown &&
+                          s.result_breakdown.item_subtotal &&
+                          s.result_breakdown.freight &&
+                          s.result_breakdown.tax_amount &&
+                          s.result_breakdown.tax_treatment &&
+                          s.result_unit &&
+                          s.result_sources?.some((source) => source.kind === "bill") ? (
+                            <details className="mt-2 text-xs leading-tight">
+                              <summary className="cursor-pointer font-medium text-muted-foreground">
+                                Accountant review note
+                              </summary>
+                              <textarea
+                                aria-label="Accountant review draft"
+                                className="mt-1 w-full resize-none rounded border bg-background p-2 font-mono text-xs leading-tight"
+                                readOnly
+                                rows={8}
+                                value={[
+                                  `Item subtotal: ${s.result_breakdown.item_subtotal} ${s.result_unit}`,
+                                  `Freight: ${s.result_breakdown.freight} ${s.result_unit}`,
+                                  `Tax ${s.result_breakdown.tax_treatment}: ${s.result_breakdown.tax_amount} ${s.result_unit}`,
+                                  `Total: ${s.result_value || "Unavailable"} ${s.result_unit}`,
+                                  "",
+                                  ...(s.result_sources ?? []).map(
+                                    (source) =>
+                                      `${source.kind.replace(/[_\s]+/g, " ").trim()} · ${(source.resource_id ?? "").replace(/\s+/g, " ").trim()} · ${(source.version ?? "").replace(/\s+/g, " ").trim() || "Version unavailable"}`,
+                                  ),
+                                  ...((s.result_sources ?? []).some((source) => !(source.version ?? "").replace(/\s+/g, " ").trim())
+                                    ? ["", "Recheck sources marked Version unavailable before filing."]
+                                    : []),
+                                  "",
+                                  "Open questions",
+                                  "Business purpose?",
+                                  "Jurisdiction?",
+                                  "Reporting period?",
+                                  "Registration?",
+                                  "Ledger account?",
+                                  "Tax eligibility?",
+                                  "",
+                                  "Correction reason: ____________________",
+                                  "Reviewer: ____________________",
+                                  "Date: ____________________",
+                                ].join("\n")}
+                              />
+                            </details>
+                          ) : null}
+                        </details>
                       ) : null}
                       {s.row_scope ? (
                         <span
@@ -4488,6 +4735,8 @@ export function AssignmentPanel({
                   <p className="text-[10px] text-muted-foreground">
                     {gap.reason || gap.concept || ""}
                     {!pinnedPriceGap && gap.next_retrieval
+                      && String(gap.next_retrieval).trim()
+                        !== String(gap.reason || gap.concept || "").trim()
                       ? ` · Next: ${gap.next_retrieval}`
                       : ""}
                     {!pinnedPriceGap && gap.resolver
@@ -4837,6 +5086,66 @@ export function AssignmentPanel({
               </Button>
             </div>
           ) : null}
+
+          {detail.assignment.status === "failed" && detail.assignment.steps.length === 1 && detail.assignment.steps.map((s) => {
+            if (!(s.status === "failed" && s.effect === "read_only" && s.adapter === "action.registry" && s.operation_type === "retrieve" && s.operation_id)) {
+              return null;
+            }
+            const rawMessage = String(s.failure?.message || "The source records could not be verified.");
+            const cleanedMessage = rawMessage.replace(/^registered action [\s\S]*? did not apply:\s*/i, "");
+            const message = cleanedMessage.length > 240 ? `${cleanedMessage.slice(0, 240)}…` : cleanedMessage;
+            const rechecksRemaining = s.rechecks_remaining;
+            return (
+              <div key={s.step_id} className="mb-2 rounded border border-amber-300 bg-amber-50 p-2">
+                <p className="font-medium text-amber-900">Check source records</p>
+                <p className="text-[10px] text-amber-800">{message}</p>
+                {rechecksRemaining === 0 ? (
+                  <p className="text-[10px] text-amber-800" role="status">
+                    Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.
+                  </p>
+                ) : (
+                  <>
+                    {rechecksRemaining === 1 && (
+                      <p className="text-[10px] font-medium text-amber-800" role="status">
+                        One recheck left.
+                      </p>
+                    )}
+                    <p className="text-[10px] text-amber-800">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
+                    <div className="mt-1 space-y-1">
+                      <label className="block text-[10px] font-medium text-amber-900" htmlFor={`correction-note-${s.step_id}`}>
+                        Correction note (optional)
+                      </label>
+                      <textarea
+                        id={`correction-note-${s.step_id}`}
+                        key={`${detail.run_id}:${s.operation_id}`}
+                        ref={correctionNoteRef}
+                        maxLength={300}
+                        rows={2}
+                        className="w-full rounded border border-amber-300 bg-white p-1 text-[10px] text-amber-900"
+                        placeholder="What changed? Do not include sensitive details."
+                      />
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          const correctionNote = correctionNoteRef.current?.value.trim();
+                          act(
+                            () =>
+                              correctionNote
+                                ? recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id), correctionNote)
+                                : recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id)),
+                            detail.run_id
+                          );
+                        }}
+                      >
+                        Recheck records
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
 
           {uncertain ? (
             <div className="rounded border border-rose-300 bg-rose-50 p-2">

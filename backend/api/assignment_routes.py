@@ -132,6 +132,8 @@ class AssignmentFormulaGuidance(BaseModel):
 
 class AssignmentRetry(BaseModel):
     reason: str = "retry a failed step after the cause was repaired"
+    expected_operation_id: Optional[str] = None
+    correction_note: Optional[str] = Field(default=None, max_length=300)
 
 
 class AssignmentBudgetExtension(BaseModel):
@@ -1011,10 +1013,30 @@ def _resolve_objective_sources(
     return resolved
 
 
+@router.get("/connected-reads")
+async def connected_reads(
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    from core.action_registry import action_registry
+    from core.employee_connected_reads import connected_read_view
+
+    definitions = action_registry.get_all_definitions()
+    if isinstance(definitions, dict):
+        definitions = definitions.values()
+
+    actions = []
+    for action in definitions or []:
+        view = connected_read_view(action)
+        if view is not None:
+            actions.append(view)
+    return {"actions": actions}
+
+
 def _employee_action_views(
     authorized_actions: List[str],
 ) -> List[Dict[str, Any]]:
     from core.action_registry import action_registry
+    from core.employee_connected_reads import connected_read_view
 
     views: List[Dict[str, Any]] = []
     for name in authorized_actions:
@@ -1028,11 +1050,15 @@ def _employee_action_views(
             raise HTTPException(
                 status_code=422,
                 detail=f"registered action '{name}' is not available")
-        views.append({
+        view = {
             "action": name,
             "effect": _registered_action_effect(action),
             "description": getattr(action, "description", "") or "",
-        })
+        }
+        connected_read = connected_read_view(action)
+        if connected_read is not None:
+            view["parameters_schema"] = connected_read["parameters_schema"]
+        views.append(view)
     return views
 
 
@@ -2429,7 +2455,14 @@ async def _advance_employee_work(
                 "unavailable", "missing", "ambiguous")
             for item in context.get("available_business_operations") or []
             if isinstance(item, dict))
-        if unread and (
+        connected_read_answer = next(
+            (observation for observation in observations
+             if isinstance(observation, Mapping)
+             and observation.get("kind") == "connected_read_answer"),
+            None)
+        if connected_read_answer is not None:
+            context["connected_read_answer"] = connected_read_answer
+        if (unread or connected_read_answer is not None) and (
                 not context.get("work_request_schemas")
                 or (needs_more_evidence and not waiting_open)):
             remaining = max(0.0, deadline - time.monotonic())
@@ -2967,12 +3000,17 @@ async def _prepare_employee_objective(body, current_user, db):
                 "employee-decided artifact work"))
 
     initial_wait_allowed = body.idempotency_key is not None
+    action_views = _employee_action_views(body.authorized_actions)
+    has_explicit_connected_read = any(
+        view.get("parameters_schema") is not None for view in action_views)
+    can_wait_without_source = (
+        initial_wait_allowed or has_explicit_connected_read)
     # No declared source is missing information, not permission to discover
     # or read arbitrary data. Explicit references/scopes keep the same resolver.
-    resolved_sources = ([] if initial_wait_allowed and not body.sources
-                        and not body.source_scope else
+    # An explicitly authorized connected read may be proposed without a file.
+    resolved_sources = ([] if (not body.sources and not body.source_scope
+                        and can_wait_without_source) else
                         _resolve_objective_sources(body, current_user, db))
-    action_views = _employee_action_views(body.authorized_actions)
     teaching_recipient = str(
         (body.task_context or {}).get("recipient") or "") or None
     teaching_scope = str(
@@ -3016,9 +3054,11 @@ async def _prepare_employee_objective(body, current_user, db):
         budget=body.budget or {},
     )
     llm = (_employee_llm(current_user, db)
-           if body.use_model and resolved_sources else None)
+           if body.use_model and (resolved_sources or has_explicit_connected_read) else None)
     provider_model = _employee_provider_model()
-    if initial_wait_allowed and not resolved_sources:
+    allow_no_file_model_proposal = (
+        body.use_model and has_explicit_connected_read)
+    if not resolved_sources and not allow_no_file_model_proposal:
         from core.employee_proposal import deterministic_employee_proposal
         proposal_result = {
             "proposal": deterministic_employee_proposal(context),
@@ -3031,6 +3071,22 @@ async def _prepare_employee_objective(body, current_user, db):
             context, llm_service=llm, provider_model=provider_model,
             deadline_seconds=float(os.getenv(
                 "ATOM_EMPLOYEE_ADVANCE_DEADLINE_SECONDS", "240")))
+    if (body.use_model and has_explicit_connected_read
+            and not body.sources and not body.source_scope
+            and not resolved_sources
+            and proposal_result.get("source") == "deterministic"
+            and (llm is None or proposal_result.get(
+                "technical_fallback", False))):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "connected_read_planning_unavailable",
+                "message": (
+                    "Selected connected read could not be planned. "
+                    "No records were read. Check model availability in AI "
+                    "Settings and retry."),
+            },
+        )
     checked = validate_employee_proposal(
         proposal_result.get("proposal"), context)
     if not checked["valid"]:
@@ -3745,7 +3801,11 @@ async def retry_assignment_step(
     run = _scoped_run(run_id, current_user)
     executor = _executor(run)
     try:
-        executor.retry_step(run_id, step_id, reason=body.reason)
+        executor.retry_step(
+            run_id, step_id, reason=body.reason,
+            expected_operation_id=body.expected_operation_id,
+            correction_note=body.correction_note,
+            reviewer_id=current_user.id)
     except Exception as exc:  # noqa: BLE001 — durable state remains
         raise HTTPException(status_code=409, detail=str(exc))
     return await executor.resume(run_id)
@@ -4581,7 +4641,8 @@ async def resolve_assignment_gap(
     rounds = await _continue_employee_after_answer(
         executor, run_id, current_user, db)
     if rounds:
-        return {**resumed, "adaptive_rounds": rounds}
+        projection = executor.status(run_id)
+        return {**projection, "adaptive_rounds": rounds}
     return resumed
 
 

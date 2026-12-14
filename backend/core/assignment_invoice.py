@@ -23,6 +23,27 @@ def _text(value: Any) -> str:
     return "" if value is None else str(value).strip()
 
 
+def _unit_key(value: Any) -> str:
+    text = _text(value)
+    folded = text.casefold()
+    known = {
+        "kg",
+        "each",
+        "ea",
+        "unit",
+        "units",
+        "piece",
+        "pieces",
+        "case",
+        "cases",
+        "pack",
+        "packs",
+        "box",
+        "boxes",
+    }
+    return folded if folded in known else text
+
+
 def _label(value: Any, limit: int = 240) -> str:
     return " ".join(_text(value).split())[:limit]
 
@@ -49,6 +70,66 @@ def _mapped(payload: Mapping[str, Any], fields: Mapping[str, str],
     if key in payload:
         return payload.get(key)
     return payload.get(canonical)
+
+
+def _field_keys(fields: Mapping[str, str], canonical: str,
+                *aliases: str) -> list:
+    keys = []
+    for name in (canonical,) + aliases:
+        mapped = str((fields or {}).get(name) or name)
+        for key in (mapped, name):
+            if key not in keys:
+                keys.append(key)
+    return keys
+
+
+def _present(payload: Mapping[str, Any], fields: Mapping[str, str],
+             canonical: str, *aliases: str) -> list:
+    return [
+        (key, payload.get(key))
+        for key in _field_keys(fields, canonical, *aliases)
+        if key in payload
+    ]
+
+
+def _declared(
+    payload: Mapping[str, Any], fields: Mapping[str, str], canonical: str,
+    aliases: tuple, label: str, concept: str,
+) -> Optional[Decimal]:
+    entries = _present(payload, fields, canonical, *aliases)
+    if not entries:
+        return None
+    values = [(key, _decimal(value, label)) for key, value in entries]
+    value = values[0][1]
+    if any(other != value for _, other in values[1:]):
+        raise NeedsContext({
+            "concept": concept,
+            "reason": f"conflicting {label} aliases",
+            "question": f"What is the authoritative {label}?",
+            "checked_evidence": [
+                f"{key}={number}" for key, number in values],
+            "kind": "missing_evidence",
+        })
+    return value
+
+
+def _require_cent(value: Decimal, label: str, concept: str) -> None:
+    try:
+        cents = value.quantize(Decimal("0.01"))
+    except InvalidOperation as exc:
+        raise NeedsContext({
+            "concept": concept,
+            "reason": f"the {label} cannot be expressed in cents",
+            "question": f"What is the authoritative {label}?",
+            "kind": "missing_evidence",
+        }) from exc
+    if value != cents:
+        raise NeedsContext({
+            "concept": concept,
+            "reason": f"the {label} has fractional cents",
+            "question": f"What is the authoritative {label}?",
+            "kind": "missing_evidence",
+        })
 
 
 def _decimal(value: Any, field: str) -> Decimal:
@@ -80,6 +161,630 @@ def _decimal(value: Any, field: str) -> Decimal:
     return number
 
 
+def _check_invoice_observations(invoice, purchase, receiving, fields,
+                                currency, unit_price):
+    payloads = {
+        "invoice": invoice if isinstance(invoice, Mapping) else {},
+        "purchase": purchase if isinstance(purchase, Mapping) else {},
+        "receiving": receiving if isinstance(receiving, Mapping) else {},
+    }
+    mappings = fields if isinstance(fields, Mapping) else {}
+
+    def populated(value):
+        if value is None:
+            return False
+        if isinstance(value, str):
+            return bool(_text(value))
+        return bool(value)
+
+    for role, payload in payloads.items():
+        field_map = mappings.get(role) or {}
+        if any(populated(payload.get(key))
+               for key in _field_keys(field_map, "line_items")):
+            raise NeedsContext({
+                "concept": "invoice_line_items",
+                "reason": f"{role} evidence has populated line_items",
+                "question": "Which single normalized line item should be reconciled?",
+                "checked_evidence": [f"{role}=line_items"],
+                "kind": "missing_evidence",
+            })
+
+    def observed(field, case_insensitive=False):
+        found = {}
+        for role, payload in payloads.items():
+            field_map = mappings.get(role) or {}
+            values = []
+            for key in _field_keys(field_map, field):
+                if key not in payload:
+                    continue
+                text = _text(payload.get(key))
+                if text:
+                    if field == "unit":
+                        normalized = _unit_key(text)
+                    else:
+                        normalized = text.casefold() if case_insensitive else text
+                    values.append((text, normalized))
+            if values:
+                found[role] = values
+        return found
+
+    def conflict(field, found):
+        normalized = {
+            value
+            for values in found.values()
+            for _, value in values
+        }
+        if len(normalized) > 1:
+            label = field.replace("_", " ")
+            raise NeedsContext({
+                "concept": f"invoice_{field}",
+                "reason": f"conflicting {label} observations",
+                "question": f"What is the authoritative {label} for this invoice?",
+                "checked_evidence": [
+                    _label(f"{role}={value}")
+                    for role, values in found.items()
+                    for value, _ in values
+                ],
+                "kind": "missing_evidence",
+            })
+        return [role for role in payloads if role in found]
+
+    coverage = {}
+    for field, case_insensitive in (
+        ("po_id", False),
+        ("organization_id", False),
+        ("vendor_id", False),
+        ("item_id", False),
+        ("sku", False),
+        ("unit", True),
+        ("currency", True),
+    ):
+        found = observed(field, case_insensitive)
+        if field == "currency" and _text(currency):
+            text = _text(currency)
+            found.setdefault("invoice", []).append((text, text.casefold()))
+        roles = conflict(field, found)
+        if len(roles) >= 2:
+            coverage[field] = roles
+
+    prices = {}
+    for role in ("invoice", "purchase"):
+        payload = payloads[role]
+        field_map = mappings.get(role) or {}
+        values = []
+        for key in _field_keys(field_map, "unit_price"):
+            if key not in payload:
+                continue
+            text = _text(payload.get(key))
+            if text:
+                values.append((text, _decimal(text, f"{role} unit price")))
+        if values:
+            prices[role] = values
+    if _text(unit_price):
+        text = _text(unit_price)
+        prices.setdefault("invoice", []).append(
+            (text, _decimal(text, "invoice unit price")))
+    roles = conflict("unit_price", prices)
+    if len(roles) >= 2:
+        coverage["unit_price"] = roles
+    return coverage
+
+
+def _combine_receipts(receiving, additional, fields):
+    def fail(concept, reason, question):
+        raise NeedsContext(
+            {
+                "concept": concept,
+                "reason": reason,
+                "question": question,
+                "kind": "missing_evidence",
+            }
+        )
+
+    def ident(value):
+        if value is None or isinstance(value, (bool, dict, list, tuple)):
+            return ""
+        text = _text(value)
+        return text.strip() if isinstance(text, str) and text.strip() else ""
+
+    if not isinstance(receiving, Mapping) or not receiving:
+        fail(
+            "receiving_receipts",
+            "receiving evidence must be a non-empty object",
+            "Which receiving receipts should be combined?",
+        )
+    if not additional:
+        return receiving, []
+    if not isinstance(additional, (list, tuple)):
+        fail(
+            "receiving_receipts",
+            "additional receiving is not a list",
+            "Which receiving receipts should be combined?",
+        )
+    receipts = [receiving]
+    receipts.extend(additional)
+    seen_ids, seen_items, skus, top = set(), {}, {}, {}
+    po_id, contributions, merged, totals, templates = None, [], [], {}, {}
+    for receipt in receipts:
+        if not isinstance(receipt, Mapping):
+            fail(
+                "receiving_receipts",
+                "a receiving receipt is not an object",
+                "Which receiving receipts should be combined?",
+            )
+        rid, receipt_po = ident(receipt.get("receive_id")), ident(receipt.get("po_id"))
+        if not rid:
+            fail(
+                "receiving_receipt",
+                "a receiving receipt has no receive_id",
+                "Which receipt is this evidence from?",
+            )
+        if rid in seen_ids:
+            fail(
+                "receiving_receipt",
+                f"duplicate receive_id {rid}",
+                f"Which receipt {rid} is authoritative?",
+            )
+        seen_ids.add(rid)
+        for name in receipt:
+            token = "".join(ch for ch in str(name).casefold() if ch.isalpha())
+            if any(word in token for word in ("tax", "discount", "adjustment", "freight")):
+                fail(
+                    "receiving_receipt",
+                    f"receipt {rid} has {name} adjustments",
+                    f"Which normalized receipt {rid} is authoritative?",
+                )
+        if not receipt_po:
+            fail(
+                "receiving_receipt",
+                f"receipt {rid} has no po_id",
+                f"What purchase order does receipt {rid} belong to?",
+            )
+        if po_id is None:
+            po_id = receipt_po
+        elif po_id != receipt_po:
+            fail(
+                "receiving_receipt",
+                "receiving receipts have conflicting po_id values",
+                "Which purchase order is authoritative?",
+            )
+        for name in ("quantity", "received_quantity", "unit_price"):
+            if name in receipt:
+                fail(
+                    "receiving_receipt",
+                    f"receipt {rid} mixes scalar {name} with line items",
+                    f"Which line-item {name} is authoritative?",
+                )
+        statuses = [
+            _text(receipt.get(name)).casefold()
+            for name in ("status", "received_status")
+            if name in receipt and _text(receipt.get(name))
+        ]
+        if not statuses or any(status != "received" for status in statuses):
+            fail(
+                "receiving_receipt",
+                f"receipt {rid} is not explicitly received",
+                f"What received status applies to receipt {rid}?",
+            )
+        for name in (
+            "organization_id",
+            "vendor_id",
+            "currency",
+            "supplier_id",
+            "org_id",
+            "tenant_id",
+        ):
+            text = _text(receipt.get(name))
+            if not text:
+                continue
+            normalized = text.casefold() if name == "currency" else text
+            prior = top.get(name)
+            if prior and prior[0] != normalized:
+                fail(
+                    "receiving_identity",
+                    f"receiving receipts have conflicting {name} values",
+                    f"What is the authoritative {name}?",
+                )
+            top.setdefault(name, (normalized, text))
+        lines = receipt.get("line_items")
+        if not isinstance(lines, (list, tuple)) or not lines:
+            fail(
+                "receiving_line_items",
+                f"receipt {rid} has no line items",
+                f"Which line items belong to receipt {rid}?",
+            )
+        source, local = [], set()
+        for line in lines:
+            if not isinstance(line, Mapping):
+                fail(
+                    "receiving_line_item",
+                    "a receiving line item is not an object",
+                    "Which receiving line item is authoritative?",
+                )
+            for name in line:
+                if name not in ("item_id", "unit", "sku", "received_quantity"):
+                    fail(
+                        "receiving_line_item",
+                        f"receipt {rid} has unexpected line field {name}",
+                        "Which normalized receiving line item is authoritative?",
+                    )
+            item_id, unit = ident(line.get("item_id")), _text(line.get("unit"))
+            if not item_id or not unit:
+                fail(
+                    "receiving_line_item",
+                    f"receipt {rid} has a line without item_id or unit",
+                    "Which item and unit does this receiving line identify?",
+                )
+            if item_id in local:
+                fail(
+                    "receiving_line_item",
+                    f"receipt {rid} repeats item {item_id}",
+                    f"Which line for item {item_id} is authoritative?",
+                )
+            local.add(item_id)
+            quantity_text = _text(line.get("received_quantity"))
+            if not quantity_text:
+                fail(
+                    "receiving_line_item",
+                    f"receipt {rid} item {item_id} has no received_quantity",
+                    f"What quantity was received for item {item_id}?",
+                )
+            quantity = _decimal(quantity_text, "receiving line received_quantity")
+            if quantity <= 0:
+                fail(
+                    "receiving_line_item",
+                    f"receipt {rid} item {item_id} has nonpositive quantity",
+                    f"What quantity was received for item {item_id}?",
+                )
+            sku = ident(line.get("sku"))
+            prior = seen_items.get(item_id)
+            if prior is None:
+                seen_items[item_id] = {"unit": _unit_key(unit), "sku": sku}
+            else:
+                if prior["unit"] != _unit_key(unit):
+                    fail(
+                        "receiving_identity",
+                        f"item {item_id} has conflicting units",
+                        f"What unit applies to item {item_id}?",
+                    )
+                if prior["sku"] and sku and prior["sku"] != sku:
+                    fail(
+                        "receiving_identity",
+                        f"item {item_id} has conflicting SKUs",
+                        f"What SKU applies to item {item_id}?",
+                    )
+                if not prior["sku"] and sku:
+                    prior["sku"] = sku
+                    templates[item_id]["sku"] = sku
+            if sku:
+                if skus.get(sku, item_id) != item_id:
+                    fail(
+                        "receiving_identity",
+                        f"SKU {sku} identifies multiple items",
+                        f"Which item does SKU {sku} identify?",
+                    )
+                skus[sku] = item_id
+            if item_id not in totals:
+                totals[item_id] = Decimal(0)
+                templates[item_id] = {"item_id": item_id, "unit": unit}
+                if sku:
+                    templates[item_id]["sku"] = sku
+                merged.append(templates[item_id])
+            totals[item_id] += quantity
+            source.append({"item_id": item_id, "unit": unit, "received_quantity": quantity_text})
+        contributions.append(
+            {
+                "receive_id": rid,
+                "version": _text(receipt.get("version")),
+                "po_id": receipt_po,
+                "line_items": source,
+            }
+        )
+    for row in merged:
+        row["received_quantity"] = str(totals[row["item_id"]])
+    result = {"po_id": po_id, "status": "received", "line_items": merged}
+    result.update({name: text for name, (_, text) in top.items()})
+    return result, contributions
+
+
+def _match_invoice_lines(invoice, purchase, receiving, fields, currency):
+    mappings = fields if isinstance(fields, Mapping) else {}
+
+    def fail(concept, reason, question, checked, item=None):
+        raise NeedsContext(
+            {
+                "concept": concept,
+                "reason": reason,
+                "question": question,
+                "kind": "missing_evidence",
+                "checked_evidence": checked,
+                "item": item,
+            }
+        )
+
+    def role_map(role):
+        return mappings.get(role) or {}
+
+    def pick(role, payload, field):
+        for key in _field_keys(role_map(role), field):
+            if key in payload and _text(payload.get(key)):
+                return _text(payload.get(key))
+        return ""
+
+    def as_text(value):
+        return str(value)
+
+    def rows_for(role, payload):
+        keys = [
+            key
+            for key in dict.fromkeys(
+                tuple(_field_keys(role_map(role), "line_items")) + ("line_items",)
+            )
+            if key in payload
+        ]
+        if not keys:
+            fail(
+                "invoice_line_items",
+                f"{role} has no line_items",
+                "Which line items should be reconciled?",
+                [f"{role}=line_items"],
+                None,
+            )
+        found = [payload[key] for key in keys if payload[key]]
+        if len(found) > 1:
+            fail(
+                "invoice_line_items",
+                f"{role} has ambiguous line_items",
+                "Which line item collection is authoritative?",
+                [f"{role}={key}" for key in keys],
+                None,
+            )
+        rows = found[0] if found else payload[keys[0]]
+        if not isinstance(rows, list) or not rows:
+            fail(
+                "invoice_line_items",
+                f"{role} line_items must be a non-empty list",
+                "Which line items should be reconciled?",
+                [f"{role}=line_items"],
+                None,
+            )
+        return rows
+
+    def index(role, rows):
+        out = {}
+        for row in rows:
+            if not isinstance(row, Mapping):
+                fail(
+                    "invoice_line_items",
+                    f"{role} line item is not an object",
+                    "Which line item should be reconciled?",
+                    [f"{role}=line_items"],
+                    None,
+                )
+            item = _text(row.get("item_id"))
+            if not item:
+                fail(
+                    "invoice_item_id",
+                    f"{role} line item has no item_id",
+                    "Which item_id identifies this line?",
+                    [f"{role}=line_items"],
+                    None,
+                )
+            if item in out:
+                fail(
+                    "invoice_item_id",
+                    f"duplicate {role} item_id {item}",
+                    "Which line item is authoritative?",
+                    [f"{role}=item_id={item}"],
+                    item,
+                )
+            out[item] = row
+        return out
+
+    raw = {"invoice": invoice, "purchase": purchase, "receiving": receiving}
+    headers = {}
+    for role, payload in raw.items():
+        source = payload if isinstance(payload, Mapping) else {}
+        line_keys = set(_field_keys(role_map(role), "line_items")) | {"line_items"}
+        headers[role] = {key: value for key, value in source.items() if key not in line_keys}
+    for role, payload in headers.items():
+        for field in ("quantity", "unit_price", "received_quantity"):
+            for key in _field_keys(role_map(role), field):
+                if key in payload and _text(payload.get(key)):
+                    fail(
+                        f"invoice_{field}",
+                        f"{role} exposes a scalar {field}",
+                        f"Which {field.replace('_', ' ')} is authoritative?",
+                        [f"{role}={key}"],
+                        None,
+                    )
+    statuses = []
+    for field in ("status", "received_status"):
+        for key in _field_keys(role_map("receiving"), field):
+            value = _text(headers["receiving"].get(key))
+            if value:
+                statuses.append(value.casefold())
+    if not statuses:
+        fail(
+            "invoice_receiving_status",
+            "receiving has no status",
+            "What is the receiving status?",
+            ["receiving=status"],
+            None,
+        )
+    if any(status != "received" for status in statuses):
+        fail(
+            "invoice_receiving_status",
+            "receiving is not received",
+            "Has the purchase been fully received?",
+            [f"receiving.status={status}" for status in statuses],
+            None,
+        )
+    header_compared = _check_invoice_observations(
+        headers["invoice"], headers["purchase"], headers["receiving"], mappings, currency, None
+    )
+    po_ids = {role: pick(role, headers[role], "po_id") for role in headers}
+    if not all(po_ids.values()) or len(set(po_ids.values())) != 1:
+        fail(
+            "invoice_po_id",
+            "po_id is missing or inconsistent",
+            "Which purchase order do these documents share?",
+            [f"{role}=po_id={value or 'missing'}" for role, value in po_ids.items()],
+            None,
+        )
+    if not pick("invoice", headers["invoice"], "invoice_id"):
+        fail(
+            "invoice_invoice_id",
+            "invoice is missing invoice_id",
+            "Which invoice is being reconciled?",
+            ["invoice=invoice_id"],
+            None,
+        )
+    if not pick("purchase", headers["purchase"], "vendor_id"):
+        fail(
+            "invoice_vendor_id",
+            "purchase is missing vendor_id",
+            "Which vendor supplied this purchase?",
+            ["purchase=vendor_id"],
+            None,
+        )
+    invoice_rows = rows_for(
+        "invoice", raw["invoice"] if isinstance(raw["invoice"], Mapping) else {}
+    )
+    inv = index("invoice", invoice_rows)
+    purchase_rows = rows_for(
+        "purchase", raw["purchase"] if isinstance(raw["purchase"], Mapping) else {}
+    )
+    pur = index("purchase", purchase_rows)
+    receiving_rows = rows_for(
+        "receiving", raw["receiving"] if isinstance(raw["receiving"], Mapping) else {}
+    )
+    rec = index("receiving", receiving_rows)
+    order = [_text(row.get("item_id")) for row in invoice_rows]
+    expected = set(order)
+    for role, indexed in (("purchase", pur), ("receiving", rec)):
+        missing = sorted(expected - set(indexed))
+        extra = sorted(set(indexed) - expected)
+        if missing:
+            fail(
+                "invoice_item_id",
+                f"{role} is missing item_id {missing[0]}",
+                "Which line item supplies the missing evidence?",
+                [f"{role}=item_id={item}" for item in missing],
+                missing[0],
+            )
+        if extra:
+            fail(
+                "invoice_item_id",
+                f"{role} has unexpected item_id {extra[0]}",
+                "Which invoice line does this item belong to?",
+                [f"{role}=item_id={item}" for item in extra],
+                extra[0],
+            )
+    lines = []
+    line_compared = {}
+    subtotal = _decimal("0", "subtotal")
+    for item in order:
+        inv_row, pur_row, rec_row = inv[item], pur[item], rec[item]
+        line_compared[item] = _check_invoice_observations(
+            inv_row, pur_row, rec_row, {}, currency, None
+        )
+        for role, row in (("invoice", inv_row), ("purchase", pur_row), ("receiving", rec_row)):
+            if not _text(row.get("unit")):
+                fail(
+                    "invoice_unit",
+                    f"{role} line {item} has no unit",
+                    "What unit applies to this line?",
+                    [f"{role}=item_id={item}"],
+                    item,
+                )
+            for field in (
+                "tax",
+                "tax_amount",
+                "tax_total",
+                "line_tax",
+                "tax_rate",
+                "tax_percentage",
+                "discount",
+                "discount_amount",
+                "discount_total",
+                "adjustment",
+                "adjustment_amount",
+            ):
+                if (
+                    field in row
+                    and _text(row.get(field))
+                    and _decimal(row.get(field), f"{role} line {item} {field}") != 0
+                ):
+                    fail(
+                        f"invoice_line_{field}",
+                        f"{role} line {item} has nonzero {field}",
+                        f"What is the correct {field} for this line?",
+                        [f"{role}=item_id={item}", f"{role}.{field}={_text(row.get(field))}"],
+                        item,
+                    )
+        iq = _decimal(inv_row.get("quantity"), f"invoice line {item} quantity")
+        pq = _decimal(pur_row.get("quantity"), f"purchase line {item} quantity")
+        ip = _decimal(inv_row.get("unit_price"), f"invoice line {item} unit_price")
+        pp = _decimal(pur_row.get("unit_price"), f"purchase line {item} unit_price")
+        rq = _decimal(rec_row.get("received_quantity"), f"receiving line {item} received_quantity")
+        if iq <= 0 or pq <= 0 or rq <= 0 or iq != pq or iq != rq:
+            fail(
+                "invoice_quantity",
+                f"line {item} quantities are not equal and positive",
+                "What quantities were ordered, invoiced, and received?",
+                [
+                    f"invoice.quantity={as_text(iq)}",
+                    f"purchase.quantity={as_text(pq)}",
+                    f"receiving.received_quantity={as_text(rq)}",
+                ],
+                item,
+            )
+        if ip != pp:
+            fail(
+                "invoice_unit_price",
+                f"line {item} unit prices differ",
+                "Which unit price is authoritative for this line?",
+                [f"invoice.unit_price={as_text(ip)}", f"purchase.unit_price={as_text(pp)}"],
+                item,
+            )
+        amount = iq * ip
+        for role, row in (("invoice", inv_row), ("purchase", pur_row), ("receiving", rec_row)):
+            stated = _declared(
+                row,
+                {},
+                "amount",
+                ("line_amount", "line_total", "extended_amount"),
+                f"{role} line {item} amount",
+                "invoice_amount",
+            )
+            if stated is not None:
+                if stated != amount:
+                    fail(
+                        "invoice_amount",
+                        f"{role} line {item} amount does not match quantity x unit_price",
+                        "What is the correct line amount?",
+                        [
+                            f"{role}=item_id={item}",
+                            f"{role}.amount={as_text(stated)}",
+                            f"calculated={as_text(amount)}",
+                        ],
+                        item,
+                    )
+        lines.append(
+            {
+                "item_id": item,
+                "unit": _text(inv_row.get("unit")),
+                "quantity": as_text(iq),
+                "unit_price": as_text(ip),
+                "received_quantity": as_text(rq),
+                "amount": as_text(amount),
+            }
+        )
+        subtotal += amount
+    return lines, subtotal, {"header": header_compared, "lines": line_compared}
+
+
 async def _invoice_reconcile(
     inputs: Dict[str, Any], context: Dict[str, Any],
 ) -> Dict[str, Any]:
@@ -91,13 +796,55 @@ async def _invoice_reconcile(
         "purchase": inputs.get("purchase_order_fields") or {},
         "receiving": inputs.get("receiving_fields") or {},
     }
-    invoice_qty = _decimal(
-        _mapped(invoice, fields["invoice"], "quantity"), "invoice quantity")
-    received_qty = _decimal(
-        _mapped(receiving, fields["receiving"], "received_quantity"),
-        "received quantity")
-    unit_price = _decimal(
-        _mapped(invoice, fields["invoice"], "unit_price"), "invoice unit price")
+    split = "additional_receiving" in inputs
+    contributions = []
+    if split:
+        additional_receiving = inputs["additional_receiving"]
+        if (
+            not isinstance(additional_receiving, list)
+            or not additional_receiving
+            or len(additional_receiving) > 32
+        ):
+            raise NeedsContext({
+                "concept": "additional_receiving",
+                "reason": "additional_receiving must be a non-empty list of at most 32 receipts",
+                "question": "Which additional receiving receipts should be combined?",
+                "kind": "missing_evidence",
+            })
+        receiving_fields = fields["receiving"]
+        if not isinstance(receiving_fields, dict) or any(
+            not isinstance(key, str)
+            or not isinstance(value, str)
+            or value != key
+            for key, value in receiving_fields.items()
+        ):
+            raise NeedsContext({
+                "concept": "receiving_fields",
+                "reason": "additional_receiving requires string identity receiving_fields",
+                "question": "Which receiving field names identify the receiving fields?",
+                "kind": "missing_evidence",
+            })
+        receiving, contributions = _combine_receipts(
+            receiving, inputs["additional_receiving"], fields)
+    multiline = any(
+        key in payload
+        for role, payload in (
+            ("invoice", invoice),
+            ("purchase", purchase),
+            ("receiving", receiving),
+        )
+        for key in _field_keys(fields[role], "line_items")
+    )
+    if not multiline:
+        invoice_qty = _decimal(
+            _mapped(invoice, fields["invoice"], "quantity"),
+            "invoice quantity")
+        received_qty = _decimal(
+            _mapped(receiving, fields["receiving"], "received_quantity"),
+            "received quantity")
+        unit_price = _decimal(
+            _mapped(invoice, fields["invoice"], "unit_price"),
+            "invoice unit price")
     freight = _decimal(
         _mapped(invoice, fields["invoice"], "freight"), "invoice freight")
     currency = _text(
@@ -130,67 +877,300 @@ async def _invoice_reconcile(
             "checked_evidence": [f"po={po_id}", f"receiving_po={receiving_po}"],
             "kind": "missing_evidence",
         })
-    if invoice_qty != received_qty:
+    if multiline:
+        normalized_lines, subtotal, compared_fields = _match_invoice_lines(
+            invoice, purchase, receiving, fields, currency)
+        line_count = len(normalized_lines)
+    else:
+        compared_fields = _check_invoice_observations(
+            invoice, purchase, receiving, fields, currency, unit_price)
+        if invoice_qty != received_qty:
+            raise NeedsContext({
+                "concept": "invoice_quantity",
+                "reason": (
+                    f"invoice quantity {invoice_qty} differs from received "
+                    f"quantity {received_qty}"),
+                "question": (
+                    "The invoice does not match received quantities. Provide "
+                    "the authoritative corrected invoice."),
+                "next_retrieval": (
+                    "request the supplied corrected invoice version"),
+                "kind": "missing_evidence",
+                "waiting": {
+                    "state": "waiting_for_external",
+                    "party": "supplier",
+                    "resume_on": "corrected_invoice",
+                    "detail": "invoice/receiving quantity mismatch",
+                    "correlation_id": (
+                        f"invoice-correction:"
+                        f"{_text(_mapped(invoice, fields['invoice'], 'invoice_id')) or po_id}"),
+                },
+            })
+    invoice_fields = fields["invoice"]
+    tax_keys = _field_keys(invoice_fields, "tax_amount", "tax_total")
+    tax = _declared(
+        invoice, invoice_fields, "tax_amount", ("tax_total",),
+        "invoice tax amount", "invoice_tax")
+    if "tax" in invoice and "tax" not in tax_keys:
         raise NeedsContext({
-            "concept": "invoice_quantity",
+            "concept": "invoice_tax",
             "reason": (
-                f"invoice quantity {invoice_qty} differs from received "
-                f"quantity {received_qty}"),
+                "the invoice states a bare tax that is ambiguous between a "
+                "monetary amount and a rate"),
             "question": (
-                "The invoice does not match received quantities. Provide the "
-                "authoritative corrected invoice."),
-            "next_retrieval": "request the supplied corrected invoice version",
+                "Is the stated tax a monetary amount or a rate? Provide the "
+                "authoritative monetary tax amount."),
+            "next_retrieval": "read the authoritative invoice tax amount",
             "kind": "missing_evidence",
-            "waiting": {
-                "state": "waiting_for_external",
-                "party": "supplier",
-                "resume_on": "corrected_invoice",
-                "detail": "invoice/receiving quantity mismatch",
-                "correlation_id": (
-                    f"invoice-correction:"
-                    f"{_text(_mapped(invoice, fields['invoice'], 'invoice_id')) or po_id}"),
-            },
         })
-    total = (invoice_qty * unit_price + freight).quantize(Decimal("0.01"))
+    stated_total = _declared(
+        invoice, invoice_fields, "total", ("invoice_total", "declared_total"),
+        "invoice total", "invoice_total")
+
+    for canonical, aliases, label in (
+        ("adjustments",
+         ("adjustment", "adjustment_amount", "adjustment_total"),
+         "invoice adjustments"),
+        ("discount",
+         ("discounts", "discount_amount", "discount_total"),
+         "invoice discount"),
+    ):
+        amount = _declared(
+            invoice, invoice_fields, canonical, aliases, label,
+            "invoice_adjustment")
+        if amount:
+            raise NeedsContext({
+                "concept": "invoice_adjustment",
+                "reason": f"the {label} is nonzero ({amount})",
+                "question": (
+                    "How should the stated invoice adjustment or discount be "
+                    "reconciled?"),
+                "kind": "business_decision",
+            })
+
+    if _present(invoice, invoice_fields, "tax_rate",
+                "tax_percent", "tax_percentage") and tax is None:
+        raise NeedsContext({
+            "concept": "invoice_tax",
+            "reason": (
+                "the evidence states only a tax rate, not a monetary tax "
+                "amount"),
+            "question": "What is the authoritative monetary tax amount?",
+            "kind": "missing_evidence",
+        })
+
+    inclusive = False
+    inclusive_entries = _present(
+        invoice, invoice_fields, "is_inclusive_tax")
+    if inclusive_entries:
+        flags = []
+        for key, raw in inclusive_entries:
+            if not isinstance(raw, bool):
+                raise NeedsContext({
+                    "concept": "invoice_tax",
+                    "reason": f"the {key} flag is not an explicit boolean",
+                    "question": (
+                        "Is the monetary tax amount included in or added to "
+                        "the stated total?"),
+                    "kind": "missing_evidence",
+                })
+            flags.append(raw)
+        if any(flag != flags[0] for flag in flags[1:]):
+            raise NeedsContext({
+                "concept": "invoice_tax",
+                "reason": "conflicting inclusive-tax aliases",
+                "question": (
+                    "Is the monetary tax amount included in or added to the "
+                    "stated total?"),
+                "kind": "missing_evidence",
+            })
+        inclusive = flags[0]
+
+    if tax is not None:
+        _require_cent(tax, "invoice tax amount", "invoice_tax")
+        tax = tax.quantize(Decimal("0.01"))
+    if stated_total is not None:
+        _require_cent(stated_total, "invoice total", "invoice_total")
+
+    if inclusive and tax is None:
+        raise NeedsContext({
+            "concept": "invoice_tax",
+            "reason": "inclusive tax requires an explicit tax amount",
+            "question": "What is the authoritative invoice tax amount?",
+            "kind": "missing_evidence",
+        })
+
+    if multiline:
+        base = subtotal + freight
+    else:
+        base = invoice_qty * unit_price + freight
+    item_subtotal = base - freight
+    stated_item_subtotal = _declared(
+        invoice, invoice_fields, "item_subtotal",
+        ("sub_total", "subtotal"), "invoice item subtotal",
+        "invoice_item_subtotal")
+    if stated_item_subtotal is not None:
+        _require_cent(
+            stated_item_subtotal, "invoice item subtotal",
+            "invoice_item_subtotal")
+        if stated_item_subtotal != item_subtotal:
+            raise NeedsContext({
+                "concept": "invoice_item_subtotal",
+                "reason": (
+                    f"the invoice item subtotal {stated_item_subtotal} does "
+                    f"not match quantity x unit price {item_subtotal} before "
+                    "freight"),
+                "question": (
+                    "What is the authoritative invoice item subtotal?"),
+                "checked_evidence": [
+                    f"item_subtotal={stated_item_subtotal}",
+                    f"calculated={item_subtotal}",
+                ],
+                "kind": "missing_evidence",
+            })
+    tax_for_total = tax if tax is not None else Decimal("0")
+
+    def _raise_total_context(reason, question, checked_evidence=None):
+        context = {
+            "concept": "invoice_total",
+            "reason": reason,
+            "question": question,
+            "kind": "missing_evidence",
+        }
+        if checked_evidence is not None:
+            context["checked_evidence"] = checked_evidence
+        raise NeedsContext(context)
+
+    if multiline and stated_total is None:
+        _raise_total_context(
+            "multiline invoices require a stated invoice total",
+            "What is the authoritative stated invoice total?",
+        )
+
+    if inclusive:
+        if stated_total is None:
+            _raise_total_context(
+                "inclusive tax requires a stated invoice total",
+                "What is the authoritative stated invoice total?",
+            )
+        if base != stated_total:
+            _raise_total_context(
+                (f"inclusive tax requires base {base} to equal stated "
+                 f"total {stated_total}"),
+                ("Can a reviewer check the difference between the taxable "
+                 "base and the stated invoice total?"),
+                [f"base={base}", f"total={stated_total}"],
+            )
+        if tax_for_total > base:
+            raise NeedsContext({
+                "concept": "invoice_tax",
+                "reason": (
+                    f"included tax {tax_for_total} exceeds base {base}"),
+                "question": "What is the authoritative invoice tax amount?",
+                "kind": "missing_evidence",
+            })
+        total = stated_total.quantize(Decimal("0.01"))
+    elif stated_total is None:
+        if tax_for_total != 0:
+            _raise_total_context(
+                "a nonzero tax requires a stated invoice total",
+                "What is the authoritative stated invoice total?",
+            )
+        total = base.quantize(Decimal("0.01"))
+    else:
+        expected = base + tax_for_total
+        if expected != stated_total:
+            _raise_total_context(
+                (f"base {base} plus tax {tax_for_total} does not equal "
+                 f"stated total {stated_total}"),
+                ("Can a reviewer check the difference between the computed "
+                 "total and the stated invoice total?"),
+                [
+                    f"base={base}",
+                    f"tax={tax_for_total}",
+                    f"total={stated_total}",
+                ],
+            )
+        total = stated_total.quantize(Decimal("0.01"))
+
     actual_invoice_id = _text(
         _mapped(invoice, fields["invoice"], "invoice_id"))
     invoice_id = actual_invoice_id or po_id
     vendor_id = _text(_mapped(purchase, fields["purchase"], "vendor_id"))
     account = _text(_mapped(invoice, fields["invoice"], "account"))
     period = _text(_mapped(invoice, fields["invoice"], "period"))
-    bill = {
-        "vendor_id": vendor_id,
-        "po_id": po_id,
-        "invoice_id": invoice_id,
-        "quantity": str(invoice_qty),
-        "unit_price": str(unit_price),
-        "freight": str(freight),
-        "currency": currency,
-        "total": str(total),
-    }
-    if account:
-        bill["account"] = account
-    if period:
-        bill["period"] = period
+    treatment = "included" if inclusive else "added"
+    tax_data = {}
+    if tax is not None:
+        tax_data = {
+            "tax_amount": str(tax),
+            "tax_included": inclusive,
+            "is_inclusive_tax": inclusive,
+            "tax_treatment": treatment,
+        }
+    bill = None
+    if not multiline:
+        bill = {
+            "vendor_id": vendor_id,
+            "po_id": po_id,
+            "invoice_id": invoice_id,
+            "quantity": str(invoice_qty),
+            "unit_price": str(unit_price),
+            "freight": str(freight),
+            "currency": currency,
+            "total": str(total),
+        }
+        bill.update(tax_data)
+        if account:
+            bill["account"] = account
+        if period:
+            bill["period"] = period
     po_label = (
         f" for purchase order {_compact_id(po_id)}" if po_id else "")
     invoice_label = (
         f"Invoice {_compact_id(actual_invoice_id)}"
         if actual_invoice_id else "Invoice")
-    result_label = _label(
-        f"{invoice_label}{po_label}: quantity {invoice_qty}, "
-        f"unit price {unit_price}, freight {freight}, total")
+    tax_label = (
+        f", tax {tax} {treatment}" if tax is not None else "")
+    if multiline:
+        result_label = _label(
+            f"{invoice_label}{po_label}: {line_count} line items, "
+            f"freight {freight}{tax_label}, total")
+        summary = (
+            f"reconciled {line_count} invoice line items to total {total} "
+            f"{currency} against received quantities{tax_label}")
+        quantities = {}
+        line_data = {
+            "line_items": normalized_lines,
+            "line_count": line_count,
+        }
+        bill_entry = {}
+    else:
+        result_label = _label(
+            f"{invoice_label}{po_label}: quantity {invoice_qty}, "
+            f"unit price {unit_price}, freight {freight}{tax_label}, total")
+        summary = (
+            f"reconciled invoice total {total} {currency} against received "
+            f"quantity {received_qty}")
+        quantities = {
+            "invoice_quantity": str(invoice_qty),
+            "received_quantity": str(received_qty),
+        }
+        line_data = {
+            "quantity": str(invoice_qty),
+            "unit_price": str(unit_price),
+        }
+        bill_entry = {"bill": bill}
+    if split:
+        summary = f"{summary} from {len(contributions)} receipts"
     return {
         "status": "applied",
         "result_label": result_label,
-        "summary": (
-            f"reconciled invoice total {total} {currency} against received "
-            f"quantity {received_qty}"),
+        "summary": summary,
         "value": str(total),
         "unit": currency,
         "currency": currency,
-        "invoice_quantity": str(invoice_qty),
-        "received_quantity": str(received_qty),
+        **quantities,
         "purchase_order_id": po_id or None,
         "receiving_purchase_order_id": receiving_po or None,
         "verification": {
@@ -202,9 +1182,10 @@ async def _invoice_reconcile(
         },
         "data": {
             "total": str(total),
+            "item_subtotal": format(base - freight, "f"),
             "currency": currency,
-            "quantity": str(invoice_qty),
-            "unit_price": str(unit_price),
+            **({"receipt_contributions": contributions} if split else {}),
+            **line_data,
             "freight": str(freight),
             "vendor_id": vendor_id,
             "po_id": po_id,
@@ -213,9 +1194,17 @@ async def _invoice_reconcile(
                 _mapped(invoice, fields["invoice"], "version")),
             "receiving_version": _text(
                 _mapped(receiving, fields["receiving"], "version")),
-            "bill": bill,
+            **bill_entry,
+            "compared_fields": compared_fields,
+            **tax_data,
         },
         "evidence_refs": [
+            *[
+                {"kind": "purchase_receive",
+                 "resource_id": contribution["receive_id"],
+                 "version": contribution["version"]}
+                for contribution in contributions
+            ],
             {"kind": "bookkeeping_reconciliation",
              "resource_id": _text(
                  _mapped(invoice, fields["invoice"], "resource_id"))

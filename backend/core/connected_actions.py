@@ -20,7 +20,7 @@ import logging
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Mapping, Optional
 
 from core.action_registry import action_registry, register_action
 from core.commercial_readback import (
@@ -996,6 +996,143 @@ async def crm_get_record(args: Dict[str, Any], context: Dict[str, Any]):
                 fields=data if isinstance(data, dict) else [])}
 
 
+async def _read_purchase_document(
+    args: Dict[str, Any],
+    context: Dict[str, Any],
+    *,
+    action: str,
+    parameter: str,
+    kind: str,
+    service_method: str,
+):
+    """Shared read path for a single Zoho Inventory purchase document."""
+    ids = _ids(args, context)
+
+    resource_id = args.get(parameter)
+    organization_id = args.get("organization_id")
+    if not resource_id or not organization_id:
+        return _error(
+            "zoho_inventory", action, "invalid_request",
+            f"{parameter} and organization_id are required")
+
+    context_organization_id = (
+        ids.get("organization_id") or context.get("organization_id"))
+    if (context_organization_id
+            and str(context_organization_id) != str(organization_id)):
+        return _error(
+            "zoho_inventory", action, "context_mismatch",
+            "organization_id does not match the active context")
+
+    user_id = context.get("user_id") or context.get("employee_id")
+    if not user_id:
+        return _error(
+            "zoho_inventory", action, "missing_user",
+            "No active user for this read")
+
+    from integrations.zoho_inventory_service import zoho_inventory_service
+
+    token = await zoho_inventory_service._get_active_token(
+        ids["tenant_id"], user_id=user_id)
+    if not token:
+        return _error(
+            "zoho_inventory", action, "auth_unavailable",
+            "No active access token for this user", reconnect=True)
+
+    if service_method == "get_purchase_receive":
+        record = await zoho_inventory_service.get_purchase_receive(
+            resource_id,
+            token=token,
+            organization_id=organization_id,
+            tenant_id=ids["tenant_id"],
+        )
+    elif service_method == "get_purchase_order":
+        record = await zoho_inventory_service.get_purchase_order(
+            resource_id,
+            token=token,
+            organization_id=organization_id,
+            tenant_id=ids["tenant_id"],
+        )
+    else:
+        raise ValueError("unsupported purchase document read")
+
+    if record.get("error"):
+        return _error(
+            "zoho_inventory", action, "provider_error",
+            str(record["error"]))
+
+    return {
+        "status": "success",
+        "provider": "zoho_inventory",
+        "data": record,
+        "read_receipt": _receipt(
+            "zoho_inventory",
+            action,
+            resource_id=resource_id,
+            coverage="single",
+            account_id=organization_id,
+            kind=kind,
+            fields=record,
+        ),
+    }
+
+
+@register_action(
+    "connected.inventory.get_purchase_receive",
+    description=("Read one purchase receive from Zoho Inventory. The "
+                 "reported status is an observation, not proof of delivery "
+                 "or payment."),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "receive_id": {"type": "string"},
+            "organization_id": {"type": "string"},
+        },
+        "required": ["receive_id", "organization_id"],
+    },
+    effects=[{"effect": "read"}],
+)
+async def inventory_get_purchase_receive(
+    args: Dict[str, Any], context: Dict[str, Any]
+):
+    """Read one purchase receive; status is not proof of delivery or payment."""
+    return await _read_purchase_document(
+        args,
+        context,
+        action="get_purchase_receive",
+        parameter="receive_id",
+        kind="purchase_receive",
+        service_method="get_purchase_receive",
+    )
+
+
+@register_action(
+    "connected.inventory.get_purchase_order",
+    description=("Read one purchase order from Zoho Inventory. The "
+                 "reported status is an observation, not proof of "
+                 "fulfillment or payment."),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "purchaseorder_id": {"type": "string"},
+            "organization_id": {"type": "string"},
+        },
+        "required": ["purchaseorder_id", "organization_id"],
+    },
+    effects=[{"effect": "read"}],
+)
+async def inventory_get_purchase_order(
+    args: Dict[str, Any], context: Dict[str, Any]
+):
+    """Read one purchase order; status is not proof of fulfillment or payment."""
+    return await _read_purchase_document(
+        args,
+        context,
+        action="get_purchase_order",
+        parameter="purchaseorder_id",
+        kind="purchase_order",
+        service_method="get_purchase_order",
+    )
+
 @register_action(
     "brennan.inventory.check_stock",
     description="Read observed stock for one item. Observation is not a reservation.",
@@ -1053,6 +1190,189 @@ async def books_get_bill(args: Dict[str, Any], context: Dict[str, Any]):
                 account_id=args["organization_id"],
                 kind="bill",
                 fields=data if isinstance(data, dict) else [])}
+
+
+def _supplier_ctx(context: Any, key: str) -> Any:
+    return (context.get(key) if isinstance(context, Mapping)
+            else getattr(context, key, None))
+
+
+def _supplier_is_id(value: Any) -> bool:
+    return (isinstance(value, str) and value.isascii()
+            and value.isdigit() and bool(value))
+
+
+def _supplier_review(message: str) -> Dict[str, Any]:
+    result = _error("zoho_books", "review_supplier_bill", "review_required",
+                    message)
+    review_code = {
+        "bill total does not reconcile": "bill_total_mismatch",
+        "bill sub_total does not match line items": "bill_subtotal_mismatch",
+        "The tax amounts on the bill do not add up to its stated tax total.": "bill_tax_breakdown_mismatch",
+        "order sub_total does not match line items": "order_subtotal_mismatch",
+        "order tax_total conflicts with bill": "order_tax_total_mismatch",
+        "order is_inclusive_tax conflicts with bill": "order_is_inclusive_tax_mismatch",
+        "order shipping_charge conflicts with bill": "order_shipping_charge_mismatch",
+        "order total conflicts with bill": "order_total_mismatch",
+        "order received quantity does not match order quantity": "order_received_quantity_mismatch",
+        "purchase order bills require review": "order_bill_link_mismatch",
+        "purchase order linked bill total requires review": "order_bill_link_mismatch",
+        "purchase order purchasereceives require review": "order_receipt_link_mismatch",
+        "receipt bill link requires review": "receipt_bill_link_mismatch",
+        "receipt linked bill total requires review": "receipt_bill_total_mismatch",
+        "bill purchase order line link requires review": "bill_order_line_link",
+        "receipt bill line link requires review": "receipt_bill_line_link",
+        "void supplier receipt or linked bill": "receipt_void",
+        "receipt quantity total requires review": "receipt_quantity_total_mismatch",
+        "duplicate receipt line identifier, check original receiving records": "receipt_line_identity",
+        "malformed receipt line identifier, check original receiving records": "receipt_line_identity",
+        "duplicate bill line identifier, check original bill records": "bill_line_identity",
+        "malformed bill line identifier, check original bill records": "bill_line_identity",
+        "duplicate order line identifier, check original order records": "order_line_identity",
+        "malformed order line identifier, check original order records": "order_line_identity",
+    }.get(message)
+    if review_code is not None:
+        result["review_code"] = review_code
+    return result
+
+
+def _supplier_version(record: Mapping[str, Any]) -> str:
+    receipt = record.get("read_receipt")
+    version = receipt.get("version") if isinstance(receipt, Mapping) else None
+    return str(record.get("last_modified_time") or version or "")
+
+
+@register_action(
+    "connected.books.review_supplier_bill",
+    description=("Review a Zoho Books supplier bill against its purchase order "
+                 "and purchase receives without writing to Zoho."),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "organization_id": {"type": "string"},
+            "bill_id": {"type": "string"},
+            "purchaseorder_id": {"type": "string"},
+            "receive_ids": {"type": "array", "items": {"type": "string",
+                "pattern": "^[0-9]+$"}, "minItems": 1, "maxItems": 33,
+                "uniqueItems": True},
+        },
+        "required": ["organization_id", "bill_id", "purchaseorder_id",
+                     "receive_ids"],
+    },
+    effects=[{"effect": "read"}],
+)
+async def books_review_supplier_bill(args: Dict[str, Any],
+                                     context: Any) -> Dict[str, Any]:
+    from core.assignment_executor import NeedsContext
+
+    org = args.get("organization_id")
+    bill_id = args.get("bill_id")
+    po_id = args.get("purchaseorder_id")
+    receive_ids = args.get("receive_ids")
+    if not all(_supplier_is_id(value) for value in (org, bill_id, po_id)):
+        return _supplier_review("IDs must be strict ASCII digit strings.")
+    if (not isinstance(receive_ids, list) or not 1 <= len(receive_ids) <= 33
+            or not all(_supplier_is_id(value) for value in receive_ids)
+            or len(set(receive_ids)) != len(receive_ids)):
+        return _supplier_review(
+            "receive_ids must be 1 to 33 unique digit strings.")
+    if not (_supplier_ctx(context, "user_id")
+            or _supplier_ctx(context, "employee_id")):
+        return _supplier_review("A user_id or employee_id is required.")
+    context_org = _supplier_ctx(context, "organization_id")
+    if context_org not in (None, "") and context_org != org:
+        return _supplier_review(
+            "Context organization_id conflicts with the request.")
+
+    calls = [(books_get_bill, {"organization_id": org, "bill_id": bill_id}),
+             (inventory_get_purchase_order,
+              {"organization_id": org, "purchaseorder_id": po_id})]
+    calls += [(inventory_get_purchase_receive,
+               {"organization_id": org, "receive_id": receive_id})
+              for receive_id in receive_ids]
+    records = []
+    for function, payload in calls:
+        try:
+            result = await function(payload, context)
+        except Exception:
+            return _error("zoho_books", "review_supplier_bill",
+                          "provider_error",
+                          "Supplier bill evidence could not be read.")
+        if not isinstance(result, dict):
+            return _supplier_review(
+                "Supplier bill evidence could not be read.")
+        if result.get("status") != "success":
+            return result
+        data = result.get("data")
+        if not isinstance(data, dict):
+            return _supplier_review("Supplier bill evidence is incomplete.")
+        record = dict(data)
+        record["read_receipt"] = result.get("read_receipt")
+        records.append(record)
+
+    bill, order, receipts = records[0], records[1], records[2:]
+    checks = [("bill_id", bill_id, bill), ("purchaseorder_id", po_id, order)]
+    checks += [("receive_id", rid, rec)
+               for rid, rec in zip(receive_ids, receipts)]
+    for key, resource_id, record in checks:
+        if str(record.get(key)) != resource_id:
+            return _supplier_review(
+                "Returned resource id does not match the request.")
+        read_receipt = record.get("read_receipt")
+        if (record.get("organization_id") not in (None, "", org)
+                or not isinstance(read_receipt, Mapping)
+                or str(read_receipt.get("account_id")) != org
+                or str(read_receipt.get("resource_id")) != resource_id):
+            return _supplier_review(
+                "Returned organization or read receipt does not match.")
+
+    sources = [
+        {"kind": "bill", "resource_id": bill_id,
+         "version": _supplier_version(bill)},
+        {"kind": "purchase_order", "resource_id": po_id,
+         "version": _supplier_version(order)},
+    ] + [
+        {"kind": "purchase_receive", "resource_id": rid,
+         "version": _supplier_version(rec)}
+        for rid, rec in zip(receive_ids, receipts)
+    ]
+
+    try:
+        from core.zoho_supplier_review import normalize_supplier_evidence
+        from core import assignment_invoice
+        inputs = normalize_supplier_evidence(bill, order, receipts, org)
+        reconciled = await assignment_invoice._invoice_reconcile(inputs, context)
+    except NeedsContext as exc:
+        gap = getattr(exc, "gap", None)
+        question = getattr(gap, "question", None)
+        if question is None and isinstance(gap, Mapping):
+            question = gap.get("question")
+        return _supplier_review(str(question or gap or exc
+                                     or "Additional context is required."))
+    except ValueError as exc:
+        return _supplier_review(str(exc) or "Supplier evidence requires review.")
+    except Exception:
+        return _supplier_review(
+            "Supplier bill could not be reconciled for review.")
+    if (not isinstance(reconciled, dict)
+            or reconciled.get("status") != "applied"
+            or not isinstance(reconciled.get("data"), dict)):
+        return _supplier_review("Supplier bill reconciliation requires review.")
+
+    summary = reconciled.get("summary")
+    fields = {key: value for key, value in reconciled["data"].items()
+              if key != "bill"}
+    for key in ("raw_bill", "raw_order", "raw_receipts", "records"):
+        fields.pop(key, None)
+    fields.update(sources=sources, summary=summary)
+    return {"status": "success", "data": fields, "provider": "zoho_books",
+            "review_result": {"value": fields["total"],
+                              "unit": fields["currency"],
+                              "sources": sources},
+            "read_receipt": _receipt(
+                "zoho_books", "review_supplier_bill", resource_id=bill_id,
+                version=sources[0]["version"], coverage="single",
+                fields=fields, account_id=org, kind="supplier_bill_review")}
 
 
 @register_action(

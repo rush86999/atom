@@ -14,6 +14,7 @@ jest.mock("@/lib/assignment-api", () => ({
   advanceAssignment: jest.fn(),
   getAssignment: jest.fn(),
   resumeAssignment: jest.fn(),
+  recheckAssignmentRead: jest.fn(),
   cancelAssignment: jest.fn(),
   resolveAssignmentGap: jest.fn(),
   recordAssignmentResponse: jest.fn(),
@@ -40,6 +41,7 @@ import {
   resolveAssignmentGap,
   resumeAssignment,
   uploadAssignmentSource,
+  recheckAssignmentRead,
 } from "@/lib/assignment-api";
 import { AssignmentPanel } from "../AssignmentPanel";
 import { apiClient } from "@/lib/api-client";
@@ -58,6 +60,38 @@ const sourceOptionKey = (
   source: string,
   externalId: string,
 ) => JSON.stringify([datasetName || "", sheet || "", source, externalId]);
+function connectedReadPlanningError(
+  shape: "direct" | "technical" | "detail" | "technical-detail",
+  status = 422,
+  code = "connected_read_planning_unavailable",
+): any {
+  const payload = { error: code, message: "No records were read." };
+  const data = shape === "detail" || shape === "technical-detail"
+    ? { detail: payload }
+    : payload;
+  const error: any = new Error("No records were read.");
+  if (shape === "technical" || shape === "technical-detail") {
+    error.technical = { response: { status, data } };
+  } else {
+    error.response = { status, data };
+  }
+  return error;
+}
+function cancelledEmployeeLaunch(request: any): any {
+  const result = launchResult(request);
+  result.data.launch_kind = "employee_objective";
+  result.data.cancelled = true;
+  result.data.status = "cancelled";
+  result.data.original_effect = "none";
+  result.data.run_id = null;
+  result.data.launch_verification.effect_scope = "request_cancellation";
+  return result;
+}
+function existingEmployeeLaunch(request: any): any {
+  const result = launchResult(request);
+  result.data.launch_kind = "employee_objective";
+  return result;
+}
 
 const detail = {
   run_id: "run-1",
@@ -2756,6 +2790,118 @@ test("employee-decides starts objective-only work without a supplied DAG", async
 });
 
 
+test.each([
+  "direct",
+  "technical",
+  "detail",
+  "technical-detail",
+] as const)(
+  "employee objective connected-read 422 (%s) verifies discard and keeps the draft",
+  async (shape) => {
+    (apiClient.post as jest.Mock)
+      .mockRejectedValueOnce(connectedReadPlanningError(shape))
+      .mockImplementationOnce(async (_url, request) =>
+        cancelledEmployeeLaunch(request));
+    render(<AssignmentPanel />);
+    await screen.findByTestId("assignment-start");
+    fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+      target: { value: "Review the connected records" },
+    });
+    fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+    const start = screen.getByTestId("assignment-start-button");
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+
+    await screen.findByText("No records were read.");
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(2));
+    const submit = (apiClient.post as jest.Mock).mock.calls[0];
+    const discard = (apiClient.post as jest.Mock).mock.calls[1];
+    expect(submit[0]).toBe("/api/assignments/from-objective");
+    expect(discard[0]).toBe("/api/assignments/from-objective/cancel-launch");
+    expect(discard[1]).toEqual(submit[1]);
+    expect(discard[2]).toEqual({ timeout: 60000, retry: false });
+    expect(readLaunchIntent(launchScope)).toBeNull();
+    expect(screen.getByTestId("assignment-objective-input"))
+      .toHaveValue("Review the connected records");
+    expect(screen.queryByText(
+      "An original task submission needs confirmation"))
+      .not.toBeInTheDocument();
+    expect(start).toBeEnabled();
+  }
+);
+
+test.each([
+  ["a different status", 409, "connected_read_planning_unavailable"],
+  ["a different code", 422, "another_error"],
+])(
+  "employee objective %s keeps pending without discarding",
+  async (_label, status, code) => {
+    (apiClient.post as jest.Mock)
+      .mockRejectedValueOnce(connectedReadPlanningError("direct", status, code));
+    render(<AssignmentPanel />);
+    await screen.findByTestId("assignment-start");
+    fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+      target: { value: "Keep this ambiguous request" },
+    });
+    fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+    const start = screen.getByTestId("assignment-start-button");
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+
+    await screen.findByText("No records were read.");
+    expect(apiClient.post).toHaveBeenCalledTimes(1);
+    expect(readLaunchIntent(launchScope)).not.toBeNull();
+    expect(screen.getByText(
+      "An original task submission needs confirmation")).toBeInTheDocument();
+    expect(start).toBeDisabled();
+  }
+);
+
+test("employee objective connected-read 422 keeps pending when discard fails", async () => {
+  (apiClient.post as jest.Mock)
+    .mockRejectedValueOnce(connectedReadPlanningError("direct"))
+    .mockRejectedValueOnce(new Error("cancellation unknown"));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Keep this request while cancellation is unknown" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+
+  await screen.findByText("cancellation unknown");
+  expect(apiClient.post).toHaveBeenCalledTimes(2);
+  expect(readLaunchIntent(launchScope)).not.toBeNull();
+  expect(screen.getByText(
+    "An original task submission needs confirmation")).toBeInTheDocument();
+  expect(start).toBeDisabled();
+});
+
+test("employee objective connected-read 422 keeps pending when discard finds a task", async () => {
+  (apiClient.post as jest.Mock)
+    .mockRejectedValueOnce(connectedReadPlanningError("technical"))
+    .mockImplementationOnce(async (_url, request) =>
+      existingEmployeeLaunch(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Keep this request when the task already started" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+
+  await screen.findByText("No records were read.");
+  expect(apiClient.post).toHaveBeenCalledTimes(2);
+  expect(readLaunchIntent(launchScope)).not.toBeNull();
+  expect(screen.getByText(
+    "An original task submission needs confirmation")).toBeInTheDocument();
+  expect(start).toBeDisabled();
+});
+
 test("answers an open prerequisite with the selected authorized source", async () => {
   (getAssignment as jest.Mock).mockResolvedValue({
     ...detail,
@@ -2805,6 +2951,92 @@ test("answers an open prerequisite with the selected authorized source", async (
   // The source route owns the same-task continuation; a second client
   // advance would duplicate that consumer call.
   expect(advanceAssignment).not.toHaveBeenCalled();
+});
+
+
+test("a business decision question opens the real controls instead of a source", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "receipts",
+    sheet: "Samples",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "receipt-1",
+    source_version: "v1",
+  }]);
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    open_gaps: [{
+      question_id: "q-decision",
+      question: "Which receipt ID belongs to this business decision?",
+      reason: "The business decision needs a receipt ID",
+      next_retrieval: "ask the owner",
+      resolver: "owner",
+      kind: "business_decision",
+    }],
+    employee_job: {
+      ...detail.employee_job,
+      open_obligations: [{
+        question_id: "q-decision",
+        question: "Which receipt ID belongs to this business decision?",
+        kind: "business_decision",
+      }],
+    },
+  });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const review = await screen.findByTestId("assignment-review-question");
+  expect(review).toHaveTextContent("Review question");
+  expect(screen.queryByTestId("assignment-answer-source-select"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-use-source"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-use-source-for-new-quote"))
+    .not.toBeInTheDocument();
+
+  const gap = document.getElementById(
+    "assignment-question-q-decision") as HTMLElement;
+  expect(gap).not.toBeNull();
+  expect(within(gap).getByLabelText("Gap answer")).toBeInTheDocument();
+  expect(gap).not.toHaveFocus();
+  fireEvent.click(review);
+  await waitFor(() => expect(gap).toHaveFocus());
+});
+
+
+test("an open gap does not repeat its reason as Next but keeps a distinct next step", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    open_gaps: [
+      {
+        question_id: "q-reason",
+        question: "Which receipt applies?",
+        reason: "missing receipt ID",
+        next_retrieval: "  missing receipt ID  ",
+        resolver: "owner",
+        kind: "missing_evidence",
+      },
+      {
+        question_id: "q-next",
+        question: "Who approved the receipt?",
+        reason: "missing approval",
+        next_retrieval: "ask the owner",
+        kind: "missing_evidence",
+      },
+    ],
+  });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  await screen.findByTestId("assignment-detail");
+  await waitFor(() => expect(
+    document.getElementById("assignment-question-q-reason")).not.toBeNull());
+
+  const repeated = document.getElementById(
+    "assignment-question-q-reason") as HTMLElement;
+  expect(repeated.textContent).not.toContain("Next:");
+  expect(repeated.textContent?.match(/missing receipt ID/g)).toHaveLength(1);
+
+  const distinct = document.getElementById(
+    "assignment-question-q-next") as HTMLElement;
+  expect(distinct.textContent).toContain(
+    "missing approval · Next: ask the owner");
 });
 
 
@@ -5178,6 +5410,512 @@ test.each(["none", "reorder", "removed"])(
     }
   },
 );
+test("employee opts into exactly one connected read and can clear the choice", async () => {
+  const action = "connected.books.review_supplier_bill";
+  (listAssignmentSources as jest.Mock).mockResolvedValue([]);
+  (apiClient.get as jest.Mock).mockImplementation(async (path) =>
+    path === "/api/assignments/connected-reads" ? { data: { actions: [
+      { action, description: "Review a supplier bill", parameters_schema: {
+        required: ["bill_id", "receive_ids"],
+        properties: { bill_id: { type: "string" }, receive_ids: { type: "array" } },
+      } },
+      { action: "connected.inventory.get_purchase_order" },
+    ] } } : { data: { scope: launchScope } });
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  const user = userEvent.setup();
+  render(<AssignmentPanel />);
+  await user.type(screen.getByTestId("assignment-objective-input"), "Review bill 501 for organization 123 against order 601 and receipt 11");
+  await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  expect((apiClient.get as jest.Mock).mock.calls.some(([path]) =>
+    path === "/api/assignments/connected-reads")).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Add a connected read" }));
+  const picker = await screen.findByLabelText("Connected read");
+  expect(picker).toHaveValue("");
+  await user.selectOptions(picker, action);
+  expect(screen.getByText("receive_ids")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Clear" }));
+  expect(picker).toHaveValue("");
+  await user.selectOptions(picker, action);
+  await user.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
+  const [path, body] = (apiClient.post as jest.Mock).mock.calls[0];
+  expect(path).toBe("/api/assignments/from-objective");
+  expect(body.authorized_actions).toEqual(["retrieve", "calculate", action]);
+  expect(body.sources).toEqual([]);
+});
+
+test("a connected read ignores the populated workspace default source", async () => {
+  const action = "connected.books.review_supplier_bill";
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "supplier-invoices",
+      sheet: "Invoices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "invoice-drive-1",
+      source_version: "v1",
+    },
+    {
+      dataset_name: "price-list",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "price-drive-1",
+      source_version: "v1",
+    },
+  ]);
+  (apiClient.get as jest.Mock).mockImplementation(async (path) =>
+    path === "/api/assignments/connected-reads"
+      ? { data: { actions: [{ action }] } }
+      : { data: { scope: launchScope } });
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  const user = userEvent.setup();
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() => expect(screen.getByTestId("assignment-source-select"))
+    .toHaveValue(sourceOptionKey("supplier-invoices", "Invoices", "onedrive", "invoice-drive-1")));
+  await user.type(screen.getByTestId("assignment-objective-input"),
+    "Review supplier bill 501 against receipt 11");
+  await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  const checklist = await screen.findByTestId("assignment-source-checklist");
+  const checkboxStates = () => within(checklist).getAllByRole("checkbox")
+    .map((checkbox) => (checkbox as HTMLInputElement).checked);
+  expect(checkboxStates()).toEqual([true, false]);
+
+  await user.click(screen.getByRole("button", { name: "Add a connected read" }));
+  const picker = await screen.findByLabelText("Connected read");
+  await user.selectOptions(picker, action);
+  expect(checkboxStates()).toEqual([false, false]);
+
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-start-button")).toBeEnabled());
+  await user.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
+  const [path, body] = (apiClient.post as jest.Mock).mock.calls[0];
+  expect(path).toBe("/api/assignments/from-objective");
+  expect(body.sources).toEqual([]);
+  expect(body.authorized_actions).toEqual(["retrieve", "calculate", action]);
+});
+
+test("a connected read preserves explicit choices and manual deselection across refresh and a fresh task", async () => {
+  const action = "connected.books.review_supplier_bill";
+  const first = {
+    dataset_name: "first-report",
+    sheet: "Main",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "first-1",
+    source_version: "v1",
+  };
+  const second = {
+    dataset_name: "second-report",
+    sheet: "Main",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "second-1",
+    source_version: "v1",
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([first, second]);
+  (apiClient.get as jest.Mock).mockImplementation(async (path) =>
+    path === "/api/assignments/connected-reads"
+      ? { data: { actions: [{ action }] } }
+      : { data: { scope: launchScope } });
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  const sourceCheckbox = (name: string) =>
+    screen.getByTestId(`assignment-source-checkbox-${name}`) as HTMLInputElement;
+  const waitForCatalog = () =>
+    waitFor(() => expect(screen.getByRole(
+      "button", { name: "Refresh data" })).toBeEnabled());
+  const user = userEvent.setup();
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() => expect(screen.getByTestId("assignment-source-select"))
+    .toHaveValue(sourceOptionKey(first.dataset_name, first.sheet, first.source, first.external_id)));
+  await user.type(screen.getByTestId("assignment-objective-input"),
+    "Review the chosen supplier files");
+  await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  await screen.findByTestId("assignment-source-checklist");
+  expect(sourceCheckbox("first-report")).toBeChecked();
+  expect(sourceCheckbox("second-report")).not.toBeChecked();
+
+  await user.click(sourceCheckbox("second-report"));
+  expect(sourceCheckbox("first-report")).toBeChecked();
+  expect(sourceCheckbox("second-report")).toBeChecked();
+
+  await user.click(screen.getByRole("button", { name: "Add a connected read" }));
+  const picker = await screen.findByLabelText("Connected read");
+  await user.selectOptions(picker, action);
+  expect(sourceCheckbox("first-report")).not.toBeChecked();
+  expect(sourceCheckbox("second-report")).toBeChecked();
+
+  let resolveRefresh!: (rows: any[]) => void;
+  (listAssignmentSources as jest.Mock).mockReturnValueOnce(
+    new Promise<any[]>((resolve) => { resolveRefresh = resolve; }));
+  await user.click(screen.getByRole("button", { name: "Refresh data" }));
+  await act(async () => { resolveRefresh([first, second]); });
+  await waitForCatalog();
+  expect(sourceCheckbox("first-report")).not.toBeChecked();
+  expect(sourceCheckbox("second-report")).toBeChecked();
+
+  await user.click(sourceCheckbox("second-report"));
+  expect(sourceCheckbox("second-report")).not.toBeChecked();
+
+  let resolveDeselectRefresh!: (rows: any[]) => void;
+  (listAssignmentSources as jest.Mock).mockReturnValueOnce(
+    new Promise<any[]>((resolve) => { resolveDeselectRefresh = resolve; }));
+  await user.click(screen.getByRole("button", { name: "Refresh data" }));
+  await act(async () => { resolveDeselectRefresh([first, second]); });
+  await waitForCatalog();
+  expect(sourceCheckbox("first-report")).not.toBeChecked();
+  expect(sourceCheckbox("second-report")).not.toBeChecked();
+
+  await user.click(sourceCheckbox("second-report"));
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-start-button")).toBeEnabled());
+  await user.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
+  const firstBody = (apiClient.post as jest.Mock).mock.calls[0][1];
+  expect(firstBody.sources).toEqual([
+    expect.objectContaining({ dataset_name: "second-report", sheet: "Main" }),
+  ]);
+
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-objective-input")).toHaveValue(""));
+  await user.type(screen.getByTestId("assignment-objective-input"),
+    "Start a fresh connected review");
+  await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  await user.click(screen.getByRole("button", { name: "Add a connected read" }));
+  const freshPicker = await screen.findByLabelText("Connected read");
+  await user.selectOptions(freshPicker, action);
+  expect(sourceCheckbox("first-report")).not.toBeChecked();
+  expect(sourceCheckbox("second-report")).not.toBeChecked();
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-start-button")).toBeEnabled());
+  await user.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(2));
+  const nextBody = (apiClient.post as jest.Mock).mock.calls[1][1];
+  expect(nextBody.sources).toEqual([]);
+});
+
+test("read review shows the amount with optional source versions", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  delete reviewed.assignment.steps[0].result_breakdown;
+  Object.assign(reviewed.assignment.steps[0], {
+    result_value: "43.00", result_unit: "CAD",
+    result_sources: [
+      {kind: "bill", resource_id: "501", version: "v2"},
+      {kind: "purchase_receive", resource_id: "11", version: ""},
+    ],
+  });
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const summary = await screen.findByText("Verify sources (2)");
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  await userEvent.setup().click(summary);
+  expect(screen.getByText(/bill · 501 · v2/)).toBeVisible();
+  expect(screen.getByText(/purchase receive · 11 · Version unavailable/)).toBeVisible();
+  expect(screen.queryByText("Accountant review note")).not.toBeInTheDocument();
+});
+
+test.each(["added", "included"])("shows %s tax inside the source review", async (treatment) => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  Object.assign(reviewed.assignment.steps[0], {
+    result_value: treatment === "added" ? "43.00" : "40.00",
+    result_unit: "CAD",
+    result_sources: [{kind: "bill", resource_id: "501", version: "v2"}],
+    result_breakdown: {
+      item_subtotal: "35.00", freight: "5.00", tax_amount: "3.00",
+      tax_treatment: treatment,
+    },
+  });
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const summary = await screen.findByText("Verify sources (1)");
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  await userEvent.setup().click(summary);
+  expect(screen.getByText("Item subtotal")).toBeVisible();
+  expect(screen.getByText("35.00 CAD")).toBeVisible();
+  expect(screen.getByText("Freight")).toBeVisible();
+  expect(screen.getByText("5.00 CAD")).toBeVisible();
+  expect(screen.getByText("Tax " + treatment)).toBeVisible();
+  expect(screen.getByText("3.00 CAD")).toBeVisible();
+
+  const noteSummary = screen.getByText("Accountant review note");
+  expect(noteSummary.closest("details")).not.toHaveAttribute("open");
+  await userEvent.setup().click(noteSummary);
+  const draft = screen.getByLabelText("Accountant review draft") as HTMLTextAreaElement;
+  expect(draft.readOnly).toBe(true);
+  expect(draft.value).toContain("Item subtotal: 35.00 CAD");
+  expect(draft.value).toContain("Freight: 5.00 CAD");
+  expect(draft.value).toContain("Tax " + treatment + ": 3.00 CAD");
+  expect(draft.value).toContain("Total: " + (treatment === "added" ? "43.00" : "40.00") + " CAD");
+  expect(draft.value).toContain("bill · 501 · v2");
+  expect(draft.value).toContain("Open questions");
+  expect(draft.value).toContain("Business purpose?");
+  expect(draft.value).toContain("Jurisdiction?");
+  expect(draft.value).toContain("Reporting period?");
+  expect(draft.value).toContain("Registration?");
+  expect(draft.value).toContain("Ledger account?");
+  expect(draft.value).toContain("Tax eligibility?");
+  expect(draft.value).toContain("Correction reason: ____________________");
+  expect(draft.value).toContain("Reviewer: ____________________");
+  expect(draft.value).toContain("Date: ____________________");
+});
+
+test("accountant review note flags unavailable versions for recheck", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  Object.assign(reviewed.assignment.steps[0], {
+    result_value: "43.00", result_unit: "CAD",
+    result_sources: [
+      {kind: "bill", resource_id: "501", version: "v2"},
+      {kind: "purchase_receive", resource_id: "11", version: ""},
+    ],
+    result_breakdown: {
+      item_subtotal: "35.00", freight: "5.00", tax_amount: "3.00",
+      tax_treatment: "added",
+    },
+  });
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const summary = await screen.findByText("Verify sources (2)");
+  await userEvent.setup().click(summary);
+  const noteSummary = screen.getByText("Accountant review note");
+  expect(noteSummary.closest("details")).not.toHaveAttribute("open");
+  await userEvent.setup().click(noteSummary);
+  const draft = screen.getByLabelText("Accountant review draft") as HTMLTextAreaElement;
+  expect(draft.value).toContain("purchase receive · 11 · Version unavailable");
+  expect(draft.value).toContain("Recheck sources marked Version unavailable before filing.");
+});
+
+test("shows the recheck limit guidance and keeps the failure message when no rechecks remain", async () => {
+  const failed = JSON.parse(JSON.stringify(detail));
+  failed.assignment.status = "failed";
+  failed.assignment.steps = [{
+    ...failed.assignment.steps[0], step_id: "review", status: "failed",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-one", rechecks_remaining: 0,
+    failure: {message: "registered action connected.example did not apply: bill total does not reconcile"},
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  expect(await screen.findByText("bill total does not reconcile")).toBeVisible();
+  expect(screen.getByText(/recheck limit reached/i)).toBeVisible();
+  expect(screen.getByText(/kept for history/i)).toBeVisible();
+  expect(screen.queryByLabelText(/correction note/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", {name: "Recheck records"})).not.toBeInTheDocument();
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
+});
+
+test("warns when exactly one recheck remains", async () => {
+  const failed = JSON.parse(JSON.stringify(detail));
+  failed.assignment.status = "failed";
+  failed.assignment.steps = [{
+    ...failed.assignment.steps[0], step_id: "review", status: "failed",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-one", rechecks_remaining: 1,
+    failure: {message: "registered action connected.example did not apply: bill total does not reconcile"},
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  expect(await screen.findByText(/one recheck left/i)).toBeVisible();
+  expect(screen.getByLabelText(/correction note/i)).toBeVisible();
+  expect(screen.getByRole("button", {name: "Recheck records"})).toBeVisible();
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
+});
+
+test("rechecks the failed read once against the displayed operation", async () => {
+  const failed = JSON.parse(JSON.stringify(detail));
+  failed.assignment.status = "failed";
+  failed.assignment.steps = [{
+    ...failed.assignment.steps[0], step_id: "review", status: "failed",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-one",
+    failure: {message: "registered action connected.example did not apply: bill total does not reconcile"},
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const retry = await screen.findByRole("button", {name: "Recheck records"});
+  expect(screen.getByText("bill total does not reconcile")).toBeVisible();
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
+  await userEvent.setup().click(retry);
+  await waitFor(() => expect(recheckAssignmentRead).toHaveBeenCalledTimes(1));
+  expect(recheckAssignmentRead).toHaveBeenCalledWith("run-1", "review", "attempt-one");
+  expect(resumeAssignment).not.toHaveBeenCalled();
+});
+
+test("sends a trimmed optional correction note with the recheck", async () => {
+  const failed = JSON.parse(JSON.stringify(detail));
+  failed.assignment.status = "failed";
+  failed.assignment.steps = [{
+    ...failed.assignment.steps[0], step_id: "review", status: "failed",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-one",
+    failure: {message: "registered action connected.example did not apply: bill total does not reconcile"},
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const retry = await screen.findByRole("button", {name: "Recheck records"});
+  const note = screen.getByLabelText("Correction note (optional)");
+  expect(note).toHaveAttribute("maxlength", "300");
+  await userEvent.setup().type(note, "  bill total corrected  ");
+  await userEvent.setup().click(retry);
+  await waitFor(() => expect(recheckAssignmentRead).toHaveBeenCalledWith(
+    "run-1", "review", "attempt-one", "bill total corrected",
+  ));
+});
+
+test("does not send a blank correction note with the recheck", async () => {
+  const failed = JSON.parse(JSON.stringify(detail));
+  failed.assignment.status = "failed";
+  failed.assignment.steps = [{
+    ...failed.assignment.steps[0], step_id: "review", status: "failed",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-one",
+    failure: {message: "registered action connected.example did not apply: bill total does not reconcile"},
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const retry = await screen.findByRole("button", {name: "Recheck records"});
+  await userEvent.setup().type(screen.getByLabelText("Correction note (optional)"), "   ");
+  await userEvent.setup().click(retry);
+  await waitFor(() => expect(recheckAssignmentRead).toHaveBeenCalledWith(
+    "run-1", "review", "attempt-one",
+  ));
+});
+
+test("shows a valid correction note only under a failed read", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.status = "completed";
+  reviewed.assignment.steps = [{
+    ...reviewed.assignment.steps[0], step_id: "review", status: "applied",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-two",
+  }];
+  reviewed.operations = [
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-one", status: "failed",
+      review_code: "bill_total_mismatch",
+      correction_note: {
+        text: "Bill total now matches the purchase order.",
+        reviewer_id: "reviewer-7",
+        at: "2026-12-13T10:00:00Z",
+      },
+    },
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-two", status: "applied",
+      review_code: "unmapped_review_code",
+      correction_note: {
+        text: "This note belongs to a successful read.",
+        reviewer_id: "reviewer-8",
+        at: "2026-12-13T11:00:00Z",
+      },
+    },
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-three", status: "failed",
+      review_code: "receipt_void",
+      correction_note: {text: 42, reviewer_id: {bad: true}, at: null},
+    },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const history = (await screen.findByText(/Read history/)).closest("details")!;
+  await userEvent.setup().click(within(history).getByText(/Read history/));
+  expect(within(history).getByText("Bill total now matches the purchase order.")).toBeVisible();
+  expect(within(history).getByText("reviewer-7")).toBeVisible();
+  expect(within(history).getByText("2026-12-13T10:00:00Z")).toBeVisible();
+  expect(within(history).queryByText("This note belongs to a successful read.")).toBeNull();
+});
+
+test("review history separates earlier failed reads from the verified record", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.status = "completed";
+  reviewed.assignment.steps = [{
+    ...reviewed.assignment.steps[0], step_id: "review", status: "applied",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-two",
+  }];
+  reviewed.operations = [
+    {step_id: "review", type: "retrieve", operation_id: "attempt-one", status: "failed", review_code: "bill_total_mismatch"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-zero", status: "failed", review_code: "order_tax_total_mismatch"},
+    {step_id: "another", type: "retrieve", operation_id: "unrelated", status: "failed"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-two", status: "applied", review_code: "unmapped_review_code"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-three", status: "failed", review_code: "receipt_bill_link_mismatch"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-four", status: "failed", review_code: "receipt_void"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-five", status: "failed", review_code: "receipt_quantity_total_mismatch"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-six", status: "failed", review_code: "bill_tax_breakdown_mismatch"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-seven", status: "failed", review_code: "receipt_line_identity"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-eight", status: "failed", review_code: "bill_line_identity"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-nine", status: "failed", review_code: "order_line_identity"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-ten", status: "failed", review_code: "receipt_line_identity"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-eleven", status: "failed", review_code: "bill_order_line_link"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-twelve", status: "failed", review_code: "receipt_bill_line_link"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-thirteen", status: "failed", review_code: "order_received_quantity_mismatch"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-fourteen", status: "failed", review_code: "receipt_bill_total_mismatch"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-fifteen", status: "failed", review_code: "order_bill_link_mismatch"},
+    {step_id: "review", type: "retrieve", operation_id: "attempt-sixteen", status: "failed", review_code: "order_receipt_link_mismatch"},
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const summary = await screen.findByText(/Read history \(17\)/);
+  const history = summary.closest("details")!;
+  expect(history).not.toHaveAttribute("open");
+  await userEvent.setup().click(summary);
+  expect(within(history).getByText("attempt-one")).toBeVisible();
+  expect(within(history).getByText("attempt-two")).toBeVisible();
+  expect(within(history).getByText("attempt-six")).toBeVisible();
+  expect(within(history).getByText("attempt-ten")).toBeVisible();
+  expect(within(history).getByText("attempt-eleven")).toBeVisible();
+  expect(within(history).getByText("attempt-twelve")).toBeVisible();
+  expect(within(history).getByText("attempt-thirteen")).toBeVisible();
+  expect(within(history).getByText("attempt-fourteen")).toBeVisible();
+  expect(within(history).getByText("attempt-fifteen")).toBeVisible();
+  expect(within(history).getByText("attempt-sixteen")).toBeVisible();
+  expect(within(history).getByText("Compare the linked bill total on the receipt with the original bill total, not the balance due.")).toBeVisible();
+  expect(within(history).getByText("Compare the purchase order linked bill with the original bill ID, number and total.")).toBeVisible();
+  expect(within(history).getByText("Compare the purchase order receipt list against the selected deliveries, including split receipts.")).toBeVisible();
+  expect(within(history).getByText("Bill total did not match the calculation.")).toBeVisible();
+  expect(within(history).getByText("Purchase order tax total did not match the bill.")).toBeVisible();
+  expect(within(history).getByText("Check the received quantity on each purchase order line against the order and linked receipts.")).toBeVisible();
+  expect(within(history).getByText("Check the receipt's billing status and linked bill lines, as well as the bill ID, supplier, currency and purchase order against the original bill.")).toBeVisible();
+  expect(within(history).getByText("Check each bill line against its purchase order line.")).toBeVisible();
+  expect(within(history).getByText("Check each receipt line against its bill line.")).toBeVisible();
+  expect(within(history).getByText("Supplier receipt or linked bill is void.")).toBeVisible();
+  expect(within(history).getByText("Check the receipt total against its line quantities.")).toBeVisible();
+  expect(within(history).getByText("Bill tax amounts did not add up to the stated tax total.")).toBeVisible();
+  expect(within(history).getAllByText("Receipt line identifiers must be unique. Check the original receiving records for duplicate or malformed line IDs.")).toHaveLength(2);
+  expect(within(history).getByText("Bill line identifiers must be unique. Check the original bill records for duplicate or malformed line IDs.")).toBeVisible();
+  expect(within(history).getByText("Order line identifiers must be unique. Check the original order records for duplicate or malformed line IDs.")).toBeVisible();
+  expect(within(history).queryByText("receipt_line_identity")).toBeNull();
+  expect(within(history).queryByText("bill_line_identity")).toBeNull();
+  expect(within(history).queryByText("order_line_identity")).toBeNull();
+  expect(within(history).queryByText("bill_total_mismatch")).toBeNull();
+  expect(within(history).queryByText("order_tax_total_mismatch")).toBeNull();
+  expect(within(history).queryByText("order_received_quantity_mismatch")).toBeNull();
+  expect(within(history).queryByText("receipt_bill_link_mismatch")).toBeNull();
+  expect(within(history).queryByText("order_bill_link_mismatch")).toBeNull();
+  expect(within(history).queryByText("order_receipt_link_mismatch")).toBeNull();
+  expect(within(history).queryByText("receipt_bill_total_mismatch")).toBeNull();
+  expect(within(history).queryByText("bill_order_line_link")).toBeNull();
+  expect(within(history).queryByText("receipt_bill_line_link")).toBeNull();
+  expect(within(history).queryByText("receipt_void")).toBeNull();
+  expect(within(history).queryByText("receipt_quantity_total_mismatch")).toBeNull();
+  expect(within(history).queryByText("bill_tax_breakdown_mismatch")).toBeNull();
+  expect(within(history).queryByText("unmapped_review_code")).toBeNull();
+  expect(within(history).queryByText("unrelated")).toBeNull();
+  expect(screen.queryByRole("button", {name: "Recheck records"})).toBeNull();
+});
 
 test("assignment review shows the workbook formula and inputs", async () => {
   const reviewed = JSON.parse(JSON.stringify(detail));

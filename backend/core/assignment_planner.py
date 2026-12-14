@@ -1306,6 +1306,43 @@ def plan_assignment(
     return assignment
 
 
+def _only_authorized_connected_reads(assignment):
+    from core.action_registry import action_registry
+    from core.employee_connected_reads import connected_read_view
+    import jsonschema
+    try:
+        if not isinstance(assignment, dict):
+            return False
+        actions = assignment.get("authorized_actions")
+        steps = assignment.get("steps")
+        if not isinstance(actions, list) or not all(isinstance(a, str) for a in actions):
+            return False
+        if "retrieve" not in actions or not isinstance(steps, list) or not steps:
+            return False
+        for step in steps:
+            if not isinstance(step, dict):
+                return False
+            if step.get("adapter") != "action.registry":
+                return False
+            if step.get("effect") != "read_only" or step.get("operation_type") != "retrieve":
+                return False
+            inputs = step.get("inputs")
+            if not isinstance(inputs, dict):
+                return False
+            name, args = inputs.get("action"), inputs.get("arguments")
+            if not isinstance(name, str) or name not in actions or not isinstance(args, dict):
+                return False
+            view = connected_read_view(action_registry.get_action(name))
+            if not isinstance(view, dict):
+                return False
+            schema = dict(view["parameters_schema"])
+            schema["additionalProperties"] = False
+            jsonschema.validate(args, schema)
+        return True
+    except Exception:
+        return False
+
+
 def validate_proposed_plan(
     assignment: Dict[str, Any],
     *,
@@ -1320,7 +1357,11 @@ def validate_proposed_plan(
     if not assignment.get("sources"):
         from core.task_lifecycle import normalize_initial_questions
         questions = normalize_initial_questions(assignment.get("initial_questions") or [])
-        if assignment.get("steps") or not questions:
+        if assignment.get("steps"):
+            if not _only_authorized_connected_reads(assignment):
+                raise AssignmentPlanError(
+                    "the assignment must identify at least one authorized source")
+        elif not questions:
             raise AssignmentPlanError(
                 "the assignment must identify at least one authorized source")
     if len(assignment.get("steps") or []) > int(

@@ -1,0 +1,584 @@
+"""Connected read selection through the original employee launch contract."""
+import copy
+
+import pytest
+
+from tests import test_assignment_routes as assignment_fixtures
+from tests.test_zoho_supplier_review import _bill, _order, _patch_reads, _receipt
+
+route_env = assignment_fixtures.route_env
+
+ACTION = "connected.books.review_supplier_bill"
+ARGS = {"organization_id": "123", "bill_id": "501", "purchaseorder_id": "601",
+        "receive_ids": ["11"]}
+OBJECTIVE = ("Review supplier bill 501 for organization 123 against purchase order "
+             "601 and receipt 11. Report the total and sources. No posting.")
+
+
+def _request():
+    return {"objective": OBJECTIVE, "idempotency_key": "employee-connected-source",
+            "authorized_actions": ["retrieve", "calculate", ACTION], "use_model": True}
+
+
+def _proposal(arguments):
+    return {"proposal_kind": "evidence_read", "reason": "Compare the selected records",
+            "evidence_reads": [{"step_id": "compare", "title": "Review supplier bill",
+                                "action": ACTION, "arguments": arguments}]}
+
+
+def test_catalog_excludes_writes_and_needs_no_provider(route_env, monkeypatch):
+    reads = _patch_reads(monkeypatch)
+    response = route_env["client"].get("/api/assignments/connected-reads")
+    assert response.status_code == 200, response.text
+    views = {item["action"]: item for item in response.json()["actions"]}
+    assert ACTION in views
+    assert set(views[ACTION]["parameters_schema"]["required"]) == set(ARGS)
+    assert "connected.books.create_bill" not in views
+    assert "connected.outlook.create_draft" not in views
+    assert "connected.inventory.get_purchase_order" in views
+    assert not reads
+
+
+@pytest.mark.parametrize("included,total", [(True, "40.00"), (False, "43.00")])
+def test_no_file_employee_read_preserves_sources_and_retry(route_env, monkeypatch, included, total):
+    bill = _bill(is_inclusive_tax=included, total=total)
+    bill["line_items"][0].update(quantity="10.000", rate="3.500")
+    reads = _patch_reads(monkeypatch, bill=bill)
+    contexts = []
+
+    async def propose(context, **kwargs):
+        contexts.append(context)
+        return {"proposal": _proposal(ARGS), "source": "controlled_proposal",
+                "technical_fallback": False, "errors": []}
+
+    async def no_followup(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes._advance_employee_work", no_followup)
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    path = "/api/assignments/from-objective"
+    response = client.post(path, json=_request())
+    assert response.status_code == 200, response.text
+    assert len(contexts) == 1
+    views = contexts[0]["action_views"]
+    assert [item["action"] for item in views] == [ACTION]
+    assert set(views[0]["parameters_schema"]["required"]) == set(ARGS)
+    step = response.json()["assignment"]["assignment"]["steps"][0]
+    assert step["status"] == "applied", step
+    assert response.json()["assignment"]["assignment"]["status"] == "completed"
+    assert step["result_value"] == total
+    assert step["result_unit"] == "CAD"
+    assert step["result_breakdown"] == {
+        "item_subtotal": "35.00", "freight": "5.00",
+        "tax_amount": "3.00", "tax_treatment": "included" if included else "added"}
+    assert "result" not in step
+    assert [s["resource_id"] for s in step["result_sources"]] == ["501", "601", "11"]
+    again = client.post(path, json=_request())
+    assert again.status_code == 200, again.text
+    assert again.json()["run_id"] == response.json()["run_id"]
+    assert len(contexts) == 1
+    assert len(reads) == 3
+    assert route_env["calls"]["send"] == 0
+
+
+def test_connected_read_without_model_is_unavailable_before_reads(route_env, monkeypatch):
+    reads = _patch_reads(monkeypatch)
+
+    async def propose(context, **kwargs):
+        return {
+            "proposal": {
+                "proposal_kind": "clarification",
+                "reason": "source_access",
+                "clarification": {
+                    "question": "Which spreadsheet should I read?",
+                    "concept": "source access",
+                    "unblocks": "Read the selected supplier bill.",
+                },
+            },
+            "source": "deterministic",
+            "technical_fallback": False,
+            "errors": [],
+        }
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: None)
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    path = "/api/assignments/from-objective"
+    response = client.post(path, json=_request())
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert detail["error"] == "connected_read_planning_unavailable"
+    assert "Selected connected read could not be planned" in detail["message"]
+    assert "No records were read" in detail["message"]
+    assert "AI Settings" in detail["message"]
+    replay = client.post(path, json=_request())
+    assert replay.status_code == 422, replay.text
+    assert replay.json()["detail"] == detail
+    assert not reads
+    assert route_env["calls"]["send"] == 0
+
+
+def test_connected_read_model_failure_is_unavailable_before_reads(route_env, monkeypatch):
+    reads = _patch_reads(monkeypatch)
+
+    async def propose(context, **kwargs):
+        return {
+            "proposal": {
+                "proposal_kind": "clarification",
+                "reason": "source_access",
+                "clarification": {
+                    "question": "Which spreadsheet should I read?",
+                    "concept": "source access",
+                    "unblocks": "Read the selected supplier bill.",
+                },
+            },
+            "source": "deterministic",
+            "technical_fallback": True,
+            "errors": ["provider unavailable"],
+        }
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    path = "/api/assignments/from-objective"
+    response = client.post(path, json=_request())
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert detail["error"] == "connected_read_planning_unavailable"
+    assert "Selected connected read could not be planned" in detail["message"]
+    assert "No records were read" in detail["message"]
+    assert "AI Settings" in detail["message"]
+    assert "provider unavailable" not in response.text
+    replay = client.post(path, json=_request())
+    assert replay.status_code == 422, replay.text
+    assert replay.json()["detail"] == detail
+    assert not reads
+    assert route_env["calls"]["send"] == 0
+
+
+@pytest.mark.parametrize("change", [
+    {"bill_id": "50"}, {"receive_ids": ["11", "12"]}, {"bill_id": ""},
+    {"receive_ids": []}, {"receive_ids": "11"}, {"extra": "501"},
+])
+def test_invented_or_malformed_read_arguments_are_rejected(change):
+    from api.assignment_routes import _employee_action_views
+    from core.employee_proposal import validate_employee_proposal
+    context = {"objective": OBJECTIVE, "action_views": _employee_action_views([ACTION])}
+    args = copy.deepcopy(ARGS)
+    args.update(change)
+    assert not validate_employee_proposal(_proposal(args), context)["valid"]
+
+
+@pytest.mark.parametrize("case", ["unnamed", "extra_field", "write", "mixed"])
+def test_no_file_plans_accept_only_named_read_steps(case):
+    from core.assignment_plan import new_assignment, new_step
+    from core.assignment_planner import AssignmentPlanError, validate_proposed_plan
+
+    def step(name, args, step_id):
+        return new_step(step_id=step_id, title="Check records", operation_type="retrieve",
+                        adapter="action.registry", effect="read_only",
+                        inputs={"action": name, "arguments": args})
+
+    write = "connected.books.create_bill"
+    name = write if case == "write" else ACTION
+    actions = ["retrieve"] if case == "unnamed" else ["retrieve", name]
+    args = dict(ARGS, extra=True) if case == "extra_field" else ARGS
+    steps = [step(name, args, "first")]
+    if case == "mixed":
+        steps.append(step(write, {}, "second"))
+    assignment = new_assignment(
+        objective=OBJECTIVE, employee_id="e", tenant_id="tenant", workspace_id="ws",
+        authorized_actions=actions, steps=steps)
+    with pytest.raises(AssignmentPlanError):
+        validate_proposed_plan(assignment)
+
+
+@pytest.mark.parametrize("case", ["wrong_id", "denied", "unapplied", "external",
+                                  "inconsistent_total", "extra_source_field"])
+def test_read_projection_omits_invalid_source_proof(case):
+    from core.assignment_plan import assignment_projection, new_assignment, new_step
+
+    source = {"kind": "bill", "resource_id": "501", "version": "v1"}
+    review = {"value": "43.00", "unit": "CAD", "sources": [source]}
+    receipt = {"resource_id": "501", "access": "granted", "fields": {
+        "total": "43.00", "currency": "CAD", "sources": [copy.deepcopy(source)]}}
+    step = new_step(step_id="s1", title="Review", adapter="action.registry",
+                    operation_type="retrieve", effect="read_only")
+    plan = new_assignment(objective=OBJECTIVE, steps=[step])
+    item = plan["steps"][0]
+    item.update(status="applied", result={"data": {
+        "status": "success", "review_result": review, "read_receipt": receipt}})
+    assert assignment_projection(plan)["steps"][0]["result_value"] == "43.00"
+    if case == "wrong_id":
+        receipt["resource_id"] = "502"
+    elif case == "denied":
+        receipt["access"] = "denied"
+    elif case == "unapplied":
+        item["status"] = "failed"
+    elif case == "external":
+        item["effect"] = "external"
+    elif case == "inconsistent_total":
+        receipt["fields"]["total"] = "44.00"
+    else:
+        source["content"] = "private detail"
+    shown = assignment_projection(plan)["steps"][0]
+    assert not shown.get("result_sources")
+    assert not shown.get("result_value")
+
+
+def test_connected_answer_resumes_original_read_once(route_env, monkeypatch):
+    from core.task_lifecycle import open_unresolved_questions
+
+    reads = _patch_reads(monkeypatch)
+    contexts = []
+
+    async def propose(context, **kwargs):
+        contexts.append(context)
+        proposal = _proposal(ARGS) if len(contexts) > 1 else {
+            "proposal_kind": "clarification",
+            "reason": "The review requires the delivery details.",
+            "clarification": {"question": "Which receipt ID applies?",
+                              "concept": "receipt identifiers",
+                              "unblocks": "Compare delivered quantities."}}
+        return {"proposal": proposal, "source": "controlled_proposal",
+                "technical_fallback": False, "errors": []}
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    body = dict(_request(), objective=OBJECTIVE.replace(" and receipt 11", ""))
+    start = client.post("/api/assignments/from-objective", json=body)
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+    state = route_env["lifecycle"].get_task(run_id)
+    question, = open_unresolved_questions(state)
+    assert not reads
+    path = f"/api/assignments/{run_id}/gaps/{question['question_id']}/resolve"
+    answer = {"resolution": "Use receipt 11"}
+    response = client.post(path, json=answer)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    state = route_env["lifecycle"].get_task(run_id)
+    assert len(contexts) == 2, (state["assignment"]["status"],
+                                state["task_revision"]["unresolved"], result.get("adaptive_rounds"))
+    assert reads and len(reads) == 3, str(result.get("adaptive_rounds"))
+    step, = result["assignment"]["steps"]
+    assert step["result_value"] == "43.00"
+    assert step["result_unit"] == "CAD"
+    assert step["result_breakdown"] == {
+        "item_subtotal": "35.00", "freight": "5.00",
+        "tax_amount": "3.00", "tax_treatment": "added"}
+    assert [s["resource_id"] for s in step["result_sources"]] == ["501", "601", "11"]
+    assert not open_unresolved_questions(state)
+    assert result["assignment"]["status"] == "completed"
+    assert state["assignment"]["outcome_summary"]["delivery"]["calculation_verified"] is True
+    from core.task_outcome_contract import build_assignment_outcome
+    for case in ("plain", "tampered", "wrong_tax", "artifact", "unauthorized", "extra_step"):
+        plan = copy.deepcopy(state["assignment"])
+        payload = plan["steps"][0]["result"]["data"]
+        if case == "plain":
+            del payload["review_result"]
+        elif case == "tampered":
+            payload["review_result"]["value"] = "999.99"
+        elif case == "wrong_tax":
+            payload["read_receipt"]["fields"]["tax_amount"] = "3.01"
+        elif case == "artifact":
+            plan["provenance"]["requested_output"] = "pdf"
+        elif case == "unauthorized":
+            plan["authorized_actions"].remove(ACTION)
+        else:
+            plan["steps"].append(copy.deepcopy(plan["steps"][0]))
+        outcome = build_assignment_outcome(plan, state)
+        assert outcome["verdict"] is not True, case
+        assert not outcome["outcome"]["delivery"].get("calculation_verified"), case
+    again = client.post(path, json=answer)
+    assert again.status_code == 200
+    assert len(contexts) == 2 and len(reads) == 3
+    assert route_env["calls"]["send"] == 0
+
+
+@pytest.mark.parametrize("resolution, qid, valid", [
+    ("Use receipt 11", "q", True), ("Use receipt 111", "q", False),
+    ("Use receipt 11", "other", False), ("Unknown", "q", False),
+])
+def test_answer_grounding_requires_exact_settled_value(resolution, qid, valid):
+    from api.assignment_routes import _employee_action_views
+    from core.employee_proposal import validate_employee_proposal
+    context = {"objective": OBJECTIVE.replace(" and receipt 11", ""),
+               "action_views": _employee_action_views([ACTION]),
+               "connected_read_answer": {"question_id": "q"},
+               "resolved_obligations": [{"question_id": qid, "question": "Is it 11?",
+                                         "resolution": "Unclear [by 11]",
+                                         "resolution_value": resolution}]}
+    assert validate_employee_proposal(_proposal(ARGS), context)["valid"] is valid
+    del context["connected_read_answer"]
+    assert not validate_employee_proposal(_proposal(ARGS), context)["valid"]
+
+
+def test_tax_included_in_review_total_and_bounded_fields():
+    from core.assignment_plan import _review_breakdown
+    fields = dict(item_subtotal="35.00", freight="5.00", tax_amount="3.00",
+                  tax_treatment="included", tax_included=True, is_inclusive_tax=True,
+                  vendor_id="private")
+    assert _review_breakdown(fields, "40.00") == {
+        "item_subtotal": "35.00", "freight": "5.00",
+        "tax_amount": "3.00", "tax_treatment": "included"}
+    assert _review_breakdown(fields, "43.00") is None
+    exact = _review_breakdown(dict(fields, item_subtotal="35.000000"), "40.00")
+    assert exact and exact["item_subtotal"] == "35.00"
+    for invalid in (dict(tax_included=False), dict(tax_amount="41.00"),
+                    dict(tax_amount="NaN"), dict(freight="5.001"),
+                    dict(item_subtotal="-35.00"), dict(tax_treatment="unknown")):
+        assert _review_breakdown({**fields, **invalid}, "40.00") is None
+
+
+@pytest.mark.parametrize(
+    "bill_total, bill_values, order_values, receipt_values, correction, message, review_code", [
+    (44, {}, {}, {}, {}, "bill total does not reconcile", "bill_total_mismatch"),
+    (43, {}, {"total": 44}, {}, {"total": 43},
+     "order total conflicts with bill", "order_total_mismatch"),
+    (43, {}, {"line_items": [
+        {"item_id": "item-1", "unit": "pcs", "quantity": 10, "rate": 3.5,
+         "quantity_received": 9},
+    ]}, {}, {"line_items": [
+        {"item_id": "item-1", "unit": "pcs", "quantity": 10, "rate": 3.5,
+         "quantity_received": 10},
+    ]}, "order received quantity does not match order quantity",
+     "order_received_quantity_mismatch"),
+    (43, {}, {"shipping_charge": 6}, {}, {"shipping_charge": 5},
+     "order shipping_charge conflicts with bill", "order_shipping_charge_mismatch"),
+    (43, {}, {"tax_total": 4}, {}, {"tax_total": 3},
+     "order tax_total conflicts with bill", "order_tax_total_mismatch"),
+    (43, {}, {"is_inclusive_tax": True}, {}, {"is_inclusive_tax": False},
+     "order is_inclusive_tax conflicts with bill", "order_is_inclusive_tax_mismatch"),
+    (43, {}, {}, {"bills": [{"bill_id": "999"}]}, {"bills": [{"bill_id": "501"}]},
+     "receipt bill link requires review", "receipt_bill_link_mismatch"),
+    (43, {}, {}, {"bills": [{"bill_id": "501", "total": 43, "currency_code": "USD"}]},
+     {"bills": [{"bill_id": "501", "total": 43, "currency_code": "CAD"}]},
+     "receipt bill link requires review", "receipt_bill_link_mismatch"),
+    (43, {}, {}, {"bills": [{"bill_id": "501", "total": 43, "vendor_id": "vendor-2"}]},
+     {"bills": [{"bill_id": "501", "total": 43, "vendor_id": "vendor-1"}]},
+     "receipt bill link requires review", "receipt_bill_link_mismatch"),
+    (43, {}, {}, {"is_void": True}, {"is_void": False},
+     "void supplier receipt or linked bill", "receipt_void"),
+    (43, {}, {}, {"total_quantity_received": 9}, {"total_quantity_received": 10},
+     "receipt quantity total requires review", "receipt_quantity_total_mismatch"),
+    (43, {}, {}, {"bills": [{"bill_id": "501", "total": "43.01", "balance": 2}]},
+     {"bills": [{"bill_id": "501", "total": "43.00", "balance": 2}]},
+     "receipt linked bill total requires review", "receipt_bill_total_mismatch"),
+    (43, {"taxes": [{"tax_name": "Tax", "tax_amount": 3.01}]}, {}, {},
+     {"taxes": [{"tax_name": "Tax", "tax_amount": 3}]},
+     "The tax amounts on the bill do not add up to its stated tax total.",
+     "bill_tax_breakdown_mismatch"),
+    (43, {}, {},
+     {"line_items": [
+         {"item_id": "item-1", "unit": "pcs", "quantity": 5, "line_item_id": 77},
+         {"item_id": "item-1", "unit": "pcs", "quantity": 5, "line_item_id": 77},
+     ]},
+     {"line_items": [
+         {"item_id": "item-1", "unit": "pcs", "quantity": 10, "line_item_id": 77},
+     ]},
+     "duplicate receipt line identifier, check original receiving records",
+     "receipt_line_identity"),
+    (43, {}, {},
+     {"line_items": [
+         {"item_id": "item-1", "unit": "pcs", "quantity": 10,
+          "bill_line_items": [{"bill_item_id": "999", "quantity": 10}]},
+     ]},
+     {"line_items": [
+         {"item_id": "item-1", "unit": "pcs", "quantity": 10},
+     ]},
+     "receipt bill line link requires review", "receipt_bill_line_link"),
+])
+def test_corrected_bill_rechecks_original_records(
+        route_env, monkeypatch, bill_total, bill_values, order_values, receipt_values,
+        correction, message, review_code):
+    bill = _bill(total=bill_total)
+    bill.update(bill_values)
+    order = _order()
+    order.update(order_values)
+    receipt = _receipt()
+    receipt.update(receipt_values)
+    reads = _patch_reads(monkeypatch, bill=bill, order=order, receipts={"11": receipt})
+
+    async def propose(context, **kwargs):
+        return {"proposal": _proposal(ARGS), "source": "controlled_proposal",
+                "technical_fallback": False, "errors": []}
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    start = client.post("/api/assignments/from-objective", json=_request())
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+    plan = start.json()["assignment"]["assignment"]
+    step, = plan["steps"]
+    assert plan["status"] == "failed"
+    assert step["status"] == "failed"
+    assert not step.get("result_value")
+    assert len(reads) == 3
+    path = f"/api/assignments/{run_id}/retry/{step['step_id']}"
+    correction_note = "  Corrected records in source system after review.  "
+    body = {"reason": "Corrected records in source system",
+            "expected_operation_id": step["operation_id"],
+            "correction_note": correction_note}
+    assert message in step["failure"]["message"]
+    stale = client.post(path, json=dict(body, expected_operation_id="wrong"))
+    assert stale.status_code == 409
+    assert len(reads) == 3
+    stale_state = route_env["lifecycle"].get_task(run_id)
+    assert all("correction_note" not in op for op in stale_state["operations"])
+    if bill_values:
+        bill.update(correction)
+    elif receipt_values:
+        receipt.update(correction)
+    elif order_values:
+        order.update(correction)
+    else:
+        bill["total"] = 43
+    retry = client.post(path, json=body)
+    assert retry.status_code == 200, retry.text
+    result = retry.json()["assignment"]
+    updated, = result["steps"]
+    assert result["status"] == "completed"
+    assert updated["result_value"] == "43.00"
+    assert updated["attempts"] == step["attempts"] + 1
+    assert updated["operation_id"] != step["operation_id"]
+    assert client.post(path, json=body).status_code == 409
+    state = route_env["lifecycle"].get_task(run_id)
+    assert state["assignment"]["status"] == "completed"
+    history = {op["operation_id"]: op["status"] for op in state["operations"]}
+    assert history[step["operation_id"]] == "failed", history
+    assert history[updated["operation_id"]] == "applied", history
+    stored = {op["operation_id"]: op for op in state["operations"]}
+    assert stored[step["operation_id"]]["receipt"]["review_code"] == review_code
+    assert "review_code" not in stored[updated["operation_id"]]["receipt"]
+    assert reads[:3] == reads[3:] and len(reads) == 6
+    assert route_env["calls"]["send"] == 0
+    latest = client.get(f"/api/assignments/{run_id}")
+    assert latest.status_code == 200
+    shown = [(op["operation_id"], op["status"]) for op in latest.json()["operations"]
+             if op["step_id"] == step["step_id"] and op["type"] == "retrieve"]
+    assert shown == [(step["operation_id"], "failed"), (updated["operation_id"], "applied")]
+    public = [op for op in latest.json()["operations"]
+              if op["step_id"] == step["step_id"] and op["type"] == "retrieve"]
+    assert public[0]["review_code"] == review_code
+    assert "review_code" not in public[1]
+    shown_note = public[0]["correction_note"]
+    assert shown_note == {
+        "text": correction_note.strip(),
+        "reviewer_id": "lead-1",
+        "at": stored[step["operation_id"]]["correction_note"]["at"],
+    }
+    assert shown_note["at"]
+    assert "correction_note" not in stored[step["operation_id"]]["receipt"]
+    assert "correction_note" not in stored[updated["operation_id"]]
+    assert "correction_note" not in stored[updated["operation_id"]]["receipt"]
+    assert "correction_note" not in public[1]
+
+
+def test_failed_rechecks_stop_before_exhaustion(
+        route_env, monkeypatch):
+    bill = _bill(total=44)
+    order = _order()
+    receipt = _receipt()
+    reads = _patch_reads(
+        monkeypatch, bill=bill, order=order, receipts={"11": receipt})
+
+    async def propose(context, **kwargs):
+        return {"proposal": _proposal(ARGS), "source": "controlled_proposal",
+                "technical_fallback": False, "errors": []}
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    start = client.post("/api/assignments/from-objective", json=_request())
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+    plan = start.json()["assignment"]["assignment"]
+    step, = plan["steps"]
+    step_id = step["step_id"]
+    assert plan["status"] == "failed"
+    assert step["status"] == "failed"
+    assert step["attempts"] == 0
+    assert len(reads) == 3
+
+    def get_step():
+        response = client.get(f"/api/assignments/{run_id}")
+        assert response.status_code == 200, response.text
+        status = response.json().get("assignment") or response.json()
+        if "steps" not in status:
+            status = status["assignment"]
+        return next(item for item in status["steps"]
+                    if item["step_id"] == step_id)
+
+    assert get_step()["rechecks_remaining"] == 2
+
+    path = f"/api/assignments/{run_id}/retry/{step_id}"
+    first_note = "First recheck still sees the bad total."
+    first = client.post(path, json={
+        "reason": "Recheck the uncorrected bill",
+        "expected_operation_id": step["operation_id"],
+        "correction_note": first_note,
+    })
+    assert first.status_code == 200, first.text
+    first_step, = first.json()["assignment"]["steps"]
+    assert first_step["status"] == "failed"
+    assert first_step["attempts"] == 1
+    assert first_step["operation_id"] != step["operation_id"]
+    assert get_step()["rechecks_remaining"] == 1
+
+    second_note = "Second recheck still sees the bad total."
+    second = client.post(path, json={
+        "reason": "Recheck the uncorrected bill again",
+        "expected_operation_id": first_step["operation_id"],
+        "correction_note": second_note,
+    })
+    assert second.status_code == 200, second.text
+    second_step, = second.json()["assignment"]["steps"]
+    assert second_step["status"] == "failed"
+    assert second_step["attempts"] == 2
+    assert second_step["operation_id"] != first_step["operation_id"]
+    assert get_step()["rechecks_remaining"] == 0
+
+    latest_operation_id = second_step["operation_id"]
+    third_note = "This note must never be recorded."
+    denied = client.post(path, json={
+        "reason": "Recheck after the budget is exhausted",
+        "correction_note": third_note,
+        "expected_operation_id": latest_operation_id,
+    })
+    assert denied.status_code == 409
+    assert "exhausted" in denied.text
+
+    denied_missing_reference = client.post(path, json={})
+    assert denied_missing_reference.status_code == 409
+    assert "exhausted" in denied_missing_reference.text
+
+    unchanged = get_step()
+    assert unchanged["operation_id"] == latest_operation_id
+    assert unchanged["attempts"] == 2
+    assert unchanged["rechecks_remaining"] == 0
+
+    state = route_env["lifecycle"].get_task(run_id)
+    note_texts = [
+        op["correction_note"]["text"] for op in state["operations"]
+        if op.get("correction_note")]
+    assert note_texts == [first_note, second_note]
+    assert note_texts[0] != note_texts[1]
+    assert third_note not in note_texts
+
+    latest = client.get(f"/api/assignments/{run_id}")
+    assert latest.status_code == 200
+    public = [op for op in latest.json()["operations"]
+              if op["step_id"] == step_id and op["type"] == "retrieve"]
+    assert public[-1]["operation_id"] == latest_operation_id
+    assert all((op.get("correction_note") or {}).get("text") != third_note
+               for op in public)
+
+    assert bill["total"] == 44
+    assert len(reads) == 9
+    assert reads[:3] == reads[3:6] == reads[6:]
+    assert route_env["calls"]["send"] == 0

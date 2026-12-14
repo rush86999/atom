@@ -186,6 +186,9 @@ def _contracts() -> List[ProviderContract]:
                          notes="Observed availability at a location/time; never a reservation."),
         ProviderContract("zoho_inventory", "item", "get_inventory_levels", "read",
                          "get_inventory_levels", coverage="paged", result_shape="list"),
+        ProviderContract("zoho_inventory", "purchase_receive", "get_purchase_receive", "read",
+                         "get_purchase_receive", required_inputs=("receive_id", "organization_id"),
+                         result_shape="object"),
     ]
 
     # ---- WorkDrive ----------------------------------------------------

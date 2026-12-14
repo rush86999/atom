@@ -1,7 +1,7 @@
-import { downloadAssignmentDeliverable, listAssignmentReplySources } from "../assignment-api";
+import { recheckAssignmentRead, downloadAssignmentDeliverable, listAssignmentReplySources, resolveAssignmentGap } from "../assignment-api";
 import { apiClient } from "../api-client";
 
-jest.mock("../api-client", () => ({ apiClient: { get: jest.fn() } }));
+jest.mock("../api-client", () => ({ apiClient: { get: jest.fn(), post: jest.fn() } }));
 
 test.each([
   ['attachment; filename="quote.docx"', "quote.docx"],
@@ -45,4 +45,51 @@ test("keeps assignment replies on the legacy mail registration, not a calendar d
   await expect(listAssignmentReplySources()).resolves.toEqual([
     { connection_id: "connection-one", name: "Shared inbox", registration_id: "mail-registration" },
   ]);
+});
+
+test("sends a trimmed correction note only when the note is nonblank", async () => {
+  (apiClient.post as jest.Mock).mockResolvedValue({ data: { run_id: "a/b" } });
+  await recheckAssignmentRead("a/b", "x?y", "op-1", "  bill total corrected  ");
+  expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/a%2Fb/retry/x%3Fy",
+    {
+      expected_operation_id: "op-1",
+      reason: "Recheck requested",
+      correction_note: "bill total corrected",
+    },
+    expect.objectContaining({retry: false}),
+  );
+
+  (apiClient.post as jest.Mock).mockClear();
+  await recheckAssignmentRead("a/b", "x?y", "op-1", "   ");
+  expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/a%2Fb/retry/x%3Fy",
+    {
+      expected_operation_id: "op-1",
+      reason: "Recheck requested",
+    },
+    expect.objectContaining({retry: false}),
+  );
+});
+
+test("rechecks one operation without automatic transport retries", async () => {
+  (apiClient.post as jest.Mock).mockResolvedValue({ data: { run_id: "a/b" } });
+  await recheckAssignmentRead("a/b", "x?y", "op-1");
+  expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/a%2Fb/retry/x%3Fy",
+    expect.objectContaining({expected_operation_id: "op-1"}),
+    expect.objectContaining({retry: false}),
+  );
+});
+
+test("resolves one gap without duplicate requests after a model continuation", async () => {
+  (apiClient.post as jest.Mock).mockClear();
+  (apiClient.post as jest.Mock).mockResolvedValue({ data: { run_id: "a/b" } });
+  await resolveAssignmentGap("a/b", "q?1", "Answered", "evidence-1");
+  expect(apiClient.post).toHaveBeenCalledTimes(1);
+  expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/a%2Fb/gaps/q%3F1/resolve",
+    { resolution: "Answered", evidence: "evidence-1" },
+    { timeout: 300000, retry: false },
+  );
 });

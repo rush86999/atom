@@ -413,13 +413,21 @@ def _invoice_request():
         reason="reconcile the corrected invoice against receiving")
 
 
+@pytest.mark.parametrize(
+    "invoice_tax,expected_value",
+    [
+        ({}, "270.00"),
+        ({"tax_total": "35.10", "total": "305.10"}, "305.10"),
+    ],
+)
 def test_invoice_request_compiles_and_reconciles_full_evidence(
-        env, source_authority):
+        env, source_authority, invoice_tax, expected_value):
     po, invoice, receiving = _verified_invoice_evidence(sources={
         "po": (source_authority, "po.json"),
         "invoice": (source_authority, "invoice.json"),
         "receiving": (source_authority, "receiving.json"),
     })
+    invoice["result"]["data"].update(invoice_tax)
     plan = new_assignment(
         objective="Prepare the supported bill",
         employee_id="employee-1", workspace_id="ws_assign",
@@ -442,7 +450,7 @@ def test_invoice_request_compiles_and_reconciles_full_evidence(
         step for step in assignment["steps"]
         if step["adapter"] == "invoice.reconcile")
     assert reconcile["status"] == "applied"
-    assert Decimal(str(reconcile["result"]["value"])) == Decimal("270.00")
+    assert Decimal(str(reconcile["result"]["value"])) == Decimal(expected_value)
     assert status["assignment"]["status"] == "completed"
 
 
@@ -1183,3 +1191,192 @@ def test_current_quote_mixed_register_retains_only_the_exact_active_row(extra):
         with pytest.raises(NeedsContext):
             asyncio.run(core.quote_rows._lines_from_rows(
                 {**inputs, "rows": rows}, {}))
+
+
+def _line_evidence(source_authority, split):
+    po, invoice, receiving = _verified_invoice_evidence(sources={
+        "po": (source_authority, "po.json"),
+        "invoice": (source_authority, "invoice.json"),
+        "receiving": (source_authority, "receiving.json"),
+    })
+
+    po_data = po["result"]["data"]
+    po_data.clear()
+    po_data.update({
+        "po_id": "PO-1",
+        "vendor_id": "V-9",
+        "line_items": [
+            {"item_id": "A", "unit": "kg",
+             "quantity": "2", "unit_price": "10.00"},
+            {"item_id": "B", "unit": "cases",
+             "quantity": "3", "unit_price": "5.00"},
+        ],
+    })
+
+    invoice_data = invoice["result"]["data"]
+    invoice_data.clear()
+    invoice_data.update({
+        "invoice_id": "INV-1",
+        "po_id": "PO-1",
+        "currency": "USD",
+        "freight": "5",
+        "tax_total": "3",
+        "total": "43",
+        "line_items": [
+            {"item_id": "A", "unit": "kg",
+             "quantity": "2", "unit_price": "10.00"},
+            {"item_id": "B", "unit": "cases",
+             "quantity": "3", "unit_price": "5.00"},
+        ],
+    })
+
+    receiving_data = receiving["result"]["data"]
+    receiving_data.clear()
+    receiving_data.update({
+        "po_id": "PO-1",
+        "status": "received",
+        "line_items": [
+            {"item_id": "B", "unit": "cases", "received_quantity": "3"},
+            {"item_id": "A", "unit": "kg", "received_quantity": "2"},
+        ],
+    })
+
+    extras = []
+    if split:
+        receiving_data["receive_id"] = "R1"
+        receiving_data["line_items"][1]["received_quantity"] = "0.75"
+        extra = _verified_invoice_evidence()[2]
+        extra.update(step_id="receipt2", operation_id="op-receipt2")
+        extra["result"].update(resource_id="R2", source_version="rec-v2")
+        extra["result"]["verification"].update(resource_id="R2", version="rec-v2")
+        extra["result"]["data"] = {
+            "po_id": "PO-1", "receive_id": "R2", "status": "received",
+            "line_items": [{"item_id": "A", "unit": "kg",
+                            "received_quantity": "1.25"}],
+        }
+        bind_applied_read(extra, source_authority, "arrival2.json")
+        extras.append(extra)
+
+    return po, invoice, receiving, extras
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_invoice_line_items_full_assignment_without_bill(env, source_authority, split):
+    po, invoice, receiving, extras = _line_evidence(source_authority, split)
+    plan = new_assignment(
+        objective="Prepare the supported bill",
+        employee_id="employee-1", workspace_id="ws_assign",
+        tenant_id="tenant_assign", steps=[po, invoice, receiving, *extras],
+        authorized_actions=["retrieve", "calculate"],
+        completion_criteria=[{"kind": "required_work_complete"}])
+    with pytest.raises(WorkRequestCompileError, match="line_items"):
+        compile_work_request_patch(
+            _invoice_request().model_copy(update={"bill_action": "books.create_bill"}),
+            plan, context={})
+    record = env["executor"].create_assignment(
+        "conv-work-invoice-lines", plan["objective"], assignment=plan)
+    run_id = record["run_id"]
+    proposal = AdaptationProposal(
+        decision="replan", reason="reconcile accepted invoice evidence",
+        observation_ids=["invoice-read-1"],
+        work_request=_invoice_request().model_copy(update={
+            "additional_receipt_steps": ["receipt2"] if split else []}))
+    adopted = adopt_adaptation(env["lifecycle"], run_id, proposal)
+    assert adopted["status"] == "applied"
+    status = _run(env["executor"].execute(run_id))
+    assignment = env["lifecycle"].get_assignment(run_id)
+    reconcile = next(
+        step for step in assignment["steps"]
+        if step["adapter"] == "invoice.reconcile")
+    assert reconcile["status"] == "applied"
+    assert Decimal(str(reconcile["result"]["value"])) == Decimal("43.00")
+    if split:
+        sources = reconcile["result"]["data"]["receipt_contributions"]
+        assert [source["receive_id"] for source in sources] == ["R1", "R2"]
+    line_items = reconcile["result"]["data"]["line_items"]
+    assert [line["item_id"] for line in line_items] == ["A", "B"]
+    assert "bill" not in reconcile["result"]["data"]
+    assert not any(
+        step.get("effect") == "external"
+        for step in assignment["steps"])
+    assert status["assignment"]["status"] == "completed"
+
+
+def _additional_receiving_evidence(source_authority):
+    po, invoice, receiving, extras = _line_evidence(source_authority, True)
+    return po, invoice, receiving, extras[0]
+
+
+def test_compile_work_request_patch_with_additional_receiving(
+        source_authority):
+    po, invoice, receiving, extra = _additional_receiving_evidence(
+        source_authority)
+    plan = new_assignment(
+        objective="Prepare the supported bill",
+        employee_id="employee-1", workspace_id="ws_assign",
+        tenant_id="tenant_assign", steps=[po, invoice, receiving, extra],
+        authorized_actions=["retrieve", "calculate"],
+        completion_criteria=[{"kind": "required_work_complete"}])
+    request = _invoice_request().model_copy(
+        update={"additional_receipt_steps": ["receipt2"]})
+
+    patch = compile_work_request_patch(request, plan, context={})
+    reconcile = next(
+        step for step in patch["add_steps"]
+        if step["adapter"] == "invoice.reconcile")
+
+    depends_on = reconcile["depends_on"]
+    requires = reconcile["requires"]
+    inputs = reconcile["inputs"]
+    additional = inputs["additional_receiving"]
+
+    assert "receipt2" in str(depends_on)
+    assert "receipt2" in str(requires)
+    assert isinstance(additional, list)
+    assert len(additional) == 1
+    assert "receipt2" in str(additional[0])
+
+
+@pytest.mark.parametrize("case", [
+    "unverified_extra",
+    "reused_id",
+    "wrong_po",
+    "bill_action", "wrong_invoice",
+])
+def test_compile_work_request_patch_rejects_invalid_additional_receiving(
+        source_authority, case):
+    po, invoice, receiving, extra = _additional_receiving_evidence(
+        source_authority)
+    request = _invoice_request().model_copy(
+        update={"additional_receipt_steps": ["receipt2"]})
+
+    if case == "unverified_extra":
+        extra["result"]["coverage"] = {
+            "complete": False, "known": True, "truncated": False}
+        extra["result"]["verification"] = {
+            "status": "unverified",
+            "resource_id": "receiving-2",
+            "version": "rec-v2",
+            "coverage": {"complete": False},
+        }
+    elif case == "reused_id":
+        request = request.model_copy(update={
+            "additional_receipt_steps": [receiving["step_id"]]})
+    elif case == "wrong_po":
+        extra["result"]["data"]["po_id"] = "PO-2"
+    elif case == "wrong_invoice":
+        request = request.model_copy(update={"invoice_step_id": "bad-id"})
+    elif case == "bill_action":
+        request = request.model_copy(
+            update={"bill_action": "books.create_bill"})
+    else:
+        raise AssertionError(f"unhandled case {case}")
+
+    plan = new_assignment(
+        objective="Prepare the supported bill",
+        employee_id="employee-1", workspace_id="ws_assign",
+        tenant_id="tenant_assign", steps=[po, invoice, receiving, extra],
+        authorized_actions=["retrieve", "calculate"],
+        completion_criteria=[{"kind": "required_work_complete"}])
+    with pytest.raises(WorkRequestCompileError):
+        compile_work_request_patch(request, plan, context={})

@@ -12,10 +12,13 @@ export interface AssignmentStep {
   recovery_class: string;
   operation_id: string | null;
   attempts: number;
+  rechecks_remaining?: number;
   result_summary: string | null;
   result_value?: string | null;
   result_unit?: string | null;
   result_measure?: string | null;
+  result_sources?: Array<{ kind: string; resource_id: string; version: string }>;
+  result_breakdown?: { item_subtotal: string; freight: string; tax_amount: string; tax_treatment: "added" | "included" };
   row_scope?: { column: string; selected_count: number };
   aggregate_proof?: {
     operation: "sum" | "count";
@@ -363,6 +366,25 @@ export async function getAssignment(runId: string): Promise<AssignmentDetail> {
   return data;
 }
 
+export async function recheckAssignmentRead(
+  runId: string,
+  stepId: string,
+  operationId: string,
+  correctionNote?: string
+): Promise<AssignmentDetail> {
+  const note = correctionNote?.trim();
+  const { data } = await apiClient.post<AssignmentDetail>(
+    `/api/assignments/${encodeURIComponent(runId)}/retry/${encodeURIComponent(stepId)}`,
+    {
+      expected_operation_id: operationId,
+      reason: 'Recheck requested',
+      ...(note ? { correction_note: note } : {})
+    },
+    { timeout: 300000, retry: false }
+  );
+  return data;
+}
+
 export async function resumeAssignment(runId: string): Promise<AssignmentDetail> {
   const { data } = await apiClient.post<AssignmentDetail>(
     `/api/assignments/${encodeURIComponent(runId)}/resume`
@@ -441,7 +463,10 @@ export async function resolveAssignmentGap(
 ): Promise<AssignmentDetail> {
   const { data } = await apiClient.post<AssignmentDetail>(
     `/api/assignments/${encodeURIComponent(runId)}/gaps/${encodeURIComponent(questionId)}/resolve`,
-    { resolution, evidence }
+    { resolution, evidence },
+    // Resolution may run the bounded server-side model continuation. Never
+    // retry a timed-out mutation; a duplicate POST can report already_resolved.
+    { timeout: 300000, retry: false },
   );
   return data;
 }
