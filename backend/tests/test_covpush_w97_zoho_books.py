@@ -561,3 +561,307 @@ class TestModuleFactory:
 
     def test_module_singleton(self):
         assert isinstance(zoho_books_service, ZohoBooksService)
+
+
+class _FakeListQuery:
+    def __init__(self, rows):
+        self._rows = list(rows)
+
+    def filter(self, *a, **k):
+        return self
+
+    def order_by(self, *a, **k):
+        return self
+
+    def all(self):
+        return list(self._rows)
+
+    def first(self):
+        return self._rows[0] if self._rows else None
+
+
+class _FakeListDB:
+    def __init__(self, rows):
+        self._rows = list(rows)
+        self.queries = 0
+        self.closed = False
+
+    def query(self, model):
+        self.queries += 1
+        return _FakeListQuery(self._rows)
+
+    def close(self):
+        self.closed = True
+
+
+class TestRegionalApiBase:
+    @staticmethod
+    def _row(**kw):
+        defaults = {
+            "access_token": "plain-access",
+            "refresh_token": None,
+            "expires_at": datetime.now(timezone.utc) + timedelta(hours=1),
+        }
+        defaults.update(kw)
+        return _FakeToken(**defaults)
+
+    async def test_canadian_canonical_connection_selects_ca_api(self):
+        svc = _svc()
+        row = self._row(
+            access_token="ca-access",
+            provider="zoho",
+            instance_url="https://www.zohoapis.ca",
+            credential_metadata={"accounts_base": "https://accounts.zohocloud.ca"},
+        )
+        db = _FakeDB(row)
+        with patch("core.database.SessionLocal", return_value=db):
+            token = await svc._get_active_token("tid1")
+        assert token == "ca-access"
+        assert svc.base_url == "https://www.zohoapis.ca/books/v3"
+        assert svc.accounts_base == "https://accounts.zohocloud.ca"
+
+    async def test_canadian_books_metadata_api_domain_selects_ca_api(self):
+        svc = _svc()
+        row = self._row(
+            provider="zoho_books",
+            credential_metadata={"api_domain": "https://www.zohoapis.ca/"},
+        )
+        db = _FakeDB(row)
+        with patch("core.database.SessionLocal", return_value=db):
+            token = await svc._get_active_token("tid1")
+        assert token == "plain-access"
+        assert svc.base_url == "https://www.zohoapis.ca/books/v3"
+
+    async def test_canadian_accounts_metadata_derives_ca_api(self):
+        for accounts_base in (
+            "https://accounts.zoho.ca",
+            "https://accounts.zohocloud.ca",
+        ):
+            svc = _svc()
+            row = self._row(
+                provider="zoho_books",
+                credential_metadata={"accounts_base": accounts_base},
+            )
+            db = _FakeDB(row)
+            with patch("core.database.SessionLocal", return_value=db):
+                await svc._get_active_token("tid1")
+            assert svc.base_url == "https://www.zohoapis.ca/books/v3"
+
+    async def test_us_connection_uses_zohoapis_com(self):
+        svc = _svc()
+        row = self._row(
+            provider="zoho",
+            instance_url="https://www.zohoapis.com",
+            credential_metadata={"accounts_base": "https://accounts.zoho.com"},
+        )
+        db = _FakeDB(row)
+        with patch("core.database.SessionLocal", return_value=db):
+            await svc._get_active_token("tid1")
+        assert svc.base_url == "https://www.zohoapis.com/books/v3"
+
+    async def test_missing_metadata_preserves_us_default_and_resets_prior_region(self):
+        svc = _svc()
+        ca_row = self._row(
+            provider="zoho",
+            instance_url="https://www.zohoapis.ca",
+        )
+        with patch("core.database.SessionLocal", return_value=_FakeDB(ca_row)):
+            await svc._get_active_token("tid1")
+        assert svc.base_url == "https://www.zohoapis.ca/books/v3"
+
+        bare_row = self._row(provider="zoho_books")
+        with patch("core.database.SessionLocal", return_value=_FakeDB(bare_row)):
+            await svc._get_active_token("tid1")
+        assert svc.base_url == "https://www.zohoapis.com/books/v3"
+
+    async def test_explicit_config_api_domain_overrides_connection_region(self):
+        svc = _svc({"api_domain": "https://www.zohoapis.eu/"})
+        row = self._row(
+            provider="zoho",
+            instance_url="https://www.zohoapis.ca",
+        )
+        with patch("core.database.SessionLocal", return_value=_FakeDB(row)):
+            await svc._get_active_token("tid1")
+        assert svc.base_url == "https://www.zohoapis.eu/books/v3"
+
+    async def test_explicit_environment_api_domain_overrides_connection_region(self, monkeypatch):
+        monkeypatch.delenv("ZOHO_BOOKS_API_DOMAIN", raising=False)
+        monkeypatch.delenv("ZOHO_API_DOMAIN", raising=False)
+        monkeypatch.setenv("ZOHO_DEFAULT_API_DOMAIN", "https://www.zohoapis.in")
+        svc = ZohoBooksService(tenant_id="t1", config={})
+        row = self._row(
+            provider="zoho",
+            instance_url="https://www.zohoapis.ca",
+        )
+        with patch("core.database.SessionLocal", return_value=_FakeDB(row)):
+            await svc._get_active_token("tid1")
+        assert svc.base_url == "https://www.zohoapis.in/books/v3"
+
+    def test_explicit_accounts_base_config_derives_regional_api(self, monkeypatch):
+        monkeypatch.delenv("ZOHO_BOOKS_API_DOMAIN", raising=False)
+        monkeypatch.delenv("ZOHO_DEFAULT_API_DOMAIN", raising=False)
+        monkeypatch.delenv("ZOHO_API_DOMAIN", raising=False)
+        svc = _svc({"accounts_base": "https://accounts.zoho.ca"})
+        assert svc.base_url == "https://www.zohoapis.ca/books/v3"
+
+    @pytest.mark.parametrize("row_kwargs,expected_accounts_base", [
+        (
+            {"instance_url": "https://www.zohoapis.ca"},
+            "https://accounts.zohocloud.ca",
+        ),
+        (
+            {"credential_metadata": {"accounts_base": "https://accounts.zohocloud.ca"}},
+            "https://accounts.zohocloud.ca",
+        ),
+    ])
+    async def test_canadian_alias_row_overrides_conflicting_accounts_config(
+        self, row_kwargs, expected_accounts_base
+    ):
+        svc = _svc({"accounts_base": "https://accounts.zoho.com"})
+        row = self._row(provider="zoho_books", **row_kwargs)
+        with patch("core.database.SessionLocal", return_value=_FakeDB(row)):
+            token = await svc._get_active_token("tid1")
+        assert token == "plain-access"
+        assert svc.base_url == "https://www.zohoapis.ca/books/v3"
+        assert svc.accounts_base == expected_accounts_base
+
+    async def test_canadian_alias_without_accounts_metadata_refreshes_via_zohocloud_ca(self):
+        svc = _svc({"client_id": "cid", "client_secret": "cs"})
+        row = self._row(
+            provider="zoho_books",
+            instance_url="https://www.zohoapis.ca",
+            refresh_token="enc-refresh",
+            expires_at=datetime.now(timezone.utc) - timedelta(minutes=5),
+        )
+        svc.client.post = AsyncMock(
+            return_value=_resp(200, {"access_token": "newtok", "expires_in": 3600})
+        )
+        db = _FakeDB(row)
+        with patch("core.database.SessionLocal", return_value=db), \
+             patch("core.privsec.token_encryption.decrypt_token", return_value="refresh-plain"), \
+             patch("core.privsec.token_encryption.encrypt_token", return_value="enc-newtok"), \
+             patch("core.privsec.token_encryption.stamp_credential_metadata"):
+            await svc._get_active_token("tid1")
+        assert svc.base_url == "https://www.zohoapis.ca/books/v3"
+        assert svc.accounts_base == "https://accounts.zohocloud.ca"
+        assert svc.client.post.call_args.args[0] == (
+            "https://accounts.zohocloud.ca/oauth/v2/token"
+        )
+
+    async def test_canadian_alias_row_overrides_conflicting_accounts_env(self, monkeypatch):
+        for env_name in ("ZOHO_BOOKS_API_DOMAIN", "ZOHO_DEFAULT_API_DOMAIN", "ZOHO_API_DOMAIN"):
+            monkeypatch.delenv(env_name, raising=False)
+        monkeypatch.setenv("ZOHO_ACCOUNTS_BASE", "https://accounts.zoho.com")
+        svc = ZohoBooksService(tenant_id="t1", config={})
+        row = self._row(
+            provider="zoho_books",
+            instance_url="https://www.zohoapis.ca",
+        )
+        with patch("core.database.SessionLocal", return_value=_FakeDB(row)):
+            token = await svc._get_active_token("tid1")
+        assert token == "plain-access"
+        assert svc.base_url == "https://www.zohoapis.ca/books/v3"
+
+    async def test_legacy_alias_without_api_metadata_uses_configured_accounts_fallback(self):
+        svc = _svc({"accounts_base": "https://accounts.zoho.ca"})
+        row = self._row(provider="zoho_books")
+        with patch("core.database.SessionLocal", return_value=_FakeDB(row)):
+            token = await svc._get_active_token("tid1")
+        assert token == "plain-access"
+        assert svc.base_url == "https://www.zohoapis.ca/books/v3"
+
+    @pytest.mark.parametrize("bad_domain", [
+        "http://www.zohoapis.ca",
+        "https://evil.example",
+        "https://www.zohoapis.ca.evil.example",
+        "https://www.zohoapis.ca@evil.example",
+        "https://evil.example/www.zohoapis.ca",
+        "https://www.zohoapis.zz",
+        "https://www.zohoapis.com.mx",
+        "javascript:alert(1)",
+        "",
+    ])
+    async def test_invalid_connection_metadata_falls_back_to_us_default(self, bad_domain):
+        svc = _svc()
+        row = self._row(
+            provider="zoho",
+            instance_url=bad_domain,
+            credential_metadata={"api_domain": bad_domain},
+        )
+        db = _FakeDB(row)
+        with patch("core.database.SessionLocal", return_value=db):
+            token = await svc._get_active_token("tid1")
+        assert token == "plain-access"
+        assert svc.base_url == "https://www.zohoapis.com/books/v3"
+
+    async def test_malformed_metadata_shape_falls_back_to_us_default(self):
+        svc = _svc()
+        row = self._row(
+            provider="zoho",
+            instance_url="https://www.zohoapis.ca.evil.example",
+            credential_metadata="not-a-dict",
+        )
+        db = _FakeDB(row)
+        with patch("core.database.SessionLocal", return_value=db):
+            token = await svc._get_active_token("tid1")
+        assert token == "plain-access"
+        assert svc.base_url == "https://www.zohoapis.com/books/v3"
+
+    async def test_scoped_org_selects_its_own_regional_token(self):
+        svc = _svc()
+        us_row = self._row(
+            access_token="us-access",
+            provider="zoho_books",
+            credential_metadata={"organization_id": "org-us"},
+        )
+        ca_row = self._row(
+            access_token="ca-access",
+            provider="zoho_books",
+            instance_url="https://www.zohoapis.ca",
+            credential_metadata={"organization_id": "org-ca"},
+        )
+        db = _FakeListDB([us_row, ca_row])
+        with patch("core.database.SessionLocal", return_value=db):
+            token = await svc._get_active_token("tid1", organization_id="org-ca")
+        assert token == "ca-access"
+        assert svc.base_url == "https://www.zohoapis.ca/books/v3"
+        assert db.queries == 1
+        assert db.closed
+
+    async def test_region_not_inferred_from_other_org_credential(self):
+        svc = _svc()
+        other_org_ca_row = self._row(
+            access_token="other-ca-access",
+            provider="zoho",
+            instance_url="https://www.zohoapis.ca",
+            credential_metadata={"organization_id": "org-other"},
+        )
+        selected_books_row = self._row(
+            access_token="books-us-access",
+            provider="zoho_books",
+            credential_metadata={"organization_id": "org-selected"},
+        )
+        db = _FakeListDB([other_org_ca_row, selected_books_row])
+        with patch("core.database.SessionLocal", return_value=db):
+            token = await svc._get_active_token(
+                "tid1", organization_id="org-selected",
+            )
+        assert token == "books-us-access"
+        assert svc.base_url == "https://www.zohoapis.com/books/v3"
+        assert db.queries == 1
+        assert db.closed
+
+    async def test_selected_books_row_without_region_does_not_query_canonical_row(self):
+        svc = _svc()
+        selected_books_row = self._row(
+            access_token="books-access",
+            provider="zoho_books",
+            credential_metadata={"organization_id": "org1"},
+        )
+        db = _FakeListDB([selected_books_row])
+        with patch("core.database.SessionLocal", return_value=db):
+            token = await svc._get_active_token("tid1", organization_id="org1")
+        assert token == "books-access"
+        assert svc.base_url == "https://www.zohoapis.com/books/v3"
+        assert db.queries == 1
+        assert db.closed

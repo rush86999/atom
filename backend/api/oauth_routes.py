@@ -316,8 +316,8 @@ async def _handle_callback_logic(provider: str, code: str, config: Any, request:
 
             # Zoho token responses carry the datacenter API domain (e.g.
             # https://www.zohoapis.com / .in / .eu). Stored on the canonical
-            # "zoho" row so the sync adapter (ZohoAdapter) targets the right
-            # datacenter instead of env defaults.
+            # "zoho" row and the "zoho_books" alias row so each sync adapter
+            # targets the right datacenter instead of env defaults.
             zoho_api_domain = token_data.get("api_domain")
             for target_uid in user_ids_to_sync:
                 for p_key in provider_keys:
@@ -333,9 +333,9 @@ async def _handle_callback_logic(provider: str, code: str, config: Any, request:
                         existing_integration.expires_at = expires_at
                         existing_integration.status = "active"
                         existing_integration.scope = " ".join(scopes) if scopes else ""
-                        if p_key == "zoho" and zoho_api_domain:
+                        if p_key in ("zoho", "zoho_books") and zoho_api_domain:
                             existing_integration.instance_url = zoho_api_domain
-                        if p_key == "zoho":
+                        if p_key in ("zoho", "zoho_books"):
                             # Record the accounts DC that issued this grant so
                             # later refreshes hit the same DC (a .com refresh
                             # yields a token that 401s against .ca APIs).
@@ -371,8 +371,8 @@ async def _handle_callback_logic(provider: str, code: str, config: Any, request:
                             expires_at=expires_at,
                             status="active",
                             scope=" ".join(scopes) if scopes else "",
-                            instance_url=zoho_api_domain if p_key == "zoho" else None,
-                            credential_metadata=(_meta if p_key == "zoho" else None),
+                            instance_url=zoho_api_domain if p_key in ("zoho", "zoho_books") else None,
+                            credential_metadata=(_meta if p_key in ("zoho", "zoho_books") else None),
                         )
                         db.add(new_integration)
                         logger.info(f"Created IntegrationToken for provider={p_key}, user={target_uid}")

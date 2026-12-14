@@ -22,6 +22,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import HTTPException
@@ -38,6 +39,28 @@ logger = logging.getLogger(__name__)
 
 ZOHO_BOOKS_DEFAULT_API_DOMAIN = "https://www.zohoapis.com"
 ZOHO_BOOKS_DEFAULT_ACCOUNTS_BASE = "https://accounts.zoho.com"
+
+# Only official Zoho regional API origins may be derived from connection
+# metadata.  Zoho's newer data centers use the consolidated zohoapis domain
+# (e.g. https://www.zohoapis.ca) with /books/v3 appended, mirroring the
+# Inventory adapter's <api_domain>/inventory/v1 pattern.
+_ZOHO_BOOKS_REGIONAL_API_ORIGINS = {
+    "com": "https://www.zohoapis.com",
+    "eu": "https://www.zohoapis.eu",
+    "in": "https://www.zohoapis.in",
+    "ca": "https://www.zohoapis.ca",
+    "com.au": "https://www.zohoapis.com.au",
+    "jp": "https://www.zohoapis.jp",
+    "com.cn": "https://www.zohoapis.com.cn",
+    "sa": "https://www.zohoapis.sa",
+    "ae": "https://www.zohoapis.ae",
+}
+_ZOHO_BOOKS_HOST_SUFFIX_ALIASES = {
+    "zohocloud.ca": "ca",
+    "www.zohocloud.ca": "ca",
+    "accounts.zohocloud.ca": "ca",
+    "books.zohocloud.ca": "ca",
+}
 
 
 class ZohoBooksService(IntegrationService):
@@ -81,9 +104,26 @@ class ZohoBooksService(IntegrationService):
         config = config or {}
         super().__init__(tenant_id=tenant_id, config=config)
         self.accounts_base = self._resolve_accounts_base(config)
-        api_domain = (
+        configured_api_domain = (
             config.get("api_domain")
+            or config.get("instance_url")
+            or os.getenv("ZOHO_BOOKS_API_DOMAIN")
             or os.getenv("ZOHO_DEFAULT_API_DOMAIN")
+            or os.getenv("ZOHO_API_DOMAIN")
+        )
+        # Only an explicit API-domain setting overrides the region recorded on
+        # the selected token row.  A configured Accounts region is a fallback
+        # for legacy rows with no API metadata, never an override.
+        self._api_domain_explicit = bool(configured_api_domain)
+        configured_accounts_base = (
+            config.get("accounts_base")
+            or config.get("accounts_url")
+            or os.getenv("ZOHO_ACCOUNTS_BASE")
+        )
+        self._accounts_api_fallback = self._trusted_api_origin(configured_accounts_base)
+        api_domain = (
+            configured_api_domain
+            or self._accounts_api_fallback
             or ZOHO_BOOKS_DEFAULT_API_DOMAIN
         ).rstrip("/")
         self.base_url = f"{api_domain}/books/v3"
@@ -164,8 +204,74 @@ class ZohoBooksService(IntegrationService):
         )
         return str(configured).rstrip("/")
 
+    @staticmethod
+    def _trusted_api_origin(value: Any) -> Optional[str]:
+        """Map an official Zoho regional HTTPS origin to its API origin.
+
+        Metadata is untrusted input: only HTTPS origins on known Zoho
+        regional hosts are accepted, and the canonical zohoapis origin is
+        returned rather than the raw value.
+        """
+        if not isinstance(value, str):
+            return None
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            parsed = urlparse(text)
+        except ValueError:
+            return None
+        if parsed.scheme.lower() != "https":
+            return None
+        if parsed.username or parsed.password:
+            return None
+        try:
+            host = (parsed.hostname or "").lower()
+            port = parsed.port
+        except ValueError:
+            return None
+        if not host or port not in (None, 443):
+            return None
+        suffix = None
+        for prefix in ("www.zohoapis.", "zohoapis."):
+            if host.startswith(prefix):
+                suffix = host[len(prefix):]
+                break
+        if suffix is None:
+            for prefix in ("accounts.zoho.", "books.zoho."):
+                if host.startswith(prefix):
+                    suffix = host[len(prefix):]
+                    break
+        if suffix is None:
+            suffix = _ZOHO_BOOKS_HOST_SUFFIX_ALIASES.get(host)
+        if not suffix:
+            return None
+        return _ZOHO_BOOKS_REGIONAL_API_ORIGINS.get(suffix)
+
+    @classmethod
+    def _api_domain_from_row(cls, row: Any) -> Optional[str]:
+        metadata = getattr(row, "credential_metadata", None)
+        if not isinstance(metadata, dict):
+            metadata = {}
+        candidates = (
+            metadata.get("api_domain"),
+            getattr(row, "api_domain", None),
+            getattr(row, "instance_url", None),
+            metadata.get("instance_url"),
+            metadata.get("accounts_base"),
+            metadata.get("accounts_url"),
+            getattr(row, "accounts_base", None),
+        )
+        for candidate in candidates:
+            origin = cls._trusted_api_origin(candidate)
+            if origin:
+                return origin
+        return None
+
     def _set_accounts_base_from(self, row: Any) -> None:
-        metadata = getattr(row, "credential_metadata", None) or {}
+        metadata = getattr(row, "credential_metadata", None)
+        if not isinstance(metadata, dict):
+            metadata = {}
         instance_url = getattr(row, "instance_url", None)
         accounts_base = (
             metadata.get("accounts_base")
@@ -180,8 +286,18 @@ class ZohoBooksService(IntegrationService):
             text = str(accounts_base).rstrip("/")
             if "zohoapis" in text:
                 dc = text.split("zohoapis", 1)[-1].lstrip(".")
-                text = f"https://accounts.zoho.{dc}" if dc else ZOHO_BOOKS_DEFAULT_ACCOUNTS_BASE
+                if dc.lower() == "ca":
+                    text = "https://accounts.zohocloud.ca"
+                else:
+                    text = f"https://accounts.zoho.{dc}" if dc else ZOHO_BOOKS_DEFAULT_ACCOUNTS_BASE
             self.accounts_base = text
+        if not getattr(self, "_api_domain_explicit", False):
+            api_domain = (
+                self._api_domain_from_row(row)
+                or getattr(self, "_accounts_api_fallback", None)
+                or ZOHO_BOOKS_DEFAULT_API_DOMAIN
+            )
+            self.base_url = f"{api_domain}/books/v3"
 
     def _headers(self, access_token: str, organization_id: Optional[str] = None) -> Dict[str, str]:
         # organization_id is carried as a query parameter by Zoho Books; kept
