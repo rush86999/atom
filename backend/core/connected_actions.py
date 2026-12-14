@@ -1202,9 +1202,118 @@ def _supplier_is_id(value: Any) -> bool:
             and value.isdigit() and bool(value))
 
 
+def _supplier_currency_code(value: Any) -> Any:
+    if (not isinstance(value, str) or len(value) != 3
+            or not value.isascii()
+            or any(char < "A" or char > "Z" for char in value)):
+        return None
+    return value
+
+
+def _supplier_cent_amount(value: Any) -> Any:
+    from decimal import Decimal
+
+    import math
+    import re
+
+    maximum = Decimal("999999999999.99")
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        if value < 0 or value > 10**12:
+            return None
+        amount = Decimal(value)
+    elif isinstance(value, float):
+        if not math.isfinite(value) or value < 0 or value > 10**12:
+            return None
+        amount = Decimal(str(value))
+    elif isinstance(value, Decimal):
+        amount = value
+    elif isinstance(value, str):
+        if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.[0-9]{1,2})?", value):
+            return None
+        amount = Decimal(value)
+    else:
+        return None
+    if not amount.is_finite() or amount < 0 or amount > maximum:
+        return None
+    if amount.as_tuple().exponent < -2:
+        return None
+    if amount == 0:
+        return Decimal("0.00")
+    return amount.quantize(Decimal("0.01"))
+
+
+def _supplier_source_total(record: Any) -> Any:
+    if not isinstance(record, Mapping):
+        return None
+    totals = []
+    for key in ("total", "total_amount"):
+        if key in record:
+            amount = _supplier_cent_amount(record.get(key))
+            if amount is None:
+                return None
+            totals.append(amount)
+    if not totals or (len(totals) == 2 and totals[0] != totals[1]):
+        return None
+    return totals[0]
+
+
+def _supplier_unlinked_note(bill: Any, order: Any, message: str) -> Any:
+    import re
+
+    match = re.fullmatch(
+        r"missing or malformed bill line ([1-9][0-9]*) item_id", message)
+    if match is None:
+        return None
+    digits = match.group(1)
+    if len(digits) > 9:
+        return None
+    line_number = int(digits)
+    bill_currency = _supplier_currency_code(
+        bill.get("currency_code") if isinstance(bill, Mapping) else None)
+    order_currency = _supplier_currency_code(
+        order.get("currency_code") if isinstance(order, Mapping) else None)
+    if bill_currency is None or bill_currency != order_currency:
+        return None
+    bill_total = _supplier_source_total(bill)
+    order_total = _supplier_source_total(order)
+    if bill_total is None or order_total is None:
+        return None
+    line_items = bill.get("line_items")
+    if not isinstance(line_items, list) or line_number > len(line_items):
+        return None
+    line = line_items[line_number - 1]
+    if not isinstance(line, Mapping) or "item_total" not in line:
+        return None
+    line_amount = _supplier_cent_amount(line.get("item_total"))
+    if line_amount is None:
+        return None
+    difference = bill_total - order_total
+    difference_text = (f"+{difference:.2f}" if difference > 0
+                       else f"{difference:.2f}")
+    note = (f"Source totals ({bill_currency}): bill {bill_total:.2f}, "
+            f"PO {order_total:.2f}, difference {difference_text}. "
+            f"Line {line_number} amount {line_amount:.2f}. Unreconciled.")
+    from core.assignment_executor import _valid_review_arithmetic
+    return _valid_review_arithmetic(note)
+
+
 def _supplier_review(message: str) -> Dict[str, Any]:
+    import re
+
     result = _error("zoho_books", "review_supplier_bill", "review_required",
                     message)
+    unlinked_line = re.fullmatch(
+        r"missing or malformed bill line ([1-9][0-9]*) item_id", message)
+    if unlinked_line is not None:
+        line_number = unlinked_line.group(1)
+        result["error"] = (
+            f"Bill line {line_number} has no usable item link. Ask your mentor "
+            "whether this is a separate charge such as freight, or whether the "
+            "merchandise needs an item link.")
+        result["review_code"] = "bill_item_unlinked"
+        return result
     review_code = {
         "bill total does not reconcile": "bill_total_mismatch",
         "bill sub_total does not match line items": "bill_subtotal_mismatch",
@@ -1350,7 +1459,14 @@ async def books_review_supplier_bill(args: Dict[str, Any],
         return _supplier_review(str(question or gap or exc
                                      or "Additional context is required."))
     except ValueError as exc:
-        return _supplier_review(str(exc) or "Supplier evidence requires review.")
+        message = str(exc) or "Supplier evidence requires review."
+        result = _supplier_review(message)
+        if result.get("review_code") == "bill_item_unlinked":
+            note = _supplier_unlinked_note(bill, order, message)
+            if note:
+                result["error"] = f"{result['error']} {note}"
+                result["review_arithmetic"] = note
+        return result
     except Exception:
         return _supplier_review(
             "Supplier bill could not be reconciled for review.")

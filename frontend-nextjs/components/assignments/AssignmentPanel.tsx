@@ -4022,6 +4022,7 @@ export function AssignmentPanel({
               ['receipt_quantity_total_mismatch', 'Check the receipt total against its line quantities.'],
               ['receipt_line_identity', 'Receipt line identifiers must be unique. Check the original receiving records for duplicate or malformed line IDs.'],
               ['bill_line_identity', 'Bill line identifiers must be unique. Check the original bill records for duplicate or malformed line IDs.'],
+              ['bill_item_unlinked', 'Is this a separate charge such as freight, or does the merchandise need an item link? Check the original bill before retrying.'],
               ['order_line_identity', 'Order line identifiers must be unique. Check the original order records for duplicate or malformed line IDs.'],
             ]);
 
@@ -4042,6 +4043,21 @@ export function AssignmentPanel({
                       {operation.status === 'failed' && reviewCodeReasons.has(operation.review_code) && (
                         <div className="mt-0.5">{reviewCodeReasons.get(operation.review_code)}</div>
                       )}
+                      {operation.status === 'failed' && operation.review_code === 'bill_item_unlinked' && (() => {
+                        const rawArithmetic = (operation as unknown as { review_arithmetic?: unknown }).review_arithmetic;
+                        if (typeof rawArithmetic !== 'string' || rawArithmetic.length > 144) {
+                          return null;
+                        }
+                        const arithmeticPattern = /^Source totals \(([A-Z]{3})\): bill (\d{1,12}\.\d{2}), PO (\d{1,12}\.\d{2}), difference ([+-](?!0+\.00)\d{1,12}\.\d{2}|0+\.00)\. Line ([1-9]\d{0,8}) amount (\d{1,12}\.\d{2})\. Unreconciled\.$/;
+                        if (!arithmeticPattern.test(rawArithmetic)) {
+                          return null;
+                        }
+                        return (
+                          <div className="mt-0.5 break-words">
+                            Source arithmetic: <span>{rawArithmetic}</span>
+                          </div>
+                        );
+                      })()}
                       {operation.status === 'failed' && (() => {
                         const rawNote = (operation as unknown as { correction_note?: unknown }).correction_note;
                         if (!rawNote || typeof rawNote !== 'object' || Array.isArray(rawNote)) {
