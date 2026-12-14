@@ -56,6 +56,11 @@ from core.assignment_plan import (
     step_by_id,
     validate_assignment,
 )
+from core.reviewed_formula_terms import current_reviewed_quantity
+from core.reviewed_quantity_request import (
+    ReviewedQuantityRequest,
+    ReviewedQuantityRequestError,
+)
 from core.task_lifecycle import (
     TaskLifecycleConcurrencyError,
     TaskApprovalInvalidated,
@@ -9517,6 +9522,8 @@ class AssignmentExecutor:
             "subtotals": result.get("subtotals"),
             "calculation_receipt": result.get("calculation_receipt"),
             "freight_guidance_receipt": result.get("freight_guidance_receipt"),
+            "reviewed_quantity_receipt": result.get(
+                "reviewed_quantity_receipt"),
             "source": result.get("source"),
             "sources": result.get("sources"),
             "per_source": result.get("per_source"),
@@ -12170,12 +12177,173 @@ async def _document_text_read(
     return result
 
 
+_REVIEWED_QUANTITY_RECEIPT_LIMIT = 512
+_REVIEWED_QUANTITY_RECEIPT_FIELDS = (
+    "lesson_id", "lesson_revision", "source_step_id", "resource_id",
+    "workbook_revision", "quantity", "unit", "proof_sha256",
+)
+
+
+def _reviewed_quantity_receipt(fact: Dict[str, Any]) -> Dict[str, str]:
+    refs = fact.get("source_refs") or []
+    ref = refs[0] if len(refs) == 1 and isinstance(refs[0], dict) else {}
+    validity = fact.get("validity") or {}
+    values = {
+        "lesson_id": ref.get("id"),
+        "lesson_revision": ref.get("lesson_revision"),
+        "source_step_id": ref.get("step_id"),
+        "resource_id": ref.get("resource_id"),
+        "workbook_revision": ref.get("source_version"),
+        "quantity": fact.get("value"),
+        "unit": validity.get("unit"),
+        "proof_sha256": ref.get("sha256"),
+    }
+    if any(not isinstance(value, str) or not value
+           for value in values.values()):
+        return {}
+    return {
+        key: str(value)[:_REVIEWED_QUANTITY_RECEIPT_LIMIT]
+        for key, value in values.items()
+    }
+
+
+async def _apply_reviewed_quantity(
+    request: ReviewedQuantityRequest, context: Dict[str, Any],
+) -> Dict[str, Any]:
+    assignment = context.get("assignment") or {}
+    step = context.get("step") or {}
+    source_step_id = request.source_step_id
+
+    # Only the calculation's real declared dependency is eligible.
+    if source_step_id not in (step.get("depends_on") or []):
+        raise NeedsContext({
+            "concept": "reviewed_quantity",
+            "reason": "the reviewed quantity source is not a declared dependency",
+            "question": "Which declared source step should supply the quantity?",
+            "kind": "business_decision",
+        })
+    source = next(
+        (item for item in assignment.get("steps") or []
+         if item.get("step_id") == source_step_id), None)
+    if not source or source.get("status") != "applied":
+        raise NeedsContext({
+            "concept": "reviewed_quantity",
+            "reason": "the declared source step is not current and applied",
+            "question": "Please refresh the source step before calculating.",
+            "kind": "missing_evidence",
+            "checked_evidence": [source_step_id],
+        })
+
+    pinned = (source.get("inputs") or {}).get("resource_binding") or {}
+    if not pinned.get("resource_id") or not pinned.get("source_version"):
+        raise NeedsContext({
+            "concept": "reviewed_quantity",
+            "reason": "the source step has no pinned resource binding",
+            "question": "Which reviewed workbook should the quantity use?",
+            "kind": "missing_evidence",
+            "checked_evidence": [source_step_id],
+        })
+
+    # The shared verifier is synchronous and touches the database; keep it off
+    # the async event loop and use the executor's resolved authenticated scope.
+    rechecked = await asyncio.to_thread(_recheck_binding, pinned, context)
+    rechecked_binding = {
+        "resource_id": (rechecked or {}).get("resource_id"),
+        "source_version": ((rechecked or {}).get("source_version")
+                           or (rechecked or {}).get("version")),
+    }
+    if (not isinstance(rechecked, dict)
+            or rechecked_binding["resource_id"] != pinned.get("resource_id")
+            or rechecked_binding["source_version"] != pinned.get("source_version")):
+        raise NeedsContext({
+            "concept": "reviewed_quantity",
+            "reason": "the pinned resource changed at point of use",
+            "question": "Please re-review the workbook before calculating.",
+            "kind": "missing_evidence",
+            "checked_evidence": [source_step_id],
+        })
+
+    fact = await asyncio.to_thread(
+        current_reviewed_quantity,
+        assignment,
+        source_step_id=source_step_id,
+        output_unit=request.output_unit,
+        rechecked_binding=rechecked_binding,
+    )
+    if fact is None:
+        raise NeedsContext({
+            "concept": "reviewed_quantity",
+            "reason": (
+                "no unique current reviewed quantity approval for this "
+                "source step and exact output unit"),
+            "question": "Please confirm or renew the reviewed quantity approval.",
+            "kind": "business_decision",
+            "resolver": "method owner",
+            "checked_evidence": [source_step_id],
+        })
+
+    validity = fact.get("validity") or {}
+    refs = fact.get("source_refs") or []
+    if (fact.get("field_id") != "replenishment_quantity"
+            or validity.get("unit") != request.output_unit
+            or len(refs) != 1
+            or refs[0].get("step_id") != source_step_id):
+        raise NeedsContext({
+            "concept": "reviewed_quantity",
+            "reason": "the reviewed quantity does not match the exact request",
+            "question": "Please confirm the reviewed output and unit.",
+            "kind": "business_decision",
+        })
+
+    receipt = _reviewed_quantity_receipt(fact)
+    if not receipt:
+        raise NeedsContext({
+            "concept": "reviewed_quantity",
+            "reason": "the reviewed quantity receipt is incomplete",
+            "question": "Please renew the reviewed quantity approval.",
+            "kind": "business_decision",
+        })
+
+    return {
+        "status": "applied",
+        "summary": f"calculated {fact['value']} {validity['unit']}".strip(),
+        "value": str(fact["value"]),
+        "unit": validity["unit"],
+        "expression": "",
+        "steps": [],
+        "source_version": receipt["workbook_revision"],
+        "evidence": [{
+            "kind": "reviewed_quantity",
+            "value": receipt["quantity"],
+            "unit": receipt["unit"],
+            "source_step_id": receipt["source_step_id"],
+            "resource_id": receipt["resource_id"],
+            "source_version": receipt["workbook_revision"],
+        }],
+        "reviewed_quantity_receipt": receipt,
+    }
+
+
 @register_assignment_adapter(
     "formula.calculate", description="Evaluate a deterministic expression",
     metadata={"effect": "local", "required_actions": ["calculate"],
               "allow_standing_authorization": False})
 async def _formula_calculate(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     from core.formula_engine import evaluate_expression
+
+    try:
+        quantity_request = ReviewedQuantityRequest.from_calculation(inputs)
+    except ReviewedQuantityRequestError as exc:
+        raise NeedsContext({
+            "concept": "reviewed_quantity",
+            "reason": str(exc),
+            "question": "Which reviewed quantity approval should I use?",
+            "kind": "business_decision",
+            "resolver": "method owner",
+        }) from None
+
+    if quantity_request is not None:
+        return await _apply_reviewed_quantity(quantity_request, context)
 
     expression = str(inputs.get("expression") or "").strip()
     if not expression:

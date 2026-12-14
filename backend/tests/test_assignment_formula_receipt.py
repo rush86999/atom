@@ -1,3 +1,5 @@
+import pytest
+
 from tests.test_assignment_routes import _run, route_env, new_assignment
 from core.assignment_resources import resolve_assignment_source
 
@@ -275,3 +277,397 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
                    if item["fact_id"] == "freight"]
     assert final_fact["source_refs"][0]["id"] == renewed.json()["lesson_id"]
     assert route_env["calls"]["send"] == 0
+
+
+def _quantity_review_setup(route_env, tmp_path, monkeypatch, *, catalog=False):
+    """Create one applied workbook formula row and its supervisor approval."""
+    from decimal import Decimal
+
+    from openpyxl import Workbook
+
+    from core.assignment_planner import plan_assignment
+    from core.models import AgentRegistry
+
+    async def ignore_learning(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(
+        "core.goals.goal_run_learning.record_run_outcome", ignore_learning)
+    db = route_env["db"]
+    lead = route_env["users"]["lead"]
+    agent = AgentRegistry(
+        id="quantity-trainee", name="Quantity trainee", status="student",
+        category="operations", module_path="test", class_name="Trainee",
+        workspace_id=lead.workspace_id, tenant_id=lead.tenant_id,
+        configuration={},
+    )
+    db.add(agent)
+    db.commit()
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Inventory"
+    sheet.append(["Item", "Weight", "Reorder"])
+    sheet.append(["SKU-1", 12, "=$F$4*B2"])
+    sheet.append(["SKU-2", 15, "=$F$4*B3"])
+    sheet["F4"] = 3
+    path = tmp_path / "inventory.xlsx"
+    workbook.save(path)
+    workbook.close()
+    if catalog:
+        from hashlib import sha1
+        from unittest.mock import AsyncMock
+
+        import pandas as pd
+
+        from core.models import IntegrationToken
+        from tests.test_assignment_routes import _scotch_catalog
+
+        entry = _scotch_catalog(route_env, tmp_path, monkeypatch)
+        frame = pd.DataFrame({
+            "Item": ["SKU-1", "SKU-2"], "Weight": [12, 15],
+            "Reorder": [36, 45], "__sheet_row": [2, 3],
+        })
+        frame.to_parquet(entry.parquet_path, index=False)
+        entry.source = "zoho_workdrive"
+        entry.entity_name = "Inventory"
+        entry.dataset_name = "reviewed_inventory"
+        entry.file_name = "inventory.xlsx"
+        entry.content_hash = sha1(path.read_bytes()).hexdigest()
+        entry.row_count = len(frame)
+        entry.column_count = len(frame.columns)
+        entry.columns_json = {
+            "columns": [{"name": column} for column in frame.columns],
+            "coverage": {"known": True, "source_row_count": 2,
+                         "materialized_row_count": 2, "truncated": False},
+        }
+        token = db.query(IntegrationToken).filter_by(
+            user_id=lead.id, provider="onedrive").one()
+        token.provider = "zoho_workdrive"
+        db.commit()
+        monkeypatch.setattr(
+            "core.pricing_calculation._download_workbook_bytes",
+            AsyncMock(return_value=path.read_bytes()))
+        source = resolve_assignment_source(db, lead, {
+            "dataset_name": entry.dataset_name,
+            "formula_column": "Reorder",
+            "formula_row": 2,
+        })
+    else:
+        source = resolve_assignment_source(
+            db, lead, {"kind": "workbook", "path": str(path)}, allow_internal=True)
+        source.update(
+            sheet=sheet.title, formula_column="Reorder",
+            filters=[{"column": "Item", "value": "SKU-1"}])
+    scope = {
+        "task": "inventory_replenishment",
+        "category": "stock",
+        "unit": "kg",
+    }
+    objective = "Review the workbook reorder formula"
+    plan = plan_assignment(
+        objective=objective,
+        sources=[source],
+        authorized_actions=["retrieve", "calculate"],
+        employee_id=lead.id,
+        workspace_id=lead.workspace_id,
+        tenant_id=lead.tenant_id,
+        agent_id=agent.id,
+        provenance={
+            "agent_id": agent.id,
+            "requester_id": lead.id,
+            "started_from": "employee_objective",
+            "formula_scope": scope,
+        },
+    )
+    executor = route_env["executor"]
+    created = executor.create_assignment(
+        "quantity-review", objective, assignment=plan)
+    run_id = created["run_id"]
+    _run(executor.execute(run_id))
+    record = route_env["lifecycle"].get_task(run_id)
+    step = record["assignment"]["steps"][0]
+    assert step["status"] == "applied"
+    assert Decimal(step["result"]["formula_proof"]["computation"]) == Decimal(
+        "36")
+    binding = dict(step["inputs"]["resource_binding"])
+    request = {
+        "source_step_id": step["step_id"],
+        "task": scope["task"],
+        "category": scope["category"],
+        "measurement_cell": "B2",
+        "unit": scope["unit"],
+        "maximum": "500",
+        "output_role": "replenishment_quantity",
+        "output_unit": "each",
+        "expected_task_version": record["task_version"],
+    }
+    route_env["current"]["user"] = lead
+    approved = route_env["client"].post(
+        f"/api/assignments/{run_id}/formula-guidance", json=request)
+    assert approved.status_code == 200, approved.text
+    return {
+        "run_id": run_id,
+        "record": record,
+        "agent_id": agent.id,
+        "source": source,
+        "path": path,
+        "scope": scope,
+        "lesson_id": approved.json()["lesson_id"],
+        "approval_request": request,
+    }
+
+
+def _quantity_plan(route_env, setup, *, output_unit="each"):
+    from core.assignment_planner import plan_assignment
+
+    lead = route_env["users"]["lead"]
+    return plan_assignment(
+        objective="Apply the reviewed reorder quantity",
+        sources=[dict(setup["source"])],
+        calculation={
+            "reviewed_quantity": {
+                "source_step_id": "source-1",
+                "output_role": "replenishment_quantity",
+                "output_unit": output_unit,
+            },
+        },
+        authorized_actions=["retrieve", "calculate"],
+        employee_id=lead.id,
+        workspace_id=lead.workspace_id,
+        tenant_id=lead.tenant_id,
+        agent_id=setup["agent_id"],
+        provenance={
+            "agent_id": setup["agent_id"],
+            "requester_id": lead.id,
+            "started_from": "employee_objective",
+            "formula_scope": setup["scope"],
+        },
+    )
+
+
+def _run_quantity_plan(route_env, plan, name):
+    executor = route_env["executor"]
+    created = executor.create_assignment(
+        name, plan["objective"], assignment=plan)
+    run_id = created["run_id"]
+    _run(executor.execute(run_id))
+    return run_id, route_env["lifecycle"].get_task(run_id)
+
+
+def _calculation_step(record):
+    return next(
+        step for step in record["assignment"]["steps"]
+        if step["adapter"] == "formula.calculate")
+
+
+def test_reviewed_quantity_uses_typed_request_and_bounded_projection(
+        route_env, tmp_path, monkeypatch):
+    from decimal import Decimal
+
+    setup = _quantity_review_setup(route_env, tmp_path, monkeypatch, catalog=True)
+    lead = route_env["users"]["lead"]
+    route_env["current"]["user"] = lead
+    response = route_env["client"].post("/api/assignments", json={
+        "objective": "Apply the reviewed reorder quantity",
+        "employee_id": lead.id,
+        "agent_id": setup["agent_id"],
+        # The launch names the same authorized source reference the approved
+        # formula row was read from; the route re-resolves it and remains the
+        # binding authority. It never treats a caller resource_binding as one.
+        "sources": [{
+            "dataset_name": "reviewed_inventory",
+            "formula_column": "Reorder",
+            "formula_row": 3,
+            "filters": [{"column": "Item", "value": "SKU-2"}],
+        }],
+        "calculation": {
+            "reviewed_quantity": {
+                "source_step_id": "source-1",
+                "output_role": "replenishment_quantity",
+                "output_unit": "each",
+            },
+        },
+        "task_context": {"formula_scope": dict(setup["scope"])},
+        "authorized_actions": ["retrieve", "calculate"],
+        "deliverables": [{
+            "kind": "document",
+            "description": "Reviewed reorder quantity",
+            "content": "The reviewed reorder quantity is applied.",
+        }],
+    })
+    assert response.status_code == 200, response.text
+    run_id = response.json()["run_id"]
+    record = route_env["lifecycle"].get_task(run_id)
+    stored_scope = record["assignment"]["provenance"]["formula_scope"]
+    assert {key: stored_scope.get(key)
+            for key in ("task", "category", "unit")} == setup["scope"]
+    calculation = _calculation_step(record)
+    assert calculation["status"] == "applied"
+    assert Decimal(calculation["result"]["value"]) == Decimal("45")
+    assert calculation["result"]["unit"] == "each"
+    assert calculation["result"]["reviewed_quantity_receipt"]["lesson_id"] == (
+        setup["lesson_id"])
+    quantity = calculation["result"]["value"]
+
+    detail = route_env["client"].get(f"/api/assignments/{run_id}")
+    assert detail.status_code == 200, detail.text
+    projected = next(
+        item["reviewed_quantity"]
+        for item in detail.json()["assignment"]["steps"]
+        if item.get("reviewed_quantity")
+    )
+    assert projected == {
+        "lesson_id": setup["lesson_id"],
+        "lesson_revision": "1",
+        "source_step_id": "source-1",
+        "resource_id": setup["source"]["resource_id"],
+        "workbook_revision": setup["source"]["source_version"],
+        "quantity": quantity,
+        "unit": "each",
+        "proof_sha256": calculation["result"][
+            "reviewed_quantity_receipt"]["proof_sha256"],
+    }
+    assert route_env["calls"]["send"] == 0
+
+
+@pytest.mark.parametrize(
+    ("computation", "expected_applied"),
+    [("-12", False), ("0", True), ("3.6", True)],
+)
+def test_reviewed_quantity_rejects_negative_but_keeps_zero_and_fractional(
+        route_env, tmp_path, monkeypatch, computation, expected_applied):
+    from decimal import Decimal
+
+    from core.task_lifecycle import open_unresolved_questions
+
+    setup = _quantity_review_setup(route_env, tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        "core.reviewed_formula_terms.evaluate_guidance",
+        lambda *args, **kwargs: computation,
+    )
+    plan = _quantity_plan(route_env, setup)
+    run_id, record = _run_quantity_plan(
+        route_env, plan, f"quantity-result-{computation}")
+    calculation = _calculation_step(record)
+    if expected_applied:
+        assert calculation["status"] == "applied"
+        assert Decimal(calculation["result"]["value"]) == Decimal(computation)
+        assert calculation["result"]["unit"] == "each"
+        return
+    assert calculation["status"] == "waiting"
+    question, = open_unresolved_questions(record)
+    assert question["concept"] == "reviewed_quantity"
+    assert not any(
+        step.get("reviewed_quantity")
+        for step in route_env["executor"].status(
+            run_id)["assignment"]["steps"]
+    )
+
+
+def test_reviewed_quantity_rejects_output_unit_mismatch(
+        route_env, tmp_path, monkeypatch):
+    from core.task_lifecycle import open_unresolved_questions
+
+    setup = _quantity_review_setup(route_env, tmp_path, monkeypatch)
+    plan = _quantity_plan(route_env, setup, output_unit="cases")
+    run_id, record = _run_quantity_plan(
+        route_env, plan, "quantity-unit-mismatch")
+    calculation = _calculation_step(record)
+    assert calculation["status"] == "waiting"
+    question, = open_unresolved_questions(record)
+    assert question["concept"] == "reviewed_quantity"
+    assert "exact output unit" in question["reason"]
+    assert not any(
+        step.get("reviewed_quantity")
+        for step in route_env["executor"].status(
+            run_id)["assignment"]["steps"]
+    )
+
+
+def test_reviewed_quantity_rejects_changed_source(
+        route_env, tmp_path, monkeypatch):
+    from openpyxl import load_workbook
+
+    from core.task_lifecycle import open_unresolved_questions
+
+    setup = _quantity_review_setup(route_env, tmp_path, monkeypatch)
+    workbook = load_workbook(setup["path"])
+    workbook["Inventory"]["F4"] = 4
+    workbook.save(setup["path"])
+    workbook.close()
+
+    plan = _quantity_plan(route_env, setup)
+    _run_id, record = _run_quantity_plan(
+        route_env, plan, "quantity-stale-source")
+    calculation = _calculation_step(record)
+    assert calculation["status"] == "pending"
+    assert not calculation.get("result")
+    source = next(step for step in record["assignment"]["steps"]
+                  if step["step_id"] == "source-1")
+    assert source["status"] == "waiting"
+    question, = open_unresolved_questions(record)
+    assert question["step_id"] == "source-1"
+    assert question["concept"] == "source_access"
+    assert question["reason"].startswith("stale_source_version:")
+    assert route_env["calls"]["send"] == 0
+
+
+def test_reviewed_quantity_correction_requires_a_renewed_approval(
+        route_env, tmp_path, monkeypatch):
+    from core.student_learning_service import update_teaching_point
+    from core.task_lifecycle import open_unresolved_questions
+
+    setup = _quantity_review_setup(route_env, tmp_path, monkeypatch)
+    correction = update_teaching_point(
+        route_env["db"], setup["agent_id"], setup["lesson_id"],
+        text="Withdraw this reorder quantity pending a new workbook review.")
+    assert correction["status"] == "ok"
+
+    plan = _quantity_plan(route_env, setup)
+    _run_id, record = _run_quantity_plan(
+        route_env, plan, "quantity-corrected-lesson")
+    question, = open_unresolved_questions(record)
+    assert question["concept"] == "reviewed_quantity"
+
+    renewed = route_env["client"].post(
+        f"/api/assignments/{setup['run_id']}/formula-guidance",
+        json=setup["approval_request"])
+    assert renewed.status_code == 200, renewed.text
+    assert renewed.json()["lesson_id"] != setup["lesson_id"]
+
+    renewed_plan = _quantity_plan(route_env, setup)
+    _run_id, record = _run_quantity_plan(
+        route_env, renewed_plan, "quantity-renewed-lesson")
+    calculation = _calculation_step(record)
+    assert calculation["status"] == "applied"
+    assert calculation["result"]["reviewed_quantity_receipt"]["lesson_id"] == (
+        renewed.json()["lesson_id"])
+
+
+def test_methodless_calculation_still_fails(route_env, tmp_path, monkeypatch):
+    from core.assignment_planner import AssignmentPlanError, plan_assignment
+
+    setup = _quantity_review_setup(route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+    try:
+        plan_assignment(
+            objective="Calculate without a method",
+            sources=[dict(setup["source"])],
+            calculation={"bindings": {"amount": "1"}},
+            authorized_actions=["retrieve", "calculate"],
+            employee_id=lead.id,
+            workspace_id=lead.workspace_id,
+            tenant_id=lead.tenant_id,
+            agent_id=setup["agent_id"],
+            provenance={
+                "agent_id": setup["agent_id"],
+                "requester_id": lead.id,
+                "started_from": "employee_objective",
+                "formula_scope": setup["scope"],
+            },
+        )
+    except AssignmentPlanError as exc:
+        assert "calculation requires" in str(exc)
+    else:
+        raise AssertionError("a methodless calculation was planned")

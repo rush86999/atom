@@ -25,6 +25,10 @@ from core.quote_rows import (
     price_term_columns,
     repeated_columns,
 )
+from core.reviewed_quantity_request import (
+    ReviewedQuantityRequest,
+    ReviewedQuantityRequestError,
+)
 from core.assignment_resources import resource_binding
 from core.assignment_plan import (
     ASSIGNMENT_SCHEMA_VERSION,
@@ -823,6 +827,10 @@ def plan_assignment(
     if line_items and calculation.get("expression"):
         raise AssignmentPlanError(
             "a calculation cannot be both an expression and line items")
+    try:
+        quantity_request = ReviewedQuantityRequest.from_calculation(calculation)
+    except ReviewedQuantityRequestError as exc:
+        raise AssignmentPlanError(str(exc)) from None
     price_lookup_item_ids: List[str] = []
     price_lookup_binding: Optional[Dict[str, Any]] = None
     price_lookup_version = ""
@@ -968,7 +976,27 @@ def plan_assignment(
         )]
     calc_step: Optional[str] = None
     calc_steps: List[Dict[str, Any]] = []
-    if aggregate is not None:
+    if quantity_request is not None:
+        if line_items or aggregate is not None:
+            raise AssignmentPlanError(
+                "reviewed quantity cannot be combined with line items or an "
+                "aggregate")
+        if quantity_request.source_step_id not in [*source_ids, *read_ids]:
+            raise AssignmentPlanError(
+                "reviewed quantity must depend on a declared source step")
+        calc_step = "calculate"
+        calc_steps = [new_step(
+            step_id=calc_step,
+            title="Apply the reviewed quantity result",
+            operation_type="calculate",
+            adapter="formula.calculate",
+            depends_on=(
+                [quantity_request.source_step_id]
+                + ([wait_step] if wait_step else [])),
+            inputs=quantity_request.as_inputs(),
+            effect="local",
+        )]
+    elif aggregate is not None:
         calc_step = source_ids[aggregate_index]
     elif line_items:
         calc_step = "calculate"
@@ -1061,7 +1089,8 @@ def plan_assignment(
             effect="local",
         )]
     if (calculation and not calculation.get("expression")
-            and not line_items and aggregate is None):
+            and not line_items and aggregate is None
+            and quantity_request is None):
         raise AssignmentPlanError(
             "a calculation requires an explicit expression, line items or a "
             "validated aggregate; a method gap cannot be invented")

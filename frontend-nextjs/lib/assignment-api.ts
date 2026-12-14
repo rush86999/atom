@@ -63,6 +63,20 @@ export interface AssignmentStep {
     resource_id: string;
     workbook_revision: string;
   };
+  reviewed_quantity?: {
+    quantity?: string | number;
+    unit?: string | number;
+    output_quantity?: string | number;
+    output_unit?: string | number;
+    amount?: string | number;
+    output_role?: string;
+    lesson_id?: string;
+    lesson_revision?: string | number;
+    source_step_id?: string;
+    resource_id?: string;
+    workbook_revision?: string;
+    [key: string]: unknown;
+  };
   prior_result_count?: number;
   historical_result?: boolean;
   artifact_revision: string | null;
@@ -296,6 +310,7 @@ export async function createAssignment(payload: {
   calculation?: Record<string, unknown>;
   outbound?: Record<string, unknown>;
   actions?: Record<string, unknown>[];
+  authorized_actions?: string[];
   wait?: Record<string, unknown>;
   task_context?: Record<string, unknown>;
   transport?: string;
@@ -477,19 +492,29 @@ export async function approveAssignmentStep(
   return data;
 }
 
+type FormulaGuidanceCommon = {
+  source_step_id: string;
+  task: string;
+  category: string;
+  measurement_cell: string;
+  unit: string;
+  maximum: string;
+  expected_task_version: number;
+};
+
+export type FormulaGuidancePayload =
+  | (FormulaGuidanceCommon & {
+      output_role: "freight_amount";
+      output_currency: string;
+    })
+  | (FormulaGuidanceCommon & {
+      output_role: "replenishment_quantity";
+      output_unit: string;
+    });
+
 export async function approveFormulaGuidance(
   runId: string,
-  payload: {
-    source_step_id: string;
-    task: string;
-    category: string;
-    measurement_cell: string;
-    unit: string;
-    maximum: string;
-    output_currency: string;
-    output_role: string;
-    expected_task_version: number;
-  }
+  payload: FormulaGuidancePayload
 ): Promise<Record<string, any>> {
   const { data } = await apiClient.post(
     `/api/assignments/${encodeURIComponent(runId)}/formula-guidance`,

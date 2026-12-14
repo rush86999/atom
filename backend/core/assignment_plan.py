@@ -1272,6 +1272,35 @@ def _projected_reviewed_freight(
     return projected
 
 
+_REVIEWED_QUANTITY_RECEIPT_FIELDS = (
+    "lesson_id", "lesson_revision", "source_step_id", "resource_id",
+    "workbook_revision", "quantity", "unit", "proof_sha256",
+)
+
+
+def _projected_reviewed_quantity(
+    step: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Selected scalar receipt for one saved reviewed-quantity calculation."""
+    if step.get("adapter") != "formula.calculate":
+        return None
+    if step.get("status") != "applied":
+        return None
+    result = step.get("result")
+    receipt = (
+        result.get("reviewed_quantity_receipt")
+        if isinstance(result, dict) else None)
+    if not isinstance(receipt, dict):
+        return None
+    projected = {}
+    for field in _REVIEWED_QUANTITY_RECEIPT_FIELDS:
+        value = receipt.get(field)
+        if _price_proof_text(value) is None:
+            return None
+        projected[field] = _bounded(value, _PRICE_PROOF_LABEL_LIMIT)
+    return projected
+
+
 def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
     """Bounded read model — no raw source content or secrets."""
     if not isinstance(assignment, dict):
@@ -1364,6 +1393,9 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
         reviewed_freight = _projected_reviewed_freight(step)
         if reviewed_freight is not None:
             step_view["reviewed_freight"] = reviewed_freight
+        reviewed_quantity = _projected_reviewed_quantity(step)
+        if reviewed_quantity is not None:
+            step_view["reviewed_quantity"] = reviewed_quantity
         steps.append(step_view)
     sources = assignment.get("sources") or []
     mappings = []

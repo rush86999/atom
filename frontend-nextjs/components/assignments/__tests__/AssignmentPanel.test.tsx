@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 jest.mock("@/lib/assignment-api", () => ({
   __esModule: true,
   listAssignments: jest.fn(),
+  listAssignmentAgents: jest.fn(),
   assignQuestionRecipient: jest.fn(),
   listAssignmentSources: jest.fn(),
   createEmployeeAssignment: jest.fn(),
@@ -32,6 +33,7 @@ import {
   createEmployeeAssignment,
   getAssignment,
   listAssignments,
+  listAssignmentAgents,
   listAssignmentSources,
   reconcileAssignmentStep,
   recordAssignmentResponse,
@@ -194,6 +196,7 @@ beforeEach(() => {
     },
   ]);
   (getAssignment as jest.Mock).mockResolvedValue(detail);
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([]);
   (listAssignmentSources as jest.Mock).mockResolvedValue([{
     dataset_name: "supplier-invoices",
     sheet: "Invoices",
@@ -5235,6 +5238,76 @@ test("a supervisor can approve only an explicitly scoped workbook formula", asyn
   expect(await screen.findByText("Formula guidance saved.")).toBeInTheDocument();
 });
 
+test("mentor replenishment quantity sends output unit without freight currency and keeps freight unchanged", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.can_review_formula = true;
+  reviewed.task_version = 7;
+  reviewed.assignment.steps[0].formula_proof = {
+    cell: "Rates!R4", formula: "=$B$2*M4", computation: "99.0",
+    cached_value: "", workbook_revision: "revision-1",
+    dependencies: [{ sheet: "Rates", cell: "M4", role: "input", value: "165" }],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  (approveFormulaGuidance as jest.Mock).mockResolvedValue({ status: "ok" });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const form = await screen.findByTestId("assignment-formula-guidance-doc");
+  fireEvent.click(within(form).getByText("Mentor formula approval"));
+  const approve = within(form).getByRole("button", { name: "Approve formula guidance" });
+  expect(within(form).getByLabelText("Output role")).toHaveValue("freight_amount");
+  expect(within(form).getByLabelText("Output currency")).toBeInTheDocument();
+  expect(within(form).queryByLabelText("Output unit")).not.toBeInTheDocument();
+
+  fireEvent.change(within(form).getByLabelText("Output role"), {
+    target: { value: "replenishment_quantity" },
+  });
+  expect(within(form).queryByLabelText("Output currency")).not.toBeInTheDocument();
+  expect(within(form).getByLabelText("Output unit")).toBeInTheDocument();
+  expect(within(form).getByLabelText("Measurement unit")).toBeInTheDocument();
+  expect(approve).toBeDisabled();
+
+  for (const [label, value] of [
+    ["Task label", "quote"], ["Item category", "machinery"],
+    ["Measurement unit", "lb"], ["Exclusive maximum", "500"],
+    ["Output unit", "ea"],
+  ]) {
+    fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+  }
+  expect(within(form).getByLabelText("Measurement unit")).toHaveValue("lb");
+  expect(approve).toBeEnabled();
+  fireEvent.click(approve);
+
+  await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledTimes(1));
+  expect(approveFormulaGuidance).toHaveBeenCalledWith("run-1", {
+    source_step_id: "doc", task: "quote", category: "machinery",
+    measurement_cell: "M4", unit: "lb", maximum: "500",
+    output_role: "replenishment_quantity", output_unit: "ea",
+    expected_task_version: 7,
+  });
+  expect((approveFormulaGuidance as jest.Mock).mock.calls[0][1])
+    .not.toHaveProperty("output_currency");
+  await screen.findByText("Formula guidance saved.");
+
+  fireEvent.change(within(form).getByLabelText("Output role"), {
+    target: { value: "freight_amount" },
+  });
+  expect(within(form).queryByLabelText("Output unit")).not.toBeInTheDocument();
+  fireEvent.change(within(form).getByLabelText("Output currency"), {
+    target: { value: "CAD" },
+  });
+  expect(approve).toBeEnabled();
+  fireEvent.click(approve);
+
+  await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledTimes(2));
+  expect(approveFormulaGuidance).toHaveBeenLastCalledWith("run-1", {
+    source_step_id: "doc", task: "quote", category: "machinery",
+    measurement_cell: "M4", unit: "lb", maximum: "500",
+    output_currency: "CAD", output_role: "freight_amount",
+    expected_task_version: 7,
+  });
+  expect((approveFormulaGuidance as jest.Mock).mock.calls[1][1])
+    .not.toHaveProperty("output_unit");
+});
+
 test("quote launch pins the exact WorkDrive formula cell and supplied scope", async () => {
   const source = {
     dataset_name: "rates", sheet: "Rates", kind: "workbook", file_name: "Rates.xlsx",
@@ -5255,7 +5328,7 @@ test("quote launch pins the exact WorkDrive formula cell and supplied scope", as
   });
   fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
   const fields = await screen.findByTestId("assignment-formula-setup");
-  fireEvent.click(within(fields).getByText("Quote freight formula (optional)"));
+  fireEvent.click(within(fields).getByText("Workbook formula (optional)"));
   fireEvent.change(within(fields).getByLabelText("Formula column"), { target: { value: "Freight" } });
   fireEvent.change(within(fields).getByLabelText("Formula row"), { target: { value: "0" } });
   fireEvent.change(within(fields).getByLabelText("Formula category"), { target: { value: "machinery" } });
@@ -5300,4 +5373,147 @@ test("the resulting quote identifies the saved mentor guidance", async () => {
   fireEvent.click(guidance);
   expect(within(result).getByText(/mentor-lesson-1/)).toBeVisible();
   expect(within(result).getByText(/revision-1/)).toBeVisible();
+});
+
+test("inventory quantity choice launches the structured reviewed quantity path", async () => {
+  const source = {
+    dataset_name: "replenishment",
+    sheet: "Stock",
+    kind: "workbook",
+    file_name: "Replenishment.xlsx",
+    source: "zoho_workdrive",
+    external_id: "workbook-1",
+    source_version: "v7",
+    columns: ["Item", "Quantity", "__sheet_row"],
+    numeric_columns: ["Quantity"],
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([source]);
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-approved",
+    name: "Approved inventory employee",
+    category: "inventory",
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Review the replenishment quantity for the selected item" },
+  });
+  await screen.findByRole("option", { name: /Approved inventory employee/ });
+  fireEvent.change(screen.getByTestId("assignment-agent-select"), {
+    target: { value: "agent-approved" },
+  });
+
+  const setup = await screen.findByTestId("assignment-formula-setup");
+  fireEvent.click(within(setup).getByText("Workbook formula (optional)"));
+  fireEvent.change(within(setup).getByLabelText("Formula column"), {
+    target: { value: "Quantity" },
+  });
+  fireEvent.change(within(setup).getByLabelText("Formula row"), {
+    target: { value: "42" },
+  });
+  fireEvent.change(within(setup).getByLabelText("Formula category"), {
+    target: { value: "fasteners" },
+  });
+  fireEvent.change(within(setup).getByLabelText("Formula measurement unit"), {
+    target: { value: "kg" },
+  });
+  fireEvent.click(within(setup).getByTestId(
+    "assignment-formula-inventory-quantity"));
+  fireEvent.change(within(setup).getByTestId(
+    "assignment-formula-output-unit"), { target: { value: "ea" } });
+
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-start-button")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+
+  expect((apiClient.post as jest.Mock).mock.calls.some(
+    ([path]) => path === "/api/assignments/from-objective")).toBe(false);
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body).toEqual(expect.objectContaining({
+    objective: "Review the replenishment quantity for the selected item",
+    agent_id: "agent-approved",
+    authorized_actions: ["retrieve", "calculate"],
+    sources: [expect.objectContaining({
+      dataset_name: "replenishment",
+      sheet: "Stock",
+      source_version: "v7",
+      formula_column: "Quantity",
+      formula_row: 42,
+    })],
+    task_context: {
+      formula_scope: {
+        task: "inventory_replenishment",
+        category: "fasteners",
+        unit: "kg",
+      },
+    },
+    calculation: {
+      reviewed_quantity: {
+        source_step_id: "source-1",
+        output_role: "replenishment_quantity",
+        output_unit: "ea",
+      },
+    },
+  }));
+  expect(body.sources).toHaveLength(1);
+  expect(body).not.toHaveProperty("outbound");
+  expect(body).not.toHaveProperty("wait");
+  expect(body).not.toHaveProperty("standing_authority");
+  expect(body).not.toHaveProperty("transport");
+  expect(body.deliverables).toEqual([{
+    kind: "document",
+    description: "Review the replenishment quantity for the selected item",
+  }]);
+});
+
+test("result shows reviewed inventory quantity audit beside the freight receipt", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  const step = reviewed.assignment.steps[0];
+  step.status = "applied";
+  step.result_value = "12";
+  step.result_unit = "ea";
+  step.reviewed_freight = {
+    amount: "99.00",
+    currency: "USD",
+    lesson_id: "mentor-lesson-1",
+    lesson_revision: "1",
+    source_step_id: "source-1",
+    resource_id: "workbook-1",
+    workbook_revision: "revision-7",
+  };
+  step.reviewed_quantity = {
+    quantity: "12",
+    unit: "ea",
+    lesson_id: "mentor-lesson-2",
+    lesson_revision: 3,
+    source_step_id: "source-1",
+    resource_id: "workbook-1",
+    workbook_revision: "revision-7",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const result = await screen.findByTestId("assignment-result-doc");
+  const freight = within(result).getByTestId(
+    "assignment-freight-guidance-doc");
+  const quantity = within(result).getByTestId(
+    "assignment-quantity-guidance-doc");
+  expect(freight).toHaveTextContent("99.00 USD");
+  expect(quantity).toHaveTextContent("Reviewed quantity");
+  expect(quantity).toHaveTextContent("12 ea");
+  fireEvent.click(within(quantity).getByText(/Reviewed quantity/i));
+  expect(quantity).toHaveTextContent("mentor-lesson-2");
+  expect(quantity).toHaveTextContent("revision 3");
+  expect(quantity).toHaveTextContent("revision-7");
+  expect(quantity).toHaveTextContent("source-1");
+  expect(quantity).toHaveTextContent("no external effect");
+  expect(quantity.textContent).not.toMatch(
+    /purchase|place an order|order now/i);
 });

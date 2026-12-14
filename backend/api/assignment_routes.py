@@ -119,8 +119,11 @@ class AssignmentFormulaGuidance(BaseModel):
     category: str = Field(min_length=1, max_length=200)
     measurement_cell: str = Field(min_length=1, max_length=128)
     unit: str = Field(min_length=1, max_length=64)
-    output_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    #: Legacy freight supplies a currency; typed quantity supplies output_unit.
+    output_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     output_role: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
+    #: Explicit output unit, independent of ``unit`` (the measurement unit).
+    output_unit: str | None = Field(default=None, min_length=1, max_length=64)
     #: Passed through exactly as reviewed; ``build_guidance`` owns its
     #: numerical/domain validation so this route never coerces a bound.
     maximum: str = Field(min_length=1, max_length=80)
@@ -1568,6 +1571,13 @@ def _validate_corrects_run_id(value: Optional[str], current_user: User) -> Optio
 
 async def _prepare_assignment(body: AssignmentStart, current_user: User, db: Session):
     """Existing source, teaching and planner preparation; no task dispatch."""
+    # Only an explicit reviewed-quantity calculation carries the reviewed
+    # formula scope into provenance. The planner/executor still validates the
+    # calculation, source binding and role/scope match; this route does not
+    # authorize any of them.
+    reviewed_quantity_launch = bool(
+        isinstance(body.calculation, Mapping)
+        and "reviewed_quantity" in body.calculation)
     corrects_run_id = _validate_corrects_run_id(body.corrects_run_id, current_user)
     if not str(body.objective or "").strip():
         raise HTTPException(status_code=422, detail="objective is required")
@@ -1960,6 +1970,12 @@ async def _prepare_assignment(body: AssignmentStart, current_user: User, db: Ses
                 status_code=409,
                 detail="controlled transport is not enabled in this runtime")
 
+    reviewed_quantity_scope = None
+    if reviewed_quantity_launch:
+        from core.reviewed_formula_terms import formula_scope
+
+        reviewed_quantity_scope = formula_scope(
+            (body.task_context or {}).get("formula_scope"))
     try:
         standing_authority = normalize_standing_authority(
             body.standing_authority, granted_by=current_user.id)
@@ -1988,6 +2004,8 @@ async def _prepare_assignment(body: AssignmentStart, current_user: User, db: Ses
                 "started_from": "chat",
                 "requester_id": current_user.id,
                 "source_fingerprint": source_fingerprint(resolved_sources),
+                **({"formula_scope": reviewed_quantity_scope}
+                   if reviewed_quantity_scope is not None else {}),
                 **({"corrects_run_id": corrects_run_id}
                    if current_user.id and corrects_run_id else {}),
             },
@@ -4855,6 +4873,13 @@ async def approve_formula_guidance(
     from core.assignment_executor import NeedsContext, _recheck_binding
     from core.assignment_plan import assignment_projection, step_by_id
     from core.audit_access import AuditAccessDenied, authoritative_actor
+    from core.formula_output_contract import (
+        FormulaOutputContract,
+        OutputContractError,
+        REVIEWED_FORMULA,
+        ROLE_FREIGHT_AMOUNT,
+        ROLE_REPLENISHMENT_QUANTITY,
+    )
     from core.mentor_formula_guidance import build_guidance
     from core.student_learning_service import deliver_teacher_lesson, get_agent_lessons
 
@@ -4880,7 +4905,12 @@ async def approve_formula_guidance(
     version = binding.get("source_version")
     if not resource_id or not version or version != proof.get("workbook_revision"):
         raise HTTPException(status_code=409, detail="The workbook proof is no longer bound to the source.")
-    context = {"workspace_id": actor.workspace_id, "tenant_id": actor.tenant_id}
+    context = {
+        "workspace_id": actor.workspace_id,
+        "tenant_id": actor.tenant_id,
+        "employee_id": str(actor.id),
+        "actor_id": str(actor.id),
+    }
     try:
         await run_in_threadpool(_recheck_binding, binding, context)
         guidance = build_guidance(
@@ -4893,6 +4923,21 @@ async def approve_formula_guidance(
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if (lifecycle.get_task(run_id) or {}).get("task_version") != body.expected_task_version:
         raise HTTPException(status_code=409, detail="The assignment changed during review.")
+    approval_projection = {
+        "kind": REVIEWED_FORMULA,
+        "output_role": body.output_role,
+        "output_currency": body.output_currency,
+        "output_unit": body.output_unit,
+    }
+    try:
+        if body.output_role == ROLE_FREIGHT_AMOUNT:
+            FormulaOutputContract.legacy_freight(approval_projection)
+        elif body.output_role == ROLE_REPLENISHMENT_QUANTITY:
+            FormulaOutputContract.replenishment_quantity(approval_projection)
+        else:
+            raise OutputContractError("Output role is not registered.")
+    except OutputContractError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     agent_id = (assignment.get("provenance") or {}).get("agent_id")
     agent = db.query(AgentRegistry).filter(
         AgentRegistry.id == agent_id,
@@ -4901,7 +4946,10 @@ async def approve_formula_guidance(
     ).with_for_update().first()
     if agent is None:
         raise HTTPException(status_code=404, detail="Employee agent not found.")
-    fingerprint = canonical_sha256([guidance, body.output_currency, body.output_role])
+    output_identity = [body.output_currency, body.output_role]
+    if body.output_unit is not None:
+        output_identity.append(body.output_unit)
+    fingerprint = canonical_sha256([guidance, *output_identity])
     def matching_lessons():
         return [
             entry for entry in get_agent_lessons(
@@ -4916,26 +4964,30 @@ async def approve_formula_guidance(
     review_identity = canonical_sha256([fingerprint, [
         [entry["id"], entry.get("edited_at")] for entry in previous
     ]])
+    provenance = {
+        "kind": REVIEWED_FORMULA,
+        "guidance": guidance,
+        "guidance_fingerprint": fingerprint,
+        "output_currency": body.output_currency,
+        "output_role": body.output_role,
+        "actor_id": str(actor.id),
+        "agent_id": str(agent.id),
+        "workspace_id": actor.workspace_id,
+        "tenant_id": actor.tenant_id,
+        "source_run_id": run_id,
+        "source_step_id": body.source_step_id,
+        "resource_id": resource_id,
+        "source_version": version,
+    }
+    if body.output_unit is not None:
+        provenance["output_unit"] = body.output_unit
+
     delivered = deliver_teacher_lesson(
         db, str(agent.id), f"Reviewed workbook formula guidance [{review_identity[:24]}]",
         topic="formula_guidance", teacher_agent_id="human_supervisor",
         context={"task": body.task, "category": body.category},
         workspace_id=actor.workspace_id,
-        provenance={
-            "kind": "reviewed_workbook_formula_v1",
-            "guidance": guidance,
-            "guidance_fingerprint": fingerprint,
-            "output_currency": body.output_currency,
-            "output_role": body.output_role,
-            "actor_id": str(actor.id),
-            "agent_id": str(agent.id),
-            "workspace_id": actor.workspace_id,
-            "tenant_id": actor.tenant_id,
-            "source_run_id": run_id,
-            "source_step_id": body.source_step_id,
-            "resource_id": resource_id,
-            "source_version": version,
-        },
+        provenance=provenance,
     )
     if delivered.get("status") not in ("ok", "duplicate"):
         raise HTTPException(status_code=409, detail="Formula guidance could not be saved.")
