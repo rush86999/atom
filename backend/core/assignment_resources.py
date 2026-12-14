@@ -182,6 +182,52 @@ def _parquet_schema(path: Path) -> Tuple[List[str], List[str]]:
         return [], []
 
 
+def _formula_evidence_selection(
+    reference: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Validate the optional, paired caller formula evidence selection.
+
+    ``formula_column`` and ``formula_row`` are selection metadata, never
+    source identity. The column must name an existing physical Parquet column
+    exactly and the row is the original Excel row; the executor verifies that
+    the selected row is inside its current read scope and physical provenance.
+    """
+    formula_column = reference.get("formula_column")
+    formula_row = reference.get("formula_row")
+    if formula_column is None and formula_row is None:
+        return None
+    if formula_column is None or formula_row is None:
+        raise AssignmentResourceError(
+            "invalid_formula_selection",
+            "formula_column and formula_row must be supplied together.",
+            status=422,
+        )
+    if not isinstance(formula_column, str) or not formula_column:
+        raise AssignmentResourceError(
+            "invalid_formula_selection",
+            "formula_column must be an exact physical Parquet column name.",
+            status=422,
+        )
+    if formula_column == "__sheet_row":
+        raise AssignmentResourceError(
+            "invalid_formula_selection",
+            "formula_column must not name the internal __sheet_row column.",
+            status=422,
+        )
+    if (isinstance(formula_row, bool)
+            or not isinstance(formula_row, int)
+            or formula_row <= 0):
+        raise AssignmentResourceError(
+            "invalid_formula_selection",
+            "formula_row must be a positive integer original Excel row.",
+            status=422,
+        )
+    return {
+        "formula_column": formula_column,
+        "formula_row": formula_row,
+    }
+
+
 def _internal_source(reference: Dict[str, Any], user: Any) -> Dict[str, Any]:
     raw = str(reference.get("path") or reference.get("locator") or "").strip()
     if not raw:
@@ -249,12 +295,20 @@ def resolve_assignment_source(
 ) -> Dict[str, Any]:
     """Resolve one source reference through the existing connected binding."""
     reference = dict(reference or {})
+    formula_selection = _formula_evidence_selection(reference)
     if reference.get("path") or reference.get("locator"):
         if not allow_internal:
             raise AssignmentResourceError(
                 "filesystem_path_not_allowed",
                 "Public proposals cannot supply filesystem paths; use an "
                 "authorized catalog/resource reference.",
+                status=422,
+            )
+        if formula_selection is not None:
+            raise AssignmentResourceError(
+                "invalid_formula_selection",
+                "Formula evidence selection requires a server-resolved "
+                "catalog workbook Parquet source.",
                 status=422,
             )
         return _internal_source(reference, user)
@@ -264,6 +318,13 @@ def resolve_assignment_source(
         reference.get("document_id") or reference.get("ingested_document_id")
         or "").strip()
     if document_id:
+        if formula_selection is not None:
+            raise AssignmentResourceError(
+                "invalid_formula_selection",
+                "Formula evidence selection requires a server-resolved "
+                "catalog workbook Parquet source.",
+                status=422,
+            )
         workspace_id = _effective_workspace(user)
         if not workspace_id:
             raise AssignmentResourceError(
@@ -428,6 +489,21 @@ def resolve_assignment_source(
         file_name = str(entry.get("file_name") or entry.get("dataset_name") or "")
         kind = "workbook" if file_name.lower().endswith(
             (".xlsx", ".xls", ".csv")) else "document"
+    if formula_selection is not None:
+        if kind != "workbook":
+            raise AssignmentResourceError(
+                "invalid_formula_selection",
+                "Formula evidence selection requires a workbook source.",
+                status=422,
+            )
+        formula_column = formula_selection["formula_column"]
+        if formula_column not in columns:
+            raise AssignmentResourceError(
+                "invalid_formula_selection",
+                f"formula_column {formula_column!r} is not an existing "
+                "physical Parquet column.",
+                status=422,
+            )
     return {
         "kind": kind,
         "representation": "parquet_frame",
@@ -448,6 +524,7 @@ def resolve_assignment_source(
         "workspace_id": workspace_id,
         "tenant_id": _effective_tenant(user),
         "internal_fixture": False,
+        **(formula_selection or {}),
     }
 
 

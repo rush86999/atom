@@ -17,6 +17,7 @@ jest.mock("@/lib/assignment-api", () => ({
   resolveAssignmentGap: jest.fn(),
   recordAssignmentResponse: jest.fn(),
   approveAssignmentStep: jest.fn(),
+  approveFormulaGuidance: jest.fn(),
   reconcileAssignmentStep: jest.fn(),
   uploadAssignmentSource: jest.fn(),
 }));
@@ -25,6 +26,7 @@ import {
   addAssignmentSource,
   advanceAssignment,
   approveAssignmentStep,
+  approveFormulaGuidance,
   assignQuestionRecipient,
   cancelAssignment,
   createEmployeeAssignment,
@@ -5153,3 +5155,129 @@ test.each(["none", "reorder", "removed"])(
     }
   },
 );
+
+test("assignment review shows the workbook formula and inputs", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.steps[0].formula_proof = {
+    cell: "Rates!R4",
+    formula: "=$B$2*M4",
+    computation: "99.0",
+    cached_value: "",
+    workbook_revision: "revision-1",
+    dependencies: [
+      { sheet: "Rates", cell: "B2", role: "reference", value: "0.6" },
+      { sheet: "Rates", cell: "M4", role: "input", value: "165" },
+    ],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-formula-proof-doc");
+  fireEvent.click(within(proof).getByText("Formula source"));
+  expect(proof).toHaveTextContent("Rates!R4");
+  expect(proof).toHaveTextContent("=$B$2*M4");
+  expect(proof).toHaveTextContent("Computed value: 99.0");
+  expect(proof).toHaveTextContent("Cell: B2 · Role: reference · Value: 0.6");
+  expect(proof).toHaveTextContent("Cell: M4 · Role: input · Value: 165");
+  expect(proof).toHaveTextContent("revision-1");
+});
+
+
+test("a supervisor can approve only an explicitly scoped workbook formula", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.can_review_formula = true;
+  reviewed.task_version = 7;
+  reviewed.assignment.steps[0].formula_proof = {
+    cell: "Rates!R4", formula: "=$B$2*M4", computation: "99.0",
+    cached_value: "", workbook_revision: "revision-1",
+    dependencies: [{ sheet: "Rates", cell: "M4", role: "input", value: "165" }],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  (approveFormulaGuidance as jest.Mock).mockResolvedValue({ status: "ok" });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const form = await screen.findByTestId("assignment-formula-guidance-doc");
+  fireEvent.click(within(form).getByText("Mentor formula approval"));
+  const approve = within(form).getByRole("button", { name: "Approve formula guidance" });
+  expect(approve).toBeDisabled();
+  expect(within(form).getByLabelText("Measurement cell")).toHaveValue("M4");
+  for (const [label, value] of [
+    ["Task label", "quote"], ["Item category", "machinery"], ["Measurement unit", "lb"],
+    ["Exclusive maximum", "500"], ["Output currency", "CAD"],
+  ]) {
+    fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+  }
+  fireEvent.click(approve);
+  await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledWith("run-1", {
+    source_step_id: "doc", task: "quote", category: "machinery",
+    measurement_cell: "M4", unit: "lb", maximum: "500",
+    output_currency: "CAD", output_role: "freight_amount", expected_task_version: 7,
+  }));
+  expect(await screen.findByText("Formula guidance saved.")).toBeInTheDocument();
+});
+
+test("quote launch pins the exact WorkDrive formula cell and supplied scope", async () => {
+  const source = {
+    dataset_name: "rates", sheet: "Rates", kind: "workbook", file_name: "Rates.xlsx",
+    source: "zoho_workdrive", external_id: "workbook-1", source_version: "v1",
+    columns: ["Item", "Freight", "__sheet_row"],
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([source]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-source-select");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote the selected machine" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  const fields = await screen.findByTestId("assignment-formula-setup");
+  fireEvent.click(within(fields).getByText("Quote freight formula (optional)"));
+  fireEvent.change(within(fields).getByLabelText("Formula column"), { target: { value: "Freight" } });
+  fireEvent.change(within(fields).getByLabelText("Formula row"), { target: { value: "0" } });
+  fireEvent.change(within(fields).getByLabelText("Formula category"), { target: { value: "machinery" } });
+  fireEvent.change(within(fields).getByLabelText("Formula measurement unit"), { target: { value: "lb" } });
+  expect(within(fields).getByTestId("assignment-formula-incomplete")).toBeInTheDocument();
+  fireEvent.change(within(fields).getByLabelText("Formula row"), { target: { value: "180" } });
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/from-objective",
+    expect.objectContaining({
+      sources: [expect.objectContaining({
+        dataset_name: "rates", source_version: "v1", sheet: "Rates",
+        formula_column: "Freight", formula_row: 180,
+      })],
+      task_context: {
+        formula_scope: { task: "quote", category: "machinery", unit: "lb" },
+      },
+    }), { timeout: 300000, retry: false }
+  ));
+});
+
+test("the resulting quote identifies the saved mentor guidance", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  const step = reviewed.assignment.steps[0];
+  step.result_value = "159.00";
+  step.result_unit = "USD";
+  step.reviewed_freight = {
+    amount: "99.00",
+    currency: "USD",
+    lesson_id: "mentor-lesson-1",
+    lesson_revision: "1",
+    source_step_id: "source-1",
+    resource_id: "workbook-1",
+    workbook_revision: "revision-1",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const guidance = within(result).getByText(/freight guidance/i);
+  expect(guidance).toHaveTextContent("99.00 USD");
+  fireEvent.click(guidance);
+  expect(within(result).getByText(/mentor-lesson-1/)).toBeVisible();
+  expect(within(result).getByText(/revision-1/)).toBeVisible();
+});

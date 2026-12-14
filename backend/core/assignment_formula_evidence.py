@@ -1,0 +1,84 @@
+"""Formula evidence from an already authorized workbook revision."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+from decimal import Decimal, InvalidOperation
+from typing import Any, Dict, Mapping
+
+from openpyxl.utils import get_column_letter
+
+from core.formula_engine import CellBook, evaluate_reference, workbook_grid_from_bytes
+from core.xlsx_openpyxl_compat import openpyxl_compatible_bytes
+
+
+class FormulaEvidenceError(ValueError):
+    """The workbook could not supply independent formula evidence."""
+
+
+def workbook_formula_evidence(
+    content: bytes, sheet: str, row: int, column: int, revision: str,
+) -> Dict[str, Any]:
+    """Recompute one cell from prepared workbook bytes and its worksheet inputs."""
+    try:
+        grid = workbook_grid_from_bytes(content, sheet_name=sheet)
+    except Exception:  # noqa: BLE001 — reader errors may contain source values
+        raise FormulaEvidenceError("The selected worksheet could not be read.") from None
+    slot = grid[" ".join(sheet.lower().split())]
+    cell = f"{get_column_letter(column)}{row}"
+    formula = slot["formulas"].get(cell)
+    if not formula:
+        raise FormulaEvidenceError("The selected cell has no readable formula.")
+    book = CellBook(
+        sheet, slot["formulas"], slot["values"],
+        source="workbook", formula_cells=slot["formula_cells"],
+    )
+    cached = slot["values"].get(cell)
+    result = evaluate_reference(sheet, cell, book, row_of_interest=row, cached_value=cached)
+    value = result.value
+    if result.status != "computed" or value is None or not value.is_finite():
+        raise FormulaEvidenceError("The formula could not be recomputed from its inputs.")
+    if cached not in (None, ""):
+        try:
+            agrees = Decimal(cached) == value
+        except InvalidOperation:
+            agrees = False
+        if not agrees:
+            raise FormulaEvidenceError("The formula disagrees with the stored workbook value.")
+    return {
+        "cell": f"{sheet}!{cell}",
+        "formula": formula,
+        "computation": str(value),
+        "cached_value": result.cached_value,
+        "dependencies": [dependency.to_dict() for dependency in result.dependencies],
+        "steps": result.steps,
+        "workbook_revision": revision,
+    }
+
+
+async def connected_workbook_formula_evidence(
+    resolved: Mapping[str, Any], row_number: int, column_position: int,
+) -> Dict[str, Any]:
+    """Re-read the exact authorized WorkDrive bytes before showing the calculation."""
+    from core.pricing_calculation import _download_workbook_bytes
+
+    if resolved.get("source") != "zoho_workdrive":
+        raise FormulaEvidenceError("This connector cannot supply workbook formulas.")
+    sheet = resolved.get("sheet")
+    scope = resolved.get("access_scope") or {}
+    user_id = scope.get("user_id")
+    workspace = resolved.get("workspace_id")
+    external_id = resolved.get("external_id")
+    if not (sheet and user_id and workspace and external_id) or scope.get("workspace_id") != workspace:
+        raise FormulaEvidenceError("The authorized source identity is incomplete.")
+    content = await _download_workbook_bytes(user_id, external_id, workspace)
+    if not content:
+        raise FormulaEvidenceError("The authorized workbook could not be downloaded.")
+    revision = hashlib.sha1(content).hexdigest()
+    if revision != resolved.get("source_version"):
+        raise FormulaEvidenceError("The workbook changed since this assignment selected it.")
+    compatible = await asyncio.to_thread(openpyxl_compatible_bytes, content)
+    return await asyncio.to_thread(
+        workbook_formula_evidence, compatible or content, sheet,
+        row_number, column_position, revision,
+    )

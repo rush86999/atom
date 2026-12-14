@@ -39,6 +39,30 @@ export interface AssignmentStep {
       valid_to?: string;
     }>;
   };
+  formula_proof?: {
+    cell: string;
+    formula: string;
+    computation: string;
+    workbook_revision: string;
+    cached_value: string;
+    dependencies: Array<{
+      sheet: string;
+      cell: string;
+      role: string;
+      value: string;
+      formula: string;
+      source: string;
+    }>;
+  };
+  reviewed_freight?: {
+    amount: string;
+    currency: string;
+    lesson_id: string;
+    lesson_revision: string;
+    source_step_id: string;
+    resource_id: string;
+    workbook_revision: string;
+  };
   prior_result_count?: number;
   historical_result?: boolean;
   artifact_revision: string | null;
@@ -90,6 +114,7 @@ export interface AssignmentDetail {
   task_version?: number | null;
   can_assign_question_recipient?: boolean;
   can_download_email_drafts?: boolean;
+  can_review_formula?: boolean;
   assignment: {
     assignment_id: string;
     objective: string;
@@ -448,6 +473,27 @@ export async function approveAssignmentStep(
   const { data } = await apiClient.post(
     `/api/assignments/${encodeURIComponent(runId)}/approve/${encodeURIComponent(stepId)}`,
     { note }
+  );
+  return data;
+}
+
+export async function approveFormulaGuidance(
+  runId: string,
+  payload: {
+    source_step_id: string;
+    task: string;
+    category: string;
+    measurement_cell: string;
+    unit: string;
+    maximum: string;
+    output_currency: string;
+    output_role: string;
+    expected_task_version: number;
+  }
+): Promise<Record<string, any>> {
+  const { data } = await apiClient.post(
+    `/api/assignments/${encodeURIComponent(runId)}/formula-guidance`,
+    payload
   );
   return data;
 }

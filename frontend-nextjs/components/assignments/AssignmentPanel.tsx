@@ -26,6 +26,7 @@ import { AssignmentReplySource } from "@/components/assignments/AssignmentReplyS
 import { useProductProfile } from "@/lib/product-profile";
 import {
   approveAssignmentStep,
+  approveFormulaGuidance,
   assignQuestionRecipient,
   AssignmentAgent,
   AssignmentDetail,
@@ -198,6 +199,23 @@ function realSourceColumns(source: AssignmentSource | null): string[] {
     (column) => typeof column === "string" && column !== ""
       && !column.startsWith("_")
   );
+}
+
+const EXCEL_MAX_ROW = 1048576;
+
+function isWorkDriveXlsxSheet(source: AssignmentSource): boolean {
+  return source.source === "zoho_workdrive"
+    && Boolean(source.sheet)
+    && (source.file_name || "").toLowerCase().endsWith(".xlsx");
+}
+
+function exactExcelRow(value: string): number | null {
+  const text = value.trim();
+  if (!/^\d+$/.test(text)) return null;
+  const row = Number(text);
+  return Number.isSafeInteger(row) && row >= 1 && row <= EXCEL_MAX_ROW
+    ? row
+    : null;
 }
 
 const STATE_STYLES: Record<string, string> = {
@@ -566,6 +584,35 @@ function EvidenceField({
   );
 }
 
+function FreightGuidanceAudit({
+  stepId,
+  freight,
+}: {
+  stepId: string;
+  freight?: AssignmentStep["reviewed_freight"];
+}) {
+  if (!freight || Object.values(freight).some(
+    (value) => typeof value !== "string" || !value.trim()
+  )) return null;
+  return (
+    <details
+      className="ml-1 mt-0.5 inline-block text-[10px] text-muted-foreground"
+      data-testid={`assignment-freight-guidance-${stepId}`}
+      aria-label="Freight guidance audit for mentor review"
+    >
+      <summary className="cursor-pointer break-words font-medium [overflow-wrap:anywhere]">
+        Freight guidance (mentor review) ·{" "}
+        <span className="font-mono">{freight.amount} {freight.currency}</span>
+      </summary>
+      <dl className="mt-0.5 grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[auto,minmax(0,1fr)]">
+        <EvidenceField label="Lesson"
+          value={`${freight.lesson_id} · revision ${freight.lesson_revision}`} />
+        <EvidenceField label="Workbook revision" value={freight.workbook_revision} />
+      </dl>
+    </details>
+  );
+}
+
 function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
   const assignment = detail.assignment;
   const runId = textValue(detail.run_id);
@@ -703,6 +750,111 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
   );
 }
 
+function FormulaGuidanceControl({
+  step, taskVersion, canReview, onSubmit,
+}: {
+  step: AssignmentStep;
+  taskVersion: number;
+  canReview?: boolean;
+  onSubmit: (
+    payload: Parameters<typeof approveFormulaGuidance>[1]
+  ) => Promise<unknown>;
+}) {
+  const formula = step.formula_proof;
+  const inputs = (formula?.dependencies || []).filter(
+    (dependency) => dependency.role === "input" && Boolean(dependency.cell)
+  );
+  const prefillCell = inputs.length === 1 ? inputs[0].cell : "";
+  const [draft, setDraft] = useState(() => ({
+    task: "",
+    category: "",
+    measurement_cell: prefillCell,
+    unit: "",
+    maximum: "",
+    output_currency: "",
+    output_role: "freight_amount",
+  }));
+  const [submitting, setSubmitting] = useState(false);
+  useEffect(() => {
+    setDraft((current) => ({ ...current, measurement_cell: prefillCell }));
+  }, [prefillCell]);
+  if (!formula || step.historical_result || canReview !== true) return null;
+  const update = (key: keyof typeof draft, value: string) =>
+    setDraft((current) => ({ ...current, [key]: value }));
+  const complete = Object.values(draft).every((value) => value.trim());
+  const fields: Array<[keyof typeof draft, string, string]> = [
+    ["task", "Task label", "task"],
+    ["category", "Item category", "category"],
+    ["measurement_cell", "Measurement cell", "cell"],
+    ["unit", "Measurement unit", "unit"],
+    ["maximum", "Exclusive maximum", "maximum"],
+    ["output_currency", "Output currency", "currency"],
+  ];
+  const id = step.step_id;
+  const submit = async () => {
+    setSubmitting(true);
+    try {
+      await onSubmit({
+        source_step_id: id,
+        ...draft,
+        expected_task_version: taskVersion,
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  return (
+    <details
+      className="mt-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+      data-testid={`assignment-formula-guidance-${id}`}
+      aria-label="Formula guidance"
+    >
+      <summary className="cursor-pointer font-medium">
+        Mentor formula approval
+      </summary>
+      <div className="mt-1 space-y-1">
+        <p>
+          Record the task and measurement guidance for this formula. This is
+          approval only; no reply is sent.
+        </p>
+        {fields.map(([key, label, testId]) => (
+          <input
+            key={key}
+            value={draft[key]}
+            onChange={(event) => update(key, event.target.value)}
+            placeholder={label}
+            inputMode={key === "maximum" ? "decimal" : undefined}
+            maxLength={key === "output_currency" ? 3 : undefined}
+            className={`w-full rounded border px-1.5 py-1${
+              key === "measurement_cell" ? " font-mono" : ""
+            }`}
+            aria-label={label}
+            data-testid={`assignment-formula-guidance-${testId}-${id}`}
+          />
+        ))}
+        <select
+          value={draft.output_role}
+          onChange={(event) => update("output_role", event.target.value)}
+          className="w-full rounded border px-1.5 py-1"
+          aria-label="Output role"
+          data-testid={`assignment-formula-guidance-role-${id}`}
+        >
+          <option value="freight_amount">Freight amount</option>
+        </select>
+        <Button
+          size="sm"
+          type="button"
+          disabled={submitting || !complete}
+          onClick={submit}
+          data-testid={`assignment-formula-guidance-approve-${id}`}
+        >
+          Approve formula guidance
+        </Button>
+      </div>
+    </details>
+  );
+}
+
 export function AssignmentPanel({
   className = "",
   agentId = null,
@@ -798,6 +950,10 @@ export function AssignmentPanel({
   const [rowFilterColumn, setRowFilterColumn] = useState("");
   const [rowLabelColumn, setRowLabelColumn] = useState("");
   const [rowFilterValue, setRowFilterValue] = useState("");
+  const [formulaColumn, setFormulaColumn] = useState("");
+  const [formulaRow, setFormulaRow] = useState("");
+  const [formulaCategory, setFormulaCategory] = useState("");
+  const [formulaUnit, setFormulaUnit] = useState("");
   const [pendingLaunch, setPendingLaunch] = useState<LaunchIntent | null>(null);
   const [launchReady, setLaunchReady] = useState(false);
   const refreshLaunch = useCallback(async () => {
@@ -968,6 +1124,10 @@ export function AssignmentPanel({
     setRowFilterColumn("");
     setRowLabelColumn("");
     setRowFilterValue("");
+    setFormulaColumn("");
+    setFormulaRow("");
+    setFormulaCategory("");
+    setFormulaUnit("");
     setMeasurementUnitColumn("");
     setMeasurementUnit("");
     setQuotePriceMapping({
@@ -1168,6 +1328,39 @@ export function AssignmentPanel({
   const rowScopeIncomplete = rowScopeApplies
     && (rowFilterColumn !== "" || rowFilterValue !== "")
     && (!rowFilterColumn || !rowFilterValue.trim());
+  const formulaCandidates = startDraft.employeeDecides && !startDraft.discover
+    ? selectedSourceKeys
+        .map((key) => sources.find((source) => sourceKey(source) === key))
+        .filter((source): source is AssignmentSource => Boolean(source))
+    : [];
+  const formulaSource = formulaCandidates.length === 1
+    && isWorkDriveXlsxSheet(formulaCandidates[0])
+      ? formulaCandidates[0]
+      : null;
+  const formulaSourceKey = formulaSource ? sourceKey(formulaSource) : "";
+  const formulaColumnOptions = realSourceColumns(formulaSource);
+  const formulaRowNumber = exactExcelRow(formulaRow);
+  const formulaScopeCategory = formulaCategory.trim();
+  const formulaScopeUnit = formulaUnit.trim();
+  const formulaFieldsTouched = Boolean(formulaColumn)
+    || formulaRow.trim() !== ""
+    || formulaScopeCategory !== ""
+    || formulaScopeUnit !== "";
+  const formulaReady = Boolean(formulaSource)
+    && formulaColumnOptions.includes(formulaColumn)
+    && formulaRowNumber !== null
+    && Boolean(formulaScopeCategory)
+    && Boolean(formulaScopeUnit);
+  const formulaIncomplete = Boolean(formulaSource)
+    && formulaFieldsTouched
+    && !formulaReady;
+
+  useEffect(() => {
+    setFormulaColumn("");
+    setFormulaRow("");
+    setFormulaCategory("");
+    setFormulaUnit("");
+  }, [formulaSourceKey]);
 
   const start = async () => {
     setBusy(true);
@@ -1178,6 +1371,13 @@ export function AssignmentPanel({
       }
       if (rowScopeIncomplete) {
         setError("Enter an exact row scope value, or choose all rows.");
+        setBusy(false);
+        return;
+      }
+      if (formulaIncomplete) {
+        setError(
+          "Complete all quote formula details, or clear them before starting."
+        );
         setBusy(false);
         return;
       }
@@ -1197,6 +1397,15 @@ export function AssignmentPanel({
             external_id: source.external_id,
             source_version: source.source_version,
             sheet: source.sheet,
+            ...(formulaReady
+              && formulaRowNumber !== null
+              && formulaSourceKey !== ""
+              && sourceKey(source) === formulaSourceKey
+              ? {
+                  formula_column: formulaColumn,
+                  formula_row: formulaRowNumber,
+                }
+              : {}),
           }));
       let parsedTeachingTerms: Record<string, unknown> | undefined;
       if (startDraft.employeeDecides && teachingTerms.trim()) {
@@ -1221,6 +1430,15 @@ export function AssignmentPanel({
           ? { qualification: qualification.trim() }
           : {}),
         ...(taskScope.trim() ? { task_scope: taskScope.trim() } : {}),
+        ...(formulaReady
+          ? {
+              formula_scope: {
+                task: "quote",
+                category: formulaScopeCategory,
+                unit: formulaScopeUnit,
+              },
+            }
+          : {}),
       };
       if (startDraft.employeeDecides) {
         const payload = {
@@ -1267,6 +1485,10 @@ export function AssignmentPanel({
         setRowFilterColumn("");
         setRowLabelColumn("");
         setRowFilterValue("");
+        setFormulaColumn("");
+        setFormulaRow("");
+        setFormulaCategory("");
+        setFormulaUnit("");
         setQuotePriceCurrencyMode("column");
         setQuotePriceCurrencyConfirmed(false);
         setSelected(result.run_id);
@@ -1521,6 +1743,10 @@ export function AssignmentPanel({
       setRowFilterColumn("");
       setRowLabelColumn("");
       setRowFilterValue("");
+      setFormulaColumn("");
+      setFormulaRow("");
+      setFormulaCategory("");
+      setFormulaUnit("");
       setMeasure("");
       setCustomMeasure("");
       setQualification("");
@@ -1926,6 +2152,78 @@ export function AssignmentPanel({
                 || sourceBaseLabel(selectedSource)
               : undefined}
           />
+        ) : null}
+        {formulaSource ? (
+          <details
+            className="rounded border bg-white p-1.5"
+            data-testid="assignment-formula-setup"
+            aria-label="Quote freight workbook formula"
+          >
+            <summary className="cursor-pointer text-[10px] font-medium">
+              Quote freight formula (optional)
+            </summary>
+            <div className="mt-1 space-y-1">
+              <p className="text-[10px] text-muted-foreground">
+                Enter the original Excel row and the category and measurement
+                unit that apply to this quote.
+              </p>
+              <select
+                value={formulaColumn}
+                onChange={(e) => setFormulaColumn(e.target.value)}
+                className="w-full rounded border px-1.5 py-1"
+                aria-label="Formula column"
+                data-testid="assignment-formula-column-select"
+              >
+                <option value="">Choose a formula column</option>
+                {formulaColumnOptions.map((column) => (
+                  <option key={column} value={column}>
+                    {column}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                value={formulaRow}
+                onChange={(e) => setFormulaRow(e.target.value)}
+                inputMode="numeric"
+                min={1}
+                max={EXCEL_MAX_ROW}
+                step={1}
+                placeholder="Original Excel row (1-1048576)"
+                className="w-full rounded border px-1.5 py-1"
+                aria-label="Formula row"
+                data-testid="assignment-formula-row-input"
+              />
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                <input
+                  value={formulaCategory}
+                  onChange={(e) => setFormulaCategory(e.target.value)}
+                  placeholder="Category"
+                  className="w-full rounded border px-1.5 py-1"
+                  aria-label="Formula category"
+                  data-testid="assignment-formula-category-input"
+                />
+                <input
+                  value={formulaUnit}
+                  onChange={(e) => setFormulaUnit(e.target.value)}
+                  placeholder="Measurement unit"
+                  className="w-full rounded border px-1.5 py-1"
+                  aria-label="Formula measurement unit"
+                  data-testid="assignment-formula-unit-input"
+                />
+              </div>
+              {formulaIncomplete ? (
+                <p
+                  className="text-[10px] text-rose-700"
+                  data-testid="assignment-formula-incomplete"
+                >
+                  Choose a formula column, enter an exact Excel row from 1 to
+                  1048576, and enter the category and measurement unit. Or
+                  clear all four fields.
+                </p>
+              ) : null}
+            </div>
+          </details>
         ) : null}
         {!sourcesLoading && !sources.length ? (
           <p className="text-[10px] text-muted-foreground" data-testid="assignment-empty-source-notice">
@@ -2726,7 +3024,8 @@ export function AssignmentPanel({
               && hasStaleSelectedSources) ||
             (startDraft.discover && !startDraft.scopeQuery.trim()) ||
             (isDocumentReply && !documentReplyCalculationReady) ||
-            rowScopeIncomplete
+            rowScopeIncomplete ||
+            formulaIncomplete
           }
           onClick={start}
           data-testid="assignment-start-button"
@@ -3094,6 +3393,10 @@ export function AssignmentPanel({
                             });
                             setQuotePriceCurrencyMode("column");
                             setQuotePriceCurrencyConfirmed(false);
+                            setFormulaColumn("");
+                            setFormulaRow("");
+                            setFormulaCategory("");
+                            setFormulaUnit("");
                             setNotice(
                               "This source is selected for a new quote in the "
                               + "start form. The original assignment stays "
@@ -3418,21 +3721,24 @@ export function AssignmentPanel({
               ) : null}
             </ul>
             {detail.assignment.steps.some(
-              (s) => s.status === "applied" && s.result_value
+              (s) => s.status === "applied" && (s.result_value || s.formula_proof)
             ) ? (
               <ul className="mt-1 space-y-0.5" data-testid="assignment-results">
                 {detail.assignment.steps
-                  .filter((s) => s.status === "applied" && s.result_value)
+                  .filter((s) => s.status === "applied" && (s.result_value || s.formula_proof))
                   .map((s) => (
                     <li
                       key={`${s.step_id}-result`}
                       data-testid={`assignment-result-${s.step_id}`}
                       className="text-xs"
                     >
-                      <span className="font-medium">
-                        {s.historical_result ? "Previous result" : "Result"}:{" "}
-                        {s.result_value} {s.result_unit || ""}
-                      </span>
+                      {s.result_value ? (
+                        <span className="font-medium">
+                          {s.historical_result ? "Previous result" : "Result"}:{" "}
+                          {s.result_value} {s.result_unit || ""}
+                        </span>
+                      ) : null}
+                      <FreightGuidanceAudit stepId={s.step_id} freight={s.reviewed_freight} />
                       {s.result_measure
                       && s.result_measure.trim() !== (s.result_unit || "").trim() ? (
                         <span className="text-muted-foreground">
@@ -3569,6 +3875,109 @@ export function AssignmentPanel({
                             ) : null}
                           </div>
                         </details>
+                      ) : null}
+                      {s.formula_proof ? (
+                        <details
+                          className="mt-0.5 text-[10px] text-muted-foreground"
+                          data-testid={`assignment-result-formula-proof-${s.step_id}`}
+                          aria-label="Formula proof"
+                        >
+                          <summary className="cursor-pointer font-medium">
+                            Formula source
+                          </summary>
+                          <div className="mt-0.5 space-y-0.5">
+                            <p
+                              className="break-words [overflow-wrap:anywhere]"
+                              data-testid={`assignment-result-formula-proof-cell-${s.step_id}`}
+                            >
+                              Cell:{" "}
+                              <span className="font-mono">
+                                {s.formula_proof.cell}
+                              </span>
+                            </p>
+                            <p
+                              className="break-words [overflow-wrap:anywhere]"
+                              data-testid={`assignment-result-formula-proof-formula-${s.step_id}`}
+                            >
+                              Formula:{" "}
+                              <span className="font-mono">
+                                {s.formula_proof.formula}
+                              </span>
+                            </p>
+                            <p
+                              className="break-words [overflow-wrap:anywhere]"
+                              data-testid={`assignment-result-formula-proof-computation-${s.step_id}`}
+                            >
+                              Computed value:{" "}
+                              <span className="font-mono">
+                                {s.formula_proof.computation}
+                              </span>
+                            </p>
+                            <p
+                              className="break-words [overflow-wrap:anywhere]"
+                              data-testid={`assignment-result-formula-proof-workbook-revision-${s.step_id}`}
+                            >
+                              Workbook revision:{" "}
+                              <span className="font-mono">
+                                {s.formula_proof.workbook_revision}
+                              </span>
+                            </p>
+                            {Array.isArray(s.formula_proof.dependencies)
+                            && s.formula_proof.dependencies.length ? (
+                              <div
+                                data-testid={`assignment-result-formula-proof-dependencies-${s.step_id}`}
+                              >
+                                <p className="font-medium">Source inputs</p>
+                                <ul className="space-y-0.5">
+                                  {s.formula_proof.dependencies.map(
+                                    (dependency, index) => {
+                                      const parts = [
+                                        dependency.sheet
+                                          && `Sheet: ${dependency.sheet}`,
+                                        dependency.cell
+                                          && `Cell: ${dependency.cell}`,
+                                        dependency.role
+                                          && `Role: ${dependency.role}`,
+                                        dependency.value
+                                          && `Value: ${dependency.value}`,
+                                        dependency.formula
+                                          && `Formula: ${dependency.formula}`,
+                                        dependency.source
+                                          && `Source: ${dependency.source}`,
+                                      ].filter(Boolean);
+                                      if (!parts.length) return null;
+                                      return (
+                                        <li
+                                          key={`${dependency.sheet}:${dependency.cell}:${index}`}
+                                          className="break-words [overflow-wrap:anywhere]"
+                                        >
+                                          {parts.join(" · ")}
+                                        </li>
+                                      );
+                                    },
+                                  )}
+                                </ul>
+                              </div>
+                            ) : null}
+                          </div>
+                        </details>
+                      ) : null}
+                      {s.formula_proof && detail.task_version ? (
+                        <FormulaGuidanceControl
+                          key={`${detail.run_id}:${s.step_id}:formula-guidance`}
+                          step={s}
+                          taskVersion={detail.task_version}
+                          canReview={detail.can_review_formula}
+                          onSubmit={(payload) =>
+                            act(
+                              async () => {
+                                await approveFormulaGuidance(detail.run_id, payload);
+                                setNotice("Formula guidance saved.");
+                              },
+                              detail.run_id
+                            )
+                          }
+                        />
                       ) : null}
                     </li>
                   ))}

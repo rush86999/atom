@@ -433,3 +433,37 @@ class TestSharedFormulaTranslation:
         assert r.status == "computed"
         assert r.value == Decimal("7409")
         assert r.cache_substituted == []
+
+
+def test_scoped_grid_reads_formula_cells_only_from_exact_worksheet():
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    from core.formula_engine import workbook_grid_from_bytes
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Actual Rates"
+    sheet["A1"] = "0.60"
+    sheet["B4"] = 165
+    sheet["C4"] = "=$A$1*B4"
+    sheet["D4"] = "=this is a label"
+    sheet["D4"].data_type = "s"
+    workbook.create_sheet("Other Rates")["B4"] = 500
+    with BytesIO() as stream:
+        workbook.save(stream)
+        workbook.close()
+        grid = workbook_grid_from_bytes(stream.getvalue(), sheet_name="Actual Rates")
+
+    assert list(grid) == ["actual rates"]
+    observed = grid["actual rates"]
+    assert observed["formula_cells"] == {"C4"}
+    assert observed["values"]["D4"] == "=this is a label"
+    book = CellBook(
+        "Actual Rates", observed["formulas"], observed["values"],
+        formula_cells=observed["formula_cells"],
+    )
+    proof = evaluate_reference("Actual Rates", "C4", book, row_of_interest=4)
+    assert proof.status == "computed"
+    assert proof.value == Decimal("99")

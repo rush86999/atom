@@ -111,6 +111,22 @@ class AssignmentGapResolution(BaseModel):
     evidence: str = ""
 
 
+class AssignmentFormulaGuidance(BaseModel):
+    """Explicit supervisor review of one durable workbook formula proof."""
+
+    source_step_id: str = Field(min_length=1, max_length=255)
+    task: str = Field(min_length=1, max_length=500)
+    category: str = Field(min_length=1, max_length=200)
+    measurement_cell: str = Field(min_length=1, max_length=128)
+    unit: str = Field(min_length=1, max_length=64)
+    output_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    output_role: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
+    #: Passed through exactly as reviewed; ``build_guidance`` owns its
+    #: numerical/domain validation so this route never coerces a bound.
+    maximum: str = Field(min_length=1, max_length=80)
+    expected_task_version: int = Field(strict=True, ge=1)
+
+
 class AssignmentRetry(BaseModel):
     reason: str = "retry a failed step after the cause was repaired"
 
@@ -2233,11 +2249,21 @@ async def _record_information_wait(
     return added
 
 
-def _quote_freight_question() -> Dict[str, Any]:
+def _quote_freight_question(assignment: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    from core.assignment_plan import assignment_projection
+
+    proofs = [
+        step["formula_proof"] for step in assignment_projection(assignment or {}).get("steps", [])
+        if step.get("formula_proof") and not step.get("historical_result")
+    ]
+    selected = proofs[0] if len(proofs) == 1 else None
     return {
         "kind": "business_decision",
         "concept": "quote_freight",
-        "question": "What approved freight amount and currency apply to this quote?",
+        "question": (
+            f"Does the workbook formula at {selected['cell']} apply to freight for this quote?"
+            if selected else "What approved freight amount and currency apply to this quote?"
+        ),
         "reason": "The quote has no authorized freight term.",
         "next_action": (
             "Enter an approved amount and currency such as 12.50 USD, "
@@ -2559,16 +2585,37 @@ async def _advance_employee_work(
                 and (assignment.get("provenance") or {}).get("started_from")
                 == "employee_objective"
                 and quote_lacks_freight_authority(assignment, context)):
-            question = _quote_freight_question()
-            await _record_information_wait(executor, run_id, [question])
-            rounds.append({
-                "source": "deterministic",
-                "decision": "clarify",
-                "obligation": question,
-                "obligation_source": "deterministic_missing_prerequisite",
-                "progress": "no_progress",
-            })
-            break
+            from core.reviewed_formula_terms import current_reviewed_freight
+
+            fact = await run_in_threadpool(current_reviewed_freight, assignment)
+            if fact:
+                def add_formula_fact(fresh, plan):
+                    if fresh.get("task_version") != record.get("task_version"):
+                        raise TaskLifecycleError("The quote changed while reviewing formula guidance.")
+                    if any(item.get("fact_id") == "freight" for item in plan.get("facts") or []):
+                        raise TaskLifecycleError("The quote freight already has a recorded decision.")
+                    plan["facts"] = [*(plan.get("facts") or []), fact]
+                    return plan, None
+
+                try:
+                    executor.lifecycle.mutate_assignment_and_task(
+                        run_id, add_formula_fact, rationale="Apply approved workbook freight guidance")
+                except TaskLifecycleError:
+                    break
+                record = executor.lifecycle.get_task(run_id) or {}
+                assignment = record.get("assignment") or {}
+                context = context_from_record(record, action_views=action_views(assignment))
+            else:
+                question = _quote_freight_question(assignment)
+                await _record_information_wait(executor, run_id, [question])
+                rounds.append({
+                    "source": "deterministic",
+                    "decision": "clarify",
+                    "obligation": question,
+                    "obligation_source": "deterministic_missing_prerequisite",
+                    "progress": "no_progress",
+                })
+                break
         expected_route, expected_build = _route_expected_identity(
             route_pin, route_decision)
         proposal_result = await propose_adaptation(
@@ -3007,6 +3054,8 @@ async def _prepare_employee_objective(body, current_user, db):
     if requested_output:
         accepted_actions = list(dict.fromkeys(
             [*accepted_actions, "present"]))
+    from core.reviewed_formula_terms import formula_scope
+
     plan = plan_assignment(
         objective=body.objective,
         sources=list(compiled["plan_kwargs"].get("sources") or []),
@@ -3029,6 +3078,7 @@ async def _prepare_employee_objective(body, current_user, db):
         provenance={
             "conversation_id": body.conversation_id,
             "started_from": "employee_objective",
+            "formula_scope": formula_scope((body.task_context or {}).get("formula_scope")),
             "requester_id": current_user.id,
             "proposal_source": proposal_result.get("source"),
             "proposal_reason": proposal.get("reason"),
@@ -3489,6 +3539,7 @@ async def assignment_status(
     provenance = (record.get("assignment") or {}).get("provenance") or {}
     persisted_corrects_run_id = provenance.get("corrects_run_id")
     employee_routing = _latest_employee_routing(executor, run_id)
+    status["can_review_formula"] = user_meets_role(current_user, UserRole.TEAM_LEAD)
     status["task_version"] = record.get("task_version")
     status["can_assign_question_recipient"] = run.get("created_by") == current_user.id
     status["can_download_email_drafts"] = run.get("created_by") == current_user.id
@@ -4789,6 +4840,105 @@ async def reconcile_assignment_step(
         return result
     result["assignment"] = await executor.resume(run_id)
     return result
+
+
+@router.post("/{run_id}/formula-guidance")
+async def approve_formula_guidance(
+    run_id: str,
+    body: AssignmentFormulaGuidance,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Store a supervisor's scoped approval of a durable workbook calculation."""
+    from core.assignment_executor import NeedsContext, _recheck_binding
+    from core.assignment_plan import assignment_projection, step_by_id
+    from core.audit_access import AuditAccessDenied, authoritative_actor
+    from core.mentor_formula_guidance import build_guidance
+    from core.student_learning_service import deliver_teacher_lesson, get_agent_lessons
+
+    try:
+        actor = authoritative_actor(db, current_user)
+    except AuditAccessDenied as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
+    if not user_meets_role(actor, UserRole.TEAM_LEAD):
+        raise HTTPException(status_code=403, detail="Only a supervisor may teach formula guidance.")
+    run = _scoped_run(run_id, actor)
+    lifecycle = _executor(run).lifecycle
+    record = lifecycle.get_task(run_id) or {}
+    assignment = record.get("assignment") or {}
+    if record.get("task_version") != body.expected_task_version or assignment.get("status") == "cancelled":
+        raise HTTPException(status_code=409, detail="Refresh the assignment before reviewing its formula.")
+    step = step_by_id(assignment, body.source_step_id) or {}
+    visible_step = step_by_id(assignment_projection(assignment), body.source_step_id) or {}
+    if not visible_step.get("formula_proof") or visible_step.get("historical_result"):
+        raise HTTPException(status_code=409, detail="The current step has no reviewable formula evidence.")
+    binding = (step.get("inputs") or {}).get("resource_binding") or {}
+    proof = (step.get("result") or {}).get("formula_proof") or {}
+    resource_id = binding.get("resource_id")
+    version = binding.get("source_version")
+    if not resource_id or not version or version != proof.get("workbook_revision"):
+        raise HTTPException(status_code=409, detail="The workbook proof is no longer bound to the source.")
+    context = {"workspace_id": actor.workspace_id, "tenant_id": actor.tenant_id}
+    try:
+        await run_in_threadpool(_recheck_binding, binding, context)
+        guidance = build_guidance(
+            proof, resource_id, body.task, body.category,
+            body.unit, body.maximum, body.measurement_cell,
+        )
+    except NeedsContext:
+        raise HTTPException(status_code=409, detail="Recheck access to the current workbook before approving.") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if (lifecycle.get_task(run_id) or {}).get("task_version") != body.expected_task_version:
+        raise HTTPException(status_code=409, detail="The assignment changed during review.")
+    agent_id = (assignment.get("provenance") or {}).get("agent_id")
+    agent = db.query(AgentRegistry).filter(
+        AgentRegistry.id == agent_id,
+        AgentRegistry.workspace_id == actor.workspace_id,
+        AgentRegistry.tenant_id == actor.tenant_id,
+    ).with_for_update().first()
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Employee agent not found.")
+    fingerprint = canonical_sha256([guidance, body.output_currency, body.output_role])
+    def matching_lessons():
+        return [
+            entry for entry in get_agent_lessons(
+                db, str(agent.id), include_workspace=False, include_context_bound=True, limit=50)
+            if (entry.get("provenance") or {}).get("guidance_fingerprint") == fingerprint
+        ]
+
+    previous = matching_lessons()
+    approved = next((entry for entry in previous if not entry.get("edited_at")), None)
+    if approved:
+        return {"status": "duplicate", "lesson_id": approved["id"]}
+    review_identity = canonical_sha256([fingerprint, [
+        [entry["id"], entry.get("edited_at")] for entry in previous
+    ]])
+    delivered = deliver_teacher_lesson(
+        db, str(agent.id), f"Reviewed workbook formula guidance [{review_identity[:24]}]",
+        topic="formula_guidance", teacher_agent_id="human_supervisor",
+        context={"task": body.task, "category": body.category},
+        workspace_id=actor.workspace_id,
+        provenance={
+            "kind": "reviewed_workbook_formula_v1",
+            "guidance": guidance,
+            "guidance_fingerprint": fingerprint,
+            "output_currency": body.output_currency,
+            "output_role": body.output_role,
+            "actor_id": str(actor.id),
+            "agent_id": str(agent.id),
+            "workspace_id": actor.workspace_id,
+            "tenant_id": actor.tenant_id,
+            "source_run_id": run_id,
+            "source_step_id": body.source_step_id,
+            "resource_id": resource_id,
+            "source_version": version,
+        },
+    )
+    if delivered.get("status") not in ("ok", "duplicate"):
+        raise HTTPException(status_code=409, detail="Formula guidance could not be saved.")
+    lesson = next((entry for entry in matching_lessons() if not entry.get("edited_at")), {})
+    return {"status": delivered["status"], "lesson_id": lesson.get("id")}
 
 
 # ---------------------------------------------------------------------------

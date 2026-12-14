@@ -62,3 +62,27 @@ Compare both new downloads against the corrected source.
 
 For another domain, use the [maintenance count](../getting_started/reviewed-totals.md#count-overdue-maintenance-checks)
 to demonstrate the same review habit with a different measure.
+
+## Review a workbook formula for reuse
+
+In **Assignments**, choose **Employee decides** and select one WorkDrive
+workbook sheet. Open **Quote freight formula** and select the formula
+column. Enter the original Excel row, confirmed item category and
+measurement unit. Use the same fields on later eligible quote assignments.
+The worksheet row refers to the original workbook even if the catalog
+preview is filtered or sorted.
+The reviewer opens **Formula source** to see the actual cell, formula,
+inputs, computed amount and workbook revision. A supervisor can open
+**Mentor formula approval** to record the business category, measurement
+unit, exclusive maximum and output currency. Approving the formula creates
+a reusable lesson for the assigned employee. The current quote's freight
+question still records the amount the owner accepts for that individual job.
+
+On a later quote, Atom recomputes the selected cell and applies the lesson
+when the source revision, category, unit, formula and fixed inputs match,
+and the measurement is below the approved maximum. Review the saved quote's
+freight receipt to see which lesson supplied the amount. A different job
+category or an uncertain source sends the employee back to the freight
+question. To withdraw an approved rule, correct the teaching point in the
+employee’s training journal. Retain the original assignment for its receipt
+and have the supervisor review the updated rule on the current workbook.
