@@ -4867,10 +4867,17 @@ class CommunicationIngestionPipeline:
                     except Exception:
                         pass
 
+            _generic_timestamp = message_data.get(
+                "timestamp", datetime.now().isoformat()
+            )
             return {
                 "id": message_data.get("id", f"{app_type}_{datetime.now().isoformat()}"),
                 "app_type": app_type,
-                "timestamp": datetime.fromisoformat(message_data.get("timestamp", datetime.now().isoformat())),
+                "timestamp": (
+                    _generic_timestamp
+                    if isinstance(_generic_timestamp, datetime)
+                    else datetime.fromisoformat(_generic_timestamp)
+                ),
                 "direction": message_data.get("direction", "inbound"),
                 "sender": message_data.get("sender"),
                 "recipient": message_data.get("recipient"),

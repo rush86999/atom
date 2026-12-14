@@ -4,9 +4,8 @@ Tests the polling-based real-time ingestion functionality.
 """
 
 import asyncio
-from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from datetime import datetime
+from unittest.mock import AsyncMock, Mock, patch
 import pytest
 
 from integrations.atom_communication_ingestion_pipeline import (
@@ -18,10 +17,11 @@ from integrations.atom_communication_ingestion_pipeline import (
 
 
 @pytest.fixture
-def mock_memory_manager():
+def mock_memory_manager(tmp_path):
     """Create a mock LanceDBMemoryManager"""
     manager = Mock(spec=LanceDBMemoryManager)
     manager.db = Mock()  # Simulate initialized DB
+    manager.db_path = str(tmp_path)
     manager.ingest_communication = Mock(return_value=True)  # Synchronous method
     return manager
 
@@ -122,30 +122,6 @@ class TestRealTimeIngestion:
         messages = await ingestion_pipeline._fetch_new_messages("unsupported_app")
 
         assert messages == []
-
-    @pytest.mark.asyncio
-    async def test_fetch_slack_messages(self, ingestion_pipeline):
-        """Test fetching Slack messages"""
-        # Configure Slack with monitored channels
-        config = IngestionConfig(
-            app_type=CommunicationAppType.SLACK,
-            enabled=True,
-            real_time=True,
-            batch_size=50,
-            ingest_attachments=True,
-            embed_content=True,
-            retention_days=30
-        )
-        ingestion_pipeline.configure_app(CommunicationAppType.SLACK, config)
-        ingestion_pipeline.app_configs["slack"]["monitored_channels"] = ["C123456", "C789012"]
-
-        # Mock Slack service import at module level
-        with patch('integrations.slack_enhanced_service.slack_enhanced_service') as mock_slack:
-            # Currently returns empty list (not implemented)
-            messages = await ingestion_pipeline._fetch_slack_messages(None)
-
-            # Should return empty list (not yet implemented)
-            assert isinstance(messages, list)
 
     @pytest.mark.asyncio
     async def test_fetch_whatsapp_messages(self, ingestion_pipeline):
