@@ -563,6 +563,187 @@ def test_unlinked_review_arithmetic_survives_retry_in_public_history(
     assert route_env["calls"]["send"] == 0
 
 
+def test_failed_read_disposition_is_local_idempotent_and_sanitized(
+        route_env, monkeypatch):
+    from core import assignment_invoice
+    from core import zoho_supplier_review
+
+    bill, order = _unlinked_note_sources("valid_plain")
+    reads = _patch_reads(monkeypatch, bill=bill, order=order,
+                         receipts={"11": _receipt()})
+    monkeypatch.setattr(zoho_supplier_review, "normalize_supplier_evidence",
+                        lambda *args, **kwargs: {})
+
+    async def reconcile(*args, **kwargs):
+        raise ValueError("missing or malformed bill line 2 item_id")
+
+    monkeypatch.setattr(assignment_invoice, "_invoice_reconcile", reconcile)
+
+    async def propose(context, **kwargs):
+        return {"proposal": _proposal(ARGS), "source": "controlled_proposal",
+                "technical_fallback": False, "errors": []}
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    start = client.post("/api/assignments/from-objective", json=_request())
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+    step, = start.json()["assignment"]["assignment"]["steps"]
+    assert step["status"] == "failed"
+    state = route_env["lifecycle"].get_task(run_id)
+    failed_op = next(op for op in state["operations"]
+                     if op["operation_id"] == step["operation_id"])
+    original_failure = copy.deepcopy(step["failure"])
+    original_receipt = copy.deepcopy(failed_op["receipt"])
+    assert original_receipt["review_code"] == "bill_item_unlinked"
+    assert original_receipt["review_arithmetic"] == VALID_UNLINKED_NOTE
+    read_count = len(reads)
+    assert read_count == 3
+    path = f"/api/assignments/{run_id}/disposition/{step['step_id']}"
+    note = "  Reviewed the original failure; leave the read as recorded.  "
+    body = {
+        "expected_operation_id": step["operation_id"],
+        "disposition": "accept_failure",
+        "note": note,
+    }
+
+    for invalid in (
+        dict(body, note="   "),
+        dict(body, note="x" * 301),
+        dict(body, disposition="  "),
+        dict(body, expected_operation_id="stale-operation"),
+        dict(body, expected_operation_id=None),
+    ):
+        rejected = client.post(path, json=invalid)
+        assert rejected.status_code == 409, rejected.text
+    assert len(reads) == read_count
+    unchanged = route_env["lifecycle"].get_task(run_id)
+    assert unchanged["task_version"] == state["task_version"]
+    assert all("disposition" not in op for op in unchanged["operations"])
+
+    first = client.post(path, json=body)
+    assert first.status_code == 200, first.text
+    recorded = first.json()["disposition"]
+    assert recorded["decision"] == "accept_failure"
+    assert recorded["note"] == note.strip()
+    assert recorded["reviewer_id"] == "lead-1"
+    assert recorded["operation_id"] == step["operation_id"]
+    assert recorded["at"]
+    assert first.json()["status"] == "recorded"
+    assert first.json()["replayed"] is False
+    after_first = route_env["lifecycle"].get_task(run_id)
+
+    again = client.post(path, json=body)
+    assert again.status_code == 200, again.text
+    assert again.json()["replayed"] is True
+    assert again.json()["disposition"] == recorded
+    after_repeat = route_env["lifecycle"].get_task(run_id)
+    assert after_repeat["task_version"] == after_first["task_version"]
+
+    for conflict in (
+        dict(body, note="A different reviewer note."),
+        dict(body, disposition="request_source_fix"),
+    ):
+        rejected = client.post(path, json=conflict)
+        assert rejected.status_code == 409, rejected.text
+    assert len(reads) == read_count
+
+    state = route_env["lifecycle"].get_task(run_id)
+    assert state["assignment"]["status"] == "failed"
+    updated_step, = state["assignment"]["steps"]
+    assert updated_step["status"] == "failed"
+    assert updated_step["operation_id"] == step["operation_id"]
+    assert updated_step["attempts"] == step["attempts"]
+    assert updated_step["failure"] == original_failure
+    stored_op = next(op for op in state["operations"]
+                     if op["operation_id"] == step["operation_id"])
+    assert stored_op["status"] == "failed"
+    assert stored_op["receipt"] == original_receipt
+    assert stored_op["disposition"] == recorded
+
+    latest = client.get(f"/api/assignments/{run_id}")
+    assert latest.status_code == 200, latest.text
+    public = [op for op in latest.json()["operations"]
+              if op["step_id"] == step["step_id"] and op["type"] == "retrieve"]
+    assert len(public) == 1
+    assert public[0]["operation_id"] == step["operation_id"]
+    assert public[0]["disposition"] == recorded
+    assert public[0]["review_code"] == "bill_item_unlinked"
+    assert public[0]["review_arithmetic"] == VALID_UNLINKED_NOTE
+    assert route_env["calls"]["send"] == 0
+
+    cancelled = client.post(
+        f"/api/assignments/{run_id}/cancel", json={"reason": "stop"})
+    assert cancelled.status_code == 200, cancelled.text
+    after_cancel = client.post(path, json=body)
+    assert after_cancel.status_code == 409, after_cancel.text
+    assert "cancelled" in after_cancel.text.lower()
+    assert len(reads) == read_count
+    assert route_env["calls"]["send"] == 0
+
+
+def test_failed_read_disposition_rejects_lower_role_actor(
+        route_env, monkeypatch):
+    from types import SimpleNamespace
+    from core import assignment_invoice, audit_access
+    from core import zoho_supplier_review
+    from core.models import UserRole
+
+    bill, order = _unlinked_note_sources("valid_plain")
+    reads = _patch_reads(monkeypatch, bill=bill, order=order,
+                         receipts={"11": _receipt()})
+    monkeypatch.setattr(zoho_supplier_review, "normalize_supplier_evidence",
+                        lambda *args, **kwargs: {})
+
+    async def reconcile(*args, **kwargs):
+        raise ValueError("missing or malformed bill line 2 item_id")
+
+    monkeypatch.setattr(assignment_invoice, "_invoice_reconcile", reconcile)
+
+    async def propose(context, **kwargs):
+        return {"proposal": _proposal(ARGS), "source": "controlled_proposal",
+                "technical_fallback": False, "errors": []}
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    start = client.post("/api/assignments/from-objective", json=_request())
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+    step, = start.json()["assignment"]["assignment"]["steps"]
+    state = route_env["lifecycle"].get_task(run_id)
+    read_count = len(reads)
+    actor_calls = []
+    lower_role = getattr(UserRole, "EMPLOYEE", "employee")
+    lower_role = getattr(lower_role, "value", lower_role)
+
+    def lower_role_actor(db, current_user):
+        actor_calls.append((db, current_user))
+        return SimpleNamespace(id="employee-1", role=lower_role,
+                               workspace_id="ws-1", tenant_id="tenant-1")
+
+    monkeypatch.setattr(audit_access, "authoritative_actor",
+                        lower_role_actor)
+    denied = client.post(
+        f"/api/assignments/{run_id}/disposition/{step['step_id']}",
+        json={
+            "expected_operation_id": step["operation_id"],
+            "disposition": "accept_failure",
+            "note": "A lower role must not record this disposition.",
+        })
+    assert denied.status_code == 403, denied.text
+    assert len(actor_calls) == 1
+    db, current_user = actor_calls[0]
+    assert db is not None
+    assert current_user.id == "lead-1"
+    unchanged = route_env["lifecycle"].get_task(run_id)
+    assert unchanged["task_version"] == state["task_version"]
+    assert all("disposition" not in op for op in unchanged["operations"])
+    assert len(reads) == read_count
+    assert route_env["calls"]["send"] == 0
+
+
 def test_failed_rechecks_stop_before_exhaustion(
         route_env, monkeypatch):
     bill = _bill(total=44)

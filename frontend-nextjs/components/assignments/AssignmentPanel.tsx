@@ -31,6 +31,7 @@ import {
   assignQuestionRecipient,
   AssignmentAgent,
   AssignmentDetail,
+  AssignmentDisposition,
   AssignmentSource,
   AssignmentStep,
   AssignmentSummary,
@@ -45,6 +46,7 @@ import {
   listAssignmentSources,
   reassessAssignment,
   reconcileAssignmentStep,
+  recordAssignmentDisposition,
   recordAssignmentResponse,
   resolveAssignmentGap,
   recheckAssignmentRead,
@@ -340,6 +342,70 @@ function textValue(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
   return text || null;
+}
+
+function readDisposition(value: unknown): AssignmentDisposition | null {
+  const record = recordValue(value);
+  if (!record) return null;
+  const decision = textValue(record.decision);
+  const note = typeof record.note === "string" ? record.note.trim() : "";
+  if (!decision || !note) return null;
+  return {
+    decision,
+    note,
+    reviewer_id: textValue(record.reviewer_id) || "",
+    operation_id: textValue(record.operation_id) || "",
+    at: textValue(record.at) || "",
+  };
+}
+
+function operationDisposition(
+  operation: Record<string, any>,
+  detail: AssignmentDetail,
+  step?: AssignmentStep,
+): AssignmentDisposition | null {
+  const operationId = textValue(operation.operation_id) || "";
+  const direct = readDisposition(operation.disposition)
+    || readDisposition(operation.review_disposition);
+  if (direct && (!direct.operation_id || direct.operation_id === operationId)) {
+    return direct;
+  }
+  const topLevel = readDisposition((detail as { disposition?: unknown }).disposition);
+  if (topLevel && operationId && topLevel.operation_id === operationId) {
+    return topLevel;
+  }
+  if (step && operationId && operationId === textValue(step.operation_id)) {
+    const stepLevel = readDisposition((step as { disposition?: unknown }).disposition);
+    if (stepLevel && (!stepLevel.operation_id || stepLevel.operation_id === operationId)) {
+      return stepLevel;
+    }
+  }
+  return null;
+}
+
+function failedStepDisposition(
+  step: AssignmentStep,
+  detail: AssignmentDetail,
+): AssignmentDisposition | null {
+  const operationId = textValue(step.operation_id);
+  if (!operationId) return null;
+  const operation = (detail.operations || []).find(
+    (item) =>
+      item.step_id === step.step_id
+      && item.type === "retrieve"
+      && item.operation_id === operationId,
+  );
+  if (operation) {
+    const found = operationDisposition(operation, detail, step);
+    if (found) return found;
+  }
+  const topLevel = readDisposition((detail as { disposition?: unknown }).disposition);
+  if (topLevel && topLevel.operation_id === operationId) return topLevel;
+  const stepLevel = readDisposition((step as { disposition?: unknown }).disposition);
+  if (stepLevel && (!stepLevel.operation_id || stepLevel.operation_id === operationId)) {
+    return stepLevel;
+  }
+  return null;
 }
 
 function revisionValue(value: unknown): number | null {
@@ -698,6 +764,38 @@ function QuantityGuidanceAudit({
         Calculation only; no external effect.
       </p>
     </details>
+  );
+}
+
+function RecordedReview({
+  disposition,
+  operationId,
+}: {
+  disposition: AssignmentDisposition;
+  operationId: string;
+}) {
+  return (
+    <div
+      className="mt-0.5 break-words rounded border border-slate-200 bg-slate-50 p-1 text-[11px] text-slate-700"
+      data-testid={`assignment-read-disposition-${operationId}`}
+    >
+      <p className="font-medium">
+        Review recorded · Decision: {disposition.decision}
+        {disposition.decision === "accept_failure" ? " (failure accepted)" : ""}
+      </p>
+      <p className="whitespace-pre-wrap">{disposition.note}</p>
+      {disposition.reviewer_id || disposition.at ? (
+        <p className="text-[10px] text-slate-500">
+          {disposition.reviewer_id && (
+            <>Reviewer: <span>{disposition.reviewer_id}</span></>
+          )}
+          {disposition.reviewer_id && disposition.at && " · "}
+          {disposition.at && (
+            <>Time: <time dateTime={disposition.at}>{disposition.at}</time></>
+          )}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -1098,6 +1196,7 @@ export function AssignmentPanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const correctionNoteRef = useRef<HTMLTextAreaElement>(null);
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
 
   const refreshList = useCallback(async () => {
     try {
@@ -3997,8 +4096,11 @@ export function AssignmentPanel({
             ));
 
             const hasFailure = matchingOperations.some((operation) => operation.status === 'failed');
+            const hasDisposition = matchingOperations.some((operation) =>
+              Boolean(operationDisposition(operation, detail, step))
+            );
 
-            if (matchingOperations.length < 2 || !hasFailure) {
+            if ((matchingOperations.length < 2 && !hasDisposition) || !hasFailure) {
               return null;
             }
 
@@ -4032,7 +4134,9 @@ export function AssignmentPanel({
                   Read history ({matchingOperations.length}) — {step.title}
                 </summary>
                 <ol className="mt-1 list-decimal space-y-1 pl-4">
-                  {matchingOperations.map((operation) => (
+                  {matchingOperations.map((operation) => {
+                    const disposition = operationDisposition(operation, detail, step);
+                    return (
                     <li key={operation.operation_id}>
                       {operation.status === 'applied'
                         ? 'Read succeeded'
@@ -4083,8 +4187,15 @@ export function AssignmentPanel({
                           </div>
                         );
                       })()}
+                      {disposition && (
+                        <RecordedReview
+                          disposition={disposition}
+                          operationId={String(operation.operation_id)}
+                        />
+                      )}
                     </li>
-                  ))}
+                    );
+                  })}
                 </ol>
               </details>
             );
@@ -5111,10 +5222,23 @@ export function AssignmentPanel({
             const cleanedMessage = rawMessage.replace(/^registered action [\s\S]*? did not apply:\s*/i, "");
             const message = cleanedMessage.length > 240 ? `${cleanedMessage.slice(0, 240)}…` : cleanedMessage;
             const rechecksRemaining = s.rechecks_remaining;
+            const existingReview = failedStepDisposition(s, detail);
+            const reviewKey = `${detail.run_id}:${s.operation_id}`;
+            const reviewNote = reviewNotes[reviewKey] || "";
+            const trimmedReviewNote = reviewNote.trim();
+            const reviewNoteValid = trimmedReviewNote.length > 0 && trimmedReviewNote.length <= 300;
             return (
               <div key={s.step_id} className="mb-2 rounded border border-amber-300 bg-amber-50 p-2">
                 <p className="font-medium text-amber-900">Check source records</p>
                 <p className="text-[10px] text-amber-800">{message}</p>
+                {existingReview ? (
+                  <p
+                    className="text-[10px] text-amber-800"
+                    data-testid={`assignment-review-recorded-${s.step_id}`}
+                  >
+                    Review recorded for this failed read. The failed read is kept unchanged; see Read history.
+                  </p>
+                ) : null}
                 {rechecksRemaining === 0 ? (
                   <p className="text-[10px] text-amber-800" role="status">
                     Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.
@@ -5159,6 +5283,99 @@ export function AssignmentPanel({
                     </div>
                   </>
                 )}
+                {!existingReview ? (
+                  <div
+                    className="mt-2 space-y-1 border-t border-amber-200 pt-2"
+                    data-testid={`assignment-record-review-${s.step_id}`}
+                  >
+                    <p className="text-[10px] font-medium text-amber-900">Record review</p>
+                    <p className="text-[10px] text-amber-800">
+                      Accept this failed read in the review record. This records only the review; the failed read stays unchanged.
+                    </p>
+                    <label
+                      className="block text-[10px] font-medium text-amber-900"
+                      htmlFor={`review-note-${s.step_id}`}
+                    >
+                      Review note (required)
+                    </label>
+                    <textarea
+                      id={`review-note-${s.step_id}`}
+                      key={reviewKey}
+                      value={reviewNote}
+                      onChange={(event) =>
+                        setReviewNotes((current) => ({
+                          ...current,
+                          [reviewKey]: event.target.value,
+                        }))
+                      }
+                      maxLength={300}
+                      required
+                      aria-required="true"
+                      rows={2}
+                      className="w-full rounded border border-amber-300 bg-white p-1 text-[10px] text-amber-900"
+                      placeholder="Why is this failed read accepted? Up to 300 characters. Do not include sensitive details."
+                      data-testid={`assignment-review-note-${s.step_id}`}
+                    />
+                    <p
+                      className="text-[10px] text-amber-800"
+                      data-testid={`assignment-review-note-count-${s.step_id}`}
+                    >
+                      {reviewNote.length}/300 characters
+                    </p>
+                    <Button
+                      size="sm"
+                      type="button"
+                      data-testid={`assignment-record-review-submit-${s.step_id}`}
+                      disabled={busy || !reviewNoteValid}
+                      onClick={() => {
+                        const operationId = String(s.operation_id);
+                        const note = trimmedReviewNote;
+                        if (!note || note.length > 300) return;
+                        setBusy(true);
+                        setError(null);
+                        setNotice(null);
+                        void (async () => {
+                          try {
+                            const result = await recordAssignmentDisposition(
+                              detail.run_id,
+                              s.step_id,
+                              operationId,
+                              note,
+                            );
+                            const projection = result as Partial<AssignmentDetail> | null;
+                            if (
+                              projection
+                              && typeof projection === "object"
+                              && projection.assignment
+                              && Array.isArray(projection.assignment.steps)
+                            ) {
+                              setDetail({ ...detail, ...projection } as AssignmentDetail);
+                            } else {
+                              await refreshDetail(detail.run_id);
+                            }
+                            await refreshList();
+                            setReviewNotes((current) => {
+                              const next = { ...current };
+                              delete next[reviewKey];
+                              return next;
+                            });
+                            setNotice(
+                              result?.status === "already_recorded"
+                                ? "Review was already recorded for this failed read. The original failure is kept."
+                                : "Review recorded for this failed read. The original failure is kept."
+                            );
+                          } catch (err) {
+                            setError(userFacingError(err, "Action failed"));
+                          } finally {
+                            setBusy(false);
+                          }
+                        })();
+                      }}
+                    >
+                      Record review
+                    </Button>
+                  </div>
+                ) : null}
               </div>
             );
           })}

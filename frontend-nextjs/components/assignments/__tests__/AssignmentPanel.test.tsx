@@ -15,6 +15,7 @@ jest.mock("@/lib/assignment-api", () => ({
   getAssignment: jest.fn(),
   resumeAssignment: jest.fn(),
   recheckAssignmentRead: jest.fn(),
+  recordAssignmentDisposition: jest.fn(),
   cancelAssignment: jest.fn(),
   resolveAssignmentGap: jest.fn(),
   recordAssignmentResponse: jest.fn(),
@@ -37,6 +38,7 @@ import {
   listAssignmentAgents,
   listAssignmentSources,
   reconcileAssignmentStep,
+  recordAssignmentDisposition,
   recordAssignmentResponse,
   resolveAssignmentGap,
   resumeAssignment,
@@ -244,6 +246,7 @@ beforeEach(() => {
   (resumeAssignment as jest.Mock).mockResolvedValue(detail);
   (cancelAssignment as jest.Mock).mockResolvedValue(detail);
   (reconcileAssignmentStep as jest.Mock).mockResolvedValue(detail);
+  (recordAssignmentDisposition as jest.Mock).mockResolvedValue(detail);
 });
 
 const makeUploadFile = (name = "new.xlsx", content = "name,value\nnew,1") =>
@@ -6049,6 +6052,161 @@ test("failed bill_item_unlinked history rejects raw text and malformed source ar
   }
   expect(within(history).getAllByText("Is this a separate charge such as freight, or does the merchandise need an item link? Check the original bill before retrying.")).toHaveLength(invalid.length + 3);
   expect(within(history).queryByText("Bill is 25.00 higher than the PO on line 2.")).toBeNull();
+});
+
+const failedRegisteredReadDetail = (
+  overrides: Record<string, unknown> = {},
+) => {
+  const failed: any = JSON.parse(JSON.stringify(detail));
+  failed.assignment.status = "failed";
+  failed.assignment.steps = [{
+    ...failed.assignment.steps[0], step_id: "review", status: "failed",
+    effect: "read_only", adapter: "action.registry", operation_type: "retrieve",
+    operation_id: "attempt-one", rechecks_remaining: 1,
+    failure: {message: "registered action connected.example did not apply: bill total does not reconcile"},
+    ...overrides,
+  }];
+  failed.operations = [{
+    step_id: "review", type: "retrieve", operation_id: "attempt-one", status: "failed",
+    review_code: "bill_item_unlinked",
+    review_arithmetic: "Source totals (USD): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.",
+  }];
+  return failed;
+};
+
+test("records a required bounded review note separately from a recheck", async () => {
+  const failed = failedRegisteredReadDetail();
+  const reviewed = JSON.parse(JSON.stringify(failed));
+  reviewed.operations[0].disposition = {
+    decision: "accept_failure",
+    note: "Bill line 2 remains unmatched; reviewed and accepted.",
+    reviewer_id: "reviewer-7",
+    operation_id: "attempt-one",
+    at: "2026-12-14T09:30:00Z",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  (recordAssignmentDisposition as jest.Mock).mockResolvedValue({
+    ...reviewed,
+    disposition: reviewed.operations[0].disposition,
+    status: "recorded",
+  });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const submit = await screen.findByRole("button", { name: "Record review" });
+  expect(screen.getByRole("button", { name: "Recheck records" })).toBeVisible();
+  const note = screen.getByLabelText("Review note (required)");
+  expect(note).toHaveAttribute("maxlength", "300");
+  expect(note).toBeRequired();
+  expect(submit).toBeDisabled();
+  await userEvent.setup().type(note, "   ");
+  expect(submit).toBeDisabled();
+  await userEvent.setup().clear(note);
+  await userEvent.setup().type(note, "  Bill line 2 remains unmatched; reviewed and accepted.  ");
+  expect(submit).toBeEnabled();
+  await userEvent.setup().click(submit);
+
+  await waitFor(() => expect(recordAssignmentDisposition).toHaveBeenCalledTimes(1));
+  expect(recordAssignmentDisposition).toHaveBeenCalledWith(
+    "run-1", "review", "attempt-one", "Bill line 2 remains unmatched; reviewed and accepted.",
+  );
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
+  expect(reconcileAssignmentStep).not.toHaveBeenCalled();
+  expect(resumeAssignment).not.toHaveBeenCalled();
+  await waitFor(() => expect(
+    screen.queryByRole("button", { name: "Record review" }),
+  ).not.toBeInTheDocument());
+  expect(screen.getByText("bill total does not reconcile")).toBeVisible();
+  const summary = await screen.findByText(/Read history \(1\)/);
+  await userEvent.setup().click(summary);
+  const history = summary.closest("details")!;
+  expect(history).toHaveTextContent("Review recorded · Decision: accept_failure (failure accepted)");
+  expect(within(history).getByText("Bill line 2 remains unmatched; reviewed and accepted.")).toBeVisible();
+  expect(within(history).getByText("reviewer-7")).toBeVisible();
+  expect(within(history).getByText("2026-12-14T09:30:00Z")).toBeVisible();
+  expect(within(history).getByText("Source totals (USD): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.")).toBeVisible();
+});
+
+test("renders an existing review disposition in Read history without a duplicate control", async () => {
+  const failed = failedRegisteredReadDetail({ rechecks_remaining: 0 });
+  failed.operations = [
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-zero", status: "failed",
+      review_code: "bill_total_mismatch",
+    },
+    ...failed.operations,
+  ];
+  failed.operations[1].disposition = {
+    decision: "accept_failure",
+    note: "Reviewed: the original bill remains unmatched.",
+    reviewer_id: "reviewer-9",
+    operation_id: "attempt-one",
+    at: "2026-12-14T10:00:00Z",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  expect(await screen.findByText("bill total does not reconcile")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Record review" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Review note (required)")).not.toBeInTheDocument();
+  const summary = screen.getByText(/Read history \(2\)/);
+  await userEvent.setup().click(summary);
+  const history = summary.closest("details")!;
+  const recorded = within(history).getByTestId("assignment-read-disposition-attempt-one");
+  expect(recorded).toHaveTextContent("Review recorded · Decision: accept_failure (failure accepted)");
+  expect(recorded).toHaveTextContent("Reviewed: the original bill remains unmatched.");
+  expect(recorded).toHaveTextContent("reviewer-9");
+  expect(recorded).toHaveTextContent("2026-12-14T10:00:00Z");
+  expect(within(history).getByText("Bill total did not match the calculation.")).toBeVisible();
+  expect(within(history).getByText("Source totals (USD): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.")).toBeVisible();
+  expect(history).toHaveTextContent("Failed");
+  expect(recordAssignmentDisposition).not.toHaveBeenCalled();
+});
+
+test("keeps the failed read and arithmetic visible when recording a review fails as stale", async () => {
+  const failed = failedRegisteredReadDetail();
+  failed.operations = [
+    {
+      step_id: "review", type: "retrieve", operation_id: "attempt-zero", status: "failed",
+      review_code: "bill_total_mismatch",
+    },
+    ...failed.operations,
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  (recordAssignmentDisposition as jest.Mock).mockRejectedValue({
+    response: {
+      status: 409,
+      data: { detail: "The failed read changed. Reload before recording a review." },
+    },
+  });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const submit = await screen.findByRole("button", { name: "Record review" });
+  const note = screen.getByLabelText("Review note (required)");
+  await userEvent.setup().type(note, "Accepted after checking the original bill.");
+  await userEvent.setup().click(submit);
+
+  await waitFor(() => expect(
+    screen.getByText("The failed read changed. Reload before recording a review."),
+  ).toBeVisible());
+  expect(recordAssignmentDisposition).toHaveBeenCalledTimes(1);
+  expect(recordAssignmentDisposition).toHaveBeenCalledWith(
+    "run-1", "review", "attempt-one", "Accepted after checking the original bill.",
+  );
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
+  expect(reconcileAssignmentStep).not.toHaveBeenCalled();
+  expect(resumeAssignment).not.toHaveBeenCalled();
+  expect(screen.getByText("bill total does not reconcile")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Record review" })).toBeEnabled();
+  expect(note).toHaveValue("Accepted after checking the original bill.");
+  const summary = screen.getByText(/Read history/);
+  await userEvent.setup().click(summary);
+  const history = summary.closest("details")!;
+  expect(within(history).queryByText(/Review recorded/)).toBeNull();
+  const failedAttempt = within(history).getByText("attempt-one").closest("li")!;
+  expect(within(failedAttempt).getByText("Source totals (USD): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.")).toBeVisible();
+  expect(within(failedAttempt).queryByText(/Review recorded/)).toBeNull();
+  expect(document.querySelector("[data-testid='assignment-record-review-review']")?.textContent)
+    .not.toMatch(/reconcil|\bwrite\b/i);
 });
 
 test("assignment review shows the workbook formula and inputs", async () => {
