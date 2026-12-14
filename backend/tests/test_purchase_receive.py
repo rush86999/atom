@@ -31,10 +31,10 @@ def _args(*, organization_id=ORG_ID, receive_id=RECEIVE_ID):
     return {"organization_id": organization_id, "receive_id": receive_id}
 
 
-def _payload():
+def _payload(envelope="purchase_receive"):
     return {
         "code": 0,
-        "purchase_receive": {
+        envelope: {
             "receive_id": RECEIVE_ID,
             "purchaseorder_id": "789",
             "organization_id": ORG_ID,
@@ -51,9 +51,9 @@ def _payload():
     }
 
 
-def _variant(*, overrides=None, drop=()):
-    payload = _payload()
-    purchase_receive = payload["purchase_receive"]
+def _variant(*, envelope="purchase_receive", overrides=None, drop=()):
+    payload = _payload(envelope)
+    purchase_receive = payload[envelope]
     if overrides:
         purchase_receive.update(overrides)
     for key in drop:
@@ -113,6 +113,25 @@ async def test_success(monkeypatch):
     assert receipt.get("kind") == "purchase_receive"
 
 
+async def test_success_with_purchasereceive_envelope(monkeypatch):
+    requests = []
+    payload = _variant(envelope="purchasereceive")
+    client = _patch_service(monkeypatch, _handler(payload, requests))
+    try:
+        result = await _execute(_args(), _context())
+    finally:
+        await client.aclose()
+
+    assert len(requests) == 1
+    assert str(requests[0].url) == EXPECTED_URL
+    assert result.get("status") == "success"
+    assert result["data"]["receive_id"] == RECEIVE_ID
+    assert result["data"]["line_items"][0]["quantity"] == "1.25"
+    assert result["read_receipt"]["resource_id"] == RECEIVE_ID
+    assert result["read_receipt"]["account_id"] == ORG_ID
+    assert result["read_receipt"]["kind"] == "purchase_receive"
+
+
 @pytest.mark.parametrize(
     ("case", "payload", "status_code"),
     [
@@ -134,6 +153,84 @@ async def test_provider_failures(monkeypatch, case, payload, status_code):
 
     assert result.get("status") == "error", case
     assert result.get("read_receipt") is None, case
+
+
+@pytest.mark.parametrize(
+    ("case", "payload"),
+    [
+        (
+            "dual_envelopes",
+            {
+                "code": 0,
+                "purchase_receive": _payload()["purchase_receive"],
+                "purchasereceive": _payload()["purchase_receive"],
+            },
+        ),
+        (
+            "dual_envelopes_one_null",
+            {
+                "code": 0,
+                "purchase_receive": None,
+                "purchasereceive": _payload()["purchase_receive"],
+            },
+        ),
+        (
+            "purchasereceive_wrong_receive_id",
+            _variant(envelope="purchasereceive", overrides={"receive_id": "999"}),
+        ),
+        (
+            "purchasereceive_wrong_org",
+            _variant(envelope="purchasereceive", overrides={"organization_id": "999"}),
+        ),
+        (
+            "purchasereceive_missing_po",
+            _variant(envelope="purchasereceive", drop=("purchaseorder_id",)),
+        ),
+        (
+            "purchasereceive_empty_line_items",
+            _variant(envelope="purchasereceive", overrides={"line_items": []}),
+        ),
+        (
+            "purchasereceive_provider_error",
+            {"code": 1001, "purchasereceive": _payload("purchasereceive")["purchasereceive"]},
+        ),
+    ],
+)
+async def test_alternate_envelope_negatives(monkeypatch, case, payload):
+    requests = []
+    client = _patch_service(monkeypatch, _handler(payload, requests))
+    try:
+        result = await _execute(_args(), _context())
+    finally:
+        await client.aclose()
+
+    assert result.get("status") == "error", case
+    assert result.get("read_receipt") is None, case
+
+
+async def test_purchase_order_behavior_unchanged(monkeypatch):
+    requests = []
+    payload = {
+        "code": 0,
+        "purchaseorder": {
+            "purchaseorder_id": "789",
+            "vendor_id": "321",
+            "organization_id": ORG_ID,
+            "line_items": [{"line_item_id": "1", "quantity": 2}],
+        },
+    }
+    client = _patch_service(monkeypatch, _handler(payload, requests))
+    try:
+        result = await zoho_inventory_service.get_purchase_order(
+            "789", token="fake-token", organization_id=ORG_ID
+        )
+    finally:
+        await client.aclose()
+
+    assert len(requests) == 1
+    assert str(requests[0].url) == f"{BASE_URL}/purchaseorders/789?organization_id={ORG_ID}"
+    assert result["purchaseorder_id"] == "789"
+    assert result["line_items"][0]["quantity"] == 2
 
 
 async def test_no_active_token_returns_error_without_receipt(monkeypatch):
