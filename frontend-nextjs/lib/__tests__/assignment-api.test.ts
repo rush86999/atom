@@ -1,4 +1,4 @@
-import { recheckAssignmentRead, downloadAssignmentDeliverable, listAssignmentReplySources, resolveAssignmentGap } from "../assignment-api";
+import { recheckAssignmentRead, recordAssignmentDisposition, downloadAssignmentDeliverable, listAssignmentReplySources, resolveAssignmentGap } from "../assignment-api";
 import { apiClient } from "../api-client";
 
 jest.mock("../api-client", () => ({ apiClient: { get: jest.fn(), post: jest.fn() } }));
@@ -80,6 +80,49 @@ test("rechecks one operation without automatic transport retries", async () => {
     expect.objectContaining({expected_operation_id: "op-1"}),
     expect.objectContaining({retry: false}),
   );
+});
+
+test("records a trimmed required review disposition without automatic retries", async () => {
+  (apiClient.post as jest.Mock).mockClear();
+  const response = {
+    run_id: "a/b",
+    status: "recorded",
+    disposition: {
+      decision: "accept_failure",
+      note: "Bill line 2 remains unmatched; reviewed and accepted.",
+      reviewer_id: "reviewer-7",
+      operation_id: "op-1",
+      at: "2026-12-14T09:30:00Z",
+    },
+  };
+  (apiClient.post as jest.Mock).mockResolvedValue({ data: response });
+
+  await expect(recordAssignmentDisposition(
+    "a/b",
+    "x?y",
+    "op-1",
+    "  Bill line 2 remains unmatched; reviewed and accepted.  ",
+  )).resolves.toEqual(response);
+  expect(apiClient.post).toHaveBeenCalledTimes(1);
+  expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/a%2Fb/disposition/x%3Fy",
+    {
+      expected_operation_id: "op-1",
+      disposition: "accept_failure",
+      note: "Bill line 2 remains unmatched; reviewed and accepted.",
+    },
+    expect.objectContaining({ retry: false }),
+  );
+});
+
+test("rejects blank or overlong review notes before posting", async () => {
+  (apiClient.post as jest.Mock).mockClear();
+
+  await expect(recordAssignmentDisposition("run-1", "step-1", "op-1", "   "))
+    .rejects.toThrow(/review note/i);
+  await expect(recordAssignmentDisposition("run-1", "step-1", "op-1", "x".repeat(301)))
+    .rejects.toThrow(/300/);
+  expect(apiClient.post).not.toHaveBeenCalled();
 });
 
 test("resolves one gap without duplicate requests after a model continuation", async () => {

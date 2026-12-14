@@ -1,5 +1,13 @@
 import { apiClient } from "./api-client";
 
+export interface AssignmentDisposition {
+  decision: string;
+  note: string;
+  reviewer_id: string;
+  operation_id: string;
+  at: string;
+}
+
 export interface AssignmentStep {
   step_id: string;
   title: string;
@@ -88,6 +96,7 @@ export interface AssignmentStep {
   verified_reply_source_bound?: boolean;
   approval_request: Record<string, unknown>;
   standing_authority_receipt?: Record<string, any>;
+  disposition?: AssignmentDisposition | null;
   failure: Record<string, unknown>;
 }
 
@@ -166,6 +175,7 @@ export interface AssignmentDetail {
   };
   open_gaps: Array<Record<string, any>>;
   operations: Array<Record<string, any>>;
+  disposition?: AssignmentDisposition | null;
   employee_job?: {
     objective?: string | null;
     status?: string | null;
@@ -381,6 +391,36 @@ export async function recheckAssignmentRead(
       ...(note ? { correction_note: note } : {})
     },
     { timeout: 300000, retry: false }
+  );
+  return data;
+}
+
+export interface AssignmentDispositionResult extends AssignmentDetail {
+  disposition: AssignmentDisposition;
+  status: "recorded" | "already_recorded";
+}
+
+export async function recordAssignmentDisposition(
+  runId: string,
+  stepId: string,
+  operationId: string,
+  note: string
+): Promise<AssignmentDispositionResult> {
+  const plainNote = typeof note === "string" ? note.trim() : "";
+  if (!plainNote) {
+    throw new Error("Enter a review note.");
+  }
+  if (plainNote.length > 300) {
+    throw new Error("Review note must be 300 characters or fewer.");
+  }
+  const { data } = await apiClient.post<AssignmentDispositionResult>(
+    `/api/assignments/${encodeURIComponent(runId)}/disposition/${encodeURIComponent(stepId)}`,
+    {
+      expected_operation_id: operationId,
+      disposition: "accept_failure",
+      note: plainNote,
+    },
+    { retry: false }
   );
   return data;
 }

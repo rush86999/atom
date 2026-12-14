@@ -136,6 +136,12 @@ class AssignmentRetry(BaseModel):
     correction_note: Optional[str] = Field(default=None, max_length=300)
 
 
+class AssignmentReadDisposition(BaseModel):
+    expected_operation_id: Optional[str] = None
+    disposition: str = ""
+    note: str = ""
+
+
 class AssignmentBudgetExtension(BaseModel):
     max_wall_seconds: Optional[float] = None
     max_steps: Optional[int] = None
@@ -3783,6 +3789,62 @@ async def extend_assignment_budget(
         "assignment": executor.status(run_id),
         "budget": result["budget"],
     }
+
+
+@router.post("/{run_id}/disposition/{step_id}")
+async def disposition_assignment_step(
+    run_id: str,
+    step_id: str,
+    body: AssignmentReadDisposition,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Record a local reviewer disposition for one failed registered read.
+
+    The decision is bound to the current failed operation and the
+    authenticated reviewer. It is audit metadata only: no connector is
+    called, no step is retried or resumed, and no authority is granted.
+    """
+    from core.audit_access import AuditAccessDenied, authoritative_actor
+
+    try:
+        actor = authoritative_actor(db, current_user)
+    except AuditAccessDenied as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
+    if not user_meets_role(actor, UserRole.TEAM_LEAD):
+        raise HTTPException(status_code=403, detail="Only a supervisor may record a read disposition.")
+    run = _scoped_run(run_id, actor)
+    if str(run.get("status") or "").strip().casefold() == "cancelled":
+        raise HTTPException(
+            status_code=409,
+            detail="The assignment is cancelled; a reviewer disposition "
+                   "cannot change it")
+    reviewer_id = str(getattr(actor, "id", "") or "").strip()
+    if not reviewer_id:
+        raise HTTPException(
+            status_code=403, detail="Authenticated reviewer required")
+    executor = _executor(run)
+    try:
+        result = executor.disposition_step(
+            run_id, step_id,
+            expected_operation_id=body.expected_operation_id,
+            disposition=body.disposition,
+            note=body.note,
+            reviewer_id=reviewer_id)
+    except Exception as exc:  # noqa: BLE001 - durable state remains unchanged
+        raise HTTPException(status_code=409, detail=str(exc))
+    projection = executor.status(run_id)
+    return {
+        **projection,
+        "status": result.get("status"),
+        "replayed": bool(result.get("replayed")),
+        "step_id": result.get("step_id"),
+        "operation_id": result.get("operation_id"),
+        "disposition": result.get("disposition"),
+    }
+
+
+record_assignment_read_disposition = disposition_assignment_step
 
 
 @router.post("/{run_id}/retry/{step_id}")

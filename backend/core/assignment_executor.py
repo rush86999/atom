@@ -177,6 +177,65 @@ def _public_review_arithmetic(
     return {"review_arithmetic": arithmetic} if arithmetic else {}
 
 
+_READ_DISPOSITION_DECISION_LIMIT = 64
+_READ_DISPOSITION_NOTE_LIMIT = 300
+
+
+def _clean_read_disposition_text(value: Any, limit: int) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > limit:
+        return None
+    if any(ord(char) < 32 for char in text):
+        return None
+    return text
+
+
+def _valid_read_disposition(
+    value: Any, operation_id: Any,
+) -> Optional[Dict[str, str]]:
+    """Return a sanitized disposition only when bound to the exact operation."""
+    if not isinstance(value, Mapping):
+        return None
+    expected_id = str(operation_id or "")
+    if not expected_id or value.get("operation_id") != expected_id:
+        return None
+    decision = _clean_read_disposition_text(
+        value.get("decision"), _READ_DISPOSITION_DECISION_LIMIT)
+    note = _clean_read_disposition_text(
+        value.get("note"), _READ_DISPOSITION_NOTE_LIMIT)
+    reviewer = _clean_read_disposition_text(value.get("reviewer_id"), 200)
+    recorded_at = _clean_read_disposition_text(value.get("at"), 80)
+    if (decision is None or note is None or reviewer is None
+            or recorded_at is None):
+        return None
+    return {
+        "decision": decision,
+        "note": note,
+        "reviewer_id": reviewer,
+        "operation_id": expected_id,
+        "at": recorded_at,
+    }
+
+
+def _public_read_disposition(
+    operation: Mapping[str, Any],
+    step: Optional[Mapping[str, Any]],
+) -> Dict[str, Dict[str, str]]:
+    """Project only a validated local disposition for one failed read."""
+    if (not isinstance(operation, Mapping)
+            or not isinstance(step, Mapping)
+            or operation.get("status") != "failed"
+            or operation.get("operation_type") != "retrieve"
+            or step.get("adapter") != "action.registry"
+            or step.get("effect") != "read_only"):
+        return {}
+    disposition = _valid_read_disposition(
+        operation.get("disposition"), operation.get("operation_id"))
+    return {"disposition": disposition} if disposition else {}
+
+
 class AssignmentError(TaskLifecycleError):
     """A plan/execution error that leaves the durable assignment intact."""
 
@@ -235,6 +294,14 @@ class _ExternalReplyStop(Exception):
         super().__init__(
             str(self.result.get("message") or self.result.get("status") or
                 "external reply stopped"))
+
+
+class _ReadDispositionReplay(Exception):
+    """Return an identical disposition replay without another CAS write."""
+
+    def __init__(self, result: Dict[str, Any]):
+        self.result = dict(result or {})
+        super().__init__("identical read disposition replay")
 
 
 @dataclass
@@ -3109,6 +3176,8 @@ class AssignmentExecutor:
                         in _READ_REVIEW_CODES
                     ) else {}),
                     **_public_review_arithmetic(
+                        operation, steps_by_id.get(operation.get("step_id"))),
+                    **_public_read_disposition(
                         operation, steps_by_id.get(operation.get("step_id"))),
                     **({
                         "correction_note": {
@@ -6692,6 +6761,124 @@ class AssignmentExecutor:
             "source": "assignment_external_response",
         })
         return result
+
+    def disposition_step(
+        self, run_id: str, step_id: str, *,
+        expected_operation_id: Optional[str] = None,
+        disposition: str = "",
+        note: str = "",
+        reviewer_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Record one local reviewer disposition for the failed single read.
+
+        This is audit metadata only. It is bound to the exact current failed
+        operation and authenticated reviewer, preserves the original failure
+        and receipt, and never invokes a connector, retries, resumes, clears
+        the failure or grants authority.
+        """
+        reviewer = _clean_read_disposition_text(reviewer_id, 200)
+        if reviewer is None:
+            raise AssignmentError(
+                "A reviewer disposition requires the authenticated reviewer.")
+        expected_id = str(expected_operation_id or "").strip()
+        if not expected_id:
+            raise AssignmentError(
+                "A reviewer disposition requires the current operation id.")
+        decision = (_clean_read_disposition_text(
+            disposition, _READ_DISPOSITION_DECISION_LIMIT))
+        if decision is None:
+            raise AssignmentError(
+                "A bounded nonblank disposition is required.")
+        note_text = _clean_read_disposition_text(
+            note, _READ_DISPOSITION_NOTE_LIMIT)
+        if note_text is None:
+            raise AssignmentError(
+                "A bounded nonblank disposition note is required.")
+
+        def compute(record, assignment):
+            authorization = str(
+                (record.get("task_revision") or {}).get("authorization")
+                or "").strip().casefold()
+            assignment_status = str(
+                assignment.get("status") or "").strip().casefold()
+            if (authorization in ("cancelled", "revoked")
+                    or assignment_status == "cancelled"):
+                raise AssignmentError(
+                    "The assignment is cancelled; a reviewer disposition "
+                    "cannot change it.")
+            step = step_by_id(assignment, step_id)
+            if step is None:
+                raise AssignmentError(f"unknown step {step_id!r}")
+            operation_id = str(step.get("operation_id") or "")
+            if (not _failed_single_registered_read_step(assignment, step)
+                    or not operation_id
+                    or operation_id != expected_id):
+                raise AssignmentError(
+                    "The reviewed operation no longer matches the failed "
+                    "step. Refresh the review before recording a disposition.")
+            operations = copy.deepcopy(list(record.get("operations") or []))
+            index = next((
+                position for position, operation in enumerate(operations)
+                if isinstance(operation, dict)
+                and operation.get("operation_id") == operation_id
+            ), None)
+            if index is None:
+                raise AssignmentError(
+                    "The reviewed operation no longer matches the failed "
+                    "step. Refresh the review before recording a disposition.")
+            operation = operations[index]
+            if (operation.get("status") != "failed"
+                    or operation.get("step_id") != step_id
+                    or operation.get("operation_type") != "retrieve"
+                    or operation.get("assignment_id") not in (
+                        None, assignment.get("assignment_id"))):
+                raise AssignmentError(
+                    "The reviewed operation no longer matches the failed "
+                    "step. Refresh the review before recording a disposition.")
+            existing = operation.get("disposition")
+            if existing is not None:
+                recorded = _valid_read_disposition(existing, operation_id)
+                if recorded is None:
+                    raise AssignmentError(
+                        "The failed read already has a malformed reviewer "
+                        "disposition.")
+                if (recorded["decision"] == decision
+                        and recorded["note"] == note_text
+                        and recorded["reviewer_id"] == reviewer):
+                    raise _ReadDispositionReplay({
+                        "status": "already_recorded",
+                        "replayed": True,
+                        "step_id": step_id,
+                        "operation_id": operation_id,
+                        "disposition": recorded,
+                    })
+                raise AssignmentError(
+                    "The failed read already has a conflicting reviewer "
+                    "disposition.")
+            entry = {
+                "decision": decision,
+                "note": note_text,
+                "reviewer_id": reviewer,
+                "operation_id": operation_id,
+                "at": _utc_now_iso(),
+            }
+            operation["disposition"] = entry
+            record["operations"] = operations
+            return assignment, {
+                "status": "recorded",
+                "replayed": False,
+                "step_id": step_id,
+                "operation_id": operation_id,
+                "disposition": copy.deepcopy(entry),
+            }
+
+        try:
+            return self.lifecycle.mutate_assignment(
+                run_id, compute,
+                rationale=(
+                    f"reviewer disposition for {step_id}: {decision}"))
+        except _ReadDispositionReplay as replay:
+            return replay.result
 
     def retry_step(
         self, run_id: str, step_id: str, *, reason: str = "",
