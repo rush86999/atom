@@ -23,6 +23,12 @@ API. One guest persisted its counter. A fresh API process read that value, and
 a fresh guest advanced it. The test verified the two process IDs and two VM
 IDs. [Hosted API restart test](https://github.com/rush86999/atom/actions/runs/47979116372).
 
+The December 13 diagnostic ran from source commit `5dde720a` with a
+branch-only workflow and test. Two guests returned distinct VM IDs. A
+generated inventory controller retained its records across a fresh API
+process and continued in a fresh guest.
+[Generated inventory restart test](https://github.com/rush86999/atom/actions/runs/49173941814).
+
 This verifies the tested x86-64 KVM configuration and API restart path. ARM64,
 the browser journey, and production load and recovery remain separate checks.
 
