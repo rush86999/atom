@@ -7312,6 +7312,30 @@ def _record_r4_source_counter(
     return "written"
 
 
+_REVIEW_HEADING_RE = re.compile(
+    r"^[ \t]*(?P<markdown>#{1,6}[ \t]+)?"
+    r"(?P<label>(?:[\w'’-]+[ \t]+){0,4})(?P<review>review)\b"
+    r"(?=[ \t]*(?:[.!?;:]|$))",
+    re.IGNORECASE | re.MULTILINE,
+)
+_PLAIN_CONTEXT_PREFIX_RE = re.compile(
+    r"^[ \t]*(?:fictional|sample|mock)\b",
+    re.IGNORECASE,
+)
+_HEADING_IMPERATIVE_RE = re.compile(
+    r"\b(?:please|kindly|do|read|check|perform|conduct|complete|finish|"
+    r"draft|write|compose|prepare|produce|create|generate|can|could|would|"
+    r"should|will|shall|may|might|must|i|we|you|is|are|was|were|be|been|"
+    r"being|has|have|had|a|an|the|and|or)\b",
+    re.IGNORECASE,
+)
+_LATER_DRAFTING_COMMAND_RE = re.compile(
+    r"(?:^|[.!?;:]\s+)\s*"
+    r"(?:draft|write|compose|prepare|produce|create|generate)\b",
+    re.IGNORECASE,
+)
+
+
 def _assessment_request(text: str) -> bool:
     """Whether the ask requests an assessment/judgment-shaped response.
 
@@ -7321,11 +7345,26 @@ def _assessment_request(text: str) -> bool:
     assessment verb stays a lookup even when the agent has decision options.
     """
     normalized = str(text or "").lower()
-    return bool(re.search(
+    pattern = (
         r"\b(?:assess|evaluate|review|classify|decide|determine|recommend|"
-        r"score|rank|triage)\b",
-        normalized,
-    ))
+        r"score|rank|triage)\b"
+    )
+    if not re.search(pattern, normalized):
+        return False
+
+    heading = _REVIEW_HEADING_RE.match(normalized)
+    if heading and heading.group("label").strip():
+        later_text = normalized[heading.end():]
+        label = heading.group("label")
+        prefix = _PLAIN_CONTEXT_PREFIX_RE.match(label)
+        explicit_label = bool(heading.group("markdown") or prefix)
+        checked_label = label[prefix.end():] if prefix else label
+        if (explicit_label
+                and not _HEADING_IMPERATIVE_RE.search(checked_label)
+                and _LATER_DRAFTING_COMMAND_RE.search(later_text)):
+            start, end = heading.span("review")
+            return bool(re.search(pattern, normalized[:start] + normalized[end:]))
+    return True
 
 
 def review_requested(
