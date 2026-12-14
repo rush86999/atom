@@ -13,13 +13,20 @@ from .asana_service import asana_service
 
 logger = logging.getLogger(__name__)
 
-# Initialize router
-router = APIRouter(prefix="/api/asana", tags=["asana"])
-
+from core.auth import get_current_user
 from core.oauth_handler import ASANA_OAUTH_CONFIG, OAuthHandler
 from core.token_storage import token_storage
 from core.admin_endpoints import get_super_admin
 from core.models import User
+
+
+# Initialize router. Sign-in only on every route: the Asana credential is ONE
+# application-wide token (stored by a super_admin through POST /auth/token), so
+# get_access_token() cannot tell callers apart and, without this dependency,
+# handed it to anonymous callers (#1515 sweep).
+router = APIRouter(
+    prefix="/api/asana", tags=["asana"], dependencies=[Depends(get_current_user)]
+)
 
 
 # Pydantic models for request/response

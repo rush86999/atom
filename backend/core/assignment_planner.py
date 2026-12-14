@@ -172,10 +172,19 @@ def _source_step(
         for key in ("sheet", "columns", "filters", "header_row", "max_rows"):
             if source.get(key) is not None:
                 inputs[key] = source[key]
+        if adapter == "workbook.read" and source.get("formula_column"):
+            inputs["formula_column"] = source["formula_column"]
     elif representation == "parquet_frame":
         for key in ("columns", "filters", "max_rows"):
             if source.get(key) is not None:
                 inputs[key] = source[key]
+    if adapter == "dataset.read" and source.get("formula_column"):
+        inputs.update(
+            formula_column=source["formula_column"], formula_row=source["formula_row"])
+        inputs["filters"] = [
+            *(inputs.get("filters") or []),
+            {"column": "__sheet_row", "operator": "eq", "value": source["formula_row"]},
+        ]
     if aggregate:
         inputs["operation"] = str(
             aggregate.get("operation") or "sum").strip().lower()

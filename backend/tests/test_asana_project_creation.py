@@ -6,6 +6,7 @@ Tests Asana project creation endpoint and service integration
 
 import pytest
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import Mock, AsyncMock, patch
 import asyncio
 
@@ -287,24 +288,32 @@ class TestProjectCreateModel:
 # API Endpoint Tests
 # ============================================================================
 
+def _project_client(token_dependency):
+    """Signed-in client for POST /api/asana/projects.
+
+    The router is sign-in only, so every test signs in and varies the token
+    dependency — the thing under test. It has to be a dependency override:
+    patching ``integrations.asana_routes.get_access_token`` never reached the
+    route, because the decorator had already captured the original function.
+    """
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from core.auth import get_current_user
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id="u1", role="member")
+    app.dependency_overrides[get_access_token] = token_dependency
+    return TestClient(app)
+
+
 class TestAsanaProjectEndpoint:
     """Test POST /api/asana/projects endpoint"""
 
     @pytest.mark.asyncio
     async def test_create_project_endpoint_success(self, sample_project_request):
         """Test successful project creation via endpoint"""
-        from fastapi.testclient import TestClient
-        from fastapi import FastAPI
-
-        app = FastAPI()
-        app.include_router(router)
-
-        # Mock dependencies
-        mock_db = Mock()
-
-        async def mock_get_token():
-            return 'test_access_token'
-
         # Mock service response
         mock_response = {
             'ok': True,
@@ -317,10 +326,10 @@ class TestAsanaProjectEndpoint:
             }
         }
 
-        with patch('integrations.asana_routes.get_access_token', side_effect=mock_get_token), \
-             patch('integrations.asana_routes.asana_service.create_project', return_value=mock_response):
+        with patch('integrations.asana_routes.asana_service.create_project',
+                   new_callable=AsyncMock, return_value=mock_response) as create_project:
 
-            client = TestClient(app)
+            client = _project_client(lambda: 'test_access_token')
             response = client.post(
                 '/api/asana/projects',
                 json={
@@ -337,25 +346,20 @@ class TestAsanaProjectEndpoint:
         data = response.json()
         assert data['ok'] is True
         assert data['project']['gid'] == '1122334455'
+        assert create_project.await_args.kwargs['access_token'] == 'test_access_token'
 
     @pytest.mark.asyncio
-    async def test_create_project_endpoint_invalid_token(self, monkeypatch):
+    async def test_create_project_endpoint_invalid_token(self):
         """Test project creation endpoint with invalid token"""
-        from fastapi.testclient import TestClient
-        from fastapi import FastAPI
+        from fastapi import HTTPException
 
-        # Remove env token so the dependency raises 401
-        monkeypatch.delenv("ASANA_ACCESS_TOKEN", raising=False)
-
-        app = FastAPI()
-        app.include_router(router)
-
-        async def mock_get_token():
-            from fastapi import HTTPException
+        def reject_token():
             raise HTTPException(status_code=401, detail='Invalid token')
 
-        with patch('integrations.asana_routes.get_access_token', side_effect=mock_get_token):
-            client = TestClient(app)
+        with patch('integrations.asana_routes.asana_service.create_project',
+                   new_callable=AsyncMock) as create_project:
+
+            client = _project_client(reject_token)
             response = client.post(
                 '/api/asana/projects',
                 json={
@@ -364,30 +368,23 @@ class TestAsanaProjectEndpoint:
                 }
             )
 
+        # 401 comes from the token, not from sign-in: the caller is signed in.
         assert response.status_code == 401
+        create_project.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_create_project_endpoint_service_error(self, sample_project_request):
         """Test project creation endpoint when service fails"""
-        from fastapi.testclient import TestClient
-        from fastapi import FastAPI
-
-        app = FastAPI()
-        app.include_router(router)
-
-        async def mock_get_token():
-            return 'test_access_token'
-
         # Mock service error
         mock_error_response = {
             'ok': False,
             'error': 'Workspace not found'
         }
 
-        with patch('integrations.asana_routes.get_access_token', side_effect=mock_get_token), \
-             patch('integrations.asana_routes.asana_service.create_project', return_value=mock_error_response):
+        with patch('integrations.asana_routes.asana_service.create_project',
+                   new_callable=AsyncMock, return_value=mock_error_response):
 
-            client = TestClient(app)
+            client = _project_client(lambda: 'test_access_token')
             response = client.post(
                 '/api/asana/projects',
                 json={

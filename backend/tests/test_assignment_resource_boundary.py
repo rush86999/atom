@@ -1142,3 +1142,57 @@ def test_real_parquet_read_preserves_parquet_null_as_none(
     assert result["source_version"] == "a" * 40
     assert result["evidence"][0]["sheet_rows"] == [2, 3, 4]
     json.dumps(result["rows"], allow_nan=False)
+
+
+def test_connected_source_formula_proof_uses_pinned_workbook_and_selected_row(
+        tmp_path, monkeypatch):
+    from io import BytesIO
+    from unittest.mock import AsyncMock
+
+    from openpyxl import Workbook
+
+    from core.assignment_executor import NeedsContext, _dataset_read
+    from core.assignment_planner import _source_step
+    from core.models import DatasetEntry
+
+    db, user, token, _factory = _real_connected_catalog(tmp_path, monkeypatch)
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "US$ SCOTCH PARTS"
+    sheet["D6"] = 0.60
+    sheet["A3"] = 100
+    sheet["B3"] = "=$D$6*A3"
+    with BytesIO() as stream:
+        workbook.save(stream)
+        content = stream.getvalue()
+    workbook.close()
+
+    entry = db.query(DatasetEntry).one()
+    entry.source = token.provider = "zoho_workdrive"
+    entry.content_hash = hashlib.sha1(content).hexdigest()
+    db.commit()
+    fetch = AsyncMock(return_value=content)
+    monkeypatch.setattr("core.pricing_calculation._download_workbook_bytes", fetch)
+    resolved = resolve_assignment_source(db, user, {
+        "dataset_name": "scotch_parts_price_list",
+        "formula_row": 3,
+        "formula_column": "Total",
+    })
+    inputs = _source_step(resolved, 1)["inputs"]
+    assert "formula_row" not in inputs["resource_binding"]
+    context = {"employee_id": "u1", "workspace_id": "ws-a", "tenant_id": "t1"}
+    actual = asyncio.run(_dataset_read(inputs, context))["formula_proof"]
+    assert actual["cell"] == "US$ SCOTCH PARTS!B3"
+    assert actual["computation"] == "60.0"
+    assert actual["workbook_revision"] == entry.content_hash
+    fetch.assert_awaited_once_with("u1", "drive-1", "ws-a")
+
+    with pytest.raises(NeedsContext) as exc:
+        asyncio.run(_dataset_read({**inputs, "formula_row": 9}, context))
+    assert exc.value.gap["concept"] == "formula_result"
+    fetch.assert_awaited_once()
+
+    fetch.return_value = b"changed workbook"
+    with pytest.raises(NeedsContext) as exc:
+        asyncio.run(_dataset_read(inputs, context))
+    assert "changed" in exc.value.gap["reason"]

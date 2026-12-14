@@ -8,14 +8,16 @@ router is mounted twice by the main application:
 
 Keeping it separate restores the canonical log path without relocating the
 long-standing analytics routes (heatmap/stats/optimize), whose paths are part
-of the existing surface.
+of the existing surface.  Every route in this module — the log readback and
+heatmap/stats/optimize alike — is gated by ``WORKFLOW_VIEW``; the heatmap and
+stats aggregate the same ``WorkflowExecutionLog`` rows the log readback serves.
 """
 
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import and_, false, func, or_
+from sqlalchemy import and_, case, false, func, or_
 from sqlalchemy.orm import Session
 
 from core.database import get_db
@@ -162,7 +164,11 @@ def _serialize_log(log: Any) -> Dict[str, Any]:
 
 
 @router.get("/workflows/{workflow_id}/heatmap")
-def get_workflow_heatmap(workflow_id: str, db: Session = Depends(get_db)):
+def get_workflow_heatmap(
+    workflow_id: str,
+    user=Depends(require_permission(Permission.WORKFLOW_VIEW)),
+    db: Session = Depends(get_db),
+):
     """
     Get aggregated performance metrics for a specific workflow's steps.
     Used to generate the 'Workflow DNA' heatmap.
@@ -172,7 +178,7 @@ def get_workflow_heatmap(workflow_id: str, db: Session = Depends(get_db)):
         WorkflowExecutionLog.step_id,
         func.avg(WorkflowExecutionLog.duration_ms).label("avg_duration"),
         func.count(WorkflowExecutionLog.id).label("total_runs"),
-        func.sum(func.case((WorkflowExecutionLog.status == 'FAILED', 1), else_=0)).label("fail_count")
+        func.sum(case((WorkflowExecutionLog.status == 'FAILED', 1), else_=0)).label("fail_count")
     ).filter(
         WorkflowExecutionLog.workflow_id == workflow_id
     ).group_by(
@@ -256,14 +262,20 @@ def get_workflow_logs(
 
 
 @router.get("/stats/glance")
-def get_global_stats(db: Session = Depends(get_db)):
+def get_global_stats(
+    user=Depends(require_permission(Permission.WORKFLOW_VIEW)),
+    db: Session = Depends(get_db),
+):
     """Quick stats for the dashboard"""
     total = db.query(func.count(WorkflowExecutionLog.id)).scalar()
     return {"total_steps_analyzed": total}
 
 
 @router.post("/optimize")
-def optimize_workflow(request: OptimizeRequest):
+def optimize_workflow(
+    request: OptimizeRequest,
+    user=Depends(require_permission(Permission.WORKFLOW_VIEW)),
+):
     """
     Analyze a workflow definition and return optimization suggestions.
     This is a static analysis that doesn't run the workflow.

@@ -360,22 +360,100 @@ def _raw_xml_grid(content: bytes
     return out
 
 
-def workbook_grid_from_bytes(content: bytes
-                             ) -> Dict[str, Dict[str, Dict[str, str]]]:
-    """Workbook bytes -> per-sheet {'values', 'formulas'}. openpyxl's
-    normal reader translates shared formulas into per-cell strings —
-    the completion path for dependent cells a sidecar never captured —
-    and data_only=True yields the workbook's own stored values. When
-    the strict reader rejects the package (Zoho-Sheet XML), the raw-XML
-    scan provides the same shape (formulas best-effort)."""
-    import io
+def workbook_grid_from_bytes(
+        content: bytes, *,
+        sheet_name: Optional[str] = None
+        ) -> Dict[str, Dict[str, Dict[str, str]]]:
+    """Workbook bytes -> per-sheet {'values', 'formulas'}.
 
-    from openpyxl import load_workbook
+    With no ``sheet_name`` this is the original full-workbook path:
+    openpyxl's normal reader translates shared formulas into per-cell
+    strings — the completion path for dependent cells a sidecar never
+    captured — and data_only=True yields the workbook's own stored
+    values. When the strict reader rejects the package (Zoho-Sheet
+    XML), the raw-XML scan provides the same shape (formulas
+    best-effort).
 
+    ``sheet_name`` (keyword-only, EXACT worksheet title) selects a
+    scoped path: only that sheet is materialized, both passes use
+    openpyxl's read_only reader, and the raw-XML fallback is
+    deliberately omitted. Formula cells openpyxl cannot expose a body
+    for in read-only mode are still marked in ``formula_cells`` so a
+    dependent calculation stays INCOMPLETE rather than being mistaken
+    for a typed literal.
+    """
+    if sheet_name is not None:
+        return _openpyxl_grid_scoped(content, sheet_name)
     try:
         return _openpyxl_grid(content)
     except Exception:  # noqa: BLE001 — the raw scan is the fallback
         return _raw_xml_grid(content)
+
+
+def _openpyxl_grid_scoped(
+        content: bytes, sheet_name: str
+        ) -> Dict[str, Dict[str, Dict[str, Any]]]:
+    """One exact sheet, read-only in both passes.
+
+    The workbook's declared dimensions can be padded far beyond the
+    cells that actually exist (A1:XFD1048576); ``reset_dimensions``
+    makes the read-only iterator discover the real extent instead of
+    walking the declared rectangle. Cells whose formula body is
+    unavailable in read-only mode (notably shared-formula dependents)
+    are recorded in ``formula_cells`` only — workbook metadata that
+    they are formula cells, never a literal observation.
+    """
+    import io
+
+    from openpyxl import load_workbook
+
+    out: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    wbf = load_workbook(io.BytesIO(content), read_only=True,
+                        data_only=False)
+    try:
+        if sheet_name not in wbf.sheetnames:
+            raise KeyError(f"worksheet {sheet_name!r} is not in the "
+                           f"workbook")
+        ws = wbf[sheet_name]
+        ws.reset_dimensions()
+        key = " ".join(str(ws.title).lower().split())
+        slot = out.setdefault(
+            key, {"values": {}, "formulas": {}, "formula_cells": set()})
+        for row in ws.iter_rows():
+            for c in row:
+                value = c.value
+                if getattr(c, "data_type", None) != "f":
+                    continue
+                ref = str(c.coordinate).upper()
+                slot["formula_cells"].add(ref)
+                if isinstance(value, str) and value.strip():
+                    slot["formulas"][ref] = (
+                        value if value.startswith("=") else f"={value}")
+                # No body available from the read-only reader: the cell
+                # remains formula metadata only (unsupported here), so
+                # its stored value can never be published as a literal.
+    finally:
+        wbf.close()
+    wbv = load_workbook(io.BytesIO(content), read_only=True,
+                        data_only=True)
+    try:
+        if sheet_name not in wbv.sheetnames:
+            raise KeyError(f"worksheet {sheet_name!r} is not in the "
+                           f"workbook")
+        ws = wbv[sheet_name]
+        ws.reset_dimensions()
+        key = " ".join(str(ws.title).lower().split())
+        slot = out.setdefault(
+            key, {"values": {}, "formulas": {}, "formula_cells": set()})
+        for row in ws.iter_rows():
+            for c in row:
+                if c.value is None or str(c.value) == "":
+                    continue
+                slot["values"][
+                    str(c.coordinate).upper()] = str(c.value)
+    finally:
+        wbv.close()
+    return out
 
 
 def _openpyxl_grid(content: bytes

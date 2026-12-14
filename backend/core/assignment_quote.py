@@ -1320,6 +1320,14 @@ def _resolve_current_term(
         raise QuoteInputError(
             f"{label} term role {role or receipt_role!r} is not compatible "
             "with this field")
+    from core.reviewed_formula_terms import REVIEWED_FORMULA, current_reviewed_freight
+
+    refs = resolved.get("source_refs") or []
+    if any(ref.get("kind") == REVIEWED_FORMULA for ref in refs):
+        current = current_reviewed_freight(assignment)
+        if (not current or current.get("source_refs") != refs
+                or current.get("value") != resolved.get("value")):
+            raise QuoteInputError("The reviewed workbook freight guidance changed. Review the current formula.")
     receipt_refs = source_identity(term.get("source_refs") or [])
     resolved_refs = source_identity(resolved.get("source_refs") or [])
     if receipt_refs and resolved_refs and receipt_refs != resolved_refs:
@@ -1356,6 +1364,27 @@ def _resolve_current_term(
         "term_id": term_id, "role": role,
         "value": resolved.get("value"),
         "currency": current_currency, "source": source,
+        "refs": copy.deepcopy(refs),
+    }
+
+
+def _reviewed_freight_guidance(
+    refs: List[Dict[str, Any]], amount: str, currency: str,
+) -> Optional[Dict[str, str]]:
+    """Project the single source ref that already passed quote revalidation."""
+    from core.reviewed_formula_terms import REVIEWED_FORMULA
+
+    if len(refs) != 1 or refs[0].get("kind") != REVIEWED_FORMULA:
+        return None
+    ref = refs[0]
+    return {
+        "amount": amount,
+        "currency": currency,
+        "lesson_id": ref["id"],
+        "lesson_revision": ref["lesson_revision"],
+        "source_step_id": ref["step_id"],
+        "resource_id": ref["resource_id"],
+        "workbook_revision": ref["source_version"],
     }
 
 
@@ -1363,6 +1392,7 @@ def _validate_term_receipt(
     receipt: Any, currency: str, freight: Any, tax: Any,
     context: Optional[Dict[str, Any]] = None, *,
     gross_margin: Optional[Decimal] = None,
+    freight_guidance_out: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Revalidate compiled money-term provenance at consumption.
 
@@ -1395,10 +1425,12 @@ def _validate_term_receipt(
     except (InvalidOperation, ValueError) as exc:
         raise QuoteInputError(
             "quote freight provenance is not a finite decimal") from exc
-    _resolve_current_term(
+    freight_scope = _resolve_current_term(
         freight_term, context=context, label="quote freight",
         expected_value=freight, expected_currency=currency,
         roles=(ROLE_FREIGHT_AMOUNT,))
+    if freight_guidance_out is not None:
+        freight_guidance_out["refs"] = freight_scope["refs"]
     tax_term = receipt.get("tax")
     if not isinstance(tax_term, dict):
         raise QuoteInputError("quote term receipt has no tax provenance")
@@ -1757,10 +1789,17 @@ async def _quote_calculate(
             result["calculation_receipt"]["confirmed_supplier_lead_times"] = [
                 term for term in supplier_replies if "lead_time" in term]
         if receipt is not None:
+            freight_guidance: Dict[str, Any] = {}
             result["term_receipt"] = _validate_term_receipt(
                 receipt, str(merged_inputs.get("currency") or ""),
                 merged_inputs.get("freight"), merged_inputs.get("tax"),
-                context, gross_margin=gross_margin)
+                context, gross_margin=gross_margin,
+                freight_guidance_out=freight_guidance)
+            calculation = result["calculation_receipt"]
+            guidance = _reviewed_freight_guidance(
+                freight_guidance.get("refs") or [], calculation["freight"], calculation["currency"])
+            if guidance:
+                result["freight_guidance_receipt"] = guidance
         return result
     except NeedsContext as exc:
         _bind_quote_gap(exc.gap, inputs, context)

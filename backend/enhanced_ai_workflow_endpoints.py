@@ -17,10 +17,12 @@ from pydantic import BaseModel, Field
 
 from core.llm_service import LLMService
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from dotenv import load_dotenv
+
+from core.auth import get_current_user
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -29,7 +31,12 @@ import base64
 
 from core.voice_service import get_voice_service
 
-router = APIRouter(prefix="/api/v1/ai", tags=["ai_workflows"])
+# Sign-in only on every route: these handlers run the model provider (and the
+# tool-using ReAct loop) on the deployment's own credentials, so an anonymous
+# caller was spending them (#1515 sweep). Same rule as api/ai_workflows_routes.
+router = APIRouter(
+    prefix="/api/v1/ai", tags=["ai_workflows"], dependencies=[Depends(get_current_user)]
+)
 
 # --- Pydantic Models for Tools & ReAct State (Robustness) ---
 

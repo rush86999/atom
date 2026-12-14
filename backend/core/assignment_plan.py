@@ -1324,6 +1324,90 @@ def _projected_read_review(step):
     return result
 
 
+_FORMULA_PROOF_MAX_DEPENDENCIES = 20
+_FORMULA_PROOF_DEPENDENCY_FIELDS = (
+    "sheet", "cell", "role", "value", "formula", "source",
+)
+
+
+def _projected_formula_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Bounded formula provenance for one applied workbook or dataset read.
+
+    Only the evaluated cell's identity, formula, computed amount, workbook
+    revision, cached value and at most twenty dependency descriptors leave the
+    adapter result. Arbitrary result keys and dependency keys are never copied.
+    A proof missing any required identity field or the computed amount is
+    omitted in full.
+    """
+    if step.get("adapter") not in ("workbook.read", "dataset.read"):
+        return None
+    if step.get("status") != "applied":
+        return None
+    result = step.get("result")
+    if not isinstance(result, dict):
+        return None
+    raw = result.get("formula_proof")
+    if not isinstance(raw, dict):
+        return None
+    cell = _price_proof_text(raw.get("cell"))
+    formula = _price_proof_text(raw.get("formula"))
+    computation = _price_proof_text(raw.get("computation"))
+    workbook_revision = _price_proof_text(raw.get("workbook_revision"))
+    if (
+        cell is None
+        or formula is None
+        or computation is None
+        or re.fullmatch(r"[+-]?[0-9]+(?:\.[0-9]+)?(?:[Ee][+-]?[0-9]+)?", computation) is None
+        or workbook_revision is None
+    ):
+        return None
+    dependencies = raw.get("dependencies")
+    if not isinstance(dependencies, list):
+        return None
+    projected_dependencies = []
+    for dependency in dependencies[:_FORMULA_PROOF_MAX_DEPENDENCIES]:
+        if not isinstance(dependency, dict):
+            continue
+        projected_dependencies.append({
+            field: _bounded(
+                _price_proof_text(dependency.get(field)), _PRICE_PROOF_LABEL_LIMIT)
+            for field in _FORMULA_PROOF_DEPENDENCY_FIELDS
+        })
+    return {
+        "cell": _bounded(cell, _PRICE_PROOF_LABEL_LIMIT),
+        "formula": _bounded(formula, _PRICE_PROOF_LABEL_LIMIT),
+        "computation": _bounded(computation, _PRICE_PROOF_LABEL_LIMIT),
+        "workbook_revision": _bounded(
+            workbook_revision, _PRICE_PROOF_LABEL_LIMIT),
+        "cached_value": _bounded(
+            _price_proof_text(raw.get("cached_value")), _PRICE_PROOF_LABEL_LIMIT),
+        "dependencies": projected_dependencies,
+    }
+
+
+def _projected_reviewed_freight(
+    step: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Selected scalar provenance for one applied, revalidated freight quote."""
+    if step.get("adapter") != "quote.calculate" or step.get("status") != "applied":
+        return None
+    result = step.get("result")
+    receipt = result.get("freight_guidance_receipt") if isinstance(
+        result, dict) else None
+    if not isinstance(receipt, dict):
+        return None
+    fields = (
+        "lesson_id", "lesson_revision", "source_step_id", "resource_id",
+        "workbook_revision", "amount", "currency")
+    projected = {}
+    for field in fields:
+        value = receipt.get(field)
+        if _price_proof_text(value) is None:
+            return None
+        projected[field] = _bounded(value, _PRICE_PROOF_LABEL_LIMIT)
+    return projected
+
+
 def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
     """Bounded read model — no raw source content or secrets."""
     if not isinstance(assignment, dict):
@@ -1412,6 +1496,12 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
             step_view["price_proof"] = price_proof
         if proof := _projected_read_review(step):
             step_view.update(proof)
+        formula_proof = _projected_formula_proof(step)
+        if formula_proof is not None:
+            step_view["formula_proof"] = formula_proof
+        reviewed_freight = _projected_reviewed_freight(step)
+        if reviewed_freight is not None:
+            step_view["reviewed_freight"] = reviewed_freight
         steps.append(step_view)
     sources = assignment.get("sources") or []
     mappings = []
