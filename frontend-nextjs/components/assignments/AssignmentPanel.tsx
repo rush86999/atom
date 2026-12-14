@@ -344,6 +344,16 @@ function textValue(value: unknown): string | null {
   return text || null;
 }
 
+const REVIEW_ARITHMETIC_PATTERN = /^Source totals \(([A-Z]{3})\): bill (\d{1,12}\.\d{2}), PO (\d{1,12}\.\d{2}), difference ([+-](?!0+\.00)\d{1,12}\.\d{2}|0+\.00)\. Line ([1-9]\d{0,8}) amount (\d{1,12}\.\d{2})\. Unreconciled\.$/;
+
+function validatedReviewArithmetic(operation: unknown): string | null {
+  const rawArithmetic = recordValue(operation)?.review_arithmetic;
+  if (typeof rawArithmetic !== "string" || rawArithmetic.length > 144) {
+    return null;
+  }
+  return REVIEW_ARITHMETIC_PATTERN.test(rawArithmetic) ? rawArithmetic : null;
+}
+
 function readDisposition(value: unknown): AssignmentDisposition | null {
   const record = recordValue(value);
   if (!record) return null;
@@ -4099,8 +4109,13 @@ export function AssignmentPanel({
             const hasDisposition = matchingOperations.some((operation) =>
               Boolean(operationDisposition(operation, detail, step))
             );
+            const singleUnlinkedAttempt = matchingOperations.length === 1
+              && !hasDisposition
+              && matchingOperations[0].status === 'failed'
+              && matchingOperations[0].review_code === 'bill_item_unlinked'
+              && validatedReviewArithmetic(matchingOperations[0]) !== null;
 
-            if ((matchingOperations.length < 2 && !hasDisposition) || !hasFailure) {
+            if (!hasFailure || (matchingOperations.length < 2 && !hasDisposition && !singleUnlinkedAttempt)) {
               return null;
             }
 
@@ -4129,7 +4144,7 @@ export function AssignmentPanel({
             ]);
 
             return (
-              <details key={step.step_id} className="text-xs">
+              <details key={step.step_id} className="text-xs" open={singleUnlinkedAttempt}>
                 <summary className="cursor-pointer">
                   Read history ({matchingOperations.length}) — {step.title}
                 </summary>
@@ -4148,17 +4163,13 @@ export function AssignmentPanel({
                         <div className="mt-0.5">{reviewCodeReasons.get(operation.review_code)}</div>
                       )}
                       {operation.status === 'failed' && operation.review_code === 'bill_item_unlinked' && (() => {
-                        const rawArithmetic = (operation as unknown as { review_arithmetic?: unknown }).review_arithmetic;
-                        if (typeof rawArithmetic !== 'string' || rawArithmetic.length > 144) {
-                          return null;
-                        }
-                        const arithmeticPattern = /^Source totals \(([A-Z]{3})\): bill (\d{1,12}\.\d{2}), PO (\d{1,12}\.\d{2}), difference ([+-](?!0+\.00)\d{1,12}\.\d{2}|0+\.00)\. Line ([1-9]\d{0,8}) amount (\d{1,12}\.\d{2})\. Unreconciled\.$/;
-                        if (!arithmeticPattern.test(rawArithmetic)) {
+                        const arithmetic = validatedReviewArithmetic(operation);
+                        if (!arithmetic) {
                           return null;
                         }
                         return (
                           <div className="mt-0.5 break-words">
-                            Source arithmetic: <span>{rawArithmetic}</span>
+                            Source arithmetic: <span>{arithmetic}</span>
                           </div>
                         );
                       })()}
