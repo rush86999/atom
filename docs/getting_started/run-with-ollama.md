@@ -185,6 +185,16 @@ check timed out and the warm check passed with verified model attribution.
 The result applies to the starter sample only. For other preload options, see
 [Ollama's local FAQ](https://docs.ollama.com/faq).
 
+A timed-out Atom request can still be running on the local server. Check
+the server log for the original request before starting another. In a
+December 2026 Mac test, `qwen2.5-coder:14b` took 220 seconds to load from
+portable storage, beyond the 180-second goal-routing deadline. Once
+loaded, it passed both synthetic routing decisions. A separate event-wait
+test passed four of five cases. The model selected the right event in the
+fifth case but changed the identifier key, so Atom rejected the match.
+For a required event, declare the exact connector field in the workflow
+and verify the intended event wakes it while unrelated events do not.
+
 Retain an interruption as incomplete. Do not mistake a visible partial for a
 finished task or automatically duplicate it with another generation attempt.
 For policy-sensitive delivery, keep review enabled for protected tasks. Passing
