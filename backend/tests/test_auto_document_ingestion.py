@@ -819,6 +819,25 @@ class TestInterpretIngestResult:
         out = interpret_ingest_result({})
         assert out["success"] is False
 
+    def test_write_failed_forms_preserve_reason_and_add_guidance(self):
+        from core.auto_document_ingestion import interpret_ingest_result
+        for reason in ("write_failed", "write_failed (store_error)"):
+            out = interpret_ingest_result({"status": "skipped", "reason": reason})
+            assert out["success"] is False
+            assert out["unchanged"] is False
+            assert reason in out["error"]
+            assert "memory copy could not be saved" in out["error"]
+            assert "embedding model availability" in out["error"]
+            assert "storage" in out["error"]
+            assert "retry" in out["error"]
+
+    def test_unrelated_failure_has_no_write_failed_guidance(self):
+        from core.auto_document_ingestion import interpret_ingest_result
+        out = interpret_ingest_result({"status": "error", "reason": "parse_failed"})
+        assert out["success"] is False
+        assert out["unchanged"] is False
+        assert out["error"] == "File not ingested (parse_failed)"
+
 
 class TestDriveServicesShareTheInterpreter:
     """Drift guard: every storage service's file ingest must derive its

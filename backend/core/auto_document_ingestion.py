@@ -246,8 +246,16 @@ def interpret_ingest_result(result: Dict[str, Any]) -> Dict[str, Any]:
         return {"success": True, "unchanged": False, "error": None}
     if status == "skipped" and reason == "unchanged":
         return {"success": True, "unchanged": True, "error": None}
-    return {"success": False, "unchanged": False,
-            "error": f"File not ingested ({reason})"}
+    error = f"File not ingested ({reason})"
+    if isinstance(reason, str) and (
+        reason == "write_failed"
+        or (reason.startswith("write_failed (") and reason.endswith(")"))
+    ):
+        error += (
+            ". The memory copy could not be saved. Check embedding model "
+            "availability and storage, then retry"
+        )
+    return {"success": False, "unchanged": False, "error": error}
 
 
 # Extraction budget: the cap on EXTRACTED TEXT per file (not on source
