@@ -1,0 +1,59 @@
+name: Workbook refresh PostgreSQL proof
+on:
+  push:
+    branches: [codex/verify-workbook-refresh-postgres]
+permissions:
+  contents: read
+jobs:
+  workbook-refresh-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:14
+        env:
+          POSTGRES_DB: workbook_refresh_test
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U fixture -d workbook_refresh_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python -m pip install -r backend/requirements.txt psycopg2-binary
+      - name: Verify workbook refresh on the disposable PostgreSQL service
+        working-directory: backend
+        env:
+          TESTING: '1'
+          PYTHON_DOTENV_DISABLED: '1'
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+          DATABASE_URL: postgresql+psycopg2://fixture:fixture-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/workbook_refresh_test
+        run: |
+          export SECRET_KEY="$(openssl rand -hex 32)"
+          python - <<'PY'
+          import pytest
+          from sqlalchemy import text
+          from core.database import engine
+
+          assert engine.dialect.name == 'postgresql'
+          with engine.connect() as connection:
+              name = connection.execute(text('SELECT current_database()')).scalar_one()
+              assert name == 'workbook_refresh_test'
+          print('Confirmed disposable PostgreSQL database before pytest.')
+          raise SystemExit(pytest.main([
+              '-c', '/dev/null', '--noconftest', '-p', 'no:cacheprovider',
+              'tests/unit/test_sheet_dataset_service.py',
+              '-k', 'legacy_xlsx or repair_revocation or postgres', '-q', '--tb=short',
+          ]))
+          PY
