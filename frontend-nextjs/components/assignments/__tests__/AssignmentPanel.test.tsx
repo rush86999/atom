@@ -6483,6 +6483,11 @@ test("inventory quantity choice launches the structured reviewed quantity path",
   });
   fireEvent.click(within(setup).getByTestId(
     "assignment-formula-inventory-quantity"));
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  expect(within(setup).getByLabelText("Reviewed output unit"))
+    .toBeInTheDocument();
+  expect(within(setup).queryByTestId("assignment-formula-output-unit-derived"))
+    .not.toBeInTheDocument();
   fireEvent.change(within(setup).getByTestId(
     "assignment-formula-output-unit"), { target: { value: "ea" } });
 
@@ -6532,6 +6537,148 @@ test("inventory quantity choice launches the structured reviewed quantity path",
     kind: "document",
     description: "Review the replenishment quantity for the selected item",
   }]);
+});
+
+test("employee-decides inventory formula launches from objective without an output unit", async () => {
+  const source = {
+    dataset_name: "replenishment",
+    sheet: "Stock",
+    kind: "workbook",
+    file_name: "Replenishment.xlsx",
+    source: "zoho_workdrive",
+    external_id: "workbook-1",
+    source_version: "v7",
+    columns: ["Item", "Quantity", "__sheet_row"],
+    numeric_columns: ["Quantity"],
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([source]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Replenish the selected inventory item" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+
+  const setup = await screen.findByTestId("assignment-formula-setup");
+  fireEvent.click(within(setup).getByText("Workbook formula (optional)"));
+  fireEvent.change(within(setup).getByLabelText("Formula column"), {
+    target: { value: "Quantity" },
+  });
+  fireEvent.change(within(setup).getByLabelText("Formula row"), {
+    target: { value: "42" },
+  });
+  fireEvent.change(within(setup).getByLabelText("Formula category"), {
+    target: { value: "fasteners" },
+  });
+  fireEvent.change(within(setup).getByLabelText("Formula measurement unit"), {
+    target: { value: "kg" },
+  });
+  fireEvent.click(within(setup).getByTestId(
+    "assignment-formula-inventory-quantity"));
+
+  expect(within(setup).queryByLabelText("Reviewed output unit"))
+    .not.toBeInTheDocument();
+  expect(within(setup).queryByTestId("assignment-formula-output-unit"))
+    .not.toBeInTheDocument();
+  expect(within(setup).getByTestId("assignment-formula-output-unit-derived"))
+    .toHaveTextContent(/approved mentor lesson supplies the output unit/i);
+
+  const output = screen.getByLabelText("Deliverable kind");
+  expect(output).toBeDisabled();
+  expect(output).toHaveDisplayValue("Answer only (no document)");
+  fireEvent.click(within(setup).getByTestId(
+    "assignment-formula-inventory-quantity"));
+  expect(output).toBeEnabled();
+  expect(output).toHaveDisplayValue("Document");
+  fireEvent.click(within(setup).getByTestId(
+    "assignment-formula-inventory-quantity"));
+
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/from-objective",
+    expect.objectContaining({
+      objective: "Replenish the selected inventory item",
+      authorized_actions: ["retrieve", "calculate"],
+      sources: [expect.objectContaining({
+        dataset_name: "replenishment",
+        sheet: "Stock",
+        source_version: "v7",
+        formula_column: "Quantity",
+        formula_row: 42,
+      })],
+      task_context: {
+        formula_scope: {
+          task: "inventory_replenishment",
+          category: "fasteners",
+          unit: "kg",
+        },
+      },
+      use_model: true,
+    }), { timeout: 300000, retry: false }
+  ));
+  const calls = (apiClient.post as jest.Mock).mock.calls;
+  expect(calls.some(([path]) => path === "/api/assignments")).toBe(false);
+  const body = calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.sources).toHaveLength(1);
+  expect(body).not.toHaveProperty("requested_output");
+  expect(body).not.toHaveProperty("calculation");
+  expect(JSON.stringify(body)).not.toContain("output_unit");
+  expect(body).not.toHaveProperty("outbound");
+  expect(body).not.toHaveProperty("wait");
+  expect(body).not.toHaveProperty("standing_authority");
+  expect(body).not.toHaveProperty("transport");
+});
+
+test("employee-decides inventory formula is available only for exactly one selected WorkDrive XLSX", async () => {
+  const first = {
+    dataset_name: "replenishment-a",
+    sheet: "Stock",
+    kind: "workbook",
+    file_name: "ReplenishmentA.xlsx",
+    source: "zoho_workdrive",
+    external_id: "workbook-1",
+    source_version: "v7",
+    columns: ["Item", "Quantity", "__sheet_row"],
+    numeric_columns: ["Quantity"],
+  };
+  const second = {
+    ...first,
+    dataset_name: "replenishment-b",
+    file_name: "ReplenishmentB.xlsx",
+    external_id: "workbook-2",
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([first, second]);
+
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+
+  expect(await screen.findByTestId("assignment-formula-setup"))
+    .toBeInTheDocument();
+  const checklist = await screen.findByTestId("assignment-source-checklist");
+  const checkboxes = within(checklist).getAllByRole("checkbox");
+  expect(checkboxes).toHaveLength(2);
+  expect(checkboxes[0]).toBeChecked();
+  expect(checkboxes[1]).not.toBeChecked();
+
+  fireEvent.click(checkboxes[1]);
+  expect(screen.queryByTestId("assignment-formula-setup"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-formula-inventory-quantity-choice"))
+    .not.toBeInTheDocument();
+
+  fireEvent.click(checkboxes[1]);
+  expect(await screen.findByTestId("assignment-formula-setup"))
+    .toBeInTheDocument();
 });
 
 test("result shows reviewed inventory quantity audit beside the freight receipt", async () => {

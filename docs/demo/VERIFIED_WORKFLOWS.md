@@ -179,3 +179,30 @@ The accepted tag is an immutable baseline. First-use polish, documentation and
 demo material live on `successor/first-use-polish-2026-11-01`. New features must
 not be added to the accepted candidate or its evidence bundle. Do not move
 historical tags.
+
+## Reuse a mentor-approved inventory formula
+
+1. In **Assignments**, select an employee and the WorkDrive workbook sheet.
+   In **Workbook formula (optional)**, select the formula column and enter
+   its original Excel row, item category, and measurement unit. Select
+   **Inventory quantity for replenishment**. In manual mode, enter the
+   expected output unit and start the assignment to capture the proof.
+2. Give your mentor the assignment with the formula proof. Under **Mentor
+   formula approval**, the mentor checks the formula and its inputs, chooses
+   **Replenishment quantity**, and sets the task label to
+   `inventory_replenishment`. The mentor approves the matching category,
+   measurement cell and unit, upper limit, and exact output unit.
+3. Start a new assignment for an eligible item. Select **Let the employee
+   decide the next supported work** and one WorkDrive workbook sheet. Enter
+   the new item's formula cell and scope and select **Inventory quantity for
+   replenishment**. The form shows **Answer only (no document)**. Atom uses the
+   output unit from the approved lesson.
+4. Check the calculation under the assignment results. The review shows
+   the quantity, unit, lesson revision, workbook revision, and proof.
+   A workbook or scope change that invalidates the approval needs review.
+   This flow reads data and calculates a result. It does not make a purchase
+   or write to the inventory system.
+
+The [assignment regression](../../backend/tests/test_assignment_formula_receipt.py)
+uses a fictional workbook. It checks that a second eligible item returns
+**45 each** with proof and that a different category produces no calculation.
