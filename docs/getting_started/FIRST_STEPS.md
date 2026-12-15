@@ -108,6 +108,10 @@ model, check that it is installed. After correcting the configuration,
 choose **Test Connection** again. You can also choose a different model
 for the sample. Testing it leaves your default unchanged.
 
+If the first local check times out, check whether Ollama is still loading
+the model or finishing the original request. [Check the loaded model
+before retrying](run-with-ollama.md#if-the-first-starter-check-times-out).
+
 The sample checks two things in one response. Can the model calculate a
 total from a quantity and a price? Can it leave a second total unknown
 when a rate is missing? A pass verifies only that response.
