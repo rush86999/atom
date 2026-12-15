@@ -622,6 +622,7 @@ interface ServiceInfo {
 import WorkflowBuilder from "./Automations/WorkflowBuilder";
 import { findNativePieceAction } from "./Automations/PiecesSidebar";
 import { extractApiErrorMessage } from "@/lib/api-error";
+import { useUserRole } from "@/lib/user-role";
 
 
 const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) => {
@@ -673,11 +674,19 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   // [Lesson 3] UX: Raw string state for editable text area
   const [forkVariablesJson, setForkVariablesJson] = useState<string>("{}");
   const { toast } = useToast();
+  // Authoring workflow definitions (new drafts, editing, and saving) is a
+  // team-lead+ (supervisor) capability enforced by the backend. Resolve the
+  // role through cookie auth as well as bearer tokens so API-first sessions get
+  // the same gate. This is UX gating only: viewing workflows, running them, and
+  // inspecting executions stay available to members without inviting a 403.
+  const { isSupervisor } = useUserRole({ allowCookieAuth: true });
+  const canAuthorWorkflows = isSupervisor;
 
   // Shared reset for any fresh, unsaved builder draft. It intentionally keeps
   // the existing Create Workflow semantics (new create, no selected workflow)
   // and performs no network activity.
   const startFreshBuilderDraft = (initialData: any = null) => {
+    if (!canAuthorWorkflows) return;
     editSessionRef.current += 1;
     setEditingWorkflowId(null);
     setEditingRevision(null);
@@ -691,7 +700,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
 
   const handleGenerativeCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!genPrompt.trim()) return;
+    if (!canAuthorWorkflows || !genPrompt.trim()) return;
 
     setLoading(true);
     // Mock AI Generation Logic
@@ -811,6 +820,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   }, [fetchWorkflowData]);
 
   useEffect(() => {
+    if (!canAuthorWorkflows) return;
     if (triggerNew && triggerNew > 0) {
       editSessionRef.current += 1;
       setEditingWorkflowId(null);
@@ -822,9 +832,10 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
       setSelectedWorkflow(null);
       setViewMode('builder');
     }
-  }, [triggerNew]);
+  }, [triggerNew, canAuthorWorkflows]);
 
   useEffect(() => {
+    if (!canAuthorWorkflows) return;
     if (draft) {
       try {
         const draftData = JSON.parse(draft as string);
@@ -843,7 +854,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
         console.error("Failed to parse draft", e);
       }
     }
-  }, [draft, toast]);
+  }, [draft, toast, canAuthorWorkflows]);
 
   useEffect(() => {
     const hasRunning = executions.some(e => e.status === 'running');
@@ -866,6 +877,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
     builderData: { nodes: any[]; edges: any[] },
     saveOptions?: { reason?: string } | string
   ) => {
+    if (!canAuthorWorkflows) return;
     // A pending save must not be duplicated by a second click or a second
     // callback from the canvas.
     if (saveInFlightRef.current) return;
@@ -1136,6 +1148,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
     workflow: WorkflowDefinition,
     options?: { requireFreshCanEdit?: boolean; usePageLoading?: boolean }
   ): Promise<boolean> => {
+    if (!canAuthorWorkflows) return false;
     const usePageLoading = options?.usePageLoading !== false;
     const requireFreshCanEdit = options?.requireFreshCanEdit === true;
     // Step-based / template-derived workflows keep the canonical route editor.
@@ -1670,6 +1683,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
     activeExecutionWorkflow.can_edit === true;
 
   const handleEditActiveExecutionWorkflow = async () => {
+    if (!canAuthorWorkflows) return;
     if (receiptEditInFlightRef.current) return;
     if (
       !activeExecutionWorkflow ||
@@ -1695,6 +1709,10 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
     }
   };
 
+  // Even if builder state was entered through a draft URL, trigger prop, or a
+  // stale role state, only supervisors may render the authoring canvas.
+  const isBuilderView = canAuthorWorkflows && viewMode === "builder";
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center p-8 space-y-4">
@@ -1715,38 +1733,50 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
           <p className="break-words text-sm text-gray-500 dark:text-gray-400 sm:text-base">
             Automate your tasks and processes across all connected services
           </p>
+          {!canAuthorWorkflows && (
+            <p
+              data-testid="workflow-authoring-role-note"
+              className="break-words text-sm text-gray-500 dark:text-gray-400"
+            >
+              Workflow authoring is limited to team leads and above. You can still view and run workflows.
+            </p>
+          )}
         </div>
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-          <Button
-            variant="outline"
-            className="w-full sm:w-auto"
-            onClick={() => setViewMode(viewMode === "classic" ? "builder" : "classic")}
-          >
-            {viewMode === "classic" ? (
-              <>
-                <LayoutIcon className="w-4 h-4 mr-2" />
-                Visual Builder
-              </>
-            ) : (
-              <>
-                <List className="w-4 h-4 mr-2" />
-                Classic View
-              </>
-            )}
-          </Button>
-          <Button
-            className="w-full sm:w-auto"
-            onClick={() => {
-              // "Create Workflow" starts a NEW workflow in the Visual Builder
-              // (fresh canvas), sharing the same local-only reset as the
-              // starter drafts below.
-              startFreshBuilderDraft(null);
-            }}
-          >
-            <Plus className="w-4 h-4 mr-2" />
-            Create Workflow
-          </Button>
-          {viewMode === "classic" && (
+          {canAuthorWorkflows && (
+            <Button
+              variant="outline"
+              className="w-full sm:w-auto"
+              onClick={() => setViewMode(viewMode === "classic" ? "builder" : "classic")}
+            >
+              {viewMode === "classic" ? (
+                <>
+                  <LayoutIcon className="w-4 h-4 mr-2" />
+                  Visual Builder
+                </>
+              ) : (
+                <>
+                  <List className="w-4 h-4 mr-2" />
+                  Classic View
+                </>
+              )}
+            </Button>
+          )}
+          {canAuthorWorkflows && (
+            <Button
+              className="w-full sm:w-auto"
+              onClick={() => {
+                // "Create Workflow" starts a NEW workflow in the Visual Builder
+                // (fresh canvas), sharing the same local-only reset as the
+                // starter drafts below.
+                startFreshBuilderDraft(null);
+              }}
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              Create Workflow
+            </Button>
+          )}
+          {canAuthorWorkflows && viewMode === "classic" && (
             <Button
               size="sm"
               variant="outline"
@@ -1762,7 +1792,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
         </div>
       </div>
 
-      {viewMode === "classic" && (
+      {canAuthorWorkflows && viewMode === "classic" && (
         <details
           data-testid="topic-routing-guidance"
           className="rounded-lg border bg-white p-4 dark:bg-gray-900"
@@ -1813,7 +1843,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
         </details>
       )}
 
-      {viewMode === "builder" ? (
+      {isBuilderView ? (
         <div className="space-y-4">
           {builderSaveError && (
             <Alert variant="destructive" data-testid="builder-save-error">
@@ -1869,6 +1899,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
             workflowId={selectedWorkflow?.id || selectedTemplate?.id}
             saving={savingWorkflow}
             onSave={handleBuilderSave}
+            canAuthor={canAuthorWorkflows}
           />
           {editingWorkflowId && (
             <details
@@ -1943,22 +1974,24 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
       ) : (
         /* Main Content */
         <>
-          <form
-            onSubmit={handleGenerativeCreate}
-            className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-center"
-          >
-            <Input
-              className="w-full min-w-0"
-              value={genPrompt}
-              onChange={(e) => setGenPrompt(e.target.value)}
-              placeholder="Describe a workflow to generate with AI (e.g. send a daily digest)"
-              aria-label="AI workflow prompt"
-            />
-            <Button type="submit" className="w-full sm:w-auto" disabled={loading || executing}>
-              <Sparkles className="w-4 h-4 mr-2" />
-              Generate with AI
-            </Button>
-          </form>
+          {canAuthorWorkflows && (
+            <form
+              onSubmit={handleGenerativeCreate}
+              className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-center"
+            >
+              <Input
+                className="w-full min-w-0"
+                value={genPrompt}
+                onChange={(e) => setGenPrompt(e.target.value)}
+                placeholder="Describe a workflow to generate with AI (e.g. send a daily digest)"
+                aria-label="AI workflow prompt"
+              />
+              <Button type="submit" className="w-full sm:w-auto" disabled={loading || executing}>
+                <Sparkles className="w-4 h-4 mr-2" />
+                Generate with AI
+              </Button>
+            </form>
+          )}
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <TabsList className="grid !h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4">
             <TabsTrigger value="templates" className="h-auto w-full min-w-0 !whitespace-normal !px-2 py-2 !text-xs leading-tight text-center sm:!px-3 sm:py-1.5 sm:!text-sm">Templates</TabsTrigger>
@@ -2016,14 +2049,16 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                     >
                       Use Template
                     </Button>
-                    <Button
-                      variant="outline"
-                      className="!h-auto w-full !whitespace-normal py-2 sm:!whitespace-nowrap mt-2"
-                      onClick={() => router.push(`/workflows/editor/${template.template_id}`)}
-                    >
-                      <Edit className="w-4 h-4 mr-2" />
-                      Edit in Builder
-                    </Button>
+                    {canAuthorWorkflows && (
+                      <Button
+                        variant="outline"
+                        className="!h-auto w-full !whitespace-normal py-2 sm:!whitespace-nowrap mt-2"
+                        onClick={() => router.push(`/workflows/editor/${template.template_id}`)}
+                      >
+                        <Edit className="w-4 h-4 mr-2" />
+                        Edit in Builder
+                      </Button>
+                    )}
                   </CardFooter>
                 </Card>
               ))}
@@ -2049,16 +2084,18 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                             0}{" "}
                           steps
                         </Badge>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="shrink-0"
-                          aria-label="Edit workflow"
-                          title={`Edit ${workflow.name}`}
-                          onClick={() => handleWorkflowEdit(workflow)}
-                        >
-                          <Edit className="w-4 h-4" />
-                        </Button>
+                        {canAuthorWorkflows && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="shrink-0"
+                            aria-label="Edit workflow"
+                            title={`Edit ${workflow.name}`}
+                            onClick={() => handleWorkflowEdit(workflow)}
+                          >
+                            <Edit className="w-4 h-4" />
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           className="w-full sm:w-auto"
@@ -2083,7 +2120,9 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                   <AlertTriangle className="h-4 w-4" />
                   <AlertTitle>No workflows yet</AlertTitle>
                   <AlertDescription>
-                    Create your first workflow using a template or from scratch.
+                    {canAuthorWorkflows
+                      ? "Create your first workflow using a template or from scratch."
+                      : "No workflows are available yet. A team lead can create one."}
                   </AlertDescription>
                 </Alert>
               )}
@@ -2488,7 +2527,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {activeExecutionWorkflowEditable && (
+                  {canAuthorWorkflows && activeExecutionWorkflowEditable && (
                     <Button
                       size="sm"
                       variant="link"

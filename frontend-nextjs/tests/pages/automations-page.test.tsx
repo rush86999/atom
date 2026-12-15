@@ -56,12 +56,26 @@ jest.mock("@/components/Automations/AgentWorkflowGenerator", () => ({
   },
 }));
 
+const mockUseUserRole = jest.fn();
+jest.mock("@/lib/user-role", () => ({
+  __esModule: true,
+  useUserRole: (...args: any[]) => mockUseUserRole(...args),
+}));
+
 describe("AutomationsPage", () => {
   let consoleLogSpy: jest.SpyInstance;
   let setItemSpy: jest.SpyInstance;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseUserRole.mockReturnValue({
+      role: "team_lead",
+      userId: "user-1",
+      level: 4,
+      isSupervisor: true,
+      isAdmin: false,
+      loading: false,
+    });
     latestWorkflowProps = null;
     latestGalleryProps = null;
     latestTablesProps = null;
@@ -108,6 +122,28 @@ describe("AutomationsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /Versions/ }));
     expect(screen.getByTestId("flow-versioning")).toBeInTheDocument();
     expect(latestVersioningProps.className).toBe("h-[calc(100vh-120px)]");
+  });
+
+  test("members can schedule and read tabs but cannot author new automations or use AI agents", () => {
+    mockUseUserRole.mockReturnValue({
+      role: "member",
+      userId: "user-2",
+      level: 3,
+      isSupervisor: false,
+      isAdmin: false,
+      loading: false,
+    });
+
+    render(<AutomationsPage />);
+    expect(screen.getByText("Schedule").closest("a")?.getAttribute("href")).toBe(
+      "/workflows/schedule"
+    );
+    expect(screen.queryByRole("button", { name: /New Automation/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /AI Agents/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Flows/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Templates/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Tables/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Versions/ })).toBeInTheDocument();
   });
 
   test("New Automation returns to flows tab and bumps the trigger counter", () => {

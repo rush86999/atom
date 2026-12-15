@@ -61,6 +61,25 @@ jest.mock('@/components/ui/use-toast', () => ({
   ToastProvider: ({ children }: { children: any }) => children,
 }));
 
+// Role gate mock: default to a team lead (supervisor) so existing authoring
+// tests exercise the allowed path; individual tests switch to a member.
+let mockIsSupervisor = true;
+const mockRoleResult = () => ({
+  role: mockIsSupervisor ? 'team_lead' : 'member',
+  userId: 'test-user',
+  level: mockIsSupervisor ? 4 : 3,
+  isSupervisor: mockIsSupervisor,
+  isAdmin: false,
+  loading: false,
+});
+const mockUseUserRole = jest.fn(
+  (_options?: { allowCookieAuth?: boolean }) => mockRoleResult()
+);
+jest.mock('@/lib/user-role', () => ({
+  useUserRole: (options?: { allowCookieAuth?: boolean }) =>
+    mockUseUserRole(options),
+}));
+
 // Mock WorkflowBuilder (heavy canvas component; only rendered in builder view)
 jest.mock('@/components/Automations/WorkflowBuilder', () => {
   return function MockWorkflowBuilder(props: any) {
@@ -245,6 +264,10 @@ const getIconButtons = () =>
 describe('WorkflowAutomation', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockIsSupervisor = true;
+    mockUseUserRole.mockImplementation(
+      (_options?: { allowCookieAuth?: boolean }) => mockRoleResult()
+    );
     mockRouter.query = {};
     server.resetHandlers();
     server.use(...workflowHandlers);
@@ -548,6 +571,144 @@ describe('WorkflowAutomation', () => {
     expect(
       screen.queryByRole('heading', { name: /execute workflow: undefined/i })
     ).not.toBeInTheDocument();
+  });
+
+  // Role gate: members keep view/run actions (templates, workflow list and
+  // Run, executions, services) but authoring controls are hidden so they are
+  // not invited to click through to the backend's expected 403.
+  test('hides workflow authoring affordances from members while preserving view and run actions', async () => {
+    mockIsSupervisor = false;
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+
+    expect(mockUseUserRole).toHaveBeenCalledWith({ allowCookieAuth: true });
+    expect(screen.getByTestId('workflow-authoring-role-note')).toHaveTextContent(
+      /limited to team leads/i
+    );
+    expect(
+      screen.queryByRole('button', { name: /create workflow/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /visual builder/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /topic routing starter/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /edit in builder/i })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/ai workflow prompt/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('workflow-builder')).not.toBeInTheDocument();
+
+    // Using a template remains a run action for members.
+    fireEvent.click(screen.getByRole('button', { name: /use template/i }));
+    expect(
+      await screen.findByRole('button', { name: /execute workflow/i })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    // Saved workflows remain visible and runnable; editing is hidden.
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+    await screen.findByText('Onboarding Flow');
+    expect(
+      screen.queryByRole('button', { name: 'Edit workflow' })
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    expect(
+      await screen.findByRole('heading', {
+        name: /execute workflow: onboarding flow/i,
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /execute workflow/i })
+    ).toBeInTheDocument();
+  });
+
+  test('does not open the authoring builder or expose Save to a member via triggerNew', async () => {
+    mockIsSupervisor = false;
+
+    render(<WorkflowAutomation triggerNew={1} />);
+    await screen.findByText('Email Digest');
+
+    expect(mockUseUserRole).toHaveBeenCalledWith({ allowCookieAuth: true });
+    expect(screen.queryByTestId('workflow-builder')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /classic view/i })
+    ).not.toBeInTheDocument();
+  });
+
+  // Team leads keep the authoring path: create, Save, and the saved workflow
+  // is read back from the refreshed list in My Workflows.
+  test('allows a team lead to create, save, and read back a workflow', async () => {
+    mockIsSupervisor = true;
+    let savedPayload: any = null;
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) => {
+        const workflows: any[] = [
+          {
+            id: 'w1',
+            name: 'Onboarding Flow',
+            description: 'New hire onboarding',
+            steps: [],
+            input_schema: { type: 'object', properties: {}, required: [] },
+            created_at: '2024-01-01T00:00:00Z',
+            updated_at: '2024-01-01T00:00:00Z',
+            steps_count: 0,
+          },
+        ];
+        if (savedPayload) {
+          workflows.push({
+            id: 'team-lead-wf',
+            name: savedPayload.name,
+            description: savedPayload.description,
+            steps: [],
+            input_schema: { type: 'object', properties: {}, required: [] },
+            created_at: '2024-01-01T00:00:00Z',
+            updated_at: '2024-01-01T00:00:00Z',
+            steps_count: savedPayload.nodes?.length || 0,
+          });
+        }
+        return res(ctx.status(200), ctx.json({ success: true, workflows }));
+      }),
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        savedPayload = req.body;
+        return res(
+          ctx.status(200),
+          ctx.json({
+            id: 'team-lead-wf',
+            name: savedPayload.name,
+            description: savedPayload.description,
+            version: '1.0',
+            nodes: savedPayload.nodes,
+            connections: savedPayload.connections,
+            triggers: [],
+            enabled: true,
+          })
+        );
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+
+    expect(mockUseUserRole).toHaveBeenCalledWith({ allowCookieAuth: true });
+    fireEvent.click(screen.getByRole('button', { name: /create workflow/i }));
+    await screen.findByTestId('workflow-builder');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(savedPayload).not.toBeNull());
+    fireEvent.click(
+      await screen.findByRole('button', { name: /classic view/i })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+    await screen.findByText(savedPayload.name);
+    // The fixture list contains the seeded Onboarding Flow plus the saved
+    // workflow, and both cards expose an Edit workflow action to team leads.
+    expect(
+      screen.getAllByRole('button', { name: 'Edit workflow' })
+    ).toHaveLength(2);
   });
 
   // Test 17: saving from the Visual Builder must POST to the durable v1 store
