@@ -7465,6 +7465,12 @@ class BYOKHandler:
                     "provider": active_provider,
                     "model": model_id,
                     "quality": quality_score,
+                    "non_exact_prior": (
+                        _capability is not None
+                        and _own_route is None
+                        and not required_capability
+                        and model_id not in MODEL_QUALITY_SCORES
+                    ),
                     "cost": effective_cost,
                     "endpoint_penalty": endpoint_penalty,
                 }
