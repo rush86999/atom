@@ -211,6 +211,83 @@ def test_employee_job_view_reports_objective_facts_and_blockers():
                 "routing_notice"] is None
 
 
+@pytest.mark.parametrize("code, explanation", [
+    ("deadline_cancelled", "did not finish in time or was interrupted"),
+    ("provider_failure", "did not return a usable response"),
+])
+def test_technical_routing_notices_give_plain_recovery_guidance(code, explanation):
+    raw_error = "Traceback: BrandX crashed with raw-exception-marker"
+    notice = business_routing_notice({"error": {
+        "code": code,
+        "message": raw_error,
+        "provider": "BrandX",
+    }})
+    assert notice["state"] == "reasoning_unavailable"
+    assert notice["code"] == code
+    assert explanation in notice["message"]
+    assert "job, completed work and questions are preserved" in notice["message"]
+    action = notice["next_action"]
+    for fragment in (
+        "local model",
+        "finish loading",
+        "Settings > AI Providers > Test Connection",
+        "successful connection",
+        "suitable model",
+        "Resume on this job",
+        "disabled",
+        "failed step",
+    ):
+        assert fragment in action, action
+    guidance = f"{notice['message']} {action}"
+    assert "business answer" not in guidance.lower()
+    assert raw_error not in guidance
+    assert "BrandX" not in guidance
+    assert "raw-exception-marker" not in guidance
+
+
+def test_technical_routing_notices_share_guidance_with_distinct_messages():
+    cancelled = business_routing_notice({"error": {"code": "deadline_cancelled"}})
+    failed = business_routing_notice({"error": {"code": "provider_failure"}})
+    assert cancelled["message"] != failed["message"]
+    assert cancelled["next_action"] == failed["next_action"]
+
+
+def test_other_routing_codes_keep_the_existing_fallback():
+    notice = business_routing_notice({"error": {"code": "other_route_error"}})
+    assert notice["state"] == "reasoning_unavailable"
+    assert notice["code"] == "other_route_error"
+    assert "temporarily unavailable" in notice["message"]
+    assert "supply the requested business answer" in notice["next_action"]
+
+
+@pytest.mark.parametrize("code", ["deadline_cancelled", "provider_failure"])
+def test_employee_job_view_exposes_technical_notice_only_for_active_jobs(code):
+    step = new_step(
+        step_id="e1", title="Read prices", operation_type="retrieve",
+        adapter="workbook.read", inputs={"resource_binding": {}})
+    assignment = new_assignment(
+        objective="Quote the customer", employee_id="employee-1",
+        workspace_id="ws-a", tenant_id="t-a", steps=[step])
+    routing = {"error": {
+        "code": code,
+        "message": "Traceback: BrandX raw-exception-marker",
+        "provider": "BrandX",
+    }}
+    active_view = employee_job_view(assignment, routing=routing)
+    assert active_view["routing_notice"] == business_routing_notice(routing)
+    assert active_view["routing_notice"]["state"] == "reasoning_unavailable"
+    assert "Traceback" not in repr(active_view)
+    assert "BrandX" not in repr(active_view)
+    assert "raw-exception-marker" not in repr(active_view)
+    for status in ("completed", "cancelled"):
+        assignment["status"] = status
+        finished_view = employee_job_view(assignment, routing=routing)
+        assert finished_view["routing_notice"] is None
+        assert "Traceback" not in repr(finished_view)
+        assert "BrandX" not in repr(finished_view)
+        assert "raw-exception-marker" not in repr(finished_view)
+
+
 def test_planner_carries_facts_and_source_requirements():
     from core.assignment_planner import plan_assignment
 
