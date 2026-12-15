@@ -145,6 +145,10 @@ _PROFILES: Dict[str, CapabilityProfile] = {
         name="document_drafting", version="2026-11-04.1",
         min_quality=80, policy="best_effort", preference="balanced",
         allow_escalation=False),
+    "chat_reply": CapabilityProfile(
+        name="chat_reply", version="2026-12-15.1",
+        min_quality=85, policy="quality_critical", preference="economy",
+        required_capabilities=(), allow_cost_relaxation=False),
     # Compatibility profile for ordinary planning calls that do not identify
     # themselves as employee decisions. It keeps the existing cost-priority
     # relaxation but is explicitly best-effort.

@@ -21,6 +21,8 @@ import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from core.llm import byok_handler
@@ -100,6 +102,10 @@ async def _drain(agen):
 
 class TestEmptyStreamIsAFailedAttempt:
     """A stream that yields no visible content is a failed attempt."""
+
+    @pytest.fixture(autouse=True)
+    def _isolate_model_output_cooldown(self, monkeypatch):
+        monkeypatch.setattr(byok_handler, "_MODEL_OUTPUT_COOLDOWN_UNTIL", {})
 
     async def test_empty_stream_falls_through_to_next_provider(self, monkeypatch):
         """Provider #1 streams no tokens -> provider #2 must be tried."""
