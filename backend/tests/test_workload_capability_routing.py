@@ -185,6 +185,116 @@ def test_context_window_mismatch_is_ineligible():
     assert "context_too_small" in selection["excluded"][0]["reasons"]
 
 
+def test_output_limit_boundary_and_unknown_values_are_preserved():
+    profile = get_profile("workflow_blueprint")
+    assert profile.metadata()["min_output_tokens"] == 1024
+    at_limit = {
+        **_candidate("fast", "at-limit", 90, 1.0), "max_output_tokens": 1024}
+    too_small = {
+        **_candidate("fast", "below-limit", 90, 0.1), "max_output_tokens": 1023}
+    selection = select_profile_candidates(
+        profile, [at_limit, too_small])
+    assert selection["outcome"] == "selected"
+    assert [c["model"] for c in selection["ranked"]] == ["at-limit"]
+    assert selection["excluded"] == [
+        {"route": "fast/below-limit", "reasons": ["output_too_small"]}]
+
+    for value in (None, 0, -1, "unknown", True):
+        unknown = {
+            **_candidate("fast", "unknown-limit", 90, 1.0),
+            "max_output_tokens": value}
+        result = select_profile_candidates(
+            profile, [unknown, _candidate("fast", "missing", 90, 1.0)])
+        assert result["outcome"] == "selected", value
+        assert {c["model"] for c in result["ranked"]} == {
+            "unknown-limit", "missing"}, value
+
+
+def test_cheap_output_too_small_is_excluded_for_eligible_route():
+    profile = get_profile("workflow_blueprint")
+    selection = select_profile_candidates(
+        profile,
+        [
+            {
+                **_candidate("fast", "cheap-wrong", 98, 0.01),
+                "max_output_tokens": 512,
+            },
+            {
+                **_candidate("slow", "eligible", 85, 2.0),
+                "max_output_tokens": 2048,
+            },
+        ])
+    assert selection["outcome"] == "selected"
+    assert [(c["provider"], c["model"]) for c in selection["ranked"]] == [
+        ("slow", "eligible")]
+    assert selection["excluded"] == [
+        {"route": "fast/cheap-wrong", "reasons": ["output_too_small"]}]
+
+
+def test_output_too_small_only_candidate_reports_no_suitable():
+    profile = get_profile("workflow_blueprint")
+    selection = select_profile_candidates(
+        profile,
+        [{
+            **_candidate("fast", "tiny", 99, 0.01),
+            "max_output_tokens": 512,
+        }])
+    assert selection["outcome"] == "no_suitable"
+    assert selection["ranked"] == []
+    assert selection["excluded"] == [
+        {"route": "fast/tiny", "reasons": ["output_too_small"]}]
+    assert selection["profile"]["min_output_tokens"] == 1024
+
+
+def test_production_bpc_enforces_output_and_profile_context_limits():
+    from unittest.mock import MagicMock, patch
+
+    from core.llm.byok_handler import QueryComplexity
+    from tests.test_bpc_frontier_reserved_gate import _handler_cm
+
+    fetcher = MagicMock()
+    fetcher.pricing_cache = {
+        "tiny": {
+            "litellm_provider": "fast", "input_cost_per_token": 1e-8,
+            "output_cost_per_token": 1e-8, "max_input_tokens": 32768,
+            "max_output_tokens": 512,
+            "supports_tools": True, "supports_structured": True,
+        },
+        "narrow": {
+            "litellm_provider": "fast", "input_cost_per_token": 5e-8,
+            "output_cost_per_token": 5e-8, "max_input_tokens": 4096,
+            "max_output_tokens": 1024,
+            "supports_tools": True, "supports_structured": True,
+        },
+        "fits": {
+            "litellm_provider": "fast", "input_cost_per_token": 1e-6,
+            "output_cost_per_token": 1e-6, "max_input_tokens": 32768,
+            "max_output_tokens": 1024,
+            "supports_tools": True, "supports_structured": True,
+        },
+    }
+    with _handler_cm() as handler:
+        handler.provider_policy = None
+        handler.clients = {"fast": MagicMock()}
+        handler.env_key_providers = {"fast"}
+        handler.excluded_models = set()
+        handler.cache_router.calculate_effective_cost = MagicMock(
+            side_effect=lambda model, provider, estimated_tokens,
+            turn_index=0, **kw: fetcher.pricing_cache[model][
+                "input_cost_per_token"] * estimated_tokens)
+        with patch(
+                "core.llm.byok_handler.get_pricing_fetcher_initialized_sync",
+                return_value=fetcher), patch(
+                "core.llm.byok_handler.get_quality_score",
+                return_value=90):
+            ranked = list(handler.get_ranked_providers(
+                QueryComplexity.SIMPLE, None, True, "free", False,
+                requires_tools=True, requires_structured=True,
+                estimated_tokens=1000,
+                capability_profile="workflow_blueprint"))
+    assert ranked == [("fast", "fits")], ranked
+
+
 def test_evidence_scope_and_version_do_not_poison_other_workspace():
     profile = get_profile("employee_adaptive_planning")
     rows = [{

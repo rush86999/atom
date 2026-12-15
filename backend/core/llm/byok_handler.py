@@ -7461,13 +7461,20 @@ class BYOKHandler:
                 # can be floored RELATIVE to paid models rather than with an
                 # absolute floor that either let them dominate unconditionally
                 # (old 1e-9 → ~1000x advantage) or over-penalized them.
-                candidates.append({
+                candidate = {
                     "provider": active_provider,
                     "model": model_id,
                     "quality": quality_score,
                     "cost": effective_cost,
                     "endpoint_penalty": endpoint_penalty,
-                })
+                }
+                if _capability is not None:
+                    candidate["context_window"] = context_window
+                    candidate["max_output_tokens"] = (
+                        _own_route.get("max_output_tokens")
+                        if _own_route is not None
+                        else pricing.get("max_output_tokens"))
+                candidates.append(candidate)
 
             # WORKLOAD CAPABILITY LAYER (owner clarification 2026-11-04):
             # This runs only after the existing provider/credential/protocol/
