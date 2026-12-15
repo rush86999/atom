@@ -12,6 +12,9 @@ import asyncio
 
 import pytest
 
+from core.employee_routing_feedback import record_business_outcome
+from core.learning_llm_router import RoutingFeedback
+from tests.test_employee_business_feedback import _rows
 from core.llm.capability_profiles import (
     get_profile,
     load_feedback_evidence,
@@ -200,3 +203,72 @@ def test_legacy_row_without_business_marker_keeps_compatibility(
     assert route.get("successes", 0) == 1, route
     accounting = _accounting(feedback_db, row_id)
     assert accounting["grounded_ok"] == 1, accounting
+
+
+def _transport_feedback(
+        router, generation, *, profile=PROFILE, success=True, quality=True):
+    feedback = RoutingFeedback(
+        routing_result_id=generation, tenant_id="tenant-ctrl",
+        model_id="llama3.1:8b", task_type="general", success=success,
+        quality_satisfied=quality, cost_within_budget=True,
+        user_satisfaction=0.9, provider_id="local_ctrl1234",
+        capability_profile=profile, capability_profile_version="2026-11-04.1",
+        workspace_id="ws-ctrl")
+    return router._persist_feedback(feedback, {})
+
+
+def _row_for(feedback_db, generation):
+    rows = _rows(feedback_db)
+    row, = [r for r in rows if r.routing_result_id == generation]
+    return row
+
+
+def _assert_route(route, samples, successes):
+    assert route.get("samples", 0) == samples, route
+    assert route.get("successes", 0) == successes, route
+    assert route.get("quality_successes", 0) == successes, route
+
+
+def test_transport_only_employee_success_is_unknown_until_business_outcome(
+        feedback_db, fresh_router):
+    generation = "transport-employee-pending"
+    assert _transport_feedback(fresh_router, generation) == "inserted"
+    row = _row_for(feedback_db, generation)
+    features = row.prompt_features or {}
+    assert features["business_outcome"] == "unresolved"
+    assert features["capability_profile"] == PROFILE
+    assert row.success is row.quality_satisfied is row.cost_within_budget is True
+    _assert_route(_route(_evidence()), 0, 0)
+
+    result = _synthetic_result(generation, profile=PROFILE)
+    result["source"] = "model_wait_choice"
+    recorded = asyncio.run(record_business_outcome(
+        result, stage="employee_wait_choice", outcome={"objective_met": True},
+        workspace_id="ws-ctrl", tenant_id="tenant-ctrl"))
+    assert recorded["status"] == "annotated", recorded
+    _assert_route(_route(_evidence()), 1, 1)
+
+
+@pytest.mark.parametrize("failure", [
+    {"success": False, "quality": True},
+    {"success": True, "quality": False},
+])
+def test_recorded_failures_stay_unmarked_and_uncredited(
+        feedback_db, fresh_router, failure):
+    generation = "transport-failure-{success}-{quality}".format(**failure)
+    assert _transport_feedback(
+        fresh_router, generation, **failure) == "inserted"
+    features = _row_for(feedback_db, generation).prompt_features or {}
+    assert "business_outcome" not in features
+    _assert_route(_route(_evidence()), 1, 0)
+
+
+def test_other_profile_and_legacy_row_are_not_marked_unresolved(
+        feedback_db, fresh_router):
+    for generation, profile in (
+            ("transport-other-profile", "general_other"),
+            ("transport-legacy-profile", None)):
+        assert _transport_feedback(
+            fresh_router, generation, profile=profile) == "inserted"
+        features = _row_for(feedback_db, generation).prompt_features or {}
+        assert "business_outcome" not in features
