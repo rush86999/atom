@@ -14,6 +14,7 @@ export interface ProviderCheckState {
     modelCount: number | null;
     configuredModel: string | null;
     starterSuggestion?: string | null;
+    starterAlternative?: string | null;
     starterSelectionRequired?: boolean;
 }
 
@@ -217,11 +218,18 @@ export const parseProviderCheckResponse = (
         configuredModelSampleEligible,
     } = readModelMetadata(data);
     const rawStarterSuggestion = data?.starter_suggestion;
+    const rawStarterAlternative = data?.starter_alternative;
     const starterSelectionRequired = data?.starter_selection_required === true;
     const starterSuggestion =
         typeof rawStarterSuggestion === "string" &&
         rawStarterSuggestion.trim().length > 0
             ? rawStarterSuggestion.trim()
+            : null;
+    const starterAlternative =
+        typeof rawStarterAlternative === "string" &&
+        rawStarterAlternative.trim().length > 0 &&
+        rawStarterAlternative.trim() !== starterSuggestion
+            ? rawStarterAlternative.trim()
             : null;
     const status = typeof data?.status === "string" ? data.status.toLowerCase() : "";
     // Structured backend failure categories are authoritative even if the
@@ -342,11 +350,24 @@ export const parseProviderCheckResponse = (
     // and the backend does not require a manual selection.
     // Configured and ineligible configured models keep their existing precedence.
     if (starterSuggestion && !configuredModel && !starterSelectionRequired) {
+        const suggestionModels = vettedModels.includes(starterSuggestion)
+            ? vettedModels
+            : [...vettedModels, starterSuggestion];
+        if (starterAlternative) {
+            return {
+                kind: "success",
+                models: suggestionModels.includes(starterAlternative)
+                    ? suggestionModels
+                    : [...suggestionModels, starterAlternative],
+                ...metadata,
+                ...selectionMetadata,
+                starterSuggestion,
+                starterAlternative,
+            };
+        }
         return {
             kind: "success",
-            models: vettedModels.includes(starterSuggestion)
-                ? vettedModels
-                : [...vettedModels, starterSuggestion],
+            models: suggestionModels,
             ...metadata,
             ...selectionMetadata,
             starterSuggestion,
@@ -506,6 +527,34 @@ export const parseStarterCheckResponse = (
     // Anything else that is not a complete, exact pass gets generic recovery.
     return { kind: "malformed", provider, model };
 };
+
+export function starterRecoveryModel(
+    provider: string,
+    selectedModel: string,
+    suggestion: string | null | undefined,
+    alternative: string | null | undefined,
+    result: StarterCheckResult | null | undefined
+): string | null {
+    if (!result || result.kind !== "wrong_answer") {
+        return null;
+    }
+    if (result.provider !== provider || result.model !== selectedModel) {
+        return null;
+    }
+    const normalizedSuggestion =
+        typeof suggestion === "string" ? suggestion.trim() : "";
+    const normalizedAlternative =
+        typeof alternative === "string" ? alternative.trim() : "";
+    if (
+        normalizedSuggestion.length === 0 ||
+        selectedModel !== normalizedSuggestion ||
+        normalizedAlternative.length === 0 ||
+        normalizedAlternative === normalizedSuggestion
+    ) {
+        return null;
+    }
+    return normalizedAlternative;
+}
 
 export function providerUsageNote(providerId: string): string | null {
   switch (providerId) {

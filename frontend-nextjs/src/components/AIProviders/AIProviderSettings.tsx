@@ -10,6 +10,7 @@ import {
   parseProviderCheckResponse,
   parseStarterCheckResponse,
   starterCheckCopyForProvider,
+  starterRecoveryModel,
   type StarterCheckResult,
 } from "@/lib/provider-checks";
 import { ModelTaskCheck } from "@/components/Onboarding/ModelTaskCheck";
@@ -94,6 +95,7 @@ interface SampleModelOffer {
   selectedModel: string;
   configuredModel: string | null;
   starterSuggestion: string | null;
+  starterAlternative: string | null;
   starterSelectionRequired: boolean;
 }
 
@@ -553,6 +555,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
               selectedModel,
               configuredModel: parsed.configuredModel,
               starterSuggestion: parsed.starterSuggestion ?? null,
+              starterAlternative: parsed.starterAlternative ?? null,
               starterSelectionRequired:
                 parsed.starterSelectionRequired === true,
             },
@@ -1032,6 +1035,15 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                 const offer = sampleOffers[provider];
                 const result = sampleResults[provider];
                 const resultCopy = starterCheckCopyForProvider(provider, result);
+                const recoveryModel = offer && result
+                  ? starterRecoveryModel(
+                      provider,
+                      offer.selectedModel,
+                      offer.starterSuggestion,
+                      offer.starterAlternative,
+                      result,
+                    )
+                  : null;
                 return (
                 <div
                   key={provider}
@@ -1251,6 +1263,28 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                             <p className="detail">
                               {resultCopy.description}
                             </p>
+                            {recoveryModel && (
+                              <div className="starter-recovery">
+                                <p className="detail">
+                                  {recoveryModel} is from the same provider and
+                                  ranked for planning. Selecting it does not run
+                                  the sample. Use Run sample check separately.
+                                </p>
+                                <button
+                                  type="button"
+                                  className="update-btn"
+                                  onClick={() =>
+                                    handleSampleModelChange(
+                                      provider,
+                                      recoveryModel,
+                                    )
+                                  }
+                                  disabled={sampleRunning !== null}
+                                >
+                                  Select {recoveryModel} for the next sample
+                                </button>
+                              </div>
+                            )}
                             <p className="detail">
                               <strong>Selected target:</strong>{" "}
                               {provider} / {offer.selectedModel}
