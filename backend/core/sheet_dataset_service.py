@@ -1613,9 +1613,43 @@ def _entry_to_dict(row) -> Dict[str, Any]:
     }
 
 
-def _existing_repair_snapshot(row: Any) -> Dict[str, Any]:
+def _columns_json_text_expr():
+    """SQL expression for the exact stored ``columns_json`` text.
+
+    PostgreSQL's ``json`` type has no equality operator, so the refresh CAS
+    guard compares this CAST expression rather than the raw JSON column.
+    """
+    from sqlalchemy import Text, cast
+    from core.models import DatasetEntry
+
+    return cast(DatasetEntry.columns_json, Text)
+
+
+def _columns_json_text_cas_predicate(original_text: Any):
+    """CAS predicate against the exact stored ``columns_json`` SQL text.
+
+    ``None`` is SQL NULL (compared with IS NULL); any string is the captured
+    text from ``CAST(columns_json AS TEXT)``, including ``"null"`` for a
+    serialized JSON null. The captured text is compared as-is — never decoded
+    and reserialized in Python.
+    """
+    columns_text = _columns_json_text_expr()
+    if original_text is None:
+        return columns_text.is_(None)
+    return columns_text == original_text
+
+
+def _existing_repair_snapshot(
+    row: Any, columns_json_text: Any = None,
+) -> Dict[str, Any]:
     """Plain copy of the catalog identity/pointer needed after closing the read
-    session. Only the repair-owned fields are ever written back."""
+    session. Only the repair-owned fields are ever written back.
+
+    ``columns_json_text`` is the exact SQL-stored text captured alongside the
+    row (``CAST(columns_json AS TEXT)`` in the same snapshot read) so the CAS
+    guard can distinguish SQL NULL from serialized JSON null without Python
+    reserialization.
+    """
     return {
         "id": str(row.id),
         "workspace_id": row.workspace_id,
@@ -1623,6 +1657,7 @@ def _existing_repair_snapshot(row: Any) -> Dict[str, Any]:
         "entity_name": str(row.entity_name or ""),
         "parquet_path": str(row.parquet_path or ""),
         "columns_json": row.columns_json,
+        "columns_json_text": columns_json_text,
         "source_kind": getattr(row, "source_kind", None),
         "source": getattr(row, "source", None),
         "external_id": getattr(row, "external_id", None),
@@ -1655,6 +1690,11 @@ def _repair_existing_xlsx_rows(
     as the pointer swap so later lifecycle cleanup removes both generations."""
     from core.models import DatasetEntry
 
+    caller_ws = str(workspace_id or "default")
+    snapshots = [
+        snap for snap in snapshots
+        if str(snap.get("workspace_id") or "default") == caller_ws
+    ]
     repair_snapshots = [
         snap for snap in snapshots
         if _columns_parser_revision(snap.get("columns_json")) != _PARSER_REVISION
@@ -1792,6 +1832,15 @@ def _repair_existing_xlsx_rows(
                 filters.append(DatasetEntry.workspace_id.is_(None))
             else:
                 filters.append(DatasetEntry.workspace_id == snap["workspace_id"])
+            original_doc_id = snap.get("source_document_id")
+            if original_doc_id is None:
+                filters.append(DatasetEntry.source_document_id.is_(None))
+            else:
+                filters.append(
+                    DatasetEntry.source_document_id == original_doc_id)
+            original_columns_text = snap["columns_json_text"]
+            filters.append(
+                _columns_json_text_cas_predicate(original_columns_text))
             values: Dict[str, Any] = {"ingested_at": now}
             if lineage_doc_id and not str(
                     snap.get("source_document_id") or "").strip():
@@ -1834,7 +1883,10 @@ def _repair_existing_xlsx_rows(
     with _catalog_session() as db:
         ids = [snap["id"] for snap in snapshots]
         rows = db.query(DatasetEntry).filter(DatasetEntry.id.in_(ids)).all()
-        by_id = {str(row.id): row for row in rows}
+        by_id = {
+            str(row.id): row for row in rows
+            if str(row.workspace_id or "default") == caller_ws
+        }
         datasets = [
             _entry_to_dict(by_id[snap["id"]])
             for snap in snapshots if snap["id"] in by_id
@@ -1920,8 +1972,12 @@ def materialize_sheet_bytes_sync(
 
     existing_snapshots: Optional[List[Dict[str, Any]]] = None
     with _catalog_session() as db:
-        existing = (
-            db.query(DatasetEntry)
+        # Capture each row together with the exact SQL-stored columns_json
+        # text in the same snapshot read: PostgreSQL json cannot be compared
+        # with =, and decoding/encoding in Python would not preserve the
+        # stored representation (or SQL NULL vs serialized JSON null).
+        existing_read = (
+            db.query(DatasetEntry, _columns_json_text_expr())
             .filter(
                 DatasetEntry.source_kind == "file",
                 DatasetEntry.source == source,
@@ -1931,17 +1987,30 @@ def materialize_sheet_bytes_sync(
             )
             .all()
         )
+        existing = [row for row, _columns_text in existing_read]
+        columns_text_by_id = {
+            str(row.id): columns_text
+            for row, columns_text in existing_read
+        }
         if existing:
+            workspace_existing = [
+                r for r in existing
+                if str(r.workspace_id or "default") == ws_id
+            ]
             needs_repair = (
                 ext in _XLSX_REPAIR_EXTENSIONS
                 and any(
                     _columns_parser_revision(r.columns_json) != _PARSER_REVISION
-                    for r in existing
+                    for r in workspace_existing
                 )
             )
             if needs_repair:
                 existing_snapshots = [
-                    _existing_repair_snapshot(r) for r in existing
+                    _existing_repair_snapshot(
+                        r,
+                        columns_json_text=columns_text_by_id[str(r.id)],
+                    )
+                    for r in workspace_existing
                 ]
             else:
                 # The bytes just hashed to this copy's own content_hash — the

@@ -186,6 +186,40 @@ def _materialize_sparse_repair(content):
     )
 
 
+def _set_raw_columns_json(row_id, raw_text):
+    """Write columns_json via raw SQL so the stored SQL text is exact."""
+    from sqlalchemy import text as sql_text
+
+    from core.database import SessionLocal
+    from core.models import DatasetEntry
+
+    with SessionLocal() as db:
+        db.execute(
+            sql_text(
+                f"UPDATE {DatasetEntry.__tablename__} "
+                "SET columns_json = :raw WHERE id = :id"
+            ),
+            {"raw": raw_text, "id": row_id},
+        )
+        db.commit()
+
+
+def _raw_columns_json_text(row_id):
+    from sqlalchemy import text as sql_text
+
+    from core.database import SessionLocal
+    from core.models import DatasetEntry
+
+    with SessionLocal() as db:
+        return db.execute(
+            sql_text(
+                f"SELECT CAST(columns_json AS TEXT) "
+                f"FROM {DatasetEntry.__tablename__} WHERE id = :id"
+            ),
+            {"id": row_id},
+        ).scalar_one()
+
+
 class _FakeLLM:
     def __init__(self, dataset_name, sql):
         self._plan = {"dataset_name": dataset_name, "sql": sql, "note": ""}
@@ -590,6 +624,324 @@ def test_legacy_xlsx_repair_guard_blocks_concurrent_revocation(monkeypatch):
     pd.testing.assert_frame_equal(
         pd.read_parquet(legacy["old_path"]), legacy["old_frame"]
     )
+
+
+def test_legacy_xlsx_repair_guard_blocks_concurrent_lineage_link(monkeypatch):
+    from core.database import SessionLocal
+    from core.models import DatasetEntry
+    from core.sheet_dataset_service import _write_parquet_atomic
+
+    legacy = _legacy_sparse_row()
+    legacy_columns = legacy["original"]["columns_json"]
+    with SessionLocal() as db:
+        row = db.query(DatasetEntry).filter(
+            DatasetEntry.id == legacy["original"]["id"]
+        ).one()
+        row.source_document_id = None
+        db.commit()
+
+    def _link_during_staging(df, target):
+        _write_parquet_atomic(df, target)
+        with SessionLocal() as db:
+            row = db.query(DatasetEntry).filter(
+                DatasetEntry.id == legacy["original"]["id"]
+            ).one()
+            row.source_document_id = "doc-concurrent"
+            db.commit()
+
+    monkeypatch.setattr(
+        "core.sheet_dataset_service._write_parquet_atomic", _link_during_staging
+    )
+    result = _materialize_sparse_repair(legacy["content"])
+    assert result["status"] == "skipped"
+    assert result["reason"] == "repair_conflict"
+    assert "repaired" not in result
+
+    row = _entries()[0]
+    assert row.source_document_id == "doc-concurrent"
+    assert row.parquet_path == str(legacy["old_path"])
+    assert row.columns_json == legacy_columns
+    assert legacy["old_path"].read_bytes() == legacy["old_bytes"]
+    assert legacy["old_sidecar"].read_text() == legacy["old_sidecar_text"]
+
+
+def test_legacy_xlsx_repair_guard_blocks_concurrent_metadata_change(monkeypatch):
+    from core.database import SessionLocal
+    from core.models import DatasetEntry
+    from core.sheet_dataset_service import _write_parquet_atomic
+
+    legacy = _legacy_sparse_row()
+    concurrent_columns = json.dumps({
+        "columns": [{"name": "Concurrent", "samples": []}],
+        "coverage": {"known": True},
+        "concurrent_marker": True,
+    })
+
+    def _edit_metadata_during_staging(df, target):
+        _write_parquet_atomic(df, target)
+        with SessionLocal() as db:
+            row = db.query(DatasetEntry).filter(
+                DatasetEntry.id == legacy["original"]["id"]
+            ).one()
+            row.columns_json = concurrent_columns
+            db.commit()
+
+    monkeypatch.setattr(
+        "core.sheet_dataset_service._write_parquet_atomic",
+        _edit_metadata_during_staging,
+    )
+    result = _materialize_sparse_repair(legacy["content"])
+    assert result["status"] == "skipped"
+    assert result["reason"] == "repair_conflict"
+    assert "repaired" not in result
+
+    row = _entries()[0]
+    assert row.source_document_id == legacy["original"]["source_document_id"]
+    assert row.parquet_path == str(legacy["old_path"])
+    assert row.columns_json == concurrent_columns
+    assert legacy["old_path"].read_bytes() == legacy["old_bytes"]
+    assert legacy["old_sidecar"].read_text() == legacy["old_sidecar_text"]
+
+
+def test_repair_columns_json_guard_compiles_text_equality_on_postgresql():
+    """PostgreSQL json has no equality operator: the refresh CAS guard must
+    compare CAST(columns_json AS TEXT), preserving SQL NULL vs JSON null."""
+    from sqlalchemy.dialects import postgresql
+
+    from core.models import DatasetEntry
+    from core.sheet_dataset_service import _columns_json_text_cas_predicate
+
+    column_ref = f"{DatasetEntry.__tablename__}.columns_json"
+    dialect = postgresql.dialect()
+
+    text_guard = str(
+        _columns_json_text_cas_predicate('{"columns": []}').compile(
+            dialect=dialect,
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert f"CAST({column_ref} AS TEXT) =" in text_guard
+    assert f"{column_ref} =" not in text_guard.replace(
+        f"CAST({column_ref} AS TEXT)", ""
+    )
+
+    null_guard = str(
+        _columns_json_text_cas_predicate(None).compile(
+            dialect=dialect,
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert f"CAST({column_ref} AS TEXT) IS NULL" in null_guard
+
+    json_null_guard = str(
+        _columns_json_text_cas_predicate("null").compile(
+            dialect=dialect,
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert f"CAST({column_ref} AS TEXT) = 'null'" in json_null_guard
+    assert "IS NULL" not in json_null_guard
+
+
+def test_legacy_xlsx_repair_uses_exact_stored_columns_json_text():
+    legacy = _legacy_sparse_row()
+    original = legacy["original"]
+    raw_text = (
+        "{\n"
+        '  "coverage": {"known": true, "materialized_row_count": 2, '
+        '"row_cap": 500000, "source_row_count": 2, "truncated": false},\n'
+        '  "columns": [{"samples": ["Vendor"], "name": "Acme Quotation"}, '
+        '{"samples": ["Quote"], "name": "c2"}]\n'
+        "}"
+    )
+    assert raw_text != json.dumps(json.loads(raw_text))
+    _set_raw_columns_json(original["id"], raw_text)
+    assert _raw_columns_json_text(original["id"]) == raw_text
+
+    repaired = _materialize_sparse_repair(legacy["content"])
+    assert repaired["status"] == "materialized"
+    assert repaired.get("repaired") == 1
+    metadata = json.loads(_entries()[0].columns_json)
+    assert metadata[_PARSER_REVISION_KEY] == _PARSER_REVISION
+    assert metadata[_RETIRED_PATHS_KEY] == [str(legacy["old_path"])]
+
+
+@pytest.mark.parametrize("original_raw", [None, "null"])
+def test_legacy_xlsx_repair_accepts_sql_null_and_serialized_json_null(original_raw):
+    legacy = _legacy_sparse_row()
+    original = legacy["original"]
+    _set_raw_columns_json(original["id"], original_raw)
+    assert _raw_columns_json_text(original["id"]) == original_raw
+
+    repaired = _materialize_sparse_repair(legacy["content"])
+    assert repaired["status"] == "materialized"
+    assert repaired.get("repaired") == 1
+    metadata = json.loads(_entries()[0].columns_json)
+    assert metadata[_PARSER_REVISION_KEY] == _PARSER_REVISION
+    assert metadata[_RETIRED_PATHS_KEY] == [str(legacy["old_path"])]
+
+
+@pytest.mark.parametrize(
+    "original_raw,concurrent_raw",
+    [(None, "null"), ("null", None)],
+)
+def test_legacy_xlsx_repair_guard_distinguishes_sql_null_from_json_null(
+    monkeypatch, original_raw, concurrent_raw,
+):
+    from core.sheet_dataset_service import _write_parquet_atomic
+
+    legacy = _legacy_sparse_row()
+    original = legacy["original"]
+    _set_raw_columns_json(original["id"], original_raw)
+    assert _raw_columns_json_text(original["id"]) == original_raw
+
+    def _swap_null_representation(df, target):
+        _write_parquet_atomic(df, target)
+        _set_raw_columns_json(original["id"], concurrent_raw)
+
+    monkeypatch.setattr(
+        "core.sheet_dataset_service._write_parquet_atomic",
+        _swap_null_representation,
+    )
+    result = _materialize_sparse_repair(legacy["content"])
+    assert result["status"] == "skipped"
+    assert result["reason"] == "repair_conflict"
+    assert "repaired" not in result
+
+    row = _entries()[0]
+    assert row.parquet_path == str(legacy["old_path"])
+    assert _raw_columns_json_text(original["id"]) == concurrent_raw
+    assert legacy["old_path"].read_bytes() == legacy["old_bytes"]
+    assert legacy["old_sidecar"].read_text() == legacy["old_sidecar_text"]
+
+
+def test_legacy_xlsx_repair_guard_blocks_reformatted_metadata(monkeypatch):
+    from core.sheet_dataset_service import _write_parquet_atomic
+
+    legacy = _legacy_sparse_row()
+    original = legacy["original"]
+    original_raw = (
+        '{"columns": [{"name": "Acme Quotation", "samples": ["Vendor"]}, '
+        '{"name": "c2", "samples": ["Quote"]}], '
+        '"coverage": {"known": true, "source_row_count": 2, '
+        '"materialized_row_count": 2, "truncated": false, "row_cap": 500000}}'
+    )
+    reformatted_raw = (
+        '{ "coverage": { "known": true, "source_row_count": 2, '
+        '"materialized_row_count": 2, "truncated": false, "row_cap": 500000 }, '
+        '"columns": [ { "name": "Acme Quotation", "samples": ["Vendor"] }, '
+        '{ "name": "c2", "samples": ["Quote"] } ] }'
+    )
+    assert json.loads(original_raw) == json.loads(reformatted_raw)
+    _set_raw_columns_json(original["id"], original_raw)
+
+    def _reformat_metadata_during_staging(df, target):
+        _write_parquet_atomic(df, target)
+        _set_raw_columns_json(original["id"], reformatted_raw)
+
+    monkeypatch.setattr(
+        "core.sheet_dataset_service._write_parquet_atomic",
+        _reformat_metadata_during_staging,
+    )
+    result = _materialize_sparse_repair(legacy["content"])
+    assert result["status"] == "skipped"
+    assert result["reason"] == "repair_conflict"
+
+    row = _entries()[0]
+    assert row.parquet_path == str(legacy["old_path"])
+    assert _raw_columns_json_text(original["id"]) == reformatted_raw
+
+
+def test_legacy_xlsx_repair_supports_nullable_lineage_and_metadata():
+    from core.database import SessionLocal
+    from core.models import DatasetEntry
+
+    legacy = _legacy_sparse_row()
+    with SessionLocal() as db:
+        row = db.query(DatasetEntry).filter(
+            DatasetEntry.id == legacy["original"]["id"]
+        ).one()
+        row.source_document_id = None
+        row.columns_json = None
+        db.commit()
+
+    repaired = _materialize_sparse_repair(legacy["content"])
+    assert repaired["status"] == "materialized"
+    assert repaired.get("repaired") == 1
+    row = _entries()[0]
+    assert row.source_document_id == legacy["original"]["source_document_id"]
+    metadata = json.loads(row.columns_json)
+    assert metadata[_PARSER_REVISION_KEY] == _PARSER_REVISION
+    assert metadata[_RETIRED_PATHS_KEY] == [str(legacy["old_path"])]
+
+
+def test_legacy_xlsx_repair_ignores_other_workspace_rows(tmp_path):
+    from core.database import SessionLocal
+    from core.models import DatasetEntry
+
+    legacy = _legacy_sparse_row()
+    original = legacy["original"]
+    foreign_path = tmp_path / "ws-foreign" / "shared" / "legacy-foreign.parquet"
+    foreign_path.parent.mkdir(parents=True, exist_ok=True)
+    legacy["old_frame"].to_parquet(foreign_path, index=False)
+    foreign_sidecar = Path(str(foreign_path) + ".formulas.json")
+    foreign_sidecar.write_text(
+        json.dumps({"sheet": "Quotes", "formulas": {"A2": "=FOREIGN"}})
+    )
+    foreign_columns = original["columns_json"]
+    foreign_dataset_name = f"{original['dataset_name']}_foreign"
+    with SessionLocal() as db:
+        foreign = DatasetEntry(
+            workspace_id="ws-foreign",
+            created_by="u-foreign",
+            source_kind="file",
+            source=original["source"],
+            external_id=original["external_id"],
+            file_name=original["file_name"],
+            source_document_id=original["source_document_id"],
+            content_hash=original["content_hash"],
+            entity_name="Foreign worksheet",
+            dataset_name=foreign_dataset_name,
+            parquet_path=str(foreign_path),
+            row_count=len(legacy["old_frame"]),
+            column_count=len(legacy["old_frame"].columns),
+            columns_json=foreign_columns,
+            status="active",
+        )
+        db.add(foreign)
+        db.commit()
+        db.refresh(foreign)
+        foreign_id = foreign.id
+        foreign_ingested_at = foreign.ingested_at
+    foreign_bytes = foreign_path.read_bytes()
+    foreign_sidecar_text = foreign_sidecar.read_text()
+    foreign_dir_before = sorted(p.name for p in foreign_path.parent.iterdir())
+
+    repaired = _materialize_sparse_repair(legacy["content"])
+    assert repaired["status"] == "materialized"
+    assert repaired.get("repaired") == 1
+    assert [ds["id"] for ds in repaired["datasets"]] == [original["id"]]
+    assert all(ds["workspace_id"] == "ws-test" for ds in repaired["datasets"])
+
+    caller = next(r for r in _entries() if r.id == original["id"])
+    assert caller.workspace_id == "ws-test"
+    assert caller.parquet_path != str(legacy["old_path"])
+    assert json.loads(caller.columns_json)[_PARSER_REVISION_KEY] == _PARSER_REVISION
+
+    with SessionLocal() as db:
+        foreign_row = db.query(DatasetEntry).filter(
+            DatasetEntry.id == foreign_id
+        ).one()
+        assert foreign_row.workspace_id == "ws-foreign"
+        assert foreign_row.parquet_path == str(foreign_path)
+        assert foreign_row.columns_json == foreign_columns
+        assert foreign_row.source_document_id == original["source_document_id"]
+        assert foreign_row.dataset_name == foreign_dataset_name
+        assert foreign_row.status == "active"
+        assert foreign_row.ingested_at == foreign_ingested_at
+    assert foreign_path.read_bytes() == foreign_bytes
+    assert foreign_sidecar.read_text() == foreign_sidecar_text
+    assert sorted(p.name for p in foreign_path.parent.iterdir()) == foreign_dir_before
 
 
 def test_legacy_xlsx_repair_partial_staging_failure_cleans_staged_files(monkeypatch):
