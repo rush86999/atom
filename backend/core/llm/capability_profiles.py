@@ -85,6 +85,7 @@ class CapabilityProfile:
             "preference": self.preference,
             "required_capabilities": list(self.required_capabilities),
             "min_context_tokens": self.min_context_tokens,
+            "min_output_tokens": self.min_output_tokens,
             "allow_escalation": self.allow_escalation,
             "max_escalations": self.max_escalations,
         }
@@ -565,6 +566,14 @@ def select_profile_candidates(
                     reasons.append("context_too_small")
             except (TypeError, ValueError):
                 pass
+        output_limit = candidate.get("max_output_tokens")
+        if output_limit is not None and not isinstance(output_limit, bool):
+            try:
+                known_output_limit = int(output_limit)
+            except (TypeError, ValueError):
+                known_output_limit = 0
+            if 0 < known_output_limit < profile.min_output_tokens:
+                reasons.append("output_too_small")
         measured = _evidence_for(evidence, provider, model)
         evidence_state = "prior"
         if measured and int(measured.get("unsafe_failures") or 0) > 0:
