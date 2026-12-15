@@ -7,7 +7,7 @@ import {
   SAMPLE_MODEL_UNCONFIRMED_GUIDANCE,
   parseProviderCheckResponse,
   parseStarterCheckResponse,
-  STARTER_CHECK_COPY,
+  starterCheckCopyForProvider,
   type StarterCheckResult,
 } from "@/lib/provider-checks";
 import { ModelTaskCheck } from "@/components/Onboarding/ModelTaskCheck";
@@ -1024,9 +1024,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                   isConfiguredModelUnavailable(status);
                 const offer = sampleOffers[provider];
                 const result = sampleResults[provider];
-                const resultCopy = result
-                  ? STARTER_CHECK_COPY[result.kind]
-                  : null;
+                const resultCopy = starterCheckCopyForProvider(provider, result);
                 return (
                 <div
                   key={provider}
