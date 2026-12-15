@@ -1014,7 +1014,7 @@ def _install_entry_fakes(monkeypatch, *, calls, routing):
     import core.employee_proposal as employee_proposal
 
     monkeypatch.setattr(
-        task_lifecycle, "open_unresolved_questions", lambda record: False)
+        task_lifecycle, "open_unresolved_questions", lambda record: [])
     monkeypatch.setattr(
         employee_proposal, "operation_capabilities", lambda assignment: [])
     monkeypatch.setattr(

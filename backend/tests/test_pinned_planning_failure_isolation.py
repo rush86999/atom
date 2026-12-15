@@ -1465,7 +1465,7 @@ def test_assignment_route_rejects_wrong_build_before_model_proposal(
     monkeypatch.setattr(
         runner, "compile_evidence_read_patch", lambda *a, **k: {"patch": None})
     monkeypatch.setattr(
-        task_lifecycle, "open_unresolved_questions", lambda record: False)
+        task_lifecycle, "open_unresolved_questions", lambda record: [])
     monkeypatch.setattr(
         employee_proposal, "operation_capabilities", lambda assignment: [])
 

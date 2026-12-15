@@ -2449,6 +2449,225 @@ def _quote_freight_question(assignment: Optional[Dict[str, Any]] = None) -> Dict
     }
 
 
+class _FormulaFollowThroughRefused(Exception):
+    """A reviewed formula fact cannot settle this run's open freight question."""
+
+    def __init__(self, reason: str, message: str = ""):
+        super().__init__(message or reason)
+        self.reason = reason
+        self.message = message or reason
+
+
+def _open_quote_freight_questions(
+    record: Optional[Mapping[str, Any]],
+) -> List[Dict[str, Any]]:
+    from core.task_lifecycle import open_unresolved_questions
+
+    return [
+        question for question in open_unresolved_questions(dict(record or {}))
+        if isinstance(question, Mapping)
+        and question.get("concept") == "quote_freight"
+        and isinstance(question.get("inputs"), Mapping)
+        and question["inputs"].get("answer_contract")
+        == "quote_freight_amount_v1"
+    ]
+
+
+def _quote_freight_already_accepted(assignment: Mapping[str, Any]) -> bool:
+    """Whether an accepted freight term/fact already governs this plan."""
+    from core.employee_money_terms import (
+        ROLE_FREIGHT_AMOUNT,
+        TermContractError,
+        resolve_accepted_term,
+    )
+
+    try:
+        if resolve_accepted_term(
+                ROLE_FREIGHT_AMOUNT, assignment=dict(assignment)):
+            return True
+    except TermContractError:
+        pass
+    except Exception:  # noqa: BLE001 — explicit plan checks still apply below
+        pass
+    for fact in assignment.get("facts") or []:
+        if not isinstance(fact, Mapping):
+            continue
+        if (str(fact.get("fact_id") or "") in ("freight", "freight_amount")
+                or fact.get("field_id") == ROLE_FREIGHT_AMOUNT
+                or str(fact.get("authority_ref") or "") in (
+                    "freight", "freight_amount")):
+            return True
+    terms = (assignment.get("teaching_snapshot") or {}).get("terms") or {}
+    if isinstance(terms, Mapping):
+        for key in terms:
+            if str(key).strip().lower() in ("freight", "freight_amount"):
+                return True
+    return False
+
+
+def _formula_fact_matches_lesson(
+    fact: Mapping[str, Any],
+    *,
+    lesson: Mapping[str, Any],
+    source_step_id: Optional[str],
+    resource_id: Optional[str],
+    source_version: Optional[str],
+    scope: Optional[Mapping[str, Any]] = None,
+) -> bool:
+    lesson_id = str(lesson.get("id") or "")
+    lesson_revision = str(lesson.get("revision") or "")
+    if not lesson_id or not lesson_revision:
+        return False
+    approval = lesson.get("provenance") or {}
+    if not isinstance(approval, Mapping):
+        return False
+    if (approval.get("kind") != "reviewed_workbook_formula_v1"
+            or approval.get("output_role") != "freight_amount"):
+        return False
+    if resource_id and approval.get("resource_id") != resource_id:
+        return False
+    if source_version and approval.get("source_version") != source_version:
+        return False
+    scope = dict(scope or {})
+    # Never let a lesson approved for another task/category settle this
+    # quote's question even if a custom evaluator returns a value.
+    lesson_context = lesson.get("context") or {}
+    if isinstance(lesson_context, Mapping):
+        for key in ("task", "category", "unit"):
+            declared = str(lesson_context.get(key) or "").strip()
+            expected = str(scope.get(key) or "").strip()
+            if declared and expected and declared != expected:
+                return False
+    guidance = approval.get("guidance") or {}
+    if isinstance(guidance, Mapping):
+        for key in ("task", "category", "unit"):
+            declared = str(guidance.get(key) or "").strip()
+            expected = str(scope.get(key) or "").strip()
+            if declared and expected and declared != expected:
+                return False
+    for ref in fact.get("source_refs") or []:
+        if not isinstance(ref, Mapping):
+            continue
+        if (ref.get("kind") == "reviewed_workbook_formula_v1"
+                and str(ref.get("id") or "") == lesson_id
+                and str(ref.get("lesson_revision") or "") == lesson_revision
+                and (not resource_id
+                     or ref.get("resource_id") == resource_id)
+                and (not source_version
+                     or ref.get("source_version") == source_version)
+                and (not source_step_id
+                     or ref.get("step_id") == source_step_id)):
+            return True
+    return False
+
+
+def _settle_reviewed_formula_quote_freight(
+    executor: Any,
+    run_id: str,
+    *,
+    expected_task_version: Optional[int] = None,
+    source_step_id: Optional[str] = None,
+    resource_id: Optional[str] = None,
+    source_version: Optional[str] = None,
+    lesson: Optional[Mapping[str, Any]] = None,
+    rationale: str = "Apply approved workbook freight guidance",
+) -> Dict[str, Any]:
+    """Apply one scoped reviewed formula fact and resolve only quote_freight.
+
+    The assignment facts and the task's unresolved ledger are changed in one
+    version-guarded CAS mutation. No other obligation, operation or accepted
+    freight term is touched.
+    """
+    from core.reviewed_formula_terms import (
+        current_reviewed_freight,
+        formula_scope,
+    )
+
+    def compute(record, assignment):
+        if (expected_task_version is not None
+                and record.get("task_version") != expected_task_version):
+            raise _FormulaFollowThroughRefused(
+                "stale_task_version",
+                "The assignment changed during review.")
+        authorization = str(
+            (record.get("task_revision") or {}).get("authorization")
+            or "").lower()
+        if (authorization == "cancelled"
+                or str(assignment.get("status") or "").lower() == "cancelled"):
+            raise _FormulaFollowThroughRefused(
+                "cancelled", "The assignment is cancelled.")
+        questions = _open_quote_freight_questions(record)
+        if not questions:
+            raise _FormulaFollowThroughRefused(
+                "no_open_question",
+                "The assignment has no open quote_freight question.")
+        if len(questions) != 1:
+            raise _FormulaFollowThroughRefused(
+                "ambiguous_question",
+                "More than one open quote_freight question exists.")
+        if _quote_freight_already_accepted(assignment):
+            raise _FormulaFollowThroughRefused(
+                "existing_freight",
+                "The quote already has an accepted freight decision.")
+        fact = current_reviewed_freight(assignment)
+        if not isinstance(fact, Mapping):
+            raise _FormulaFollowThroughRefused(
+                "reviewed_fact_unavailable",
+                "No exact currently applicable reviewed freight fact matches.")
+        if lesson is not None and not _formula_fact_matches_lesson(
+                fact, lesson=lesson, source_step_id=source_step_id,
+                resource_id=resource_id, source_version=source_version,
+                scope=formula_scope(
+                    (assignment.get("provenance") or {}).get(
+                        "formula_scope"))):
+            raise _FormulaFollowThroughRefused(
+                "stale_lesson",
+                "The reviewed lesson no longer matches this formula source.")
+        question_id = str(questions[0].get("question_id") or "")
+        if not question_id:
+            raise _FormulaFollowThroughRefused(
+                "missing_question_id",
+                "The open quote_freight question has no identity.")
+        refs = [
+            dict(ref) for ref in fact.get("source_refs") or []
+            if isinstance(ref, Mapping)
+        ]
+        primary_ref = refs[0] if refs else {}
+        currency = str(
+            ((fact.get("validity") or {}).get("currency")
+             if isinstance(fact.get("validity"), Mapping) else "") or "")
+        resolution = (
+            f"Approved workbook formula guidance lesson "
+            f"{primary_ref.get('id')} revision "
+            f"{primary_ref.get('lesson_revision')} establishes quote freight "
+            f"{fact.get('value')} {currency}"
+        ).strip()
+        new_assignment = copy.deepcopy(assignment)
+        new_assignment["facts"] = [
+            *(new_assignment.get("facts") or []), copy.deepcopy(dict(fact))]
+        transition = {
+            "kind": "record_unresolved",
+            "requested_change": rationale,
+            "resolutions": [{
+                "question_id": question_id,
+                "resolution": resolution,
+            }],
+        }
+        receipt = {
+            "status": "resolved",
+            "question_id": question_id,
+            "lesson_id": primary_ref.get("id"),
+            "lesson_revision": primary_ref.get("lesson_revision"),
+            "fact": copy.deepcopy(dict(fact)),
+            "resolution": resolution,
+            "source_refs": copy.deepcopy(refs),
+        }
+        return new_assignment, receipt, transition
+
+    return executor.lifecycle.mutate_assignment_and_task(
+        run_id, compute, rationale=rationale)
+
+
 def _answer_model_enabled(assignment: Dict[str, Any]) -> bool:
     """An answer continues an opted-in job; it never opts an explicit plan in."""
     provenance = assignment.get("provenance") or {}
@@ -2540,6 +2759,25 @@ async def _advance_employee_work(
         status = str(assignment.get("status") or "")
         if status in ("failed", "cancelled"):
             break
+        # Existing reviewed formula authority can settle its own open
+        # quote_freight question on the original run (including a retry after
+        # the lesson commit outlived a failed task update). Only that exact
+        # question is resolved and only the scoped reviewed fact is added.
+        if _open_quote_freight_questions(record):
+            try:
+                receipt = _settle_reviewed_formula_quote_freight(
+                    executor, run_id,
+                    expected_task_version=record.get("task_version"),
+                    rationale=(
+                        "Apply existing approved workbook freight guidance"),
+                )
+            except (_FormulaFollowThroughRefused, TaskLifecycleError):
+                receipt = None
+            if receipt:
+                record = executor.lifecycle.get_task(run_id) or {}
+                assignment = record.get("assignment") or {}
+                context = context_from_record(
+                    record, action_views=action_views(assignment))
         # An open obligation blocks its dependent scope, not the whole job.
         # Independent work may proceed while another capability waits for a
         # material fact; the compiled request and readiness predicates still
@@ -5156,7 +5394,8 @@ async def approve_formula_guidance(
     if not user_meets_role(actor, UserRole.TEAM_LEAD):
         raise HTTPException(status_code=403, detail="Only a supervisor may teach formula guidance.")
     run = _scoped_run(run_id, actor)
-    lifecycle = _executor(run).lifecycle
+    executor = _executor(run)
+    lifecycle = executor.lifecycle
     record = lifecycle.get_task(run_id) or {}
     assignment = record.get("assignment") or {}
     if record.get("task_version") != body.expected_task_version or assignment.get("status") == "cancelled":
@@ -5216,49 +5455,195 @@ async def approve_formula_guidance(
     if body.output_unit is not None:
         output_identity.append(body.output_unit)
     fingerprint = canonical_sha256([guidance, *output_identity])
+    lesson_agent_id = str(agent.id)
+
     def matching_lessons():
         return [
             entry for entry in get_agent_lessons(
-                db, str(agent.id), include_workspace=False, include_context_bound=True, limit=50)
-            if (entry.get("provenance") or {}).get("guidance_fingerprint") == fingerprint
+                db, lesson_agent_id, include_workspace=False,
+                include_context_bound=True, limit=50)
+            if (entry.get("provenance") or {}).get("guidance_fingerprint")
+            == fingerprint
         ]
 
     previous = matching_lessons()
-    approved = next((entry for entry in previous if not entry.get("edited_at")), None)
+    approved = next(
+        (entry for entry in previous if not entry.get("edited_at")), None)
     if approved:
-        return {"status": "duplicate", "lesson_id": approved["id"]}
-    review_identity = canonical_sha256([fingerprint, [
-        [entry["id"], entry.get("edited_at")] for entry in previous
-    ]])
-    provenance = {
-        "kind": REVIEWED_FORMULA,
-        "guidance": guidance,
-        "guidance_fingerprint": fingerprint,
-        "output_currency": body.output_currency,
-        "output_role": body.output_role,
-        "actor_id": str(actor.id),
-        "agent_id": str(agent.id),
-        "workspace_id": actor.workspace_id,
-        "tenant_id": actor.tenant_id,
-        "source_run_id": run_id,
-        "source_step_id": body.source_step_id,
-        "resource_id": resource_id,
-        "source_version": version,
-    }
-    if body.output_unit is not None:
-        provenance["output_unit"] = body.output_unit
+        delivered_status = "duplicate"
+        lesson = approved
+        # An earlier request may have committed this exact lesson before its
+        # task settlement failed. Make it visible to the fresh scoped matcher
+        # on the safe retry without writing a second lesson.
+        db.commit()
+    else:
+        review_identity = canonical_sha256([fingerprint, [
+            [entry["id"], entry.get("edited_at")] for entry in previous
+        ]])
+        provenance = {
+            "kind": REVIEWED_FORMULA,
+            "guidance": guidance,
+            "guidance_fingerprint": fingerprint,
+            "output_currency": body.output_currency,
+            "output_role": body.output_role,
+            "actor_id": str(actor.id),
+            "agent_id": lesson_agent_id,
+            "workspace_id": actor.workspace_id,
+            "tenant_id": actor.tenant_id,
+            "source_run_id": run_id,
+            "source_step_id": body.source_step_id,
+            "resource_id": resource_id,
+            "source_version": version,
+        }
+        if body.output_unit is not None:
+            provenance["output_unit"] = body.output_unit
 
-    delivered = deliver_teacher_lesson(
-        db, str(agent.id), f"Reviewed workbook formula guidance [{review_identity[:24]}]",
-        topic="formula_guidance", teacher_agent_id="human_supervisor",
-        context={"task": body.task, "category": body.category},
-        workspace_id=actor.workspace_id,
-        provenance=provenance,
-    )
-    if delivered.get("status") not in ("ok", "duplicate"):
-        raise HTTPException(status_code=409, detail="Formula guidance could not be saved.")
-    lesson = next((entry for entry in matching_lessons() if not entry.get("edited_at")), {})
-    return {"status": delivered["status"], "lesson_id": lesson.get("id")}
+        delivered = deliver_teacher_lesson(
+            db, lesson_agent_id,
+            f"Reviewed workbook formula guidance [{review_identity[:24]}]",
+            topic="formula_guidance", teacher_agent_id="human_supervisor",
+            context={"task": body.task, "category": body.category},
+            workspace_id=actor.workspace_id,
+            provenance=provenance,
+        )
+        if delivered.get("status") not in ("ok", "duplicate"):
+            raise HTTPException(
+                status_code=409,
+                detail="Formula guidance could not be saved.")
+        delivered_status = delivered["status"]
+        # Commit the lesson before the assignment/task settlement so a
+        # failure of the latter leaves a reusable committed lesson and a
+        # safe duplicate retry.
+        db.commit()
+        lesson = next(
+            (entry for entry in matching_lessons()
+             if not entry.get("edited_at")), {})
+
+    lesson_id = lesson.get("id") if isinstance(lesson, Mapping) else None
+    response: Dict[str, Any] = {
+        "status": delivered_status,
+        "lesson_id": lesson_id,
+    }
+    open_questions = _open_quote_freight_questions(record)
+    follow_through: Optional[Dict[str, Any]] = None
+    if body.output_role == ROLE_FREIGHT_AMOUNT and lesson_id:
+        if not open_questions:
+            follow_through = None
+        elif len(open_questions) > 1:
+            follow_through = {
+                "status": "refused",
+                "reason": "ambiguous_quote_freight_question",
+            }
+        else:
+            try:
+                receipt = _settle_reviewed_formula_quote_freight(
+                    executor, run_id,
+                    expected_task_version=body.expected_task_version,
+                    source_step_id=body.source_step_id,
+                    resource_id=resource_id,
+                    source_version=version,
+                    lesson=lesson,
+                    rationale=(
+                        f"Apply approved workbook formula guidance lesson "
+                        f"{lesson_id} to quote freight"),
+                )
+            except _FormulaFollowThroughRefused as exc:
+                if exc.reason == "stale_task_version":
+                    raise HTTPException(
+                        status_code=409,
+                        detail="The assignment changed during review.",
+                    ) from None
+                follow_through = {
+                    "status": "refused",
+                    "reason": exc.reason,
+                    "message": exc.message,
+                }
+            except TaskLifecycleError as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "formula_followthrough_conflict",
+                        "message": (
+                            "Formula guidance was saved, but the assignment "
+                            "changed before it could be applied; retry is "
+                            "safe."),
+                        "lesson_id": lesson_id,
+                    },
+                ) from exc
+            else:
+                question_id = str(receipt.get("question_id") or "")
+                fact = receipt.get("fact") if isinstance(
+                    receipt.get("fact"), Mapping) else {}
+                audit_receipt = {
+                    "kind": "formula_guidance_followthrough",
+                    "rationale": (
+                        f"Approved workbook formula lesson {lesson_id} "
+                        f"resolved quote_freight question {question_id}"),
+                    "question_id": question_id,
+                    "resolved_question_ids": [question_id],
+                    "lesson_id": lesson_id,
+                    "lesson_revision": receipt.get("lesson_revision"),
+                    "fact_id": "freight",
+                    "authority_ref": fact.get("authority_ref"),
+                    "value": fact.get("value"),
+                    "currency": (
+                        (fact.get("validity") or {}).get("currency")
+                        if isinstance(fact.get("validity"), Mapping) else None
+                    ),
+                    "source_refs": copy.deepcopy(
+                        receipt.get("source_refs") or []),
+                    "source_run_id": run_id,
+                    "source_step_id": body.source_step_id,
+                    "resource_id": resource_id,
+                    "source_version": version,
+                    "approved_by": str(actor.id),
+                    "resolution": receipt.get("resolution"),
+                }
+                try:
+                    executor.lifecycle.runs.append_decision(
+                        run_id, audit_receipt)
+                except Exception as exc:  # noqa: BLE001 — facts stay durable
+                    logger.warning(
+                        "assignment %s: formula follow-through audit receipt "
+                        "not appended: %s", run_id, exc)
+                continuation_rounds: List[Dict[str, Any]] = []
+                continuation_error = None
+                try:
+                    await executor.resume(run_id)
+                    continuation_rounds = (
+                        await _continue_employee_after_answer(
+                            executor, run_id, actor, db))
+                except Exception as exc:  # noqa: BLE001 — settlement durable
+                    continuation_error = f"{type(exc).__name__}: {exc}"
+                    logger.warning(
+                        "assignment %s: formula follow-through continuation "
+                        "failed: %s", run_id, exc)
+                projection = executor.status(run_id)
+                follow_through = {
+                    "status": "resolved",
+                    "question_id": question_id,
+                    "lesson_id": lesson_id,
+                    "lesson_revision": receipt.get("lesson_revision"),
+                    "fact": copy.deepcopy(fact),
+                    "resolution": receipt.get("resolution"),
+                    "source_refs": copy.deepcopy(
+                        receipt.get("source_refs") or []),
+                    "continuation_rounds": continuation_rounds,
+                }
+                if continuation_error:
+                    follow_through["continuation_error"] = continuation_error
+                response.update({
+                    "follow_through": follow_through,
+                    "resolved_question_ids": [question_id],
+                    "question_id": question_id,
+                    "receipt": audit_receipt,
+                    "continuation_rounds": continuation_rounds,
+                    "assignment": projection,
+                })
+                return response
+    if follow_through is not None:
+        response["follow_through"] = follow_through
+    return response
 
 
 # ---------------------------------------------------------------------------
