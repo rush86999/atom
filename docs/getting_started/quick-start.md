@@ -166,6 +166,16 @@ planning model from the same provider. Selecting it clears the failed
 result and leaves your default unchanged. Run the sample again when
 you’re ready to use provider credits.
 
+Open **Try a task before delegating** to check a full conversation.
+Choose **Prepare a quote** and copy each prompt into the same fresh Chat.
+Check the provider and model on every reply. The first two drafts should
+contain only customer-facing details, even after you correct the price.
+For the unrelated request, look for a question to the mentor asking for
+the approved unit selling price. Keep review on if the model guesses a
+price, mentions private costs in a draft, or switches to an unverified
+model. The guide does not send messages or change approval settings.
+Sending the prompts in Chat can use provider credits.
+
 Before delegating real work, try two examples with known answers. Give
 the agent one complete request and one missing an essential fact. Check
 that it completes the first and asks for help on the second. If a local
