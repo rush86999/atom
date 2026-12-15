@@ -988,9 +988,26 @@ def _frame_with_inferred_headers(df):
 
     raw = df.copy()
     values = raw.to_numpy(dtype=object)
+
+    def _nonempty_texts(row):
+        texts = []
+        for value in row:
+            if value is None:
+                continue
+            try:
+                missing = bool(pd.isna(value))
+            except (TypeError, ValueError):
+                missing = False
+            if missing:
+                continue
+            text = str(value).strip()
+            if text:
+                texts.append(text)
+        return texts
+
     primary = None
     for index, row in enumerate(values[:12]):
-        nonempty = [str(value).strip() for value in row if str(value).strip()]
+        nonempty = _nonempty_texts(row)
         if len(nonempty) < 2:
             continue
         numeric = sum(
@@ -1007,7 +1024,7 @@ def _frame_with_inferred_headers(df):
         header_indices = [primary]
         for index in range(primary + 1, min(len(values), primary + 4)):
             row = values[index]
-            nonempty = [str(value).strip() for value in row if str(value).strip()]
+            nonempty = _nonempty_texts(row)
             if len(nonempty) < 2:
                 break
             numeric = sum(

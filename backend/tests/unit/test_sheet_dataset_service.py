@@ -316,6 +316,38 @@ def test_multi_row_headers_materialize_combined_schema():
     assert frame["Commercial Quantity"].tolist() == [12]
 
 
+def test_sparse_xlsx_ignores_empty_rows_and_title_banner_for_headers():
+    """Empty first row and a one-cell title banner are not headers: missing
+    XLSX cells must not stringify to 'nan' and win the header heuristic."""
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Quotes"
+    # Row 1 intentionally empty; row 2 is a one-cell title banner.
+    sheet["A2"] = "Acme Quotation"
+    sheet["A11"] = "Item Code"
+    sheet["B11"] = "Vendor"
+    sheet["R11"] = "Quote"       # 0-based column index 17
+    sheet["A12"] = "Q-001"
+    sheet["B12"] = "Beta LLC"
+    sheet["R12"] = 4321.5
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    result = _materialize(
+        content=buffer.getvalue(),
+        file_name="sparse-quotes.xlsx",
+        external_id="sparse-header",
+    )
+    assert result["status"] == "materialized"
+    (dataset,) = result["datasets"]
+    frame = pd.read_parquet(dataset["parquet_path"])
+    assert list(frame.columns)[17] == "Quote"
+    assert frame["Quote"].iloc[0] == 4321.5
+    assert frame[SHEET_ROW_COL].tolist() == [12]
+
+
 def test_header_normalization_blank_and_duplicate_names():
     """Direct unit of the header heuristic (pandas renames duplicates on
     read_excel, so exercising the normalizer itself is the honest test)."""
