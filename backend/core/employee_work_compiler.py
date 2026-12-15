@@ -640,6 +640,44 @@ def _is_catalog_quote(request: QuoteCalculationRequest) -> bool:
     return str(getattr(request, "mode", "workbook") or "workbook") == "catalog"
 
 
+_REQUESTED_QUOTE_LINES_KEYS = (
+    "requested_quote_lines",
+    "requester_quote_lines",
+    "quote_lines",
+)
+
+
+def _has_explicit_requester_quote_lines(
+    assignment: Mapping[str, Any],
+) -> bool:
+    """Detect authenticated requester demand stored under any provenance alias."""
+    provenance = assignment.get("provenance")
+    if not isinstance(provenance, Mapping):
+        return False
+    for key in _REQUESTED_QUOTE_LINES_KEYS:
+        record = provenance.get(key)
+        if record is None:
+            continue
+        if isinstance(record, Mapping):
+            line_fields = [
+                field for field in ("lines", "quote_lines") if field in record]
+            if not line_fields:
+                # Malformed demand must fail closed, never fall through to a
+                # row quote that could take quantities from source columns.
+                return True
+            for field in line_fields:
+                lines = record.get(field)
+                if not (isinstance(lines, list) and not lines):
+                    return True
+            continue
+        if isinstance(record, list) and not record:
+            continue
+        # Non-empty or malformed demand must fail closed, never fall through
+        # to a row quote that could take quantities from source columns.
+        return True
+    return False
+
+
 def _requested_catalog_quote_lines(
     assignment: Mapping[str, Any],
 ) -> List[Dict[str, Any]]:
@@ -650,11 +688,10 @@ def _requested_catalog_quote_lines(
             "catalog quote requires authenticated requested quote_lines in "
             "server-owned provenance")
     assignment_requester = str(provenance.get("requester_id") or "").strip()
-    record = provenance.get("requested_quote_lines")
-    if record is None:
-        record = provenance.get("requester_quote_lines")
-    if record is None:
-        record = provenance.get("quote_lines")
+    record = next((
+        provenance.get(key) for key in _REQUESTED_QUOTE_LINES_KEYS
+        if provenance.get(key) is not None
+    ), None)
     if record is None:
         raise WorkRequestCompileError(
             "catalog quote requires authenticated requested quote_lines; the "
@@ -966,6 +1003,13 @@ def _quote_patch(
     if catalog:
         current_price_scope = None
     else:
+        if _has_explicit_requester_quote_lines(assignment):
+            raise WorkRequestCompileError(
+                "authenticated requester supplied explicit quote_lines; a "
+                "non-catalog row quote may not replace requester quantities "
+                "with source spreadsheet fields. Retry in catalog mode with "
+                "an explicit price_lookup mapping; never take quantity from "
+                "source rows.")
         request, current_price_scope = _select_scoped_quote_source(
             request, assignment)
     result = _step_result(assignment, request.source_step_id)

@@ -1823,3 +1823,63 @@ def test_document_reply_quote_patch_compiles_local_draft_without_send(tmp_path):
     assert draft.get("send_authority") is None
 
     PlanPatchProposal.model_validate(patch)
+
+
+@pytest.mark.parametrize("alias", [
+    "requested_quote_lines", "requester_quote_lines", "quote_lines",
+])
+@pytest.mark.parametrize("requested_output", [None, "document_reply"])
+def test_non_catalog_quote_cannot_take_quantity_from_source_with_requester_lines(
+        tmp_path, alias, requested_output):
+    read = _verified_quote_evidence()
+    # The sheet's numeric Qty=300 is irrelevant: the authenticated requester
+    # supplied exact item X with quantity 1.
+    read["result"]["rows"] = [{
+        "Item": "X", "Qty": 300, "Price": "10.00", "Currency": "USD",
+    }]
+    read["result"]["schema"] = [
+        {"column": column} for column in ("Item", "Qty", "Price", "Currency")]
+    line = {
+        "item_id": "X", "quantity": "1", "unit": "each",
+        "price_basis": "contract", "pack_size": 1, "currency": "USD",
+    }
+    if alias == "quote_lines":
+        record = [line]
+    elif alias == "requester_quote_lines":
+        record = {"requester_id": "employee-1", "quote_lines": [line]}
+    else:
+        record = {"requester_id": "employee-1", "lines": [line]}
+    provenance = {"requester_id": "employee-1", alias: record}
+    quote_document = tmp_path / "customer-quote.docx"
+    if requested_output == "document_reply":
+        provenance.update({
+            "requested_output": "document_reply",
+            "requested_output_path": str(quote_document),
+            "requested_output_deliverable_id": "customer-quote",
+            "requested_reply_step_id": "requested-reply-draft",
+            "requested_reply_deliverable_id": "del-requested-reply",
+        })
+    assignment = _quote_assignment(_terms_teaching(), read=read)
+    assignment["provenance"] = provenance
+    request = _quote_request().model_copy(update={
+        "columns": QuoteColumns(
+            item_id="Item", quantity="Qty", unit_price="Price",
+            currency="Currency"),
+    })
+
+    with pytest.raises(
+            WorkRequestCompileError,
+            match=r"catalog mode.*price_lookup.*never take quantity from source"):
+        compile_work_request_patch(request, assignment, context={})
+    assert not quote_document.exists()
+
+
+def test_row_quote_without_requester_demand_still_compiles():
+    patch = compile_work_request_patch(
+        _quote_request(), _quote_assignment(_terms_teaching()), context={})
+    assert any(
+        step["adapter"] == "quote.lines_from_rows"
+        for step in patch["add_steps"])
+    assert any(
+        step["adapter"] == "quote.calculate"
+        for step in patch["add_steps"])
