@@ -1657,6 +1657,28 @@ class _NoRankedChatReply(ValueError):
         }
 
 
+class _UseRegisteredChatCompletion(Exception):
+    """Signal that the primary route is a workspace-registered local chat model."""
+
+
+def _is_registered_local_chat_primary(handler, provider, model):
+    served_models = getattr(handler, "_local_served_models", None)
+    if not callable(served_models):
+        return False
+    models = served_models(provider)
+    if not isinstance(models, list) or model not in models:
+        return False
+    local_routes = getattr(handler, "_local_routes", None)
+    if not isinstance(local_routes, dict):
+        return False
+    route = local_routes.get(model)
+    if not isinstance(route, dict):
+        return False
+    if route.get("provider_key") != provider:
+        return False
+    return route.get("supports_streaming") is not True
+
+
 async def _rank_chat_reply_routes(service, scope, messages, estimated_tokens):
     """Rank chat reply routes for the scoped workspace and return
     (primary, fallbacks), keeping up to three unique-model routes."""
@@ -1690,6 +1712,13 @@ async def _rank_chat_reply_routes(service, scope, messages, estimated_tokens):
     if not routes:
         raise _NoRankedChatReply(
             "No eligible chat reply routes available"
+        )
+    primary_provider, primary_model = routes[0]
+    if _is_registered_local_chat_primary(
+        handler, primary_provider, primary_model
+    ):
+        raise _UseRegisteredChatCompletion(
+            "Primary route is a workspace-registered local chat model"
         )
     return routes[0], routes[1:3]
 
@@ -2036,6 +2065,22 @@ def _apply_model_busy_envelope(
     response["failure_reason"] = "model_busy"
     response.pop("recovery_url", None)
     return response
+
+
+def _provider_failure_frame_response(text):
+    """Project the exact provider-failure frame as a retryable failure."""
+    if _normalize_model_busy_text(text) != _PROVIDER_FAILURE_STREAM_ERROR_TEXT:
+        return None
+    return {
+        "success": False,
+        "content": (
+            "The available models could not complete this reply. "
+            "Please try again."
+        ),
+        "model": None,
+        "provider": None,
+        "provider_stream_failed": True,
+    }
 
 
 #: Exact TYPED setup reasons the LLM layer reports when no provider can serve
@@ -19761,6 +19806,17 @@ class ChatOrchestrator:
                 _apply_model_busy_envelope(response)
             elif (
                 isinstance(ai_response, dict)
+                and ai_response.get("provider_stream_failed")
+                and not ai_response.get("budget_failure")
+                and not budget_failure and not _terminal_outcome
+                and not _agent_done
+            ):
+                response["success"] = False
+                response["error_code"] = "provider_stream_failed"
+                response["failure_reason"] = "provider_stream_failed"
+                response.pop("recovery_url", None)
+            elif (
+                isinstance(ai_response, dict)
                 and ai_response.get("no_suitable_configured_model")
                 and not ai_response.get("budget_failure")
                 and not locals().get("budget_failure")
@@ -29147,6 +29203,13 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
             # as a sticky hint to the routing layer.
             if sticky_hint:
                 extra_kwargs["sticky_hint"] = sticky_hint
+            if (
+                forced_model in (None, "auto")
+                and not images
+                and not _review_contract_active
+                and not _review_ask
+            ):
+                extra_kwargs["capability_profile"] = "chat_reply"
             if _is_derivation_ask:
                 # A derivation reply is a short transcription, so the cap is
                 # not there to shorten it — it bounds the HIDDEN reasoning the
@@ -29504,6 +29567,11 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                 "reasoning": _turn_reasoning,
                                 "model_busy": True,
                             }
+                        _provider_failure_response = (
+                            _provider_failure_frame_response(_full)
+                        )
+                        if _provider_failure_response is not None:
+                            return _provider_failure_response
                         # GROUNDING GUARD: a streamed reply that denies having
                         # data contradicts the LIVE TOOL RESULT injected above
                         # (model-quality wobble, observed live). One grounded
@@ -30056,6 +30124,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         _stream_zero_visible = True
                 except _NoRankedChatReply as exc:
                     return exc.as_response()
+                except _UseRegisteredChatCompletion:
+                    logger.debug("Using registered local chat completion without streaming")
                 except Exception as stream_err:
                     if _is_model_busy_stream_error(stream_err):
                         # The transport surfaced the reserved busy frame as
@@ -30145,6 +30215,15 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             ),
                             timeout=_ns_left,
                         )
+                        if (
+                            _ns_kwargs.get("capability_profile") == "chat_reply"
+                            and isinstance(response_data, dict)
+                            and response_data.get("success") is False
+                            and isinstance(response_data.get("failure"), dict)
+                            and response_data["failure"].get("reason") == "no_dispatchable_candidates"
+                            and response_data["failure"].get("routing") == "empty_ranked_pool"
+                        ):
+                            return _NoRankedChatReply().as_response()
                         if _review_contract_active:
                             _capture_review_payload(
                                 "output_nonstream",

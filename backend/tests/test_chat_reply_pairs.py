@@ -4,6 +4,7 @@ import pytest
 
 from integrations.chat_orchestrator import (
     _NoRankedChatReply,
+    _UseRegisteredChatCompletion,
     _rank_chat_reply_routes,
 )
 
@@ -157,3 +158,89 @@ def test_missing_handler_raises_ordinary_value_error():
 
     assert type(exc_info.value) is ValueError
     assert not isinstance(exc_info.value, _NoRankedChatReply)
+
+
+def test_registered_local_primary_without_streaming_flag_uses_completion():
+    handler = FakeHandler([("local_ws", "local-model")])
+    handler._local_served_models = (
+        lambda provider: ["local-model"] if provider == "local_ws" else None
+    )
+    handler._local_routes = {
+        "local-model": {"provider_key": "local_ws"},
+    }
+    service = FakeService(handler)
+    scope = {"workspace_id": "workspace-1", "tenant_id": "tenant-2"}
+
+    with pytest.raises(_UseRegisteredChatCompletion) as exc_info:
+        run_rank(service, scope, [{"content": "hello"}], 1200)
+
+    error = exc_info.value
+    assert type(error) is _UseRegisteredChatCompletion
+    assert isinstance(error, Exception)
+    assert not isinstance(error, _NoRankedChatReply)
+    assert not isinstance(error, ValueError)
+
+
+def test_registered_local_primary_with_streaming_true_returns_route():
+    handler = FakeHandler([("local_ws", "local-model")])
+    handler._local_served_models = (
+        lambda provider: ["local-model"] if provider == "local_ws" else None
+    )
+    handler._local_routes = {
+        "local-model": {
+            "provider_key": "local_ws",
+            "supports_streaming": True,
+        },
+    }
+    service = FakeService(handler)
+    scope = {"workspace_id": "workspace-1", "tenant_id": "tenant-2"}
+
+    primary, fallbacks = run_rank(
+        service, scope, [{"content": "hello"}], 1200
+    )
+
+    assert primary == ("local_ws", "local-model")
+    assert fallbacks == []
+
+
+def test_registered_local_primary_with_nonmatching_provider_returns_route():
+    handler = FakeHandler([("local_ws", "local-model")])
+    handler._local_served_models = (
+        lambda provider: ["local-model"] if provider == "local_ws" else None
+    )
+    handler._local_routes = {
+        "local-model": {"provider_key": "local_other"},
+    }
+    service = FakeService(handler)
+    scope = {"workspace_id": "workspace-1", "tenant_id": "tenant-2"}
+
+    primary, fallbacks = run_rank(
+        service, scope, [{"content": "hello"}], 1200
+    )
+
+    assert primary == ("local_ws", "local-model")
+    assert fallbacks == []
+
+
+def test_registered_local_backup_does_not_change_primary_route():
+    handler = FakeHandler(
+        [
+            ("provider-a", "model-a"),
+            ("local_ws", "local-model"),
+        ]
+    )
+    handler._local_served_models = (
+        lambda provider: ["local-model"] if provider == "local_ws" else None
+    )
+    handler._local_routes = {
+        "local-model": {"provider_key": "local_ws"},
+    }
+    service = FakeService(handler)
+    scope = {"workspace_id": "workspace-1", "tenant_id": "tenant-2"}
+
+    primary, fallbacks = run_rank(
+        service, scope, [{"content": "hello"}], 1200
+    )
+
+    assert primary == ("provider-a", "model-a")
+    assert fallbacks == [("local_ws", "local-model")]

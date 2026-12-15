@@ -8513,6 +8513,7 @@ class BYOKHandler:
         # passed, and its existing SDK timeout is capped to the remaining
         # budget with automatic SDK retries disabled for that call.
         caller_deadline: Optional[float] = None,
+        capability_profile: Optional[str] = None,
     ) -> str:
         """
         Generate a response using cost-optimized provider routing.
@@ -8745,6 +8746,7 @@ class BYOKHandler:
                 # lossy image-description pass or hard-pinned GPT-4o, which a
                 # BYOK user without an OpenAI key cannot call.
                 required_capability=("vision" if requires_vision else None),
+                **({"capability_profile": capability_profile} if capability_profile is not None else {}),
             )
 
             # --- LKGP (Last-Known-Good-Path) sticky boost ---
@@ -8880,7 +8882,7 @@ class BYOKHandler:
                             "options. Defaulting to GPT-4o.")
                         options = [("openai", "gpt-4o")]
             
-            if not options and self._local_only_active():
+            if not options and self._local_only_active() and capability_profile is None:
                 # MIRROR THE STREAMING PATH'S ABSOLUTE FALLBACK (2026-10-27):
                 # stream_completion gets its route from get_optimal_provider,
                 # which walks the same configured providers after an empty
@@ -9596,7 +9598,7 @@ class BYOKHandler:
                     # gateways serve the same model families from one key; a
                     # budget error on one tier shouldn't kill the request when
                     # another tier works.
-                    if provider_id in {"opencode-go", "opencode", "zen", "openrouter"} and _is_insufficient_balance_error(attempt_err):
+                    if provider_id in {"opencode-go", "opencode", "zen", "openrouter"} and _is_insufficient_balance_error(attempt_err) and capability_profile is None:
                         if provider_id in {"opencode-go", "opencode", "zen"}:
                             fallback_chain = _opencode_free_tier_fallbacks(model)
                         else:
@@ -9914,6 +9916,7 @@ class BYOKHandler:
                         provider_id == "opencode-go"
                         and _is_opencode_free_model(model)
                         and _is_insufficient_balance_error(attempt_err)
+                        and capability_profile is None
                     ):
                         paid_model = _opencode_paid_fallback_model(model)
                         if paid_model and paid_model != model:
@@ -10073,7 +10076,7 @@ class BYOKHandler:
                     p for p, _ in options
                 } | set(failed_providers)
                 _sweep: List[tuple] = []
-                for p in self.clients.keys():
+                for p in (() if capability_profile is not None else self.clients.keys()):
                     if p in _attempted or self._provider_cooldown_active(p):
                         continue
                     _catalog_obj = get_provider_model_catalog()
