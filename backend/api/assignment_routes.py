@@ -23,7 +23,13 @@ from core.local_paths import resolve_local_path
 
 from fastapi import Depends, HTTPException, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import (
+    BaseModel,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -46,6 +52,7 @@ from core.employee_proposal import (
     propose_employee_work,
     validate_employee_proposal,
 )
+from core.employee_work_requests import QuoteLine
 from core.assignment_plan import (
     StepInputError,
     canonical_sha256,
@@ -226,10 +233,61 @@ class EmployeeObjectiveStart(BaseModel):
     teaching_terms: Dict[str, Any] = {}
     requested_output: Optional[str] = None
     use_model: bool = True
+    #: Optional immutable requester demand lines. Each line follows the
+    #: existing manual price_lookup line contract and never carries price,
+    #: source or evidence fields; the server persists only accepted values
+    #: with the authenticated requester on the assignment provenance.
+    quote_lines: List[QuoteLine] = Field(default_factory=list)
+    #: Optional explicit requester confirmation of the currency applicable to
+    #: quote_lines when the verified price source has no standalone currency
+    #: column. This is requester-owned provenance, never a model input.
+    confirmed_price_currency: Optional[str] = None
     #: Reference to a SERVER-registered repeat task; the scope is resolved
     #: server-side only (see ``_registered_workload_scope``) and stamped
     #: only when the objective restates the registered workload.
     registered_task_id: Optional[str] = None
+
+    @field_validator("quote_lines")
+    @classmethod
+    def _unique_quote_lines(cls, lines: List[QuoteLine]) -> List[QuoteLine]:
+        seen = set()
+        for line in lines or []:
+            if line.item_id in seen:
+                raise ValueError(
+                    f"duplicate quote line item_id {line.item_id!r}")
+            seen.add(line.item_id)
+        return lines
+
+    @field_validator("confirmed_price_currency", mode="before")
+    @classmethod
+    def _exact_confirmed_price_currency(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        if (not isinstance(value, str) or len(value) != 3
+                or any(not ("A" <= character <= "Z") for character in value)):
+            raise ValueError(
+                "confirmed_price_currency must be exactly three uppercase "
+                "ASCII letters")
+        return value
+
+    @model_validator(mode="after")
+    def _confirmed_currency_matches_quote_lines(
+            self) -> "EmployeeObjectiveStart":
+        confirmed = self.confirmed_price_currency
+        if confirmed is None:
+            return self
+        if not self.quote_lines:
+            raise ValueError(
+                "confirmed_price_currency requires quote_lines")
+        mismatched = [
+            line.item_id for line in self.quote_lines
+            if line.currency != confirmed
+        ]
+        if mismatched:
+            raise ValueError(
+                "confirmed_price_currency does not match quote_lines "
+                f"currency for {mismatched}")
+        return self
 
 
 class EmployeeAdvance(BaseModel):
@@ -1017,6 +1075,75 @@ def _resolve_objective_sources(
                 status_code=exc.status,
                 detail={"error": exc.code, "message": str(exc)})
     return resolved
+
+
+def _accepted_requested_quote_lines(
+    body: "EmployeeObjectiveStart", current_user: User,
+) -> Optional[Dict[str, Any]]:
+    """Validate and seal requester demand lines with the authenticated actor.
+
+    Only the accepted manual price-lookup line fields are persisted. Any
+    price, source reference, evidence or other injected field fails closed,
+    and duplicates are refused before the plan or launch record is written.
+    """
+    raw_lines = list(getattr(body, "quote_lines", None) or [])
+    confirmed_currency = getattr(body, "confirmed_price_currency", None)
+    if not raw_lines:
+        if confirmed_currency is not None:
+            raise HTTPException(
+                status_code=422,
+                detail="confirmed_price_currency requires quote_lines")
+        return None
+    accepted: List[Dict[str, Any]] = []
+    seen = set()
+    for index, raw in enumerate(raw_lines):
+        try:
+            line = (
+                raw if isinstance(raw, QuoteLine)
+                else QuoteLine.model_validate(raw))
+        except Exception as exc:  # noqa: BLE001 - schema boundary
+            raise HTTPException(
+                status_code=422,
+                detail=f"quote_lines[{index}] is invalid: {exc}") from exc
+        if line.item_id in seen:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"duplicate quote_lines item_id {line.item_id!r}"))
+        seen.add(line.item_id)
+        accepted.append(line.manual_line())
+    if len(accepted) > 500:
+        raise HTTPException(
+            status_code=422,
+            detail="at most 500 quote_lines are accepted")
+    if confirmed_currency is not None:
+        if (not isinstance(confirmed_currency, str)
+                or len(confirmed_currency) != 3
+                or any(not ("A" <= character <= "Z")
+                       for character in confirmed_currency)):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "confirmed_price_currency must be exactly three "
+                    "uppercase ASCII letters"))
+        mismatched = [
+            line["item_id"] for line in accepted
+            if line["currency"] != confirmed_currency
+        ]
+        if mismatched:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "confirmed_price_currency "
+                    f"{confirmed_currency!r} does not match quote_lines "
+                    f"currency for {mismatched}"))
+    sealed: Dict[str, Any] = {
+        "requester_id": current_user.id,
+        "lines": accepted,
+    }
+    if confirmed_currency is not None:
+        sealed["confirmed_price_currency"] = confirmed_currency
+    return sealed
 
 
 @router.get("/connected-reads")
@@ -3005,6 +3132,11 @@ async def _prepare_employee_objective(body, current_user, db):
                 "requested_output must be document or presentation for "
                 "employee-decided artifact work"))
 
+    requested_quote_lines = _accepted_requested_quote_lines(
+        body, current_user)
+    confirmed_price_currency = (
+        requested_quote_lines.get("confirmed_price_currency")
+        if requested_quote_lines else None)
     initial_wait_allowed = body.idempotency_key is not None
     action_views = _employee_action_views(body.authorized_actions)
     has_explicit_connected_read = any(
@@ -3058,6 +3190,10 @@ async def _prepare_employee_objective(body, current_user, db):
         authorized_actions=body.authorized_actions,
         action_views=action_views,
         budget=body.budget or {},
+        quote_lines=(
+            requested_quote_lines["lines"]
+            if requested_quote_lines else None),
+        confirmed_price_currency=confirmed_price_currency,
     )
     llm = (_employee_llm(current_user, db)
            if body.use_model and (resolved_sources or has_explicit_connected_read) else None)
@@ -3168,6 +3304,13 @@ async def _prepare_employee_objective(body, current_user, db):
             "source_fingerprint": source_fingerprint(resolved_sources),
             "objective_identities": objective_identity_hints(
                 body.objective),
+            **({
+                "requested_quote_lines": requested_quote_lines,
+                "quote_lines": [
+                    dict(line) for line in requested_quote_lines["lines"]],
+                **({"confirmed_price_currency": confirmed_price_currency}
+                   if confirmed_price_currency else {}),
+            } if requested_quote_lines else {}),
         },
         workload_scope=_registered_workload_scope(
             body.registered_task_id, body.objective),

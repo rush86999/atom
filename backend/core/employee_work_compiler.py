@@ -46,13 +46,24 @@ from core.employee_work_requests import (
     AwaitEvidenceRequest,
     InvoiceReconciliationRequest,
     QuoteCalculationRequest,
+    QuoteLine,
     ReviewedQuantityCalculationRequest,
 )
 from core.quote_discount import (
     discount_rules_from_text,
     discount_source_ref,
 )
-from core.quote_rows import current_quote_rows
+from core.quote_rows import (
+    _exact_currency_code,
+    _header_currency_codes_and_field_key,
+    _obvious_currency_header,
+    current_quote_rows,
+    is_quote_price_candidate,
+    price_date_columns,
+    price_status_columns,
+    price_term_columns,
+    repeated_columns,
+)
 from core.formula_output_contract import ROLE_REPLENISHMENT_QUANTITY
 from core.reviewed_formula_terms import current_reviewed_quantity
 from core.reviewed_quantity_request import (
@@ -625,18 +636,398 @@ def _select_scoped_quote_source(
     }), scope
 
 
-def _quote_patch(
+def _is_catalog_quote(request: QuoteCalculationRequest) -> bool:
+    return str(getattr(request, "mode", "workbook") or "workbook") == "catalog"
 
+
+def _requested_catalog_quote_lines(
+    assignment: Mapping[str, Any],
+) -> List[Dict[str, Any]]:
+    """Read immutable requester demand from server-owned provenance only."""
+    provenance = assignment.get("provenance")
+    if not isinstance(provenance, Mapping):
+        raise WorkRequestCompileError(
+            "catalog quote requires authenticated requested quote_lines in "
+            "server-owned provenance")
+    assignment_requester = str(provenance.get("requester_id") or "").strip()
+    record = provenance.get("requested_quote_lines")
+    if record is None:
+        record = provenance.get("requester_quote_lines")
+    if record is None:
+        record = provenance.get("quote_lines")
+    if record is None:
+        raise WorkRequestCompileError(
+            "catalog quote requires authenticated requested quote_lines; the "
+            "requester did not supply an exact line set")
+    if isinstance(record, Mapping):
+        stored_requester = str(record.get("requester_id") or "").strip()
+        raw_lines = record.get("lines")
+        if raw_lines is None:
+            raw_lines = record.get("quote_lines")
+    elif isinstance(record, list):
+        stored_requester = assignment_requester
+        raw_lines = record
+    else:
+        raise WorkRequestCompileError(
+            "requested quote_lines provenance is invalid")
+    if not stored_requester:
+        raise WorkRequestCompileError(
+            "requested quote_lines have no authenticated requester")
+    if assignment_requester and stored_requester != assignment_requester:
+        raise WorkRequestCompileError(
+            "requested quote_lines requester does not match the "
+            "authenticated assignment requester")
+    if not isinstance(raw_lines, list) or not raw_lines:
+        raise WorkRequestCompileError(
+            "catalog quote requires at least one exact requested quote line")
+    if len(raw_lines) > 500:
+        raise WorkRequestCompileError(
+            "catalog quote accepts at most 500 requested quote lines")
+    lines: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for index, raw in enumerate(raw_lines):
+        if not isinstance(raw, Mapping):
+            raise WorkRequestCompileError(
+                f"requested quote_lines[{index}] must be an object")
+        try:
+            parsed = QuoteLine.model_validate(dict(raw))
+        except Exception as exc:  # noqa: BLE001 - schema boundary
+            raise WorkRequestCompileError(
+                f"requested quote_lines[{index}] is invalid: {exc}") from exc
+        if parsed.item_id in seen:
+            raise WorkRequestCompileError(
+                f"requested quote_lines contain duplicate item {parsed.item_id!r}")
+        seen.add(parsed.item_id)
+        lines.append(parsed.manual_line())
+    return lines
+
+
+def _requested_confirmed_price_currency(
+    assignment: Mapping[str, Any],
+) -> Optional[str]:
+    """Read requester currency confirmation from server-owned provenance only."""
+    provenance = assignment.get("provenance")
+    if not isinstance(provenance, Mapping):
+        return None
+    record = provenance.get("requested_quote_lines")
+    if record is None:
+        record = provenance.get("requester_quote_lines")
+    candidates = []
+    if isinstance(record, Mapping) and "confirmed_price_currency" in record:
+        candidates.append(record.get("confirmed_price_currency"))
+    if "confirmed_price_currency" in provenance:
+        candidates.append(provenance.get("confirmed_price_currency"))
+    if not candidates:
+        return None
+    accepted = []
+    for raw in candidates:
+        if not _exact_currency_code(raw):
+            raise WorkRequestCompileError(
+                "requested confirmed price currency must be exactly three "
+                "uppercase ASCII letters")
+        if raw not in accepted:
+            accepted.append(raw)
+    if len(accepted) != 1:
+        raise WorkRequestCompileError(
+            "requested confirmed price currency conflicts across provenance")
+    return accepted[0]
+
+
+def _catalog_quote_mapping(
+    request: QuoteCalculationRequest, result: Mapping[str, Any],
+) -> Dict[str, str]:
+    """Resolve only explicit price_lookup columns; never guess values."""
+    raw_lookup = getattr(request, "price_lookup", None)
+    if raw_lookup is None:
+        raise WorkRequestCompileError(
+            "catalog quote requires an explicit price_lookup mapping")
+    values = (
+        raw_lookup.model_dump(exclude_none=True)
+        if hasattr(raw_lookup, "model_dump") else dict(raw_lookup))
+    if "confirmed_price_currency" in values:
+        raise WorkRequestCompileError(
+            "confirmed_price_currency is requester-owned provenance, not a "
+            "model price_lookup field")
+    item_column = str(values.get("item_column") or "").strip()
+    price_column = str(values.get("price_column") or "").strip()
+    currency_column = str(values.get("currency_column") or "").strip()
+    mapping = {
+        "item_column": item_column,
+        "price_column": price_column,
+    }
+    if currency_column:
+        mapping["currency_column"] = currency_column
+    columns = [item_column, price_column] + (
+        [currency_column] if currency_column else [])
+    if (not item_column or not price_column
+            or len(set(columns)) != len(columns)):
+        raise WorkRequestCompileError(
+            "catalog price_lookup requires distinct item and price columns "
+            "and an optional distinct currency column")
+    real_columns = _columns(result)
+    real_set = set(real_columns)
+    missing_columns = [
+        column for column in columns if column not in real_set]
+    if missing_columns:
+        raise WorkRequestCompileError(
+            "catalog quote mapping names column(s) absent from the accepted "
+            f"source schema: {missing_columns}")
+    if not is_quote_price_candidate(price_column, real_columns):
+        raise WorkRequestCompileError(
+            "catalog quote price column is not an approved selling price: "
+            f"{price_column!r}")
+    return mapping
+
+
+def _validate_confirmed_catalog_source(
+    mapping: Mapping[str, str],
+    result: Mapping[str, Any],
+    lines: Sequence[Mapping[str, Any]],
+    confirmed_currency: str,
+) -> None:
+    """Apply the verified quote_rows confirmed-currency conflict rules."""
+    if not _exact_currency_code(confirmed_currency):
+        raise WorkRequestCompileError(
+            "requested confirmed price currency must be exactly three "
+            "uppercase ASCII letters")
+    mismatched = [
+        str(line.get("item_id")) for line in lines
+        if str(line.get("currency") or "").strip().upper() != confirmed_currency
+    ]
+    if mismatched:
+        raise WorkRequestCompileError(
+            f"requested confirmed price currency {confirmed_currency!r} "
+            f"conflicts with requested quote lines currency for {mismatched}; "
+            "the confirmation does not match every requested line")
+    real_columns = _columns(result)
+    obvious_currency_columns = [
+        column for column in real_columns
+        if _obvious_currency_header(column)
+    ]
+    if obvious_currency_columns:
+        raise WorkRequestCompileError(
+            "requested confirmed price currency cannot be used when the "
+            "verified price read has an obvious Currency or Currency Code "
+            f"column {obvious_currency_columns!r}; use price_lookup."
+            "currency_column")
+    price_column = mapping["price_column"]
+    price_currency_codes, _ = _header_currency_codes_and_field_key(
+        price_column)
+    if (price_currency_codes
+            and set(price_currency_codes) != {confirmed_currency}):
+        raise WorkRequestCompileError(
+            f"price column {price_column!r} lists "
+            f"{', '.join(price_currency_codes)}, which conflicts with and does "
+            f"not match the requested confirmed price currency "
+            f"{confirmed_currency}")
+
+
+def _catalog_source_identity(
+    assignment: Mapping[str, Any], step_id: str, result: Mapping[str, Any],
+) -> tuple[str, str, Dict[str, Any]]:
+    """Validate the named verified price read and build its proof identity."""
+    verification = result.get("verification")
+    if (not isinstance(verification, Mapping)
+            or str(verification.get("status") or "").strip() != "verified"):
+        raise WorkRequestCompileError(
+            f"catalog quote source step {step_id!r} does not carry verified "
+            "price proof")
+    rows = result.get("rows")
+    if not isinstance(rows, list) or not rows:
+        raise WorkRequestCompileError(
+            f"catalog quote source step {step_id!r} returned no price rows")
+    if "truncated" in result and result.get("truncated") is not False:
+        raise WorkRequestCompileError(
+            f"catalog quote source step {step_id!r} is truncated")
+    if "coverage" in result:
+        coverage = result.get("coverage")
+        if not isinstance(coverage, Mapping) or coverage.get("complete") is not True:
+            raise WorkRequestCompileError(
+                f"catalog quote source step {step_id!r} does not cover every "
+                "requested price row")
+    if "matched_count" in result:
+        matched_count = result.get("matched_count")
+        if type(matched_count) is not int or matched_count != len(rows):
+            raise WorkRequestCompileError(
+                f"catalog quote source step {step_id!r} row count is "
+                "incomplete")
+    step = step_by_id(dict(assignment), step_id) or {}
+    if str(step.get("adapter") or "") != "dataset.read":
+        raise WorkRequestCompileError(
+            f"catalog quote source step {step_id!r} is not a verified "
+            "dataset.read price source")
+    inputs = step.get("inputs") if isinstance(
+        step.get("inputs"), Mapping) else {}
+    binding = inputs.get("resource_binding") if isinstance(
+        inputs.get("resource_binding"), Mapping) else {}
+    result_source = result.get("source") if isinstance(
+        result.get("source"), Mapping) else {}
+    resource_id = str(
+        verification.get("resource_id") or result.get("resource_id")
+        or result_source.get("resource_id")
+        or binding.get("resource_id") or "").strip()
+    version = str(
+        verification.get("version") or result.get("source_version")
+        or result.get("version") or result_source.get("source_version")
+        or result_source.get("version")
+        or binding.get("source_version") or binding.get("version")
+        or "").strip()
+    if not resource_id or not version:
+        raise WorkRequestCompileError(
+            f"catalog quote source step {step_id!r} has no verified resource "
+            "binding or source version")
+    for value in (
+            verification.get("resource_id"), result.get("resource_id"),
+            result_source.get("resource_id")):
+        if value not in (None, "") and str(value).strip() != resource_id:
+            raise WorkRequestCompileError(
+                f"catalog quote source step {step_id!r} has conflicting "
+                "resource identity")
+    for value in (
+            verification.get("version"), result.get("source_version"),
+            result.get("version"), result_source.get("source_version"),
+            result_source.get("version")):
+        if value not in (None, "") and str(value).strip() != version:
+            raise WorkRequestCompileError(
+                f"catalog quote source step {step_id!r} has conflicting "
+                "source versions")
+    sheet = str(
+        verification.get("sheet") or result.get("sheet")
+        or result_source.get("sheet") or binding.get("sheet") or "").strip()
+    reference = _evidence_source_ref(result)
+    sha256 = str(
+        result.get("sha256") or result.get("content_sha256")
+        or result_source.get("sha256") or result_source.get("content_sha256")
+        or reference.get("sha256") or "").strip()
+    source_binding = {
+        key: value for key, value in {
+            "resource_id": resource_id,
+            "source_version": version,
+            "version": version,
+            "sha256": sha256,
+            "sheet": sheet,
+        }.items() if value
+    }
+    return resource_id, version, source_binding
+
+
+def _require_catalog_price_rows(
+    lines: Sequence[Mapping[str, Any]],
+    result: Mapping[str, Any],
+    mapping: Mapping[str, str],
+) -> None:
+    """Require the verified read to contain the complete exact line set."""
+    rows = result.get("rows")
+    if not isinstance(rows, list) or not rows:
+        raise WorkRequestCompileError(
+            "catalog quote requires a complete verified price read")
+    item_column = mapping["item_column"]
+    rows_by_item: Dict[str, Mapping[str, Any]] = {}
+    for index, row in enumerate(rows):
+        if not isinstance(row, Mapping):
+            raise WorkRequestCompileError(
+                f"verified price row {index + 1} is not an object")
+        raw_item = row.get(item_column)
+        if not isinstance(raw_item, str) or not raw_item:
+            raise WorkRequestCompileError(
+                f"verified price row {index + 1} has no exact string "
+                f"{item_column!r} item")
+        if raw_item in rows_by_item:
+            raise WorkRequestCompileError(
+                f"verified price read contains duplicate item {raw_item!r}")
+        rows_by_item[raw_item] = row
+    missing = [
+        str(line.get("item_id")) for line in lines
+        if str(line.get("item_id")) not in rows_by_item
+    ]
+    if missing:
+        raise WorkRequestCompileError(
+            "verified price read is missing requested item(s) "
+            f"{missing}; catalog quote requires the complete exact line set")
+    required_columns = [mapping["price_column"]]
+    if mapping.get("currency_column"):
+        required_columns.append(mapping["currency_column"])
+    for line in lines:
+        item_id = str(line.get("item_id"))
+        row = rows_by_item[item_id]
+        for column in required_columns:
+            if column not in row:
+                raise WorkRequestCompileError(
+                    f"verified price row for {item_id!r} is missing column "
+                    f"{column!r}")
+
+
+def _quote_patch(
     request: QuoteCalculationRequest,
     assignment: Mapping[str, Any],
     context: Mapping[str, Any],
 ) -> Dict[str, Any]:
-    request, current_price_scope = _select_scoped_quote_source(
-        request, assignment)
+    catalog = _is_catalog_quote(request)
+    if catalog:
+        current_price_scope = None
+    else:
+        request, current_price_scope = _select_scoped_quote_source(
+            request, assignment)
     result = _step_result(assignment, request.source_step_id)
     # Governed business operations always require verified evidence; this is
     # a server policy, not a model-selectable option.
     _require_verified(assignment, request.source_step_id)
+    catalog_lines: List[Dict[str, Any]] = []
+    catalog_mapping: Dict[str, str] = {}
+    catalog_lookup: Dict[str, Any] = {}
+    catalog_binding: Dict[str, Any] = {}
+    confirmed_currency: Optional[str] = None
+    if catalog:
+        catalog_lines = _requested_catalog_quote_lines(assignment)
+        confirmed_currency = _requested_confirmed_price_currency(assignment)
+        catalog_mapping = _catalog_quote_mapping(request, result)
+        if "currency_column" in catalog_mapping:
+            if confirmed_currency is not None:
+                raise WorkRequestCompileError(
+                    "requested confirmed price currency cannot be combined "
+                    "with price_lookup.currency_column; choose one currency "
+                    "authority")
+        else:
+            if confirmed_currency is None:
+                raise WorkRequestCompileError(
+                    "catalog price_lookup with no currency_column requires an "
+                    "explicit requester confirmed_price_currency in "
+                    "server-owned provenance")
+            _validate_confirmed_catalog_source(
+                catalog_mapping, result, catalog_lines, confirmed_currency)
+            catalog_mapping["confirmed_price_currency"] = confirmed_currency
+        resource_id, version, catalog_binding = _catalog_source_identity(
+            assignment, request.source_step_id, result)
+        _require_catalog_price_rows(catalog_lines, result, catalog_mapping)
+        catalog_lookup = {
+            **catalog_mapping,
+            "resource_id": resource_id,
+            "source_version": version,
+        }
+        source_columns = _columns(result)
+        status_columns = price_status_columns(source_columns)
+        if status_columns:
+            catalog_lookup["status_columns"] = status_columns
+        date_columns = price_date_columns(source_columns)
+        if date_columns:
+            catalog_lookup["date_columns"] = date_columns
+        term_columns = price_term_columns(source_columns)
+        if term_columns:
+            catalog_lookup["term_columns"] = term_columns
+        mapped_columns = {}
+        mapped_headers = [
+            ("item", catalog_mapping["item_column"]),
+            ("price", catalog_mapping["price_column"]),
+        ]
+        if "currency_column" in catalog_mapping:
+            mapped_headers.append(
+                ("currency", catalog_mapping["currency_column"]))
+        for kind, column in mapped_headers:
+            headers = repeated_columns(column, source_columns)
+            if len(headers) > 1:
+                mapped_columns[kind] = headers
+        if mapped_columns:
+            catalog_lookup["mapped_columns"] = mapped_columns
     discount_rules, discount_sources = _document_discount_evidence(
         assignment, request)
     source_evidence: List[Dict[str, Any]] = []
@@ -659,27 +1050,40 @@ def _quote_patch(
         if cleaned:
             source_evidence.append(cleaned)
     available = set(_columns(result))
-    columns = (
+    requested_columns = (
         request.columns.model_dump(exclude_none=True)
-        if hasattr(request.columns, "model_dump")
-        else dict(request.columns or {}))
-    required = {"item_id", "quantity", "unit_price"}
-    missing = sorted(key for key in required if not columns.get(key))
-    if missing:
-        raise WorkRequestCompileError(
-            f"quote mapping is missing required fields {missing}")
-    allowed = {
-        "item_id", "quantity", "unit_price", "currency", "description",
-        "unit", "pack_size", "price_basis", "category", "discount",
-    }
-    for key, column in columns.items():
-        if key not in allowed:
+        if getattr(request, "columns", None) is not None
+        and hasattr(request.columns, "model_dump")
+        else dict(getattr(request, "columns", None) or {}))
+    if catalog:
+        columns = {
+            "item_id": catalog_mapping["item_column"],
+            "unit_price": catalog_mapping["price_column"],
+            **({"currency": catalog_mapping["currency_column"]}
+               if "currency_column" in catalog_mapping else {}),
+        }
+    else:
+        columns = (
+            request.columns.model_dump(exclude_none=True)
+            if hasattr(request.columns, "model_dump")
+            else dict(request.columns or {}))
+        required = {"item_id", "quantity", "unit_price"}
+        missing = sorted(key for key in required if not columns.get(key))
+        if missing:
             raise WorkRequestCompileError(
-                f"unsupported quote field mapping {key!r}")
-        if available and str(column) not in available:
-            raise WorkRequestCompileError(
-                f"quote mapping {key!r} names column {column!r} absent from "
-                f"the accepted source schema")
+                f"quote mapping is missing required fields {missing}")
+        allowed = {
+            "item_id", "quantity", "unit_price", "currency", "description",
+            "unit", "pack_size", "price_basis", "category", "discount",
+        }
+        for key, column in columns.items():
+            if key not in allowed:
+                raise WorkRequestCompileError(
+                    f"unsupported quote field mapping {key!r}")
+            if available and str(column) not in available:
+                raise WorkRequestCompileError(
+                    f"quote mapping {key!r} names column {column!r} absent from "
+                    f"the accepted source schema")
     # One accepted evidence population must not be turned into the same
     # quote chain twice. A changed term/column set is a reassessment; an
     # identical chain is duplicate work, usually from a repeated review of a
@@ -691,34 +1095,56 @@ def _quote_patch(
         and str(step.get("status") or "") in (
             "applied", "pending", "waiting", "running")
     ]
-    for step in assignment.get("steps") or []:
-        if str(step.get("adapter") or "") != "quote.lines_from_rows":
-            continue
-        if str(step.get("status") or "") not in (
-                "applied", "pending", "waiting", "running"):
-            continue
-        inputs = step.get("inputs") or {}
-        linked_discount_rules = None
-        line_items_ref = f"${{{step.get('step_id')}.line_items}}"
-        for calculate_step in existing_calculate_steps:
-            calculate_inputs = calculate_step.get("inputs") or {}
-            if (str(calculate_inputs.get("line_items") or "")
-                    == line_items_ref):
-                if "discount_rules" in calculate_inputs:
-                    linked_discount_rules = (
-                        calculate_inputs.get("discount_rules") or [])
-                break
-        if linked_discount_rules is None:
-            linked_discount_rules = inputs.get("discount_rules") or []
-        if (str(inputs.get("rows") or "") == rows_ref
-                and inputs.get("current_price_scope") == current_price_scope
-                and dict(inputs.get("columns") or {}) == dict(columns)
-                and _discount_signature(linked_discount_rules)
-                == _discount_signature(discount_rules)):
-            raise WorkRequestCompileError(
-                "an equivalent quote calculation from this evidence is "
-                "already present; resolve the durable wait or continue "
-                "different work instead of repeating it")
+    if catalog:
+        for step in existing_calculate_steps:
+            inputs = step.get("inputs") or {}
+            existing_lookup = inputs.get("price_lookup")
+            if not isinstance(existing_lookup, Mapping):
+                continue
+            if (
+                list(inputs.get("line_items") or []) == catalog_lines
+                and all(
+                    existing_lookup.get(key) == catalog_lookup.get(key)
+                    for key in (
+                        "item_column", "price_column", "currency_column",
+                        "confirmed_price_currency", "resource_id",
+                        "source_version"))
+                and _discount_signature(inputs.get("discount_rules") or [])
+                == _discount_signature(discount_rules)
+            ):
+                raise WorkRequestCompileError(
+                    "an equivalent quote calculation from this evidence is "
+                    "already present; resolve the durable wait or continue "
+                    "different work instead of repeating it")
+    else:
+        for step in assignment.get("steps") or []:
+            if str(step.get("adapter") or "") != "quote.lines_from_rows":
+                continue
+            if str(step.get("status") or "") not in (
+                    "applied", "pending", "waiting", "running"):
+                continue
+            inputs = step.get("inputs") or {}
+            linked_discount_rules = None
+            line_items_ref = f"${{{step.get('step_id')}.line_items}}"
+            for calculate_step in existing_calculate_steps:
+                calculate_inputs = calculate_step.get("inputs") or {}
+                if (str(calculate_inputs.get("line_items") or "")
+                        == line_items_ref):
+                    if "discount_rules" in calculate_inputs:
+                        linked_discount_rules = (
+                            calculate_inputs.get("discount_rules") or [])
+                    break
+            if linked_discount_rules is None:
+                linked_discount_rules = inputs.get("discount_rules") or []
+            if (str(inputs.get("rows") or "") == rows_ref
+                    and inputs.get("current_price_scope") == current_price_scope
+                    and dict(inputs.get("columns") or {}) == dict(columns)
+                    and _discount_signature(linked_discount_rules)
+                    == _discount_signature(discount_rules)):
+                raise WorkRequestCompileError(
+                    "an equivalent quote calculation from this evidence is "
+                    "already present; resolve the durable wait or continue "
+                    "different work instead of repeating it")
     # Resolve the accepted currency after the mapping/duplicate diagnostics so
     # an invalid column keeps the parent ordering. The currency term and any
     # explicit request/source currency are still validated before source rows
@@ -732,77 +1158,93 @@ def _quote_patch(
         raise WorkRequestCompileError(
             f"quote currency {request.currency!r} does not match the "
             f"accepted teaching currency {quote_currency!r}")
-    source_rows = result.get("rows") or []
-    if current_price_scope is not None:
-        source_rows = current_quote_rows(source_rows, **current_price_scope)
-    sample_rows = [
-        row for row in source_rows
-        if isinstance(row, Mapping)
-    ][:25]
-    resolved_columns = _resolve_quote_columns(
-        columns, sample_rows, list(available), currency=quote_currency)
-    if resolved_columns != columns:
-        columns = resolved_columns
-    currency_column = columns.get("currency")
-    if currency_column:
-        currency_values = [
-            str(row.get(currency_column)).strip()
-            for row in sample_rows
-            if row.get(currency_column) not in (None, "")
-        ]
-        if not currency_values:
+    if catalog:
+        if (confirmed_currency is not None
+                and confirmed_currency != quote_currency):
             raise WorkRequestCompileError(
-                f"quote mapping 'currency' column {currency_column!r} has no "
-                "explicit values in the accepted rows")
-        malformed = sorted({
-            value for value in currency_values
-            if len(value) != 3 or not value.isalpha()
-        })
-        if malformed:
-            raise WorkRequestCompileError(
-                f"quote currency column {currency_column!r} contains "
-                f"malformed value(s) {malformed}; no default substitution")
-        conflicts = sorted({
-            value.upper() for value in currency_values
-            if value.upper() != quote_currency
-        })
-        if conflicts:
-            raise WorkRequestCompileError(
-                f"source currency {conflicts!r} conflicts with the accepted "
-                f"quote currency {quote_currency!r}; implicit FX or default "
-                "substitution is not allowed")
-    for semantic, column in columns.items():
-        if semantic in ("quantity", "unit_price", "discount"):
-            for index, row in enumerate(sample_rows):
-                value = row.get(column)
-                if semantic == "discount" and value in (None, ""):
-                    continue
-                try:
-                    number = Decimal(str(value))
-                except (InvalidOperation, ValueError) as exc:
-                    raise WorkRequestCompileError(
-                        f"quote mapping {semantic!r} column {column!r} is not "
-                        f"numeric in accepted row {index + 1}") from exc
-                if not number.is_finite():
-                    raise WorkRequestCompileError(
-                        f"quote mapping {semantic!r} column {column!r} is not "
-                        f"finite in accepted row {index + 1}")
-        if semantic in ("unit", "pack_size", "price_basis"):
-            empty = [
-                index + 1 for index, row in enumerate(sample_rows)
-                if str(row.get(column) or "").strip() == ""
+                f"requested confirmed price currency {confirmed_currency!r} "
+                f"does not match the accepted quote currency "
+                f"{quote_currency!r}")
+        for line in catalog_lines:
+            line_currency = str(line.get("currency") or "").strip().upper()
+            if line_currency != quote_currency:
+                raise WorkRequestCompileError(
+                    f"requested quote line {line.get('item_id')!r} currency "
+                    f"{line.get('currency')!r} does not match the accepted "
+                    f"quote currency {quote_currency!r}")
+    if not catalog:
+        source_rows = result.get("rows") or []
+        if current_price_scope is not None:
+            source_rows = current_quote_rows(
+                source_rows, **current_price_scope)
+        sample_rows = [
+            row for row in source_rows
+            if isinstance(row, Mapping)
+        ][:25]
+        resolved_columns = _resolve_quote_columns(
+            columns, sample_rows, list(available), currency=quote_currency)
+        if resolved_columns != columns:
+            columns = resolved_columns
+        currency_column = columns.get("currency")
+        if currency_column:
+            currency_values = [
+                str(row.get(currency_column)).strip()
+                for row in sample_rows
+                if row.get(currency_column) not in (None, "")
             ]
-            if empty:
+            if not currency_values:
                 raise WorkRequestCompileError(
-                    f"quote mapping {semantic!r} column {column!r} is empty "
-                    f"in accepted row(s) {empty}; no default substitution")
-    if "item_id" in columns:
-        for index, row in enumerate(sample_rows):
-            if str(row.get(columns["item_id"]) or "").strip() == "":
+                    f"quote mapping 'currency' column {currency_column!r} has no "
+                    "explicit values in the accepted rows")
+            malformed = sorted({
+                value for value in currency_values
+                if len(value) != 3 or not value.isalpha()
+            })
+            if malformed:
                 raise WorkRequestCompileError(
-                    f"quote mapping 'item_id' column "
-                    f"{columns['item_id']!r} is empty in accepted row "
-                    f"{index + 1}")
+                    f"quote currency column {currency_column!r} contains "
+                    f"malformed value(s) {malformed}; no default substitution")
+            conflicts = sorted({
+                value.upper() for value in currency_values
+                if value.upper() != quote_currency
+            })
+            if conflicts:
+                raise WorkRequestCompileError(
+                    f"source currency {conflicts!r} conflicts with the accepted "
+                    f"quote currency {quote_currency!r}; implicit FX or default "
+                    "substitution is not allowed")
+        for semantic, column in columns.items():
+            if semantic in ("quantity", "unit_price", "discount"):
+                for index, row in enumerate(sample_rows):
+                    value = row.get(column)
+                    if semantic == "discount" and value in (None, ""):
+                        continue
+                    try:
+                        number = Decimal(str(value))
+                    except (InvalidOperation, ValueError) as exc:
+                        raise WorkRequestCompileError(
+                            f"quote mapping {semantic!r} column {column!r} is not "
+                            f"numeric in accepted row {index + 1}") from exc
+                    if not number.is_finite():
+                        raise WorkRequestCompileError(
+                            f"quote mapping {semantic!r} column {column!r} is not "
+                            f"finite in accepted row {index + 1}")
+            if semantic in ("unit", "pack_size", "price_basis"):
+                empty = [
+                    index + 1 for index, row in enumerate(sample_rows)
+                    if str(row.get(column) or "").strip() == ""
+                ]
+                if empty:
+                    raise WorkRequestCompileError(
+                        f"quote mapping {semantic!r} column {column!r} is empty "
+                        f"in accepted row(s) {empty}; no default substitution")
+        if "item_id" in columns:
+            for index, row in enumerate(sample_rows):
+                if str(row.get(columns["item_id"]) or "").strip() == "":
+                    raise WorkRequestCompileError(
+                        f"quote mapping 'item_id' column "
+                        f"{columns['item_id']!r} is empty in accepted row "
+                        f"{index + 1}")
     freight = _resolved_money(
         assignment, context, request.freight.authority_ref, "quote freight",
         quote_currency, (ROLE_FREIGHT_AMOUNT,))
@@ -881,32 +1323,6 @@ def _quote_patch(
     map_id = _unique_id(assignment, "quote-lines")
     calc_id = _unique_id(assignment, "quote-total")
     patch = _base_patch(assignment, request, context)
-    if columns != (
-            request.columns.model_dump(exclude_none=True)
-            if hasattr(request.columns, "model_dump")
-            else dict(request.columns or {})):
-        patch["observations"].append({
-            "kind": "resolved_quote_columns",
-            "columns": dict(columns),
-        })
-    map_inputs = {
-        "rows": f"${{{request.source_step_id}.rows}}",
-        "columns": columns,
-        "defaults": {"currency": quote_currency},
-    }
-    source_ref = _evidence_source_ref(result)
-    map_inputs["source_identity"] = {
-        key: value for key, value in {
-            "resource_id": source_ref["resource_id"],
-            "version": source_ref["source_version"],
-            "sha256": source_ref["sha256"],
-            "sheet": source_ref["sheet"],
-        }.items() if value
-    }
-    if result.get("row_numbers") is not None:
-        map_inputs["row_numbers"] = f"${{{request.source_step_id}.row_numbers}}"
-    if current_price_scope is not None:
-        map_inputs["current_price_scope"] = current_price_scope
     if discount_rules:
         patch["observations"].append({
             "kind": "document_discount_evidence",
@@ -937,6 +1353,71 @@ def _quote_patch(
     supplier_wait_ids = [
         str(step["step_id"]) for step in quote_wait_steps(assignment)
     ]
+    if catalog:
+        patch["observations"].append({
+            "kind": "catalog_quote_request",
+            "source_step_id": request.source_step_id,
+            "requester_line_count": len(catalog_lines),
+            **({"confirmed_price_currency": confirmed_currency}
+               if confirmed_currency else {}),
+        })
+        patch["add_steps"] = [{
+            "step_id": calc_id,
+            "title": "Calculate requester quantities from verified prices",
+            "operation_type": "calculate",
+            "adapter": "quote.calculate",
+            "depends_on": list(dict.fromkeys([
+                request.source_step_id, *supplier_wait_ids,
+                *discount_step_ids])),
+            "inputs": {
+                "line_items": [dict(line) for line in catalog_lines],
+                "price_lookup": dict(catalog_lookup),
+                "source_binding": dict(catalog_binding),
+                "currency": currency_term["value"],
+                "freight": freight["value"],
+                "tax": tax_input,
+                "discount_rules": discount_rules,
+                "source_evidence": source_evidence,
+                "term_receipt": term_receipt,
+                **margin_inputs,
+                "term_binding_required": True,
+            },
+            "effect": "local",
+            "requires": [
+                {"kind": "receipt", "step_id": request.source_step_id,
+                 "require": "verified"},
+                *[
+                    {"kind": "receipt", "step_id": step_id,
+                     "require": "verified"}
+                    for step_id in discount_step_ids
+                ],
+            ],
+            "required": True,
+        }]
+        return patch
+    if columns != requested_columns:
+        patch["observations"].append({
+            "kind": "resolved_quote_columns",
+            "columns": dict(columns),
+        })
+    map_inputs = {
+        "rows": f"${{{request.source_step_id}.rows}}",
+        "columns": columns,
+        "defaults": {"currency": quote_currency},
+    }
+    source_ref = _evidence_source_ref(result)
+    map_inputs["source_identity"] = {
+        key: value for key, value in {
+            "resource_id": source_ref["resource_id"],
+            "version": source_ref["source_version"],
+            "sha256": source_ref["sha256"],
+            "sheet": source_ref["sheet"],
+        }.items() if value
+    }
+    if result.get("row_numbers") is not None:
+        map_inputs["row_numbers"] = f"${{{request.source_step_id}.row_numbers}}"
+    if current_price_scope is not None:
+        map_inputs["current_price_scope"] = current_price_scope
     patch["add_steps"] = [
         {
             "step_id": map_id,

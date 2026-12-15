@@ -596,9 +596,10 @@ _COMPACT_QUOTE_REQUEST = create_model(
     "CompactQuoteCalculationRequest",
     __config__=ConfigDict(extra="forbid"),
     operation=(Literal["quote_calculation"], "quote_calculation"),
+    mode=(Literal["workbook", "catalog"], "workbook"),
     source_step_id=(str, Field(min_length=1, max_length=80)),
     item_id=(str, Field(min_length=1, max_length=120)),
-    quantity=(str, Field(min_length=1, max_length=120)),
+    quantity=(Optional[str], Field(default=None, min_length=1, max_length=120)),
     unit_price=(str, Field(min_length=1, max_length=120)),
     currency=(Optional[str], None),
     category=(Optional[str], None),
@@ -857,7 +858,9 @@ def _compact_single_request_context(
                 __base__=_COMPACT_QUOTE_REQUEST,
                 source_step_id=(Literal[source["step_id"]], ...),
                 item_id=(column, ...),
-                quantity=(column, ...),
+                quantity=(
+                    (Optional[column], None)
+                    if context.get("quote_lines") else (column, ...)),
                 unit_price=(column, ...),
                 category=(Optional[column], None),
             )
@@ -898,6 +901,8 @@ def _compact_single_request_context(
         "allowed_step_ids": sorted(relevant_ids),
         "known_identities": entry.get("known_identities") or {},
         "teaching_terms": _scalar_teaching_terms(context),
+        "quote_lines": list(context.get("quote_lines") or []),
+        "confirmed_price_currency": context.get("confirmed_price_currency"),
         "owner_freight_answered": owner_freight_answered,
         "resolved_obligations": list(
             context.get("resolved_obligations") or [])[-20:],
@@ -921,24 +926,47 @@ def _compact_single_request_context(
             "do not supply a role, unit, lesson, value or proof.\n"
         )
     elif operation == "quote_calculation":
+        if context.get("quote_lines"):
+            mode_rule = (
+                "Use mode='catalog' and set source_step_id to the verified "
+                "price read, then set item_id and unit_price to the exact "
+                "item and price column NAMES of that read. Set currency only "
+                "to an exact standalone currency column NAME when the read "
+                "has one; if the read has no currency column, omit currency "
+                "and rely on the requester's confirmed_price_currency from "
+                "context. Never supply or change that confirmation, and never "
+                "put a currency code in the currency field. "
+                "Omit quantity entirely because the compiler uses the "
+                "immutable quote_lines; never infer demand from source rows "
+                "or shipment weights. If any requested item is missing or "
+                "ambiguous in the verified read, choose clarify instead of "
+                "guessing. "
+            )
+        else:
+            mode_rule = (
+                "Use mode='workbook' and set item_id, quantity and unit_price "
+                "to exact column NAMES from the accepted tabular evidence, "
+                "using DIFFERENT columns with matching meaning. If the "
+                "accepted evidence has a category column, set category to "
+                "its exact name so scoped commercial rules can be resolved. "
+            )
         operation_rule = (
-            "Set item_id, quantity and unit_price to exact column NAMES from "
-            "the accepted tabular evidence, using DIFFERENT columns with "
-            "matching meaning. If the accepted evidence has a category "
-            "column, set category to its exact name so scoped commercial "
-            "rules can be resolved. Bind the taught terms by name with "
+            mode_rule
+            + " Bind the taught terms by name with "
             "freight_ref='freight' and tax_ref='tax_basis'; do not copy "
             "numeric term values. If owner_freight_answered is true, the "
             "accepted freight fact is available under the freight reference. "
             "The compiler resolves approved freight, "
             "tax and currency and computes the total. Omit currency when "
-            "a taught currency is available. If supplied, use a currency "
-            "code, separate from the worksheet column name. If there is no "
-            "applicable freight term, choose clarify with work_request=null "
-            "and ask for the freight amount and currency, including an "
-            "explicit zero if freight does not apply. Never assume zero "
-            "or return an empty freight value. Do not invent rows, prices, "
-            "totals, discount rates or discount conditions.\n"
+            "a taught currency is available. In catalog mode set currency "
+            "only to an exact currency column NAME, never a currency code; "
+            "omit it when no currency column exists so the requester's "
+            "confirmed_price_currency applies. If there "
+            "is no applicable freight term, choose clarify with "
+            "work_request=null and ask for the freight amount and currency, "
+            "including an explicit zero if freight does not apply. Never "
+            "assume zero or return an empty freight value. Do not invent "
+            "rows, prices, totals, discount rates or discount conditions.\n"
         )
     scope_rule = (
         "A question already open for other work remains open. Judge whether "
@@ -1349,13 +1377,22 @@ def _adaptation_prompt(
         + "- Bind evidence by existing durable step_id. Do not invent rows, "
         "prices, totals, facts or authority.\n"
         + (
-            "- quote_calculation.columns values are exact column NAMES from "
-            "the evidence schema; never use cell values. Map each semantic "
-            "field to a DIFFERENT column with matching meaning: item_id is "
-            "the descriptive item/product column, quantity is a numeric "
-            "units/qty column, unit_price is a numeric price/cost column. "
-            "Inspect the evidence schema and sample rows; never reuse one "
-            "column for two fields or map a text column to quantity/price.\n"
+            "- For workbook quote_calculation, columns values are exact "
+            "column NAMES from the evidence schema; never use cell values. "
+            "Map each semantic field to a DIFFERENT column with matching "
+            "meaning: item_id is the descriptive item/product column, "
+            "quantity is a numeric units/qty column, unit_price is a numeric "
+            "price/cost column. Inspect the evidence schema and sample rows; "
+            "never reuse one column for two fields or map a text column to "
+            "quantity/price. When quote_lines is present, use mode='catalog' "
+            "with source_step_id naming one applied verified read and "
+            "price_lookup containing only exact item_column, price_column and "
+            "optional currency_column names. Omit currency_column when the "
+            "read has no standalone currency column; the requester's "
+            "confirmed_price_currency in context is server-owned and must "
+            "never be supplied or altered by the model. Never supply "
+            "quantity, infer demand from source rows/weights, or guess "
+            "numeric columns.\n"
             "- If the accepted evidence includes a category/segment column, "
             "map it to quote_calculation.columns.category when the objective "
             "names scoped pricing. Never supply a discount rate: the compiler "
@@ -1802,7 +1839,29 @@ async def propose_adaptation(
                     "currency_unit"], default_key="currency")
         currency = str(work_request.get("currency") or "").strip()
         currency_column = ""
-        if currency.casefold() in {"currency", "currency code", "currency_code"}:
+        mode = str(work_request.get("mode") or "workbook")
+        if mode == "catalog":
+            for evidence in context.get("evidence_results") or []:
+                if evidence.get("step_id") != work_request.get("source_step_id"):
+                    continue
+                schema_columns = [
+                    field.get("column") for field in evidence.get("schema") or []
+                    if isinstance(field, Mapping) and field.get("column")
+                ]
+                if currency and currency in schema_columns:
+                    currency_column = currency
+                    currency = ""
+                elif currency.casefold() in {
+                        "currency", "currency code", "currency_code"}:
+                    match = next((
+                        column for column in schema_columns
+                        if str(column).casefold() == currency.casefold()),
+                        "")
+                    if match:
+                        currency_column = str(match)
+                        currency = ""
+                break
+        elif currency.casefold() in {"currency", "currency code", "currency_code"}:
             for evidence in context.get("evidence_results") or []:
                 if evidence.get("step_id") != work_request.get("source_step_id"):
                     continue
@@ -1813,6 +1872,35 @@ async def propose_adaptation(
                     currency_column = currency
                     currency = ""
                     break
+        if mode == "catalog":
+            price_lookup = {
+                key: value for key, value in {
+                    "item_column": work_request.get("item_id"),
+                    "price_column": work_request.get("unit_price"),
+                    **({"currency_column": currency_column}
+                       if currency_column else {}),
+                }.items() if str(value or "").strip()
+            }
+            request_currency = currency or str(currency_value or "").strip()
+            payload["work_request"] = {
+                "operation": "quote_calculation",
+                "mode": "catalog",
+                "source_step_id": work_request.get("source_step_id"),
+                "price_lookup": price_lookup,
+                **({"currency": request_currency}
+                   if request_currency else {}),
+                "freight": {
+                    "value": "" if freight_value is None else str(freight_value),
+                    "authority_ref": freight_key,
+                },
+                "tax": {
+                    "basis": tax_basis,
+                    "value": tax_value,
+                    "authority_ref": tax_key,
+                },
+                "reason": work_request.get("reason") or "",
+            }
+            return payload
         payload["work_request"] = {
             "operation": "quote_calculation",
             "source_step_id": work_request.get("source_step_id"),

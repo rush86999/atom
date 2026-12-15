@@ -9,9 +9,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 WORK_REQUEST_OPERATIONS = (
     "quote_calculation", "invoice_reconciliation",
@@ -56,11 +64,102 @@ class GrossMarginTerm(BaseModel):
     authority_ref: str = Field(min_length=1, max_length=300)
 
 
+class QuoteLine(BaseModel):
+    """One immutable requester-supplied quote demand line.
+
+    This is the manual ``price_lookup`` line contract: it carries demand
+    (item, quantity, unit, basis, pack size, currency) and never price
+    evidence. Prices and source references are attached only from the
+    verified price read by the existing quote calculator.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_id: str = Field(min_length=1, max_length=200)
+    quantity: Decimal
+    unit: str = Field(min_length=1, max_length=120)
+    price_basis: str = Field(min_length=1, max_length=120)
+    pack_size: int
+    currency: str = Field(min_length=1, max_length=20)
+
+    @field_validator("item_id", mode="before")
+    @classmethod
+    def _exact_item_id(cls, value: Any) -> str:
+        if (not isinstance(value, str) or not value
+                or value != value.strip()):
+            raise ValueError("item_id must be an exact non-empty string")
+        return value
+
+    @field_validator("quantity", mode="before")
+    @classmethod
+    def _positive_finite_decimal(cls, value: Any) -> Decimal:
+        if isinstance(value, bool) or value is None:
+            raise ValueError("quantity must be a positive finite decimal")
+        if isinstance(value, (dict, list, tuple, set)):
+            raise ValueError("quantity must be a positive finite decimal")
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                raise ValueError("quantity must be a positive finite decimal")
+        else:
+            text = str(value)
+        try:
+            number = Decimal(text)
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError(
+                "quantity must be a positive finite decimal") from exc
+        if not number.is_finite() or number <= 0:
+            raise ValueError("quantity must be a positive finite decimal")
+        return number
+
+    @field_serializer("quantity")
+    def _serialize_quantity(self, value: Decimal) -> str:
+        return str(value)
+
+    @field_validator("unit", "price_basis", mode="before")
+    @classmethod
+    def _required_text(cls, value: Any) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("must be an explicit non-empty string")
+        return value.strip()
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _explicit_currency(cls, value: Any) -> str:
+        if not isinstance(value, str):
+            raise ValueError("currency must be an explicit currency code")
+        code = value.strip().upper()
+        if (len(code) != 3
+                or any(not ("A" <= character <= "Z") for character in code)):
+            raise ValueError("currency must be three ASCII letters")
+        return code
+
+    @field_validator("pack_size", mode="before")
+    @classmethod
+    def _unit_pack_size(cls, value: Any) -> int:
+        if isinstance(value, bool):
+            raise ValueError("pack_size must be 1")
+        if value in (1, "1"):
+            return 1
+        raise ValueError("pack_size must be 1")
+
+    def manual_line(self) -> Dict[str, Any]:
+        """Return only the accepted manual price-lookup line fields."""
+        return {
+            "item_id": self.item_id,
+            "quantity": str(self.quantity),
+            "unit": self.unit,
+            "price_basis": self.price_basis,
+            "pack_size": self.pack_size,
+            "currency": self.currency,
+        }
+
+
 class QuoteColumns(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     item_id: str = Field(min_length=1, max_length=120)
-    quantity: str = Field(min_length=1, max_length=120)
+    quantity: Optional[str] = Field(default=None, max_length=120)
     unit_price: str = Field(min_length=1, max_length=120)
     currency: Optional[str] = Field(default=None, max_length=120)
     description: Optional[str] = Field(default=None, max_length=120)
@@ -71,12 +170,28 @@ class QuoteColumns(BaseModel):
     discount: Optional[str] = Field(default=None, max_length=120)
 
 
+class QuotePriceLookup(BaseModel):
+    """Explicit item/price/optional-currency column mapping for a verified read."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_column: str = Field(min_length=1, max_length=120)
+    price_column: str = Field(min_length=1, max_length=120)
+    currency_column: Optional[str] = Field(
+        default=None, min_length=1, max_length=120)
+
+
 class QuoteCalculationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     operation: Literal["quote_calculation"]
+    #: ``workbook`` keeps the existing quantity-mapped row workflow.
+    #: ``catalog`` prices the authenticated requester's immutable quote_lines
+    #: against one named verified read and never accepts a model quantity.
+    mode: Literal["workbook", "catalog"] = "workbook"
     source_step_id: str = Field(min_length=1, max_length=80)
-    columns: QuoteColumns
+    columns: Optional[QuoteColumns] = None
+    price_lookup: Optional[QuotePriceLookup] = None
     # The compiler always resolves authorized currency. An explicit model
     # value is only a consistency assertion against that authority.
     currency: Optional[str] = Field(default=None, min_length=1, max_length=20)
@@ -90,6 +205,55 @@ class QuoteCalculationRequest(BaseModel):
     discount_evidence_steps: List[str] = Field(default_factory=list)
     evidence: List[EvidenceRef] = Field(default_factory=list)
     reason: str = Field(default="", max_length=800)
+
+    @model_validator(mode="after")
+    def _validate_mode_contract(self) -> "QuoteCalculationRequest":
+        if self.mode == "workbook":
+            if self.price_lookup is not None:
+                raise ValueError(
+                    "price_lookup is only available in catalog mode")
+            if self.columns is None:
+                raise ValueError("workbook quote requires columns")
+            values = self.columns.model_dump(exclude_none=True)
+            missing = [
+                field for field in ("item_id", "quantity", "unit_price")
+                if not str(values.get(field) or "").strip()
+            ]
+            if missing:
+                raise ValueError(
+                    f"workbook quote mapping is missing {missing}")
+            return self
+        if self.columns is not None:
+            raise ValueError(
+                "catalog mode uses price_lookup, not columns")
+        if self.price_lookup is None:
+            raise ValueError(
+                "catalog quote requires price_lookup with item and price "
+                "columns")
+        values = self.price_lookup.model_dump(exclude_none=True)
+        mapping = {
+            "item_id": values.get("item_column"),
+            "unit_price": values.get("price_column"),
+        }
+        if values.get("currency_column") is not None:
+            mapping["currency"] = values.get("currency_column")
+        missing = [
+            role for role, column in mapping.items()
+            if not isinstance(column, str) or not column.strip()
+        ]
+        if missing:
+            raise ValueError(
+                "catalog quote mapping is missing required fields "
+                f"{missing}")
+        columns = [column.strip() for column in mapping.values()]
+        if len(set(columns)) != len(columns):
+            if "currency" in mapping:
+                raise ValueError(
+                    "catalog item, price and currency columns must be "
+                    "distinct")
+            raise ValueError(
+                "catalog item and price columns must be distinct")
+        return self
 
 
 class ReviewedQuantityCalculationRequest(BaseModel):
@@ -183,7 +347,14 @@ def work_request_schemas() -> List[Dict[str, Any]]:
                 "Explicit discount terms stated by accepted document evidence "
                 "are extracted by the compiler; never supply a discount rate. "
                 "Optionally name the accepted document step ids that govern "
-                "the discount."),
+                "the discount. Workbook mode maps item, quantity and price "
+                "columns. Catalog mode maps price_lookup with item_column, "
+                "price_column and optional currency_column against a named "
+                "verified read and uses the authenticated requester's "
+                "immutable quote_lines. When no currency column exists the "
+                "compiler applies the requester's confirmed price currency; "
+                "never supply or alter a confirmation. Never supply quantity "
+                "or numeric guesses in catalog mode."),
             "schema": QuoteCalculationRequest.model_json_schema(),
         },
         {

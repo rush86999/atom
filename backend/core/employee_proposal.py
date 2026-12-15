@@ -26,7 +26,7 @@ from core.assignment_resources import resource_binding
 from core.employee_business_outcomes import (
     business_requirement_views, verified_receiving_reply_version,
 )
-from core.employee_work_requests import work_request_schemas
+from core.employee_work_requests import QuoteLine, work_request_schemas
 
 PROPOSAL_SCHEMA = "atom-employee-work-proposal-1"
 MAX_EVIDENCE_READS = 5
@@ -279,6 +279,78 @@ def _evidence_preview(item: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _context_quote_lines(
+    lines: Optional[Sequence[Mapping[str, Any]]],
+) -> List[Dict[str, Any]]:
+    """Bounded read-only view of accepted requester quote lines."""
+    safe: List[Dict[str, Any]] = []
+    seen = set()
+    for raw in lines or []:
+        if not isinstance(raw, Mapping):
+            continue
+        try:
+            line = QuoteLine.model_validate(dict(raw))
+        except Exception:  # noqa: BLE001 - invalid provenance is omitted
+            continue
+        if line.item_id in seen:
+            continue
+        seen.add(line.item_id)
+        safe.append(line.manual_line())
+        if len(safe) >= 500:
+            break
+    return safe
+
+
+def _provenance_quote_lines(
+    assignment: Mapping[str, Any],
+) -> List[Dict[str, Any]]:
+    provenance = assignment.get("provenance")
+    if not isinstance(provenance, Mapping):
+        return []
+    record = provenance.get("requested_quote_lines")
+    if record is None:
+        record = provenance.get("requester_quote_lines")
+    if isinstance(record, Mapping):
+        lines = record.get("lines")
+        if lines is None:
+            lines = record.get("quote_lines")
+    elif isinstance(record, list):
+        lines = record
+    else:
+        lines = provenance.get("quote_lines")
+    if not isinstance(lines, list):
+        return []
+    return _context_quote_lines(lines)
+
+
+def _exact_currency_code(value: Any) -> Optional[str]:
+    if (isinstance(value, str) and len(value) == 3
+            and all("A" <= character <= "Z" for character in value)):
+        return value
+    return None
+
+
+def _provenance_confirmed_price_currency(
+    assignment: Mapping[str, Any],
+) -> Optional[str]:
+    provenance = assignment.get("provenance")
+    if not isinstance(provenance, Mapping):
+        return None
+    record = provenance.get("requested_quote_lines")
+    if record is None:
+        record = provenance.get("requester_quote_lines")
+    candidates = []
+    if isinstance(record, Mapping) and "confirmed_price_currency" in record:
+        candidates.append(record.get("confirmed_price_currency"))
+    if "confirmed_price_currency" in provenance:
+        candidates.append(provenance.get("confirmed_price_currency"))
+    confirmed = {
+        code for code in (_exact_currency_code(value) for value in candidates)
+        if code is not None
+    }
+    return next(iter(confirmed)) if len(confirmed) == 1 else None
+
+
 def build_employee_context(
     *,
     objective: str,
@@ -306,6 +378,8 @@ def build_employee_context(
     waiting: Optional[Sequence[Mapping[str, Any]]] = None,
     completed_operations: Optional[Sequence[Mapping[str, Any]]] = None,
     business_requirements: Optional[Sequence[Mapping[str, Any]]] = None,
+    quote_lines: Optional[Sequence[Mapping[str, Any]]] = None,
+    confirmed_price_currency: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Bounded context for the reasoning consumer, with stable handles only.
 
@@ -408,6 +482,9 @@ def build_employee_context(
             },
         },
         "task_context": dict(task_context or {}),
+        "quote_lines": _context_quote_lines(quote_lines),
+        "confirmed_price_currency": _exact_currency_code(
+            confirmed_price_currency),
         "sources": [
             _source_view(item) for item in (sources or [])[:MAX_CONTEXT_SOURCES]
             if isinstance(item, Mapping) and _source_id(item)
@@ -1187,6 +1264,9 @@ def context_from_record(
         waiting=waiting,
         completed_operations=completed,
         business_requirements=requirement_views,
+        quote_lines=_provenance_quote_lines(assignment),
+        confirmed_price_currency=_provenance_confirmed_price_currency(
+            assignment),
     )
 
     asked_requirements = [
