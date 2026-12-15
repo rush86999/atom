@@ -1681,7 +1681,8 @@ def _is_registered_local_chat_primary(handler, provider, model):
 
 async def _rank_chat_reply_routes(service, scope, messages, estimated_tokens):
     """Rank chat reply routes for the scoped workspace and return
-    (primary, fallbacks), keeping up to three unique-model routes."""
+    (primary, fallbacks), keeping up to three unique (provider, model)
+    routes in rank order."""
     handler = service._get_handler(
         workspace_id=scope["workspace_id"],
         tenant_id=scope["tenant_id"],
@@ -1701,12 +1702,13 @@ async def _rank_chat_reply_routes(service, scope, messages, estimated_tokens):
         estimated_tokens=token_estimate,
     )
     routes = []
-    seen_models = set()
+    seen_routes = set()
     for provider, model in ranked or ():
-        if not provider or not model or model in seen_models:
+        route = (provider, model)
+        if not provider or not model or route in seen_routes:
             continue
-        seen_models.add(model)
-        routes.append((provider, model))
+        seen_routes.add(route)
+        routes.append(route)
         if len(routes) == 3:
             break
     if not routes:

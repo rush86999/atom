@@ -101,9 +101,10 @@ def test_missing_or_nonpositive_tokens_use_conservative_estimate(
     assert handler.rank_calls[0][1]["estimated_tokens"] == expected
 
 
-def test_returns_primary_and_two_fallbacks_filtering_duplicate_models():
+def test_returns_primary_and_two_fallbacks_deduplicating_provider_model_pairs():
     handler = FakeHandler(
         [
+            ("provider-a", "model-a"),
             ("provider-a", "model-a"),
             ("provider-b", "model-a"),
             ("provider-c", "model-b"),
@@ -120,8 +121,8 @@ def test_returns_primary_and_two_fallbacks_filtering_duplicate_models():
 
     assert primary == ("provider-a", "model-a")
     assert fallbacks == [
+        ("provider-b", "model-a"),
         ("provider-c", "model-b"),
-        ("provider-d", "model-c"),
     ]
 
 

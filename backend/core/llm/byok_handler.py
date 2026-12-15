@@ -14457,6 +14457,7 @@ class BYOKHandler:
         explicit_route: Optional[bool] = None,
         _allow_ladder_sweep: bool = True,  # sweep recursion guard (internal)
         _request_state: Optional["_StreamRequestState"] = None,
+        _ranked_routes_only: bool = False,
     ) -> AsyncGenerator[str, None]:
         """
         Stream LLM responses token-by-token with optional governance tracking.
@@ -14508,8 +14509,13 @@ class BYOKHandler:
 
         # Get provider fallback order
         provider_order = self._get_provider_fallback_order(provider_id)
+        if _ranked_routes_only:
+            provider_order = [
+                _provider for _provider in provider_order
+                if _provider == provider_id
+            ]
 
-        if not provider_order:
+        if not provider_order and not (_ranked_routes_only and fallback_routes):
             raise ValueError(f"No available providers for streaming. Requested: {provider_id}")
 
         primary_provider = provider_order[0] if provider_order else None
@@ -15214,6 +15220,7 @@ class BYOKHandler:
                     and attempt_provider_id == "opencode-go"
                     and _is_opencode_free_model(model)
                     and _is_insufficient_balance_error(e)
+                    and not _ranked_routes_only
                 ):
                     paid_model = _opencode_paid_fallback_model(model)
                     if paid_model and paid_model != model:
@@ -15399,7 +15406,7 @@ class BYOKHandler:
             return
 
         _next_routes = list(fallback_routes or [])
-        if not _next_routes and fallback_models:
+        if not _next_routes and fallback_models and not _ranked_routes_only:
             # Legacy shape: names only. The provider that serves them is not
             # recoverable, so route each name through the ranker's own
             # reconciliation rather than assuming the original provider.
@@ -15437,6 +15444,14 @@ class BYOKHandler:
                 fallback_routes=_next_routes[1:],
                 _allow_ladder_sweep=_allow_ladder_sweep,
                 _request_state=state,
+                **(
+                    {
+                        "estimated_tokens": estimated_tokens,
+                        "_ranked_routes_only": True,
+                    }
+                    if _ranked_routes_only
+                    else {}
+                ),
             ):
                 yield _fb_tok
             return
@@ -15467,7 +15482,7 @@ class BYOKHandler:
                 _catalog = get_provider_model_catalog()
                 _sweep: List[tuple] = []
                 # One sweep per request, not one per recursive frame.
-                _sweep_allowed = _allow_ladder_sweep and not state.sweep_consumed
+                _sweep_allowed = _allow_ladder_sweep and not state.sweep_consumed and not _ranked_routes_only
                 if _sweep_allowed:
                     state.sweep_consumed = True
                 for p in (self.clients.keys() if _sweep_allowed else ()):

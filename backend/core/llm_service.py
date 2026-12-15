@@ -1478,9 +1478,11 @@ class LLMService:
                 to every physical stream attempt so the durable usage ledger
                 attributes actual provider usage to the turn that caused it.
             db: Optional database session for governance tracking
-            ranked_routes_only: When True, disable the handler's unranked
-                catalogue sweep so only explicitly ranked routes are attempted.
-                Defaults to False, preserving the normal handler behaviour.
+            ranked_routes_only: When True, constrain the handler to the
+                requested provider's ranked routes, disabling free-to-paid
+                substitution, legacy fallback_models, and the unranked
+                catalogue sweep. Defaults to False, preserving the normal
+                handler behaviour.
 
         Yields:
             Individual tokens as they arrive from the LLM
@@ -1531,6 +1533,7 @@ class LLMService:
         extra_handler_kwargs = {}
         if ranked_routes_only:
             extra_handler_kwargs["_allow_ladder_sweep"] = False
+            extra_handler_kwargs["_ranked_routes_only"] = True
 
         # Delegate to BYOKHandler's stream_completion
         async for token in handler.stream_completion(
