@@ -423,8 +423,11 @@ def _cost(candidate: Mapping[str, Any]) -> float:
     Missing legacy cost remains 0.0 for backwards compatibility. The explicit
     known/unknown path is :func:`_cost_state`, used by economics-aware callers.
     """
+    raw_cost = candidate.get("cost")
+    if raw_cost is None:
+        return 0.0
     try:
-        return float(candidate.get("cost") or 0.0)
+        return float(raw_cost)
     except (TypeError, ValueError):
         return float("inf")
 
