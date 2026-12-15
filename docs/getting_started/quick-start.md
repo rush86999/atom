@@ -161,6 +161,11 @@ and may incur usage. It checks arithmetic and how the model handles missing
 information. It leaves your default model unchanged. Each real assignment
 still needs its own quality check.
 
+If the suggested model gives a wrong answer, Atom may offer another
+planning model from the same provider. Selecting it clears the failed
+result and leaves your default unchanged. Run the sample again when
+you’re ready to use provider credits.
+
 Before delegating real work, try two examples with known answers. Give
 the agent one complete request and one missing an essential fact. Check
 that it completes the first and asks for help on the second. If a local
