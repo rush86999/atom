@@ -3116,10 +3116,25 @@ class AssignmentExecutor:
         projected = assignment_projection(assignment)
         budget_view = dict(projected.get("budget") or {})
         started = self._parse_clock(budget_view.get("started_at"))
+        now = float(self.clock())
+        projection_end = now
+        settled = str(assignment.get("status") or "").strip().casefold() in {
+            "completed", "cancelled",
+        }
+        if settled:
+            try:
+                completed_at = self._parse_clock(
+                    assignment.get("completed_at"))
+            except (OverflowError, OSError):
+                completed_at = None
+            if (completed_at is not None and started is not None
+                    and completed_at >= started):
+                projection_end = min(now, completed_at)
         if started is not None:
-            wall = max(0.0, float(self.clock()) - started)
+            wall = max(0.0, projection_end - started)
             working = min(wall, max(
-                0.0, self._effective_wall_elapsed(budget_view)))
+                0.0, self._effective_wall_elapsed(
+                    budget_view, as_of=projection_end)))
             budget_view["working_seconds"] = round(working, 3)
             budget_view["paused_seconds"] = round(max(0.0, wall - working), 3)
             budget_view["wall_seconds"] = round(wall, 3)
@@ -8012,7 +8027,9 @@ class AssignmentExecutor:
         self._clear_active_wait(budget, wait_id)
         return True
 
-    def _effective_wall_elapsed(self, budget: Dict[str, Any]) -> float:
+    def _effective_wall_elapsed(
+        self, budget: Dict[str, Any], as_of: Optional[float] = None,
+    ) -> float:
         """Wall time spent working, excluding durable external waits.
 
         A wait is persisted work, not CPU/transport time. Counting it against
@@ -8021,6 +8038,7 @@ class AssignmentExecutor:
         when the wait resolves; ``waiting_since`` covers the currently open
         wait (including across a restart).
         """
+        end = float(self.clock()) if as_of is None else float(as_of)
         started = budget.get("started_at")
         if not started:
             return 0.0
@@ -8033,8 +8051,8 @@ class AssignmentExecutor:
             opened = budget.get("idle_open") or {}
             started_idle = self._parse_clock(opened.get("started_at"))
             if started_idle is not None:
-                paused += max(0.0, float(self.clock()) - started_idle)
-            return max(0.0, (self.clock() - started_at) - paused)
+                paused += max(0.0, end - started_idle)
+            return max(0.0, (end - started_at) - paused)
         paused = float(budget.get("paused_seconds") or 0.0)
         waiting_since = budget.get("waiting_since")
         if waiting_since:
@@ -8060,11 +8078,11 @@ class AssignmentExecutor:
             try:
                 paused += max(
                     0.0,
-                    self.clock() - datetime.fromisoformat(
+                    end - datetime.fromisoformat(
                         str(waiting_since)).timestamp())
             except (TypeError, ValueError):
                 pass
-        return max(0.0, (self.clock() - started_at) - paused)
+        return max(0.0, (end - started_at) - paused)
 
     def _deadline_exceeded(self, assignment: Dict[str, Any]) -> bool:
         deadline = (assignment.get("budget") or {}).get("deadline")

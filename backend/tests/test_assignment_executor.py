@@ -2910,6 +2910,135 @@ def test_idle_budget_unions_overlapping_waits_across_restart(env):
     assert budget.get("idle_intervals") is not None
 
 
+def test_terminal_status_projection_freezes_at_completed_at(env):
+    base = 1_700_000_000.0
+    clock = [base]
+    suffix = uuid.uuid4().hex[:8]
+    adapter = f"test.projection.{suffix}"
+
+    async def fictional_work(inputs, context):
+        return {"status": "applied", "summary": "fictional result"}
+
+    env["registry"].register(adapter, fictional_work)
+    executor = AssignmentExecutor(
+        env["lifecycle"], adapters=env["registry"], clock=lambda: clock[0])
+
+    def iso(ts):
+        return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+
+    def make_row(*, status, completed_at=None, budget_extra=None):
+        run_id, _ = _create(
+            env,
+            objective=f"Fictional terminal projection {status}",
+            steps=[new_step(
+                step_id="inspect", title="Inspect fictional fixture",
+                operation_type="retrieve", adapter=adapter,
+                effect="read_only")],
+            teaching=_teaching(),
+            budget={"max_steps": 10, "max_attempts_per_step": 3,
+                    "max_wall_seconds": 900})
+
+        def apply(record, assignment):
+            budget = dict(assignment.get("budget") or {})
+            budget["started_at"] = iso(base)
+            budget.update(budget_extra or {})
+            assignment["budget"] = budget
+            assignment["status"] = status
+            assignment["completed_at"] = (
+                iso(completed_at) if completed_at is not None else None)
+            assignment["updated_at"] = iso(
+                completed_at if completed_at is not None else base)
+            return assignment, {}
+
+        env["lifecycle"].mutate_assignment(
+            run_id, apply, rationale="test: fictional projection row")
+        return run_id
+
+    completed = make_row(
+        status="completed", completed_at=base + 50,
+        budget_extra={
+            "paused_seconds": 10.0,
+            "idle_ledger_schema": 2,
+            "idle_open": {
+                "id": "fictional-idle",
+                "started_at": iso(base + 20),
+                "reason": "fictional external wait",
+            },
+        })
+    cancelled = make_row(
+        status="cancelled", completed_at=base + 60,
+        budget_extra={
+            "paused_seconds": 5.0,
+            "wait_credits_schema": 1,
+            "wait_credits": {},
+            "waiting_since": iso(base + 30),
+            "active_wait": {
+                "id": "fictional-wait",
+                "started_at": iso(base + 30),
+            },
+        })
+    active = make_row(
+        status="waiting",
+        budget_extra={
+            "paused_seconds": 0.0,
+            "idle_ledger_schema": 2,
+            "idle_open": None,
+        })
+    missing_end = [
+        make_row(
+            status=status,
+            budget_extra={
+                "paused_seconds": 0.0,
+                "idle_ledger_schema": 2,
+                "idle_open": None,
+            })
+        for status in ("cancelled", "failed")
+    ]
+    inconsistent = make_row(
+        status="cancelled", completed_at=base - 10,
+        budget_extra={
+            "paused_seconds": 0.0,
+            "idle_ledger_schema": 2,
+            "idle_open": None,
+        })
+
+    clock[0] = base + 100
+    completed_first = executor.status(
+        completed)["assignment"]["budget"]
+    cancelled_first = executor.status(
+        cancelled)["assignment"]["budget"]
+    active_first = executor.status(active)["assignment"]["budget"]
+    assert completed_first["wall_seconds"] == 50.0
+    assert completed_first["working_seconds"] == 10.0
+    assert completed_first["paused_seconds"] == 40.0
+    assert cancelled_first["wall_seconds"] == 60.0
+    assert cancelled_first["working_seconds"] == 25.0
+    assert cancelled_first["paused_seconds"] == 35.0
+    assert active_first["wall_seconds"] == 100.0
+    assert active_first["working_seconds"] == 100.0
+    assert active_first["paused_seconds"] == 0.0
+
+    clock[0] = base + 500
+    assert (executor.status(completed)["assignment"]["budget"]
+            == completed_first)
+    assert (executor.status(cancelled)["assignment"]["budget"]
+            == cancelled_first)
+    active_later = executor.status(active)["assignment"]["budget"]
+    assert active_later["wall_seconds"] == 500.0
+    assert active_later["working_seconds"] == 500.0
+
+    clock[0] = base + 90
+    for run_id in missing_end + [inconsistent]:
+        budget = executor.status(run_id)["assignment"]["budget"]
+        assert budget["wall_seconds"] == 90.0
+        assert budget["working_seconds"] == 90.0
+    clock[0] = base + 120
+    for run_id in missing_end + [inconsistent]:
+        budget = executor.status(run_id)["assignment"]["budget"]
+        assert budget["wall_seconds"] == 120.0
+        assert budget["working_seconds"] == 120.0
+
+
 def test_legacy_open_wait_migration_does_not_invent_a_second_credit(env):
     executor = env["executor"]
     base = {
