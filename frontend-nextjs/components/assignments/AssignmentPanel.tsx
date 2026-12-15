@@ -287,6 +287,10 @@ function emptyQuoteLine(): QuoteLineDraft {
   };
 }
 
+function isDecimalString(value: string): boolean {
+  return /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim());
+}
+
 function isNonNegativeNumber(value: string): boolean {
   const text = value.trim();
   if (!text) return false;
@@ -301,8 +305,160 @@ function isPositiveNumber(value: string): boolean {
   return Number.isFinite(parsed) && parsed > 0;
 }
 
+function isQuoteLineComplete(
+  line: QuoteLineDraft,
+  requireUnitPrice: boolean,
+): boolean {
+  return Boolean(line.item_id.trim())
+    && isPositiveNumber(line.quantity)
+    && Boolean(line.unit.trim())
+    && (!requireUnitPrice || isNonNegativeNumber(line.unit_price))
+    && isAllowedPriceBasis(line.price_basis.trim());
+}
+
+function quoteLinesHaveUniqueItems(lines: QuoteLineDraft[]): boolean {
+  const seen = new Set<string>();
+  for (const line of lines) {
+    const itemId = line.item_id.trim();
+    if (!itemId) continue;
+    if (seen.has(itemId)) return false;
+    seen.add(itemId);
+  }
+  return true;
+}
+
 function isThreeLetterCurrency(value: string): boolean {
   return /^[A-Za-z]{3}$/.test(value.trim());
+}
+
+function QuoteLinesEditor({
+  lines,
+  setLines,
+  showUnitPrice,
+}: {
+  lines: QuoteLineDraft[];
+  setLines: React.Dispatch<React.SetStateAction<QuoteLineDraft[]>>;
+  showUnitPrice: boolean;
+}) {
+  return (
+    <>
+      {lines.map((line, index) => (
+        <div
+          key={index}
+          className="space-y-1 rounded border border-indigo-200 bg-white p-1"
+          data-testid={`assignment-quote-line-${index}`}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="font-medium">
+              Item line {index + 1}
+            </span>
+            {lines.length > 1 ? (
+              <button
+                type="button"
+                className="text-[10px] text-rose-700 underline"
+                onClick={() =>
+                  setLines((current) =>
+                    current.filter(
+                      (_, lineIndex) => lineIndex !== index,
+                    ))}
+                data-testid={`assignment-quote-remove-item-${index}`}
+              >
+                Remove item line
+              </button>
+            ) : null}
+          </div>
+          <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+            <input
+              value={line.item_id}
+              onChange={(e) =>
+                setLines((current) =>
+                  current.map((entry, lineIndex) =>
+                    lineIndex === index
+                      ? { ...entry, item_id: e.target.value }
+                      : entry))}
+              placeholder="Item ID"
+              className="w-full rounded border px-1.5 py-1"
+              aria-label={`Item ID for line ${index + 1}`}
+              data-testid={`assignment-quote-item-id-${index}`}
+            />
+            <input
+              value={line.quantity}
+              onChange={(e) =>
+                setLines((current) =>
+                  current.map((entry, lineIndex) =>
+                    lineIndex === index
+                      ? { ...entry, quantity: e.target.value }
+                      : entry))}
+              placeholder="Quantity"
+              inputMode="decimal"
+              className="w-full rounded border px-1.5 py-1"
+              aria-label={`Quantity for line ${index + 1}`}
+              data-testid={`assignment-quote-quantity-${index}`}
+            />
+            <input
+              value={line.unit}
+              onChange={(e) =>
+                setLines((current) =>
+                  current.map((entry, lineIndex) =>
+                    lineIndex === index
+                      ? { ...entry, unit: e.target.value }
+                      : entry))}
+              placeholder="Unit (for example each)"
+              className="w-full rounded border px-1.5 py-1"
+              aria-label={`Unit for line ${index + 1}`}
+              data-testid={`assignment-quote-unit-${index}`}
+            />
+            {showUnitPrice ? (
+              <input
+                value={line.unit_price}
+                onChange={(e) =>
+                  setLines((current) =>
+                    current.map((entry, lineIndex) =>
+                      lineIndex === index
+                        ? { ...entry, unit_price: e.target.value }
+                        : entry))}
+                placeholder="Unit price per single unit"
+                inputMode="decimal"
+                className="w-full rounded border px-1.5 py-1"
+                aria-label={`Unit price for line ${index + 1}`}
+                data-testid={`assignment-quote-unit-price-${index}`}
+              />
+            ) : null}
+            <select
+              value={line.price_basis}
+              onChange={(e) =>
+                setLines((current) =>
+                  current.map((entry, lineIndex) =>
+                    lineIndex === index
+                      ? { ...entry, price_basis: e.target.value }
+                      : entry))}
+              className="w-full rounded border px-1.5 py-1"
+              aria-label={`Price basis for line ${index + 1}`}
+              data-testid={`assignment-quote-price-basis-${index}`}
+              required
+            >
+              <option value="">Select price basis</option>
+              {PRICE_BASIS_OPTIONS.map((basis) => (
+                <option key={basis} value={basis}>
+                  {basis}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      ))}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={() =>
+          setLines((current) => [...current, emptyQuoteLine()])}
+        data-testid="assignment-quote-add-item"
+      >
+        Add item line
+      </Button>
+    </>
+  );
 }
 
 function isClearCurrencyColumn(column: string): boolean {
@@ -1165,6 +1321,13 @@ export function AssignmentPanel({
     emptyQuoteLine(),
   ]);
   const [quoteCurrency, setQuoteCurrency] = useState("");
+  const [catalogQuoteEnabled, setCatalogQuoteEnabled] = useState(false);
+  const [requesterQuoteLines, setRequesterQuoteLines] = useState<
+    QuoteLineDraft[]
+  >([emptyQuoteLine()]);
+  const [requesterQuoteCurrency, setRequesterQuoteCurrency] = useState("");
+  const [requesterQuoteCurrencyConfirmed, setRequesterQuoteCurrencyConfirmed] =
+    useState(false);
   const [quoteFreight, setQuoteFreight] = useState("");
   const [quoteTax, setQuoteTax] = useState("");
   const [quoteUseSourcePrices, setQuoteUseSourcePrices] = useState(false);
@@ -1527,11 +1690,7 @@ export function AssignmentPanel({
   const quoteGuidedReady =
     quoteLines.length > 0
     && quoteLines.every((line) =>
-      Boolean(line.item_id.trim())
-      && isPositiveNumber(line.quantity)
-      && Boolean(line.unit.trim())
-      && (quoteUseSourcePrices || isNonNegativeNumber(line.unit_price))
-      && isAllowedPriceBasis(line.price_basis.trim()))
+      isQuoteLineComplete(line, !quoteUseSourcePrices))
     && isThreeLetterCurrency(quoteCurrency)
     && (quoteFreight.trim() === "" || isNonNegativeNumber(quoteFreight))
     && (quoteTax.trim() === "" || isNonNegativeNumber(quoteTax))
@@ -1626,6 +1785,53 @@ export function AssignmentPanel({
     && formulaFieldsTouched
     && (!formulaReady
       || (manualInventoryQuantityChosen && !formulaScopeOutputUnit));
+  const catalogQuoteActive = startDraft.employeeDecides
+    && !startDraft.discover
+    && !employeeInventoryQuantityChosen
+    && catalogQuoteEnabled;
+  const catalogQuoteSelectedSources = employeeSourceKeys
+    .map((key) => sources.find((source) => sourceKey(source) === key))
+    .filter((source): source is AssignmentSource => Boolean(source));
+  const catalogQuoteHasOneSource = catalogQuoteSelectedSources.length === 1
+    && !hasStaleSelectedSources;
+  const catalogQuotePriceSource = catalogQuoteHasOneSource
+    ? catalogQuoteSelectedSources[0]
+    : null;
+  const catalogQuotePriceSourceKey = catalogQuotePriceSource
+    ? sourceKey(catalogQuotePriceSource)
+    : "";
+  const catalogQuoteSourceColumns = realSourceColumns(
+    catalogQuotePriceSource,
+  );
+  const catalogQuoteHasClearCurrencyColumn = catalogQuoteSourceColumns.some(
+    isClearCurrencyColumn,
+  );
+  const catalogQuoteCurrencyConfirmationRequired =
+    Boolean(catalogQuotePriceSource)
+    && catalogQuoteSourceColumns.length > 0
+    && !catalogQuoteHasClearCurrencyColumn;
+  const catalogQuoteLinesComplete = requesterQuoteLines.length > 0
+    && requesterQuoteLines.every((line) =>
+      isDecimalString(line.quantity) && isQuoteLineComplete(line, false));
+  const catalogQuoteLinesUnique =
+    quoteLinesHaveUniqueItems(requesterQuoteLines);
+  const catalogQuoteCurrencyReady =
+    isThreeLetterCurrency(requesterQuoteCurrency);
+  const catalogQuoteLinesReady = catalogQuoteLinesComplete
+    && catalogQuoteLinesUnique
+    && catalogQuoteCurrencyReady;
+  const catalogQuoteReady = catalogQuoteHasOneSource
+    && catalogQuoteLinesReady
+    && (!catalogQuoteCurrencyConfirmationRequired
+      || requesterQuoteCurrencyConfirmed);
+
+  useEffect(() => {
+    setRequesterQuoteCurrencyConfirmed(false);
+  }, [
+    catalogQuoteEnabled,
+    catalogQuotePriceSourceKey,
+    requesterQuoteCurrency,
+  ]);
 
   useEffect(() => {
     setFormulaColumn("");
@@ -1658,6 +1864,21 @@ export function AssignmentPanel({
               ? "Complete all inventory quantity formula details, or clear "
                 + "them before starting."
               : "Complete all quote formula details, or clear them before starting."
+        );
+        setBusy(false);
+        return;
+      }
+      if (catalogQuoteActive && !catalogQuoteReady) {
+        setError(
+          !catalogQuoteHasOneSource
+            ? "Select exactly one source for a catalog quote."
+            : !catalogQuoteLinesUnique
+              ? "Use a unique item ID for each requester quote line."
+              : !catalogQuoteLinesComplete || !catalogQuoteCurrencyReady
+                ? "Complete item ID, quantity, unit, and price basis for every "
+                  + "requester quote line, and enter a three-letter currency."
+                : "Confirm that the entered quote currency also applies to "
+                  + "the selected price-list prices."
         );
         setBusy(false);
         return;
@@ -1736,6 +1957,25 @@ export function AssignmentPanel({
           task_context: taskContext,
           authorized_actions: authorizedActions,
           teaching_terms: parsedTeachingTerms,
+          ...(catalogQuoteActive
+            ? {
+                quote_lines: requesterQuoteLines.map((line) => ({
+                  item_id: line.item_id.trim(),
+                  quantity: line.quantity.trim(),
+                  unit: line.unit.trim(),
+                  price_basis: line.price_basis.trim(),
+                  pack_size: "1",
+                  currency: requesterQuoteCurrency.trim().toUpperCase(),
+                })),
+                ...(catalogQuoteCurrencyConfirmationRequired
+                  && requesterQuoteCurrencyConfirmed
+                  ? {
+                      confirmed_price_currency:
+                        requesterQuoteCurrency.trim().toUpperCase(),
+                    }
+                  : {}),
+              }
+            : {}),
           ...(!employeeInventoryQuantityChosen &&
             (startDraft.deliverableKind === "document" ||
               startDraft.deliverableKind === "presentation")
@@ -1794,6 +2034,10 @@ export function AssignmentPanel({
         setFormulaOutputUnit("");
         setQuotePriceCurrencyMode("column");
         setQuotePriceCurrencyConfirmed(false);
+        setCatalogQuoteEnabled(false);
+        setRequesterQuoteLines([emptyQuoteLine()]);
+        setRequesterQuoteCurrency("");
+        setRequesterQuoteCurrencyConfirmed(false);
         setSelected(result.run_id);
         await refreshList();
         await refreshDetail(result.run_id);
@@ -2053,6 +2297,10 @@ export function AssignmentPanel({
       setQuoteMode("guided");
       setQuoteLines([emptyQuoteLine()]);
       setQuoteCurrency("");
+      setCatalogQuoteEnabled(false);
+      setRequesterQuoteLines([emptyQuoteLine()]);
+      setRequesterQuoteCurrency("");
+      setRequesterQuoteCurrencyConfirmed(false);
       setQuoteFreight("");
       setQuoteTax("");
       setQuotePriceMapping({
@@ -2556,6 +2804,7 @@ export function AssignmentPanel({
                       onChange={(e) => {
                         const checked = e.target.checked;
                         setFormulaInventoryQuantity(checked);
+                        if (checked) setCatalogQuoteEnabled(false);
                         if (!checked) setFormulaOutputUnit("");
                       }}
                       data-testid="assignment-formula-inventory-quantity"
@@ -2667,6 +2916,7 @@ export function AssignmentPanel({
                 setQuoteMode("guided");
                 setFormulaInventoryQuantity(false);
                 setFormulaOutputUnit("");
+                setCatalogQuoteEnabled(false);
               }
               if (deliverableKind === "document_reply"
                   && (measure === "__count__" || measure === "__custom__")) {
@@ -3045,121 +3295,11 @@ export function AssignmentPanel({
                     ) : null}
                   </div>
                 ) : null}
-                {quoteLines.map((line, index) => (
-                  <div
-                    key={index}
-                    className="space-y-1 rounded border border-indigo-200 bg-white p-1"
-                    data-testid={`assignment-quote-line-${index}`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-medium">
-                        Item line {index + 1}
-                      </span>
-                      {quoteLines.length > 1 ? (
-                        <button
-                          type="button"
-                          className="text-[10px] text-rose-700 underline"
-                          onClick={() =>
-                            setQuoteLines((lines) =>
-                              lines.filter(
-                                (_, lineIndex) => lineIndex !== index,
-                              ))}
-                          data-testid={`assignment-quote-remove-item-${index}`}
-                        >
-                          Remove item line
-                        </button>
-                      ) : null}
-                    </div>
-                    <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-                      <input
-                        value={line.item_id}
-                        onChange={(e) =>
-                          setQuoteLines((lines) =>
-                            lines.map((entry, lineIndex) =>
-                              lineIndex === index
-                                ? { ...entry, item_id: e.target.value }
-                                : entry))}
-                        placeholder="Item ID"
-                        className="w-full rounded border px-1.5 py-1"
-                        aria-label={`Item ID for line ${index + 1}`}
-                        data-testid={`assignment-quote-item-id-${index}`}
-                      />
-                      <input
-                        value={line.quantity}
-                        onChange={(e) =>
-                          setQuoteLines((lines) =>
-                            lines.map((entry, lineIndex) =>
-                              lineIndex === index
-                                ? { ...entry, quantity: e.target.value }
-                                : entry))}
-                        placeholder="Quantity"
-                        inputMode="decimal"
-                        className="w-full rounded border px-1.5 py-1"
-                        aria-label={`Quantity for line ${index + 1}`}
-                        data-testid={`assignment-quote-quantity-${index}`}
-                      />
-                      <input
-                        value={line.unit}
-                        onChange={(e) =>
-                          setQuoteLines((lines) =>
-                            lines.map((entry, lineIndex) =>
-                              lineIndex === index
-                                ? { ...entry, unit: e.target.value }
-                                : entry))}
-                        placeholder="Unit (for example each)"
-                        className="w-full rounded border px-1.5 py-1"
-                        aria-label={`Unit for line ${index + 1}`}
-                        data-testid={`assignment-quote-unit-${index}`}
-                      />
-                      {quoteUseSourcePrices ? null : (
-                        <input
-                          value={line.unit_price}
-                          onChange={(e) =>
-                            setQuoteLines((lines) =>
-                              lines.map((entry, lineIndex) =>
-                                lineIndex === index
-                                  ? { ...entry, unit_price: e.target.value }
-                                  : entry))}
-                          placeholder="Unit price per single unit"
-                          inputMode="decimal"
-                          className="w-full rounded border px-1.5 py-1"
-                          aria-label={`Unit price for line ${index + 1}`}
-                          data-testid={`assignment-quote-unit-price-${index}`}
-                        />
-                      )}
-                      <select
-                        value={line.price_basis}
-                        onChange={(e) =>
-                          setQuoteLines((lines) =>
-                            lines.map((entry, lineIndex) =>
-                              lineIndex === index
-                                ? { ...entry, price_basis: e.target.value }
-                                : entry))}
-                        className="w-full rounded border px-1.5 py-1"
-                        aria-label={`Price basis for line ${index + 1}`}
-                        data-testid={`assignment-quote-price-basis-${index}`}
-                        required
-                      >
-                        <option value="">Select price basis</option>
-                        {PRICE_BASIS_OPTIONS.map((basis) => (
-                          <option key={basis} value={basis}>
-                            {basis}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                ))}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setQuoteLines((lines) => [...lines, emptyQuoteLine()])}
-                  data-testid="assignment-quote-add-item"
-                >
-                  Add item line
-                </Button>
+                <QuoteLinesEditor
+                  lines={quoteLines}
+                  setLines={setQuoteLines}
+                  showUnitPrice={!quoteUseSourcePrices}
+                />
                 <div className="grid grid-cols-1 gap-1 sm:grid-cols-3">
                   <input
                     value={quoteCurrency}
@@ -3228,6 +3368,104 @@ export function AssignmentPanel({
             ) : null}
           </div>
         ) : null}
+        {startDraft.employeeDecides
+          && !startDraft.discover
+          && !employeeInventoryQuantityChosen ? (
+          <div
+            className="space-y-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+            data-testid="assignment-catalog-quote"
+          >
+            <label className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={catalogQuoteEnabled}
+                onChange={(e) => setCatalogQuoteEnabled(e.target.checked)}
+                aria-label="Catalog quote"
+                data-testid="assignment-employee-catalog-quote"
+              />
+              Catalog quote
+            </label>
+            <p>
+              Optional: request a catalog quote from one selected source using
+              exact requester line entries. No unit price is entered or sent.
+            </p>
+            {catalogQuoteEnabled ? (
+              <div
+                className="space-y-1 rounded border border-indigo-200 bg-white p-1"
+                data-testid="assignment-catalog-quote-lines"
+                aria-label="Exact requester line entries"
+              >
+                <p className="font-medium">Exact requester line entries</p>
+                <p>
+                  Select exactly one source and complete every line with item
+                  ID, quantity, unit, price basis, and a three-letter currency.
+                  Item IDs must be unique. Enter quantity, unit, and price basis
+                  explicitly for every line; no price is requested or sent.
+                </p>
+                <QuoteLinesEditor
+                  lines={requesterQuoteLines}
+                  setLines={setRequesterQuoteLines}
+                  showUnitPrice={false}
+                />
+                <input
+                  value={requesterQuoteCurrency}
+                  onChange={(e) => setRequesterQuoteCurrency(e.target.value)}
+                  placeholder="Currency (3 letters)"
+                  maxLength={3}
+                  className="w-full rounded border px-1.5 py-1"
+                  aria-label="Quote currency"
+                  data-testid="assignment-quote-currency"
+                />
+                {catalogQuoteCurrencyConfirmationRequired ? (
+                  <label className="flex items-start gap-1">
+                    <input
+                      type="checkbox"
+                      checked={requesterQuoteCurrencyConfirmed}
+                      onChange={(e) =>
+                        setRequesterQuoteCurrencyConfirmed(e.target.checked)}
+                      aria-label="Confirm entered quote currency applies to selected price-list prices"
+                      data-testid="assignment-catalog-quote-confirmed-currency"
+                    />
+                    <span>
+                      I confirm that the entered quote currency{" "}
+                      <strong>
+                        {requesterQuoteCurrency.trim().toUpperCase()
+                          || "not entered"}
+                      </strong>{" "}
+                      also applies to the prices in the selected price list.
+                    </span>
+                  </label>
+                ) : null}
+                {!catalogQuoteHasOneSource ? (
+                  <p
+                    className="text-rose-700"
+                    data-testid="assignment-catalog-quote-source-error"
+                  >
+                    Select exactly one source for a catalog quote.
+                  </p>
+                ) : null}
+                {!catalogQuoteLinesUnique ? (
+                  <p
+                    className="text-rose-700"
+                    data-testid="assignment-catalog-quote-duplicate-error"
+                  >
+                    Use a unique item ID for each requester quote line.
+                  </p>
+                ) : null}
+                {!catalogQuoteLinesComplete
+                  || !catalogQuoteCurrencyReady ? (
+                  <p
+                    className="text-rose-700"
+                    data-testid="assignment-catalog-quote-lines-error"
+                  >
+                    Complete item ID, quantity, unit, and price basis for every
+                    line, and enter a three-letter currency.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <input
           value={businessContext}
           onChange={(e) => setBusinessContext(e.target.value)}
@@ -3272,6 +3510,7 @@ export function AssignmentPanel({
               setCorrectsRunId("");
               setFormulaInventoryQuantity(false);
               setFormulaOutputUnit("");
+              if (!e.target.checked) setCatalogQuoteEnabled(false);
               setStartDraft((d) => ({
                 ...d,
                 employeeDecides: e.target.checked,
@@ -3297,7 +3536,7 @@ export function AssignmentPanel({
             }
             aria-label="Discover resource from scope"
             data-testid="assignment-discover-checkbox"
-            disabled={isDocumentReply}
+            disabled={isDocumentReply || catalogQuoteActive}
           />
           Let Atom choose from a permitted scope instead of the selected data
         </label>
@@ -3433,6 +3672,7 @@ export function AssignmentPanel({
               && hasStaleSelectedSources) ||
             (startDraft.discover && !startDraft.scopeQuery.trim()) ||
             (isDocumentReply && !documentReplyCalculationReady) ||
+            (catalogQuoteActive && !catalogQuoteReady) ||
             rowScopeIncomplete ||
             formulaIncomplete
           }
