@@ -5,6 +5,8 @@ import { authHeaders } from "@/lib/auth-headers";
 import {
   initialSampleModel,
   SAMPLE_MODEL_UNCONFIRMED_GUIDANCE,
+  STARTER_SELECTION_REQUIRED_GUIDANCE,
+  STARTER_SUGGESTION_GUIDANCE,
   parseProviderCheckResponse,
   parseStarterCheckResponse,
   starterCheckCopyForProvider,
@@ -91,6 +93,8 @@ interface SampleModelOffer {
   models: string[];
   selectedModel: string;
   configuredModel: string | null;
+  starterSuggestion: string | null;
+  starterSelectionRequired: boolean;
 }
 
 const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
@@ -548,6 +552,9 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
               models,
               selectedModel,
               configuredModel: parsed.configuredModel,
+              starterSuggestion: parsed.starterSuggestion ?? null,
+              starterSelectionRequired:
+                parsed.starterSelectionRequired === true,
             },
           }));
           clearSampleResult(provider);
@@ -1188,6 +1195,13 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                               {SAMPLE_MODEL_UNCONFIRMED_GUIDANCE}
                             </p>
                           )}
+                        {!offer.selectedModel &&
+                          offer.starterSelectionRequired &&
+                          !offer.configuredModel && (
+                            <p className="detail">
+                              {STARTER_SELECTION_REQUIRED_GUIDANCE}
+                            </p>
+                          )}
                         <select
                           aria-label={`Sample model for ${provider}`}
                           className="key-input"
@@ -1208,6 +1222,12 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                             </option>
                           ))}
                         </select>
+                        {offer.starterSuggestion
+                          && offer.selectedModel === offer.starterSuggestion && (
+                          <p className="detail">
+                            {STARTER_SUGGESTION_GUIDANCE}
+                          </p>
+                        )}
                         <button
                           type="button"
                           className="test-btn"

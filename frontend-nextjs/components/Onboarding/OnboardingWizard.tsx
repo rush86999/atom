@@ -20,6 +20,8 @@ import { cn } from "../../lib/utils";
 import {
     initialSampleModel,
     SAMPLE_MODEL_UNCONFIRMED_GUIDANCE,
+    STARTER_SELECTION_REQUIRED_GUIDANCE,
+    STARTER_SUGGESTION_GUIDANCE,
     parseProviderCheckResponse,
     parseStarterCheckResponse,
     starterCheckCopyForProvider,
@@ -1069,6 +1071,22 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                     </option>
                                                 ))}
                                             </select>
+                                            {providerCheck?.starterSuggestion &&
+                                                starterModel ===
+                                                    providerCheck.starterSuggestion && (
+                                                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                                                        {STARTER_SUGGESTION_GUIDANCE}
+                                                    </p>
+                                                )}
+                                            {!starterModel &&
+                                                providerCheck?.starterSelectionRequired &&
+                                                !providerCheck.configuredModel && (
+                                                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                                                        {
+                                                            STARTER_SELECTION_REQUIRED_GUIDANCE
+                                                        }
+                                                    </p>
+                                                )}
                                             {!starterModel &&
                                                 providerCheck?.configuredModel &&
                                                 !providerCheck.models.includes(

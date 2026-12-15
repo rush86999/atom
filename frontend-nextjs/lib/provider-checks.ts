@@ -13,10 +13,18 @@ export interface ProviderCheckState {
     models: string[];
     modelCount: number | null;
     configuredModel: string | null;
+    starterSuggestion?: string | null;
+    starterSelectionRequired?: boolean;
 }
 
 export const SAMPLE_MODEL_UNCONFIRMED_GUIDANCE =
     "Choose a model for this sample. The provider did not confirm your configured model for this text sample.";
+
+export const STARTER_SUGGESTION_GUIDANCE =
+    "Suggested for planning based on model scores. Run the sample, then review a practice task before using real data.";
+
+export const STARTER_SELECTION_REQUIRED_GUIDANCE =
+    "No model is recommended for this provider. Choose a model manually, then run the sample.";
 
 export function initialSampleModel(check: ProviderCheckState): string {
     if (check.kind !== "success") {
@@ -27,6 +35,14 @@ export function initialSampleModel(check: ProviderCheckState): string {
         return check.models.includes(check.configuredModel)
             ? check.configuredModel
             : "";
+    }
+
+    if (check.starterSelectionRequired) {
+        return "";
+    }
+
+    if (check.starterSuggestion) {
+        return check.starterSuggestion;
     }
 
     return check.models.length > 0 ? check.models[0] : "";
@@ -141,28 +157,37 @@ const classifyProviderCheckFailure = (
 };
 
 // POST /api/ai/providers/{id}/test returns
-// {success, data: {ok, status, message, model?, model_count?, configured_model_available?, configured_model_sample_eligible?, sample_models?}}.
+// {success, data: {ok, status, message, model?, model_count?, configured_model_available?, configured_model_sample_eligible?, sample_models?, starter_bundled_model?}}.
 // model_count, configured_model_available, and configured_model_sample_eligible
 // are optional on older APIs. When configured_model_sample_eligible is false,
 // the configured model is present but cannot run text samples (for example an
 // embedding model), so it must never be offered as a sample option.
 // Only a nonempty sample_models catalogue confirms that models are available;
 // it never proves that the configured model itself can run.
+// starter_bundled_model === true means model is auto-installed rather than
+// configured. For starter sample selection it is treated as no configured
+// model and the bundled model's availability flags are ignored. Any other
+// value keeps the conservative configured-model behavior.
 const readModelMetadata = (data: any) => {
     const rawCount = data?.model_count;
     const modelCount =
         typeof rawCount === "number" && Number.isFinite(rawCount) && rawCount >= 0
             ? Math.floor(rawCount)
             : null;
+    const starterBundledModel = data?.starter_bundled_model === true;
     const configuredModel =
-        typeof data?.model === "string" && data.model.trim().length > 0
+        !starterBundledModel &&
+        typeof data?.model === "string" &&
+        data.model.trim().length > 0
             ? data.model.trim()
             : null;
     const configuredModelAvailable =
+        !starterBundledModel &&
         typeof data?.configured_model_available === "boolean"
             ? data.configured_model_available
             : null;
     const configuredModelSampleEligible =
+        !starterBundledModel &&
         typeof data?.configured_model_sample_eligible === "boolean"
             ? data.configured_model_sample_eligible
             : null;
@@ -191,6 +216,13 @@ export const parseProviderCheckResponse = (
         configuredModelAvailable,
         configuredModelSampleEligible,
     } = readModelMetadata(data);
+    const rawStarterSuggestion = data?.starter_suggestion;
+    const starterSelectionRequired = data?.starter_selection_required === true;
+    const starterSuggestion =
+        typeof rawStarterSuggestion === "string" &&
+        rawStarterSuggestion.trim().length > 0
+            ? rawStarterSuggestion.trim()
+            : null;
     const status = typeof data?.status === "string" ? data.status.toLowerCase() : "";
     // Structured backend failure categories are authoritative even if the
     // envelope did not also set ok/success to false.
@@ -278,11 +310,20 @@ export const parseProviderCheckResponse = (
         return { kind: "no_sample_target", models: [], ...metadata };
     }
 
+    const selectionMetadata = starterSelectionRequired
+        ? { starterSelectionRequired: true }
+        : {};
+
     if (catalogue === undefined || catalogue === null) {
         // Older APIs may omit sample_models; a positive model_count still
         // confirms catalogue availability without proving the configured model.
         if (vettedModels.length > 0 || (modelCount !== null && modelCount > 0)) {
-            return { kind: "success", models: vettedModels, ...metadata };
+            return {
+                kind: "success",
+                models: vettedModels,
+                ...metadata,
+                ...selectionMetadata,
+            };
         }
         return { kind: "empty", models: [], ...metadata };
     }
@@ -297,7 +338,26 @@ export const parseProviderCheckResponse = (
     }
 
     if (vettedModels.length === 0) return { kind: "empty", models: [], ...metadata };
-    return { kind: "success", models: vettedModels, ...metadata };
+    // A backend starter suggestion is honored only when no model is configured
+    // and the backend does not require a manual selection.
+    // Configured and ineligible configured models keep their existing precedence.
+    if (starterSuggestion && !configuredModel && !starterSelectionRequired) {
+        return {
+            kind: "success",
+            models: vettedModels.includes(starterSuggestion)
+                ? vettedModels
+                : [...vettedModels, starterSuggestion],
+            ...metadata,
+            ...selectionMetadata,
+            starterSuggestion,
+        };
+    }
+    return {
+        kind: "success",
+        models: vettedModels,
+        ...metadata,
+        ...selectionMetadata,
+    };
 };
 
 type StarterCheckKind =

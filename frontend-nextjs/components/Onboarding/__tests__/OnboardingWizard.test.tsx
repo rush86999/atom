@@ -1149,6 +1149,395 @@ describe('OnboardingWizard', () => {
     });
   });
 
+  it('preselects a sixth starter suggestion without inference and clears the note on override', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: null,
+              sample_models: ['m1', 'm2', 'm3', 'm4', 'm5'],
+              starter_suggestion: 'm6',
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithCatalogue();
+
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    expect(
+      Array.from(modelSelect.querySelectorAll('option')).map((o) => o.value)
+    ).toEqual(['m1', 'm2', 'm3', 'm4', 'm5', 'm6']);
+    expect(modelSelect.value).toBe('m6');
+    const note = screen.getByText(
+      /Suggested for planning based on model scores/i
+    );
+    expect(note).toHaveTextContent(
+      'Suggested for planning based on model scores. Run the sample, then review a practice task before using real data.'
+    );
+    const starterCalls = () =>
+      (global.fetch as jest.Mock).mock.calls.filter(([url]) =>
+        String(url).includes('/starter-check')
+      );
+    expect(starterCalls()).toHaveLength(0);
+
+    fireEvent.change(modelSelect, { target: { value: 'm2' } });
+    expect(modelSelect.value).toBe('m2');
+    expect(
+      screen.queryByText(/Suggested for planning based on model scores/i)
+    ).not.toBeInTheDocument();
+    expect(starterCalls()).toHaveLength(0);
+  });
+
+  it('keeps valid options but requires a manual choice when starter selection is required', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: null,
+              sample_models: ['m1', 'm2', 'm3'],
+              starter_suggestion: 'm4',
+              starter_selection_required: true,
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithApiKey();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+    expect(
+      await screen.findByText(/No model is recommended for this provider/i)
+    ).toHaveTextContent(
+      'No model is recommended for this provider. Choose a model manually, then run the sample.'
+    );
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    expect(
+      Array.from(modelSelect.querySelectorAll('option')).map((o) => o.value)
+    ).toEqual(['', 'm1', 'm2', 'm3']);
+    expect(modelSelect.value).toBe('');
+    expect(
+      screen.queryByText(/Suggested for planning based on model scores/i)
+    ).not.toBeInTheDocument();
+
+    const run = screen.getByRole('button', { name: /Run one sample check/i });
+    expect(run).toBeDisabled();
+    const starterCalls = () =>
+      (global.fetch as jest.Mock).mock.calls.filter(([url]) =>
+        String(url).includes('/starter-check')
+      );
+    expect(starterCalls()).toHaveLength(0);
+
+    fireEvent.change(modelSelect, { target: { value: 'm2' } });
+    expect(modelSelect.value).toBe('m2');
+    expect(run).toBeEnabled();
+    expect(
+      screen.queryByText(/No model is recommended for this provider/i)
+    ).not.toBeInTheDocument();
+    expect(starterCalls()).toHaveLength(0);
+  });
+
+  it('keeps a confirmed configured model ahead of required manual starter selection', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: 'gpt-5',
+              model_count: 3,
+              configured_model_available: true,
+              sample_models: ['m1', 'm2'],
+              starter_selection_required: true,
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithCatalogue();
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    expect(
+      Array.from(modelSelect.querySelectorAll('option')).map((o) => o.value)
+    ).toEqual(['m1', 'm2', 'gpt-5']);
+    expect(modelSelect.value).toBe('gpt-5');
+    expect(
+      screen.queryByText(/No model is recommended for this provider/i)
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps a confirmed configured model ahead of a backend starter suggestion', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: 'gpt-5',
+              model_count: 6,
+              configured_model_available: true,
+              sample_models: ['m1', 'm2', 'm3', 'm4', 'm5'],
+              starter_suggestion: 'm6',
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithCatalogue();
+
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    const values = Array.from(modelSelect.querySelectorAll('option')).map(
+      (o) => o.value
+    );
+    expect(values).toEqual(['m1', 'm2', 'm3', 'm4', 'm5', 'gpt-5']);
+    expect(values).not.toContain('m6');
+    expect(modelSelect.value).toBe('gpt-5');
+    expect(
+      screen.queryByText(/Suggested for planning based on model scores/i)
+    ).not.toBeInTheDocument();
+    expect(
+      (global.fetch as jest.Mock).mock.calls.some(([url]) =>
+        String(url).includes('/starter-check')
+      )
+    ).toBe(false);
+  });
+
+  it('honors a better starter suggestion for an auto-installed bundled model when the default is absent', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: 'bundled-default',
+              model_count: 3,
+              configured_model_available: false,
+              configured_model_sample_eligible: false,
+              sample_models: ['m1', 'm2', 'm3'],
+              starter_suggestion: 'm2',
+              starter_bundled_model: true,
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithCatalogue();
+
+    expect(
+      screen.queryByText('Configured model not available')
+    ).not.toBeInTheDocument();
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    expect(
+      Array.from(modelSelect.querySelectorAll('option')).map((o) => o.value)
+    ).toEqual(['m1', 'm2', 'm3']);
+    expect(modelSelect.value).toBe('m2');
+    expect(
+      screen.getByText(/Suggested for planning based on model scores/i)
+    ).toBeInTheDocument();
+    expect(
+      (global.fetch as jest.Mock).mock.calls.some(([url]) =>
+        String(url).includes('/starter-check')
+      )
+    ).toBe(false);
+  });
+
+  it('ignores bundled model availability and does not add the default when starter_bundled_model is true', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: 'bundled-default',
+              model_count: 3,
+              configured_model_available: true,
+              configured_model_sample_eligible: true,
+              sample_models: ['m1', 'm2', 'm3'],
+              starter_suggestion: 'm3',
+              starter_bundled_model: true,
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithCatalogue();
+
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    const values = Array.from(
+      modelSelect.querySelectorAll('option')
+    ).map((o) => o.value);
+    expect(values).toEqual(['m1', 'm2', 'm3']);
+    expect(values).not.toContain('bundled-default');
+    expect(modelSelect.value).toBe('m3');
+    expect(
+      screen.getByText(/Suggested for planning based on model scores/i)
+    ).toBeInTheDocument();
+  });
+
+  it('requires manual choice for an auto-installed bundled model when starter selection is required', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: 'bundled-default',
+              model_count: 3,
+              configured_model_available: true,
+              sample_models: ['m1', 'm2', 'm3'],
+              starter_suggestion: 'm4',
+              starter_bundled_model: true,
+              starter_selection_required: true,
+            },
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithApiKey();
+    fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+    expect(
+      await screen.findByText(/No model is recommended for this provider/i)
+    ).toHaveTextContent(
+      'No model is recommended for this provider. Choose a model manually, then run the sample.'
+    );
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    expect(
+      Array.from(modelSelect.querySelectorAll('option')).map((o) => o.value)
+    ).toEqual(['', 'm1', 'm2', 'm3']);
+    expect(modelSelect.value).toBe('');
+    expect(
+      screen.queryByText(/Suggested for planning based on model scores/i)
+    ).not.toBeInTheDocument();
+
+    const run = screen.getByRole('button', { name: /Run one sample check/i });
+    expect(run).toBeDisabled();
+    const starterCalls = () =>
+      (global.fetch as jest.Mock).mock.calls.filter(([url]) =>
+        String(url).includes('/starter-check')
+      );
+    expect(starterCalls()).toHaveLength(0);
+
+    fireEvent.change(modelSelect, { target: { value: 'm2' } });
+    expect(modelSelect.value).toBe('m2');
+    expect(run).toBeEnabled();
+    expect(
+      screen.queryByText(/No model is recommended for this provider/i)
+    ).not.toBeInTheDocument();
+    expect(starterCalls()).toHaveLength(0);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['false', false],
+    ['string true', 'true'],
+    ['numeric one', 1],
+    ['null', null],
+  ])(
+    'keeps configured-model handling conservative when starter_bundled_model is %s',
+    async (_label, marker) => {
+      const data: any = {
+        ok: true,
+        status: 'ok',
+        model: 'gpt-5',
+        model_count: 1,
+        configured_model_available: false,
+        sample_models: ['m1', 'm2'],
+        starter_suggestion: 'm2',
+      };
+      if (marker !== undefined) {
+        data.starter_bundled_model = marker;
+      }
+
+      mockFetch([
+        { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+        {
+          match: '/api/ai/providers/openai/test',
+          res: () => ({
+            ok: true,
+            json: { success: true, data },
+          }),
+        },
+      ]);
+
+      await goToReadyWithApiKey();
+      fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));
+
+      expect(
+        await screen.findByText('Configured model not available')
+      ).toBeInTheDocument();
+      const modelSelect = screen.getByLabelText(
+        /model for the sample check/i
+      ) as HTMLSelectElement;
+      expect(modelSelect.value).toBe('');
+      expect(
+        screen.queryByText(/Suggested for planning based on model scores/i)
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Run one sample check/i })
+      ).toBeDisabled();
+    }
+  );
+
   it('withholds a pass when the returned provider or model does not match', async () => {
     mockFetch([
       { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },

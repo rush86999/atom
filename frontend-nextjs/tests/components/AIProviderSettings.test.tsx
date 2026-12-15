@@ -1002,6 +1002,125 @@ describe("AIProviderSettings", () => {
     expect(select).toHaveValue("");
   });
 
+  test("preselects a sixth starter suggestion without inference and clears the note on override", async () => {
+    const fetchMock = setupFetch({
+      test: providerTestResult({
+        model: null,
+        sample_models: ["m1", "m2", "m3", "m4", "m5"],
+        starter_suggestion: "m6",
+      }),
+    });
+
+    renderSettings();
+    const { select } = await revealSampleChoices();
+
+    const values = Array.from(select.querySelectorAll("option")).map(
+      (option) => (option as HTMLOptionElement).value
+    );
+    expect(values).toEqual(["m1", "m2", "m3", "m4", "m5", "m6"]);
+    expect(select).toHaveValue("m6");
+    const note = screen.getByText(
+      /Suggested for planning based on model scores/i
+    );
+    expect(note).toHaveTextContent(
+      "Suggested for planning based on model scores. Run the sample, then review a practice task before using real data."
+    );
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+
+    await chooseWhenReady(select, "m2");
+    expect(select).toHaveValue("m2");
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/Suggested for planning based on model scores/i)
+      ).not.toBeInTheDocument()
+    );
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+  });
+
+  test("keeps valid options but requires a manual choice when starter selection is required", async () => {
+    const fetchMock = setupFetch({
+      test: providerTestResult({
+        model: null,
+        sample_models: ["m1", "m2", "m3"],
+        starter_suggestion: "m4",
+        starter_selection_required: true,
+      }),
+    });
+
+    renderSettings();
+    const { select, run } = await revealSampleChoices();
+
+    expect(
+      screen.getByText(/No model is recommended for this provider/i)
+    ).toHaveTextContent(
+      "No model is recommended for this provider. Choose a model manually, then run the sample."
+    );
+    const values = Array.from(select.querySelectorAll("option")).map(
+      (option) => (option as HTMLOptionElement).value
+    );
+    expect(values).toEqual(["", "m1", "m2", "m3"]);
+    expect(select).toHaveValue("");
+    expect(run).toBeDisabled();
+    expect(
+      screen.queryByText(/Suggested for planning based on model scores/i)
+    ).not.toBeInTheDocument();
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+
+    await chooseWhenReady(select, "m2");
+    expect(select).toHaveValue("m2");
+    expect(run).toBeEnabled();
+    expect(
+      screen.queryByText(/No model is recommended for this provider/i)
+    ).not.toBeInTheDocument();
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+  });
+
+  test("keeps the confirmed configured model ahead of required manual starter selection", async () => {
+    const fetchMock = setupFetch({
+      test: providerTestResult({
+        sample_models: ["m1", "m2"],
+        starter_selection_required: true,
+      }),
+    });
+
+    renderSettings();
+    const { select, run } = await revealSampleChoices();
+
+    const values = Array.from(select.querySelectorAll("option")).map(
+      (option) => (option as HTMLOptionElement).value
+    );
+    expect(values).toEqual(["m1", "m2", "gpt-5.3"]);
+    expect(select).toHaveValue("gpt-5.3");
+    expect(run).toBeEnabled();
+    expect(
+      screen.queryByText(/No model is recommended for this provider/i)
+    ).not.toBeInTheDocument();
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+  });
+
+  test("keeps the confirmed configured model ahead of a backend starter suggestion", async () => {
+    const fetchMock = setupFetch({
+      test: providerTestResult({
+        sample_models: ["m1", "m2", "m3", "m4", "m5"],
+        starter_suggestion: "m6",
+      }),
+    });
+
+    renderSettings();
+    const { select } = await revealSampleChoices();
+
+    const values = Array.from(select.querySelectorAll("option")).map(
+      (option) => (option as HTMLOptionElement).value
+    );
+    expect(values).toEqual(["m1", "m2", "m3", "m4", "m5", "gpt-5.3"]);
+    expect(values).not.toContain("m6");
+    expect(select).toHaveValue("gpt-5.3");
+    expect(
+      screen.queryByText(/Suggested for planning based on model scores/i)
+    ).not.toBeInTheDocument();
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(0);
+  });
+
   test("explains when the configured model cannot run the text sample", async () => {
     const test = providerTestResult({
       model: "text-embedding-3-small",
