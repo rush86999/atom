@@ -5202,3 +5202,399 @@ def test_quote_presentation_labels_net_values_and_keeps_audit():
     assert "Calculation step: quote-total" in content
     assert "price-book.xlsx" in content
     assert "0 source(s)" not in content
+
+
+def _synthetic_quote_calculation_inputs(currency="CAD"):
+    return {
+        "line_items": [
+            {
+                "item_id": "WIDGET-A",
+                "description": "Widget A",
+                "quantity": "2",
+                "unit": "each",
+                "pack_size": "1",
+                "unit_price": "100.00",
+                "price_basis": "contract",
+                "currency": currency,
+            },
+            {
+                "item_id": "WIDGET-B",
+                "description": "Widget B",
+                "quantity": "3",
+                "unit": "each",
+                "pack_size": "1",
+                "unit_price": "50.00",
+                "price_basis": "contract",
+                "currency": currency,
+            },
+        ],
+        "currency": currency,
+        "freight": "25.00",
+        "tax": {"basis": "none"},
+        "rounding": "half_up",
+        "scale": 2,
+        "rounding_authority": "customer agreement",
+    }
+
+
+def _synthetic_quote_result(
+    *,
+    subtotal,
+    freight,
+    tax,
+    total,
+    currency="USD",
+    scale=2,
+    receipt_extra=None,
+    result_extra=None,
+    rows=None,
+    subtotal_value=None,
+):
+    if rows is None:
+        rows = [{
+            "item_id": "ITEM-1",
+            "description": "Synthetic item",
+            "quantity": "1",
+            "unit": "each",
+            "pack_size": "1",
+            "unit_price": subtotal,
+            "price_basis": "contract",
+            "currency": currency,
+            "gross": subtotal,
+            "discount_rate": "0",
+            "discount_amount": "0.00",
+            "net": subtotal,
+        }]
+    receipt = {
+        "currency": currency,
+        "rounding": "half_up",
+        "rounding_authority": "customer agreement",
+        "scale": scale,
+        "subtotal": subtotal,
+        "freight": freight,
+        "tax": dict(tax),
+        "total": total,
+    }
+    if receipt_extra:
+        receipt.update(receipt_extra)
+    result = {
+        "status": "applied",
+        "summary": f"quote total {total} {currency} ({len(rows)} lines)",
+        "value": total,
+        "unit": currency,
+        "currency": currency,
+        "expression": f"1*{subtotal} + freight",
+        "rows": rows,
+        "subtotals": {
+            currency: {
+                "value": subtotal if subtotal_value is None else subtotal_value,
+                "rows": len(rows),
+            },
+        },
+        "values": [{"currency": currency, "value": total}],
+        "operation": "line_items",
+        "measure": "quote_total",
+        "group_by": "currency",
+        "calculation_receipt": receipt,
+        "evidence": [{
+            "kind": "calculation_receipt",
+            "currency": currency,
+            "total": total,
+            "rounding": "half_up",
+            "rounding_authority": "customer agreement",
+        }],
+    }
+    if result_extra:
+        result.update(result_extra)
+    return result
+
+
+def test_compose_from_results_quote_document_shows_verified_receipt_breakdown(
+        env, monkeypatch):
+    """A governed compose_from_results quote document shows the receipt sums."""
+    tmp = env["tmp"]
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp))
+    artifact = tmp / "customer-quote.docx"
+    steps = [
+        new_step(
+            step_id="quote", title="Calculate the quote",
+            operation_type="calculate", adapter="quote.calculate",
+            inputs=_synthetic_quote_calculation_inputs("CAD"),
+            effect="local"),
+        new_step(
+            step_id="doc", title="Render the approved quote",
+            operation_type="present", adapter="artifact.document",
+            depends_on=["quote"],
+            inputs={
+                "path": str(artifact),
+                "title": "Customer Quote",
+                "compose_from_results": True,
+                "result_step_ids": ["quote"],
+            },
+            effect="local"),
+    ]
+    run_id, _ = _create(
+        env, objective="Prepare the synthetic customer quote",
+        steps=steps, teaching=_teaching(),
+        authorized_actions=["calculate", "present"],
+        completion_criteria=[{"kind": "artifact_verified"}])
+    result = _run(env["executor"].execute(run_id))
+    assert result["assignment"]["status"] == "completed", result
+
+    quote = step_by_id(env["lifecycle"].get_assignment(run_id), "quote")
+    receipt = quote["result"]["calculation_receipt"]
+    assert receipt["subtotal"] == "350.00"
+    assert receipt["freight"] == "25.00"
+    assert receipt["tax"]["amount"] == "0"
+    assert receipt["total"] == "375.00"
+
+    document = docx.Document(str(artifact))
+    paragraph_text = "\n".join(p.text for p in document.paragraphs)
+    table_text = "\n".join(
+        " | ".join(cell.text for cell in row.cells)
+        for table in document.tables for row in table.rows)
+    combined = paragraph_text + "\n" + table_text
+    for expected in (
+        "Subtotal | 350.00 CAD",
+        "Freight | 25.00 CAD",
+        "Tax amount | 0.00 CAD",
+        "Total | 375.00 CAD",
+    ):
+        assert expected in table_text, combined
+    for heading in ("Objective", "Summary", "Sources", "Findings", "Audit"):
+        assert heading in paragraph_text, paragraph_text
+    assert "WIDGET-A" in table_text and "WIDGET-B" in table_text
+    assert "200.00" in table_text and "150.00" in table_text
+    assert "Calculation step: quote" in paragraph_text
+    assert "Row set: quote" in paragraph_text
+    for internal in (
+            "gross_margin", "Gross margin", "landed_cost", "Landed cost",
+            "selling_subtotal", "Selling subtotal"):
+        assert internal not in combined
+
+
+@pytest.mark.parametrize(
+    "subtotal,freight,tax_basis,tax_amount,total,expected",
+    [
+        (
+            "100.00", "0.00", "none", "0.00", "100.00",
+            ("Subtotal | 100.00 USD", "Freight | 0.00 USD",
+             "Tax amount | 0.00 USD", "Total | 100.00 USD"),
+        ),
+        (
+            "100.00", "10.00", "amount", "-2.00", "108.00",
+            ("Subtotal | 100.00 USD", "Freight | 10.00 USD",
+             "Tax amount | -2.00 USD", "Total | 108.00 USD"),
+        ),
+        (
+            "100.00", "-5.00", "amount", "0.00", "95.00",
+            ("Subtotal | 100.00 USD", "Freight | -5.00 USD",
+             "Tax amount | 0.00 USD", "Total | 95.00 USD"),
+        ),
+    ],
+)
+def test_compose_from_results_quote_document_projects_zero_and_negative_adjustments(
+        subtotal, freight, tax_basis, tax_amount, total, expected):
+    from core.assignment_executor import _compose_evidence_content
+
+    quote_result = _synthetic_quote_result(
+        subtotal=subtotal,
+        freight=freight,
+        tax={"basis": tax_basis, "amount": tax_amount},
+        total=total,
+    )
+    content = _compose_evidence_content(
+        "document",
+        {"compose_from_results": True, "result_step_ids": ["quote"]},
+        {
+            "objective": "Prepare the synthetic quote",
+            "sources": [{
+                "binding": {"original_file_name": "price-book.xlsx"},
+            }],
+            "previous_results": {"quote": quote_result},
+        },
+    )
+    for line in expected:
+        assert f"| {line} |" in content
+    assert "Synthetic item" in content
+    assert "## Audit" in content
+    assert "Row set: quote" in content
+    assert "price-book.xlsx" in content
+
+
+def test_compose_from_results_quote_document_respects_selected_ids_and_current_results():
+    from core.assignment_executor import _compose_evidence_content
+
+    current = _synthetic_quote_result(
+        subtotal="100.00", freight="12.50",
+        tax={"basis": "none", "amount": "0.00"}, total="112.50")
+    stale = _synthetic_quote_result(
+        subtotal="500.00", freight="99.00",
+        tax={"basis": "none", "amount": "0.00"}, total="599.00")
+    other = {
+        "expression": "1 + 1",
+        "value": "2",
+        "unit": "rows",
+        "summary": "other result",
+        "rows": [{"item_id": "OTHER-1", "value": "2"}],
+    }
+    context = {
+        "objective": "Prepare the synthetic quote",
+        "sources": [{
+            "binding": {"original_file_name": "price-book.xlsx"},
+        }],
+        "assignment": {"steps": [{
+            "step_id": "quote",
+            "adapter": "quote.calculate",
+            "status": "applied",
+            "result": stale,
+        }]},
+        "previous_results": {"quote": current, "other": other},
+    }
+
+    selected = _compose_evidence_content(
+        "document",
+        {"compose_from_results": True, "result_step_ids": ["quote"]},
+        context,
+    )
+    assert "| Freight | 12.50 USD |" in selected
+    assert "| Total | 112.50 USD |" in selected
+    assert "599.00" not in selected
+    assert "500.00" not in selected
+    assert "99.00" not in selected
+    assert "OTHER-1" not in selected
+
+    unselected = _compose_evidence_content(
+        "document",
+        {"compose_from_results": True, "result_step_ids": ["other"]},
+        context,
+    )
+    assert "| Summary | Amount |" not in unselected
+    assert "| Freight | 12.50 USD |" not in unselected
+    assert "112.50" not in unselected
+    assert "OTHER-1" in unselected
+
+    missing = _compose_evidence_content(
+        "document",
+        {"compose_from_results": True, "result_step_ids": ["absent"]},
+        context,
+    )
+    assert missing == ""
+
+
+def test_compose_from_results_quote_document_hides_internal_margin_and_refuses_mismatch():
+    from core.assignment_executor import _compose_evidence_content
+
+    margin_quote = _synthetic_quote_result(
+        subtotal="100.00",
+        freight="10.00",
+        tax={"basis": "rate", "rate": "0.10", "amount": "13.20"},
+        total="145.20",
+        receipt_extra={
+            "selling_subtotal": "132.00",
+            "gross_margin": "0.25",
+            "landed_cost": "110.00",
+        },
+        result_extra={"expression": "customer quote total"},
+        rows=[],
+        subtotal_value="132.00",
+    )
+    content = _compose_evidence_content(
+        "document",
+        {"compose_from_results": True, "result_step_ids": ["quote"]},
+        {
+            "objective": "Prepare the internal margin quote",
+            "sources": [],
+            "previous_results": {"quote": margin_quote},
+        },
+    )
+    for line in (
+        "Subtotal | 100.00 USD",
+        "Freight | 10.00 USD",
+        "Tax amount | 13.20 USD",
+        "Total | 145.20 USD",
+    ):
+        assert f"| {line} |" in content
+    for internal in (
+            "gross_margin", "Gross margin", "landed_cost", "Landed cost",
+            "selling_subtotal", "Selling subtotal", "132.00", "110.00",
+            "0.25"):
+        assert internal not in content
+
+    tampered = _synthetic_quote_result(
+        subtotal="100.00", freight="10.00",
+        tax={"basis": "none", "amount": "0.00"}, total="999.00")
+    bad_content = _compose_evidence_content(
+        "document",
+        {"compose_from_results": True, "result_step_ids": ["quote"]},
+        {
+            "objective": "Tampered quote",
+            "sources": [],
+            "previous_results": {"quote": tampered},
+        },
+    )
+    assert "| Summary | Amount |" not in bad_content
+
+
+def test_paired_reply_quote_document_keeps_existing_summary_and_line_table(
+        env, monkeypatch):
+    tmp = env["tmp"]
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp))
+    artifact = tmp / "paired-quote.docx"
+    steps = [
+        new_step(
+            step_id="quote", title="Calculate the quote",
+            operation_type="calculate", adapter="quote.calculate",
+            inputs=_synthetic_quote_calculation_inputs("CAD"),
+            effect="local"),
+        new_step(
+            step_id="doc", title="Render the quote document",
+            operation_type="present", adapter="artifact.document",
+            depends_on=["quote"],
+            inputs={
+                "path": str(artifact),
+                "title": "Customer Quote",
+                "compose_from_results": True,
+                "result_step_ids": ["quote"],
+            },
+            effect="local"),
+        new_step(
+            step_id="draft", title="Prepare the quote email",
+            operation_type="outbound", adapter="email.draft",
+            depends_on=["quote"],
+            inputs={
+                "subject": "Your quote",
+                "reply_from_total": True,
+                "calculation_step": "quote",
+                "reply_document_step": "doc",
+            },
+            effect="local"),
+    ]
+    run_id, _ = _create(
+        env, objective="Prepare a paired customer quote",
+        steps=steps, teaching=_teaching(),
+        authorized_actions=["calculate", "present", "edit"],
+        completion_criteria=[{"kind": "artifact_verified"}])
+    result = _run(env["executor"].execute(run_id))
+    assert result["assignment"]["status"] == "completed", result
+
+    document = docx.Document(str(artifact))
+    paragraph_text = "\n".join(p.text for p in document.paragraphs)
+    table_text = "\n".join(
+        " | ".join(cell.text for cell in row.cells)
+        for table in document.tables for row in table.rows)
+    combined = paragraph_text + "\n" + table_text
+    for expected in (
+        "Subtotal | 350.00 CAD",
+        "Freight | 25.00 CAD",
+        "Tax amount | 0.00 CAD",
+        "Total | 375.00 CAD",
+    ):
+        assert expected in table_text, combined
+    assert "WIDGET-A" in table_text and "WIDGET-B" in table_text
+    assert "200.00 CAD" in table_text and "150.00 CAD" in table_text
+    for original_report_heading in ("Objective", "Findings", "Audit"):
+        assert original_report_heading not in combined
+
+    draft = step_by_id(env["lifecycle"].get_assignment(run_id), "draft")
+    assert "375.00 CAD" in draft["result"]["draft"]["body"]

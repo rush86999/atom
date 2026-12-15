@@ -1543,12 +1543,15 @@ def _compose_evidence_content(
     sources = evidence["sources"]
     population = evidence["population"]
     population_line = _population_line(population)
+    quote_summaries = (
+        _document_quote_receipt_summaries(inputs, context)
+        if kind == "document" else [])
     assignment = context.get("assignment") or {}
     steps = (
         assignment.get("steps") or []
         if isinstance(assignment, dict) else []
     )
-    if not facts and not row_sets:
+    if not facts and not row_sets and not quote_summaries:
         return ""
     title = str(inputs.get("title") or context.get("objective")
                 or "Assignment result")[:200]
@@ -1606,8 +1609,10 @@ def _compose_evidence_content(
              "## Summary"]
     if facts:
         lines += [f"- {fact['label']}" for fact in facts]
-    else:
+    elif not quote_summaries or row_sets:
         lines += ["- See the retrieved records below."]
+    for summary in quote_summaries:
+        lines += ["", *summary]
     if population_line:
         lines.append(f"- Population: {population_line}")
     if sources:
@@ -13022,6 +13027,225 @@ def _quote_percentage_text(rate: Decimal) -> str:
     return f"{text}%"
 
 
+_QUOTE_RECEIPT_AMOUNT_RE = re.compile(
+    r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)\Z")
+
+
+def _quote_receipt_amount(value: Any) -> Optional[Decimal]:
+    """Parse one exact receipt amount without accepting prose or booleans."""
+    if isinstance(value, bool) or not isinstance(
+            value, (str, int, float, Decimal)):
+        return None
+    text = str(value).strip()
+    if not _QUOTE_RECEIPT_AMOUNT_RE.fullmatch(text):
+        return None
+    try:
+        amount = Decimal(text)
+    except DecimalException:
+        return None
+    return amount if amount.is_finite() else None
+
+
+def _quote_currency_code(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not re.fullmatch(r"[A-Za-z]{3}", text):
+        return None
+    return text.upper()
+
+
+def _quote_summary_table_lines(
+    subtotal_text: str,
+    freight_text: str,
+    tax_text: str,
+    total_text: str,
+    currency: str,
+) -> List[str]:
+    """The shared summary table for verified quote receipt projections."""
+    return [
+        "| Summary | Amount |",
+        "|---|---|",
+        f"| Subtotal | {subtotal_text} {currency} |",
+        f"| Freight | {freight_text} {currency} |",
+        f"| Tax amount | {tax_text} {currency} |",
+        f"| Total | {total_text} {currency} |",
+    ]
+
+
+def _verified_quote_receipt_summary_lines(
+    result: Any,
+) -> Optional[List[str]]:
+    """Project only verified, customer-facing amounts from a quote receipt.
+
+    The persisted ``calculation_receipt`` is the sole source for these
+    amounts. Internal cost/margin fields are never projected. A receipt whose
+    displayed arithmetic or result envelope disagrees is refused rather than
+    guessed at.
+    """
+    if not isinstance(result, dict):
+        return None
+    receipt = result.get("calculation_receipt")
+    if not isinstance(receipt, dict):
+        return None
+    measure = str(result.get("measure") or "").strip().lower()
+    operation = str(result.get("operation") or "").strip().lower()
+    if measure and measure != "quote_total":
+        return None
+    if operation and operation != "line_items":
+        return None
+    if not measure and not operation and not {
+            "subtotal", "freight", "tax", "total", "currency",
+            "scale"}.issubset(receipt):
+        return None
+    currency = _quote_currency_code(receipt.get("currency"))
+    raw_scale = receipt.get("scale")
+    if currency is None or isinstance(raw_scale, bool):
+        return None
+    try:
+        scale = int(raw_scale)
+    except (TypeError, ValueError):
+        return None
+    if not 0 <= scale <= 6:
+        return None
+    tax = receipt.get("tax")
+    if not isinstance(tax, dict):
+        return None
+    subtotal = _quote_receipt_amount(receipt.get("subtotal"))
+    freight = _quote_receipt_amount(receipt.get("freight"))
+    tax_amount = _quote_receipt_amount(tax.get("amount"))
+    total = _quote_receipt_amount(receipt.get("total"))
+    if None in (subtotal, freight, tax_amount, total):
+        return None
+    tax_basis = str(tax.get("basis") or "").strip().lower()
+    if tax_basis in {"none", "zero", "exempt"} and tax_amount != 0:
+        return None
+    try:
+        with localcontext() as decimal_context:
+            decimal_context.prec = max(
+                28,
+                len(str(total)) + len(str(subtotal)) + len(str(freight))
+                + len(str(tax_amount)) + 20)
+            standard_ok = subtotal + freight + tax_amount == total
+            margin_ok = False
+            if "gross_margin" in receipt and "selling_subtotal" in receipt:
+                selling = _quote_receipt_amount(
+                    receipt.get("selling_subtotal"))
+                margin_ok = (
+                    selling is not None and selling + tax_amount == total)
+    except DecimalException:
+        return None
+    if not (standard_ok or margin_ok):
+        return None
+
+    result_currency = result.get("currency")
+    if result_currency not in (None, "") and (
+            _quote_currency_code(result_currency) != currency):
+        return None
+    result_unit = result.get("unit")
+    if result_unit not in (None, "") and (
+            _quote_currency_code(result_unit) != currency):
+        return None
+    if result.get("value") is not None and (
+            _quote_receipt_amount(result.get("value")) != total):
+        return None
+    values = result.get("values")
+    if values is not None:
+        if not isinstance(values, list) or len(values) != 1:
+            return None
+        entry = values[0]
+        if (not isinstance(entry, dict)
+                or _quote_currency_code(entry.get("currency")) != currency
+                or _quote_receipt_amount(entry.get("value")) != total):
+            return None
+    evidence = result.get("evidence")
+    if evidence is not None:
+        if not isinstance(evidence, list) or len(evidence) != 1:
+            return None
+        entry = evidence[0]
+        if (not isinstance(entry, dict)
+                or str(entry.get("kind") or "").strip()
+                != "calculation_receipt"
+                or _quote_currency_code(entry.get("currency")) != currency
+                or _quote_receipt_amount(entry.get("total")) != total):
+            return None
+    subtotals = result.get("subtotals")
+    if subtotals is not None:
+        if (not isinstance(subtotals, dict) or not subtotals
+                or any(_quote_currency_code(key) != currency
+                       for key in subtotals)):
+            return None
+        accepted_subtotals = {subtotal}
+        selling_for_check = _quote_receipt_amount(
+            receipt.get("selling_subtotal"))
+        if selling_for_check is not None:
+            accepted_subtotals.add(selling_for_check)
+        for item in subtotals.values():
+            if not isinstance(item, dict):
+                return None
+            if item.get("value") is not None and (
+                    _quote_receipt_amount(item.get("value"))
+                    not in accepted_subtotals):
+                return None
+
+    rows = result.get("rows")
+    if rows is not None:
+        if not isinstance(rows, list):
+            return None
+        if rows and any(
+                isinstance(row, dict)
+                and row.get("net") not in (None, "")
+                for row in rows):
+            try:
+                with localcontext() as decimal_context:
+                    decimal_context.prec = max(
+                        28, len(str(subtotal)) + 20)
+                    net_sum = Decimal("0")
+                    for row in rows:
+                        if not isinstance(row, dict):
+                            return None
+                        net = _quote_receipt_amount(row.get("net"))
+                        if net is None:
+                            return None
+                        net_sum += net
+            except DecimalException:
+                return None
+            if net_sum != subtotal:
+                return None
+
+    subtotal_text = _quote_money_text(subtotal, scale)
+    freight_text = _quote_money_text(freight, scale)
+    tax_text = _quote_money_text(tax_amount, scale)
+    total_text = _quote_money_text(total, scale)
+    if None in (subtotal_text, freight_text, tax_text, total_text):
+        return None
+    return _quote_summary_table_lines(
+        subtotal_text, freight_text, tax_text, total_text, currency)
+
+
+def _document_quote_receipt_summaries(
+    inputs: Dict[str, Any], context: Dict[str, Any],
+) -> List[List[str]]:
+    """Verified quote summaries for the selected current document results."""
+    only = inputs.get("result_step_ids")
+    selected = {
+        str(item)
+        for item in (only if isinstance(only, list) else [])
+        if str(item).strip()
+    }
+    previous = context.get("previous_results")
+    if not isinstance(previous, dict):
+        return []
+    summaries: List[List[str]] = []
+    for step_id, result in previous.items():
+        if selected and str(step_id) not in selected:
+            continue
+        summary = _verified_quote_receipt_summary_lines(result)
+        if summary is not None:
+            summaries.append(summary)
+    return summaries
+
+
 def _compose_paired_reply_quote_content(
     inputs: Dict[str, Any], context: Dict[str, Any],
 ) -> Optional[str]:
@@ -13168,12 +13392,8 @@ def _compose_paired_reply_quote_content(
         item_separator,
         *rendered_rows,
         "",
-        "| Summary | Amount |",
-        "|---|---|",
-        f"| Subtotal | {subtotal_text} {currency} |",
-        f"| Freight | {freight_text} {currency} |",
-        f"| Tax amount | {tax_text} {currency} |",
-        f"| Total | {total_text} {currency} |",
+        *_quote_summary_table_lines(
+            subtotal_text, freight_text, tax_text, total_text, currency),
     ]
     return "\n".join(lines)
 
