@@ -100,6 +100,10 @@ _PROFILES: Dict[str, CapabilityProfile] = {
         name="employee_evidence_selection", version="2026-11-04.1",
         min_quality=80, policy="quality_critical", preference="economy",
         allow_escalation=True),
+    "grounding_verification": CapabilityProfile(
+        name="grounding_verification", version="2026-12-15.1",
+        min_quality=85, policy="quality_critical", preference="economy",
+        allow_escalation=False),
     "employee_semantic_mapping": CapabilityProfile(
         name="employee_semantic_mapping", version="2026-11-04.1",
         min_quality=80, policy="quality_critical", preference="economy",
