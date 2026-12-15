@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from copy import deepcopy
 from decimal import Decimal
+from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
+from pydantic import ValidationError
 
 import core.assignment_invoice  # noqa: F401,E402
 import core.assignment_quote  # noqa: F401,E402
@@ -1380,3 +1382,392 @@ def test_compile_work_request_patch_rejects_invalid_additional_receiving(
         completion_criteria=[{"kind": "required_work_complete"}])
     with pytest.raises(WorkRequestCompileError):
         compile_work_request_patch(request, plan, context={})
+
+
+def _verified_catalog_price_evidence(*, rows=None):
+    """Fictional price sheet read with complete verified price proof."""
+    price_rows = rows if rows is not None else [{
+        "Item": "FICT-ALPHA", "Price": "12.50", "Currency": "USD",
+        "Unit": "each", "Price Basis": "contract", "Pack Size": "1",
+        "Qty": "999", "Shipment Weight": "4242", "__sheet_row": 2,
+    }, {
+        "Item": "FICT-BETA", "Price": "4.00", "Currency": "USD",
+        "Unit": "case", "Price Basis": "contract", "Pack Size": "1",
+        "Qty": "888", "Shipment Weight": "1717", "__sheet_row": 3,
+    }]
+    read = new_step(
+        step_id="prices", title="Read fictional price sheet",
+        operation_type="retrieve", adapter="dataset.read",
+        inputs={"resource_binding": {
+            "resource_id": "fictional-price-sheet",
+            "sheet": "FictionalSheet",
+        }},
+        effect="read_only")
+    read["status"] = "applied"
+    read["operation_id"] = "op-prices"
+    read["result"] = {
+        "rows": price_rows,
+        "schema": [{"column": column} for column in (
+            "Item", "Price", "Currency", "Unit", "Price Basis",
+            "Pack Size", "Qty", "Shipment Weight")],
+        "coverage": {"complete": True, "known": True, "truncated": False},
+        "truncated": False,
+        "matched_count": len(price_rows),
+        "resource_id": "fictional-price-sheet",
+        "source_version": "fictional-v1",
+        "verification": {
+            "status": "verified",
+            "resource_id": "fictional-price-sheet",
+            "version": "fictional-v1",
+            "sheet": "FictionalSheet",
+            "coverage": {"complete": True, "known": True,
+                         "truncated": False},
+        },
+    }
+    return read
+
+
+def _catalog_request(**updates):
+    payload = {
+        "operation": "quote_calculation",
+        "mode": "catalog",
+        "source_step_id": "prices",
+        "price_lookup": {
+            "item_column": "Item", "price_column": "Price",
+            "currency_column": "Currency",
+        },
+        "currency": "USD",
+        "freight": MoneyTerm(value="20.00", authority_ref="freight"),
+        "tax": TaxTerm(basis="none", authority_ref="tax_basis"),
+        "reason": "quote exact requester quantities from verified prices",
+    }
+    payload.update(updates)
+    return QuoteCalculationRequest.model_validate(payload)
+
+
+def _requester_provenance(
+        lines, requester_id="employee-1", confirmed_price_currency=None):
+    record = {
+        "requester_id": requester_id,
+        "lines": lines,
+    }
+    provenance = {
+        "requester_id": requester_id,
+        "requested_quote_lines": record,
+    }
+    if confirmed_price_currency is not None:
+        record["confirmed_price_currency"] = confirmed_price_currency
+        provenance["confirmed_price_currency"] = confirmed_price_currency
+    return provenance
+
+
+def _catalog_assignment(
+        read=None, lines=None, requester_id="employee-1",
+        confirmed_price_currency=None):
+    lines = lines if lines is not None else [{
+        "item_id": "FICT-ALPHA", "quantity": "7.5", "unit": "each",
+        "price_basis": "contract", "pack_size": 1, "currency": "USD",
+    }, {
+        "item_id": "FICT-BETA", "quantity": "2", "unit": "case",
+        "price_basis": "contract", "pack_size": 1, "currency": "USD",
+    }]
+    return new_assignment(
+        objective="Quote the requested quantities",
+        employee_id="employee-1", workspace_id="ws_assign",
+        tenant_id="tenant_assign", steps=[read or _verified_catalog_price_evidence()],
+        teaching_snapshot=_terms_teaching(),
+        authorized_actions=["retrieve", "calculate"],
+        provenance=_requester_provenance(
+            lines, requester_id, confirmed_price_currency))
+
+
+def _catalog_read_without_currency(price_header="Price USD"):
+    read = _verified_catalog_price_evidence()
+    rows = []
+    for source in read["result"]["rows"]:
+        row = dict(source)
+        row[price_header] = row.pop("Price")
+        row.pop("Currency", None)
+        rows.append(row)
+    read["result"]["rows"] = rows
+    read["result"]["schema"] = [{"column": column} for column in (
+        "Item", price_header, "Unit", "Price Basis", "Pack Size", "Qty",
+        "Shipment Weight",
+    )]
+    return read
+
+
+def test_requested_quote_lines_reject_invalid_duplicate_and_injected_fields():
+    from api.assignment_routes import (
+        EmployeeObjectiveStart, _accepted_requested_quote_lines,
+    )
+
+    valid = {
+        "item_id": "FICT-ALPHA", "quantity": "2.5", "unit": "each",
+        "price_basis": "contract", "pack_size": 1, "currency": "USD",
+    }
+    body = EmployeeObjectiveStart(
+        objective="Prepare a quote for the requested quantities",
+        quote_lines=[valid])
+    accepted = _accepted_requested_quote_lines(
+        body, SimpleNamespace(id="authenticated-requester"))
+    assert accepted == {
+        "requester_id": "authenticated-requester",
+        "lines": [valid],
+    }
+
+    for invalid in (
+        {**valid, "quantity": "0"},
+        {**valid, "quantity": "-1"},
+        {**valid, "quantity": "NaN"},
+        {**valid, "quantity": "Infinity"},
+        {**valid, "pack_size": 2},
+        {**valid, "unit": ""},
+        {**valid, "price_basis": ""},
+        {**valid, "currency": "US"},
+        {**valid, "unit_price": "99.00"},
+        {**valid, "source_ref": {"row": 2}},
+        {**valid, "evidence": [{"row": 2}]},
+    ):
+        with pytest.raises(ValidationError):
+            EmployeeObjectiveStart(
+                objective="Reject invalid quote line", quote_lines=[invalid])
+    with pytest.raises(ValidationError):
+        EmployeeObjectiveStart(
+            objective="Reject duplicate quote line",
+            quote_lines=[valid, {**valid, "quantity": "3"}])
+
+
+def test_catalog_quote_uses_exact_requester_quantity_not_sheet_values():
+    read = _verified_catalog_price_evidence()
+    assignment = _catalog_assignment(read=read)
+    request = _catalog_request()
+
+    patch = compile_work_request_patch(request, assignment, context={})
+    assert not any(
+        step["adapter"] == "quote.lines_from_rows"
+        for step in patch["add_steps"])
+    calc_patch, = [
+        step for step in patch["add_steps"]
+        if step["adapter"] == "quote.calculate"]
+    assert calc_patch["inputs"]["line_items"] == [{
+        "item_id": "FICT-ALPHA", "quantity": "7.5", "unit": "each",
+        "price_basis": "contract", "pack_size": 1, "currency": "USD",
+    }, {
+        "item_id": "FICT-BETA", "quantity": "2", "unit": "case",
+        "price_basis": "contract", "pack_size": 1, "currency": "USD",
+    }]
+    assert calc_patch["inputs"]["price_lookup"]["item_column"] == "Item"
+    assert calc_patch["inputs"]["price_lookup"]["price_column"] == "Price"
+    assert calc_patch["inputs"]["price_lookup"]["currency_column"] == "Currency"
+    assert calc_patch["inputs"]["price_lookup"]["resource_id"] == (
+        "fictional-price-sheet")
+    assert calc_patch["inputs"]["price_lookup"]["source_version"] == (
+        "fictional-v1")
+    assert calc_patch["requires"] == [{
+        "kind": "receipt", "step_id": "prices", "require": "verified"}]
+
+    result = _run(_quote_calculate(
+        calc_patch["inputs"],
+        {"assignment": assignment}))
+    assert Decimal(str(result["value"])) == Decimal("121.75")
+    lines = result["rows"]
+    assert [(line["item_id"], line["quantity"]) for line in lines] == [
+        ("FICT-ALPHA", "7.5"), ("FICT-BETA", "2")]
+    assert lines[0]["unit_price"] == "12.50"
+    assert lines[0]["source_ref"] == {
+        "resource_id": "fictional-price-sheet",
+        "version": "fictional-v1",
+        "sheet": "FictionalSheet",
+        "sheet_row": 2,
+        "row": 2,
+        "price_column": "Price",
+    }
+
+
+def test_confirmed_price_currency_is_requester_provenance_and_generation_context():
+    from api.assignment_routes import (
+        EmployeeObjectiveStart, _accepted_requested_quote_lines,
+    )
+    from core.employee_proposal import context_from_record
+
+    valid = {
+        "item_id": "FICT-ALPHA", "quantity": "2.5", "unit": "each",
+        "price_basis": "contract", "pack_size": 1, "currency": "USD",
+    }
+    body = EmployeeObjectiveStart(
+        objective="Quote confirmed currency",
+        quote_lines=[valid],
+        confirmed_price_currency="USD",
+    )
+    assert body.model_dump()["confirmed_price_currency"] == "USD"
+    accepted = _accepted_requested_quote_lines(
+        body, SimpleNamespace(id="authenticated-requester"))
+    assert accepted == {
+        "requester_id": "authenticated-requester",
+        "lines": [valid],
+        "confirmed_price_currency": "USD",
+    }
+    for invalid, lines in (
+        ("usd", [valid]),
+        ("US", [valid]),
+        ("USD ", [valid]),
+        ("", [valid]),
+        ("USD", []),
+        ("CAD", [valid]),
+    ):
+        with pytest.raises(ValidationError):
+            EmployeeObjectiveStart(
+                objective="Reject invalid confirmation",
+                quote_lines=lines,
+                confirmed_price_currency=invalid,
+            )
+    context = context_from_record({
+        "assignment": _catalog_assignment(
+            lines=accepted["lines"], confirmed_price_currency="USD"),
+    })
+    assert context["confirmed_price_currency"] == "USD"
+    assert context["quote_lines"] == accepted["lines"]
+
+
+def test_catalog_quote_without_currency_column_uses_confirmed_currency():
+    read = _catalog_read_without_currency("Price USD")
+    assignment = _catalog_assignment(
+        read=read, confirmed_price_currency="USD")
+    request = _catalog_request(price_lookup={
+        "item_column": "Item", "price_column": "Price USD",
+    })
+    patch = compile_work_request_patch(request, assignment, context={})
+    calc_patch, = [
+        step for step in patch["add_steps"]
+        if step["adapter"] == "quote.calculate"]
+    lookup = calc_patch["inputs"]["price_lookup"]
+    assert lookup["item_column"] == "Item"
+    assert lookup["price_column"] == "Price USD"
+    assert lookup["confirmed_price_currency"] == "USD"
+    assert "currency_column" not in lookup
+    assert lookup["resource_id"] == "fictional-price-sheet"
+    assert lookup["source_version"] == "fictional-v1"
+    result = _run(_quote_calculate(
+        calc_patch["inputs"],
+        {"assignment": assignment}))
+    assert Decimal(str(result["value"])) == Decimal("121.75")
+    assert result["rows"][0]["source_ref"]["confirmed_price_currency"] == "USD"
+    assert result["rows"][0]["source_ref"]["price_column"] == "Price USD"
+
+
+def test_catalog_quote_refuses_absent_mismatched_and_competing_currency():
+    no_currency = _catalog_read_without_currency("Price USD")
+    without_currency_mapping = _catalog_request(price_lookup={
+        "item_column": "Item", "price_column": "Price USD",
+    })
+    with pytest.raises(WorkRequestCompileError, match="confirmed_price_currency"):
+        compile_work_request_patch(
+            without_currency_mapping,
+            _catalog_assignment(read=no_currency), context={})
+
+    with pytest.raises(WorkRequestCompileError, match="confirmed price currency"):
+        compile_work_request_patch(
+            without_currency_mapping,
+            _catalog_assignment(
+                read=no_currency, confirmed_price_currency="CAD"),
+            context={})
+
+    wrong_price_currency = _catalog_read_without_currency("Price CAD")
+    with pytest.raises(WorkRequestCompileError, match="lists CAD"):
+        compile_work_request_patch(
+            _catalog_request(price_lookup={
+                "item_column": "Item", "price_column": "Price CAD",
+            }),
+            _catalog_assignment(
+                read=wrong_price_currency,
+                confirmed_price_currency="USD"),
+            context={})
+
+    currency_read = _verified_catalog_price_evidence()
+    with pytest.raises(WorkRequestCompileError, match="cannot be combined"):
+        compile_work_request_patch(
+            _catalog_request(),
+            _catalog_assignment(
+                read=currency_read, confirmed_price_currency="USD"),
+            context={})
+
+    with pytest.raises(WorkRequestCompileError, match="obvious Currency"):
+        compile_work_request_patch(
+            _catalog_request(price_lookup={
+                "item_column": "Item", "price_column": "Price",
+            }),
+            _catalog_assignment(
+                read=currency_read, confirmed_price_currency="USD"),
+            context={})
+
+    conflicting_provenance = _catalog_assignment(
+        read=no_currency, confirmed_price_currency="USD")
+    conflicting_provenance["provenance"]["confirmed_price_currency"] = "CAD"
+    with pytest.raises(WorkRequestCompileError, match="conflicts across provenance"):
+        compile_work_request_patch(
+            without_currency_mapping, conflicting_provenance, context={})
+
+
+def test_catalog_quote_refuses_missing_duplicate_and_unproven_prices():
+    request = _catalog_request()
+
+    missing = _catalog_assignment(lines=[{
+        "item_id": "FICT-MISSING", "quantity": "2", "unit": "each",
+        "price_basis": "contract", "pack_size": 1, "currency": "USD",
+    }])
+    with pytest.raises(WorkRequestCompileError, match="missing|complete"):
+        compile_work_request_patch(request, missing, context={})
+
+    duplicate_source = _verified_catalog_price_evidence(rows=[{
+        "Item": "FICT-ALPHA", "Price": "12.50", "Currency": "USD",
+        "__sheet_row": 2,
+    }, {
+        "Item": "FICT-ALPHA", "Price": "13.50", "Currency": "USD",
+        "__sheet_row": 3,
+    }])
+    with pytest.raises(WorkRequestCompileError, match="duplicate"):
+        compile_work_request_patch(
+            request, _catalog_assignment(read=duplicate_source, lines=[{
+                "item_id": "FICT-ALPHA", "quantity": "2", "unit": "each",
+                "price_basis": "contract", "pack_size": 1,
+                "currency": "USD"}]), context={})
+
+    duplicate_request = _catalog_assignment(lines=[{
+        "item_id": "FICT-ALPHA", "quantity": "2", "unit": "each",
+        "price_basis": "contract", "pack_size": 1, "currency": "USD",
+    }, {
+        "item_id": "FICT-ALPHA", "quantity": "3", "unit": "each",
+        "price_basis": "contract", "pack_size": 1, "currency": "USD",
+    }])
+    with pytest.raises(WorkRequestCompileError, match="duplicate"):
+        compile_work_request_patch(request, duplicate_request, context={})
+
+    unproven = _verified_catalog_price_evidence()
+    unproven["result"]["verification"]["status"] = "unverified"
+    with pytest.raises(WorkRequestCompileError, match="verified|proof"):
+        compile_work_request_patch(
+            request, _catalog_assignment(read=unproven), context={})
+
+    with pytest.raises(ValidationError):
+        _catalog_request(price_lookup={
+            "item_column": "Item", "quantity": "Qty",
+            "unit_price": "Price", "currency_column": "Currency"})
+    with pytest.raises(ValidationError):
+        _catalog_request(source_step_id="prices", price_lookup=None)
+    with pytest.raises(ValidationError):
+        _catalog_request(columns={
+            "item_id": "Item", "unit_price": "Price",
+            "currency": "Currency"})
+    with pytest.raises(ValidationError):
+        _catalog_request(item_column="Item", price_column="Price",
+                         currency_column="Currency")
+    with pytest.raises(ValidationError):
+        _catalog_request(price_lookup={
+            "item_column": "Item", "price_column": "Price",
+            "confirmed_price_currency": "USD"})
+    with pytest.raises(ValidationError):
+        _catalog_request(confirmed_price_currency="USD")
+    assert _catalog_request(price_lookup={
+        "item_column": "Item", "price_column": "Price",
+    }).price_lookup.currency_column is None
