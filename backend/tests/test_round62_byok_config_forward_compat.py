@@ -15,6 +15,8 @@ Fix: mirror the field-filtering pattern.
 
 import json
 
+import pytest
+
 
 def _setup(monkeypatch, tmp_path):
     import api.byok_routes as mod
@@ -109,3 +111,140 @@ class TestByokConfigForwardCompat:
         assert key_id in runtime.api_keys, (
             "runtime manager could not load keys written by the admin manager"
         )
+
+
+def _setup_both(monkeypatch, tmp_path):
+    import api.byok_routes as routes_mod
+    import core.byok_endpoints as endpoints_mod
+
+    config = tmp_path / "byok_config.json"
+    keys = tmp_path / "byok_keys.json"
+    enc = tmp_path / "byok_encryption_key"
+    for mod in (routes_mod, endpoints_mod):
+        monkeypatch.setattr(mod, "BYOK_CONFIG_FILE", str(config))
+        monkeypatch.setattr(mod, "BYOK_KEYS_FILE", str(keys))
+        monkeypatch.setattr(mod, "BYOK_ENC_KEY_FILE", str(enc))
+    monkeypatch.delenv("BYOK_ENCRYPTION_KEY", raising=False)
+    routes_mod._byok_manager = None
+    return config, keys
+
+
+def _manager_class(module_name):
+    import importlib
+
+    return importlib.import_module(module_name).BYOKManager
+
+
+class TestBundledModelId:
+    @pytest.mark.parametrize(
+        "module_name, expected_openai_model",
+        [
+            ("api.byok_routes", "gpt-5.3"),
+            ("core.byok_endpoints", "gpt-4o"),
+        ],
+    )
+    def test_fresh_initialization_records_exact_default_model(
+        self, monkeypatch, tmp_path, module_name, expected_openai_model
+    ):
+        config, _ = _setup_both(monkeypatch, tmp_path)
+        manager = _manager_class(module_name)()
+
+        assert manager.providers["openai"].model == expected_openai_model
+        assert manager.providers["openai"].bundled_model_id == expected_openai_model
+        assert all(
+            p.bundled_model_id == p.model for p in manager.providers.values()
+        )
+        saved = json.loads(config.read_text())
+        assert all(
+            p["bundled_model_id"] == p["model"] for p in saved["providers"]
+        )
+
+    @pytest.mark.parametrize(
+        "module_name, expected_openai_model",
+        [
+            ("api.byok_routes", "gpt-5.3"),
+            ("core.byok_endpoints", "gpt-4o"),
+        ],
+    )
+    def test_restart_preserves_bundled_model_id(
+        self, monkeypatch, tmp_path, module_name, expected_openai_model
+    ):
+        config, _ = _setup_both(monkeypatch, tmp_path)
+        manager_cls = _manager_class(module_name)
+        manager_cls()
+
+        saved = json.loads(config.read_text())
+        for record in saved["providers"]:
+            if record["id"] == "openai":
+                record["model"] = "changed-active-model"
+        config.write_text(json.dumps(saved))
+
+        restarted = manager_cls()
+        assert restarted.providers["openai"].model == "changed-active-model"
+        assert (
+            restarted.providers["openai"].bundled_model_id
+            == expected_openai_model
+        )
+        resaved = json.loads(config.read_text())
+        by_id = {p["id"]: p for p in resaved["providers"]}
+        assert by_id["openai"]["bundled_model_id"] == expected_openai_model
+
+    def test_cross_manager_roundtrip_preserves_bundled_model_id(
+        self, monkeypatch, tmp_path
+    ):
+        config, _ = _setup_both(monkeypatch, tmp_path)
+        from api.byok_routes import BYOKManager as AdminManager
+        from core.byok_endpoints import BYOKManager as RuntimeManager
+
+        admin = AdminManager()
+        assert admin.providers["openai"].bundled_model_id == "gpt-5.3"
+
+        runtime = RuntimeManager()
+        assert runtime.providers["openai"].model == "gpt-5.3"
+        assert runtime.providers["openai"].bundled_model_id == "gpt-5.3"
+        assert runtime.providers["xai"].bundled_model_id == "grok-3-mini"
+
+        runtime._save_configuration()
+        saved = json.loads(config.read_text())
+        by_id = {p["id"]: p for p in saved["providers"]}
+        assert by_id["openai"]["bundled_model_id"] == "gpt-5.3"
+        assert by_id["xai"]["bundled_model_id"] == "grok-3-mini"
+
+        reloaded_admin = AdminManager()
+        assert reloaded_admin.providers["openai"].bundled_model_id == "gpt-5.3"
+        assert reloaded_admin.providers["xai"].bundled_model_id == "grok-3-mini"
+
+    @pytest.mark.parametrize(
+        "module_name, fresh_provider_id",
+        [
+            ("api.byok_routes", "deepseek"),
+            ("core.byok_endpoints", "xai"),
+        ],
+    )
+    def test_legacy_config_never_infers_bundled_model_id(
+        self, monkeypatch, tmp_path, module_name, fresh_provider_id
+    ):
+        config, keys = _setup_both(monkeypatch, tmp_path)
+        keys.write_text(json.dumps({"keys": {}}))
+        config.write_text(json.dumps({"providers": [{
+            "id": "openai",
+            "name": "OpenAI",
+            "description": "Legacy built-in entry",
+            "api_key_env_var": "OPENAI_API_KEY",
+            "model": "legacy-active-model",
+        }]}))
+        manager_cls = _manager_class(module_name)
+
+        manager = manager_cls()
+        assert manager.providers["openai"].model == "legacy-active-model"
+        assert manager.providers["openai"].bundled_model_id is None
+        fresh = manager.providers[fresh_provider_id]
+        assert fresh.bundled_model_id == fresh.model
+
+        saved = json.loads(config.read_text())
+        by_id = {p["id"]: p for p in saved["providers"]}
+        assert "bundled_model_id" in by_id["openai"]
+        assert by_id["openai"]["bundled_model_id"] is None
+
+        restarted = manager_cls()
+        assert restarted.providers["openai"].bundled_model_id is None

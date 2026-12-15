@@ -116,6 +116,7 @@ class AIProviderConfig:
     rate_limit_window: int = 60
     is_active: bool = True
     requires_encryption: bool = True
+    bundled_model_id: Optional[str] = None
 
     def __post_init__(self):
         if self.supported_tasks is None:
@@ -398,6 +399,7 @@ class BYOKManager:
             "rate_limit_window": provider.rate_limit_window,
             "is_active": provider.is_active,
             "requires_encryption": provider.requires_encryption,
+            "bundled_model_id": provider.bundled_model_id,
         }
 
     @staticmethod
@@ -842,6 +844,7 @@ class BYOKManager:
         
         for provider in defaults:
             if provider.id not in self.providers:
+                provider.bundled_model_id = provider.model
                 self.providers[provider.id] = provider
         
         # Update costs from dynamic fetcher
