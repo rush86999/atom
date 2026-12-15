@@ -21,7 +21,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("TESTING", "1")
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -504,6 +504,54 @@ class TestInteractiveReserve:
         assert asyncio.run(main()) == [False]
 
 
+@pytest.fixture
+def handler(monkeypatch):
+    """Controlled offline REAL BYOKHandler with fake priced models."""
+    from core.llm import byok_handler as bh
+    from tests.test_bpc_frontier_reserved_gate import _handler_cm
+
+    # Isolate shared routing memos/latency per test; monkeypatch restores the
+    # original objects afterwards so batch order cannot leak state.
+    monkeypatch.setattr(bh, "_MODEL_TEMPERATURE", {})
+    monkeypatch.setattr(bh, "_TOOLCHOICE_UNSUPPORTED", set())
+    monkeypatch.setattr(bh, "_REASONING_MANDATORY", set())
+    monkeypatch.setattr(bh, "_LOGPROBS_UNSUPPORTED", set())
+    monkeypatch.setattr(bh, "_AUTH_FAILED", set())
+    monkeypatch.setattr(bh, "_MODEL_STRUCTURED_LATENCY", {})
+
+    fetcher = MagicMock()
+    fetcher.pricing_cache = {
+        "flash": {
+            "litellm_provider": "fast", "input_cost_per_token": 1e-7,
+            "output_cost_per_token": 1e-7, "max_input_tokens": 32768,
+            "max_output_tokens": 8192,
+            "supports_tools": True, "supports_structured": True,
+        },
+        "expensive": {
+            "litellm_provider": "frontier", "input_cost_per_token": 2e-6,
+            "output_cost_per_token": 2e-6, "max_input_tokens": 32768,
+            "max_output_tokens": 8192,
+            "supports_tools": True, "supports_structured": True,
+        },
+    }
+    qualities = {"flash": 90, "expensive": 90}
+    with _handler_cm() as byok_handler:
+        byok_handler.provider_policy = None
+        byok_handler.clients = {"fast": MagicMock(), "frontier": MagicMock()}
+        byok_handler.env_key_providers = {"fast", "frontier"}
+        byok_handler.excluded_models = set()
+        byok_handler.cache_router.calculate_effective_cost = MagicMock(
+            side_effect=lambda model, provider, estimated_tokens,
+            turn_index=0, **kw: fetcher.pricing_cache[model][
+                "input_cost_per_token"] * estimated_tokens)
+        with patch(
+                "core.llm.byok_handler.get_pricing_fetcher_initialized_sync",
+                return_value=fetcher), patch(
+                "core.llm.byok_handler.get_quality_score",
+                side_effect=lambda model: qualities.get(model, 0)):
+            yield byok_handler
+
+
 class TestBpcAdmissionReserve:
     """The reserve gate inside BPC ranking: background-context calls are
     skipped below the reserve; interactive calls are admitted to the floor."""
@@ -528,20 +576,17 @@ class TestBpcAdmissionReserve:
         )
         monkeypatch.setattr(handler, "rate_tracker", fake)
 
-    def test_background_call_skipped_below_reserve(self, monkeypatch):
-        from core.llm.byok_handler import BYOKHandler
+    def test_background_call_skipped_below_reserve(self, monkeypatch, handler):
         from core.llm.interactive_context import interactive_rate_reserve
 
         monkeypatch.delenv("ATOM_INTERACTIVE_RATE_RESERVE", raising=False)
-        handler = BYOKHandler(workspace_id="default")
         # Headroom sits between 0 and the reserve: interactive calls are
         # admitted, background calls must be skipped.
         self._patched_tracker(
             monkeypatch, handler, interactive_rate_reserve() / 2.0)
         assert self._ranked(handler, "planning") == []
 
-    def test_interactive_call_admitted_to_the_floor(self, monkeypatch):
-        from core.llm.byok_handler import BYOKHandler
+    def test_interactive_call_admitted_to_the_floor(self, monkeypatch, handler):
         from core.llm.interactive_context import (
             interactive_rate_reserve,
             mark_interactive_chat,
@@ -549,7 +594,6 @@ class TestBpcAdmissionReserve:
         )
 
         monkeypatch.delenv("ATOM_INTERACTIVE_RATE_RESERVE", raising=False)
-        handler = BYOKHandler(workspace_id="default")
         self._patched_tracker(
             monkeypatch, handler, interactive_rate_reserve() / 2.0)
         token = mark_interactive_chat()
@@ -861,25 +905,17 @@ class TestLatencyGateLastResortFailOpen:
     The gate must RELAX when it would exclude every candidate: a slow
     answer inside the turn deadline beats no answer."""
 
-    def test_gate_relaxes_when_it_empties_the_pool(self, monkeypatch):
+    def test_gate_relaxes_when_it_empties_the_pool(self, monkeypatch, handler):
         from core.llm import byok_handler as bh
-        from core.llm.byok_handler import BYOKHandler, QueryComplexity
+        from core.llm.byok_handler import QueryComplexity
         from core.llm.interactive_context import (
             mark_interactive_chat, reset_interactive_chat,
         )
         from types import SimpleNamespace
 
-        for tbl in (bh._MODEL_TEMPERATURE, bh._TOOLCHOICE_UNSUPPORTED,
-                    bh._REASONING_MANDATORY, bh._LOGPROBS_UNSUPPORTED,
-                    bh._AUTH_FAILED):
-            tbl.clear()
         # Reproduce the live shape: EVERY model rate-drained except ONE,
         # and that one is observed-slow (latency-gated) — the gate must
         # relax at the last resort rather than return nothing.
-        bh._MODEL_STRUCTURED_LATENCY.clear()
-        bh._MODEL_STRUCTURED_LATENCY.update({
-            "opencode-go/kimi-k2.7-code": 46.0,
-        })
         monkeypatch.delenv("ATOM_INTERACTIVE_STRUCTURED_MAX_SECONDS",
                            raising=False)
 
@@ -889,18 +925,6 @@ class TestLatencyGateLastResortFailOpen:
         from core.llm.interactive_context import _interactive_chat_ctx
 
         _interactive_chat_ctx.set(False)
-
-        # Snapshot the process-global routing memos; restored at the end.
-        _snap = {
-            "temp": dict(bh._MODEL_TEMPERATURE),
-            "tc": set(bh._TOOLCHOICE_UNSUPPORTED),
-            "rm": set(bh._REASONING_MANDATORY),
-            "lp": set(bh._LOGPROBS_UNSUPPORTED),
-            "auth": set(bh._AUTH_FAILED),
-            "lat": dict(bh._MODEL_STRUCTURED_LATENCY),
-        }
-
-        handler = BYOKHandler(workspace_id="default")
 
         # Discover THIS environment's candidate universe first (the
         # TESTING-mode catalog omits opencode-go, so the live-shape
@@ -945,11 +969,3 @@ class TestLatencyGateLastResortFailOpen:
         assert any(m == healthy for _p, m in ranked), (
             f"last-resort relaxation must admit the only healthy route "
             f"({healthy}); got {ranked[:4]}")
-        # Restore the process-global memos for later tests in this batch.
-        bh._MODEL_TEMPERATURE.update(_snap["temp"])
-        bh._TOOLCHOICE_UNSUPPORTED.update(_snap["tc"])
-        bh._REASONING_MANDATORY.update(_snap["rm"])
-        bh._LOGPROBS_UNSUPPORTED.update(_snap["lp"])
-        bh._AUTH_FAILED.update(_snap["auth"])
-        bh._MODEL_STRUCTURED_LATENCY.clear()
-        bh._MODEL_STRUCTURED_LATENCY.update(_snap["lat"])

@@ -7764,7 +7764,11 @@ class BYOKHandler:
                             _interactive_structured_max_seconds(),
                             interactive_structured_wait(),
                         )
-                        if (is_interactive_chat() and not _lat_gate_relaxed)
+                        if (is_interactive_chat() and not _lat_gate_relaxed
+                            and (_capability is None
+                                 or "structured" in
+                                 _capability.required_capabilities
+                                 or requires_structured))
                         else 0.0)
                     _lat_key = f"{provider_id}/{model_id}"
                     if _lat_max and _MODEL_STRUCTURED_LATENCY.get(
