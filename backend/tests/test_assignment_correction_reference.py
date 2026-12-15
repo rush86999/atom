@@ -144,7 +144,7 @@ def test_status_only_exposes_persisted_corrects_run_id_to_requester(
     )
     monkeypatch.setattr(routes, "_scoped_run", lambda run_id, user: run)
     monkeypatch.setattr(routes, "_executor", lambda run: _Executor(record))
-    monkeypatch.setattr(routes, "_latest_employee_routing", lambda executor, run_id: [])
+    monkeypatch.setattr(routes, "_employee_route_decisions", lambda executor, run_id: [])
     monkeypatch.setattr(routes, "employee_job_view", lambda *args, **kwargs: {})
 
     status = asyncio.run(routes.assignment_status("run-1", current_user=_user()))
@@ -172,7 +172,7 @@ def test_status_ignores_unrelated_run_plan_list_and_record_fields(monkeypatch):
     )
     monkeypatch.setattr(routes, "_scoped_run", lambda run_id, user: run)
     monkeypatch.setattr(routes, "_executor", lambda run: _Executor(record))
-    monkeypatch.setattr(routes, "_latest_employee_routing", lambda executor, run_id: [])
+    monkeypatch.setattr(routes, "_employee_route_decisions", lambda executor, run_id: [])
     monkeypatch.setattr(routes, "employee_job_view", lambda *args, **kwargs: {})
 
     status = asyncio.run(routes.assignment_status("run-1", current_user=_user()))
