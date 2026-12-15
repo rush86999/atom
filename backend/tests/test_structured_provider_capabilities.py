@@ -18,10 +18,14 @@ behavior:
   enable thinking by default, reject forced/named tool choice while it is on,
   and accept ``reasoning_effort: "none"``; native docs list ``logprobs``;
 * the exact OpenCode Go ``deepseek-v4-pro`` route captures the documented
-  rejection + JSON-mode success; that is the ONLY attested transport there.
-  The gateway's thinking-switch forwarding was never captured, so no
+  rejection + JSON-mode success. The exact ``deepseek-v4.1-flash`` route was
+  observed on 2026-12-14 at the same Go endpoint: JSON object plus logprobs
+  returned HTTP 400 ("cell router does not support logprobs"), then four
+  HTTP 200 JSON-object rounds without logprobs passed Pydantic validation.
+  Both Go routes are JSON-only with logprobs disabled. The gateway's
+  thinking-switch forwarding was never captured, so no
   ``reasoning_effort``/``thinking``/OpenRouter ``reasoning`` extension is
-  invented for it, even when the caller disables reasoning; no other
+  invented for either, even when the caller disables reasoning; no other
   Go/DeepSeek model, and no other gateway OR endpoint under the same label,
   inherits it;
 * the exact local ``ollama``/``llama3.1:8b`` route is JSON-only because the
@@ -197,13 +201,14 @@ def test_contract_resolution_is_exact_and_sourced():
         resolve_structured_wire_contract,
     )
 
-    # The catalogue itself is pinned: four exact routes, no family expansion.
+    # The catalogue itself is pinned: five exact routes, no family expansion.
     declared = {
         (d.provider_id, d.model_id): d for d in declared_routes()}
     assert set(declared) == {
         ("deepseek", "deepseek-flash"),
         ("deepseek", "deepseek-v4-pro"),
         ("opencode-go", "deepseek-v4-pro"),
+        ("opencode-go", "deepseek-v4.1-flash"),
         ("ollama", "llama3.1:8b"),
     }
     # Attestation is bound to the official endpoint, not only to the label.
@@ -214,6 +219,9 @@ def test_contract_resolution_is_exact_and_sourced():
             ("deepseek", model)].attested_endpoints
     assert declared[("opencode-go", "deepseek-v4-pro")].attested_endpoints == (
         _GO_ENDPOINT,)
+    assert declared[
+        ("opencode-go", "deepseek-v4.1-flash")].attested_endpoints == (
+            _GO_ENDPOINT,)
     assert declared[("ollama", "llama3.1:8b")].attested_endpoints == (
         _OLLAMA_ENDPOINT, _OLLAMA_ENDPOINT_ALIAS,
         _OLLAMA_QUALIFICATION_ENDPOINT)
@@ -229,6 +237,24 @@ def test_contract_resolution_is_exact_and_sourced():
     # captured, so the declaration carries no switch at all.
     assert gateway.thinking_disable_extra is None
     assert gateway.thinking_disable_key is None
+
+    # The exact Go Flash route from the 2026-12-14 Atom mentor observation is
+    # bound only to that same endpoint, JSON object mode, no logprobs and no
+    # thinking switch.
+    flash = resolve_structured_wire_contract(
+        "opencode-go", "deepseek-v4.1-flash", configured_endpoint=_GO_ENDPOINT)
+    assert flash is not None
+    assert flash.protocol == "json"
+    assert flash.supports_logprobs is False
+    assert flash.observed_on == "2026-12-14"
+    assert flash.requires_thinking_disabled is False
+    assert flash.thinking_disable_extra is None
+    assert flash.thinking_disable_key is None
+    assert "https://opencode.ai/inference/go/openai/v1" in flash.documented
+    assert "HTTP 400" in flash.documented
+    assert "cell router does not support logprobs" in flash.documented
+    assert "four HTTP 200" in flash.documented
+    assert "Pydantic validation" in flash.documented
 
     # The exact local Ollama route keeps its 2026-11-18 runtime evidence and
     # observed_on, and is JSON-only on its two 11434 loopback /v1 spellings
@@ -268,14 +294,17 @@ def test_contract_resolution_is_exact_and_sourced():
         assert native is not None, model
         assert native.protocol == "tools", model
         assert native.requires_thinking_disabled is True, model
-        # Native DeepSeek's current docs list logprobs; only the Go route has
-        # a conservative skip. No family-wide claim is made.
+        # Native DeepSeek's current docs list logprobs; only the Go routes
+        # skip it. No family-wide claim is made.
         assert native.supports_logprobs is True, model
         assert native.observed_on == "2026-09-16", model
 
     # Identifier normalization is case/whitespace only.
     assert resolve_structured_wire_contract(
         " OpenCode-Go ", " DeepSeek-V4-Pro ",
+        configured_endpoint=_GO_ENDPOINT).protocol == "json"
+    assert resolve_structured_wire_contract(
+        " OpenCode-Go ", " DeepSeek-V4.1-Flash ",
         configured_endpoint=_GO_ENDPOINT).protocol == "json"
 
     # An UNVERIFIED future id on a declared gateway inherits NOTHING from the
@@ -287,9 +316,10 @@ def test_contract_resolution_is_exact_and_sourced():
     assert resolve_structured_wire_contract(
         "deepseek", "deepseek-r1-distill-synthetic",
         configured_endpoint=_NATIVE_ENDPOINT) is None
-    # Nor does the Go Flash route inherit the v4-pro declaration.
+    # Go Flash resolves only for its exact id; a date-tail/neighbor id does
+    # not inherit its declaration.
     assert resolve_structured_wire_contract(
-        "opencode-go", "deepseek-v4.1-flash",
+        "opencode-go", "deepseek-v4.1-flash-20261214",
         configured_endpoint=_GO_ENDPOINT) is None
     # A date/snapshot tail is NOT stripped into the declared id.
     assert resolve_structured_wire_contract(
@@ -405,6 +435,8 @@ def test_contract_requires_the_actual_configured_wire_endpoint():
                 model, endpoint)
     assert _resolve(
         "opencode-go", "deepseek-v4-pro", _GO_ENDPOINT) is not None
+    assert _resolve(
+        "opencode-go", "deepseek-v4.1-flash", _GO_ENDPOINT) is not None
     # The isolated qualification endpoint is exact too: its localhost spelling
     # and any adjacent port remain un-attested.
     assert _resolve(
@@ -420,6 +452,8 @@ def test_contract_requires_the_actual_configured_wire_endpoint():
         assert _resolve("deepseek", "deepseek-v4-pro", missing) is None, missing
         assert _resolve(
             "opencode-go", "deepseek-v4-pro", missing) is None, missing
+        assert _resolve(
+            "opencode-go", "deepseek-v4.1-flash", missing) is None, missing
 
     # A label repointed by OPENCODE_BASE_URL at Zen, a custom host or loopback
     # did not serve the attested route.
@@ -432,6 +466,9 @@ def test_contract_requires_the_actual_configured_wire_endpoint():
     ):
         assert _resolve(
             "opencode-go", "deepseek-v4-pro", overridden) is None, overridden
+        assert _resolve(
+            "opencode-go", "deepseek-v4.1-flash",
+            overridden) is None, overridden
     # Neither did a native DeepSeek label repointed at another host/path.
     for overridden in (
             "https://api.deepseek.com/v2",
@@ -457,10 +494,13 @@ def test_contract_requires_the_actual_configured_wire_endpoint():
             "deepseek", "deepseek-v4-pro", lookalike) is None, lookalike
         assert _resolve(
             "opencode-go", "deepseek-v4-pro", lookalike) is None, lookalike
+        assert _resolve(
+            "opencode-go", "deepseek-v4.1-flash", lookalike) is None, lookalike
 
-    # Go Flash stays unknown even on the official Go endpoint.
+    # Go Flash resolves on the exact official Go endpoint, but the endpoint
+    # overrides and look-alikes above still stay undeclared for it.
     assert _resolve(
-        "opencode-go", "deepseek-v4.1-flash", _GO_ENDPOINT) is None
+        "opencode-go", "deepseek-v4.1-flash", _GO_ENDPOINT) is not None
 
 
 def _deepseek_twin(
@@ -662,6 +702,45 @@ def test_opencode_go_deepseek_twin_is_json_only_without_any_reasoning_extension(
     for expected in (
             "first user turn", "prior assistant answer", "second user turn"):
         assert expected in contents, contents
+
+
+def test_opencode_go_deepseek_flash_json_rounds_skip_logprobs_and_switches(
+        monkeypatch):
+    """2026-12-14 Atom mentor observation: JSON object rounds without logprobs.
+
+    The observed JSON-object-plus-logprobs probe returned HTTP 400 ("cell
+    router does not support logprobs"); four JSON-object rounds without
+    logprobs then returned HTTP 200 and passed Pydantic validation. The
+    declared Flash route must skip logprobs and all thinking switches before
+    dispatch, even when the caller disables reasoning.
+    """
+    monkeypatch.setenv("ATOM_SC_SOFT", "true")
+    provider, model = "opencode-go", "deepseek-v4.1-flash"
+    _clear_pair_memos(provider, model)
+    seen: list[dict] = []
+
+    def _responder(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body)
+        if "logprobs" in body:
+            return _error(400, "cell router does not support logprobs")
+        return _deepseek_twin(request, model, expect_protocol="json")
+
+    handler = _handler_for(provider, model, _responder)
+    results = [
+        _call(handler, disable_reasoning=True)
+        for _ in range(4)
+    ]
+    assert all(isinstance(result, _WireProbe) for result in results), results
+    assert [result.value for result in results] == [model + "-ok"] * 4
+    assert len(seen) == 4, seen
+    for body in seen:
+        assert "tools" not in body, body
+        assert body.get("response_format") == {"type": "json_object"}, body
+        for invented in ("reasoning_effort", "thinking", "reasoning"):
+            assert invented not in body, body
+        assert "logprobs" not in body, body
+    _clear_pair_memos(provider, model)
 
 
 @pytest.mark.parametrize("endpoint", [

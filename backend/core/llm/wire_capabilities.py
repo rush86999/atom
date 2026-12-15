@@ -18,9 +18,14 @@ DeepSeek's current Chat Completions API documents two facts that matter here
   400 while thinking is enabled.
 
 The exact OpenCode Go ``deepseek-v4-pro`` route has the same rejection in-repo
-(see :data:`_DECLARATIONS`), and its JSON-mode retry served. Only that JSON
-protocol is attested for the gateway; its acceptance of a thinking-disable
-extension was never captured, so no switch is declared or sent there.
+(see :data:`_DECLARATIONS`), and its JSON-mode retry served. The exact Go
+``deepseek-v4.1-flash`` route was observed on 2026-12-14 at
+``https://opencode.ai/inference/go/openai/v1``: JSON object plus ``logprobs``
+returned HTTP 400 (the cell router does not support logprobs), then four HTTP
+200 JSON-object rounds without logprobs passed Pydantic validation. Both Go
+routes are declared JSON-only with ``supports_logprobs=False``; neither
+declares or sends a thinking-disable extension because the gateway's
+forwarding of one was never attested.
 
 Ollama local route
 ------------------
@@ -63,9 +68,11 @@ the attested route. Therefore:
   served on the documented Go base URL and its rejection/retry was captured;
   only that JSON protocol is declared — the gateway's thinking-switch
   forwarding was never attested, so none is sent;
-* ``opencode-go``/``deepseek-v4.1-flash`` is NOT declared — the Go Flash route
-  has no attesting structured-wire evidence in this repo, so it keeps the
-  historical payload + reactive typed-error recovery;
+* ``opencode-go``/``deepseek-v4.1-flash`` is declared JSON-only on that same
+  exact Go endpoint from the 2026-12-14 Atom mentor observation: JSON object
+  plus ``logprobs`` returned HTTP 400 (cell router does not support logprobs),
+  then four HTTP 200 JSON-object rounds without logprobs passed Pydantic
+  validation; no thinking switch is declared or sent;
 * ``opencode-go``/``deepseek-unannounced-synthetic-v999`` and native
   ``deepseek``/``deepseek-r1-distill-synthetic`` are NOT declared — an
   unverified/future/legacy identifier inherits nothing from its brand name;
@@ -119,6 +126,12 @@ Sources
   ``OPENCODE_BASE_URL=https://opencode.ai/inference/go/openai/v1``; run 1
   "Thinking mode does not support this tool_choice" then one JSON-mode retry;
   run 2 dispatched cleanly).
+* OpenCode Go Flash Atom mentor observation (2026-12-14): exact route
+  ``opencode-go/deepseek-v4.1-flash`` at
+  ``https://opencode.ai/inference/go/openai/v1`` returned HTTP 400 when JSON
+  object mode was combined with ``logprobs`` ("cell router does not support
+  logprobs"), then four HTTP 200 JSON-object rounds without logprobs passed
+  Pydantic validation.
 * Official base URLs: DeepSeek documents ``https://api.deepseek.com`` and,
   for OpenAI compatibility, ``https://api.deepseek.com/v1``
   (https://api-docs.deepseek.com/). The Go route's documented base is
@@ -126,8 +139,10 @@ Sources
   frozen in the served evidence above). The Zen base
   (``https://opencode.ai/zen/v1``) is a DIFFERENT endpoint and is deliberately
   not attested for the Go route.
-* OpenCode Go logprobs rejection (bounded policy input only): the existing
-  recovery comments in ``core/llm/byok_handler.py`` record the Go endpoint's
+* OpenCode Go logprobs rejection: the 2026-12-14 Atom mentor observation above
+  directly recorded HTTP 400 ("cell router does not support logprobs") for
+  JSON object plus ``logprobs`` on ``deepseek-v4.1-flash``. Existing recovery
+  comments in ``core/llm/byok_handler.py`` also record the Go endpoint's
   2026-09-21 logprobs rejection and the 2026-10-01 DFLASH singular
   ``return_logprob`` rejection.
 
@@ -230,7 +245,9 @@ _NATIVE_DEEPSEEK_ENDPOINTS = (
 )
 
 #: The exact Go OpenAI-compatible endpoint that served the 2026-10-18
-#: evidence. The Zen base is a different endpoint and is NOT included.
+#: ``deepseek-v4-pro`` evidence and the 2026-12-14 ``deepseek-v4.1-flash``
+#: Atom mentor observation. The Zen base is a different endpoint and is NOT
+#: included.
 _GO_OPENCODE_ENDPOINTS = (
     "https://opencode.ai/inference/go/openai/v1",
 )
@@ -251,12 +268,13 @@ _OLLAMA_LOCAL_ENDPOINTS = (
 #: The verifier-facing capability catalogue. EXACT route keys only.
 #:
 #: Native identifiers are limited to the two the first-party endpoint itself
-#: reported as supported (2026-09-16). Go is limited to the single route with
-#: served evidence (2026-10-18). Ollama is limited to the one local route with
-#: runtime evidence (2026-11-18) plus the separate 2026-12-11 observation at
-#: the isolated qualification endpoint, and to those three exact loopback
-#: ``/v1`` spellings. Everything else resolves to ``None`` and keeps the
-#: historical payload plus reactive recovery.
+#: reported as supported (2026-09-16). Go is limited to the two exact routes
+#: with served/observed evidence: ``deepseek-v4-pro`` (2026-10-18) and
+#: ``deepseek-v4.1-flash`` (2026-12-14). Ollama is limited to the one local
+#: route with runtime evidence (2026-11-18) plus the separate 2026-12-11
+#: observation at the isolated qualification endpoint, and to those three
+#: exact loopback ``/v1`` spellings. Everything else resolves to ``None`` and
+#: keeps the historical payload plus reactive recovery.
 _DECLARATIONS: Tuple[RouteWireDeclaration, ...] = (
     RouteWireDeclaration(
         provider_id="deepseek",
@@ -336,6 +354,38 @@ _DECLARATIONS: Tuple[RouteWireDeclaration, ...] = (
             "return_logprob yet'. Those are code comments, not preserved "
             "response bodies. Native DeepSeek's current docs DO document "
             "logprobs and keep it."),
+    ),
+    RouteWireDeclaration(
+        provider_id="opencode-go",
+        model_id="deepseek-v4.1-flash",
+        protocol=STRUCTURED_PROTOCOL_JSON,
+        observed_on="2026-12-14",
+        evidence=(
+            "Atom mentor observation 2026-12-14 at "
+            "https://opencode.ai/inference/go/openai/v1 on exact route "
+            "opencode-go/deepseek-v4.1-flash: JSON object mode plus "
+            "logprobs returned HTTP 400 ('cell router does not support "
+            "logprobs'), then four HTTP 200 JSON-object rounds without "
+            "logprobs completed with Pydantic validation. Only that exact "
+            "Go endpoint is attested. The gateway's acceptance or "
+            "forwarding of a thinking-disable extension was never "
+            "captured, so this declaration carries NO thinking switch and "
+            "injects none even when the caller asks to disable reasoning; "
+            "JSON object mode with optional logprobs skipped is all that "
+            "is declared"),
+        attested_endpoints=_GO_OPENCODE_ENDPOINTS,
+        # JSON output is attested. No switch is declared or sent: see evidence.
+        thinking_disable_extra=None,
+        thinking_disable_key=None,
+        requires_thinking_disabled=False,
+        supports_logprobs=False,
+        logprobs_note=(
+            "OBSERVED REQUEST POLICY, not a model-family claim: on this "
+            "exact Go route, JSON object mode plus logprobs returned HTTP "
+            "400 ('cell router does not support logprobs'), then four HTTP "
+            "200 JSON-object rounds without logprobs passed Pydantic "
+            "validation. The optional soft-SC weighting is therefore "
+            "skipped before dispatch."),
     ),
     RouteWireDeclaration(
         provider_id="ollama",
