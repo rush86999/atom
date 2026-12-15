@@ -337,6 +337,55 @@ async def test_public_workflow_approval_is_visible_decidable_and_resumes_once(
             assert set(again["outputs"]) == {"s1"}
 
 
+async def test_public_workflow_approval_persists_utc_review_timestamp(
+        public_world):
+    """Default review timestamps stay UTC even when the host clock is local."""
+    state_manager = ExecutionStateManager()
+    transport = httpx.ASGITransport(app=_app(public_world))
+    utc_now = datetime(2026, 12, 15, 13, 21, tzinfo=timezone.utc)
+    local_zone = timezone(timedelta(hours=-5))
+
+    class _NonUtcHostClock:
+        @classmethod
+        def now(cls, tz=None):
+            if tz is None:
+                # Naive host-local wall time, as datetime.now() in Toronto.
+                return utc_now.astimezone(local_zone).replace(tzinfo=None)
+            return utc_now.astimezone(tz)
+
+    with patch.object(WorkflowEngine, "_notify_workflow_paused",
+                      new=lambda *a, **k: None):
+        async with httpx.AsyncClient(
+                transport=transport, base_url="http://test") as client:
+            execution_id = await _start(client, public_world["workflow_id"])
+            await _wait_status(state_manager, execution_id, "PAUSED")
+            approval = (await _pending(client))[0]
+
+            with patch("core.intervention_service.datetime",
+                       new=_NonUtcHostClock), \
+                    patch("core.workflow_engine.get_workflow_engine",
+                          return_value=WorkflowEngine()):
+                decision = await _decide(client, approval["id"], "approved")
+            assert decision.status_code == 200, decision.text
+            await _wait_status(state_manager, execution_id, "COMPLETED")
+
+            with get_db_session() as db:
+                row = db.query(HITLAction).filter(
+                    HITLAction.id == approval["id"]).one()
+                assert row.status == "approved"
+                reviewed_at = row.reviewed_at
+                if reviewed_at.tzinfo is None:
+                    # SQLite returns the stored UTC wall time without tzinfo.
+                    reviewed_at = reviewed_at.replace(tzinfo=timezone.utc)
+                assert reviewed_at.astimezone(timezone.utc) == utc_now
+
+                history = row.context_snapshot["parameter_history"]
+                modified_at = datetime.fromisoformat(
+                    history[-1]["modified_at"])
+                assert modified_at.utcoffset() == timedelta(0)
+                assert modified_at == utc_now
+
+
 @pytest.mark.parametrize("shape", ["linear", "dag"])
 async def test_durable_cancellation_stops_next_dispatch_across_engines(
         public_world, shape):

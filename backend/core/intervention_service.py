@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 import copy
 import logging
 from typing import Any, Dict, List, Optional, Tuple
@@ -108,7 +108,7 @@ def _append_parameter_history(
 
     when = decided_at
     if when is None:
-        when = datetime.now()
+        when = datetime.now(timezone.utc)
     when_text = when.isoformat() if hasattr(when, "isoformat") else str(when)
 
     reason_text: Optional[str]
@@ -160,7 +160,10 @@ def record_approved_parameters(
     """
     when = decided_at
     if when is None:
-        when = getattr(action, "reviewed_at", None) or datetime.now()
+        when = (
+            getattr(action, "reviewed_at", None)
+            or datetime.now(timezone.utc)
+        )
     updated, entry = _append_parameter_history(
         getattr(action, "context_snapshot", None),
         reviewed_params=reviewed_params,
@@ -513,7 +516,7 @@ def claim_pending_decision(
 
     params_value = (
         prior_params if effective_params is _MISSING else effective_params)
-    when = reviewed_at or datetime.now()
+    when = reviewed_at or datetime.now(timezone.utc)
 
     values: Dict[str, Any] = {
         "status": status,
