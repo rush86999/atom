@@ -1640,6 +1640,23 @@ _TOOL_PLAN_INTENT_MAP: Dict[str, Any] = {
 }
 
 
+class _NoRankedChatReply(ValueError):
+    """Raised when route ranking yields no eligible chat reply routes."""
+
+    def as_response(self):
+        return {
+            "success": False,
+            "content": (
+                "No suitable AI model is configured for chat replies. "
+                "Open Settings → AI to add or enable a model, then try again."
+            ),
+            "error_code": "no_suitable_configured_model",
+            "no_suitable_configured_model": True,
+            "model": None,
+            "provider": None,
+        }
+
+
 async def _rank_chat_reply_routes(service, scope, messages, estimated_tokens):
     """Rank chat reply routes for the scoped workspace and return
     (primary, fallbacks), keeping up to three unique-model routes."""
@@ -1671,7 +1688,9 @@ async def _rank_chat_reply_routes(service, scope, messages, estimated_tokens):
         if len(routes) == 3:
             break
     if not routes:
-        raise ValueError("No ranked chat reply routes available")
+        raise _NoRankedChatReply(
+            "No eligible chat reply routes available"
+        )
     return routes[0], routes[1:3]
 
 
@@ -19740,6 +19759,18 @@ class ChatOrchestrator:
                 # NO billing/setup URL. The generic "[Error: …]" path below
                 # stays exactly as it was.
                 _apply_model_busy_envelope(response)
+            elif (
+                isinstance(ai_response, dict)
+                and ai_response.get("no_suitable_configured_model")
+                and not ai_response.get("budget_failure")
+                and not locals().get("budget_failure")
+                and not locals().get("_terminal_outcome")
+                and locals().get("_agent_done") is None
+            ):
+                response["success"] = False
+                response["error_code"] = "no_llm_provider"
+                response["failure_reason"] = "no_suitable_configured_model"
+                response["recovery_url"] = _NO_LLM_PROVIDER_RECOVERY_URL
             elif locals().get("_llm_provider_failed"):
                 # Mirrors the no_llm_provider convention so the client
                 # renders a distinct retry/top-up UI and the turn counts
@@ -30023,6 +30054,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                     else:
                         logger.warning("chat streaming produced no tokens — falling back")
                         _stream_zero_visible = True
+                except _NoRankedChatReply as exc:
+                    return exc.as_response()
                 except Exception as stream_err:
                     if _is_model_busy_stream_error(stream_err):
                         # The transport surfaced the reserved busy frame as

@@ -2,7 +2,10 @@ import asyncio
 
 import pytest
 
-from integrations.chat_orchestrator import _rank_chat_reply_routes
+from integrations.chat_orchestrator import (
+    _NoRankedChatReply,
+    _rank_chat_reply_routes,
+)
 
 
 class FakeHandler:
@@ -121,10 +124,36 @@ def test_returns_primary_and_two_fallbacks_filtering_duplicate_models():
     ]
 
 
-def test_empty_ranked_routes_raise_value_error():
+def test_empty_ranked_routes_raise_no_suitable_configured_model_error():
     handler = FakeHandler([])
     service = FakeService(handler)
     scope = {"workspace_id": "workspace-1", "tenant_id": "tenant-2"}
 
-    with pytest.raises(ValueError):
+    with pytest.raises(_NoRankedChatReply) as exc_info:
         run_rank(service, scope, [{"content": "hello"}], 1200)
+
+    error = exc_info.value
+    assert type(error) is _NoRankedChatReply
+    assert isinstance(error, ValueError)
+    assert error.as_response() == {
+        "success": False,
+        "content": (
+            "No suitable AI model is configured for chat replies. "
+            "Open Settings → AI to add or enable a model, then try again."
+        ),
+        "error_code": "no_suitable_configured_model",
+        "no_suitable_configured_model": True,
+        "model": None,
+        "provider": None,
+    }
+
+
+def test_missing_handler_raises_ordinary_value_error():
+    service = FakeService(None)
+    scope = {"workspace_id": "workspace-1", "tenant_id": "tenant-2"}
+
+    with pytest.raises(ValueError) as exc_info:
+        run_rank(service, scope, [{"content": "hello"}], 1200)
+
+    assert type(exc_info.value) is ValueError
+    assert not isinstance(exc_info.value, _NoRankedChatReply)
