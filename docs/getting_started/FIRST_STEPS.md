@@ -102,6 +102,17 @@ name before running a sample. A partial list can omit a working model.
 Choose an available model explicitly for the test and record its name.
 A pass applies only to the model that answered.
 
+Chat can use different models to interpret a request and write the reply.
+For interpretation, Atom checks structured output support and a minimum
+quality score of 80 before comparing costs. This score estimates suitability.
+It does not mean the model gets 80% of your tasks right.
+
+Try a correction and then start an unrelated request in the same chat.
+For example, seat 24 guests at six per table, correct the count to 25,
+then ask “Separate event. No previous numbers apply. How many tables for
+30 guests?” Expect four tables, then five, then a question about capacity.
+If the reply assumes six seats again, keep the work under review.
+
 If the provider responds but **Configured model unavailable** appears,
 check that your account has access to the selected model. For a local
 model, check that it is installed. After correcting the configuration,

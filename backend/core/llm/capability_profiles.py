@@ -141,6 +141,13 @@ _PROFILES: Dict[str, CapabilityProfile] = {
         name="extraction", version="2026-11-04.1",
         min_quality=80, policy="best_effort", preference="economy",
         allow_escalation=False),
+    # Dedicated contract for the turn-interpretation structured call. It keeps
+    # the default structured capability/context/output requirements and does
+    # not relax the quality floor.
+    "turn_interpretation": CapabilityProfile(
+        name="turn_interpretation", version="2026-12-15.1",
+        min_quality=80, policy="quality_critical", preference="economy",
+        allow_cost_relaxation=False),
     "document_drafting": CapabilityProfile(
         name="document_drafting", version="2026-11-04.1",
         min_quality=80, policy="best_effort", preference="balanced",
@@ -186,6 +193,11 @@ def resolve_capability_profile(
                 f"{sorted(_PROFILES)}")
         return profile
     label = str(log_label or "").strip().lower()
+    # Exact server-coded label (or its request-scoped prefix) wins over the
+    # generic substring rules so request IDs can never change the selection.
+    if label == "turn interpretation" or label.startswith(
+            "turn interpretation:"):
+        return _PROFILES["turn_interpretation"]
     for needle, name in _LOG_LABEL_PROFILES.items():
         if needle in label:
             return _PROFILES[name]
