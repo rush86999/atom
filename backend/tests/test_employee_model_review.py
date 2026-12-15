@@ -1,3 +1,4 @@
+import pytest
 from urllib.parse import quote
 
 from core.llm.capability_profiles import parse_evidence_rows, get_profile
@@ -189,3 +190,110 @@ def test_model_review_refuses_member(route_env):
     env["current"]["user"] = env["users"]["lead"]
     assert _ok(_get(env, run))["history"] == []
     _assert_evidence(env, profile, 1, 0)
+
+
+@pytest.mark.parametrize(
+    ("actor", "run", "expectation"),
+    [
+        pytest.param(
+            {"id": "user-1", "tenant_id": None, "workspace_id": None},
+            {
+                "created_by": "user-1",
+                "tenant_id": "default",
+                "workspace_id": "default",
+            },
+            {"id": "user-1", "tenant_id": "default", "workspace_id": "default"},
+            id="own-personal-defaults",
+        ),
+        pytest.param(
+            {"id": "user-1", "tenant_id": "", "workspace_id": ""},
+            {
+                "created_by": "user-1",
+                "tenant_id": "default",
+                "workspace_id": "default",
+            },
+            {"id": "user-1", "tenant_id": "default", "workspace_id": "default"},
+            id="own-personal-empty-defaults",
+        ),
+        pytest.param(
+            {"id": "user-1", "tenant_id": None, "workspace_id": "workspace-1"},
+            {
+                "created_by": "user-1",
+                "tenant_id": "default",
+                "workspace_id": "default",
+            },
+            ValueError,
+            id="mixed-ids-missing-tenant",
+        ),
+        pytest.param(
+            {"id": "user-1", "tenant_id": "tenant-1", "workspace_id": None},
+            {
+                "created_by": "user-1",
+                "tenant_id": "default",
+                "workspace_id": "default",
+            },
+            ValueError,
+            id="mixed-ids-missing-workspace",
+        ),
+        pytest.param(
+            {"id": "user-1", "tenant_id": None, "workspace_id": None},
+            {
+                "created_by": "user-2",
+                "tenant_id": "default",
+                "workspace_id": "default",
+            },
+            ValueError,
+            id="other-owner",
+        ),
+        pytest.param(
+            {"id": "user-1", "tenant_id": None, "workspace_id": None},
+            {
+                "created_by": "user-1",
+                "tenant_id": "tenant-1",
+                "workspace_id": "default",
+            },
+            ValueError,
+            id="non-default-tenant-run",
+        ),
+        pytest.param(
+            {"id": "user-1", "tenant_id": None, "workspace_id": None},
+            {
+                "created_by": "user-1",
+                "tenant_id": "default",
+                "workspace_id": "workspace-1",
+            },
+            ValueError,
+            id="non-default-workspace-run",
+        ),
+        pytest.param(
+            {"id": "user-1", "tenant_id": "tenant-1", "workspace_id": "workspace-1"},
+            {
+                "created_by": "user-1",
+                "tenant_id": "default",
+                "workspace_id": "default",
+            },
+            "unchanged",
+            id="ordinary-named-unchanged",
+        ),
+    ],
+)
+def test_model_review_actor(actor, run, expectation):
+    from api.assignment_routes import _model_review_actor
+
+    original_actor = dict(actor)
+    original_run = dict(run)
+
+    if expectation is ValueError:
+        with pytest.raises(ValueError):
+            _model_review_actor(actor, run)
+    else:
+        result = _model_review_actor(actor, run)
+        if expectation == "unchanged":
+            assert result is actor
+        else:
+            assert result is not actor
+            assert result == expectation
+            assert set(result) == {"id", "tenant_id", "workspace_id"}
+
+    assert actor == original_actor
+    assert run == original_run

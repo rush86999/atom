@@ -4128,6 +4128,36 @@ class AssignmentModelReviewRequest(BaseModel):
         return value
 
 
+def _model_review_actor(actor, run):
+    from core.employee_model_review import _field
+
+    actor_id = _field(actor, "id")
+    tenant_id = _field(actor, "tenant_id")
+    workspace_id = _field(actor, "workspace_id")
+    tenant_missing = tenant_id in (None, "")
+    workspace_missing = workspace_id in (None, "")
+
+    if not tenant_missing and not workspace_missing:
+        return actor
+
+    if (
+        tenant_missing
+        and workspace_missing
+        and isinstance(actor_id, str)
+        and actor_id.strip()
+        and actor_id == run.get("created_by")
+        and run.get("tenant_id") == "default"
+        and run.get("workspace_id") == "default"
+    ):
+        return {
+            "id": actor_id,
+            "tenant_id": "default",
+            "workspace_id": "default",
+        }
+
+    raise ValueError("unlinked actor")
+
+
 def _assignment_model_review(
     db, current_user, run_id, attempt_id, generation_id, **kwargs
 ):
@@ -4147,8 +4177,9 @@ def _assignment_model_review(
     executor = _executor(run)
     decisions = _model_review(_employee_route_decisions(executor, run_id))
     try:
+        review_actor = _model_review_actor(actor, run)
         return review_model(
-            db, actor, run_id, decisions, attempt_id, generation_id, **kwargs
+            db, review_actor, run_id, decisions, attempt_id, generation_id, **kwargs
         )
     except ValueError:
         raise HTTPException(
