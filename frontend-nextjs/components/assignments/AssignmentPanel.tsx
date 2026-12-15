@@ -1,5 +1,6 @@
 "use client";
 
+import type { ModelReviewRecord, ModelReviewState } from "@/lib/assignment-api";
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
@@ -965,6 +966,44 @@ function RecordedReview({
   );
 }
 
+
+const MODEL_REVIEW_STATE_LABELS: Record<ModelReviewState, string> = {
+  reported: "Provider reported",
+  unconfirmed: "Model identity unconfirmed",
+  rejected: "No response accepted",
+};
+
+const MODEL_REVIEW_STAGE_LABELS: Record<string, string> = {
+  employee_proposal: "Employee proposal",
+  employee_adaptation: "Employee adaptation",
+};
+
+function isModelReviewState(value: unknown): value is ModelReviewState {
+  return value === "reported" || value === "unconfirmed" || value === "rejected";
+}
+
+function isModelReviewText(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function modelReviewRecords(value: unknown): ModelReviewRecord[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((row): row is ModelReviewRecord => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+    const record = row as Record<string, unknown>;
+    return (
+      isModelReviewState(record.state) &&
+      isModelReviewText(record.stage) &&
+      isModelReviewText(record.profile) &&
+      isModelReviewText(record.version) &&
+      isModelReviewText(record.provider) &&
+      isModelReviewText(record.model) &&
+      isModelReviewText(record.attempt_id) &&
+      isModelReviewText(record.generation_id)
+    );
+  });
+}
+
 function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
   const assignment = detail.assignment;
   const runId = textValue(detail.run_id);
@@ -973,6 +1012,7 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
   const lessons = reviewLessons(assignment.effective_lesson_ids);
   const sources = reviewSources(assignment.sources);
   const deliverables = reviewDeliverables(assignment.deliverables);
+  const modelDecisions = modelReviewRecords(detail.model_review);
 
   return (
     <details
@@ -992,6 +1032,57 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
             value={teachingFingerprint || "Not recorded"}
           />
         </dl>
+
+        {modelDecisions.length > 0 ? (
+          <div>
+            <p className="font-medium">Recorded model decisions</p>
+            <ul className="mt-1 space-y-1">
+              {modelDecisions.map((record, index) => {
+                const stage = textValue(record.stage) ?? "";
+                const profile = textValue(record.profile);
+                const version = textValue(record.version);
+                const attemptId = textValue(record.attempt_id);
+                const generationId = textValue(record.generation_id);
+                const provider = record.state === "reported"
+                  ? textValue(record.provider)
+                  : "";
+                const model = record.state === "reported"
+                  ? textValue(record.model)
+                  : "";
+                const stageLabel = Object.prototype.hasOwnProperty.call(
+                  MODEL_REVIEW_STAGE_LABELS,
+                  stage,
+                )
+                  ? MODEL_REVIEW_STAGE_LABELS[stage]
+                  : stage || "Stage not recorded";
+                return (
+                  <li
+                    key={`${stage}-${attemptId}-${generationId}-${index}`}
+                    className="break-words [overflow-wrap:anywhere]"
+                  >
+                    <span className="font-medium">{stageLabel}</span>
+                    <span>
+                      {` · Profile ${profile || "Not recorded"}`}
+                      {` · Version ${version || "Not recorded"}`}
+                    </span>
+                    {attemptId ? <span>{` · Attempt ${attemptId}`}</span> : null}
+                    {generationId ? (
+                      <span>{` · Generation ${generationId}`}</span>
+                    ) : null}
+                    <span>{` · ${MODEL_REVIEW_STATE_LABELS[record.state]}`}</span>
+                    {record.state === "reported" ? (
+                      <span>
+                        {` · Provider ${provider || "Not recorded"}`}
+                        {` · Model ${model || "Not recorded"}`}
+                      </span>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+            <p>Model responses do not establish task success.</p>
+          </div>
+        ) : null}
 
         <div>
           <p className="font-medium">Effective lessons</p>
