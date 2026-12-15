@@ -1230,3 +1230,65 @@ async def test_successful_unpinned_fallback_clears_prior_pin_failure():
     assert attribution["served_route"] == {
         "provider": "fallback", "model": "capable-flash"}
     assert attribution["error"] is None
+
+
+def test_profile_selection_uses_actual_effective_cost_and_preference():
+    from core.llm.byok_handler import AwaitableResult
+
+    profile = get_profile("employee_evidence_selection")
+    economic = {
+        "provider": "economic-provider",
+        "model": "economic-model",
+        "quality": 88,
+        "cost": AwaitableResult(0.0000004),
+    }
+    stronger = {
+        "provider": "stronger-provider",
+        "model": "stronger-model",
+        "quality": 99,
+        "cost": AwaitableResult(0.000008),
+    }
+
+    ranked = select_profile_candidates(profile, [stronger, economic])["ranked"]
+    assert [candidate["provider"] for candidate in ranked] == [
+        "economic-provider", "stronger-provider"]
+    assert ranked[0]["effective_cost"] == 0.0000004
+    assert ranked[1]["effective_cost"] == 0.000008
+
+    quality_ranked = select_profile_candidates(
+        profile, [economic, stronger], preference="quality")["ranked"]
+    assert [candidate["provider"] for candidate in quality_ranked] == [
+        "stronger-provider", "economic-provider"]
+    assert quality_ranked[0]["effective_cost"] == 0.000008
+    assert quality_ranked[1]["effective_cost"] == 0.0000004
+
+
+def test_profile_selection_handles_wrapped_zero_cost():
+    from core.llm.byok_handler import AwaitableResult
+
+    profile = get_profile("employee_evidence_selection")
+    zero_cost = {
+        "provider": "zero-cost-provider",
+        "model": "zero-cost-model",
+        "quality": 88,
+        "cost": AwaitableResult(0.0),
+    }
+    paid = {
+        "provider": "paid-provider",
+        "model": "paid-model",
+        "quality": 99,
+        "cost": AwaitableResult(0.0000004),
+    }
+
+    ranked = select_profile_candidates(profile, [paid, zero_cost])["ranked"]
+    assert [candidate["provider"] for candidate in ranked] == [
+        "zero-cost-provider", "paid-provider"]
+    assert ranked[0]["effective_cost"] == 0.0
+    assert ranked[1]["effective_cost"] == 0.0000004
+
+    quality_ranked = select_profile_candidates(
+        profile, [zero_cost, paid], preference="quality")["ranked"]
+    assert [candidate["provider"] for candidate in quality_ranked] == [
+        "paid-provider", "zero-cost-provider"]
+    assert quality_ranked[0]["effective_cost"] == 0.0000004
+    assert quality_ranked[1]["effective_cost"] == 0.0
