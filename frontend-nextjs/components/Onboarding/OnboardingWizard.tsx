@@ -22,7 +22,7 @@ import {
     SAMPLE_MODEL_UNCONFIRMED_GUIDANCE,
     parseProviderCheckResponse,
     parseStarterCheckResponse,
-    STARTER_CHECK_COPY,
+    starterCheckCopyForProvider,
     PROVIDER_CHECK_COPY,
     StarterCheckResult,
     ProviderCheckState,
@@ -684,7 +684,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
     const starterModels = Array.from(new Set(providerCheck?.models ?? []));
     const showStarterCheck = Boolean(savedProvider && starterModels.length > 0);
-    const starterCopy = starterResult ? STARTER_CHECK_COPY[starterResult.kind] : null;
+    const starterCopy = starterCheckCopyForProvider(savedProvider?.id, starterResult);
     const showWrongAnswerRecovery = starterResult?.kind === "wrong_answer";
     const showLocalStarterRecovery =
         savedProvider?.id === "ollama" &&

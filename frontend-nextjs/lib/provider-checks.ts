@@ -370,6 +370,24 @@ export const STARTER_CHECK_COPY: Record<
     },
 };
 
+export function starterCheckCopyForProvider(
+    providerId: string | null | undefined,
+    result: StarterCheckResult | null | undefined
+): (typeof STARTER_CHECK_COPY)[StarterCheckKind] | null {
+    if (!result) {
+        return null;
+    }
+    const copy = STARTER_CHECK_COPY[result.kind];
+    if (providerId?.trim().toLowerCase() !== "ollama" || result.kind !== "timeout") {
+        return copy;
+    }
+    return {
+        ...copy,
+        description:
+            "Verify with ollama ps that the selected model is loaded, wait for the earlier request to finish, then retry manually or choose a smaller installed model.",
+    };
+}
+
 const STARTER_FAILURE_STATUS: Record<string, StarterCheckKind> = {
     wrong_answer: "wrong_answer",
     route_mismatch: "route_mismatch",
