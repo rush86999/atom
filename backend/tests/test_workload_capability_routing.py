@@ -1013,3 +1013,110 @@ async def test_successful_unpinned_fallback_clears_prior_pin_failure():
     assert attribution["served_route"] == {
         "provider": "fallback", "model": "capable-flash"}
     assert attribution["error"] is None
+
+
+# ---------------------------------------------------------------------------
+# Exact-prior ordering for quality_critical economy
+# ---------------------------------------------------------------------------
+def _flagged_candidate(provider, model, quality, cost, **kwargs):
+    candidate = _candidate(provider, model, quality, cost, **kwargs)
+    candidate["non_exact_prior"] = True
+    return candidate
+
+
+def test_quality_critical_economy_demotes_unmeasured_non_exact_prior():
+    profile = get_profile("employee_adaptive_planning")
+    selection = select_profile_candidates(
+        profile,
+        [
+            _flagged_candidate("generic", "flash-lite", 99, 1.0),
+            _candidate("curated", "exact-plan", 90, 2.0),
+        ])
+    assert selection["outcome"] == "selected"
+    assert [c["model"] for c in selection["ranked"]] == [
+        "exact-plan", "flash-lite"]
+    assert selection["ranked"][1]["non_exact_prior"] is True
+    assert "non-exact prior" in selection["selection_reason"]
+    assert "quality_critical economy" in selection["selection_reason"]
+
+
+def test_quality_critical_economy_measured_non_exact_prior_can_lead():
+    profile = get_profile("employee_adaptive_planning")
+    evidence = _route_evidence(
+        "generic", "flash-lite", successes=3, samples=3)
+    selection = select_profile_candidates(
+        profile,
+        [
+            _flagged_candidate("generic", "flash-lite", 99, 1.0),
+            _candidate("curated", "exact-plan", 90, 2.0),
+        ],
+        evidence=evidence)
+    assert selection["outcome"] == "selected"
+    assert selection["ranked"][0]["model"] == "flash-lite"
+    assert selection["ranked"][0]["evidence_state"] == "measured"
+    assert selection["selection_reason"] == (
+        "lowest expected cost among routes meeting the workload floor")
+
+
+def test_non_exact_prior_demotion_only_applies_to_quality_critical_economy():
+    critical = get_profile("employee_adaptive_planning")
+    for mode in ("quality", "balanced"):
+        selection = select_profile_candidates(
+            critical,
+            [
+                _flagged_candidate("generic", "flash-lite", 99, 1.0),
+                _candidate("curated", "exact-plan", 90, 2.0),
+            ],
+            preference=mode)
+        assert selection["ranked"][0]["model"] == "flash-lite"
+
+    best_effort = get_profile("extraction")
+    selection = select_profile_candidates(
+        best_effort,
+        [
+            _flagged_candidate("generic", "flash-lite", 99, 1.0),
+            _candidate("curated", "exact-plan", 90, 2.0),
+        ])
+    assert selection["ranked"][0]["model"] == "flash-lite"
+    assert selection["selection_reason"] == (
+        "lowest expected cost among routes meeting the workload floor")
+
+
+def test_unmarked_and_false_flag_callers_keep_existing_order():
+    profile = get_profile("employee_adaptive_planning")
+    for flagged_value in (None, False):
+        cheaper = _candidate("generic", "flash-lite", 99, 1.0)
+        if flagged_value is not None:
+            cheaper["non_exact_prior"] = flagged_value
+        selection = select_profile_candidates(
+            profile,
+            [cheaper, _candidate("curated", "exact-plan", 90, 2.0)])
+        assert selection["ranked"][0]["model"] == "flash-lite"
+        assert selection["selection_reason"] == (
+            "lowest expected cost among routes meeting the workload floor")
+
+
+def test_non_exact_prior_demotion_preserves_unknown_cost_last():
+    profile = get_profile("employee_adaptive_planning")
+    unknown = _candidate("mystery", "unpriced", 95, 0.001)
+    unknown["cost_state"] = "unknown"
+    selection = select_profile_candidates(
+        profile,
+        [
+            unknown,
+            _flagged_candidate("generic", "flash-lite", 99, 1.0),
+            _candidate("curated", "exact-plan", 90, 3.0),
+        ])
+    assert [c["model"] for c in selection["ranked"]] == [
+        "exact-plan", "flash-lite", "unpriced"]
+
+
+def test_flagged_non_exact_prior_remains_eligible_fallback():
+    profile = get_profile("employee_adaptive_planning")
+    selection = select_profile_candidates(
+        profile, [_flagged_candidate("generic", "flash-lite", 99, 1.0)])
+    assert selection["outcome"] == "selected"
+    assert selection["excluded"] == []
+    assert selection["ranked"][0]["model"] == "flash-lite"
+    assert selection["selection_reason"] == (
+        "lowest expected cost among routes meeting the workload floor")

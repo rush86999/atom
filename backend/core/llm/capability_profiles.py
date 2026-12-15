@@ -469,14 +469,19 @@ def _latency(candidate: Mapping[str, Any]) -> float:
         return 0.0
 
 
-def _preference_key(candidate: Mapping[str, Any], mode: str) -> Tuple[Any, ...]:
+def _preference_key(
+    candidate: Mapping[str, Any], mode: str,
+    *, demote_non_exact_prior: bool = False,
+) -> Tuple[Any, ...]:
     """Shared preference ordering for known and unknown cost.
 
     Legacy candidates do not set ``cost_state`` and are treated as known by
     :func:`_cost_state`, preserving the previous ordering. Explicit unknown
     cost is never free: economy/balanced place it after known costs and keep
     the caller's evidence order; quality still prioritizes quality, with known
-    cost only breaking an equal-quality tie.
+    cost only breaking an equal-quality tie. When
+    ``demote_non_exact_prior`` is set, inherited non-exact priors without
+    measured task evidence sort last within their cost-knownness group.
     """
     known = candidate.get("cost_state") == "known"
     quality = _quality(candidate)
@@ -495,6 +500,21 @@ def _preference_key(candidate: Mapping[str, Any], mode: str) -> Tuple[Any, ...]:
         return (
             0 if known else 1,
             (cost + latency * 1e-6) if known else 0.0,
+            -quality if known else 0.0,
+            order,
+        )
+    prior_rank = (
+        1 if demote_non_exact_prior
+        and bool(candidate.get("non_exact_prior"))
+        and candidate.get("evidence_state") != "measured"
+        else 0
+    )
+    if demote_non_exact_prior:
+        return (
+            0 if known else 1,
+            prior_rank,
+            cost if known else 0.0,
+            latency if known else 0.0,
             -quality if known else 0.0,
             order,
         )
@@ -524,6 +544,8 @@ def select_profile_candidates(
     """
     evidence = evidence or {}
     mode = str(preference or profile.preference or "economy")
+    demote_non_exact_prior = (
+        profile.policy == "quality_critical" and mode == "economy")
     eligible: List[Dict[str, Any]] = []
     excluded: List[Dict[str, Any]] = []
     for raw in candidates:
@@ -614,7 +636,23 @@ def select_profile_candidates(
         candidate["profile_version"] = profile.version
         eligible.append(candidate)
 
-    eligible.sort(key=lambda c: _preference_key(c, mode))
+    eligible.sort(key=lambda c: _preference_key(
+        c, mode, demote_non_exact_prior=demote_non_exact_prior))
+
+    selection_reason = (
+        "lowest expected cost among routes meeting the workload floor"
+        if mode == "economy" and eligible else
+        "explicit quality preference among eligible routes"
+        if mode == "quality" and eligible else
+        "no configured route meets the workload capability floor"
+        if not eligible else "balanced eligible ordering")
+    if demote_non_exact_prior and eligible:
+        baseline = sorted(eligible, key=lambda c: _preference_key(c, mode))
+        if baseline[0] is not eligible[0]:
+            selection_reason = (
+                "lowest expected cost among routes meeting the workload "
+                "floor; non-exact prior (non_exact_prior, inherited family "
+                "quality) ordered last for quality_critical economy")
 
     outcome = "selected" if eligible else "no_suitable"
     return {
@@ -623,13 +661,7 @@ def select_profile_candidates(
         "preference": mode,
         "ranked": eligible,
         "excluded": excluded,
-        "selection_reason": (
-            "lowest expected cost among routes meeting the workload floor"
-            if mode == "economy" and eligible else
-            "explicit quality preference among eligible routes"
-            if mode == "quality" and eligible else
-            "no configured route meets the workload capability floor"
-            if not eligible else "balanced eligible ordering"),
+        "selection_reason": selection_reason,
     }
 
 
