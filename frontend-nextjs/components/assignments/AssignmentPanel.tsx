@@ -1596,11 +1596,14 @@ export function AssignmentPanel({
   const formulaScopeUnit = formulaUnit.trim();
   const formulaScopeOutputUnit = formulaOutputUnit.trim();
   const inventoryQuantityChoiceAvailable = Boolean(formulaSource)
-    && !startDraft.employeeDecides
     && !startDraft.discover
     && !isDocumentReply;
   const inventoryQuantityChosen = inventoryQuantityChoiceAvailable
     && formulaInventoryQuantity;
+  const manualInventoryQuantityChosen = inventoryQuantityChosen
+    && !startDraft.employeeDecides;
+  const employeeInventoryQuantityChosen = inventoryQuantityChosen
+    && startDraft.employeeDecides;
   const formulaFieldsTouched = Boolean(formulaColumn)
     || formulaRow.trim() !== ""
     || formulaScopeCategory !== ""
@@ -1613,12 +1616,16 @@ export function AssignmentPanel({
     && Boolean(formulaScopeCategory)
     && Boolean(formulaScopeUnit);
   const reviewedQuantityReady = formulaReady
-    && inventoryQuantityChosen
+    && manualInventoryQuantityChosen
     && Boolean(formulaScopeOutputUnit);
+  const employeeInventoryQuantityReady = formulaReady
+    && employeeInventoryQuantityChosen;
+  const inventoryReplenishmentReady =
+    reviewedQuantityReady || employeeInventoryQuantityReady;
   const formulaIncomplete = Boolean(formulaSource)
     && formulaFieldsTouched
     && (!formulaReady
-      || (inventoryQuantityChosen && !formulaScopeOutputUnit));
+      || (manualInventoryQuantityChosen && !formulaScopeOutputUnit));
 
   useEffect(() => {
     setFormulaColumn("");
@@ -1643,11 +1650,14 @@ export function AssignmentPanel({
       }
       if (formulaIncomplete) {
         setError(
-          inventoryQuantityChosen
+          manualInventoryQuantityChosen
             ? "Complete the reviewed inventory quantity formula details, "
               + "including the reviewed output unit, or clear them before "
               + "starting."
-            : "Complete all quote formula details, or clear them before starting."
+            : employeeInventoryQuantityChosen
+              ? "Complete all inventory quantity formula details, or clear "
+                + "them before starting."
+              : "Complete all quote formula details, or clear them before starting."
         );
         setBusy(false);
         return;
@@ -1704,7 +1714,7 @@ export function AssignmentPanel({
         ...(formulaReady
           ? {
               formula_scope: {
-                task: reviewedQuantityReady
+                task: inventoryReplenishmentReady
                   ? "inventory_replenishment"
                   : "quote",
                 category: formulaScopeCategory,
@@ -1726,11 +1736,11 @@ export function AssignmentPanel({
           task_context: taskContext,
           authorized_actions: authorizedActions,
           teaching_terms: parsedTeachingTerms,
-          requested_output:
-            startDraft.deliverableKind === "document" ||
-            startDraft.deliverableKind === "presentation"
-              ? startDraft.deliverableKind
-              : undefined,
+          ...(!employeeInventoryQuantityChosen &&
+            (startDraft.deliverableKind === "document" ||
+              startDraft.deliverableKind === "presentation")
+            ? {requested_output: startDraft.deliverableKind}
+            : {}),
           budget: {max_steps: 20},
           use_model: true,
         };
@@ -2482,8 +2492,12 @@ export function AssignmentPanel({
             <div className="mt-1 space-y-1">
               <p className="text-[10px] text-muted-foreground">
                 Enter the original Excel row and the category and measurement
-                unit that apply to this workbook formula. For an inventory
-                quantity, also choose the reviewed output unit below.
+                unit that apply to this workbook formula.{" "}
+                {startDraft.employeeDecides
+                  ? "For an inventory quantity, the approved mentor lesson "
+                    + "supplies the output unit."
+                  : "For an inventory quantity, also choose the reviewed "
+                    + "output unit below."}
               </p>
               <select
                 value={formulaColumn}
@@ -2552,19 +2566,28 @@ export function AssignmentPanel({
                     Retrieve and calculate only; no external effect.
                   </p>
                   {formulaInventoryQuantity ? (
-                    <label className="block">
-                      <span className="block text-[10px] font-medium">
-                        Reviewed output unit
-                      </span>
-                      <input
-                        value={formulaOutputUnit}
-                        onChange={(e) => setFormulaOutputUnit(e.target.value)}
-                        placeholder="For example: ea"
-                        className="w-full rounded border px-1.5 py-1"
-                        aria-label="Reviewed output unit"
-                        data-testid="assignment-formula-output-unit"
-                      />
-                    </label>
+                    startDraft.employeeDecides ? (
+                      <p
+                        className="text-[10px] text-muted-foreground"
+                        data-testid="assignment-formula-output-unit-derived"
+                      >
+                        The approved mentor lesson supplies the output unit.
+                      </p>
+                    ) : (
+                      <label className="block">
+                        <span className="block text-[10px] font-medium">
+                          Reviewed output unit
+                        </span>
+                        <input
+                          value={formulaOutputUnit}
+                          onChange={(e) => setFormulaOutputUnit(e.target.value)}
+                          placeholder="For example: ea"
+                          className="w-full rounded border px-1.5 py-1"
+                          aria-label="Reviewed output unit"
+                          data-testid="assignment-formula-output-unit"
+                        />
+                      </label>
+                    )
                   ) : null}
                 </div>
               ) : null}
@@ -2573,13 +2596,17 @@ export function AssignmentPanel({
                   className="text-[10px] text-rose-700"
                   data-testid="assignment-formula-incomplete"
                 >
-                  {inventoryQuantityChosen
+                  {manualInventoryQuantityChosen
                     ? "Enter the formula column, exact Excel row, category, "
                       + "measurement unit and reviewed output unit, or clear "
                       + "the inventory quantity choice."
-                    : "Choose a formula column, enter an exact Excel row from 1 to "
-                      + "1048576, and enter the category and measurement unit. Or "
-                      + "clear all four fields."}
+                    : employeeInventoryQuantityChosen
+                      ? "Enter the formula column, exact Excel row, category "
+                        + "and measurement unit, or clear the inventory "
+                        + "quantity choice."
+                      : "Choose a formula column, enter an exact Excel row from 1 to "
+                        + "1048576, and enter the category and measurement unit. Or "
+                        + "clear all four fields."}
                 </p>
               ) : null}
             </div>
@@ -2619,7 +2646,10 @@ export function AssignmentPanel({
         ) : null}
         <div className="flex gap-1">
           <select
-            value={startDraft.deliverableKind}
+            value={
+              employeeInventoryQuantityChosen ? "" : startDraft.deliverableKind
+            }
+            disabled={employeeInventoryQuantityChosen}
             onChange={(e) => {
               const deliverableKind = e.target.value;
               setStartDraft((d) => ({
@@ -2648,7 +2678,7 @@ export function AssignmentPanel({
             aria-label="Deliverable kind"
             data-testid="assignment-deliverable-kind"
           >
-            {startDraft.employeeDecides ? (
+            {startDraft.employeeDecides || employeeInventoryQuantityChosen ? (
               <option value="">Answer only (no document)</option>
             ) : null}
             <option value="document">Document</option>
