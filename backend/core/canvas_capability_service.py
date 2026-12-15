@@ -4018,6 +4018,28 @@ def _evidence_index(
     return entries, subjects
 
 
+_CANVAS_CLARIFICATION_INSTRUCTION = (
+    "CANVAS CLARIFICATION RULE (applies to canvas assessments only)\n"
+    "When a missing material field, a conflict, or an uncovered policy band "
+    "prevents a determinate decision, keep the appropriate review decision "
+    "(for example REVIEW when allowed) and record the specific evidence or "
+    "policy clarification needed in `unresolved_requirements`; do not put it "
+    "only in `basis`. A determinate decision the policy mandates (including a "
+    "mandated REVIEW), or an external action recommendation, is not an "
+    "unresolved requirement: explain it in `basis` and leave "
+    "`unresolved_requirements` empty.\n"
+    "Synthetic example: an equipment service record with a blank inspection "
+    "date and no policy for blank inspection dates -> decision REVIEW, "
+    "`basis`: [\"The inspection date is blank and the policy has no rule for "
+    "blank inspection dates.\"], `unresolved_requirements`: "
+    "[\"Confirm the missing inspection date or the policy for blank "
+    "inspection dates.\"]. An equipment service record for decommissioned "
+    "equipment where the policy explicitly mandates a hold -> decision "
+    "REVIEW, `basis`: [\"The policy explicitly mandates a hold for "
+    "decommissioned equipment.\"], `unresolved_requirements`: []."
+)
+
+
 async def assess_operation(
     db, canvas: Canvas, user: Any, ask: str,
     llm_service: Any = None,
@@ -4171,6 +4193,8 @@ async def assess_operation(
         "Use only the supplied rows and policy. Do not invent rows, columns, "
         "sources or decisions.\n\n"
         + review_output_instruction(contract, evidence, policies)
+        + "\n\n"
+        + _CANVAS_CLARIFICATION_INSTRUCTION
         + "\n\nSOURCE IDENTITY\n" + identity_text
         + "\n" + coverage_text
         + "\n\nSOURCE ROWS\n" + source_rows

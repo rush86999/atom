@@ -84,13 +84,14 @@ def _prepare(db, canvas, user):
     )
 
 
-_FAKE = {"unresolved": {}, "revision": None}
+_FAKE = {"unresolved": {}, "revision": None, "messages": None}
 
 
 def _fake_review(monkeypatch):
     from core import review_result
 
     async def fake_generate(llm, **kwargs):
+        _FAKE["messages"] = list(kwargs.get("messages") or [])
         rev = _FAKE["revision"]
         assessments = []
         for subject, decision, row in (
@@ -598,3 +599,37 @@ def test_changed_revision_preserves_answers_and_requires_reassessment(
             "answer"] == "95.00"
     finally:
         db.close()
+
+
+def test_canvas_prompt_requires_specific_gap_clarifications(
+        store, user, monkeypatch):
+    Session, _ = store
+    db = Session()
+    try:
+        canvas = db.query(Canvas).first()
+        _prepare(db, canvas, user)
+        _fake_review(monkeypatch)
+        _assess(db, canvas, user, ask="Assess every row.")
+    finally:
+        db.close()
+
+    messages = _FAKE["messages"]
+    assert messages and [item["role"] for item in messages] == [
+        "system", "user"]
+    system = messages[0]["content"]
+    assert "CANVAS CLARIFICATION RULE" in system
+    assert "missing material field" in system
+    assert "conflict" in system
+    assert "uncovered policy band" in system
+    assert (
+        "record the specific evidence or policy clarification needed" in system)
+    assert "`unresolved_requirements`" in system
+    assert "do not put it only in `basis`" in system
+    assert "mandated REVIEW" in system
+    assert "external action recommendation" in system
+    assert "leave `unresolved_requirements` empty" in system
+    assert "Synthetic example:" in system
+    assert (
+        "`unresolved_requirements`: [\"Confirm the missing inspection date "
+        "or the policy for blank inspection dates.\"]" in system)
+    assert "`unresolved_requirements`: []." in system
