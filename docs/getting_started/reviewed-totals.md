@@ -250,6 +250,12 @@ disagree, reopen the assignment and check the price source, freight and tax.
 Keep the original for review and prepare a corrected quote from the verified
 inputs. Editing only the downloaded reply leaves the discrepancy unresolved.
 
+When the calculation explicitly excludes tax, the paired quote and reply
+state “No tax has been added to this total.” Check that this matches the
+terms you agreed to. A zero amount alone does not trigger that statement.
+If the terms need correction, update the underlying calculation and review
+both new files together.
+
 The lookup needs a unique exact match for each item. If more than one row
 matches, confirm which entry applies before preparing another quote. If the
 currency differs, verify the source and terms. If the workbook changed,
