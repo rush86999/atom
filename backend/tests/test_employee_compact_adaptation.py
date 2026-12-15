@@ -795,6 +795,40 @@ def test_noncompact_quote_retry_prompt_keeps_catalog_only_rules():
     assert "For invoice_reconciliation" in prompt
 
 
+def test_noncompact_quote_lines_prompt_shape_is_explicit_and_isolated():
+    from core.employee_adaptation import (
+        AdaptationProposal, WorkAdaptationProposal, _adaptation_prompt)
+
+    context = _quote_context(_structured_quote_terms())
+    context["quote_lines"] = [{"item_id": "QH-21"}]
+    observations = [{
+        "observation_id": "waiting-1", "kind": "waiting_state",
+        "step_id": "await"}]
+    shape = (
+        '{"mode": "catalog", "price_lookup": {"item_column": '
+        '"<exact column name>", "price_column": "<exact column name>", '
+        '"currency_column": "<optional exact column name>"}}')
+    assert '"columns"' not in shape and '"quantity"' not in shape
+
+    catalog_prompt = _adaptation_prompt(
+        context, observations, response_model=WorkAdaptationProposal)
+    assert shape in catalog_prompt
+    assert "Never emit a columns field or a quantity field" in catalog_prompt
+    assert "choose by values, not by name" in catalog_prompt
+    assert "approved selling column" in catalog_prompt
+    assert "current approved freight only" in catalog_prompt
+
+    without_lines = {key: value for key, value in context.items()
+                     if key != "quote_lines"}
+    workbook_prompt = _adaptation_prompt(
+        without_lines, observations, response_model=WorkAdaptationProposal)
+    assert shape not in workbook_prompt
+    assert '"price_lookup": {"item_column":' not in workbook_prompt
+    untyped_prompt = _adaptation_prompt(
+        context, observations, response_model=AdaptationProposal)
+    assert shape not in untyped_prompt
+
+
 def test_noncompact_prompt_exposes_scalar_term_values_not_records():
     from core.employee_adaptation import _adaptation_prompt
 
