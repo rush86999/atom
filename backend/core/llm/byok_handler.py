@@ -1514,7 +1514,33 @@ class _StructuredPhysicalDispatch:
                 raise
             unknown = _image_cost_is_unknown(messages, bound)
             known_free = bound == 0.0
-        response = self._original_create(**kwargs)
+        try:
+            response = self._original_create(**kwargs)
+        except Exception:
+            # The dispatch may have reached the provider before it failed
+            # (e.g. HTTP 400 after admission). Without a response/usage the
+            # actual charge is unknown, never free: settle this EXACT attempt
+            # as terminal uncertain liability, retaining its paid reserved
+            # bound. Settlement is best-effort so the original transport
+            # exception and outer retry behavior are preserved.
+            try:
+                self._handler._settle_physical_response(
+                    provider_id=self._provider_id,
+                    model=self._model,
+                    response=None,
+                    request_id=self._request_id,
+                    attempt_id=attempt_id,
+                    agent_id=self._agent_id,
+                    chain_id=self._chain_id,
+                    unknown=unknown,
+                    known_free=known_free,
+                )
+            except Exception as settle_err:  # noqa: BLE001 — preserve dispatch error
+                logger.error(
+                    "[structured-dispatch] %s failed-attempt settlement "
+                    "raised (%s); preserving original transport exception",
+                    self._provider_id, type(settle_err).__name__)
+            raise
         # The transport returned a response object (HTTP success). Only now may
         # a parse/validation error be evidence of malformed structured output;
         # an exception from the create call above never reaches this line.

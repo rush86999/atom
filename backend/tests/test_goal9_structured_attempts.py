@@ -102,10 +102,20 @@ def test_structured_recovery_retry_gets_own_attempt_and_settlement(
     rows = _attempt_rows(host)
     assert len(rows) == 2, [r.attempt_id for r in rows]
     assert len({r.attempt_id for r in rows}) == 2
-    assert len({r.request_id for r in rows}) == 1
-    # The failed first attempt keeps its reservation; the successful second
-    # attempt settles once (unknown usage -> explicit unknown liability).
-    assert sum(1 for r in rows if r.billed is True) == 1
+    request_ids = {r.request_id for r in rows}
+    assert len(request_ids) == 1
+    request_id = request_ids.pop()
+    by_attempt = {row.attempt_id: row for row in rows}
+    first = by_attempt[f"{request_id}:1"]
+    second = by_attempt[f"{request_id}:2"]
+    assert first.billed is True
+    assert first.pricing_status == "unknown"
+    assert first.reservation_status == "uncertain"
+    assert float(first.reserved_cost_usd) == pytest.approx(0.25)
+    assert second.billed is True
+    assert second.pricing_status == "unknown"
+    assert second.reservation_status == "uncertain"
+    assert float(second.reserved_cost_usd) == pytest.approx(0.25)
 
 
 def test_structured_zero_price_image_stays_free(
