@@ -255,14 +255,23 @@ const makeUploadFile = (name = "new.xlsx", content = "name,value\nnew,1") =>
   });
 
 test("uploads a new assignment source and keeps the catalog selection unchanged", async () => {
+  const catalog = [{
+    dataset_name: "supplier-invoices",
+    sheet: "Invoices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "invoice-drive-1",
+    source_version: "v1",
+  }];
+  (listAssignmentSources as jest.Mock).mockResolvedValue(catalog);
+  (uploadAssignmentSource as jest.Mock).mockResolvedValue({});
+
   render(<AssignmentPanel />);
 
   const uploadInput = (await screen.findByTestId("assignment-source-upload")) as HTMLInputElement;
   const sourceSelect = (await screen.findByTestId("assignment-source-select")) as HTMLSelectElement;
   await waitFor(() => expect(sourceSelect.value).not.toBe(""));
   const originalSourceValue = sourceSelect.value;
-
-  (uploadAssignmentSource as jest.Mock).mockResolvedValue({});
 
   expect(uploadInput.files).toHaveLength(0);
   expect(sourceSelect.value).toBe(originalSourceValue);
@@ -271,7 +280,7 @@ test("uploads a new assignment source and keeps the catalog selection unchanged"
 
   await waitFor(() => {
     expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
-      "Uploaded new.xlsx. Check the selected file and sheet before starting. If missing, refresh or search for it.",
+      "Uploaded new.xlsx. Currently selected — supplier-invoices / Invoices.",
     );
   });
   await waitFor(() => expect(uploadInput).toBeEnabled());
@@ -306,7 +315,7 @@ test("shows a catalog refresh error after upload and clears it when Refresh data
 
   await waitFor(() => {
     expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
-      "Uploaded new.xlsx. Check the selected file and sheet before starting. If missing, refresh or search for it.",
+      "Uploaded new.xlsx. Currently selected — supplier-invoices / Invoices.",
     );
     expect(screen.getByTestId("assignment-source-search-error")).toBeInTheDocument();
   });
@@ -323,6 +332,15 @@ test("shows a catalog refresh error after upload and clears it when Refresh data
 });
 
 test("clears the previous upload notice when a second upload fails", async () => {
+  const catalog = [{
+    dataset_name: "supplier-invoices",
+    sheet: "Invoices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "invoice-drive-1",
+    source_version: "v1",
+  }];
+  (listAssignmentSources as jest.Mock).mockResolvedValue(catalog);
   (uploadAssignmentSource as jest.Mock)
     .mockResolvedValueOnce({})
     .mockRejectedValueOnce(new Error("second upload failed"));
@@ -335,7 +353,7 @@ test("clears the previous upload notice when a second upload fails", async () =>
 
   await waitFor(() => {
     expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
-      "Uploaded new.xlsx. Check the selected file and sheet before starting. If missing, refresh or search for it.",
+      "Uploaded new.xlsx. Currently selected — supplier-invoices / Invoices.",
     );
   });
   await waitFor(() => expect(uploadInput).toBeEnabled());
@@ -350,6 +368,88 @@ test("clears the previous upload notice when a second upload fails", async () =>
     expect(notice?.textContent ?? "").not.toContain("Uploaded new.xlsx");
   });
   await waitFor(() => expect(uploadInput).toBeEnabled());
+});
+
+test("updates the upload notice when the selected source changes", async () => {
+  const user = userEvent.setup();
+  const catalog = [
+    {
+      dataset_name: "supplier-invoices",
+      sheet: "Invoices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "invoice-drive-1",
+      source_version: "v1",
+    },
+    {
+      dataset_name: "employee-expenses",
+      sheet: "Expenses",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "expense-drive-1",
+      source_version: "v2",
+    },
+  ];
+  (listAssignmentSources as jest.Mock).mockResolvedValue(catalog);
+  (uploadAssignmentSource as jest.Mock).mockResolvedValue({});
+
+  render(<AssignmentPanel />);
+
+  const uploadInput = (await screen.findByTestId("assignment-source-upload")) as HTMLInputElement;
+  const sourceSelect = (await screen.findByTestId("assignment-source-select")) as HTMLSelectElement;
+  await waitFor(() => {
+    expect(sourceSelect.value).not.toBe("");
+    expect(screen.getByTestId("assignment-selected-source-name")).toBeInTheDocument();
+  });
+  const initialLabel = screen.getByTestId("assignment-selected-source-name").textContent ?? "";
+  expect(initialLabel).not.toBe("");
+
+  fireEvent.change(uploadInput, { target: { files: [makeUploadFile()] } });
+
+  await waitFor(() => {
+    expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
+      `Uploaded new.xlsx. Currently selected — ${initialLabel}.`,
+    );
+  });
+  await waitFor(() => expect(uploadInput).toBeEnabled());
+
+  const initialSourceValue = sourceSelect.value;
+  const nextOption = Array.from(sourceSelect.options).find(
+    (option) => option.value !== "" && option.value !== initialSourceValue,
+  );
+  expect(nextOption).toBeDefined();
+
+  await user.selectOptions(sourceSelect, nextOption!.value);
+
+  await waitFor(() => {
+    const updatedLabel = screen.getByTestId("assignment-selected-source-name").textContent ?? "";
+    expect(updatedLabel).not.toBe(initialLabel);
+    expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
+      `Uploaded new.xlsx. Currently selected — ${updatedLabel}.`,
+    );
+    expect(screen.getByTestId("assignment-notice")).not.toHaveTextContent(initialLabel);
+  });
+});
+
+test("says when no source is selected in the upload notice", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([]);
+  (uploadAssignmentSource as jest.Mock).mockResolvedValue({});
+
+  render(<AssignmentPanel />);
+
+  const uploadInput = (await screen.findByTestId("assignment-source-upload")) as HTMLInputElement;
+  const sourceSelect = (await screen.findByTestId("assignment-source-select")) as HTMLSelectElement;
+  await waitFor(() => expect(sourceSelect.value).toBe(""));
+
+  fireEvent.change(uploadInput, { target: { files: [makeUploadFile()] } });
+
+  await waitFor(() => {
+    expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
+      "Uploaded new.xlsx. No source selected.",
+    );
+  });
+  await waitFor(() => expect(uploadInput).toBeEnabled());
+  expect(sourceSelect.value).toBe("");
 });
 
 test("duplicated summary objectives show local time with dateTime and a short run label", async () => {
