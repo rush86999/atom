@@ -710,6 +710,91 @@ def test_compact_null_reasons_validate_normalize_and_convert(monkeypatch):
     assert assignment["teaching_snapshot"]["terms"] == original
 
 
+def test_noncompact_quote_lines_prompt_is_catalog_only_with_selling_price():
+    from core.employee_adaptation import (
+        WorkAdaptationProposal, _adaptation_prompt)
+
+    context = _quote_context(_structured_quote_terms())
+    context["quote_lines"] = [{"item_id": "QH-21"}]
+    prompt = _adaptation_prompt(context, [{
+        "observation_id": "waiting-1", "kind": "waiting_state",
+        "step_id": "await"}], response_model=WorkAdaptationProposal)
+    assert "mode='catalog'" in prompt
+    assert "price_lookup" in prompt
+    assert "item_column" in prompt and "price_column" in prompt
+    assert "selling price" in prompt
+    assert "buy-side" in prompt
+    assert "cost" not in prompt.lower()
+    assert "price/cost" not in prompt
+    assert "For workbook quote_calculation" not in prompt
+    assert "workbook" not in prompt.lower()
+    assert "quantity is a numeric units/qty column" not in prompt
+    assert "columns.category" not in prompt
+    assert "Never supply a discount rate" in prompt
+    assert "discount_evidence_steps" in prompt
+    assert "For reviewed_quantity_calculation" in prompt
+    assert "For invoice_reconciliation" in prompt
+
+
+@pytest.mark.parametrize("quote_lines", [None, []])
+def test_noncompact_quote_prompt_without_lines_is_workbook_only(quote_lines):
+    from core.employee_adaptation import (
+        WorkAdaptationProposal, _adaptation_prompt)
+
+    context = _quote_context(_structured_quote_terms())
+    if quote_lines is not None:
+        context["quote_lines"] = quote_lines
+    prompt = _adaptation_prompt(context, [{
+        "observation_id": "waiting-1", "kind": "waiting_state",
+        "step_id": "await"}], response_model=WorkAdaptationProposal)
+    assert "For workbook quote_calculation" in prompt
+    assert "quantity is a numeric units/qty column" in prompt
+    assert "selling price" in prompt
+    assert "buy-side" in prompt
+    assert "cost" not in prompt.lower()
+    assert "price/cost" not in prompt
+    assert "columns.category" in prompt
+    assert "mode='catalog'" not in prompt
+    assert "price_lookup" not in prompt
+    assert "item_column" not in prompt
+    assert "Never supply a discount rate" in prompt
+    assert "discount_evidence_steps" in prompt
+    assert "For reviewed_quantity_calculation" in prompt
+    assert "For invoice_reconciliation" in prompt
+
+
+def test_noncompact_quote_retry_prompt_keeps_catalog_only_rules():
+    from core.employee_adaptation import _adaptation_retry_prompt
+
+    context = _quote_context(_structured_quote_terms())
+    context["quote_lines"] = [{"item_id": "QH-21"}]
+    context["work_request_schemas"] = ["quote_calculation"]
+    prompt = _adaptation_retry_prompt(
+        context,
+        [{"observation_id": "waiting-1", "kind": "waiting_state",
+          "step_id": "await"}],
+        {"decision": "retain"},
+        ["quote rule invalid"],
+    )
+    assert "Your previous proposal was invalid:" in prompt
+    assert "Validation errors:" in prompt
+    assert "quote rule invalid" in prompt
+    assert "mode='catalog'" in prompt
+    assert "price_lookup" in prompt
+    assert "selling price" in prompt
+    assert "buy-side" in prompt
+    assert "cost" not in prompt.lower()
+    assert "price/cost" not in prompt
+    assert "For workbook quote_calculation" not in prompt
+    assert "workbook" not in prompt.lower()
+    assert "quantity is a numeric units/qty column" not in prompt
+    assert "columns.category" not in prompt
+    assert "Never supply a discount rate" in prompt
+    assert "discount_evidence_steps" in prompt
+    assert "For reviewed_quantity_calculation" in prompt
+    assert "For invoice_reconciliation" in prompt
+
+
 def test_noncompact_prompt_exposes_scalar_term_values_not_records():
     from core.employee_adaptation import _adaptation_prompt
 
@@ -935,3 +1020,165 @@ def test_legacy_compact_fallback_uses_the_narrow_model_and_binds_observations(
     assert result["proposal"]["observation_ids"] == ["evidence-unrelated"]
     assert (result["proposal"].get("work_request") or {}).get(
         "receiving_step_id") == "receiving"
+
+
+def test_compact_catalog_quote_schema_is_catalog_only_and_has_no_quantity():
+    from typing import Literal
+
+    from pydantic import ValidationError
+
+    context = _quote_context(
+        {"currency": "USD", "freight": "9.00", "tax_basis": "none"})
+    context["quote_lines"] = [{"item_id": "QH-21", "quantity": "5"}]
+    compact = _compact_single_request_context(
+        context, [], require_unresolved_requirement=True)
+    assert compact is not None
+    model = compact["response_model"]
+    work_model = model.model_fields["work_request"].annotation.__args__[0]
+    assert work_model.__name__ == "CompactQuoteCalculationRequest"
+    assert "quantity" not in work_model.model_fields
+    assert work_model.model_fields["mode"].annotation == Literal["catalog"]
+    assert work_model.model_fields["mode"].default == "catalog"
+    work_schema = model.model_json_schema()["$defs"][work_model.__name__]
+    assert "quantity" not in work_schema["properties"]
+    fields_line = compact["prompt"].split(
+        "work_request fields:", 1)[1].splitlines()[0]
+    assert "quantity" not in fields_line
+    assert "mode" in fields_line
+
+    base_request = {
+        "source_step_id": "price-rows",
+        "item_id": "Item",
+        "unit_price": "Price",
+        "category": "Qty",
+        "currency": "Currency",
+    }
+    accepted = model.model_validate({
+        "decision": "replan",
+        "work_request": base_request,
+    })
+    assert accepted.work_request.mode == "catalog"
+    assert accepted.work_request.source_step_id == "price-rows"
+    assert accepted.work_request.item_id == "Item"
+    assert accepted.work_request.unit_price == "Price"
+    assert accepted.work_request.category == "Qty"
+
+    for change in (
+            {"mode": "workbook"},
+            {"quantity": "Qty"},
+            {"item_id": "QH-21"},
+            {"unit_price": "14.00"},
+            {"category": "QH-21"}):
+        invalid_request = {**base_request, **change}
+        with pytest.raises(ValidationError):
+            model.model_validate({
+                "decision": "replan",
+                "work_request": invalid_request,
+            })
+
+
+@pytest.mark.parametrize("column_count", [20, 25])
+def test_compact_catalog_quote_wide_schema_stays_catalog_only_without_quantity(
+        column_count):
+    from typing import Literal
+
+    from pydantic import ValidationError
+
+    columns = [f"Price Column {index}" for index in range(column_count)]
+    context = _quote_context(
+        {"currency": "USD", "freight": "9.00", "tax_basis": "none"})
+    context["quote_lines"] = [{"item_id": "QH-21", "quantity": "5"}]
+    context["evidence_results"][0]["schema"] = [
+        {"column": column} for column in columns]
+    compact = _compact_single_request_context(
+        context, [], require_unresolved_requirement=True)
+    assert compact is not None
+    model = compact["response_model"]
+    work_model = model.model_fields["work_request"].annotation.__args__[0]
+    assert work_model.__name__ == "CompactQuoteCalculationRequest"
+    assert "quantity" not in work_model.model_fields
+    assert work_model.model_fields["mode"].annotation == Literal["catalog"]
+    assert work_model.model_fields["mode"].default == "catalog"
+    work_schema = model.model_json_schema()["$defs"][work_model.__name__]
+    assert "quantity" not in work_schema["properties"]
+    base_request = {
+        "source_step_id": "price-rows",
+        "item_id": columns[0],
+        "unit_price": columns[1],
+    }
+    accepted = model.model_validate({
+        "decision": "replan",
+        "work_request": base_request,
+    })
+    assert accepted.work_request.mode == "catalog"
+    for change in ({"mode": "workbook"}, {"quantity": "Qty"}):
+        with pytest.raises(ValidationError):
+            model.model_validate({
+                "decision": "replan",
+                "work_request": {**base_request, **change},
+            })
+
+
+def test_compact_catalog_quote_expansion_uses_catalog_and_has_no_demand(
+        monkeypatch):
+    context = _quote_context(
+        {"currency": "USD", "freight": "9.00", "tax_basis": "none"})
+    context["quote_lines"] = [
+        {"item_id": "QH-21", "quantity": "5"},
+        {"item_id": "QH-22", "quantity": "3"},
+    ]
+    assignment = _quote_assignment()
+    observations = [{
+        "observation_id": "waiting-1", "kind": "waiting_state",
+        "step_id": "await"}]
+    prompts = []
+
+    async def fake_pinned(_llm, *, response_model, prompt, **_kwargs):
+        prompts.append(prompt)
+        return response_model.model_validate({
+            "decision": "replan",
+            "reason": "catalog quote",
+            # Mode is omitted on purpose: the schema default must be catalog.
+            "work_request": {
+                "source_step_id": "price-rows",
+                "item_id": "Item",
+                "unit_price": "Price",
+                "currency": "Currency",
+                "freight_ref": "freight",
+                "tax_basis": "none",
+                "tax_ref": "tax_basis",
+            },
+        })
+
+    class FakeLLM:
+        pass
+
+    monkeypatch.setattr(
+        "core.llm.pinned_planning.pinned_structured_call", fake_pinned)
+    # This test checks compact expansion; durable compilation is exercised by
+    # the full adaptation suite.
+    monkeypatch.setattr(
+        "core.employee_adaptation._adaptation_errors",
+        lambda *_args, **_kwargs: [])
+    result = asyncio.run(propose_adaptation(
+        context, observations, assignment=assignment, llm_service=FakeLLM()))
+    assert result["source"] == "model_compact", result
+    request = result["proposal"]["work_request"]
+    assert request["operation"] == "quote_calculation"
+    assert request["mode"] == "catalog"
+    assert request["source_step_id"] == "price-rows"
+    assert request["price_lookup"] == {
+        "item_column": "Item",
+        "price_column": "Price",
+        "currency_column": "Currency",
+    }
+    assert request["currency"] == "USD"
+    assert request["freight"] == {
+        "value": "9.00", "currency": None, "authority_ref": "freight"}
+    assert request["tax"] == {
+        "basis": "none", "value": "", "authority_ref": "tax_basis"}
+    assert "quantity" not in request
+    assert request["columns"] is None
+    assert "Qty" not in json.dumps(request)
+    assert "Omit quantity entirely" in prompts[0]
+    assert '"quote_lines": [{"item_id": "QH-21"' in prompts[0]
