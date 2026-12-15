@@ -635,6 +635,99 @@ def test_structured_no_trace_calls_get_distinct_server_identities(
             TokenUsage.tenant_id == TENANT).count() == 2
 
 
+def test_structured_transport_failure_closes_exact_attempt_as_uncertain(
+        host, monkeypatch):
+    """A dispatched transport that raises without usage is uncertain liability.
+
+    It must close its exact pre-dispatch row terminally as unknown (never
+    active, never free), retaining the paid reservation bound and original
+    exception. The fake transport makes no live provider call.
+    """
+    _seed(host, spend=0.0)
+    from core.llm import byok_handler
+
+    handler, _calls = _structured_handler(monkeypatch)
+
+    class _RaisingCompletions:
+        def __init__(self, failure):
+            self.failure = failure
+            self.calls = 0
+
+        def create(self, **kwargs):
+            self.calls += 1
+            raise self.failure
+
+    class _FakeTransportClient:
+        def __init__(self, completions):
+            self.chat = SimpleNamespace(completions=completions)
+
+        def with_options(self, **kwargs):
+            assert kwargs.get("max_retries") == 0
+            return self
+
+    failure = RuntimeError("simulated HTTP 400 without usage")
+    completions = _RaisingCompletions(failure)
+    request_id = "failed-transport-request"
+    attempt_id = "failed-transport-attempt-1"
+    bound = handler._admit_physical_attempt(
+        request_id=request_id,
+        attempt_id=attempt_id,
+        provider_id="openai",
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": "hello"}],
+        max_output_tokens=100,
+        agent_id=AGENT,
+        chain_id=None,
+    )
+    assert bound is not None and bound > 0.0
+
+    dispatcher = byok_handler._StructuredPhysicalDispatch(
+        handler=handler,
+        request_id=request_id,
+        provider_id="openai",
+        model="gpt-4o-mini",
+        next_attempt_id=lambda: "unused-new-attempt",
+        agent_id=AGENT,
+        chain_id=None,
+    )
+    dispatcher.set_claim(
+        attempt_id=attempt_id,
+        bound=bound,
+        unknown=False,
+        schema_text=None,
+    )
+    dispatched = dispatcher.wrap_client(
+        _FakeTransportClient(completions))
+
+    with pytest.raises(RuntimeError) as raised:
+        dispatched.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[{"role": "user", "content": "hello"}],
+            max_tokens=100,
+        )
+    assert raised.value is failure
+    assert completions.calls == 1
+    assert dispatcher.physical_calls == 1
+    assert dispatcher.responses_received == 0
+
+    with host.Session() as db:
+        rows = db.query(TokenUsage).filter(
+            TokenUsage.attempt_id == attempt_id).all()
+        assert len(rows) == 1
+        row = rows[0]
+        assert row.request_id == request_id
+        assert row.provider_id == "openai"
+        assert row.model_name == "gpt-4o-mini"
+        assert row.agent_id == AGENT
+        assert row.tenant_id == TENANT
+        assert row.workspace_id == WORKSPACE
+        assert row.billed is True
+        assert row.pricing_status == "unknown"
+        assert row.cost_usd is None
+        assert row.reservation_status == "uncertain"
+        assert float(row.reserved_cost_usd) == pytest.approx(float(bound))
+
+
 def test_durable_intent_survives_restart_when_settlement_write_fails(
         host, monkeypatch):
     """Provider succeeded, settlement write failed, process restarts: the
