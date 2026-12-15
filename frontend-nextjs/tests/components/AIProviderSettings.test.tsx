@@ -244,6 +244,18 @@ describe("AIProviderSettings", () => {
     });
     expect(screen.getByRole("heading", { name: "OpenAI" })).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument(); // Available stat
+
+    expect(
+      screen.getByRole("heading", { name: /check a model for your work/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/saving a key does not override policy/i)
+    ).toBeInTheDocument();
+
+    const statusLink = screen.getByRole("link", { name: "Go to provider checks" });
+    const href = statusLink.getAttribute("href");
+    expect(href).toBe("#provider-status");
+    expect(document.getElementById(href!.slice(1))).toBeInTheDocument();
   });
 
   test("sends the Authorization header on the providers fetch", async () => {
