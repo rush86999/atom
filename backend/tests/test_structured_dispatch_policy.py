@@ -42,6 +42,31 @@ class _ForcedPoolCaptured(Exception):
     """Sentinel raised once the forced-candidate selector sees its pool."""
 
 
+@pytest.fixture
+def ctrl_db(tmp_path, monkeypatch):
+    """Isolated sqlite schema with the tenant/workspace rows required by
+    durable usage intent checks before dispatch."""
+    import core.database
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from core.models import Base, Tenant, Workspace
+
+    engine = create_engine("sqlite:///" + str(tmp_path / "ctrl.db"))
+    try:
+        Base.metadata.create_all(engine)
+        session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+        with session_factory() as session:
+            session.add(Tenant(
+                id="tenant-ctrl", name="Test", subdomain="tenant-ctrl"))
+            session.add(Workspace(
+                id="ws-ctrl", name="Test", tenant_id="tenant-ctrl"))
+            session.commit()
+        monkeypatch.setattr(core.database, "SessionLocal", session_factory)
+        yield session_factory
+    finally:
+        engine.dispose()
+
+
 def _handler(workspace_id="ws-ctrl", tenant_id="tenant-ctrl") -> BYOKHandler:
     return BYOKHandler(
         workspace_id=workspace_id, tenant_id=tenant_id, provider_id="auto")
@@ -193,7 +218,7 @@ class TestControlCManagedRestrictedPerRoute:
 class TestControlALocalReachesEndpoint:
     @pytest.mark.asyncio
     async def test_structured_dispatch_reaches_the_workspace_client(
-            self, monkeypatch):
+            self, monkeypatch, ctrl_db):
         """Free workspace, mixed pool: the ONLY dispatch goes to the
         workspace's own local client, and a schema-valid plan comes
         back through the structured call."""
@@ -355,7 +380,7 @@ class TestForcedCandidateProfileGate:
 
     @pytest.mark.asyncio
     async def test_forced_profile_receipt_records_ordered_routes_and_reasons(
-            self, monkeypatch):
+            self, monkeypatch, ctrl_db):
         import core.llm.byok_handler as bh
 
         handler = _handler()
