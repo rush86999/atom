@@ -6147,3 +6147,479 @@ def test_picker_blank_query_keeps_newest_first_order(route_env):
     assert response.status_code == 200, response.text
     assert [item["file_name"] for item in response.json()] == [
         "newest.xlsx", "middle.xlsx", "oldest.xlsx"]
+
+
+def _formula_quote_world(
+        route_env, tmp_path, monkeypatch, *, category="standard",
+        with_unrelated=False, existing_freight=False):
+    """A durable quote blocked on quote_freight with one formula proof."""
+    from api import assignment_routes as routes
+    from core.assignment_plan import new_assignment, new_teaching_snapshot
+    from core.employee_adaptation import WorkAdaptationProposal
+    from core.task_lifecycle import (
+        add_unresolved_questions, open_unresolved_questions,
+    )
+    from tests.test_employee_work_requests import (
+        _quote_request, _verified_quote_evidence,
+    )
+    import core.mentor_formula_guidance as mentor
+    import core.reviewed_formula_terms as reviewed
+
+    def fake_build_guidance(
+            proof, resource_id, task, category, unit, maximum,
+            measurement_cell):
+        return {
+            "task": task,
+            "category": category,
+            "unit": unit,
+            "maximum": str(maximum),
+            "measurement_cell": measurement_cell,
+            "resource_id": resource_id,
+            "cell": proof.get("cell"),
+            "value": "20.00",
+        }
+
+    def fake_evaluate_guidance(guidance, proof, resource_id, **scope):
+        if guidance.get("resource_id") != resource_id:
+            return None
+        if guidance.get("cell") != proof.get("cell"):
+            return None
+        for key in ("task", "category", "unit"):
+            if scope.get(key) != guidance.get(key):
+                return None
+        return guidance.get("value")
+
+    monkeypatch.setattr(
+        mentor, "build_guidance", fake_build_guidance)
+    monkeypatch.setattr(
+        mentor, "evaluate_guidance", fake_evaluate_guidance)
+    monkeypatch.setattr(
+        reviewed, "evaluate_guidance", fake_evaluate_guidance)
+
+    def fake_recheck_binding(binding, context):
+        return {
+            "status": "verified",
+            "resource_id": binding.get("resource_id"),
+            "version": binding.get("source_version"),
+        }
+
+    monkeypatch.setattr(
+        "core.assignment_executor._recheck_binding",
+        fake_recheck_binding)
+
+    agent_id = _commercial_terms_agent(
+        route_env, "Formula follow-through employee")
+    _journal_commercial_terms(route_env, agent_id, {
+        "currency": {"value": "USD"},
+        "tax_basis": {"value": "none"},
+    }, context={"customer": "Acme"})
+    teaching = new_teaching_snapshot(
+        revision=f"formula-follow-{uuid.uuid4().hex[:8]}")
+    teaching = routes._resolve_employee_teaching_terms(
+        teaching,
+        db=route_env["db"],
+        agent_id=agent_id,
+        workspace_id="ws-1",
+        tenant_id="tenant-1",
+        task_context={"customer": "Acme"},
+        local_terms={},
+        objective="Quote the reviewed customer request",
+        now=None,
+    )
+    assert "freight" not in (teaching.get("terms") or {})
+
+    authority = _route_source_authority(tmp_path)
+    read = bind_applied_read(
+        _verified_quote_evidence(), authority, "formula-prices.json")
+    binding = read["inputs"]["resource_binding"]
+    resource_id = binding["resource_id"]
+    version = binding["source_version"]
+    result = read.setdefault("result", {})
+    result["rows"] = [{
+        "__sheet_row": 2, "Item": "SC-1", "Qty": 2, "Price": 175, "Currency": "USD",
+    }]
+    result["row_numbers"] = [2]
+    verification = dict(result.get("verification") or {})
+    verification.update({
+        "status": "verified",
+        "resource_id": resource_id,
+        "version": version,
+    })
+    result["verification"] = verification
+    result["formula_proof"] = {
+        "cell": "Sheet1!C2",
+        "workbook_revision": version,
+        "formula": "=B2*10",
+        "computation": "20.00",
+        "dependencies": [{"sheet": "Sheet1", "cell": "B2", "role": "input", "value": "2"}],
+        "cached_value": "20.00",
+    }
+    source_step_id = str(read["step_id"])
+
+    if existing_freight:
+        teaching["terms"] = {
+            key: (value.get("value")
+                  if isinstance(value, dict) and "value" in value else value)
+            for key, value in (teaching.get("terms") or {}).items()
+        }
+        teaching["terms"]["freight"] = "99.00"
+
+    plan = new_assignment(
+        objective="Quote the customer with the workbook freight formula",
+        employee_id="lead-1",
+        workspace_id="ws-1",
+        tenant_id="tenant-1",
+        teaching_snapshot=teaching,
+        steps=[read],
+        authorized_actions=["retrieve", "calculate"],
+        completion_criteria=[
+            {"kind": "required_work_complete", "required": True},
+            {"criterion_id": "employee_result:objective",
+             "kind": "employee_result", "required": True,
+             "verifier": "employee_result",
+             "scope": {"workspace_id": "ws-1"}},
+        ],
+        provenance={
+            "agent_id": agent_id,
+            "started_from": "employee_objective",
+            "use_model": True,
+            "requester_id": "lead-1",
+            "formula_scope": {
+                "task": "quote",
+                "category": category,
+                "unit": "each",
+            },
+        },
+    )
+    record = route_env["executor"].create_assignment(
+        f"conv-formula-{uuid.uuid4().hex[:8]}",
+        plan["objective"], assignment=plan,
+        employee_id="lead-1", workspace_id="ws-1", tenant_id="tenant-1")
+    run_id = record["run_id"]
+    added = add_unresolved_questions(
+        route_env["lifecycle"], run_id, [{
+            "kind": "business_decision",
+            "concept": "quote_freight",
+            "question": (
+                "Does the workbook formula at Sheet1!C2 apply to freight "
+                "for this quote?"),
+            "reason": "The quote has no authorized freight term.",
+            "next_action": (
+                "Enter an approved amount and currency such as 12.50 USD."),
+            "inputs": {"answer_contract": "quote_freight_amount_v1"},
+        }])
+    assert added and added[0].get("question_id")
+    question_id = added[0]["question_id"]
+    unrelated_id = None
+    if with_unrelated:
+        unrelated = add_unresolved_questions(
+            route_env["lifecycle"], run_id, [{
+                "kind": "business_decision",
+                "concept": "tax_basis",
+                "question": "Which tax basis applies to this quote?",
+                "reason": "The quote has no accepted tax basis.",
+                "next_action": "Confirm the tax basis.",
+                "inputs": {"answer_contract": "quote_tax_basis_v1"},
+            }])
+        assert unrelated and unrelated[0].get("question_id")
+        unrelated_id = unrelated[0]["question_id"]
+    _run(route_env["executor"].execute(run_id))
+    task = route_env["lifecycle"].get_task(run_id) or {}
+    assert {
+        item["question_id"]
+        for item in open_unresolved_questions(task)
+    } >= {question_id}
+
+    adaptation_calls = []
+
+    async def adaptation(context, observations, *, assignment, **kwargs):
+        adaptation_calls.append({
+            "assignment_id": assignment.get("assignment_id"),
+            "facts": copy.deepcopy(assignment.get("facts") or []),
+        })
+        return {
+            "proposal": WorkAdaptationProposal(
+                decision="replan",
+                reason="quote from reviewed formula freight",
+                observation_ids=[
+                    item["observation_id"] for item in observations],
+                work_request=_quote_request()).model_dump(),
+            "source": "model",
+            "technical_fallback": False,
+            "errors": [],
+        }
+
+    monkeypatch.setattr(
+        "api.assignment_routes.propose_adaptation", adaptation)
+    monkeypatch.setattr(
+        "api.assignment_routes._employee_llm",
+        lambda *_args, **_kwargs: object())
+
+    def payload(**overrides):
+        current = route_env["lifecycle"].get_task(run_id) or {}
+        data = {
+            "source_step_id": source_step_id,
+            "task": "quote",
+            "category": category,
+            "measurement_cell": "B2",
+            "unit": "each",
+            "output_currency": "USD",
+            "output_role": "freight_amount",
+            "maximum": "100.00",
+            "expected_task_version": int(
+                current.get("task_version") or 1),
+        }
+        data.update(overrides)
+        return data
+
+    return {
+        "run_id": run_id,
+        "assignment_id": plan["assignment_id"],
+        "question_id": question_id,
+        "unrelated_question_id": unrelated_id,
+        "agent_id": agent_id,
+        "source_step_id": source_step_id,
+        "resource_id": resource_id,
+        "version": version,
+        "adaptation_calls": adaptation_calls,
+        "payload": payload,
+    }
+
+
+def test_formula_guidance_approval_settles_original_quote_and_continues(
+        route_env, tmp_path, monkeypatch):
+    from core.task_lifecycle import open_unresolved_questions
+
+    world = _formula_quote_world(route_env, tmp_path, monkeypatch)
+    client = route_env["client"]
+    lifecycle = route_env["lifecycle"]
+    run_id = world["run_id"]
+
+    stale = world["payload"](
+        expected_task_version=world["payload"]()["expected_task_version"] - 1)
+    refused = client.post(
+        f"/api/assignments/{run_id}/formula-guidance", json=stale)
+    assert refused.status_code == 409, refused.text
+    task = lifecycle.get_task(run_id)
+    assert any(
+        item["question_id"] == world["question_id"]
+        for item in open_unresolved_questions(task))
+    assert not any(
+        item.get("fact_id") == "freight"
+        for item in task["assignment"].get("facts") or [])
+    assert world["adaptation_calls"] == []
+
+    response = client.post(
+        f"/api/assignments/{run_id}/formula-guidance",
+        json=world["payload"]())
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "ok"
+    lesson_id = body["lesson_id"]
+    assert lesson_id
+    assert body["resolved_question_ids"] == [world["question_id"]]
+    assert body["follow_through"]["status"] == "resolved"
+    assert body["follow_through"]["question_id"] == world["question_id"]
+
+    task = lifecycle.get_task(run_id)
+    assert all(
+        item["question_id"] != world["question_id"]
+        for item in open_unresolved_questions(task))
+    assignment = task["assignment"]
+    assert assignment["assignment_id"] == world["assignment_id"]
+    facts = [
+        item for item in assignment.get("facts") or []
+        if item.get("fact_id") == "freight"
+    ]
+    assert len(facts) == 1, facts
+    fact = facts[0]
+    assert fact["value"] == "20.00"
+    assert fact["validity"] == {"currency": "USD"}
+    source_ref, = fact["source_refs"]
+    assert source_ref["kind"] == "reviewed_workbook_formula_v1"
+    assert source_ref["id"] == lesson_id
+    assert source_ref["resource_id"] == world["resource_id"]
+    assert source_ref["source_version"] == world["version"]
+    assert source_ref["step_id"] == world["source_step_id"]
+    assert source_ref["sha256"]
+
+    decisions = route_env["runs"].get_decisions(run_id)
+    receipts = [
+        item for item in decisions
+        if item.get("kind") == "formula_guidance_followthrough"
+    ]
+    assert receipts
+    assert receipts[-1]["question_id"] == world["question_id"]
+    assert receipts[-1]["lesson_id"] == lesson_id
+    assert receipts[-1]["approved_by"] == "lead-1"
+    assert receipts[-1]["source_refs"][0]["id"] == lesson_id
+
+    assert world["adaptation_calls"], body
+    assert any(
+        item.get("fact_id") == "freight"
+        for item in world["adaptation_calls"][0]["facts"])
+    assert body["assignment"]["assignment"]["status"] == "completed", body
+    calculate = next(
+        step for step in assignment["steps"]
+        if step.get("adapter") == "quote.calculate")
+    assert calculate["result"]["value"] == "370.00"
+    freight_term = calculate["inputs"]["term_receipt"]["freight"]
+    assert freight_term["source"] == "fact"
+    assert freight_term["source_refs"][0]["id"] == lesson_id
+
+
+def test_formula_guidance_followthrough_leaves_unrelated_obligation_open(
+        route_env, tmp_path, monkeypatch):
+    from core.task_lifecycle import open_unresolved_questions
+
+    world = _formula_quote_world(
+        route_env, tmp_path, monkeypatch, with_unrelated=True)
+    response = route_env["client"].post(
+        f"/api/assignments/{world['run_id']}/formula-guidance",
+        json=world["payload"]())
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["follow_through"]["status"] == "resolved"
+    assert body["resolved_question_ids"] == [world["question_id"]]
+
+    task = route_env["lifecycle"].get_task(world["run_id"])
+    open_ids = {
+        item["question_id"] for item in open_unresolved_questions(task)
+    }
+    assert world["question_id"] not in open_ids
+    assert world["unrelated_question_id"] in open_ids
+    facts = [
+        item for item in task["assignment"].get("facts") or []
+        if item.get("fact_id") == "freight"
+    ]
+    assert len(facts) == 1
+
+
+def test_formula_guidance_refuses_existing_freight_and_cross_category(
+        route_env, tmp_path, monkeypatch):
+    from core.reviewed_formula_terms import current_reviewed_freight
+    from core.task_lifecycle import open_unresolved_questions
+
+    existing = _formula_quote_world(
+        route_env, tmp_path, monkeypatch, existing_freight=True)
+    response = route_env["client"].post(
+        f"/api/assignments/{existing['run_id']}/formula-guidance",
+        json=existing["payload"]())
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["follow_through"]["status"] == "refused"
+    assert body["follow_through"]["reason"] == "existing_freight"
+    task = route_env["lifecycle"].get_task(existing["run_id"])
+    assert any(
+        item["question_id"] == existing["question_id"]
+        for item in open_unresolved_questions(task))
+    assert not any(
+        item.get("fact_id") == "freight"
+        for item in task["assignment"].get("facts") or [])
+    assert task["assignment"]["teaching_snapshot"]["terms"]["freight"] == (
+        "99.00")
+    assert existing["adaptation_calls"] == []
+
+    cross = _formula_quote_world(
+        route_env, tmp_path, monkeypatch, category="standard")
+    response = route_env["client"].post(
+        f"/api/assignments/{cross['run_id']}/formula-guidance",
+        json=cross["payload"](category="other"))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["follow_through"]["status"] == "refused"
+    assert body["follow_through"]["reason"] == "reviewed_fact_unavailable"
+    task = route_env["lifecycle"].get_task(cross["run_id"])
+    assert any(
+        item["question_id"] == cross["question_id"]
+        for item in open_unresolved_questions(task))
+    assert not any(
+        item.get("fact_id") == "freight"
+        for item in task["assignment"].get("facts") or [])
+    assert cross["adaptation_calls"] == []
+
+    # The committed lesson remains reusable by the scoped matcher only for
+    # an assignment whose reviewed formula scope matches exactly.
+    future = copy.deepcopy(task["assignment"])
+    future["provenance"]["formula_scope"] = {
+        "task": "quote", "category": "other", "unit": "each"}
+    fact = current_reviewed_freight(future)
+    assert fact is not None
+    assert fact["source_refs"][0]["id"] == body["lesson_id"]
+    future["provenance"]["formula_scope"]["category"] = "standard"
+    assert current_reviewed_freight(future) is None
+
+
+def test_formula_guidance_retry_after_committed_lesson_settles_task(
+        route_env, tmp_path, monkeypatch):
+    from core.student_learning_service import get_agent_lessons
+    from core.task_lifecycle import (
+        TaskLifecycle, TaskLifecycleError, open_unresolved_questions,
+    )
+
+    world = _formula_quote_world(route_env, tmp_path, monkeypatch)
+    original = TaskLifecycle.mutate_assignment_and_task
+    calls = {"count": 0}
+
+    def flaky_task_update(self, run_id, compute, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise TaskLifecycleError("simulated task update failure")
+        return original(self, run_id, compute, **kwargs)
+
+    monkeypatch.setattr(
+        TaskLifecycle, "mutate_assignment_and_task", flaky_task_update)
+    client = route_env["client"]
+    run_id = world["run_id"]
+    first = client.post(
+        f"/api/assignments/{run_id}/formula-guidance",
+        json=world["payload"]())
+    assert first.status_code == 409, first.text
+
+    task = route_env["lifecycle"].get_task(run_id)
+    assert any(
+        item["question_id"] == world["question_id"]
+        for item in open_unresolved_questions(task))
+    assert not any(
+        item.get("fact_id") == "freight"
+        for item in task["assignment"].get("facts") or [])
+    route_env["db"].expire_all()
+    committed = [
+        item for item in get_agent_lessons(
+            route_env["db"], world["agent_id"], include_workspace=False,
+            include_context_bound=True, limit=50)
+        if (item.get("provenance") or {}).get("kind")
+        == "reviewed_workbook_formula_v1"
+    ]
+    assert len(committed) == 1
+
+    second = client.post(
+        f"/api/assignments/{run_id}/formula-guidance",
+        json=world["payload"]())
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["status"] == "duplicate"
+    assert body["lesson_id"] == committed[0]["id"]
+    assert body["resolved_question_ids"] == [world["question_id"]]
+
+    task = route_env["lifecycle"].get_task(run_id)
+    assert all(
+        item["question_id"] != world["question_id"]
+        for item in open_unresolved_questions(task))
+    facts = [
+        item for item in task["assignment"].get("facts") or []
+        if item.get("fact_id") == "freight"
+    ]
+    assert len(facts) == 1
+    assert facts[0]["source_refs"][0]["id"] == body["lesson_id"]
+    route_env["db"].expire_all()
+    reusable = [
+        item for item in get_agent_lessons(
+            route_env["db"], world["agent_id"], include_workspace=False,
+            include_context_bound=True, limit=50)
+        if (item.get("provenance") or {}).get("kind")
+        == "reviewed_workbook_formula_v1"
+    ]
+    assert len(reusable) == 1
