@@ -14,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
 from core.assignment_executor import NeedsContext
 from core.assignment_plan import canonical_sha256, step_by_id
@@ -45,12 +46,19 @@ from core.employee_work_requests import (
     AwaitEvidenceRequest,
     InvoiceReconciliationRequest,
     QuoteCalculationRequest,
+    ReviewedQuantityCalculationRequest,
 )
 from core.quote_discount import (
     discount_rules_from_text,
     discount_source_ref,
 )
 from core.quote_rows import current_quote_rows
+from core.formula_output_contract import ROLE_REPLENISHMENT_QUANTITY
+from core.reviewed_formula_terms import current_reviewed_quantity
+from core.reviewed_quantity_request import (
+    ReviewedQuantityRequest,
+    ReviewedQuantityRequestError,
+)
 
 _DOCUMENT_READ_ADAPTERS = frozenset({"document.read", "document.text"})
 
@@ -121,6 +129,8 @@ def _evidence_ids(request: Any) -> List[str]:
     if isinstance(request, AwaitEvidenceRequest):
         return []
     if isinstance(request, QuoteCalculationRequest):
+        return [request.source_step_id]
+    if isinstance(request, ReviewedQuantityCalculationRequest):
         return [request.source_step_id]
     if isinstance(request, InvoiceReconciliationRequest):
         return [
@@ -972,6 +982,104 @@ def _quote_patch(
             "required": True,
         },
     ]
+    return patch
+
+
+def _resolve_current_reviewed_quantity(
+    assignment: Mapping[str, Any], source_step_id: str,
+) -> Any:
+    """Read the authoritative current review, failing closed on read errors."""
+    try:
+        return current_reviewed_quantity(
+            assignment, source_step_id=source_step_id)
+    except SQLAlchemyError as exc:
+        raise WorkRequestCompileError(
+            "could not resolve the current approved reviewed quantity for "
+            f"source step {source_step_id!r}") from exc
+
+
+def _reviewed_quantity_patch(
+    request: ReviewedQuantityCalculationRequest,
+    assignment: Mapping[str, Any],
+    context: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Compile reviewed quantity work onto the existing formula.calculate path."""
+    result = _step_result(assignment, request.source_step_id)
+    _require_verified(assignment, request.source_step_id)
+    proof = result.get("formula_proof")
+    if not isinstance(proof, Mapping) or not proof:
+        raise WorkRequestCompileError(
+            f"source step {request.source_step_id!r} has no reviewed formula "
+            "proof")
+    fact = _resolve_current_reviewed_quantity(
+        assignment, request.source_step_id)
+    if fact is None:
+        raise WorkRequestCompileError(
+            "no unique current approved reviewed replenishment quantity "
+            f"applies to source step {request.source_step_id!r}; the current "
+            "supervisor review is missing or ambiguous, so obtain explicit "
+            "review before calculating")
+    if not isinstance(fact, Mapping):
+        raise WorkRequestCompileError(
+            "current reviewed quantity authority for source step "
+            f"{request.source_step_id!r} is not a valid established fact")
+    field_role = str(fact.get("field_id") or "").strip()
+    authority_role = str(fact.get("authority_ref") or "").strip()
+    if field_role != ROLE_REPLENISHMENT_QUANTITY or (
+            authority_role and authority_role != ROLE_REPLENISHMENT_QUANTITY):
+        raise WorkRequestCompileError(
+            "current reviewed quantity authority for source step "
+            f"{request.source_step_id!r} has role "
+            f"{(field_role or authority_role or '(missing)')!r}; expected "
+            f"{ROLE_REPLENISHMENT_QUANTITY!r}")
+    validity = fact.get("validity")
+    validity = validity if isinstance(validity, Mapping) else {}
+    raw_unit = validity.get("unit")
+    output_unit = raw_unit if isinstance(raw_unit, str) else ""
+    if not output_unit.strip() or len(output_unit) > 64:
+        raise WorkRequestCompileError(
+            "current reviewed quantity authority for source step "
+            f"{request.source_step_id!r} has no valid output unit in its "
+            "validity")
+    try:
+        reviewed_inputs = ReviewedQuantityRequest(
+            source_step_id=request.source_step_id,
+            output_role=ROLE_REPLENISHMENT_QUANTITY,
+            output_unit=output_unit,
+        ).as_inputs()
+    except (ReviewedQuantityRequestError, TypeError, ValueError) as exc:
+        raise WorkRequestCompileError(
+            "current reviewed quantity authority for source step "
+            f"{request.source_step_id!r} cannot be bound: {exc}") from exc
+    reviewed = reviewed_inputs["reviewed_quantity"]
+    for step in assignment.get("steps") or []:
+        if str(step.get("adapter") or "") != "formula.calculate":
+            continue
+        if str(step.get("status") or "") not in (
+                "applied", "pending", "waiting", "running"):
+            continue
+        inputs = step.get("inputs") or {}
+        if inputs.get("reviewed_quantity") == reviewed:
+            raise WorkRequestCompileError(
+                "an equivalent reviewed quantity calculation from this "
+                "evidence is already present; continue from the existing "
+                "step instead of repeating it")
+    calc_id = _unique_id(assignment, "reviewed-quantity")
+    patch = _base_patch(assignment, request, context)
+    patch["add_steps"] = [{
+        "step_id": calc_id,
+        "title": "Apply the reviewed quantity result",
+        "operation_type": "calculate",
+        "adapter": "formula.calculate",
+        "depends_on": [request.source_step_id],
+        "inputs": reviewed_inputs,
+        "effect": "local",
+        "requires": [{
+            "kind": "receipt", "step_id": request.source_step_id,
+            "require": "verified",
+        }],
+        "required": True,
+    }]
     return patch
 
 
@@ -1848,6 +1956,8 @@ def compile_work_request_patch(
     context = dict(context or {})
     if isinstance(request, QuoteCalculationRequest):
         patch = _quote_patch(request, assignment, context)
+    elif isinstance(request, ReviewedQuantityCalculationRequest):
+        patch = _reviewed_quantity_patch(request, assignment, context)
     elif isinstance(request, InvoiceReconciliationRequest):
         patch = _invoice_patch(request, assignment, context)
     elif isinstance(request, AwaitEvidenceRequest):
@@ -1860,6 +1970,10 @@ def compile_work_request_patch(
                     patch = _quote_patch(
                         QuoteCalculationRequest.model_validate(dict(request)),
                         assignment, context)
+                elif operation == "reviewed_quantity_calculation":
+                    patch = _reviewed_quantity_patch(
+                        ReviewedQuantityCalculationRequest.model_validate(
+                            dict(request)), assignment, context)
                 elif operation == "invoice_reconciliation":
                     patch = _invoice_patch(
                         InvoiceReconciliationRequest.model_validate(
@@ -1871,16 +1985,20 @@ def compile_work_request_patch(
                 else:
                     raise WorkRequestCompileError(
                         "unsupported work request operation; expected "
-                        "quote_calculation or invoice_reconciliation")
+                        "quote_calculation, invoice_reconciliation, "
+                        "reviewed_quantity_calculation or await_evidence")
             else:
                 raise WorkRequestCompileError(
                     "unsupported work request operation; expected "
-                    "quote_calculation or invoice_reconciliation")
+                    "quote_calculation, invoice_reconciliation, "
+                    "reviewed_quantity_calculation or await_evidence")
         except ValidationError as exc:
             raise WorkRequestCompileError(
                 f"invalid work request: {exc}") from exc
     # The requested output renders only after the typed calculation or
-    # reconciliation it belongs to has produced a verified receipt.
+    # reconciliation it belongs to has produced a verified receipt. A reviewed
+    # quantity calculation (formula.calculate) has no primary calculation
+    # step, so its artifact is suppressed.
     calculation_step, calculation_adapter = _primary_calculation_step(patch)
     requested = _requested_artifact_step(
         assignment, calculation_step, calculation_adapter, context=context)

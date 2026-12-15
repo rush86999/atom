@@ -531,6 +531,114 @@ def test_reviewed_quantity_uses_typed_request_and_bounded_projection(
     assert route_env["calls"]["send"] == 0
 
 
+@pytest.mark.parametrize("scope_matches", [True, False])
+def test_reviewed_quantity_work_request_routes_through_objective(
+        route_env, tmp_path, monkeypatch, scope_matches):
+    from decimal import Decimal
+
+    setup = _quantity_review_setup(
+        route_env, tmp_path, monkeypatch, catalog=True)
+    route_env["current"]["user"] = route_env["users"]["lead"]
+
+    async def discovery(context, **kwargs):
+        return {"proposal": {
+            "proposal_kind": "evidence_read",
+            "reason": "Read the selected inventory row.",
+            "evidence_reads": [{
+                "step_id": "source-1",
+                "title": "Read inventory data",
+                "source_id": context["sources"][0]["source_id"],
+            }],
+        }, "source": "model", "errors": []}
+
+    async def compact(_llm, *, response_model, **kwargs):
+        return response_model.model_validate({
+            "decision": "replan",
+            "work_request": {
+                "operation": "reviewed_quantity_calculation",
+                "source_step_id": "source-1",
+            },
+        })
+
+    monkeypatch.setenv("ATOM_EMPLOYEE_PROVIDER_MODEL", "ollama:fixture")
+    monkeypatch.setattr(
+        "api.assignment_routes.propose_employee_work", discovery)
+    monkeypatch.setattr(
+        "api.assignment_routes._employee_llm", lambda *_: object())
+    monkeypatch.setattr(
+        "core.llm.pinned_planning.pinned_structured_call", compact)
+    scope = dict(setup["scope"])
+    if not scope_matches:
+        scope["category"] = "unreviewed spare parts"
+    client = route_env["client"]
+    response = client.post("/api/assignments/from-objective", json={
+        "objective": "Apply the reviewed reorder quantity",
+        "agent_id": setup["agent_id"],
+        "sources": [{
+            "dataset_name": "reviewed_inventory",
+            "formula_column": "Reorder",
+            "formula_row": 3,
+            "filters": [{"column": "Item", "value": "SKU-2"}],
+        }],
+        "task_context": {
+            "formula_scope": scope,
+        },
+        "authorized_actions": ["retrieve", "calculate"],
+        "use_model": True,
+    })
+    assert response.status_code == 200, response.text
+    run_id = response.json()["run_id"]
+    record = route_env["lifecycle"].get_task(run_id)
+    stored_scope = record["assignment"]["provenance"]["formula_scope"]
+    assert {key: stored_scope.get(key)
+            for key in ("task", "category", "unit")} == scope
+    steps = record["assignment"]["steps"]
+    source_step = next(step for step in steps if step["step_id"] == "source-1")
+    assert source_step["status"] == "applied"
+    assert source_step["result"]["formula_proof"]
+    calculations = [
+        step for step in steps if step["adapter"] == "formula.calculate"
+    ]
+    if not scope_matches:
+        from core.employee_work_compiler import (
+            WorkRequestCompileError,
+            compile_work_request_patch,
+        )
+        assert not calculations
+        with pytest.raises(WorkRequestCompileError, match="no unique current"):
+            compile_work_request_patch({
+                "operation": "reviewed_quantity_calculation",
+                "source_step_id": "source-1",
+            }, record["assignment"])
+        assert route_env["calls"]["send"] == 0
+        return
+    assert len(calculations) == 1, "Expected one calculation after verified source read"
+    calculation = calculations[0]
+    assert calculation["status"] == "applied"
+    assert Decimal(calculation["result"]["value"]) == Decimal("45")
+    assert calculation["result"]["unit"] == "each"
+    receipt = calculation["result"]["reviewed_quantity_receipt"]
+    assert receipt["lesson_id"] == setup["lesson_id"]
+    detail = client.get(f"/api/assignments/{run_id}")
+    assert detail.status_code == 200, detail.text
+    projected = next(
+        item["reviewed_quantity"]
+        for item in detail.json()["assignment"]["steps"]
+        if item.get("reviewed_quantity")
+    )
+    assert projected == {
+        "lesson_id": setup["lesson_id"],
+        "lesson_revision": "1",
+        "source_step_id": "source-1",
+        "resource_id": setup["source"]["resource_id"],
+        "workbook_revision": setup["source"]["source_version"],
+        "quantity": calculation["result"]["value"],
+        "unit": "each",
+        "proof_sha256": receipt["proof_sha256"],
+    }
+    assert route_env["calls"]["send"] == 0
+
+
 @pytest.mark.parametrize(
     ("computation", "expected_applied"),
     [("-12", False), ("0", True), ("3.6", True)],

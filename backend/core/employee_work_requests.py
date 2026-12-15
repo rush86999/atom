@@ -11,10 +11,11 @@ import hashlib
 import json
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 WORK_REQUEST_OPERATIONS = (
-    "quote_calculation", "invoice_reconciliation", "await_evidence")
+    "quote_calculation", "invoice_reconciliation",
+    "reviewed_quantity_calculation", "await_evidence")
 QUOTE_COLUMN_FIELDS = (
     "item_id", "quantity", "unit_price", "currency", "description", "unit",
     "pack_size", "price_basis", "category", "discount",
@@ -91,6 +92,23 @@ class QuoteCalculationRequest(BaseModel):
     reason: str = Field(default="", max_length=800)
 
 
+class ReviewedQuantityCalculationRequest(BaseModel):
+    """Apply one current reviewed replenishment quantity to an applied source."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation: Literal["reviewed_quantity_calculation"]
+    source_step_id: str = Field(min_length=1, max_length=80)
+    reason: str = Field(default="", max_length=800)
+
+    @field_validator("source_step_id")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value
+
+
 class AwaitEvidenceRequest(BaseModel):
     """A material external fact the employee must wait for.
 
@@ -149,7 +167,7 @@ class InvoiceReconciliationRequest(BaseModel):
 WorkRequest = Annotated[
     Union[
         QuoteCalculationRequest, InvoiceReconciliationRequest,
-        AwaitEvidenceRequest,
+        ReviewedQuantityCalculationRequest, AwaitEvidenceRequest,
     ],
     Field(discriminator="operation"),
 ]
@@ -174,6 +192,16 @@ def work_request_schemas() -> List[Dict[str, Any]]:
                 "Reconcile invoice quantity and amount against accepted "
                 "purchase-order and receiving evidence."),
             "schema": InvoiceReconciliationRequest.model_json_schema(),
+        },
+        {
+            "operation": "reviewed_quantity_calculation",
+            "description": (
+                "Apply the current supervisor-reviewed replenishment quantity "
+                "for one applied formula-proof source step. The compiler "
+                "resolves the unique current approved lesson and derives its "
+                "output role and unit from that authority; never supply the "
+                "quantity value, output role, output unit, lesson or proof."),
+            "schema": ReviewedQuantityCalculationRequest.model_json_schema(),
         },
         {
             "operation": "await_evidence",

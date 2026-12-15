@@ -19,6 +19,7 @@ import re
 from typing import Any, Dict, Iterable, List, Literal, Mapping, Optional, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import SQLAlchemyError
 
 from core.assignment_resources import same_business_source
 from core.assignment_resources import resource_binding
@@ -606,6 +607,15 @@ def _operation_views(
             "supports": ["exact quote line items and total from full rows"],
         },
         {
+            "operation": "reviewed_quantity_calculation",
+            "when": (
+                "an applied formula-proof source has a current reviewed "
+                "replenishment quantity approval"),
+            "supports": [
+                "exact replenishment quantity and unit from the reviewed "
+                "workbook formula"],
+        },
+        {
             "operation": "invoice_reconciliation",
             "when": (
                 "accepted invoice, purchase order and receiving evidence are "
@@ -748,6 +758,51 @@ def operation_capabilities(
             "status": "unavailable",
             "missing": [],
             "evidence": structured + textual,
+            "question_hint": "",
+        })
+
+    reviewed_entries: List[Dict[str, Any]] = []
+    reviewed_choices: List[Dict[str, Any]] = []
+    try:
+        from core.reviewed_formula_terms import current_reviewed_quantity
+    except ImportError:
+        current_reviewed_quantity = None  # type: ignore[assignment]
+    if current_reviewed_quantity is not None:
+        seen_reviewed: set[str] = set()
+        for step in assignment.get("steps") or []:
+            if not isinstance(step, Mapping) or step.get("status") != "applied":
+                continue
+            step_id = str(step.get("step_id") or "")
+            result = step.get("result")
+            proof = (result.get("formula_proof")
+                     if isinstance(result, Mapping) else None)
+            if not step_id or not isinstance(proof, Mapping) or not proof:
+                continue
+            if step_id in seen_reviewed:
+                continue
+            seen_reviewed.add(step_id)
+            try:
+                fact = current_reviewed_quantity(
+                    assignment, source_step_id=step_id)
+            except SQLAlchemyError:
+                fact = None
+            if not isinstance(fact, Mapping):
+                continue
+            reviewed_entries.append({
+                "step_id": step_id,
+                "title": str(step.get("title") or ""),
+                "shape": "reviewed_formula",
+                "verified": True,
+            })
+            reviewed_choices.append({"step_id": step_id})
+    if reviewed_entries:
+        capabilities.append({
+            "operation": "reviewed_quantity_calculation",
+            "label": "reviewed quantity calculation",
+            "status": "ready",
+            "missing": [],
+            "evidence": reviewed_entries,
+            "reviewed_quantity": reviewed_choices,
             "question_hint": "",
         })
 
