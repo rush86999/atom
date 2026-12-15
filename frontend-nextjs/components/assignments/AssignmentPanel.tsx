@@ -1672,7 +1672,9 @@ export function AssignmentPanel({
     && Boolean(quotePriceMapping.price_column)
     && (quotePriceModeConfirmed || Boolean(quotePriceMapping.currency_column))
     && !quotePriceMappingReady;
-  const isDocumentReply = startDraft.deliverableKind === "document_reply";
+  const isDocumentReply =
+    startDraft.deliverableKind === "document_reply"
+    && !startDraft.employeeDecides;
   const documentReplySum =
     measure !== "" && measure !== "__count__" && measure !== "__custom__"
     && !startDraft.discover
@@ -1824,6 +1826,15 @@ export function AssignmentPanel({
     && catalogQuoteLinesReady
     && (!catalogQuoteCurrencyConfirmationRequired
       || requesterQuoteCurrencyConfirmed);
+  const requestedOutput = !employeeInventoryQuantityChosen
+    && (
+      startDraft.deliverableKind === "document"
+      || startDraft.deliverableKind === "presentation"
+      || (catalogQuoteActive
+        && startDraft.deliverableKind === "document_reply")
+    )
+      ? startDraft.deliverableKind
+      : undefined;
 
   useEffect(() => {
     setRequesterQuoteCurrencyConfirmed(false);
@@ -1976,10 +1987,8 @@ export function AssignmentPanel({
                   : {}),
               }
             : {}),
-          ...(!employeeInventoryQuantityChosen &&
-            (startDraft.deliverableKind === "document" ||
-              startDraft.deliverableKind === "presentation")
-            ? {requested_output: startDraft.deliverableKind}
+          ...(requestedOutput
+            ? {requested_output: requestedOutput}
             : {}),
           budget: {max_steps: 20},
           use_model: true,
@@ -2804,7 +2813,13 @@ export function AssignmentPanel({
                       onChange={(e) => {
                         const checked = e.target.checked;
                         setFormulaInventoryQuantity(checked);
-                        if (checked) setCatalogQuoteEnabled(false);
+                        if (checked) {
+                          setCatalogQuoteEnabled(false);
+                          setStartDraft((d) =>
+                            d.deliverableKind === "document_reply"
+                              ? { ...d, deliverableKind: "document" }
+                              : d);
+                        }
                         if (!checked) setFormulaOutputUnit("");
                       }}
                       data-testid="assignment-formula-inventory-quantity"
@@ -2901,24 +2916,26 @@ export function AssignmentPanel({
             disabled={employeeInventoryQuantityChosen}
             onChange={(e) => {
               const deliverableKind = e.target.value;
+              const guidedDocumentReply =
+                deliverableKind === "document_reply" && !catalogQuoteActive;
               setStartDraft((d) => ({
                 ...d,
                 deliverableKind,
-                employeeDecides: deliverableKind === "document_reply"
+                employeeDecides: guidedDocumentReply
                   ? false
                   : d.employeeDecides,
-                discover: deliverableKind === "document_reply"
+                discover: guidedDocumentReply
                   ? false
                   : d.discover,
               }));
-              if (deliverableKind === "document_reply") {
+              if (guidedDocumentReply) {
                 setConnectedRead("");
                 setQuoteMode("guided");
                 setFormulaInventoryQuantity(false);
                 setFormulaOutputUnit("");
                 setCatalogQuoteEnabled(false);
               }
-              if (deliverableKind === "document_reply"
+              if (guidedDocumentReply
                   && (measure === "__count__" || measure === "__custom__")) {
                 setMeasure("");
                 setCustomMeasure("");
@@ -2934,7 +2951,7 @@ export function AssignmentPanel({
             <option value="document">Document</option>
             <option value="presentation">Presentation</option>
             <option value="email_draft">Email draft</option>
-            {!startDraft.employeeDecides ? (
+            {!startDraft.employeeDecides || catalogQuoteActive ? (
               <option value="document_reply">Document + total reply</option>
             ) : null}
           </select>
@@ -3379,7 +3396,16 @@ export function AssignmentPanel({
               <input
                 type="checkbox"
                 checked={catalogQuoteEnabled}
-                onChange={(e) => setCatalogQuoteEnabled(e.target.checked)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setCatalogQuoteEnabled(checked);
+                  if (!checked) {
+                    setStartDraft((d) =>
+                      d.deliverableKind === "document_reply"
+                        ? { ...d, deliverableKind: "document" }
+                        : d);
+                  }
+                }}
                 aria-label="Catalog quote"
                 data-testid="assignment-employee-catalog-quote"
               />
@@ -3506,18 +3532,19 @@ export function AssignmentPanel({
             type="checkbox"
             checked={startDraft.employeeDecides}
             onChange={(e) => {
+              const checked = e.target.checked;
               setConnectedRead("");
               setCorrectsRunId("");
               setFormulaInventoryQuantity(false);
               setFormulaOutputUnit("");
-              if (!e.target.checked) setCatalogQuoteEnabled(false);
+              if (!checked) setCatalogQuoteEnabled(false);
               setStartDraft((d) => ({
                 ...d,
-                employeeDecides: e.target.checked,
-                discover: e.target.checked ? false : d.discover,
+                employeeDecides: checked,
+                discover: checked ? false : d.discover,
                 deliverableKind:
-                  e.target.checked && d.deliverableKind === "document_reply"
-                    ? ""
+                  d.deliverableKind === "document_reply"
+                    ? checked ? "" : "document"
                     : d.deliverableKind,
               }));
             }}

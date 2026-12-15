@@ -2930,6 +2930,155 @@ test("employee catalog quote sends exact unique requester lines without prices o
       && /send/i.test(String(path)))).toBe(false);
 });
 
+test("employee catalog quote plus reply draft requests document_reply with exact inputs retained", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "catalog-price-list",
+    sheet: "Prices",
+    kind: "workbook",
+    file_name: "Catalog.xlsx",
+    source: "zoho_workdrive",
+    external_id: "catalog-1",
+    source_version: "v7",
+    columns: ["Item", "Price", "Freight"],
+    numeric_columns: ["Price"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey(
+        "catalog-price-list", "Prices", "zoho_workdrive", "catalog-1",
+      ),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Pair this catalog quote with a local reply draft" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  const kind = screen.getByTestId("assignment-deliverable-kind");
+  expect(within(kind).queryByRole("option", { name: "Document + total reply" }))
+    .not.toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  expect(within(kind).getByRole("option", { name: "Document + total reply" }))
+    .toBeInTheDocument();
+
+  const setup = await screen.findByTestId("assignment-formula-setup");
+  fireEvent.click(within(setup).getByText("Workbook formula (optional)"));
+  fireEvent.change(within(setup).getByLabelText("Formula column"), {
+    target: { value: "Freight" },
+  });
+  fireEvent.change(within(setup).getByLabelText("Formula row"), {
+    target: { value: "180" },
+  });
+  fireEvent.change(within(setup).getByLabelText("Formula category"), {
+    target: { value: "machinery" },
+  });
+  fireEvent.change(within(setup).getByLabelText("Formula measurement unit"), {
+    target: { value: "lb" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "2.5" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "contract" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.click(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency"));
+
+  fireEvent.change(kind, { target: { value: "document_reply" } });
+  expect(screen.getByTestId("assignment-employee-decides-checkbox"))
+    .toBeChecked();
+  expect(screen.getByTestId("assignment-employee-decides-checkbox"))
+    .toBeEnabled();
+  expect(screen.getByTestId("assignment-employee-catalog-quote"))
+    .toBeChecked();
+  expect(screen.getByTestId("assignment-catalog-quote-lines"))
+    .toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-guided-quote"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-quote-mode-select"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-document-reply-note"))
+    .not.toBeInTheDocument();
+  expect(within(setup).getByLabelText("Formula column"))
+    .toHaveValue("Freight");
+  expect(within(setup).getByLabelText("Formula row")).toHaveValue(180);
+  expect(within(setup).getByLabelText("Formula category"))
+    .toHaveValue("machinery");
+  expect(within(setup).getByLabelText("Formula measurement unit"))
+    .toHaveValue("lb");
+
+  fireEvent.click(screen.getByText("Advanced (optional)"));
+  fireEvent.change(screen.getByTestId("assignment-recipient-input"), {
+    target: { value: "customer@example.com" },
+  });
+  fireEvent.change(screen.getByLabelText("Artifact content"), {
+    target: { value: "Custom body" },
+  });
+
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const calls = (apiClient.post as jest.Mock).mock.calls;
+  expect(calls.some(([path]) => path === "/api/assignments")).toBe(false);
+  const body = calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.requested_output).toBe("document_reply");
+  expect(body.quote_lines).toEqual([{
+    item_id: "WIDGET-1",
+    quantity: "2.5",
+    unit: "each",
+    price_basis: "contract",
+    pack_size: "1",
+    currency: "USD",
+  }]);
+  expect(body.quote_lines[0]).not.toHaveProperty("unit_price");
+  expect(body.confirmed_price_currency).toBe("USD");
+  expect(body.sources).toEqual([
+    expect.objectContaining({
+      dataset_name: "catalog-price-list",
+      sheet: "Prices",
+      source: "zoho_workdrive",
+      external_id: "catalog-1",
+      source_version: "v7",
+      formula_column: "Freight",
+      formula_row: 180,
+    }),
+  ]);
+  expect(body.authorized_actions).toEqual(["retrieve", "calculate"]);
+  expect(body.task_context).toEqual({
+    formula_scope: { task: "quote", category: "machinery", unit: "lb" },
+  });
+  expect(body).not.toHaveProperty("calculation");
+  expect(body).not.toHaveProperty("deliverables");
+  expect(body).not.toHaveProperty("outbound");
+  expect(body).not.toHaveProperty("wait");
+  expect(body).not.toHaveProperty("standing_authority");
+  expect(body).not.toHaveProperty("transport");
+  expect(body).not.toHaveProperty("content");
+  expect(body).not.toHaveProperty("recipient");
+  expect(body).not.toHaveProperty("body");
+  expect(calls.some(
+    ([path]) => path !== "/api/assignments/from-objective"
+      && /send/i.test(String(path)))).toBe(false);
+});
+
 test("employee catalog quote requires one selected source and omits stale lines outside catalog mode", async () => {
   const first = {
     dataset_name: "first-report",

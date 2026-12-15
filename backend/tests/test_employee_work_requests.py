@@ -1771,3 +1771,55 @@ def test_catalog_quote_refuses_missing_duplicate_and_unproven_prices():
     assert _catalog_request(price_lookup={
         "item_column": "Item", "price_column": "Price",
     }).price_lookup.currency_column is None
+
+
+def test_document_reply_quote_patch_compiles_local_draft_without_send(tmp_path):
+    from core.employee_patch import PlanPatchProposal
+
+    quote_document = tmp_path / "customer-quote.docx"
+    assignment = _catalog_assignment()
+    assignment["provenance"].update({
+        "requested_output": "document_reply",
+        "requested_output_path": str(quote_document),
+        "requested_output_deliverable_id": "customer-quote",
+        "requested_reply_step_id": "requested-reply-draft",
+        "requested_reply_deliverable_id": "del-requested-reply",
+    })
+
+    patch = compile_work_request_patch(
+        _catalog_request(), assignment, context={})
+    calculations = [
+        step for step in patch["add_steps"]
+        if step.get("adapter") == "quote.calculate"]
+    documents = [
+        step for step in patch["add_steps"]
+        if step.get("adapter") == "artifact.document"]
+    drafts = [
+        step for step in patch["add_steps"]
+        if step.get("adapter") == "email.draft"]
+
+    assert len(calculations) == 1
+    assert len(documents) == 1
+    assert len(drafts) == 1
+    calculation, document, draft = calculations[0], documents[0], drafts[0]
+
+    assert draft["effect"] == "local"
+    assert {calculation["step_id"], document["step_id"]} <= set(
+        draft["depends_on"])
+    receipts = {
+        (requirement["kind"], requirement["step_id"], requirement["require"])
+        for requirement in draft["requires"]
+    }
+    for producer in (calculation, document):
+        assert ("receipt", producer["step_id"], "verified") in receipts
+    inputs = draft.get("inputs") or {}
+    for field in ("to", "cc", "attachments", "body"):
+        assert not inputs.get(field)
+        assert field not in draft
+    assert not any(
+        step.get("adapter") == "email.send" for step in patch["add_steps"])
+    assert not any(
+        step.get("effect") == "external" for step in patch["add_steps"])
+    assert draft.get("send_authority") is None
+
+    PlanPatchProposal.model_validate(patch)

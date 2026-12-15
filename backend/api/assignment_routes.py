@@ -3125,15 +3125,27 @@ async def _prepare_employee_objective(body, current_user, db):
 
     requested_output = str(body.requested_output or "").strip().lower()
     if requested_output and requested_output not in (
-            "document", "presentation"):
+            "document", "presentation", "document_reply"):
         raise HTTPException(
             status_code=422,
             detail=(
-                "requested_output must be document or presentation for "
-                "employee-decided artifact work"))
-
+                "requested_output must be document, presentation or "
+                "document_reply for employee-decided artifact work"))
     requested_quote_lines = _accepted_requested_quote_lines(
         body, current_user)
+    requested_reply = requested_output == "document_reply"
+    if requested_reply and body.idempotency_key is None:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "requested_output 'document_reply' requires idempotency_key"))
+    if requested_reply and not requested_quote_lines:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "requested_output 'document_reply' requires explicit accepted "
+                "requester quote_lines; it is not a generic reply output"))
+    requested_artifact_kind = "document" if requested_reply else requested_output
     confirmed_price_currency = (
         requested_quote_lines.get("confirmed_price_currency")
         if requested_quote_lines else None)
@@ -3158,7 +3170,8 @@ async def _prepare_employee_objective(body, current_user, db):
         db,
         agent_id=body.agent_id,
         workspace_id=workspace_id,
-        output_types=[requested_output] if requested_output else [],
+        output_types=(
+            [requested_artifact_kind] if requested_artifact_kind else []),
         task_context=body.task_context,
         recipient=teaching_recipient,
         task_scope=teaching_scope,
@@ -3270,6 +3283,12 @@ async def _prepare_employee_objective(body, current_user, db):
     if requested_output:
         accepted_actions = list(dict.fromkeys(
             [*accepted_actions, "present"]))
+    if requested_reply:
+        # Only the explicitly requested local reply draft needs edit authority;
+        # this grants no connector or send action and is not exposed to model
+        # action admission.
+        accepted_actions = list(dict.fromkeys(
+            [*accepted_actions, "edit"]))
     from core.reviewed_formula_terms import formula_scope
 
     plan = plan_assignment(
@@ -3328,12 +3347,12 @@ async def _prepare_employee_objective(body, current_user, db):
         from core.assignment_plan import new_deliverable
 
         artifact_path = allocate_output_path(
-            employee, kind=requested_output, title=body.objective,
+            employee, kind=requested_artifact_kind, title=body.objective,
             assignment_id=f"draft-{uuid.uuid4().hex[:12]}")
         deliverable_id = "del-requested-output"
         plan["deliverables"].append(new_deliverable(
             deliverable_id=deliverable_id,
-            kind=requested_output,
+            kind=requested_artifact_kind,
             description=body.objective,
             required=True,
             step_id="requested-artifact",
@@ -3351,6 +3370,28 @@ async def _prepare_employee_objective(body, current_user, db):
             "scope": {"workspace_id": workspace_id},
             "deliverable_id": deliverable_id,
         })
+        if requested_reply:
+            reply_step_id = "requested-reply-draft"
+            reply_deliverable_id = "del-requested-reply"
+            plan["deliverables"].append(new_deliverable(
+                deliverable_id=reply_deliverable_id,
+                kind="email_draft",
+                description=body.objective,
+                required=True,
+                step_id=reply_step_id,
+            ))
+            plan["provenance"].update({
+                "requested_reply_step_id": reply_step_id,
+                "requested_reply_deliverable_id": reply_deliverable_id,
+            })
+            plan["completion_criteria"].insert(1, {
+                "criterion_id": f"draft_saved:{reply_deliverable_id}",
+                "kind": "draft_saved",
+                "required": True,
+                "verifier": "draft_saved",
+                "scope": {"workspace_id": workspace_id},
+                "deliverable_id": reply_deliverable_id,
+            })
     plan["completion_criteria"].append({
         "criterion_id": "employee_result:objective",
         "kind": "employee_result",

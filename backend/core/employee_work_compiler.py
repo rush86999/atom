@@ -1614,6 +1614,7 @@ def _requested_artifact_step(
     kind = str(provenance.get("requested_output") or "").strip().lower()
     adapters = {
         "document": "artifact.document",
+        "document_reply": "artifact.document",
         "presentation": "artifact.presentation",
     }
     adapter = adapters.get(kind)
@@ -1682,6 +1683,85 @@ def _requested_artifact_step(
         ],
         "required": True,
     }
+
+
+def _requested_reply_draft_step(
+    assignment: Mapping[str, Any],
+    calculation_step: str,
+    calculation_adapter: str,
+    requested_step: Mapping[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Pair an explicitly requested local reply draft with the quote document.
+
+    The reply is only emitted after the typed verified quote calculation and
+    its requested Word document exist in this same patch. It carries no
+    recipient, cc, attachments, custom body or send authority; the existing
+    planner reply-from-total mechanics read the calculation receipt and the
+    current document.
+    """
+    provenance = assignment.get("provenance") or {}
+    kind = str(provenance.get("requested_output") or "").strip().lower()
+    if kind != "document_reply":
+        return None
+    if calculation_adapter != "quote.calculate" or not calculation_step:
+        return None
+    if str(requested_step.get("adapter") or "") != "artifact.document":
+        return None
+    requested_step_id = str(requested_step.get("step_id") or "").strip()
+    if not requested_step_id:
+        return None
+    base_step_id = str(
+        provenance.get("requested_reply_step_id") or "").strip() or (
+            "requested-reply-draft")
+    deliverable_id = str(
+        provenance.get("requested_reply_deliverable_id") or "").strip() or (
+            "del-requested-reply")
+    reply_step_id = _unique_id(assignment, base_step_id)
+    requires = [
+        {"kind": "receipt", "step_id": calculation_step,
+         "require": "verified"},
+        {"kind": "receipt", "step_id": requested_step_id,
+         "require": "verified"},
+    ]
+    from core.assignment_planner import _deliverable_step
+
+    steps = _deliverable_step(
+        {
+            "kind": "email_draft",
+            "step_id": reply_step_id,
+            "deliverable_id": deliverable_id,
+            "description": "the requested quote reply draft",
+            "reply_from_total": True,
+            "requires": requires,
+        },
+        index=1,
+        depends_on=[calculation_step, requested_step_id],
+        teaching=dict(assignment.get("teaching_snapshot") or {}),
+        objective=str(assignment.get("objective") or ""),
+        calculation_step=calculation_step,
+        source_step=None,
+        transport_adapter=None,
+        reply_document_step=requested_step_id,
+    )
+    if not steps:
+        return None
+    step = steps[0]
+    patch = {
+        "step_id": step.get("step_id") or reply_step_id,
+        "title": step.get("title"),
+        "operation_type": step.get("operation_type"),
+        "adapter": step.get("adapter"),
+        "depends_on": [calculation_step, requested_step_id],
+        "inputs": step.get("inputs"),
+        "effect": "local",
+        "requires": requires,
+        "required": True,
+    }
+    if step.get("approval_required"):
+        patch["approval_required"] = step["approval_required"]
+        if step.get("approval_purpose") is not None:
+            patch["approval_purpose"] = step["approval_purpose"]
+    return patch
 
 
 def _invoice_role_name(required_keys: Sequence[str]) -> str:
@@ -2485,4 +2565,8 @@ def compile_work_request_patch(
         assignment, calculation_step, calculation_adapter, context=context)
     if requested:
         patch["add_steps"].append(requested)
+        reply_draft = _requested_reply_draft_step(
+            assignment, calculation_step, calculation_adapter, requested)
+        if reply_draft:
+            patch["add_steps"].append(reply_draft)
     return patch
