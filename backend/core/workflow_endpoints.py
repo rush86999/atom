@@ -3170,6 +3170,25 @@ def _manual_graph_receipt_context(row) -> Optional[Dict[str, Any]]:
 
 def _db_execution_row_to_dict(row) -> Dict[str, Any]:
     """Map a DB WorkflowExecution row to the legacy AutomationEngine shape."""
+    steps = _safe_json(getattr(row, "steps", None))
+    actions_executed = []
+    if isinstance(steps, dict):
+        for step_key, step in steps.items():
+            if not isinstance(step, dict):
+                continue
+            status = step.get("status")
+            if isinstance(status, str) and status.lower() == "completed":
+                actions_executed.append(step_key)
+
+    duration_ms = 0.0
+    if row.created_at is not None and row.completed_at is not None:
+        try:
+            duration_ms = max(
+                0.0, (row.completed_at - row.created_at).total_seconds() * 1000.0
+            )
+        except (TypeError, OverflowError):
+            duration_ms = 0.0
+
     return {
         "execution_id": row.execution_id,
         "workflow_id": row.workflow_id,
@@ -3177,10 +3196,10 @@ def _db_execution_row_to_dict(row) -> Dict[str, Any]:
         "start_time": row.created_at.isoformat() if row.created_at else None,
         "end_time": row.completed_at.isoformat() if row.completed_at else None,
         "status": (row.status or "unknown").lower(),
-        "actions_executed": [],
+        "actions_executed": actions_executed,
         "errors": [row.error] if row.error else [],
         "results": _safe_json(row.outputs),
-        "duration_ms": 0.0,
+        "duration_ms": duration_ms,
         **({"receipt_kind": "manual_graph"} if _manual_graph_receipt_context(row) else {}),
     }
 

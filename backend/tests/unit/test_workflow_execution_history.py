@@ -6,12 +6,10 @@ AutomationEngine (executions.json), so durable-engine executions
 contexts never appear — the frontend detail/history views 404 or show empty.
 """
 
-import sys
+import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
-
-sys.path.insert(0, "/Users/rushiparikh/projects/atom/backend")
 
 import pytest
 from fastapi import FastAPI
@@ -20,6 +18,9 @@ from fastapi.testclient import TestClient
 import core.auth
 from core import workflow_endpoints
 
+TENANT_ID = "tenant_1"
+WORKSPACE_ID = "workspace_1"
+
 
 @pytest.fixture
 def app():
@@ -27,20 +28,47 @@ def app():
     app.include_router(workflow_endpoints.router, prefix="/api/v1/workflows")
 
     def _fake_get_current_user():
-        return SimpleNamespace(id="u1", role="member")
+        return SimpleNamespace(
+            id="u1",
+            role="member",
+            tenant_id=TENANT_ID,
+            workspace_id=WORKSPACE_ID,
+        )
 
     app.dependency_overrides[core.auth.get_current_user] = _fake_get_current_user
     return app
 
 
-def _row(execution_id="exec_d", workflow_id="wf_1", status="RUNNING"):
+def _row(
+    execution_id="exec_d",
+    workflow_id="wf_1",
+    status="RUNNING",
+    tenant_id=TENANT_ID,
+    workspace_id=WORKSPACE_ID,
+):
+    context = json.dumps(
+        {
+            "variables": {
+                "tenant_id": tenant_id,
+                "workspace_id": workspace_id,
+            }
+        }
+    )
     return SimpleNamespace(
         execution_id=execution_id,
         workflow_id=workflow_id,
         status=status,
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
         input_data='{"foo": "bar"}',
-        steps='{"s1": {}}',
+        steps=json.dumps(
+            {
+                "s1": {"status": "COMPLETED"},
+                "s2": {"status": "WAITING"},
+            }
+        ),
         outputs='{"result": "ok"}',
+        context=context,
         created_at=datetime.now(timezone.utc),
         completed_at=None,
         error=None,
@@ -78,6 +106,8 @@ def test_execution_details_returns_durable_row(app):
     assert data["execution_id"] == "exec_d"
     assert data["workflow_id"] == "wf_1"
     assert data["status"] == "running"
+    assert data["actions_executed"] == ["s1"]
+    assert data["duration_ms"] == 0
 
 
 def test_execution_details_404_unknown(app):
@@ -113,3 +143,6 @@ def test_workflow_executions_includes_durable_rows(app):
     assert isinstance(data, list)
     ids = [e["execution_id"] for e in data]
     assert "exec_d" in ids, "durable execution missing from workflow history"
+    durable = next(e for e in data if e["execution_id"] == "exec_d")
+    assert durable["actions_executed"] == ["s1"]
+    assert durable["duration_ms"] == 0
