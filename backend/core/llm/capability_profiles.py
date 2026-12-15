@@ -137,6 +137,10 @@ _PROFILES: Dict[str, CapabilityProfile] = {
         name="alignment_judging", version="2026-11-04.1",
         min_quality=85, policy="quality_critical", preference="economy",
         allow_escalation=False),
+    "spreadsheet_selection": CapabilityProfile(
+        name="spreadsheet_selection", version="2026-12-15.1",
+        min_quality=85, policy="quality_critical", preference="economy",
+        allow_escalation=False, allow_cost_relaxation=False),
     "extraction": CapabilityProfile(
         name="extraction", version="2026-11-04.1",
         min_quality=80, policy="best_effort", preference="economy",
@@ -165,6 +169,8 @@ _LOG_LABEL_PROFILES = {
     "goal planning": "goal_replanning",
     "alignment judge": "alignment_judging",
     "alignment judging": "alignment_judging",
+    "sheet dataset nl→sql": "spreadsheet_selection",
+    "sheet dataset aggregate selection": "spreadsheet_selection",
     "knowledge extraction": "extraction",
     "extraction": "extraction",
     "document drafting": "document_drafting",
