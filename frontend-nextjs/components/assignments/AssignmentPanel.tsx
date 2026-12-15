@@ -1,5 +1,6 @@
 "use client";
 
+import ModelDecisionReview from "@/components/assignments/ModelDecisionReview";
 import type { ModelReviewRecord, ModelReviewState } from "@/lib/assignment-api";
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
@@ -1075,6 +1076,14 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
                         {` · Provider ${provider || "Not recorded"}`}
                         {` · Model ${model || "Not recorded"}`}
                       </span>
+                    ) : null}
+                    {record.state === "reported" && attemptId && generationId && runId ? (
+                      <ModelDecisionReview
+                        key={`${runId}:${attemptId}:${generationId}`}
+                        runId={runId}
+                        attemptId={attemptId}
+                        generationId={generationId}
+                      />
                     ) : null}
                   </li>
                 );

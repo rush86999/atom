@@ -390,6 +390,56 @@ export async function getAssignment(runId: string): Promise<AssignmentDetail> {
   return data;
 }
 
+export type ModelReviewAction = "flag" | "withdraw";
+
+export interface ModelReviewHistoryEntry {
+  reviewer_id: string;
+  at: string;
+  reason: string;
+  action: ModelReviewAction;
+  revision: number;
+}
+
+export interface ModelReviewResponse {
+  revision: number;
+  history: ModelReviewHistoryEntry[];
+}
+
+export interface SubmitModelReviewInput {
+  attempt_id: string;
+  generation_id: string;
+  expected_revision: number;
+  action: ModelReviewAction;
+  reason: string;
+}
+
+export async function getModelReview(
+  runId: string,
+  attemptId: string,
+  generationId: string,
+): Promise<ModelReviewResponse> {
+  const { data } = await apiClient.get<ModelReviewResponse>(
+    `/api/assignments/${encodeURIComponent(runId)}/model-review`,
+    {
+      params: { attempt_id: attemptId, generation_id: generationId },
+      retry: false,
+    },
+  );
+  return data;
+}
+
+export async function submitModelReview(
+  runId: string,
+  input: SubmitModelReviewInput,
+): Promise<ModelReviewResponse> {
+  const { data } = await apiClient.post<ModelReviewResponse>(
+    `/api/assignments/${encodeURIComponent(runId)}/model-review`,
+    input,
+    { retry: false },
+  );
+  return data;
+}
+
 export async function recheckAssignmentRead(
   runId: string,
   stepId: string,

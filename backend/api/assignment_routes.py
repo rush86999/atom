@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from core.local_paths import resolve_local_path
 
+from fastapi import Query
 from fastapi import Depends, HTTPException, Response
 from fastapi.responses import FileResponse
 from pydantic import (
@@ -4090,6 +4091,113 @@ def _saved_email_draft_response(
         media_type="text/plain",
         headers={"Cache-Control": "no-store",
                  "Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+class AssignmentModelReviewRequest(BaseModel):
+    """Validate a supervisor's model-review flag or withdrawal decision."""
+
+    model_config = {"extra": "forbid"}
+
+    attempt_id: str = Field(..., min_length=1, max_length=240)
+    generation_id: str = Field(..., min_length=1, max_length=240)
+    expected_revision: int = Field(..., ge=0, strict=True)
+    action: str
+    reason: str
+
+    @field_validator("attempt_id", "generation_id")
+    @classmethod
+    def _validate_identifier(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value
+
+    @field_validator("action")
+    @classmethod
+    def _validate_action(cls, value: str) -> str:
+        if value not in {"flag", "withdraw"}:
+            raise ValueError("action must be flag or withdraw")
+        return value
+
+    @field_validator("reason")
+    @classmethod
+    def _validate_reason(cls, value: str) -> str:
+        value = value.strip()
+        if not 1 <= len(value) <= 300:
+            raise ValueError("reason must be between 1 and 300 characters")
+        return value
+
+
+def _assignment_model_review(
+    db, current_user, run_id, attempt_id, generation_id, **kwargs
+):
+    from core.audit_access import AuditAccessDenied, authoritative_actor
+    from core.employee_model_review import review_model
+
+    try:
+        actor = authoritative_actor(db, current_user)
+    except AuditAccessDenied as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
+    if not user_meets_role(actor, UserRole.TEAM_LEAD):
+        raise HTTPException(
+            status_code=403,
+            detail="Only a supervisor may review model decisions.",
+        )
+    run = _scoped_run(run_id, actor)
+    executor = _executor(run)
+    decisions = _model_review(_employee_route_decisions(executor, run_id))
+    try:
+        return review_model(
+            db, actor, run_id, decisions, attempt_id, generation_id, **kwargs
+        )
+    except ValueError:
+        raise HTTPException(
+            status_code=409,
+            detail="Model review is stale or unlinked.",
+            headers={"Cache-Control": "no-store"},
+        ) from None
+
+
+@router.get("/{run_id}/model-review")
+async def get_model_review(
+    run_id: str,
+    response: Response,
+    attempt_id: str = Query(..., min_length=1, max_length=240),
+    generation_id: str = Query(..., min_length=1, max_length=240),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Return model-review history for one reported attempt generation."""
+    response.headers["Cache-Control"] = "no-store"
+    if not attempt_id.strip() or not generation_id.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="attempt_id and generation_id must not be blank.",
+        )
+    return _assignment_model_review(
+        db, current_user, run_id, attempt_id, generation_id
+    )
+
+
+@router.post("/{run_id}/model-review")
+async def update_model_review(
+    run_id: str,
+    body: AssignmentModelReviewRequest,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Flag or withdraw a model response with optimistic revision checking."""
+    response.headers["Cache-Control"] = "no-store"
+    return _assignment_model_review(
+        db,
+        current_user,
+        run_id,
+        body.attempt_id,
+        body.generation_id,
+        action=body.action,
+        reason=body.reason,
+        expected_revision=body.expected_revision,
     )
 
 
