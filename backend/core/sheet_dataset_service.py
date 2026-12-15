@@ -70,6 +70,17 @@ _VERSIONS_TO_KEEP = 2
 # module silently unimportable on the server while tests (3.14) stayed green.
 _PARQUET_NAME_SAFE_RE = re.compile(r"[^A-Za-z0-9_\-]")
 
+# Derived-row parser revision stored in columns_json. Rows without the current
+# marker may predate the XLSX sparse-header inference fix; a normal same-hash
+# materialization repairs only those rows.
+_PARSER_REVISION = "xlsx_sparse_header_v2"
+_PARSER_REVISION_KEY = "parser_revision"
+_XLSX_REPAIR_EXTENSIONS = {"xlsx"}
+# Column-metadata key recording artifact generations replaced in place by a
+# repair. Tracked on the row in the same transaction as the pointer swap so
+# revocation/GC can clean every generation instead of orphaning the old one.
+_RETIRED_PATHS_KEY = "retired_parquet_paths"
+
 # Strict numeric-string pattern used ONLY by the raw-XML grid path: plain
 # decimals without leading zeros ("14145.00" yes, "02139" no — part codes and
 # ZIPs must stay strings).
@@ -320,9 +331,103 @@ def _catalog_row_path_is_store_owned(parquet_path: Any) -> Optional[Path]:
         candidate = Path(raw).resolve()
     except OSError:
         return None
-    if candidate == root or root in candidate.parents:
+    if candidate != root and root in candidate.parents:
         return candidate
     return None
+
+
+def _artifact_file_paths(parquet_path: Any) -> List[Path]:
+    """Store-owned Parquet + formula-sidecar files for one artifact path."""
+    base = _catalog_row_path_is_store_owned(parquet_path)
+    if base is None:
+        return []
+    return [base, _formula_sidecar_path(base)]
+
+
+def _row_artifact_generations(row: Any) -> List[str]:
+    """Current pointer plus every tracked retired generation of one row."""
+    out: List[str] = []
+    raw_current = str(getattr(row, "parquet_path", "") or "").strip()
+    if raw_current:
+        out.append(raw_current)
+    for raw in _retired_parquet_paths(getattr(row, "columns_json", None)):
+        if raw not in out:
+            out.append(raw)
+    return out
+
+
+def _protected_artifact_paths(
+    db: Any, *, exclude_row_ids: Optional[set] = None,
+) -> set:
+    """Resolved files still claimed by another live catalog row.
+
+    Current pointers and tracked retired generations both protect their
+    Parquet file and formula sidecar. ``removed`` tombstones are metadata only
+    and protect nothing, so they can never pin a shared copy in place.
+    """
+    from core.models import DatasetEntry
+
+    exclude = {str(row_id) for row_id in (exclude_row_ids or set())}
+    protected: set = set()
+    rows = (
+        db.query(
+            DatasetEntry.id,
+            DatasetEntry.parquet_path,
+            DatasetEntry.columns_json,
+            DatasetEntry.status,
+        ).all()
+    )
+    for row_id, parquet_path, columns_json, status in rows:
+        if str(row_id) in exclude:
+            continue
+        if str(status or "") == "removed":
+            continue
+        generations: List[str] = []
+        raw_current = str(parquet_path or "").strip()
+        if raw_current:
+            generations.append(raw_current)
+        for raw in _retired_parquet_paths(columns_json):
+            if raw not in generations:
+                generations.append(raw)
+        for raw in generations:
+            for resolved in _artifact_file_paths(raw):
+                protected.add(resolved)
+    return protected
+
+
+def _unlink_artifact_files(parquet_paths: List[Any], protected: set) -> int:
+    """Unlink store-owned Parquet/sidecar files not in ``protected``."""
+    files_deleted = 0
+    seen: set = set()
+    for raw in parquet_paths or []:
+        base = _catalog_row_path_is_store_owned(raw)
+        if base is None:
+            continue
+        for candidate in (base, _formula_sidecar_path(base)):
+            key = str(candidate)
+            if key in seen or candidate in protected:
+                continue
+            seen.add(key)
+            try:
+                candidate.unlink()
+                files_deleted += 1
+            except FileNotFoundError:
+                pass
+            except OSError as unlink_err:
+                logger.warning(
+                    "dataset derivative unlink failed: file=%s error_class=%s",
+                    candidate.name, type(unlink_err).__name__,
+                )
+    return files_deleted
+
+
+def _delete_artifact_generations(
+    db: Any, parquet_paths: List[Any], *,
+    exclude_row_ids: Optional[set] = None,
+) -> int:
+    """Delete artifact generations while protecting other rows' shared files."""
+    protected = _protected_artifact_paths(db, exclude_row_ids=exclude_row_ids)
+    return _unlink_artifact_files(parquet_paths, protected)
 
 
 def revoke_datasets_for_document(
@@ -340,11 +445,13 @@ def revoke_datasets_for_document(
     that share a name — or the same bytes in another workspace — are left
     untouched.
 
-    The Parquet copy and formula sidecar are deleted because the catalog row
-    is the only index that may serve them; keeping the copy would leave the
-    revoked source readable through any stale by-id read. The SQL row remains
-    as a ``removed`` tombstone so a queued producer cannot recreate it as
-    fresh and replay/receipt history stays truthful.
+    The current Parquet copy, every tracked retired generation, and their
+    formula sidecars are deleted (unless another live catalog row still
+    references a shared file) because the catalog row is the only index that
+    may serve them; keeping a copy would leave the revoked source readable
+    through any stale by-id read. The SQL row remains as a ``removed``
+    tombstone so a queued producer cannot recreate it as fresh and
+    replay/receipt history stays truthful.
     """
     from core.models import DatasetEntry
 
@@ -420,24 +527,17 @@ def revoke_datasets_for_document(
     revoked = 0
     already = 0
     files_deleted = 0
+    target_ids = {str(row.id) for row in rows}
+    artifact_generations: List[str] = []
     for row in rows:
         if str(row.status or "") == "removed":
             already += 1
         else:
             row.status = "removed"
             revoked += 1
-        path = _catalog_row_path_is_store_owned(row.parquet_path)
-        if path is not None:
-            for candidate in (path, Path(str(path) + ".formulas.json")):
-                try:
-                    candidate.unlink()
-                    files_deleted += 1
-                except FileNotFoundError:
-                    pass
-                except OSError as unlink_err:
-                    logger.warning(
-                        "dataset derivative unlink failed: file=%s error_class=%s",
-                        candidate.name, type(unlink_err).__name__)
+        for raw in _row_artifact_generations(row):
+            if raw not in artifact_generations:
+                artifact_generations.append(raw)
     try:
         db.commit()
     except Exception as exc:  # noqa: BLE001 — effect is now unknown
@@ -447,7 +547,17 @@ def revoke_datasets_for_document(
             target_doc, type(exc).__name__)
         return {"state": "unavailable", "matched": len(rows),
                 "revoked": 0, "already_removed": already,
-                "files_deleted": files_deleted}
+                "files_deleted": 0}
+    if artifact_generations:
+        try:
+            files_deleted = _delete_artifact_generations(
+                db, artifact_generations, exclude_row_ids=target_ids,
+            )
+        except Exception as exc:  # noqa: BLE001 — tombstone is durable; retry cleans
+            logger.warning(
+                "dataset derivative cleanup failed: doc=%s error_class=%s",
+                target_doc, type(exc).__name__,
+            )
     if revoked:
         state = "revoked"
     elif already:
@@ -485,32 +595,28 @@ def _discard_unverified_materialization(entry_ids: List[str]) -> int:
                 .filter(DatasetEntry.id.in_(ids))
                 .all()
             )
-            paths = [str(row.parquet_path or "") for row in rows]
             for row in rows:
+                for raw in _row_artifact_generations(row):
+                    if raw not in paths:
+                        paths.append(raw)
                 db.delete(row)
                 deleted += 1
             db.commit()
+            if paths:
+                try:
+                    _delete_artifact_generations(db, paths)
+                except Exception as cleanup_err:  # noqa: BLE001 — rows already withdrawn
+                    logger.warning(
+                        "withdrawn dataset derivative cleanup skipped: rows=%s "
+                        "error_class=%s",
+                        len(ids), type(cleanup_err).__name__,
+                    )
     except Exception as exc:  # noqa: BLE001 — reads still withhold the rows
         logger.warning(
             "dataset authority withdrawal failed: rows=%s error_class=%s",
             len(ids), type(exc).__name__,
         )
         return 0
-    for raw in paths:
-        path = _catalog_row_path_is_store_owned(raw)
-        if path is None:
-            continue
-        for candidate in (path, _formula_sidecar_path(path)):
-            try:
-                candidate.unlink()
-            except FileNotFoundError:
-                pass
-            except OSError as unlink_err:
-                logger.warning(
-                    "withdrawn dataset derivative unlink failed: file=%s "
-                    "error_class=%s",
-                    candidate.name, type(unlink_err).__name__,
-                )
     return deleted
 
 
@@ -1086,8 +1192,71 @@ def _column_schema_json(df, coverage: Optional[Dict[str, Any]] = None) -> str:
                     break
         schema.append({"name": col, "samples": samples})
     if coverage is not None:
-        return _json.dumps({"columns": schema, "coverage": coverage})
+        return _json.dumps({
+            "columns": schema,
+            "coverage": coverage,
+            _PARSER_REVISION_KEY: _PARSER_REVISION,
+        })
     return _json.dumps(schema)
+
+
+def _columns_metadata(columns_json: Any) -> Dict[str, Any]:
+    """Decode columns_json metadata while keeping legacy list payloads readable."""
+    if isinstance(columns_json, dict):
+        return columns_json
+    if isinstance(columns_json, str):
+        try:
+            parsed = json.loads(columns_json or "[]")
+        except (TypeError, ValueError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _columns_parser_revision(columns_json: Any) -> Optional[Any]:
+    return _columns_metadata(columns_json).get(_PARSER_REVISION_KEY)
+
+
+def _retired_parquet_paths(columns_json: Any) -> List[str]:
+    """Old artifact generations tracked on a catalog row after in-place repair."""
+    raw = _columns_metadata(columns_json).get(_RETIRED_PATHS_KEY)
+    if not isinstance(raw, list):
+        return []
+    out: List[str] = []
+    for item in raw:
+        text = str(item or "").strip()
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def _columns_json_with_retired(columns_json: Any, retired_paths: List[str]) -> str:
+    """Attach tracked retired artifact paths to column metadata, upgrading
+    legacy list payloads to the dict form without losing their columns."""
+    meta: Dict[str, Any] = {}
+    if isinstance(columns_json, dict):
+        meta = dict(columns_json)
+    elif isinstance(columns_json, list):
+        meta = {"columns": columns_json}
+    elif isinstance(columns_json, str):
+        try:
+            parsed = json.loads(columns_json or "[]")
+        except (TypeError, ValueError):
+            parsed = {}
+        if isinstance(parsed, dict):
+            meta = dict(parsed)
+        elif isinstance(parsed, list):
+            meta = {"columns": parsed}
+    cleaned: List[str] = []
+    for item in retired_paths or []:
+        text = str(item or "").strip()
+        if text and text not in cleaned:
+            cleaned.append(text)
+    if cleaned:
+        meta[_RETIRED_PATHS_KEY] = cleaned
+    else:
+        meta.pop(_RETIRED_PATHS_KEY, None)
+    return json.dumps(meta)
 
 
 def _sheet_stem(file_name: str) -> str:
@@ -1163,8 +1332,15 @@ def _write_parquet_atomic(df, target: Path) -> None:
     # task + ingestion funnel) share the target path — a shared .tmp name made
     # the loser's os.replace fail with ENOENT (live 2026-09-07).
     tmp = target.with_suffix(f".{uuid.uuid4().hex}.tmp")
-    df.to_parquet(tmp, index=False)
-    os.replace(tmp, target)
+    try:
+        df.to_parquet(tmp, index=False)
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1188,8 +1364,11 @@ def _formula_sidecar_path(parquet_path) -> Path:
     return p.with_name(p.name + _FORMULA_SIDECAR_SUFFIX)
 
 
-def _write_formula_sidecar(target: Path, sheet_name: str, formulas: Dict[str, str]) -> None:
+def _write_formula_sidecar(
+    target: Path, sheet_name: str, formulas: Dict[str, str], *, strict: bool = False,
+) -> None:
     sidecar = _formula_sidecar_path(target)
+    tmp: Optional[Path] = None
     try:
         tmp = sidecar.with_name(f"{sidecar.name}.{uuid.uuid4().hex}.tmp")
         tmp.write_text(
@@ -1197,7 +1376,14 @@ def _write_formula_sidecar(target: Path, sheet_name: str, formulas: Dict[str, st
         )
         os.replace(tmp, sidecar)
     except OSError as err:
+        if tmp is not None:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
         logger.debug(f"formula sidecar write failed for {target.name}: {err}")
+        if strict:
+            raise
 
 
 def load_formulas_for_parquet(parquet_path: str, max_cells: int = 5000) -> Dict[str, str]:
@@ -1427,6 +1613,292 @@ def _entry_to_dict(row) -> Dict[str, Any]:
     }
 
 
+def _columns_json_text_expr():
+    """SQL expression for the exact stored ``columns_json`` text.
+
+    PostgreSQL's ``json`` type has no equality operator, so the refresh CAS
+    guard compares this CAST expression rather than the raw JSON column.
+    """
+    from sqlalchemy import Text, cast
+    from core.models import DatasetEntry
+
+    return cast(DatasetEntry.columns_json, Text)
+
+
+def _columns_json_text_cas_predicate(original_text: Any):
+    """CAS predicate against the exact stored ``columns_json`` SQL text.
+
+    ``None`` is SQL NULL (compared with IS NULL); any string is the captured
+    text from ``CAST(columns_json AS TEXT)``, including ``"null"`` for a
+    serialized JSON null. The captured text is compared as-is — never decoded
+    and reserialized in Python.
+    """
+    columns_text = _columns_json_text_expr()
+    if original_text is None:
+        return columns_text.is_(None)
+    return columns_text == original_text
+
+
+def _existing_repair_snapshot(
+    row: Any, columns_json_text: Any = None,
+) -> Dict[str, Any]:
+    """Plain copy of the catalog identity/pointer needed after closing the read
+    session. Only the repair-owned fields are ever written back.
+
+    ``columns_json_text`` is the exact SQL-stored text captured alongside the
+    row (``CAST(columns_json AS TEXT)`` in the same snapshot read) so the CAS
+    guard can distinguish SQL NULL from serialized JSON null without Python
+    reserialization.
+    """
+    return {
+        "id": str(row.id),
+        "workspace_id": row.workspace_id,
+        "dataset_name": str(row.dataset_name or ""),
+        "entity_name": str(row.entity_name or ""),
+        "parquet_path": str(row.parquet_path or ""),
+        "columns_json": row.columns_json,
+        "columns_json_text": columns_json_text,
+        "source_kind": getattr(row, "source_kind", None),
+        "source": getattr(row, "source", None),
+        "external_id": getattr(row, "external_id", None),
+        "source_document_id": getattr(row, "source_document_id", None),
+    }
+
+
+def _repair_staging_path(version_dir: Path, dataset_name: str) -> Path:
+    """New path for a repaired artifact — never the currently catalogued one."""
+    safe = _PARQUET_NAME_SAFE_RE.sub("_", dataset_name or "dataset") or "dataset"
+    return version_dir / f"{safe}.rev-{uuid.uuid4().hex}.parquet"
+
+
+def _repair_existing_xlsx_rows(
+    *,
+    content: bytes,
+    ext: str,
+    file_name: str,
+    source: str,
+    workspace_id: str,
+    file_key: str,
+    content_hash: str,
+    lineage_doc_id: Optional[str],
+    snapshots: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Re-derive legacy XLSX rows from the same source bytes, then CAS the
+    catalog pointer. Old artifacts are never overwritten; any parse, redaction,
+    staging or guarded-publish failure leaves the prior rows untouched. The
+    replaced path is recorded as a retired generation in the same transaction
+    as the pointer swap so later lifecycle cleanup removes both generations."""
+    from core.models import DatasetEntry
+
+    caller_ws = str(workspace_id or "default")
+    snapshots = [
+        snap for snap in snapshots
+        if str(snap.get("workspace_id") or "default") == caller_ws
+    ]
+    repair_snapshots = [
+        snap for snap in snapshots
+        if _columns_parser_revision(snap.get("columns_json")) != _PARSER_REVISION
+    ]
+    try:
+        frames = _extract_sheet_frames(content, ext, file_name)
+    except Exception as parse_err:  # noqa: BLE001 — retain prior rows on parse error
+        logger.info(
+            f"sheet datasets: XLSX repair could not parse {file_name} "
+            f"({type(parse_err).__name__}); keeping prior rows"
+        )
+        return {
+            "status": "skipped",
+            "reason": f"parse_failed: {type(parse_err).__name__}",
+            "content_hash": content_hash,
+        }
+    frames = [(s, df) for s, df in frames if df is not None and len(df.columns) > 1]
+    frames = [f for f in frames if len(f[1]) > 0]
+    if not frames:
+        return {
+            "status": "skipped",
+            "reason": "no_tabular_content",
+            "content_hash": content_hash,
+        }
+    frames = _redact_frames_if_needed(frames, file_name)
+    if not frames:
+        return {
+            "status": "skipped",
+            "reason": "secrets_unredactable",
+            "content_hash": content_hash,
+        }
+    frame_by_name = {str(sheet_name): df for sheet_name, df in frames}
+
+    try:
+        formula_map = _extract_formula_map(content, ext)
+    except Exception as fm_err:  # noqa: BLE001 — sidecar is additive
+        logger.debug(f"formula map extraction failed for {file_name}: {fm_err}")
+        formula_map = {}
+
+    version_dir = _version_dir(workspace_id, content_hash)
+    staged_by_id: Dict[str, Dict[str, Any]] = {}
+    created_paths: List[Path] = []
+
+    def _cleanup_staged() -> None:
+        for path in reversed(created_paths):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+    try:
+        for snap in repair_snapshots:
+            sheet_name = snap["entity_name"]
+            df = frame_by_name.get(sheet_name)
+            if df is None:
+                raise ValueError(f"sheet {sheet_name!r} missing after parse/redaction")
+            target = _repair_staging_path(version_dir, snap["dataset_name"])
+            _write_parquet_atomic(df, target)
+            created_paths.append(target)
+            _write_formula_sidecar(
+                target, sheet_name, formula_map.get(sheet_name, {}), strict=True,
+            )
+            created_paths.append(_formula_sidecar_path(target))
+            coverage = _frame_coverage(df)
+            retired = _retired_parquet_paths(snap.get("columns_json"))
+            old_generation = str(snap.get("parquet_path") or "").strip()
+            if old_generation and old_generation not in retired:
+                retired.append(old_generation)
+            staged_by_id[snap["id"]] = {
+                "parquet_path": str(target),
+                "row_count": int(len(df)),
+                "column_count": int(len(df.columns)),
+                "columns_json": _columns_json_with_retired(
+                    _column_schema_json(df, coverage), retired,
+                ),
+            }
+    except Exception as stage_err:  # noqa: BLE001 — retain prior rows on stage error
+        _cleanup_staged()
+        logger.warning(
+            f"sheet datasets: XLSX repair staging failed for '{file_name}': {stage_err}"
+        )
+        return {
+            "status": "skipped",
+            "reason": f"repair_staging_failed: {type(stage_err).__name__}",
+            "content_hash": content_hash,
+        }
+
+    # Authority can be revoked while we were staging — do not publish into a
+    # non-live/unknown scope even if the catalog row still looks active.
+    for snap in snapshots:
+        doc_id = str(snap.get("source_document_id") or "").strip()
+        if not doc_id and str(snap.get("source_kind") or "") == "file":
+            doc_id = source_document_id_for_source(
+                snap.get("source"), snap.get("external_id"),
+            ) or ""
+        if not doc_id:
+            continue
+        authority = _source_document_authority(
+            doc_id, snap.get("workspace_id") or workspace_id,
+        )
+        if authority == _LINEAGE_UNKNOWN:
+            _cleanup_staged()
+            return {
+                "status": "skipped",
+                "reason": "source_authority_unavailable",
+                "source_document_id": doc_id,
+                "content_hash": content_hash,
+            }
+        if authority == _LINEAGE_NON_FRESH:
+            _cleanup_staged()
+            return {
+                "status": "skipped",
+                "reason": "source_document_removed",
+                "source_document_id": doc_id,
+                "content_hash": content_hash,
+            }
+
+    # Compare-and-swap every row against its exact original identity, active
+    # status and pointer. Any concurrent revoke/supersede/version change makes
+    # one UPDATE match 0 rows; rollback keeps every old pointer intact.
+    now = datetime.now(timezone.utc)
+    with _catalog_session() as db:
+        for snap in snapshots:
+            filters = [
+                DatasetEntry.id == snap["id"],
+                DatasetEntry.status == "active",
+                DatasetEntry.source_kind == "file",
+                DatasetEntry.source == source,
+                DatasetEntry.external_id == file_key,
+                DatasetEntry.entity_name == snap["entity_name"],
+                DatasetEntry.content_hash == content_hash,
+                DatasetEntry.parquet_path == snap["parquet_path"],
+            ]
+            if snap["workspace_id"] is None:
+                filters.append(DatasetEntry.workspace_id.is_(None))
+            else:
+                filters.append(DatasetEntry.workspace_id == snap["workspace_id"])
+            original_doc_id = snap.get("source_document_id")
+            if original_doc_id is None:
+                filters.append(DatasetEntry.source_document_id.is_(None))
+            else:
+                filters.append(
+                    DatasetEntry.source_document_id == original_doc_id)
+            original_columns_text = snap["columns_json_text"]
+            filters.append(
+                _columns_json_text_cas_predicate(original_columns_text))
+            values: Dict[str, Any] = {"ingested_at": now}
+            if lineage_doc_id and not str(
+                    snap.get("source_document_id") or "").strip():
+                values["source_document_id"] = lineage_doc_id
+            staged = staged_by_id.get(snap["id"])
+            if staged is not None:
+                values.update(staged)
+            updated = (
+                db.query(DatasetEntry)
+                .filter(*filters)
+                .update(values, synchronize_session=False)
+            )
+            if updated != 1:
+                db.rollback()
+                _cleanup_staged()
+                logger.info(
+                    "sheet datasets: XLSX repair conflict for %s; kept previous rows",
+                    file_name,
+                )
+                return {
+                    "status": "skipped",
+                    "reason": "repair_conflict",
+                    "content_hash": content_hash,
+                }
+        db.commit()
+
+    # Additive sidecar backfill for any non-repaired sibling rows that still
+    # lacked one (same behaviour as the ordinary same-hash current path).
+    for snap in snapshots:
+        if snap["id"] in staged_by_id:
+            continue
+        old_path = snap["parquet_path"]
+        if old_path and not _formula_sidecar_path(old_path).exists():
+            _write_formula_sidecar(
+                Path(old_path),
+                snap["entity_name"],
+                formula_map.get(snap["entity_name"], {}),
+            )
+
+    with _catalog_session() as db:
+        ids = [snap["id"] for snap in snapshots]
+        rows = db.query(DatasetEntry).filter(DatasetEntry.id.in_(ids)).all()
+        by_id = {
+            str(row.id): row for row in rows
+            if str(row.workspace_id or "default") == caller_ws
+        }
+        datasets = [
+            _entry_to_dict(by_id[snap["id"]])
+            for snap in snapshots if snap["id"] in by_id
+        ]
+    return {
+        "status": "materialized",
+        "content_hash": content_hash,
+        "datasets": datasets,
+        "repaired": len(staged_by_id),
+    }
+
+
 def materialize_sheet_bytes_sync(
     content: bytes,
     file_name: str,
@@ -1498,9 +1970,14 @@ def materialize_sheet_bytes_sync(
                 "source_document_id": lineage_doc_id,
             }
 
+    existing_snapshots: Optional[List[Dict[str, Any]]] = None
     with _catalog_session() as db:
-        existing = (
-            db.query(DatasetEntry)
+        # Capture each row together with the exact SQL-stored columns_json
+        # text in the same snapshot read: PostgreSQL json cannot be compared
+        # with =, and decoding/encoding in Python would not preserve the
+        # stored representation (or SQL NULL vs serialized JSON null).
+        existing_read = (
+            db.query(DatasetEntry, _columns_json_text_expr())
             .filter(
                 DatasetEntry.source_kind == "file",
                 DatasetEntry.source == source,
@@ -1510,72 +1987,111 @@ def materialize_sheet_bytes_sync(
             )
             .all()
         )
+        existing = [row for row, _columns_text in existing_read]
+        columns_text_by_id = {
+            str(row.id): columns_text
+            for row, columns_text in existing_read
+        }
         if existing:
-            # The bytes just hashed to this copy's own content_hash — the
-            # source is PROVEN unchanged. Re-stamp ingested_at so the
-            # freshness TTL reflects THIS verification. Without this, a copy
-            # that went stale-by-TTL (reverify re-downloads identical bytes
-            # → status 'current') stayed stale forever and every read kept
-            # paying the live download instead of ever trusting the copy.
-            now = datetime.now(timezone.utc)
-            # Same proof backfills formula sidecars for datasets materialized
-            # before they existed — the bytes are in hand right here, so the
-            # natural re-download cycle (reverify / JIT pull / re-ingest)
-            # heals pre-fix datasets one touch at a time. The existence check
-            # makes this free after the first heal.
-            missing_sidecar = [
-                r
-                for r in existing
-                if not _formula_sidecar_path(r.parquet_path).exists()
+            workspace_existing = [
+                r for r in existing
+                if str(r.workspace_id or "default") == ws_id
             ]
-            if missing_sidecar:
-                try:
-                    heal_map = _extract_formula_map(content, ext)
-                except Exception as heal_err:  # noqa: BLE001 — sidecar is additive
-                    logger.debug(f"formula sidecar backfill failed for {file_name}: {heal_err}")
-                    heal_map = {}
-                for row in missing_sidecar:
-                    _write_formula_sidecar(
-                        Path(row.parquet_path),
-                        row.entity_name,
-                        heal_map.get(row.entity_name, {}),
-                    )
-                logger.info(
-                    f"sheet datasets: backfilled {len(missing_sidecar)} formula "
-                    f"sidecar(s) for {file_name}"
+            needs_repair = (
+                ext in _XLSX_REPAIR_EXTENSIONS
+                and any(
+                    _columns_parser_revision(r.columns_json) != _PARSER_REVISION
+                    for r in workspace_existing
                 )
-            for row in existing:
-                row.ingested_at = now
-                if lineage_doc_id and not str(
-                        row.source_document_id or "").strip():
-                    row.source_document_id = lineage_doc_id
-            db.commit()
-            return {
-                "status": "current",
-                "content_hash": content_hash,
-                "datasets": [_entry_to_dict(r) for r in existing],
-            }
-
-        # A version tombstone is terminal: recreating the same content as
-        # active would make a refused/replayed ingest look current again.
-        tombstone = (
-            db.query(DatasetEntry)
-            .filter(
-                DatasetEntry.source_kind == "file",
-                DatasetEntry.source == source,
-                DatasetEntry.external_id == file_key,
-                DatasetEntry.content_hash == content_hash,
-                DatasetEntry.status == "removed",
             )
-            .first()
+            if needs_repair:
+                existing_snapshots = [
+                    _existing_repair_snapshot(
+                        r,
+                        columns_json_text=columns_text_by_id[str(r.id)],
+                    )
+                    for r in workspace_existing
+                ]
+            else:
+                # The bytes just hashed to this copy's own content_hash — the
+                # source is PROVEN unchanged. Re-stamp ingested_at so the
+                # freshness TTL reflects THIS verification. Without this, a copy
+                # that went stale-by-TTL (reverify re-downloads identical bytes
+                # → status 'current') stayed stale forever and every read kept
+                # paying the live download instead of ever trusting the copy.
+                now = datetime.now(timezone.utc)
+                # Same proof backfills formula sidecars for datasets materialized
+                # before they existed — the bytes are in hand right here, so the
+                # natural re-download cycle (reverify / JIT pull / re-ingest)
+                # heals pre-fix datasets one touch at a time. The existence check
+                # makes this free after the first heal.
+                missing_sidecar = [
+                    r
+                    for r in existing
+                    if not _formula_sidecar_path(r.parquet_path).exists()
+                ]
+                if missing_sidecar:
+                    try:
+                        heal_map = _extract_formula_map(content, ext)
+                    except Exception as heal_err:  # noqa: BLE001 — sidecar is additive
+                        logger.debug(f"formula sidecar backfill failed for {file_name}: {heal_err}")
+                        heal_map = {}
+                    for row in missing_sidecar:
+                        _write_formula_sidecar(
+                            Path(row.parquet_path),
+                            row.entity_name,
+                            heal_map.get(row.entity_name, {}),
+                        )
+                    logger.info(
+                        f"sheet datasets: backfilled {len(missing_sidecar)} formula "
+                        f"sidecar(s) for {file_name}"
+                    )
+                for row in existing:
+                    row.ingested_at = now
+                    if lineage_doc_id and not str(
+                            row.source_document_id or "").strip():
+                        row.source_document_id = lineage_doc_id
+                db.commit()
+                return {
+                    "status": "current",
+                    "content_hash": content_hash,
+                    "datasets": [_entry_to_dict(r) for r in existing],
+                    "repaired": 0,
+                }
+        else:
+            # A version tombstone is terminal: recreating the same content as
+            # active would make a refused/replayed ingest look current again.
+            tombstone = (
+                db.query(DatasetEntry)
+                .filter(
+                    DatasetEntry.source_kind == "file",
+                    DatasetEntry.source == source,
+                    DatasetEntry.external_id == file_key,
+                    DatasetEntry.content_hash == content_hash,
+                    DatasetEntry.status == "removed",
+                )
+                .first()
+            )
+            if tombstone is not None:
+                return {
+                    "status": "skipped",
+                    "reason": "source_document_removed",
+                    "source_document_id": (
+                        str(tombstone.source_document_id or "") or None),
+                }
+
+    if existing_snapshots is not None:
+        return _repair_existing_xlsx_rows(
+            content=content,
+            ext=ext,
+            file_name=file_name,
+            source=source,
+            workspace_id=ws_id,
+            file_key=file_key,
+            content_hash=content_hash,
+            lineage_doc_id=lineage_doc_id,
+            snapshots=existing_snapshots,
         )
-        if tombstone is not None:
-            return {
-                "status": "skipped",
-                "reason": "source_document_removed",
-                "source_document_id": (
-                    str(tombstone.source_document_id or "") or None),
-            }
 
     try:
         frames = _extract_sheet_frames(content, ext, file_name)
@@ -1628,6 +2144,8 @@ def materialize_sheet_bytes_sync(
 
     from core.models import DatasetEntry
 
+    stale_generations: List[str] = []
+    stale_protected: set = set()
     with _catalog_session() as db:
         for sheet_name, df in frames:
             # Per-sheet idempotency: a previous run may have crashed midway
@@ -1646,7 +2164,10 @@ def materialize_sheet_bytes_sync(
             if already:
                 coverage = _frame_coverage(df)
                 if not (_entry_to_dict(already).get("coverage") or {}).get("known"):
-                    already.columns_json = _column_schema_json(df, coverage)
+                    already.columns_json = _columns_json_with_retired(
+                        _column_schema_json(df, coverage),
+                        _retired_parquet_paths(already.columns_json),
+                    )
                     db.flush()
                 registered.append(_entry_to_dict(already))
                 if not _formula_sidecar_path(already.parquet_path).exists():
@@ -1733,15 +2254,13 @@ def materialize_sheet_bytes_sync(
         new_id_by_entity = {
             str(r.get("entity_name")): r["id"] for r in registered
         }
-        stale_paths: List[str] = []
         for old in older:
             old.status = "superseded"
             old.superseded_by = new_id_by_entity.get(str(old.entity_name))
         db.commit()
 
-        stale_paths = [
-            r.parquet_path
-            for r in db.query(DatasetEntry)
+        stale_rows = (
+            db.query(DatasetEntry)
             .filter(
                 DatasetEntry.source_kind == "file",
                 DatasetEntry.source == source,
@@ -1751,24 +2270,25 @@ def materialize_sheet_bytes_sync(
             .order_by(DatasetEntry.ingested_at.desc())
             .offset(_VERSIONS_TO_KEEP)
             .all()
-        ]
-        if stale_paths:
+        )
+        stale_ids = [str(r.id) for r in stale_rows]
+        for r in stale_rows:
+            for raw in _row_artifact_generations(r):
+                if raw not in stale_generations:
+                    stale_generations.append(raw)
+        if stale_ids:
             (
                 db.query(DatasetEntry)
-                .filter(DatasetEntry.parquet_path.in_(stale_paths))
+                .filter(DatasetEntry.id.in_(stale_ids))
                 .delete(synchronize_session=False)
+            )
+            stale_protected = _protected_artifact_paths(
+                db, exclude_row_ids=set(stale_ids),
             )
             db.commit()
 
-    for path in stale_paths:
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
-        try:
-            os.unlink(str(_formula_sidecar_path(path)))
-        except OSError:
-            pass
+    if stale_generations:
+        _unlink_artifact_files(stale_generations, stale_protected)
 
     # Race closure: the document can be deleted while this copy is parsing
     # (the delete probe may run before the first row exists). Re-check the
@@ -3940,7 +4460,9 @@ def gc_workspace_datasets_sync(workspace_id: str, max_store_bytes: Optional[floa
     if max_store_bytes is None:
         max_store_bytes = _max_store_bytes()
     now = datetime.now(timezone.utc)
-    evicted = 0
+    evicted_rows: List[Any] = []
+    evicted_generations: List[str] = []
+    evicted_protected: set = set()
     with _catalog_session() as db:
         # ``removed`` rows are lineage tombstones (metadata only; their
         # Parquet copies are already gone). Evicting them would erase the
@@ -3955,10 +4477,13 @@ def gc_workspace_datasets_sync(workspace_id: str, max_store_bytes: Optional[floa
         )
 
         def _size(r) -> int:
-            try:
-                return os.path.getsize(r.parquet_path)
-            except OSError:
-                return 0
+            size = 0
+            for raw in _row_artifact_generations(r):
+                try:
+                    size += os.path.getsize(raw)
+                except OSError:
+                    pass
+            return size
 
         def _evictable(r) -> bool:
             ing = _parse_dt(r.ingested_at)
@@ -3967,18 +4492,12 @@ def gc_workspace_datasets_sync(workspace_id: str, max_store_bytes: Optional[floa
         total = sum(_size(r) for r in rows)
 
         def _evict(r) -> None:
-            nonlocal total, evicted
+            nonlocal total
             total -= _size(r)
-            try:
-                os.unlink(r.parquet_path)
-            except OSError:
-                pass
-            try:
-                os.unlink(str(_formula_sidecar_path(r.parquet_path)))
-            except OSError:
-                pass
-            db.delete(r)
-            evicted += 1
+            for raw in _row_artifact_generations(r):
+                if raw not in evicted_generations:
+                    evicted_generations.append(raw)
+            evicted_rows.append(r)
 
         if total > max_store_bytes:
             superseded = sorted(
@@ -3998,8 +4517,19 @@ def gc_workspace_datasets_sync(workspace_id: str, max_store_bytes: Optional[floa
                 if total <= max_store_bytes:
                     break
                 _evict(r)
+        if evicted_rows:
+            evicted_ids = {str(r.id) for r in evicted_rows}
+            for r in evicted_rows:
+                db.delete(r)
+            db.flush()
+            evicted_protected = _protected_artifact_paths(
+                db, exclude_row_ids=evicted_ids,
+            )
         db.commit()
 
+    if evicted_generations:
+        _unlink_artifact_files(evicted_generations, evicted_protected)
+    evicted = len(evicted_rows)
     orphans = _cleanup_tmp_files()
     if evicted or orphans:
         logger.info(
