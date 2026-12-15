@@ -11478,34 +11478,68 @@ class BYOKHandler:
                     _forced_pool = []
                     for _fp, _fm in _guard_ok:
                         _local = (self._local_routes or {}).get(_fm) or {}
+                        _owned_local = (
+                            _local.get("provider_key") == _fp)
+                        if _owned_local:
+                            # Declared local limits/flags are authoritative for
+                            # this workspace-owned exact route; shared pricing
+                            # caches are keyed by model only and can belong to
+                            # another provider or carry stale limits.
+                            _context_window = _local.get("context_window")
+                            if _context_window is None:
+                                _context_window = _local.get(
+                                    "max_input_tokens")
+                            _max_output_tokens = _local.get(
+                                "max_output_tokens")
+                            if _max_output_tokens is None:
+                                _max_output_tokens = _local.get(
+                                    "max_tokens")
+                            _supports_structured = _local.get(
+                                "supports_structured", True)
+                            _supports_tools = _local.get(
+                                "supports_tools", True)
+                            _quality = int(round(float(
+                                _local.get("quality_score") or 0.0) * 100.0))
+                        else:
+                            _context_window = self._route_context_window(
+                                _fp, _fm)
+                            _max_output_tokens = self._route_output_cap(
+                                _fp, _fm)
+                            _supports_structured = True
+                            _supports_tools = True
+                            _quality = get_quality_score(_fm)
                         _forced_pool.append({
                             "provider": _fp, "model": _fm,
-                            "quality": (
-                                int(round(float(
-                                    _local.get("quality_score") or 0.0)
-                                    * 100.0))
-                                if _local else get_quality_score(_fm)),
+                            "quality": _quality,
                             "cost": 0.0,
-                            "supports_structured": True,
-                            "supports_tools": True,
+                            "context_window": _context_window,
+                            "max_output_tokens": _max_output_tokens,
+                            "supports_structured": _supports_structured,
+                            "supports_tools": _supports_tools,
                         })
                     _forced_selection = select_profile_candidates(
                         _capability, _forced_pool,
                         evidence=_forced_evidence,
                         preference=capability_preference)
-                    _allowed_routes = {
+                    _allowed_routes = [
                         (c["provider"], c["model"])
-                        for c in _forced_selection["ranked"]}
+                        for c in _forced_selection["ranked"]]
+                    _allowed_route_set = set(_allowed_routes)
                     _guard_ok = [
                         (p, m) for p, m in _guard_ok
-                        if (p, m) in _allowed_routes]
+                        if (p, m) in _allowed_route_set]
                     record_capability_decision({
                         "event": "forced_candidates",
                         "profile": _capability.metadata(),
                         "outcome": (
                             "selected" if _guard_ok else "no_suitable"),
-                        "candidates": [list(r) for r in _forced_pool],
-                        "allowed": [list(r) for r in _allowed_routes],
+                        "candidates": [
+                            [c["provider"], c["model"]]
+                            for c in _forced_pool],
+                        "allowed": [
+                            [p, m] for p, m in _allowed_routes],
+                        "excluded": list(
+                            _forced_selection.get("excluded") or []),
                         "workspace_id": self.workspace_id or "default",
                         "tenant_id": self.tenant_id or "default",
                     })
