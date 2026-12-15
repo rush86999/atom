@@ -291,6 +291,10 @@ function isDecimalString(value: string): boolean {
   return /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim());
 }
 
+function isPlainNonNegativeAmount(value: string): boolean {
+  return /^\d+(?:\.\d{1,2})?$/.test(value.trim());
+}
+
 function isNonNegativeNumber(value: string): boolean {
   const text = value.trim();
   if (!text) return false;
@@ -1328,6 +1332,9 @@ export function AssignmentPanel({
   const [requesterQuoteCurrency, setRequesterQuoteCurrency] = useState("");
   const [requesterQuoteCurrencyConfirmed, setRequesterQuoteCurrencyConfirmed] =
     useState(false);
+  const [requesterQuoteFreight, setRequesterQuoteFreight] = useState("");
+  const [requesterQuoteBeforeTax, setRequesterQuoteBeforeTax] =
+    useState(false);
   const [quoteFreight, setQuoteFreight] = useState("");
   const [quoteTax, setQuoteTax] = useState("");
   const [quoteUseSourcePrices, setQuoteUseSourcePrices] = useState(false);
@@ -1812,6 +1819,15 @@ export function AssignmentPanel({
     Boolean(catalogQuotePriceSource)
     && catalogQuoteSourceColumns.length > 0
     && !catalogQuoteHasClearCurrencyColumn;
+  const catalogQuoteSelectedSourceKeys = employeeSourceKeys.join("|");
+  const catalogQuoteFreightValue = requesterQuoteFreight.trim();
+  const catalogQuoteFreightReady = !catalogQuoteFreightValue
+    || isPlainNonNegativeAmount(catalogQuoteFreightValue);
+  const catalogQuoteGuidedTermsProvided =
+    Boolean(catalogQuoteFreightValue) || requesterQuoteBeforeTax;
+  const catalogQuoteTermsMixed = catalogQuoteActive
+    && catalogQuoteGuidedTermsProvided
+    && Boolean(teachingTerms.trim());
   const catalogQuoteLinesComplete = requesterQuoteLines.length > 0
     && requesterQuoteLines.every((line) =>
       isDecimalString(line.quantity) && isQuoteLineComplete(line, false));
@@ -1824,6 +1840,8 @@ export function AssignmentPanel({
     && catalogQuoteCurrencyReady;
   const catalogQuoteReady = catalogQuoteHasOneSource
     && catalogQuoteLinesReady
+    && catalogQuoteFreightReady
+    && !catalogQuoteTermsMixed
     && (!catalogQuoteCurrencyConfirmationRequired
       || requesterQuoteCurrencyConfirmed);
   const requestedOutput = !employeeInventoryQuantityChosen
@@ -1838,10 +1856,16 @@ export function AssignmentPanel({
 
   useEffect(() => {
     setRequesterQuoteCurrencyConfirmed(false);
+    setRequesterQuoteFreight("");
+    setRequesterQuoteBeforeTax(false);
   }, [
     catalogQuoteEnabled,
     catalogQuotePriceSourceKey,
+    catalogQuoteSelectedSourceKeys,
     requesterQuoteCurrency,
+    startDraft.employeeDecides,
+    startDraft.discover,
+    employeeInventoryQuantityChosen,
   ]);
 
   useEffect(() => {
@@ -1888,8 +1912,14 @@ export function AssignmentPanel({
               : !catalogQuoteLinesComplete || !catalogQuoteCurrencyReady
                 ? "Complete item ID, quantity, unit, and price basis for every "
                   + "requester quote line, and enter a three-letter currency."
-                : "Confirm that the entered quote currency also applies to "
-                  + "the selected price-list prices."
+                : !catalogQuoteFreightReady
+                  ? "Enter freight as a nonnegative amount with up to two "
+                    + "decimal places, or leave it blank."
+                  : catalogQuoteTermsMixed
+                    ? "Clear either the guided freight/tax fields or the "
+                      + "Advanced teaching terms JSON before starting."
+                    : "Confirm that the entered quote currency also applies to "
+                      + "the selected price-list prices."
         );
         setBusy(false);
         return;
@@ -1934,6 +1964,15 @@ export function AssignmentPanel({
           setBusy(false);
           return;
         }
+      }
+      if (catalogQuoteActive && catalogQuoteGuidedTermsProvided) {
+        parsedTeachingTerms = {
+          currency: requesterQuoteCurrency.trim().toUpperCase(),
+          ...(catalogQuoteFreightValue
+            ? { freight: catalogQuoteFreightValue }
+            : {}),
+          ...(requesterQuoteBeforeTax ? { tax_basis: "none" } : {}),
+        };
       }
       const taskContext = {
         ...(businessContext.trim()
@@ -2047,6 +2086,9 @@ export function AssignmentPanel({
         setRequesterQuoteLines([emptyQuoteLine()]);
         setRequesterQuoteCurrency("");
         setRequesterQuoteCurrencyConfirmed(false);
+        setRequesterQuoteFreight("");
+        setRequesterQuoteBeforeTax(false);
+        if (catalogQuoteActive) setTeachingTerms("");
         setSelected(result.run_id);
         await refreshList();
         await refreshDetail(result.run_id);
@@ -3462,6 +3504,53 @@ export function AssignmentPanel({
                     </span>
                   </label>
                 ) : null}
+                {catalogQuoteActive ? (
+                  <div className="space-y-1">
+                    <p>
+                      Freight is optional and uses the confirmed quote currency.
+                      Leave freight blank when it comes from the workbook or
+                      needs mentor review; blank freight does not mean zero.
+                      Leave Quote before tax unchecked unless the quote is
+                      explicitly before tax; unchecked does not mean no tax.
+                    </p>
+                    <label className="block">
+                      <span>Confirmed freight amount (optional)</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={requesterQuoteFreight}
+                        onChange={(e) =>
+                          setRequesterQuoteFreight(e.target.value)}
+                        placeholder="Freight amount (optional)"
+                        className="w-full rounded border px-1.5 py-1"
+                        aria-label="Confirmed freight amount"
+                        data-testid="assignment-catalog-quote-freight"
+                      />
+                    </label>
+                    {!catalogQuoteFreightReady ? (
+                      <p
+                        className="text-rose-700"
+                        role="alert"
+                        data-testid="assignment-catalog-quote-freight-error"
+                      >
+                        Enter freight as a nonnegative amount with up to two
+                        decimal places (for example 0 or 20.00), or leave it
+                        blank.
+                      </p>
+                    ) : null}
+                    <label className="flex items-start gap-1">
+                      <input
+                        type="checkbox"
+                        checked={requesterQuoteBeforeTax}
+                        onChange={(e) =>
+                          setRequesterQuoteBeforeTax(e.target.checked)}
+                        aria-label="Quote before tax"
+                        data-testid="assignment-catalog-quote-before-tax"
+                      />
+                      <span>Quote before tax</span>
+                    </label>
+                  </div>
+                ) : null}
                 {!catalogQuoteHasOneSource ? (
                   <p
                     className="text-rose-700"
@@ -3500,15 +3589,45 @@ export function AssignmentPanel({
           aria-label="Business context"
           data-testid="assignment-context-input"
         />
-        <textarea
-          value={teachingTerms}
-          onChange={(e) => setTeachingTerms(e.target.value)}
-          placeholder='Taught terms JSON (optional, e.g. {"currency":"USD","freight":"20.00","tax_basis":"none"})'
-          rows={2}
-          className="w-full rounded border px-1.5 py-1"
-          aria-label="Teaching terms"
-          data-testid="assignment-teaching-terms-input"
-        />
+        {catalogQuoteActive ? (
+          <details className="rounded border px-1.5 py-1">
+            <summary>Advanced terms (optional)</summary>
+            <p>
+              Use custom teaching terms JSON instead of the guided freight and
+              Quote before tax fields. Do not combine both. Leave this blank to
+              omit unconfirmed freight or tax assumptions.
+            </p>
+            <textarea
+              value={teachingTerms}
+              onChange={(e) => setTeachingTerms(e.target.value)}
+              placeholder='Taught terms JSON (optional, e.g. {"currency":"USD","freight":"20.00","tax_basis":"none"})'
+              rows={2}
+              className="w-full rounded border px-1.5 py-1"
+              aria-label="Teaching terms"
+              data-testid="assignment-teaching-terms-input"
+            />
+          </details>
+        ) : (
+          <textarea
+            value={teachingTerms}
+            onChange={(e) => setTeachingTerms(e.target.value)}
+            placeholder='Taught terms JSON (optional, e.g. {"currency":"USD","freight":"20.00","tax_basis":"none"})'
+            rows={2}
+            className="w-full rounded border px-1.5 py-1"
+            aria-label="Teaching terms"
+            data-testid="assignment-teaching-terms-input"
+          />
+        )}
+        {catalogQuoteActive && catalogQuoteTermsMixed ? (
+          <p
+            className="text-rose-700"
+            role="alert"
+            data-testid="assignment-guided-terms-mix-error"
+          >
+            Guided freight and Quote before tax cannot be combined with
+            Advanced teaching terms JSON. Clear one of them before starting.
+          </p>
+        ) : null}
         <div className="grid grid-cols-2 gap-1">
           <input
             value={qualification}

@@ -262,6 +262,27 @@ currency differs, verify the source and terms. If the workbook changed,
 select the current version and check the mapping again. Keep the earlier
 assignment as a review record.
 
+### Let the employee prepare a catalog quote
+
+Try this on a fictional price sheet before using business data. A hosted
+model may receive worksheet names and sample values. Check that your
+workspace permits this and that the provider is approved for the task.
+
+1. In **Assignments**, select one worksheet. Use a test item called
+   `WIDGET-1` with a selling price of USD 50 per unit.
+2. Enable **Let the employee decide the next supported work**, then
+   **Catalog quote**. Choose **Document + total reply**.
+3. Enter `WIDGET-1`, quantity `2`, unit `each`, the selling price basis
+   and `USD`. Confirm the price list currency only if you have checked it.
+4. Enter `5.00` for freight and select **Quote before tax**. Start the
+   assignment. Check that the document and unsent reply show **USD 105.00**
+   for two units at USD 50 each plus USD 5 freight.
+
+For a real quote, leave freight blank when it needs review. Enter zero only
+when you have confirmed there is no freight charge. A before-tax quote
+does not establish that a customer is tax exempt. Check the source row,
+quantity, currency and freight calculation before using the draft.
+
 ### Check units and selling terms
 
 When the sheet lists a selling unit, pack size or price basis, compare those fields with the requested quote. A price for a case of 12 cannot be used as the price for one item. Atom does not divide a case price or convert units for you.
