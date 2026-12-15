@@ -608,9 +608,19 @@ _COMPACT_QUOTE_REQUEST = create_model(
     reason=(_CompactExplanation, ""),
 )
 
+_COMPACT_REVIEWED_QUANTITY_REQUEST = create_model(
+    "CompactReviewedQuantityCalculationRequest",
+    __config__=ConfigDict(extra="forbid"),
+    operation=(Literal["reviewed_quantity_calculation"],
+               "reviewed_quantity_calculation"),
+    source_step_id=(str, Field(min_length=1, max_length=80)),
+    reason=(_CompactExplanation, ""),
+)
+
 _COMPACT_REQUEST_MODELS = {
     "invoice_reconciliation": _COMPACT_INVOICE_REQUEST,
     "quote_calculation": _COMPACT_QUOTE_REQUEST,
+    "reviewed_quantity_calculation": _COMPACT_REVIEWED_QUANTITY_REQUEST,
 }
 
 
@@ -868,12 +878,23 @@ def _compact_single_request_context(
         work_request=(Optional[request_model], None),
         clarification=(Optional[ClarificationProposal], None),
     )
+    reviewed_quantity = []
+    seen_reviewed = set()
+    for item in entry.get("reviewed_quantity") or []:
+        if not isinstance(item, Mapping):
+            continue
+        choice_id = str(item.get("step_id") or "").strip()
+        if not choice_id or choice_id in seen_reviewed:
+            continue
+        seen_reviewed.add(choice_id)
+        reviewed_quantity.append({"step_id": choice_id})
     payload = {
         "objective": str(context.get("objective") or "")[:1000],
         "operation": operation,
         "requirement": requirement,
         "evidence": evidence[:8],
         "roles": entry.get("roles") or {},
+        "reviewed_quantity": reviewed_quantity,
         "allowed_step_ids": sorted(relevant_ids),
         "known_identities": entry.get("known_identities") or {},
         "teaching_terms": _scalar_teaching_terms(context),
@@ -891,6 +912,13 @@ def _compact_single_request_context(
             "matches, return clarify for the exact missing record. Do not "
             "supply field maps or an evidence array; the compiler resolves "
             "the accepted default field names and binds the role step IDs.\n"
+        )
+    elif operation == "reviewed_quantity_calculation":
+        operation_rule = (
+            "Set source_step_id to one exact applied reviewed-formula step ID "
+            "from reviewed_quantity. The shared durable resolver and compiler "
+            "resolve the current approval and remaining calculation details; "
+            "do not supply a role, unit, lesson, value or proof.\n"
         )
     elif operation == "quote_calculation":
         operation_rule = (
@@ -1339,6 +1367,11 @@ def _adaptation_prompt(
             "- freight/tax/currency authority_ref is the taught TERM KEY "
             "(for example 'freight', 'tax_basis'), never the term value or a "
             "free-form label; the compiler resolves and compares it.\n"
+            "- For reviewed_quantity_calculation, bind source_step_id to an "
+            "applied reviewed-formula evidence step; the shared durable "
+            "resolver and compiler resolve the current approval and "
+            "remaining calculation details. Do not supply a role, unit, "
+            "lesson, value or proof.\n"
             "- For invoice_reconciliation, bind invoice/purchase order/"
             "receiving step IDs to context.evidence_results entries whose "
             "business_role is invoice/purchase_order/receiving. Put those "
@@ -2190,6 +2223,14 @@ async def propose_adaptation(
                     if selected_compact:
                         normalized = _bind_compact_observations(
                             normalized, selected_compact)
+                    elif (
+                        isinstance(normalized.get("work_request"), Mapping)
+                        and normalized["work_request"].get("operation") == (
+                            "reviewed_quantity_calculation")
+                        and not normalized.get("observation_ids")
+                    ):
+                        normalized = _bind_compact_observations(
+                            normalized, {"observation_ids": []})
                     proposal = AdaptationProposal.model_validate(normalized)
                     errors = _adaptation_errors(proposal, assignment, context)
                     first_errors = list(errors)
@@ -2275,6 +2316,18 @@ async def propose_adaptation(
                         if repaired is not None:
                             try:
                                 repaired_norm = _normalize(repaired)
+                                if (
+                                    isinstance(
+                                        repaired_norm.get("work_request"),
+                                        Mapping)
+                                    and repaired_norm["work_request"].get(
+                                        "operation") == (
+                                            "reviewed_quantity_calculation")
+                                    and not repaired_norm.get("observation_ids")
+                                ):
+                                    repaired_norm = _bind_compact_observations(
+                                        repaired_norm,
+                                        {"observation_ids": []})
                                 repaired_prop = AdaptationProposal.model_validate(
                                     repaired_norm)
                                 repair_errors = _adaptation_errors(
