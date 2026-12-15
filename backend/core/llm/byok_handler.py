@@ -8025,7 +8025,6 @@ class BYOKHandler:
             if policy is not None:
                 ranked_options = policy.filter_routes(ranked_options)
             if ranked_options:
-                logger.info(f"BPC Ranking Successful for {getattr(complexity, 'value', complexity)}: Top model {ranked_options[0][1]} (Value: {candidates[0]['value_score']:.2f})")
                 # Hand the ranking-stage skips to the correlated exhaustion
                 # record (best-effort attr: concurrent rankings may interleave
                 # — the record is diagnostic, slight cross-talk is acceptable
@@ -8034,8 +8033,34 @@ class BYOKHandler:
                 if _capability_order:
                     ranked_options.sort(key=lambda route: _capability_order.get(
                         tuple(route), 10**9))
-                return AwaitableResult(
-                    self._reconcile_ranked_routes(ranked_options))
+                reconciled = self._reconcile_ranked_routes(ranked_options)
+                try:
+                    _ranked_routes = {tuple(route) for route in reconciled}
+                    _pair = self._preference_pair()
+                    if _pair is not None and tuple(_pair) in _ranked_routes:
+                        _preferred = self._apply_preferred_route(
+                            reconciled, requires_tools=requires_tools,
+                            requires_structured=requires_structured,
+                            estimated_tokens=estimated_tokens)
+                        if all(tuple(route) in _ranked_routes
+                               for route in _preferred):
+                            reconciled = _preferred
+                except Exception as _pref_err:  # noqa: BLE001 — preference is additive
+                    logger.debug("preferred-route reorder skipped: %r", _pref_err)
+                if reconciled:
+                    _top = tuple(reconciled[0])
+                    _top_candidate = next(
+                        (c for c in candidates
+                         if (c["provider"], c["model"]) == _top), None)
+                    _top_value = (
+                        f"{_top_candidate['value_score']:.2f}"
+                        if _top_candidate is not None else "n/a")
+                    logger.info(
+                        f"BPC Ranking Successful for "
+                        f"{getattr(complexity, 'value', complexity)}: "
+                        f"Top route {_top[0]}/{_top[1]} "
+                        f"(Value: {_top_value})")
+                return AwaitableResult(reconciled)
                 
         except Exception as e:
             logger.debug(f"BPC ranking failed, falling back to static mapping: {e}")
