@@ -1224,16 +1224,18 @@ export default function CanvasDetailPage() {
             || (feedbackAgentId && agentFeedbackIntent.hasPending())) return;
         feedbackGestureLock.current = scope;
         setFeedbackGestureBusy(scope);
-        const recordRouterFeedback = async () => {
+        const recordRouterFeedback = async (): Promise<"recorded" | "disabled" | "unknown"> => {
             try {
                 const { apiClient } = await import("../../lib/api-client");
-                await apiClient.post("/api/chat/feedback", {
+                const { data } = await apiClient.post("/api/chat/feedback", {
                     message_id: msg.id, feedback: type, comment, model: msg.model ?? undefined,
                     provider: msg.provider ?? undefined, session_id: chatSessionId ?? undefined,
                     reasoning: msg.reasoning || undefined,
                 }, { retry: false });
-                return true;
-            } catch { return false; }
+                if (data?.success === true && data?.recorded === true) return "recorded";
+                if (data?.recorded === false && data?.reason === "learning_router_disabled") return "disabled";
+                return "unknown";
+            } catch { return "unknown"; }
         };
         try {
             if (!comment && msg.feedback === type) {
@@ -1263,13 +1265,14 @@ export default function CanvasDetailPage() {
                 void recordRouterFeedback();
                 return;
             }
-            const routingRecorded = await recordRouterFeedback();
+            const routingResult = await recordRouterFeedback();
             if (trainingFeedbackScope.current !== scope) return;
-            if (!feedbackAgentId && routingRecorded)
+            if (!feedbackAgentId && routingResult === "recorded")
                 setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, feedback: type } : m));
             setFeedbackNotice(feedbackAgentId ? "Agent feedback recorded."
-                : routingRecorded ? "Model-routing feedback recorded. No agent training feedback was submitted."
-                  : "Model-routing confirmation is unavailable. No agent feedback was submitted.");
+                : routingResult === "recorded" ? "Model-routing feedback recorded. No agent training feedback was submitted."
+                  : routingResult === "disabled" ? "Model-routing feedback is turned off. No agent feedback was submitted."
+                    : "Model-routing confirmation is unavailable. No agent feedback was submitted.");
         } finally {
             if (feedbackGestureLock.current === scope) {
                 feedbackGestureLock.current = null;

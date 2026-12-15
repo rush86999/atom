@@ -1434,6 +1434,44 @@ describe("CanvasDetailPage", () => {
     );
   });
 
+  test.each([
+    ["learning router disabled", { success: true, recorded: false, reason: "learning_router_disabled" }, false, /turned off/i],
+    ["legacy success without recorded flag", { success: true }, false, null],
+    ["success false with recorded true", { success: false, recorded: true }, false, null],
+    ["recorded success", { success: true, recorded: true }, true, "Model-routing feedback recorded."],
+  ])("feedback: standalone thumbs up %s", async (_case, response, highlighted, expectedNotice) => {
+    const fallback = mockPost.getMockImplementation();
+    mockPost.mockImplementation((url: string, body: any, config: any) => {
+      if (url === "/api/chat/feedback") return Promise.resolve({ data: response });
+      return fallback!(url, body, config);
+    });
+    render(<CanvasDetailPage />);
+    await waitFor(() => expect(screen.getByTestId("canvas-panel")).toBeInTheDocument());
+
+    await sendChatMessage("add a row");
+    await waitFor(() => expect(screen.getByText("I added a row.")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByLabelText("Thumbs up"));
+
+    await waitFor(() =>
+      expect(mockPost).toHaveBeenCalledWith(
+        "/api/chat/feedback",
+        expect.objectContaining({ feedback: "thumbs_up" }),
+        { retry: false }
+      )
+    );
+    await waitFor(() => expect(screen.getByTestId("canvas-feedback-notice")).toBeInTheDocument());
+    const notice = screen.getByTestId("canvas-feedback-notice");
+    const thumbSvg = screen.getByLabelText("Thumbs up").querySelector("svg");
+    if (highlighted) {
+      expect(thumbSvg).toHaveClass("text-green-500");
+    } else {
+      expect(thumbSvg).not.toHaveClass("text-green-500");
+      expect(notice).not.toHaveTextContent(/feedback (?:is |was |has been )?recorded/i);
+    }
+    if (expectedNotice) expect(notice).toHaveTextContent(expectedNotice);
+  });
+
   function provideVerifiedAgentFeedback() {
     const fallback = mockPost.getMockImplementation();
     mockPost.mockImplementation((url: string, body: any, config: any) => {
@@ -1582,6 +1620,7 @@ describe("CanvasDetailPage", () => {
   test("feedback: clicking the chosen thumb again clears it without re-sending", async () => {
     const fallback = mockPost.getMockImplementation();
     mockPost.mockImplementation((url: string, body: any, config: any) => {
+      if (url === '/api/chat/feedback') return Promise.resolve({ data: { success: true, recorded: true } });
       if (url.endsWith('/chat-feedback/clear')) return Promise.resolve({ data: {
         success: true, changed: true, cleared: true,
         operation_id: config.params.operation_id, audit_id: config.params.operation_id,
@@ -1615,6 +1654,7 @@ describe("CanvasDetailPage", () => {
   test("feedback: uncertain clear keeps the choice and uses original GET recovery", async () => {
     const fallback = mockPost.getMockImplementation();
     mockPost.mockImplementation((url: string, body: any, config: any) => {
+      if (url === '/api/chat/feedback') return Promise.resolve({ data: { success: true, recorded: true } });
       if (url.endsWith('/chat-feedback/clear')) return Promise.reject({ response: { status: 503,
         data: { detail: { verification: { effect: 'unknown' } } } } });
       return fallback!(url, body, config);
