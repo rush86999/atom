@@ -6773,6 +6773,46 @@ test("assignment review shows the workbook formula and inputs", async () => {
   expect(proof).toHaveTextContent("Cell: B2 · Role: reference · Value: 0.6");
   expect(proof).toHaveTextContent("Cell: M4 · Role: input · Value: 165");
   expect(proof).toHaveTextContent("revision-1");
+  expect(proof).not.toHaveTextContent("Stored workbook value");
+});
+
+test("assignment review displays a stored zero workbook value", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.steps[0].formula_proof = {
+    cell: "Rates!R4",
+    formula: "=$B$2*M4",
+    computation: "12.0",
+    cached_value: "0",
+    workbook_revision: "revision-1",
+    dependencies: [],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-formula-proof-doc");
+  fireEvent.click(within(proof).getByText("Formula source"));
+  expect(proof).toHaveTextContent("Computed value: 12.0");
+  expect(proof).toHaveTextContent("Stored workbook value: 0");
+});
+
+test("assignment review shows differing stored and recomputed strings verbatim", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.steps[0].formula_proof = {
+    cell: "Rates!R4",
+    formula: "=$B$2*M4",
+    computation: "0.30000000000000004",
+    cached_value: "0.3",
+    workbook_revision: "revision-1",
+    dependencies: [],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-formula-proof-doc");
+  fireEvent.click(within(proof).getByText("Formula source"));
+  expect(proof).toHaveTextContent("Computed value: 0.30000000000000004");
+  expect(proof).toHaveTextContent("Stored workbook value: 0.3");
+  expect(proof).toHaveTextContent("Atom uses the computed value for calculations.");
 });
 
 
