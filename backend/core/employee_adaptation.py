@@ -609,6 +609,25 @@ _COMPACT_QUOTE_REQUEST = create_model(
     reason=(_CompactExplanation, ""),
 )
 
+# When immutable quote_lines supply demand, the compact contract is catalog
+# only and never exposes a model-authored quantity field. Wide schemas use
+# this model directly; small schemas narrow its column fields below.
+_COMPACT_CATALOG_QUOTE_REQUEST = create_model(
+    "CompactQuoteCalculationRequest",
+    __config__=ConfigDict(extra="forbid"),
+    operation=(Literal["quote_calculation"], "quote_calculation"),
+    mode=(Literal["catalog"], "catalog"),
+    source_step_id=(str, Field(min_length=1, max_length=80)),
+    item_id=(str, Field(min_length=1, max_length=120)),
+    unit_price=(str, Field(min_length=1, max_length=120)),
+    currency=(Optional[str], None),
+    category=(Optional[str], None),
+    freight_ref=(str, "freight"),
+    tax_basis=(Literal["none", "rate", "amount"], "none"),
+    tax_ref=(str, "tax_basis"),
+    reason=(_CompactExplanation, ""),
+)
+
 _COMPACT_REVIEWED_QUANTITY_REQUEST = create_model(
     "CompactReviewedQuantityCalculationRequest",
     __config__=ConfigDict(extra="forbid"),
@@ -790,6 +809,13 @@ def _compact_single_request_context(
     request_model = _COMPACT_REQUEST_MODELS.get(operation)
     if request_model is None:
         return None
+    has_quote_lines = bool(
+        operation == "quote_calculation" and context.get("quote_lines"))
+    if has_quote_lines:
+        # Immutable quote_lines own demand. Even when the evidence schema is
+        # too wide to publish as exact column literals, catalog is the only
+        # mode and there is no quantity field to author.
+        request_model = _COMPACT_CATALOG_QUOTE_REQUEST
     entry = next((
         item for item in context.get("available_business_operations") or []
         if isinstance(item, Mapping)
@@ -853,16 +879,18 @@ def _compact_single_request_context(
             # The compact prompt exposes the full small schema. Publish the
             # same exact names in the wire contract, never values from cells.
             column = Literal[columns]
+            narrowed = {
+                "source_step_id": (Literal[source["step_id"]], ...),
+                "item_id": (column, ...),
+                "unit_price": (column, ...),
+                "category": (Optional[column], None),
+            }
+            if not has_quote_lines:
+                narrowed["quantity"] = (column, ...)
             request_model = create_model(
                 "CompactQuoteCalculationRequest",
-                __base__=_COMPACT_QUOTE_REQUEST,
-                source_step_id=(Literal[source["step_id"]], ...),
-                item_id=(column, ...),
-                quantity=(
-                    (Optional[column], None)
-                    if context.get("quote_lines") else (column, ...)),
-                unit_price=(column, ...),
-                category=(Optional[column], None),
+                __base__=request_model,
+                **narrowed,
             )
 
     compact_observations = [
@@ -1364,6 +1392,76 @@ def _adaptation_prompt(
             "arrives. Do not return retain while the objective is unresolved.\n"
             if context.get("missing_prerequisites") else "")
     )
+    if typed and context.get("quote_lines"):
+        quote_rule = (
+            "- For quote_calculation with quote_lines present, use "
+            "mode='catalog' with source_step_id naming one applied verified "
+            "read and price_lookup containing only exact item_column, "
+            "price_column and optional currency_column names. item_column is "
+            "the descriptive item/product column; price_column is a numeric "
+            "selling price column, never an internal acquisition or buy-side "
+            "price column. Omit "
+            "currency_column when the read has no standalone currency "
+            "column; the requester's confirmed_price_currency in context is "
+            "server-owned and must never be supplied or altered by the "
+            "model. Never supply quantity, infer demand from source "
+            "rows/weights, or guess numeric columns.\n"
+            "- Never supply a discount rate: the compiler extracts an "
+            "explicit rate and scope from accepted document evidence and the "
+            "calculator resolves applicability. Optionally set "
+            "discount_evidence_steps to the exact accepted document step ids "
+            "that govern the discount; omit it to let the compiler consider "
+            "every accepted document read.\n"
+        )
+    elif typed:
+        quote_rule = (
+            "- For workbook quote_calculation, columns values are exact "
+            "column NAMES from the evidence schema; never use cell values. "
+            "Map each semantic field to a DIFFERENT column with matching "
+            "meaning: item_id is the descriptive item/product column, "
+            "quantity is a numeric units/qty column, unit_price is a numeric "
+            "selling price column, never an internal acquisition or buy-side "
+            "price column. Inspect the "
+            "evidence schema and sample rows; never reuse one column for two "
+            "fields or map a text column to quantity/price. Never guess "
+            "numeric columns.\n"
+            "- If the accepted evidence includes a category/segment column, "
+            "map it to quote_calculation.columns.category when the objective "
+            "names scoped pricing. Never supply a discount rate: the compiler "
+            "extracts an explicit rate and scope from accepted document "
+            "evidence and the calculator resolves applicability. Optionally "
+            "set discount_evidence_steps to the exact accepted document "
+            "step ids that govern the discount; omit it to let the compiler "
+            "consider every accepted document read.\n"
+        )
+    else:
+        quote_rule = ""
+    operation_rule = (
+        "- freight/tax/currency authority_ref is the taught TERM KEY "
+        "(for example 'freight', 'tax_basis'), never the term value or a "
+        "free-form label; the compiler resolves and compares it.\n"
+        "- For reviewed_quantity_calculation, bind source_step_id to an "
+        "applied reviewed-formula evidence step; the shared durable "
+        "resolver and compiler resolve the current approval and "
+        "remaining calculation details. Do not supply a role, unit, "
+        "lesson, value or proof.\n"
+        "- For invoice_reconciliation, bind invoice/purchase order/"
+        "receiving step IDs to context.evidence_results entries whose "
+        "business_role is invoice/purchase_order/receiving. Put those "
+        "IDs only in invoice_step_id, purchase_order_step_id and "
+        "receiving_step_id. Omit the optional evidence array; the "
+        "compiler binds proof from those role IDs. Never bind "
+        "by numeric step order alone. If a role lists several accepted "
+        "candidates, choose the exact step whose identity fields match "
+        "the objective's named invoice and purchase order; do not ask "
+        "the user while a matching candidate exists. If none matches, "
+        "ask for the exact missing record.\n"
+        "For a split delivery, receiving_step_id remains the primary "
+        "receipt. additional_receipt_steps excludes the primary: "
+        "include there only the other confirmed receipts for this "
+        "delivery, all belonging to the same purchase order.\n"
+        if typed else ""
+    )
     return (
         "You are the accountable employee's adaptation reasoner. Choose the "
         "bounded response to the observation(s).\n"
@@ -1376,56 +1474,8 @@ def _adaptation_prompt(
         + decisions
         + "- Bind evidence by existing durable step_id. Do not invent rows, "
         "prices, totals, facts or authority.\n"
-        + (
-            "- For workbook quote_calculation, columns values are exact "
-            "column NAMES from the evidence schema; never use cell values. "
-            "Map each semantic field to a DIFFERENT column with matching "
-            "meaning: item_id is the descriptive item/product column, "
-            "quantity is a numeric units/qty column, unit_price is a numeric "
-            "price/cost column. Inspect the evidence schema and sample rows; "
-            "never reuse one column for two fields or map a text column to "
-            "quantity/price. When quote_lines is present, use mode='catalog' "
-            "with source_step_id naming one applied verified read and "
-            "price_lookup containing only exact item_column, price_column and "
-            "optional currency_column names. Omit currency_column when the "
-            "read has no standalone currency column; the requester's "
-            "confirmed_price_currency in context is server-owned and must "
-            "never be supplied or altered by the model. Never supply "
-            "quantity, infer demand from source rows/weights, or guess "
-            "numeric columns.\n"
-            "- If the accepted evidence includes a category/segment column, "
-            "map it to quote_calculation.columns.category when the objective "
-            "names scoped pricing. Never supply a discount rate: the compiler "
-            "extracts an explicit rate and scope from accepted document "
-            "evidence and the calculator resolves applicability. Optionally "
-            "set discount_evidence_steps to the exact accepted document "
-            "step ids that govern the discount; omit it to let the compiler "
-            "consider every accepted document read.\n"
-            "- freight/tax/currency authority_ref is the taught TERM KEY "
-            "(for example 'freight', 'tax_basis'), never the term value or a "
-            "free-form label; the compiler resolves and compares it.\n"
-            "- For reviewed_quantity_calculation, bind source_step_id to an "
-            "applied reviewed-formula evidence step; the shared durable "
-            "resolver and compiler resolve the current approval and "
-            "remaining calculation details. Do not supply a role, unit, "
-            "lesson, value or proof.\n"
-            "- For invoice_reconciliation, bind invoice/purchase order/"
-            "receiving step IDs to context.evidence_results entries whose "
-            "business_role is invoice/purchase_order/receiving. Put those "
-            "IDs only in invoice_step_id, purchase_order_step_id and "
-            "receiving_step_id. Omit the optional evidence array; the "
-            "compiler binds proof from those role IDs. Never bind "
-            "by numeric step order alone. If a role lists several accepted "
-            "candidates, choose the exact step whose identity fields match "
-            "the objective's named invoice and purchase order; do not ask "
-            "the user while a matching candidate exists. If none matches, "
-            "ask for the exact missing record.\n"
-            "For a split delivery, receiving_step_id remains the primary "
-            "receipt. additional_receipt_steps excludes the primary: "
-            "include there only the other confirmed receipts for this "
-            "delivery, all belonging to the same purchase order.\n"
-            if typed else ""
-        )
+        + quote_rule
+        + operation_rule
         + "- Do not invent source/action IDs or authority; do not remove "
         "criteria or budget.\n"
         + (
@@ -1840,6 +1890,10 @@ async def propose_adaptation(
         currency = str(work_request.get("currency") or "").strip()
         currency_column = ""
         mode = str(work_request.get("mode") or "workbook")
+        if context.get("quote_lines"):
+            # Nonempty immutable quote_lines always expand through the catalog
+            # branch, which has no quantity and never infers demand.
+            mode = "catalog"
         if mode == "catalog":
             for evidence in context.get("evidence_results") or []:
                 if evidence.get("step_id") != work_request.get("source_step_id"):
