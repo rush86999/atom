@@ -2792,6 +2792,366 @@ test("employee-decides starts objective-only work without a supplied DAG", async
   ));
 });
 
+test("employee catalog quote sends exact unique requester lines without prices or sends", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "catalog-price-list",
+    sheet: "Prices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "catalog-1",
+    source_version: "v1",
+    columns: ["Item", "Price", "Currency"],
+    numeric_columns: ["Price"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey(
+        "catalog-price-list", "Prices", "onedrive", "catalog-1",
+      ),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Prepare a catalog quote for the requested lines" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  expect(screen.queryByTestId("assignment-quote-item-id-0"))
+    .not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-employee-catalog-quote"))
+    .not.toBeChecked();
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  expect(screen.getByTestId("assignment-discover-checkbox")).toBeDisabled();
+
+  const start = screen.getByTestId("assignment-start-button");
+  const container = screen.getByTestId("assignment-catalog-quote-lines");
+  expect(container.textContent).toContain("Exact requester line entries");
+  expect(screen.queryByTestId(
+    "assignment-catalog-quote-confirmed-currency"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-quote-unit-price-0"))
+    .not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-quote-item-id-0")).toHaveValue("");
+  expect(screen.getByTestId("assignment-quote-quantity-0")).toHaveValue("");
+  expect(screen.getByTestId("assignment-quote-unit-0")).toHaveValue("");
+  expect(screen.getByTestId("assignment-quote-price-basis-0")).toHaveValue("");
+  expect(screen.getByTestId("assignment-quote-currency")).toHaveValue("");
+  expect(start).toBeDisabled();
+
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "2.5" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "contract" },
+  });
+  expect(start).toBeDisabled();
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  expect(start).toBeEnabled();
+
+  fireEvent.click(screen.getByTestId("assignment-quote-add-item"));
+  expect(start).toBeDisabled();
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-1"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-1"), {
+    target: { value: "1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-1"), {
+    target: { value: "box" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-1"), {
+    target: { value: "list" },
+  });
+  expect(start).toBeDisabled();
+  expect(screen.getByTestId("assignment-catalog-quote-duplicate-error"))
+    .toHaveTextContent(/unique/i);
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-1"), {
+    target: { value: "WIDGET-2" },
+  });
+  expect(screen.queryByTestId("assignment-catalog-quote-duplicate-error"))
+    .not.toBeInTheDocument();
+  expect(start).toBeEnabled();
+  expect(screen.queryByTestId("assignment-quote-unit-price-1"))
+    .not.toBeInTheDocument();
+
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.quote_lines).toEqual([
+    {
+      item_id: "WIDGET-1",
+      quantity: "2.5",
+      unit: "each",
+      price_basis: "contract",
+      pack_size: "1",
+      currency: "USD",
+    },
+    {
+      item_id: "WIDGET-2",
+      quantity: "1",
+      unit: "box",
+      price_basis: "list",
+      pack_size: "1",
+      currency: "USD",
+    },
+  ]);
+  expect(body.quote_lines[0]).not.toHaveProperty("unit_price");
+  expect(body.requested_output).toBe("document");
+  expect(body.authorized_actions).toEqual(["retrieve", "calculate"]);
+  expect(body.sources).toEqual([
+    expect.objectContaining({ dataset_name: "catalog-price-list" }),
+  ]);
+  expect(body).not.toHaveProperty("confirmed_price_currency");
+  expect(screen.queryByTestId(
+    "assignment-catalog-quote-confirmed-currency"))
+    .not.toBeInTheDocument();
+  expect(body).not.toHaveProperty("calculation");
+  expect(body).not.toHaveProperty("outbound");
+  expect(body).not.toHaveProperty("wait");
+  expect(body).not.toHaveProperty("standing_authority");
+  expect(body).not.toHaveProperty("transport");
+  expect((apiClient.post as jest.Mock).mock.calls.some(
+    ([path]) => path !== "/api/assignments/from-objective"
+      && /send/i.test(String(path)))).toBe(false);
+});
+
+test("employee catalog quote requires one selected source and omits stale lines outside catalog mode", async () => {
+  const first = {
+    dataset_name: "first-report",
+    sheet: "Main",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "first-1",
+    source_version: "v1",
+  };
+  const second = {
+    dataset_name: "second-report",
+    sheet: "Main",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "second-1",
+    source_version: "v1",
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([first, second]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey(
+        first.dataset_name, first.sheet, first.source, first.external_id,
+      ),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Catalog quote with source validation" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  expect(screen.queryByTestId(
+    "assignment-catalog-quote-confirmed-currency"))
+    .not.toBeInTheDocument();
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "2" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "selling" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "USD" },
+  });
+  const start = screen.getByTestId("assignment-start-button");
+  expect(start).toBeEnabled();
+
+  const firstSource = screen.getByTestId(
+    "assignment-source-checkbox-first-report",
+  );
+  const secondSource = screen.getByTestId(
+    "assignment-source-checkbox-second-report",
+  );
+  fireEvent.click(secondSource);
+  expect(start).toBeDisabled();
+  expect(screen.getByTestId("assignment-catalog-quote-source-error"))
+    .toHaveTextContent("Select exactly one source");
+  fireEvent.click(firstSource);
+  expect(start).toBeEnabled();
+  expect(screen.queryByTestId("assignment-catalog-quote-source-error"))
+    .not.toBeInTheDocument();
+
+  fireEvent.click(firstSource);
+  expect(start).toBeDisabled();
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  expect(screen.getByTestId("assignment-discover-checkbox")).toBeEnabled();
+  expect(screen.queryByTestId("assignment-catalog-quote-lines"))
+    .not.toBeInTheDocument();
+  expect(start).toBeEnabled();
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body).not.toHaveProperty("quote_lines");
+  expect(body).not.toHaveProperty("confirmed_price_currency");
+  expect(body.requested_output).toBe("document");
+  expect(body.authorized_actions).toEqual(["retrieve", "calculate"]);
+  expect(body.sources).toHaveLength(2);
+  expect(body).not.toHaveProperty("outbound");
+  expect(body).not.toHaveProperty("wait");
+  expect(body).not.toHaveProperty("standing_authority");
+  expect(body).not.toHaveProperty("transport");
+});
+
+
+test("catalog quote without a clear currency header requires explicit currency confirmation", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "no-currency-prices-a",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "no-currency-a",
+      source_version: "v1",
+      columns: ["Item", "Price"],
+      numeric_columns: ["Price"],
+    },
+    {
+      dataset_name: "no-currency-prices-b",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "no-currency-b",
+      source_version: "v1",
+      columns: ["Sku", "Amount"],
+      numeric_columns: ["Amount"],
+    },
+  ]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey(
+        "no-currency-prices-a", "Prices", "onedrive", "no-currency-a",
+      ),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote request against a no-currency price list" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "2" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "selling" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  const start = screen.getByTestId("assignment-start-button");
+  const confirmed = screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency");
+  expect(confirmed).not.toBeChecked();
+  expect(confirmed.closest("label")?.textContent).toContain("USD");
+  expect(start).toBeDisabled();
+  fireEvent.click(start);
+  expect(apiClient.post).not.toHaveBeenCalled();
+
+  fireEvent.click(confirmed);
+  expect(start).toBeEnabled();
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "eur" },
+  });
+  await waitFor(() => expect(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency")).not.toBeChecked());
+  expect(start).toBeDisabled();
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  expect(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency")).not.toBeChecked();
+  expect(start).toBeDisabled();
+
+  fireEvent.click(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency"));
+  await waitFor(() => expect(start).toBeEnabled());
+  const firstSource = screen.getByTestId(
+    "assignment-source-checkbox-no-currency-prices-a");
+  const secondSource = screen.getByTestId(
+    "assignment-source-checkbox-no-currency-prices-b");
+  fireEvent.click(secondSource);
+  expect(screen.getByTestId("assignment-catalog-quote-source-error"))
+    .toHaveTextContent("Select exactly one source");
+  expect(start).toBeDisabled();
+  expect(screen.queryByTestId(
+    "assignment-catalog-quote-confirmed-currency"))
+    .not.toBeInTheDocument();
+  fireEvent.click(firstSource);
+  const confirmedSecond = screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency");
+  expect(confirmedSecond).not.toBeChecked();
+  expect(start).toBeDisabled();
+  fireEvent.click(confirmedSecond);
+  await waitFor(() => expect(start).toBeEnabled());
+
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.confirmed_price_currency).toBe("USD");
+  expect(body.quote_lines).toEqual([{
+    item_id: "WIDGET-1",
+    quantity: "2",
+    unit: "each",
+    price_basis: "selling",
+    pack_size: "1",
+    currency: "USD",
+  }]);
+  expect(body.quote_lines[0]).not.toHaveProperty("confirmed_price_currency");
+  expect(body).not.toHaveProperty("calculation");
+  expect(body).not.toHaveProperty("outbound");
+  expect(body).not.toHaveProperty("wait");
+  expect(body).not.toHaveProperty("standing_authority");
+  expect(body).not.toHaveProperty("transport");
+});
+
 
 test.each([
   "direct",
