@@ -329,6 +329,15 @@ keeping with the eval-gated promotion philosophy throughout this repo.
 - Completed runs → world-model experiences (`agent_world_model.py:141`
   `record_experience`) carrying role + goal-shape + outcome + decision-trace
   metadata, so future run seeding recalls whole-run precedent.
+  New assignment experiences summarize recognized applied steps in order
+  using fixed phrases such as “Read workbook” and “Create spreadsheet”.
+  The summary fits the 80 characters shown in prompts. It excludes raw
+  objectives, filenames and cell values. The separate decision log and
+  trace keep their existing behavior. Other runs retain the goal ID as
+  the summary. Existing records are unchanged.
+  Two assignments with the same operations may tie in search. Use the
+  recorded run ID to inspect a particular result. Similarity alone gives
+  no authority to reuse a price, mentor decision or approval.
 - Run outcome metrics (achieved/failed, replans, human interventions) →
   graduation evidence (`agent_graduation_service`).
 - Run distillation → eval-gated playbook drafts (§3.6).
