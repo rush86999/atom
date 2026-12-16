@@ -98,6 +98,48 @@ class TestCapabilityRouting:
         }
         return fetcher
 
+    def test_excluded_cache_refresh_failure_keeps_and_recovers_snapshot(
+        self, mock_byok_handler, mock_db_session, mock_pricing_fetcher
+    ):
+        handler = mock_byok_handler
+        del handler._refresh_excluded_cache
+        all_mock = mock_db_session.query.return_value.filter.return_value.all
+        all_mock.side_effect = [[], [("gpt-4o",)], RuntimeError("offline"), []]
+
+        def alternatives():
+            ranked = handler.get_ranked_providers(
+                complexity=QueryComplexity.MODERATE,
+                required_capability=None,
+                is_managed_service=False,
+            )
+            return [
+                (r.get("provider", r.get("provider_name")), r.get("model", r.get("model_id")))
+                if isinstance(r, dict)
+                else (r[0], r[1])
+                for r in ranked
+            ]
+
+        with patch(
+            "core.llm.byok_handler.get_db_session",
+            return_value=_db_ctx(mock_db_session),
+        ), patch(
+            "core.llm.byok_handler.get_pricing_fetcher_initialized_sync",
+            return_value=mock_pricing_fetcher,
+        ), patch(
+            "core.llm.byok_handler.get_quality_score",
+            return_value=90,
+        ):
+            first = alternatives()
+            second = alternatives()
+            third = alternatives()
+            fourth = alternatives()
+
+        assert ("openai", "gpt-4o") in first
+        assert ("openai", "gpt-4o") not in second
+        assert ("openai", "gpt-4o") not in third
+        assert ("openai", "gpt-4o") in fourth
+        assert all_mock.call_count == 4
+
     def test_lux_excluded_from_general_routing(self, mock_byok_handler, mock_db_session, mock_pricing_fetcher):
         """Test that LUX is excluded from general routing when no capability requirement"""
         # The fixture mocks _refresh_excluded_cache — seed the cache directly
