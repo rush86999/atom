@@ -318,6 +318,86 @@ def test_registered_capabilities_resolve_and_unknown_roles_remain_missing(
         assert missing["unresolved"] == ["astrology"]
 
 
+def _add_roster_agent(
+        Session, *, agent_id, name, category, user_id="u-collab",
+        workspace_id="w-collab", enabled=True):
+    db = Session()
+    domain = category.strip().casefold()
+    db.add(AgentRegistry(
+        id=agent_id, name=name, display_name=name, category=category,
+        module_path="core.generic_agent", class_name="GenericAgent",
+        tenant_id="t-collab", workspace_id=workspace_id,
+        user_id=user_id, status="intern", enabled=enabled,
+        capabilities=[domain], specialty=domain))
+    db.commit()
+    db.close()
+
+
+def test_exact_specialist_name_resolves_with_case_and_whitespace(scratch):
+    _seed_roster(scratch)
+    _add_roster_agent(
+        scratch, agent_id="spec-case-finance",
+        name="  Finance Analyst  ", category="Finance", user_id="u-case")
+    with scratch() as db:
+        resolved = ama._resolve_collaboration_domains(
+            db, ["  fInAnCe aNaLySt  "], user_id="u-case",
+            workspace_id="w-collab")
+        assert resolved["domains"] == ["finance"]
+        assert resolved["unresolved"] == []
+
+
+def test_partial_exact_specialist_name_does_not_guess(scratch):
+    _seed_roster(scratch)
+    with scratch() as db:
+        resolved = ama._resolve_collaboration_domains(
+            db, ["Finance Anal"], user_id="u-collab",
+            workspace_id="w-collab")
+        assert resolved["domains"] == []
+        assert resolved["unresolved"] == ["Finance Anal"]
+
+
+def test_disabled_exact_specialist_name_remains_unresolved(scratch):
+    _seed_roster(scratch)
+    _add_roster_agent(
+        scratch, agent_id="spec-disabled-finance",
+        name="Finance Analyst", category="Finance",
+        user_id="u-disabled", enabled=False)
+    with scratch() as db:
+        resolved = ama._resolve_collaboration_domains(
+            db, ["Finance Analyst"], user_id="u-disabled",
+            workspace_id="w-collab")
+        assert resolved["domains"] == []
+        assert resolved["unresolved"] == ["Finance Analyst"]
+
+
+def test_duplicate_exact_specialist_name_across_domains_remains_unresolved(
+        scratch):
+    _seed_roster(scratch)
+    _add_roster_agent(
+        scratch, agent_id="spec-duplicate-sales",
+        name="Finance Analyst", category="Sales")
+    with scratch() as db:
+        resolved = ama._resolve_collaboration_domains(
+            db, ["Finance Analyst"], user_id="u-collab",
+            workspace_id="w-collab")
+        assert resolved["domains"] == []
+        assert resolved["unresolved"] == ["Finance Analyst"]
+
+
+def test_exact_specialist_name_same_domain_ambiguity_remains_unresolved(
+        scratch):
+    _seed_roster(scratch)
+    _add_roster_agent(
+        scratch, agent_id="spec-finance-peer",
+        name="Finance Auditor", category="Finance")
+    with scratch() as db:
+        resolved = ama._resolve_collaboration_domains(
+            db, ["Finance Analyst"], user_id="u-collab",
+            workspace_id="w-collab")
+        assert resolved["domains"] == []
+        assert resolved["unresolved"] == ["Finance Analyst"]
+
+
 # ---------------------------------------------------------------------------
 # 5. The governed fleet lane runs even when NLU called the turn CHAT.
 # ---------------------------------------------------------------------------
