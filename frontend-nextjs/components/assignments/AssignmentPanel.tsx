@@ -4935,6 +4935,26 @@ export function AssignmentPanel({
                                 {s.formula_proof.computation}
                               </span>
                             </p>
+                            {typeof s.formula_proof.cached_value === "string" &&
+                            s.formula_proof.cached_value.trim() !== "" ? (
+                              <>
+                                <p
+                                  className="break-words [overflow-wrap:anywhere]"
+                                  data-testid={`assignment-result-formula-proof-cached-value-${s.step_id}`}
+                                >
+                                  Stored workbook value:{" "}
+                                  <span className="font-mono">
+                                    {s.formula_proof.cached_value}
+                                  </span>
+                                </p>
+                                <p
+                                  className="text-muted-foreground"
+                                  data-testid={`assignment-result-formula-proof-cached-value-note-${s.step_id}`}
+                                >
+                                  Atom uses the computed value for calculations.
+                                </p>
+                              </>
+                            ) : null}
                             <p
                               className="break-words [overflow-wrap:anywhere]"
                               data-testid={`assignment-result-formula-proof-workbook-revision-${s.step_id}`}
