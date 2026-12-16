@@ -572,6 +572,151 @@ def test_is_quote_price_candidate_accepts_selling_price_columns(column):
     assert quote_rows.is_quote_price_candidate(column, [column])
 
 
+@pytest.mark.parametrize("column", [
+    "SKU",
+    "SKU Code",
+    "SKU Number",
+    "SKU No",
+    "Item SKU",
+    "Part Number",
+    "Part No",
+    "Part #",
+    "MPN",
+    "Factory Part Number",
+    "Order Entry Part No.",
+    "Description",
+    "Item Description",
+    "Catalog Number",
+    "Catalog No",
+    "Catalogue Number",
+    "Sheet Row",
+    "__sheet_row",
+    "Weight",
+    "WT. LBS.",
+    "WT KG",
+    "Weight (lb)",
+    "Weight (lbs)",
+    "Weight (kg)",
+    "Item Weight (lbs)",
+    "Gross Weight (kg)",
+    "Freight by Weight",
+    "Freight by %",
+    "Freight by Percentage",
+    "Freight Percentage",
+    "Freight %",
+    "Freight Flat Rate",
+    "Flat Rate Freight",
+    "Dealer Margin",
+    "Dealer Margin %",
+    "Dealer Margin Percentage",
+    "Exchange Rate",
+    "Current Exchange Rate",
+    "USD Exchange Rate",
+    "Exchange Rate (USD)",
+    "USD/CAD Exchange Rate",
+    "Currency Conversion Rate",
+])
+def test_is_quote_price_candidate_rejects_metadata_and_non_price_columns(column):
+    assert not quote_rows.is_quote_price_candidate(
+        column, _columns_for(column))
+
+
+@pytest.mark.parametrize("column", [
+    "Catalog",
+    "Row",
+    "Conversion Rate",
+])
+def test_is_quote_price_candidate_does_not_exclude_ambiguous_bare_headers(
+        column):
+    assert quote_rows.is_quote_price_candidate(column, _columns_for(column))
+
+
+@pytest.mark.parametrize("column,columns", [
+    ("SKU.1", ["SKU", "SKU.1"]),
+    ("SKU_2", ["SKU", "SKU_2"]),
+    ("Weight (kg).1", ["Weight (kg)", "Weight (kg).1"]),
+    ("Freight Flat Rate_2", ["Freight Flat Rate", "Freight Flat Rate_2"]),
+    ("Exchange Rate (USD).1", ["Exchange Rate (USD)",
+                               "Exchange Rate (USD).1"]),
+])
+def test_is_quote_price_candidate_rejects_duplicate_metadata_and_non_price_columns(
+        column, columns):
+    assert not quote_rows.is_quote_price_candidate(column, columns)
+
+
+@pytest.mark.parametrize("column", [
+    "Weight (kg) USD",
+    "USD Weight (kg)",
+    "Freight by Weight (CAD)",
+    "Freight Flat Rate USD",
+    "Dealer Margin (USD)",
+    "Dealer Margin EUR",
+    "Exchange Rate (CAD)",
+    "CAD Exchange Rate",
+    "Current Exchange Rate (USD)",
+    "CAD Current Exchange Rate",
+])
+def test_is_quote_price_candidate_rejects_currency_qualified_non_price_columns(
+        column):
+    assert not quote_rows.is_quote_price_candidate(column, [column])
+
+
+@pytest.mark.parametrize("column", [
+    "Freight Service Selling Price",
+    "Freight Service Selling Price (USD)",
+    "Freight Service Selling Price (CAD).1",
+    "Freight Selling Price",
+    "Margin Adjusted Price",
+    "Margin-Adjusted Price (EUR)",
+    "Margin Adjusted Price_2",
+    "Dealer Margin Adjusted Price",
+    "Price by Weight",
+    "Price by Weight (USD)",
+    "Price by Weight (kg)",
+    "Weighted Average Selling Price",
+    "Custom Header",
+    "Custom Header.1",
+    "Custom Price (USD)",
+])
+def test_is_quote_price_candidate_accepts_custom_and_component_price_headers(
+        column):
+    assert quote_rows.is_quote_price_candidate(column, _columns_for(column))
+
+
+def test_lines_from_rows_refuses_exchange_rate_mapped_as_unit_price():
+    row = {
+        "Item Number": "SC-1",
+        "Description": "Widget",
+        "Exchange Rate": 1.25,
+        "Quantity": 1,
+        "Unit": "each",
+        "Pack Size": 1,
+        "Price Basis": "contract",
+        "Currency": "USD",
+    }
+    columns = {
+        "item_id": "Item Number",
+        "description": "Description",
+        "unit_price": "Exchange Rate",
+        "quantity": "Quantity",
+        "unit": "Unit",
+        "pack_size": "Pack Size",
+        "price_basis": "Price Basis",
+        "currency": "Currency",
+    }
+    defaults = {
+        "quantity": 1,
+        "unit": "each",
+        "pack_size": 1,
+        "price_basis": "contract",
+        "currency": "USD",
+    }
+    with pytest.raises(assignment_executor.NeedsContext) as exc_info:
+        quote_rows.lines_from_rows(
+            rows=[row], columns=columns, defaults=defaults)
+    assert "Exchange Rate" in exc_info.value.gap["reason"]
+
+
 def test_lines_from_rows_refuses_cost_mapped_as_unit_price():
     row = {
         "Item Number": "SC-1",

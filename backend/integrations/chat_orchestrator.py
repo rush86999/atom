@@ -19663,7 +19663,10 @@ class ChatOrchestrator:
                 "data": combined_data,
                 "suggested_actions": suggested_actions[:5],
                 "requires_confirmation": False,
-                "next_steps": _ledger_next_steps or self._generate_next_steps(intent_analysis, feature_responses),
+                "next_steps": _ledger_next_steps or (
+                    [] if self._is_no_action_instruction(message)
+                    else self._generate_next_steps(
+                        intent_analysis, feature_responses)),
                 "timestamp": datetime.now().isoformat(),
                 "model": used_model,
                 "provider": used_provider,
@@ -35555,6 +35558,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
 
     async def _analyze_intent(self, message: str, session: Dict) -> Dict[str, Any]:
         """Analyze user intent using AI NLP engine"""
+        if ChatOrchestrator._is_no_action_instruction(message):
+            return self._fallback_intent_analysis(message)
         try:
             if "nlp" in self.ai_engines:
                 nlp_result = await self.ai_engines["nlp"].parse_command(message)

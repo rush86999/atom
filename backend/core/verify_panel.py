@@ -278,6 +278,7 @@ async def verify_reply(
             max_tokens=1200,
             agent_id=agent_id,
             system_instruction=JUDGE_SYSTEM,
+            capability_profile="grounding_verification",
         )
         vote_result = None
         if is_verify_adaptive_enabled():

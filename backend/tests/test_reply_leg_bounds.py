@@ -147,7 +147,9 @@ class TestVerifyPanelIsBounded:
         src = self._src()
         block = src[src.index("async def _bounded_verify("):]
         block = block[:block.index("async def _trace(")]
-        assert "_cap = min(_left, _VERIFY_PANEL_MAX_SECONDS)" in block
+        assert "_usable = max(" in block
+        assert "0.0, _left - _VERIFY_PANEL_RESERVE_SECONDS)" in block
+        assert "_cap = min(_usable, _VERIFY_PANEL_MAX_SECONDS)" in block
         assert "timeout=_cap" in block
 
     def test_a_zero_cap_falls_back_to_the_turn_budget(self, monkeypatch):
@@ -156,7 +158,9 @@ class TestVerifyPanelIsBounded:
         monkeypatch.setattr(co, "_VERIFY_PANEL_MAX_SECONDS", 0.0)
         # The resolver-style read keeps 0 meaning "no extra cap".
         src = self._src()
-        assert "if _VERIFY_PANEL_MAX_SECONDS > 0 else _left" in src
+        block = src[src.index("async def _bounded_verify("):]
+        block = block[:block.index("async def _trace(")]
+        assert "if _VERIFY_PANEL_MAX_SECONDS > 0 else _usable" in block
 
 
 class TestDerivationGuardScope:

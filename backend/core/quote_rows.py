@@ -356,7 +356,28 @@ _NON_SELLING_QUOTE_PRICE_KEYS = frozenset({
     "lastpurchasecostperunit", "averagecostperunit", "wholesalecost",
     "total", "linetotal", "grandtotal", "subtotal", "extendedprice",
     "quantity", "qty", "tax", "taxrate",
-    "discount", "freight", "shipping", "margin", "profitmargin"})
+    "discount", "freight", "shipping", "margin", "profitmargin",
+    # Identifier and descriptive metadata.
+    "sku", "skucode", "skunumber", "skuno", "itemsku",
+    "part", "partno", "partnumber", "mpn",
+    "factorypartnumber", "orderentrypartno",
+    "description", "itemdescription",
+    "catalogno", "catalognumber", "cataloguenumber",
+    "sheetrow",
+    # Weight metadata, including common lb/lbs/kg abbreviations.
+    "weight", "wtlbs", "wtkg",
+    "weightlb", "weightlbs", "weightkg",
+    "itemweight", "itemweightlbs",
+    "productweight", "unitweight",
+    "grossweight", "grossweightkg",
+    "netweight", "shippingweight", "packageweight",
+    # Freight and shipping components computed by weight, percentage or flat rate.
+    "freightbyweight", "freightby", "freightbypercentage",
+    "freightpercentage", "freightflatrate", "flatratefreight",
+    # Dealer margin and exchange-rate components.
+    "dealermargin", "dealermarginpercentage",
+    "exchangerate", "currentexchangerate",
+    "currencyconversionrate"})
 
 
 def _header_currency_codes_and_field_key(column: Any):

@@ -2482,6 +2482,7 @@ async def aggregate_named_dataset(
         llm_kwargs = resolve_pinned_provider_model(
             llm_service, "ATOM_SHEET_SQL_MODEL", "", provider="openrouter"
         )
+        failure_capture: Dict[str, Any] = {}
         plan = await pinned_structured_call(
             llm_service,
             prompt=prompt,
@@ -2493,12 +2494,45 @@ async def aggregate_named_dataset(
             call_kwargs=llm_kwargs,
             log_label="sheet dataset aggregate selection",
             task_type="nl2sql",
+            failure_capture=failure_capture,
         )
     except Exception as exc:  # noqa: BLE001
         return _error_block(
             "AGGREGATION PLANNER FAILED",
             f"The sheet-dataset planner failed ({type(exc).__name__}); "
             "no total was computed.",
+        )
+
+    if plan is None:
+        kind = failure_capture.get("kind")
+        if kind == "no_suitable_configured_model":
+            return _error_block(
+                "NO SUITABLE AI MODEL",
+                "None of your connected models meets the requirements for selecting spreadsheet rows. Open "
+                "Settings → AI to connect a capable model, or ask your workspace "
+                "admin to enable one, then retry.",
+            )
+        if kind == "deadline_cancelled":
+            return _error_block(
+                "AGGREGATION CANCELLED",
+                "The aggregation request timed out or was cancelled before "
+                "it finished. Please retry.",
+            )
+        if kind == "malformed_structured_output":
+            return _error_block(
+                "AGGREGATION PLAN INVALID",
+                "The AI model returned a response that could not be used as "
+                "an aggregation plan. Please retry.",
+            )
+        if kind == "provider_failure":
+            return _error_block(
+                "AI SERVICE UNAVAILABLE",
+                "The AI service could not complete the request. Please retry. "
+                "If the problem persists, check Settings → AI.",
+            )
+        return _error_block(
+            "AGGREGATION PLANNER FAILED",
+            "The aggregation planner returned no usable plan. Please retry.",
         )
 
     return await _execute_selection_plan(

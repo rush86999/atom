@@ -633,8 +633,12 @@ class LanceDBMemoryManager:
             if self.model is None:
                 try:
                     from fastembed import TextEmbedding
+                    from core.embedding_service import local_embedding_files_only
 
-                    self._fastembed = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
+                    if local_embedding_files_only():
+                        self._fastembed = TextEmbedding(model_name="BAAI/bge-small-en-v1.5", local_files_only=True)
+                    else:
+                        self._fastembed = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
                     self.embedding_dim = 384
                     logger.info("Using FastEmbed (bge-small, 384-dim) for communication embeddings")
                 except Exception as fe:

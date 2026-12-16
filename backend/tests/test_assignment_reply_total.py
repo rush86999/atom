@@ -934,3 +934,92 @@ def test_count_rejects_inconsistent_context(corrupt):
     corrupt(result)
     with pytest.raises(NeedsContext):
         _render_count(result)
+
+
+def test_quote_outputs_add_no_tax_sentence_for_explicit_none_basis():
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["tax"] = {"basis": " None ", "amount": "0"}
+    receipt["freight"] = "108.40"
+    content = _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "No tax has been added to this total." in content
+    assert "Total | 788.40 USD" in content
+    assert "No tax has been added to this total." in body
+    assert "The total for your quote is 788.40 USD." in body
+    assert "exempt" not in content.lower()
+    assert "exempt" not in body.lower()
+
+
+@pytest.mark.parametrize("tax,freight", [
+    ({"basis": "amount", "amount": "100.00"}, "8.40"),
+    ({"basis": "rate", "amount": "100.00"}, "8.40"),
+    ({"basis": "zero", "amount": "0"}, "108.40"),
+    ({"basis": "exempt", "amount": "0"}, "108.40"),
+])
+def test_quote_outputs_add_no_sentence_for_other_tax_bases(tax, freight):
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["tax"] = tax
+    receipt["freight"] = freight
+    content = _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "No tax has been added to this total." not in content
+    assert "No tax has been added to this total." not in body
+    assert "Total | 788.40 USD" in content
+    assert "The total for your quote is 788.40 USD." in body
+
+
+def test_missing_tax_basis_adds_no_note():
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["tax"] = {"amount": "0"}
+    receipt["freight"] = "108.40"
+    content = _compose_paired_reply_quote_content({}, context)
+    assert "No tax has been added to this total." not in content
+    assert "Total | 788.40 USD" in content
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "No tax has been added to this total." not in body
+    assert "The total for your quote is 788.40 USD." in body
+
+
+def test_missing_receipt_adds_no_reply_note_and_still_refuses_document():
+    context = _paired_quote_context(receipt=False)
+    with pytest.raises(NeedsContext):
+        _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "No tax has been added to this total." not in body
+    assert "The total for your quote is 788.40 USD." in body
+
+
+def test_nonquote_reply_does_not_add_no_tax_sentence():
+    context = _context("dataset.aggregate", _sum_result())
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "No tax has been added to this total." not in body
+    assert "The requested total is 75.00 USD." in body
+
+
+def test_none_basis_with_nonzero_tax_still_refuses_both_outputs():
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["tax"] = {"basis": "none", "amount": "100.00"}
+    with pytest.raises(NeedsContext):
+        _compose_paired_reply_quote_content({}, context)
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)
+
+
+@pytest.mark.parametrize("change", ["pending", "missing_result", "bad_arithmetic"])
+def test_invalid_quote_calculation_still_refuses_both_outputs(change):
+    context = _paired_quote_context()
+    if change == "pending":
+        context["assignment"]["steps"][0]["status"] = "pending"
+    elif change == "missing_result":
+        del context["previous_results"]["calculate"]
+    else:
+        receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+        receipt["tax"] = {"basis": "none", "amount": "0"}
+    with pytest.raises(NeedsContext):
+        _compose_paired_reply_quote_content({}, context)
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)
