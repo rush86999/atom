@@ -28360,7 +28360,21 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                        if _tool_block
                        and _tool_block != miss_handoff_block
                        else ""))
-            if _tool_block:
+            from core.chat_tool_planner import explicit_prior_inputs_excluded
+
+            if explicit_prior_inputs_excluded(message):
+                messages.append({
+                    "role": "system",
+                    "content": (
+                        "The user excluded earlier inputs. Use only inputs in the "
+                        "current request. If any required input is missing, respond "
+                        "with one direct question for the missing information and "
+                        "stop. Do not supply examples, defaults, hypothetical results "
+                        "or a provisional answer. Preserve governing policies and "
+                        "approval obligations."
+                    ),
+                })
+            elif _tool_block:
                 # RECENT USER REQUESTS, and THE ASSISTANT TURNS THAT SUCCEEDED.
                 #
                 # Two defects here, both RCA 2026-09-17 finding 1:
