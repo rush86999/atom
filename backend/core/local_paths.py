@@ -80,16 +80,65 @@ def postgres_asyncpg_url(value: str) -> str:
     This is an engine URL, not a native client DSN: raw ``asyncpg.connect``
     callers must use :func:`postgres_native_asyncpg_dsn`.
 
-    Converts only driver-less URLs and the declared-default psycopg2 form
-    produced by :func:`normalize_postgres_driver`; an explicit async or other
-    driver is returned unchanged so callers keep their own choice.
+    Converts driver-less URLs and the declared-default psycopg2 form produced
+    by :func:`normalize_postgres_driver` to ``postgresql+asyncpg://``. Existing
+    explicit ``postgresql+asyncpg://`` and ``postgres+asyncpg://`` URLs also
+    have their ``sslmode`` query parameter rewritten while preserving their
+    driver prefix; URLs with any other explicit driver are returned unchanged.
+    Query keys are matched after applying ``urllib.parse.unquote_plus`` so
+    percent-encoded ``ssl`` and ``sslmode`` keys are recognized without
+    re-encoding unrelated query data.
     """
+    from urllib.parse import unquote_plus
+
     if not value or not isinstance(value, str):
         return value
+
     for prefix in ("postgresql+psycopg2://", "postgresql://", "postgres://"):
         if value.startswith(prefix):
-            return "postgresql+asyncpg://" + value[len(prefix):]
-    return value
+            url = "postgresql+asyncpg://" + value[len(prefix):]
+            break
+    else:
+        for prefix in ("postgresql+asyncpg://", "postgres+asyncpg://"):
+            if value.startswith(prefix):
+                url = value
+                break
+        else:
+            return value
+
+    before_fragment, fragment_sep, fragment = url.partition("#")
+    base, query_sep, query = before_fragment.partition("?")
+    if not query_sep:
+        return url
+
+    parts = query.split("&")
+    has_ssl = False
+    has_sslmode = False
+
+    for part in parts:
+        key = part.partition("=")[0]
+        if unquote_plus(key) == "ssl":
+            has_ssl = True
+        elif unquote_plus(key) == "sslmode":
+            has_sslmode = True
+
+    if has_ssl and has_sslmode:
+        raise ValueError(
+            "PostgreSQL URL must not specify both 'ssl' and 'sslmode' query parameters"
+        )
+
+    if not has_sslmode:
+        return url
+
+    rewritten = []
+    for part in parts:
+        key, separator, rest = part.partition("=")
+        if unquote_plus(key) == "sslmode":
+            rewritten.append("ssl" + separator + rest)
+        else:
+            rewritten.append(part)
+
+    return base + "?" + "&".join(rewritten) + fragment_sep + fragment
 
 
 def anchor_sqlite_url(value: str, backend_root: Path | str | None = None) -> str:
