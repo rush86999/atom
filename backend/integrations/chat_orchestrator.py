@@ -8921,14 +8921,15 @@ class ChatOrchestrator:
         try:
             import uuid as _uuid
             from core.database import get_db_session
-            from core.models import AgentExecution
+            from core.models import AgentExecution, User
 
             execution_id = str(_uuid.uuid4())
             _start_meta = {
                 "session_id": session_id,
                 "surface": "chat",
                 "user_id": user_id,
-                "workspace_id": workspace_id,
+                "workspace_id": None,
+                "tenant_id": None,
             }
             if request_id:
                 _start_meta["request_id"] = str(request_id)
@@ -8950,12 +8951,26 @@ class ChatOrchestrator:
                 except Exception:
                     pass
             with get_db_session() as db:
+                resolved_workspace_id = None
+                resolved_tenant_id = None
+                if user_id:
+                    user_scope = (
+                        db.query(User.workspace_id, User.tenant_id)
+                        .filter(User.id == user_id)
+                        .first()
+                    )
+                    if user_scope is not None:
+                        resolved_workspace_id, resolved_tenant_id = user_scope
+                _start_meta["workspace_id"] = resolved_workspace_id
+                _start_meta["tenant_id"] = resolved_tenant_id
                 db.add(AgentExecution(
                     id=execution_id,
                     agent_id=agent_id,
                     status="running",
                     input_summary=(message or "")[:300],
                     triggered_by="chat",
+                    workspace_id=resolved_workspace_id,
+                    tenant_id=resolved_tenant_id,
                     metadata_json=_start_meta,
                 ))
             return execution_id

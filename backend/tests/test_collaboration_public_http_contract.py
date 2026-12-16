@@ -480,6 +480,14 @@ def test_authenticated_public_http_runs_scoped_fleet_and_binds_answer(
         chains = db.query(DelegationChain).all()
         assert len(chains) == 1, [c.id for c in chains]
         chain = chains[0]
+        executions = db.query(AgentExecution).filter_by(triggered_by="chat").all()
+        assert len(executions) == 1, [e.id for e in executions]
+        execution = executions[0]
+        assert execution.triggered_by == "chat"
+        assert execution.tenant_id == "t-http"
+        assert execution.workspace_id == "w-a"
+        assert execution.metadata_json["tenant_id"] == "t-http"
+        assert execution.metadata_json["workspace_id"] == "w-a"
         assert chain.tenant_id == "t-http"
         assert (chain.metadata_json or {}).get("workspace_id") == "w-a"
         links = db.query(ChainLink).filter(
@@ -551,6 +559,14 @@ def test_second_actor_gets_own_scope_agents_and_no_cross_session_leak(
         with http_boundary["Session"]() as db:
             b_chains = db.query(DelegationChain).all()
             assert len(b_chains) == 1
+            b_executions = db.query(AgentExecution).filter_by(triggered_by="chat").all()
+            assert len(b_executions) == 1, [e.id for e in b_executions]
+            b_execution = b_executions[0]
+            assert b_execution.triggered_by == "chat"
+            assert b_execution.tenant_id == "t-http"
+            assert b_execution.workspace_id == "w-b"
+            assert b_execution.metadata_json["tenant_id"] == "t-http"
+            assert b_execution.metadata_json["workspace_id"] == "w-b"
             b_links = db.query(ChainLink).filter(
                 ChainLink.chain_id == b_chains[0].id).all()
             assert {link.child_agent_id for link in b_links} == {
