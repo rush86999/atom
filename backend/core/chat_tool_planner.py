@@ -1572,6 +1572,33 @@ def _explicit_no_tools_requested(message: Optional[str]) -> bool:
     return any(_NO_TOOLS_DIRECTIVE.fullmatch(part) for part in parts)
 
 
+_PRIOR_INPUT_QUOTED_SPAN = re.compile(
+    r'''"[^"\n]*"|“[^”\n]*”|`[^`\n]*`|‘[^’\n]*’|(?<![\w'])'[^'\n]{1,120}'(?![\w'])'''
+)
+_NO_INPUTS_DIRECTIVE = re.compile(
+    r"""(?ix)\s*(?:please,?\s+)?(?:
+        no\s+(?:earlier|previous|prior)\s+(?:figures|numbers|values|amounts|prices)\s+apply
+        |(?:earlier|previous|prior)\s+(?:figures|numbers|values|amounts|prices)\s+(?:do\s+not|don['’]?t)\s+apply
+        |(?:ignore|disregard)\s+(?:all\s+)?(?:earlier|previous|prior)\s+(?:figures|numbers|values|amounts|prices|context)
+        |(?:do\s+not|don['’]?t)\s+(?:reuse|use|apply)\s+(?:any\s+)?(?:earlier|previous|prior)\s+(?:figures|numbers|values|amounts|prices)
+    )\s*[.!]?\Z"""
+)
+_RETAINS_PRIOR_VALUES = re.compile(
+    r"""(?ix)\s*(?:(?:also|and|but|then|so|please)\b[\s,]*)*(?:keep|retain|reuse)\b
+        [^.!?\n]*\b(?:earlier|previous|prior|same)\b"""
+)
+
+
+def explicit_prior_inputs_excluded(message: Optional[str]) -> bool:
+    """Return whether THIS message directly discards prior inputs."""
+    if not isinstance(message, str) or not message:
+        return False
+    cleaned = _PRIOR_INPUT_QUOTED_SPAN.sub(" QUOTED ", message)
+    parts = re.split(r"(?<=[.!?])\s+|\n+", cleaned)
+    if any(_RETAINS_PRIOR_VALUES.match(part) for part in parts):
+        return False
+    return any(_NO_INPUTS_DIRECTIVE.fullmatch(part) for part in parts)
+
 def enforce_required_read(
     proposal: Optional["ToolPlan"],
     *,

@@ -255,14 +255,23 @@ const makeUploadFile = (name = "new.xlsx", content = "name,value\nnew,1") =>
   });
 
 test("uploads a new assignment source and keeps the catalog selection unchanged", async () => {
+  const catalog = [{
+    dataset_name: "supplier-invoices",
+    sheet: "Invoices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "invoice-drive-1",
+    source_version: "v1",
+  }];
+  (listAssignmentSources as jest.Mock).mockResolvedValue(catalog);
+  (uploadAssignmentSource as jest.Mock).mockResolvedValue({});
+
   render(<AssignmentPanel />);
 
   const uploadInput = (await screen.findByTestId("assignment-source-upload")) as HTMLInputElement;
   const sourceSelect = (await screen.findByTestId("assignment-source-select")) as HTMLSelectElement;
   await waitFor(() => expect(sourceSelect.value).not.toBe(""));
   const originalSourceValue = sourceSelect.value;
-
-  (uploadAssignmentSource as jest.Mock).mockResolvedValue({});
 
   expect(uploadInput.files).toHaveLength(0);
   expect(sourceSelect.value).toBe(originalSourceValue);
@@ -271,7 +280,7 @@ test("uploads a new assignment source and keeps the catalog selection unchanged"
 
   await waitFor(() => {
     expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
-      "Uploaded new.xlsx. Check the selected file and sheet before starting. If missing, refresh or search for it.",
+      "Uploaded new.xlsx. Currently selected — supplier-invoices / Invoices.",
     );
   });
   await waitFor(() => expect(uploadInput).toBeEnabled());
@@ -306,7 +315,7 @@ test("shows a catalog refresh error after upload and clears it when Refresh data
 
   await waitFor(() => {
     expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
-      "Uploaded new.xlsx. Check the selected file and sheet before starting. If missing, refresh or search for it.",
+      "Uploaded new.xlsx. Currently selected — supplier-invoices / Invoices.",
     );
     expect(screen.getByTestId("assignment-source-search-error")).toBeInTheDocument();
   });
@@ -323,6 +332,15 @@ test("shows a catalog refresh error after upload and clears it when Refresh data
 });
 
 test("clears the previous upload notice when a second upload fails", async () => {
+  const catalog = [{
+    dataset_name: "supplier-invoices",
+    sheet: "Invoices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "invoice-drive-1",
+    source_version: "v1",
+  }];
+  (listAssignmentSources as jest.Mock).mockResolvedValue(catalog);
   (uploadAssignmentSource as jest.Mock)
     .mockResolvedValueOnce({})
     .mockRejectedValueOnce(new Error("second upload failed"));
@@ -335,7 +353,7 @@ test("clears the previous upload notice when a second upload fails", async () =>
 
   await waitFor(() => {
     expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
-      "Uploaded new.xlsx. Check the selected file and sheet before starting. If missing, refresh or search for it.",
+      "Uploaded new.xlsx. Currently selected — supplier-invoices / Invoices.",
     );
   });
   await waitFor(() => expect(uploadInput).toBeEnabled());
@@ -350,6 +368,88 @@ test("clears the previous upload notice when a second upload fails", async () =>
     expect(notice?.textContent ?? "").not.toContain("Uploaded new.xlsx");
   });
   await waitFor(() => expect(uploadInput).toBeEnabled());
+});
+
+test("updates the upload notice when the selected source changes", async () => {
+  const user = userEvent.setup();
+  const catalog = [
+    {
+      dataset_name: "supplier-invoices",
+      sheet: "Invoices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "invoice-drive-1",
+      source_version: "v1",
+    },
+    {
+      dataset_name: "employee-expenses",
+      sheet: "Expenses",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "expense-drive-1",
+      source_version: "v2",
+    },
+  ];
+  (listAssignmentSources as jest.Mock).mockResolvedValue(catalog);
+  (uploadAssignmentSource as jest.Mock).mockResolvedValue({});
+
+  render(<AssignmentPanel />);
+
+  const uploadInput = (await screen.findByTestId("assignment-source-upload")) as HTMLInputElement;
+  const sourceSelect = (await screen.findByTestId("assignment-source-select")) as HTMLSelectElement;
+  await waitFor(() => {
+    expect(sourceSelect.value).not.toBe("");
+    expect(screen.getByTestId("assignment-selected-source-name")).toBeInTheDocument();
+  });
+  const initialLabel = screen.getByTestId("assignment-selected-source-name").textContent ?? "";
+  expect(initialLabel).not.toBe("");
+
+  fireEvent.change(uploadInput, { target: { files: [makeUploadFile()] } });
+
+  await waitFor(() => {
+    expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
+      `Uploaded new.xlsx. Currently selected — ${initialLabel}.`,
+    );
+  });
+  await waitFor(() => expect(uploadInput).toBeEnabled());
+
+  const initialSourceValue = sourceSelect.value;
+  const nextOption = Array.from(sourceSelect.options).find(
+    (option) => option.value !== "" && option.value !== initialSourceValue,
+  );
+  expect(nextOption).toBeDefined();
+
+  await user.selectOptions(sourceSelect, nextOption!.value);
+
+  await waitFor(() => {
+    const updatedLabel = screen.getByTestId("assignment-selected-source-name").textContent ?? "";
+    expect(updatedLabel).not.toBe(initialLabel);
+    expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
+      `Uploaded new.xlsx. Currently selected — ${updatedLabel}.`,
+    );
+    expect(screen.getByTestId("assignment-notice")).not.toHaveTextContent(initialLabel);
+  });
+});
+
+test("says when no source is selected in the upload notice", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([]);
+  (uploadAssignmentSource as jest.Mock).mockResolvedValue({});
+
+  render(<AssignmentPanel />);
+
+  const uploadInput = (await screen.findByTestId("assignment-source-upload")) as HTMLInputElement;
+  const sourceSelect = (await screen.findByTestId("assignment-source-select")) as HTMLSelectElement;
+  await waitFor(() => expect(sourceSelect.value).toBe(""));
+
+  fireEvent.change(uploadInput, { target: { files: [makeUploadFile()] } });
+
+  await waitFor(() => {
+    expect(screen.getByTestId("assignment-notice")).toHaveTextContent(
+      "Uploaded new.xlsx. No source selected.",
+    );
+  });
+  await waitFor(() => expect(uploadInput).toBeEnabled());
+  expect(sourceSelect.value).toBe("");
 });
 
 test("duplicated summary objectives show local time with dateTime and a short run label", async () => {
@@ -5148,6 +5248,73 @@ test("review evidence starts collapsed and resets when the run changes", async (
   expect(secondReview.open).toBe(false);
 });
 
+test("review evidence reports model decisions, hides rejected identities, and stays collapsed", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.run_id = "run-model-review";
+  reviewed.model_review = [
+    {
+      stage: "employee_proposal",
+      profile: "balanced",
+      version: "2026-01",
+      provider: "Provider One",
+      model: "model-one",
+      attempt_id: "attempt-7",
+      generation_id: "generation-9",
+      state: "reported",
+    },
+    {
+      stage: "employee_adaptation",
+      profile: "strict",
+      version: "2026-02",
+      provider: "hidden-provider",
+      model: "hidden-model",
+      attempt_id: "attempt-8",
+      generation_id: null,
+      state: "rejected",
+    },
+    {
+      stage: "employee_proposal",
+      profile: "other",
+      version: "2026-03",
+      provider: "unconfirmed-provider",
+      model: "unconfirmed-model",
+      attempt_id: null,
+      generation_id: "generation-10",
+      state: "unconfirmed",
+    },
+    { stage: "employee_proposal", state: "reported" },
+    null,
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+
+  render(<AssignmentPanel linkedRunId="run-model-review" />);
+  const review = await screen.findByTestId(
+    "assignment-review-evidence") as HTMLDetailsElement;
+  expect(review.open).toBe(false);
+
+  const content = review.textContent ?? "";
+  expect(content).toContain("Recorded model decisions");
+  expect(content).toContain("Employee proposal");
+  expect(content).toContain("Profile balanced");
+  expect(content).toContain("Version 2026-01");
+  expect(content).toContain("Attempt attempt-7");
+  expect(content).toContain("Generation generation-9");
+  expect(content).toContain("Provider reported");
+  expect(content).toContain("Provider One");
+  expect(content).toContain("model-one");
+  expect(content).toContain("Employee adaptation");
+  expect(content).toContain("Profile strict");
+  expect(content).toContain("Version 2026-02");
+  expect(content).toContain("Attempt attempt-8");
+  expect(content).toContain("No response accepted");
+  expect(content).toContain("Model identity unconfirmed");
+  expect(content).toContain("Model responses do not establish task success.");
+  expect(content).not.toContain("hidden-provider");
+  expect(content).not.toContain("hidden-model");
+  expect(content).not.toContain("unconfirmed-provider");
+  expect(content).not.toContain("unconfirmed-model");
+  expect(review.open).toBe(false);
+});
 test("review evidence skips malformed values and states what is missing", async () => {
   (getAssignment as jest.Mock).mockResolvedValue({
     ...detail,
@@ -6773,6 +6940,46 @@ test("assignment review shows the workbook formula and inputs", async () => {
   expect(proof).toHaveTextContent("Cell: B2 · Role: reference · Value: 0.6");
   expect(proof).toHaveTextContent("Cell: M4 · Role: input · Value: 165");
   expect(proof).toHaveTextContent("revision-1");
+  expect(proof).not.toHaveTextContent("Stored workbook value");
+});
+
+test("assignment review displays a stored zero workbook value", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.steps[0].formula_proof = {
+    cell: "Rates!R4",
+    formula: "=$B$2*M4",
+    computation: "12.0",
+    cached_value: "0",
+    workbook_revision: "revision-1",
+    dependencies: [],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-formula-proof-doc");
+  fireEvent.click(within(proof).getByText("Formula source"));
+  expect(proof).toHaveTextContent("Computed value: 12.0");
+  expect(proof).toHaveTextContent("Stored workbook value: 0");
+});
+
+test("assignment review shows differing stored and recomputed strings verbatim", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.steps[0].formula_proof = {
+    cell: "Rates!R4",
+    formula: "=$B$2*M4",
+    computation: "0.30000000000000004",
+    cached_value: "0.3",
+    workbook_revision: "revision-1",
+    dependencies: [],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-formula-proof-doc");
+  fireEvent.click(within(proof).getByText("Formula source"));
+  expect(proof).toHaveTextContent("Computed value: 0.30000000000000004");
+  expect(proof).toHaveTextContent("Stored workbook value: 0.3");
+  expect(proof).toHaveTextContent("Atom uses the computed value for calculations.");
 });
 
 

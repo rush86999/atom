@@ -1603,6 +1603,26 @@ def business_routing_notice(
                 "Add or enable an eligible model in settings, then resume "
                 "the same job."),
         }
+    if code in ("deadline_cancelled", "provider_failure"):
+        if code == "deadline_cancelled":
+            message = (
+                "This step did not finish in time or was interrupted. The "
+                "employee's job, completed work and questions are preserved.")
+        else:
+            message = (
+                "The service did not return a usable response. The "
+                "employee's job, completed work and questions are preserved.")
+        return {
+            "state": "reasoning_unavailable",
+            "code": code,
+            "message": message,
+            "next_action": (
+                "Wait for any local model to finish loading. Open Settings > "
+                "AI Providers > Test Connection. A successful connection "
+                "does not confirm you have a suitable model for this "
+                "task. Select Resume on this job. If disabled, review the "
+                "failed step."),
+        }
     return {
         "state": "reasoning_unavailable",
         "code": code,

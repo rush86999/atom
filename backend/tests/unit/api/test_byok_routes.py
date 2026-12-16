@@ -1105,6 +1105,159 @@ class TestStarterSuggestion:
         assert data["model_count"] == 6
         assert data["configured_model_available"] is None
 
+    def test_returns_measured_then_prior_suggestions_in_order(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [
+            _model_entry("chat-prior"),
+            _model_entry("chat-measured"),
+            _model_entry("chat-fallback"),
+        ]
+        evidence = {"openai/chat-measured": {
+            "samples": 5, "successes": 5, "retries": 0,
+            "unsafe_failures": 0, "last_failure_kind": "",
+        }}
+        self._patch(
+            monkeypatch,
+            {"chat-prior": 99, "chat-measured": 88, "chat-fallback": 70},
+            evidence,
+        )
+
+        data = _probe_with_payload(
+            client, manager, "", _complete_payload(entries)
+        ).json()["data"]
+
+        assert data["starter_suggestion"] == "chat-measured"
+        assert data["starter_alternative"] == "chat-prior"
+
+    def test_two_measured_suggestions_follow_ranked_order(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [
+            _model_entry("chat-measured-low"),
+            _model_entry("chat-measured-high"),
+            _model_entry("chat-prior"),
+        ]
+        evidence = {
+            "openai/chat-measured-high": {
+                "samples": 5, "successes": 5, "retries": 0,
+                "unsafe_failures": 0, "last_failure_kind": "",
+            },
+            "openai/chat-measured-low": {
+                "samples": 5, "successes": 5, "retries": 0,
+                "unsafe_failures": 0, "last_failure_kind": "",
+            },
+        }
+        self._patch(
+            monkeypatch,
+            {
+                "chat-prior": 100,
+                "chat-measured-high": 90,
+                "chat-measured-low": 85,
+            },
+            evidence,
+        )
+
+        data = _probe_with_payload(
+            client, manager, "", _complete_payload(entries)
+        ).json()["data"]
+
+        assert data["starter_suggestion"] == "chat-measured-high"
+        assert data["starter_alternative"] == "chat-measured-low"
+
+    def test_excluded_and_failed_routes_are_skipped_for_both_suggestions(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [
+            _model_entry("auto"),
+            _model_entry("text-embedding-3-large"),
+            _model_entry("chat-failed"),
+            _model_entry("chat-ok"),
+            _model_entry("chat-next"),
+        ]
+        evidence = {"openai/chat-failed": {
+            "samples": 3, "successes": 0, "retries": 0,
+            "unsafe_failures": 0, "last_failure_kind": "semantic_failure",
+        }}
+        self._patch(monkeypatch, {
+            "auto": 100,
+            "text-embedding-3-large": 99,
+            "chat-failed": 98,
+            "chat-ok": 88,
+            "chat-next": 85,
+        }, evidence)
+
+        data = _probe_with_payload(
+            client, manager, "", _complete_payload(entries)
+        ).json()["data"]
+
+        assert data["starter_suggestion"] == "chat-ok"
+        assert data["starter_alternative"] == "chat-next"
+
+    def test_incomplete_catalogue_suppresses_alternative(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [_model_entry(f"chat-{i}") for i in range(1, 7)]
+        self._patch(monkeypatch, {"chat-1": 99, "chat-6": 88})
+
+        data = _probe_with_payload(
+            client, manager, "",
+            _complete_payload(entries, has_more=True, next_page="next"),
+        ).json()["data"]
+
+        assert "starter_suggestion" not in data
+        assert "starter_alternative" not in data
+        assert data["starter_selection_required"] is True
+
+    def test_configured_model_suppresses_alternative(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [
+            _model_entry("chat-1"),
+            _model_entry("chat-strong"),
+            _model_entry("chat-next"),
+        ]
+        self._patch(
+            monkeypatch, {"chat-1": 99, "chat-strong": 88, "chat-next": 80})
+
+        data = _probe_with_payload(
+            client, manager, "other-model", _complete_payload(entries),
+        ).json()["data"]
+
+        assert "starter_suggestion" not in data
+        assert "starter_alternative" not in data
+        assert "starter_selection_required" not in data
+
+    def test_alternative_can_be_outside_first_five_sample_models(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [_model_entry(f"chat-{i}") for i in range(1, 7)]
+        scores = {f"chat-{i}": 70 for i in range(1, 7)}
+        scores["chat-1"] = 99
+        scores["chat-6"] = 98
+        self._patch(monkeypatch, scores)
+
+        data = _probe_with_payload(
+            client, manager, "", _complete_payload(entries)
+        ).json()["data"]
+
+        assert data["sample_models"] == [f"chat-{i}" for i in range(1, 6)]
+        assert data["starter_suggestion"] == "chat-1"
+        assert data["starter_alternative"] == "chat-6"
+
+    def test_single_suggestion_omits_starter_alternative(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [_model_entry("chat-only"), _model_entry("chat-weak")]
+        self._patch(monkeypatch, {"chat-only": 99, "chat-weak": 80})
+
+        data = _probe_with_payload(
+            client, manager, "", _complete_payload(entries)
+        ).json()["data"]
+
+        assert data["starter_suggestion"] == "chat-only"
+        assert "starter_alternative" not in data
+
 
 # =============================================================================
 # Test Class: Explicit starter model check

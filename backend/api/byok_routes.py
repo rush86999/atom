@@ -1674,7 +1674,7 @@ def _catalogue_starter_suggestion(
     workspace_id: str,
     tenant_id: str,
     policy_revision: Any,
-) -> Optional[str]:
+) -> List[str]:
     from core.benchmarks import MODEL_QUALITY_SCORES
     from core.llm.capability_profiles import (
         get_profile,
@@ -1683,7 +1683,7 @@ def _catalogue_starter_suggestion(
     )
 
     if not isinstance(MODEL_QUALITY_SCORES, Mapping):
-        return None
+        return []
     excluded_ids = catalogue.get("excluded_ids", set())
     candidates: List[Dict[str, Any]] = []
     for index, model_id in enumerate(catalogue.get("ids", [])):
@@ -1711,7 +1711,7 @@ def _catalogue_starter_suggestion(
             "evidence_order": index,
         })
     if not candidates:
-        return None
+        return []
 
     profile = get_profile("employee_adaptive_planning")
     evidence = load_feedback_evidence(
@@ -1724,14 +1724,15 @@ def _catalogue_starter_suggestion(
         profile, candidates, evidence=evidence, preference="quality")
     if not isinstance(selection, Mapping) or (
             selection.get("outcome") != "selected"):
-        return None
+        return []
     ranked = [
         candidate for candidate in (selection.get("ranked") or [])
         if isinstance(candidate, Mapping)
     ]
     if not ranked:
-        return None
+        return []
     eligible_models = {candidate["model"] for candidate in candidates}
+    suggestions: List[str] = []
     # Passing measured evidence outranks prior-only routes; select's quality
     # ordering and stable catalogue order break ties within each group.
     for candidate in ranked:
@@ -1739,12 +1740,20 @@ def _catalogue_starter_suggestion(
         if (model in eligible_models
                 and candidate.get("expected_success") is not None
                 and candidate.get("evidence_state") == "measured"):
-            return str(model)
+            value = str(model)
+            if value not in suggestions:
+                suggestions.append(value)
+                if len(suggestions) == 2:
+                    return suggestions
     for candidate in ranked:
+        if len(suggestions) == 2:
+            break
         model = candidate.get("model")
         if model in eligible_models:
-            return str(model)
-    return None
+            value = str(model)
+            if value not in suggestions:
+                suggestions.append(value)
+    return suggestions
 
 
 @router.post("/api/ai/providers/{provider_id}/test")
@@ -1830,15 +1839,17 @@ async def test_provider_key(
                     revision = (
                         getattr(policy, "revision", "")
                         if policy is not None else "")
-                    suggestion = _catalogue_starter_suggestion(
+                    suggestions = _catalogue_starter_suggestion(
                         provider_id,
                         catalogue,
                         workspace_id=str(workspace_id),
                         tenant_id=str(tenant_id),
                         policy_revision=revision if revision is not None else "",
                     )
-                    if suggestion:
-                        result["starter_suggestion"] = suggestion
+                    if suggestions:
+                        result["starter_suggestion"] = suggestions[0]
+                        if len(suggestions) > 1:
+                            result["starter_alternative"] = suggestions[1]
                 except Exception as exc:  # noqa: BLE001 — advice only
                     logger.debug(
                         "Starter suggestion skipped for %s: %s",
