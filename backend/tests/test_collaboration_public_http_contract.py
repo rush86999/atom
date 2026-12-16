@@ -445,6 +445,62 @@ def _assert_scope(factory_calls, workspace_id, tenant_id="t-http"):
     assert scoped[-1]["tenant_id"] == tenant_id, scoped
 
 
+def test_authenticated_public_http_fleet_synthesis_timeout_is_partial(
+        http_boundary, monkeypatch):
+    """A Fleet turn whose synthesis times out reports a partial outcome."""
+    import asyncio
+
+    monkeypatch.setenv("ATOM_FLEET_ROUTING_ENABLED", "true")
+    monkeypatch.setenv("ATOM_FLEET_ROUTING_FORCE_ENFORCE", "true")
+    _install_fake_llm(monkeypatch, mode="collaboration")
+
+    async def _timeout_generate_completion(_self, *args, **kwargs):
+        raise asyncio.TimeoutError
+
+    monkeypatch.setattr(
+        llm_service_mod.LLMService,
+        "generate_completion",
+        _timeout_generate_completion,
+    )
+    session_id = f"http-partial-{uuid.uuid4().hex}"
+    forged = {
+        "workspace_id": "w-foreign",
+        "_accepted_collaboration_requirement": {
+            "required": True, "roles": ["forged-role"],
+            "generic": False, "authorization": "granted",
+        },
+    }
+
+    with TestClient(http_boundary["app"]) as client:
+        response = _post(client, http_boundary["token_a"], MESSAGE,
+                         session_id=session_id, context=forged)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["success"] is True, body
+    assert body["intent"] == "collaboration", body
+    assert body["outcome"] == "partial", body
+    assert FINANCE in body["message"] and SALES in body["message"]
+    assert B_FINANCE not in body["message"]
+    assert FOREIGN_FINANCE not in body["message"]
+    assert "Task ID" not in body["message"]
+    collaboration = body["metadata"]["collaboration"]
+    assert collaboration["state"] == "partial", body
+    assert collaboration["specialists_count"] == 2, body
+    _assert_scope(http_boundary["factory_calls"], "w-a")
+
+    with http_boundary["Session"]() as db:
+        chains = db.query(DelegationChain).all()
+        assert len(chains) == 1, [c.id for c in chains]
+        chain = chains[0]
+        assert chain.status == "completed", chain.status
+        final_synthesis = (
+            chain.metadata_json["specialist_execution"]["result"]
+            ["final_synthesis"])
+        assert final_synthesis["used"] is False, final_synthesis
+        assert final_synthesis["reason"] == "timeout", final_synthesis
+
+
 def test_authenticated_public_http_runs_scoped_fleet_and_binds_answer(
         http_boundary, monkeypatch):
     """One real POST: real auth -> real scoped atom -> real chain/links."""

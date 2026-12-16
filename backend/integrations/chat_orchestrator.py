@@ -38304,8 +38304,13 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         success = bool((agent_response or {}).get("success"))
         objective_pending = bool(
             (agent_response or {}).get("objective_pending"))
+        synthesis_unavailable = bool(
+            (agent_response or {}).get("synthesis_unavailable"))
+        partial = (
+            success and not objective_pending and synthesis_unavailable)
         outcome = "pending" if objective_pending else (
-            "completed" if success else "failed")
+            "partial" if partial else (
+                "completed" if success else "failed"))
 
         # Fleet narration is a final-text carrier on this surface too: never
         # let raw thought/action/tool protocol reach the response or the
@@ -38403,6 +38408,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                 "collaboration": {
                     "state": (
                         "pending" if objective_pending
+                        else "partial" if partial
                         else "completed" if success else "failed"),
                     "roles": list(requirement.get("roles") or []),
                     "generic": bool(requirement.get("generic")),
@@ -38422,7 +38428,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
             "suggested_actions": [],
             "_recorded_outcome": {
                 "state": (
-                    "partial" if objective_pending or not success
+                    "partial" if partial or objective_pending or not success
                     else "completed"),
                 "work_turn": True,
             },
@@ -42149,6 +42155,23 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
             )
             self._clear_agent_attempt(
                 session, server_execution_id, turn_id)
+            fleet_response_fields = {}
+            if result.get("handler") == "FleetAdmiral":
+                server_result = result.get("result")
+                if not isinstance(server_result, dict):
+                    server_result = {}
+                final_synthesis = server_result.get("final_synthesis")
+                synthesis_unavailable = (
+                    isinstance(final_synthesis, dict)
+                    and final_synthesis.get("attempted") is True
+                    and final_synthesis.get("used") is False)
+                specialists_count = server_result.get("specialists_count")
+                if specialists_count is None:
+                    specialists_count = result.get("specialists_count")
+                fleet_response_fields = {
+                    "synthesis_unavailable": synthesis_unavailable,
+                    "specialists_count": specialists_count,
+                }
             return {
                 "status": status,
                 "success": True if objective_pending else not failure_reason,
@@ -42176,6 +42199,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                 "actions_taken": result.get("actions_executed", []),
                 "spawned_agent": result.get("spawned_agent"),
                 "feature": "agent",
+                **fleet_response_fields,
             }
             
         except Exception as e:
