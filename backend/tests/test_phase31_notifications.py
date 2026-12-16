@@ -39,6 +39,49 @@ def test_workflow_settings_persist(host):
         assert settings.notify_on_pause is False
 
 
+def test_workflow_settings_malformed_enabled_disables(host):
+    with host.Session() as db:
+        workflow = Workflow(
+            id="wf-malformed",
+            name="Malformed Alert",
+            user_id=USER,
+            tenant_id=TENANT,
+            configuration={"workflow_notification_settings": {"enabled": "false"}},
+        )
+        db.add(workflow)
+        db.commit()
+    settings = get_notification_settings("wf-malformed")
+    assert settings.enabled is False
+
+
+def test_workflow_settings_none_configuration_implicit_set(host):
+    with host.Session() as db:
+        workflow = Workflow(
+            id="wf-none",
+            name="None Alert",
+            user_id=USER,
+            tenant_id=TENANT,
+            configuration=None,
+        )
+        db.add(workflow)
+        db.commit()
+    with host.Session() as db:
+        workflow = db.query(Workflow).filter(Workflow.id == "wf-none").first()
+        assert workflow.configuration is None
+    set_notification_settings(
+        "wf-none",
+        NotificationSettings(enabled=False, notify_on_pause=False),
+    )
+    with host.Session() as db:
+        workflow = db.query(Workflow).filter(Workflow.id == "wf-none").first()
+        assert workflow.configuration["workflow_notification_settings"] == NotificationSettings(
+            enabled=False, notify_on_pause=False
+        ).to_dict()
+        settings = get_notification_settings("wf-none")
+        assert settings.enabled is False
+        assert settings.notify_on_pause is False
+
+
 class TestPhase31Notifications(unittest.IsolatedAsyncioTestCase):
 
     def test_notification_settings(self):
