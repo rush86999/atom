@@ -35,9 +35,13 @@ from core.llm.byok_handler import (
     NoProvidersConfiguredError,
     QueryComplexity,
 )
+from core.llm.provider_policy import ProviderPolicy
 
 LOCAL_MODEL = "llama3.1:8b"
 LOCAL_PROVIDER = "ollama"
+DEFAULT_MODEL = "llama3:8b"
+PLANNING_MODEL = "qwen2.5-coder:14b"
+COMPACT_PROFILE = "employee_adaptive_planning_compact"
 
 
 def _handler(workspace_id="ws-f5") -> BYOKHandler:
@@ -93,7 +97,10 @@ def _set_probe(handler: BYOKHandler, monkeypatch, state, pulled):
         handler, "_ollama_runtime_state", lambda: (state, set(pulled)))
 
 
-def _plan(handler: BYOKHandler):
+def _plan(handler: BYOKHandler, capability_profile=None):
+    kwargs = {}
+    if capability_profile is not None:
+        kwargs["capability_profile"] = capability_profile
     return handler.get_ranked_providers(
         QueryComplexity.SIMPLE,
         task_type="planning",
@@ -101,7 +108,116 @@ def _plan(handler: BYOKHandler):
         is_managed_service=True,
         requires_tools=True,
         requires_structured=True,
+        **kwargs,
     )
+
+
+def _planning_handler(monkeypatch, served, context_window=8192):
+    handler = _handler()
+    _freeze_pool(handler, monkeypatch)
+    handler.clients[LOCAL_PROVIDER] = MagicMock()
+    handler.async_clients[LOCAL_PROVIDER] = MagicMock()
+    handler.provider_policy = ProviderPolicy()
+    _set_local_only(True)
+    monkeypatch.delenv("OLLAMA_MODEL", raising=False)
+    monkeypatch.delenv("OLLAMA_CONTEXT_WINDOW", raising=False)
+    _set_probe(handler, monkeypatch, "up", served)
+    monkeypatch.setattr(
+        handler,
+        "_probe_runtime_context_window",
+        lambda model: context_window,
+    )
+    return handler
+
+
+def _assert_default_route(routes) -> None:
+    assert routes[0] == (LOCAL_PROVIDER, LOCAL_MODEL)
+
+
+def test_compact_planning_prefers_exact_qwen_and_does_not_leak(monkeypatch):
+    models = {LOCAL_MODEL, DEFAULT_MODEL, PLANNING_MODEL}
+    handler = _planning_handler(monkeypatch, models, context_window=32768)
+
+    normal_before = list(_plan(handler))
+    compact = list(_plan(handler, capability_profile=COMPACT_PROFILE))
+    normal_after = list(_plan(handler))
+
+    assert compact[0] == (LOCAL_PROVIDER, PLANNING_MODEL)
+    assert (LOCAL_PROVIDER, PLANNING_MODEL) not in normal_before
+    assert (LOCAL_PROVIDER, PLANNING_MODEL) not in normal_after
+    _assert_default_route(normal_before)
+    _assert_default_route(normal_after)
+
+    handler._local_routes.pop(PLANNING_MODEL, None)
+    normal_without_own = list(_plan(handler))
+    assert normal_without_own[0] == (LOCAL_PROVIDER, LOCAL_MODEL)
+    assert (LOCAL_PROVIDER, PLANNING_MODEL) not in normal_without_own
+
+
+def test_compact_planning_requires_sufficient_live_context(monkeypatch):
+    models = {LOCAL_MODEL, DEFAULT_MODEL, PLANNING_MODEL}
+    handler = _planning_handler(monkeypatch, models, context_window=8192)
+
+    compact = list(_plan(handler, capability_profile=COMPACT_PROFILE))
+
+    assert compact[0] == (LOCAL_PROVIDER, LOCAL_MODEL)
+    assert (LOCAL_PROVIDER, PLANNING_MODEL) not in compact
+
+
+def test_compact_planning_requires_exact_full_tag(monkeypatch):
+    models = {
+        LOCAL_MODEL,
+        DEFAULT_MODEL,
+        "qwen2.5-coder",
+        "qwen2.5-coder:7b",
+    }
+    handler = _planning_handler(monkeypatch, models, context_window=32768)
+
+    compact = list(_plan(handler, capability_profile=COMPACT_PROFILE))
+
+    assert compact[0] == (LOCAL_PROVIDER, LOCAL_MODEL)
+    assert (LOCAL_PROVIDER, "qwen2.5-coder") not in compact
+    assert (LOCAL_PROVIDER, "qwen2.5-coder:7b") not in compact
+    assert (LOCAL_PROVIDER, PLANNING_MODEL) not in compact
+
+
+def test_compact_planning_respects_env_pins(monkeypatch):
+    models = {LOCAL_MODEL, DEFAULT_MODEL, PLANNING_MODEL}
+
+    handler_pinned_model = _planning_handler(
+        monkeypatch, models, context_window=32768)
+    monkeypatch.setenv("OLLAMA_MODEL", LOCAL_MODEL)
+    pinned = list(
+        _plan(handler_pinned_model, capability_profile=COMPACT_PROFILE))
+    assert pinned[0] == (LOCAL_PROVIDER, LOCAL_MODEL)
+    assert (LOCAL_PROVIDER, PLANNING_MODEL) not in pinned
+
+    handler_low_context = _planning_handler(
+        monkeypatch, models, context_window=32768)
+    monkeypatch.setenv("OLLAMA_CONTEXT_WINDOW", "16384")
+    low_context = list(
+        _plan(handler_low_context, capability_profile=COMPACT_PROFILE))
+    assert low_context[0] == (LOCAL_PROVIDER, LOCAL_MODEL)
+    assert (LOCAL_PROVIDER, PLANNING_MODEL) not in low_context
+
+    handler_ok_context = _planning_handler(
+        monkeypatch, models, context_window=32768)
+    monkeypatch.setenv("OLLAMA_CONTEXT_WINDOW", "32768")
+    ok_context = list(
+        _plan(handler_ok_context, capability_profile=COMPACT_PROFILE))
+    assert ok_context[0] == (LOCAL_PROVIDER, PLANNING_MODEL)
+
+
+def test_saved_preference_ranks_first(monkeypatch):
+    models = {LOCAL_MODEL, DEFAULT_MODEL, PLANNING_MODEL}
+    handler = _planning_handler(monkeypatch, models, context_window=32768)
+    monkeypatch.setattr(
+        handler, "_preference_pair", lambda: (LOCAL_PROVIDER, LOCAL_MODEL))
+
+    routes = list(_plan(handler, capability_profile=COMPACT_PROFILE))
+
+    assert routes[0] == (LOCAL_PROVIDER, LOCAL_MODEL)
+    assert (LOCAL_PROVIDER, PLANNING_MODEL) not in routes
 
 
 class TestHealthyLocalPositive:

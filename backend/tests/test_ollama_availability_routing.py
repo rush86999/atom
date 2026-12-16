@@ -37,6 +37,140 @@ def _fake_tags_response(models):
     return resp
 
 
+def _fake_ps_response(models):
+    resp = MagicMock()
+    resp.raise_for_status = MagicMock()
+    resp.json = MagicMock(return_value={"models": models})
+    return resp
+
+
+def _prepare_runtime_admission(handler, monkeypatch, model="llama3:8b"):
+    monkeypatch.setattr(handler, "clients", {"ollama": object()})
+    monkeypatch.setattr(handler, "_local_routes", {})
+    monkeypatch.setattr(handler, "workspace_id", "ws-test")
+    monkeypatch.setattr(handler, "_local_only_active", lambda: True)
+    monkeypatch.setattr(handler, "_policy_is_local_only", lambda: False)
+    monkeypatch.setattr(
+        handler, "_served_local_models_for", lambda _provider: [model]
+    )
+    monkeypatch.setattr(handler, "_runtime_context_cache", {}, raising=False)
+    monkeypatch.setenv("OLLAMA_MODEL", model)
+    monkeypatch.delenv("OLLAMA_CONTEXT_WINDOW", raising=False)
+    monkeypatch.delenv("OLLAMA_QUALITY_SCORE", raising=False)
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://localhost:11434/v1/")
+
+
+class TestRuntimeContextWindow:
+    def test_positive_uses_runtime_context_window(self, handler, monkeypatch):
+        _prepare_runtime_admission(handler, monkeypatch)
+        get = MagicMock(return_value=_fake_ps_response([
+            {"model": "llama3:8b", "name": "llama3:8b",
+             "context_length": 32768},
+        ]))
+        monkeypatch.setattr(httpx, "get", get)
+        handler._admit_runtime_local_route()
+        route = handler._local_routes["llama3:8b"]
+        assert route["context_window"] == 32768
+        assert route["runtime_declared"] is True
+        get.assert_called_once_with(
+            "http://localhost:11434/api/ps", timeout=0.5
+        )
+
+    @pytest.mark.parametrize("result", [
+        {"models": [{"name": "llama3:8b", "context_length": True}]},
+        {"models": [{"name": "llama3:8b", "context_length": 0}]},
+        {"models": [{"name": "llama3:8b", "context_length": "32768"}]},
+        {"models": [{"name": "llama3:8b"}]},
+        {"models": [{"name": "other:1b", "context_length": 32768}]},
+        {"models": "not-a-list"},
+        httpx.TimeoutException("timeout"),
+    ])
+    def test_fallback_when_context_unknown_or_malformed(
+        self, handler, monkeypatch, result
+    ):
+        _prepare_runtime_admission(handler, monkeypatch)
+        if isinstance(result, Exception):
+            get = MagicMock(side_effect=result)
+        else:
+            resp = MagicMock()
+            resp.raise_for_status = MagicMock()
+            resp.json = MagicMock(return_value=result)
+            get = MagicMock(return_value=resp)
+        monkeypatch.setattr(httpx, "get", get)
+        handler._admit_runtime_local_route()
+        assert handler._local_routes["llama3:8b"]["context_window"] == 8192
+
+    def test_stale_cache_refreshes_reduced_context(
+        self, handler, monkeypatch
+    ):
+        _prepare_runtime_admission(handler, monkeypatch)
+        now = [100.0]
+        monkeypatch.setattr(time, "monotonic", lambda: now[0])
+        get = MagicMock(side_effect=[
+            _fake_ps_response([
+                {"name": "llama3:8b", "context_length": 32768}
+            ]),
+            _fake_ps_response([
+                {"name": "llama3:8b", "context_length": 16384}
+            ]),
+        ])
+        monkeypatch.setattr(httpx, "get", get)
+        handler._admit_runtime_local_route()
+        assert handler._local_routes["llama3:8b"]["context_window"] == 32768
+        now[0] += 5.0
+        handler._admit_runtime_local_route()
+        assert handler._local_routes["llama3:8b"]["context_window"] == 32768
+        assert get.call_count == 1
+        now[0] += 5.1
+        handler._admit_runtime_local_route()
+        assert handler._local_routes["llama3:8b"]["context_window"] == 16384
+        assert get.call_count == 2
+
+    def test_explicit_registration_is_not_overridden(self, handler, monkeypatch):
+        _prepare_runtime_admission(handler, monkeypatch)
+        explicit = {
+            "provider_key": "ollama",
+            "workspace_id": "ws-test",
+            "context_window": 4096,
+            "quality_score": 0.4,
+            "supports_tools": False,
+        }
+        handler._local_routes["llama3:8b"] = dict(explicit)
+        get = MagicMock(return_value=_fake_ps_response([
+            {"name": "llama3:8b", "context_length": 32768},
+        ]))
+        monkeypatch.setattr(httpx, "get", get)
+        handler._admit_runtime_local_route()
+        assert handler._local_routes["llama3:8b"] == explicit
+        get.assert_not_called()
+
+    def test_explicit_context_window_env_skips_probe(
+        self, handler, monkeypatch
+    ):
+        _prepare_runtime_admission(handler, monkeypatch)
+        monkeypatch.setenv("OLLAMA_CONTEXT_WINDOW", "12345")
+        get = MagicMock()
+        monkeypatch.setattr(httpx, "get", get)
+        handler._admit_runtime_local_route()
+        assert handler._local_routes["llama3:8b"]["context_window"] == 12345
+        get.assert_not_called()
+
+    @pytest.mark.parametrize("entry", [
+        {"model": "llama3:8b", "context_length": 32768},
+        {"name": "llama3:8b", "context_length": 32768},
+    ])
+    def test_exact_runtime_model_match(self, handler, monkeypatch, entry):
+        _prepare_runtime_admission(handler, monkeypatch)
+        resp = _fake_ps_response([
+            {"model": "llama3:8b:latest", "name": "llama3:8b:latest",
+             "context_length": 65536},
+            entry,
+        ])
+        monkeypatch.setattr(httpx, "get", MagicMock(return_value=resp))
+        handler._admit_runtime_local_route()
+        assert handler._local_routes["llama3:8b"]["context_window"] == 32768
+
+
 class TestRuntimeState:
     def test_up_returns_pulled_names_with_base_names(self, handler, monkeypatch):
         calls = []
