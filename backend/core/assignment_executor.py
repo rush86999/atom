@@ -13246,6 +13246,19 @@ def _document_quote_receipt_summaries(
     return summaries
 
 
+def _paired_quote_no_tax_sentence(result: Dict[str, Any]) -> Optional[str]:
+    """Return the no-tax sentence for a validated explicit none basis."""
+    receipt = result.get("calculation_receipt")
+    if not isinstance(receipt, dict):
+        return None
+    tax = receipt.get("tax")
+    if not isinstance(tax, dict):
+        return None
+    if str(tax.get("basis") or "").strip().lower() != "none":
+        return None
+    return "No tax has been added to this total."
+
+
 def _compose_paired_reply_quote_content(
     inputs: Dict[str, Any], context: Dict[str, Any],
 ) -> Optional[str]:
@@ -13385,6 +13398,7 @@ def _compose_paired_reply_quote_content(
         item_header = "| Item | Quantity | Unit price | Line total |"
         item_separator = "|---|---|---|---|"
 
+    no_tax_sentence = _paired_quote_no_tax_sentence(result)
     lines = [
         "# Quote",
         "",
@@ -13395,6 +13409,8 @@ def _compose_paired_reply_quote_content(
         *_quote_summary_table_lines(
             subtotal_text, freight_text, tax_text, total_text, currency),
     ]
+    if no_tax_sentence is not None:
+        lines.extend(["", no_tax_sentence])
     return "\n".join(lines)
 
 
@@ -13968,6 +13984,11 @@ def _compose_reply_total_body(
         total_line = f"The selected records contain {total} {noun}."
     elif adapter == "quote.calculate":
         total_line = f"The total for your quote is {total} {currency}."
+        result = (context.get("previous_results") or {}).get(calculation_step)
+        if isinstance(result, dict):
+            no_tax_sentence = _paired_quote_no_tax_sentence(result)
+            if no_tax_sentence is not None:
+                total_line = f"{total_line} {no_tax_sentence}"
     else:
         total_line = f"The requested total is {total} {currency}."
     return (

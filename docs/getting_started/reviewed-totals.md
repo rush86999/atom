@@ -250,11 +250,38 @@ disagree, reopen the assignment and check the price source, freight and tax.
 Keep the original for review and prepare a corrected quote from the verified
 inputs. Editing only the downloaded reply leaves the discrepancy unresolved.
 
+When the calculation explicitly excludes tax, the paired quote and reply
+state “No tax has been added to this total.” Check that this matches the
+terms you agreed to. A zero amount alone does not trigger that statement.
+If the terms need correction, update the underlying calculation and review
+both new files together.
+
 The lookup needs a unique exact match for each item. If more than one row
 matches, confirm which entry applies before preparing another quote. If the
 currency differs, verify the source and terms. If the workbook changed,
 select the current version and check the mapping again. Keep the earlier
 assignment as a review record.
+
+### Let the employee prepare a catalog quote
+
+Try this on a fictional price sheet before using business data. A hosted
+model may receive worksheet names and sample values. Check that your
+workspace permits this and that the provider is approved for the task.
+
+1. In **Assignments**, select one worksheet. Use a test item called
+   `WIDGET-1` with a selling price of USD 50 per unit.
+2. Enable **Let the employee decide the next supported work**, then
+   **Catalog quote**. Choose **Document + total reply**.
+3. Enter `WIDGET-1`, quantity `2`, unit `each`, the selling price basis
+   and `USD`. Confirm the price list currency only if you have checked it.
+4. Enter `5.00` for freight and select **Quote before tax**. Start the
+   assignment. Check that the document and unsent reply show **USD 105.00**
+   for two units at USD 50 each plus USD 5 freight.
+
+For a real quote, leave freight blank when it needs review. Enter zero only
+when you have confirmed there is no freight charge. A before-tax quote
+does not establish that a customer is tax exempt. Check the source row,
+quantity, currency and freight calculation before using the draft.
 
 ### Check units and selling terms
 

@@ -21,7 +21,10 @@ qwen3-max at 0.78/3.90 $/M for a planning call).
 """
 from __future__ import annotations
 
+import math
 import os
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -30,10 +33,95 @@ os.environ.setdefault("TESTING", "1")
 from core.llm.byok_handler import BYOKHandler, QueryComplexity
 
 
+# SYNTHETIC offline pricing for the three flash models — not live catalog
+# rates (qwen3-max below keeps its historical catalog price as a pricier
+# non-flash option). All three flash models share the openrouter provider and
+# use input_cost == output_cost, so relative effective costs are their rate
+# ratios independent of prompt/completion mix.
+#
+# The module docstring's historical ~2.5x spread made the cheapest model win
+# under both default quality^2/cost scoring and cost-priority ranking, so the
+# strict cost-vs-quality test could not tell them apart. Under default scoring
+# a pricier higher-quality model wins only when its cost premium is below its
+# squared quality ratio. Relative to deepseek (quality 88), that threshold is
+# (92/88)^2 ~= 1.093x for glm (quality 92) and (90/88)^2 ~= 1.046x for qwen
+# (quality 90); glm vs qwen needs a premium below (92/90)^2 ~= 1.045x. These
+# synthetic 1.03x and 1.02x premiums are deliberately below those thresholds,
+# so default scoring ranks glm first (highest quality^2/cost) while
+# cost-priority ranking picks deepseek (cheapest above the quality-85 floor).
+_MODEL_PRICING = {
+    "z-ai/glm-5.3-flash": {
+        "litellm_provider": "openrouter",
+        "input_cost_per_token": 1.03e-7,
+        "output_cost_per_token": 1.03e-7,
+        "max_input_tokens": 1_000_000,
+    },
+    "qwen/qwen3.8-flash": {
+        "litellm_provider": "openrouter",
+        "input_cost_per_token": 1.02e-7,
+        "output_cost_per_token": 1.02e-7,
+        "max_input_tokens": 1_000_000,
+    },
+    "deepseek/deepseek-v4-flash-0731": {
+        "litellm_provider": "openrouter",
+        "input_cost_per_token": 1.0e-7,
+        "output_cost_per_token": 1.0e-7,
+        "max_input_tokens": 1_000_000,
+    },
+    "qwen3-max": {
+        "litellm_provider": "openrouter",
+        "input_cost_per_token": 7.80e-7,
+        "output_cost_per_token": 3.90e-6,
+        "max_input_tokens": 1_000_000,
+    },
+}
+
+# Deterministic versioned quality scores pinned to the module docstring.
+_MODEL_QUALITY = {
+    "z-ai/glm-5.3-flash": 92,
+    "qwen/qwen3.8-flash": 90,
+    "deepseek/deepseek-v4-flash-0731": 88,
+    "qwen3-max": 93,
+}
+
+
 @pytest.fixture
 def handler():
-    """A real handler over the live pricing cache (no network calls made)."""
-    return BYOKHandler(workspace_id="default")
+    """A real handler over static offline pricing and quality fixtures."""
+    fetcher = MagicMock()
+    fetcher.pricing_cache = {
+        model: dict(pricing) for model, pricing in _MODEL_PRICING.items()
+    }
+
+    def _quality_score(model, *args, **kwargs):
+        return _MODEL_QUALITY.get(model, 0)
+
+    with patch("core.llm.byok_handler.OpenAI", return_value=MagicMock()), \
+         patch("core.llm.byok_handler.AsyncOpenAI", return_value=MagicMock()), \
+         patch(
+             "core.llm.byok_handler.get_pricing_fetcher_initialized_sync",
+             return_value=fetcher,
+         ), \
+         patch("core.benchmarks.get_quality_score", side_effect=_quality_score), \
+         patch(
+             "core.llm.byok_handler.get_quality_score",
+             side_effect=_quality_score,
+             create=True,
+         ):
+        h = BYOKHandler(workspace_id="default", tenant_id="default")
+        h.clients = {"openrouter": MagicMock(), "deepseek": MagicMock()}
+        h.env_key_providers = {"openrouter", "deepseek"}
+        h.rate_tracker.get_headroom = MagicMock(return_value=1.0)
+        h.rate_tracker.get_model_headroom = MagicMock(return_value=1.0)
+        h.rate_tracker.get_model_weight = MagicMock(return_value=1.0)
+        h.rate_tracker.get_max_context = MagicMock(return_value=None)
+        h.excluded_models = set()
+        with patch.object(
+            h.cache_router.pricing_fetcher,
+            "get_model_price",
+            side_effect=_MODEL_PRICING.get,
+        ):
+            yield h
 
 
 def _rank(handler, task_type, cost_priority=None):
@@ -86,6 +174,8 @@ def test_cost_priority_beats_the_default_quality_weighted_pick(handler):
     default_cost = _eff_cost(handler, *default_first)
     cheap_cost = _eff_cost(handler, *cheap_first)
 
+    assert math.isfinite(default_cost), default_cost
+    assert math.isfinite(cheap_cost), cheap_cost
     assert cheap_cost < default_cost, (
         "cost-priority must land on a strictly cheaper model than the default "
         f"quality-weighted pick (default={default_first}@{default_cost:.3e}, "

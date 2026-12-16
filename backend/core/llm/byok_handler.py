@@ -7465,6 +7465,12 @@ class BYOKHandler:
                     "provider": active_provider,
                     "model": model_id,
                     "quality": quality_score,
+                    "non_exact_prior": (
+                        _capability is not None
+                        and _own_route is None
+                        and not required_capability
+                        and model_id not in MODEL_QUALITY_SCORES
+                    ),
                     "cost": effective_cost,
                     "endpoint_penalty": endpoint_penalty,
                 }
@@ -8025,7 +8031,6 @@ class BYOKHandler:
             if policy is not None:
                 ranked_options = policy.filter_routes(ranked_options)
             if ranked_options:
-                logger.info(f"BPC Ranking Successful for {getattr(complexity, 'value', complexity)}: Top model {ranked_options[0][1]} (Value: {candidates[0]['value_score']:.2f})")
                 # Hand the ranking-stage skips to the correlated exhaustion
                 # record (best-effort attr: concurrent rankings may interleave
                 # — the record is diagnostic, slight cross-talk is acceptable
@@ -8034,8 +8039,34 @@ class BYOKHandler:
                 if _capability_order:
                     ranked_options.sort(key=lambda route: _capability_order.get(
                         tuple(route), 10**9))
-                return AwaitableResult(
-                    self._reconcile_ranked_routes(ranked_options))
+                reconciled = self._reconcile_ranked_routes(ranked_options)
+                try:
+                    _ranked_routes = {tuple(route) for route in reconciled}
+                    _pair = self._preference_pair()
+                    if _pair is not None and tuple(_pair) in _ranked_routes:
+                        _preferred = self._apply_preferred_route(
+                            reconciled, requires_tools=requires_tools,
+                            requires_structured=requires_structured,
+                            estimated_tokens=estimated_tokens)
+                        if all(tuple(route) in _ranked_routes
+                               for route in _preferred):
+                            reconciled = _preferred
+                except Exception as _pref_err:  # noqa: BLE001 — preference is additive
+                    logger.debug("preferred-route reorder skipped: %r", _pref_err)
+                if reconciled:
+                    _top = tuple(reconciled[0])
+                    _top_candidate = next(
+                        (c for c in candidates
+                         if (c["provider"], c["model"]) == _top), None)
+                    _top_value = (
+                        f"{_top_candidate['value_score']:.2f}"
+                        if _top_candidate is not None else "n/a")
+                    logger.info(
+                        f"BPC Ranking Successful for "
+                        f"{getattr(complexity, 'value', complexity)}: "
+                        f"Top route {_top[0]}/{_top[1]} "
+                        f"(Value: {_top_value})")
+                return AwaitableResult(reconciled)
                 
         except Exception as e:
             logger.debug(f"BPC ranking failed, falling back to static mapping: {e}")
@@ -11485,34 +11516,68 @@ class BYOKHandler:
                     _forced_pool = []
                     for _fp, _fm in _guard_ok:
                         _local = (self._local_routes or {}).get(_fm) or {}
+                        _owned_local = (
+                            _local.get("provider_key") == _fp)
+                        if _owned_local:
+                            # Declared local limits/flags are authoritative for
+                            # this workspace-owned exact route; shared pricing
+                            # caches are keyed by model only and can belong to
+                            # another provider or carry stale limits.
+                            _context_window = _local.get("context_window")
+                            if _context_window is None:
+                                _context_window = _local.get(
+                                    "max_input_tokens")
+                            _max_output_tokens = _local.get(
+                                "max_output_tokens")
+                            if _max_output_tokens is None:
+                                _max_output_tokens = _local.get(
+                                    "max_tokens")
+                            _supports_structured = _local.get(
+                                "supports_structured", True)
+                            _supports_tools = _local.get(
+                                "supports_tools", True)
+                            _quality = int(round(float(
+                                _local.get("quality_score") or 0.0) * 100.0))
+                        else:
+                            _context_window = self._route_context_window(
+                                _fp, _fm)
+                            _max_output_tokens = self._route_output_cap(
+                                _fp, _fm)
+                            _supports_structured = True
+                            _supports_tools = True
+                            _quality = get_quality_score(_fm)
                         _forced_pool.append({
                             "provider": _fp, "model": _fm,
-                            "quality": (
-                                int(round(float(
-                                    _local.get("quality_score") or 0.0)
-                                    * 100.0))
-                                if _local else get_quality_score(_fm)),
+                            "quality": _quality,
                             "cost": 0.0,
-                            "supports_structured": True,
-                            "supports_tools": True,
+                            "context_window": _context_window,
+                            "max_output_tokens": _max_output_tokens,
+                            "supports_structured": _supports_structured,
+                            "supports_tools": _supports_tools,
                         })
                     _forced_selection = select_profile_candidates(
                         _capability, _forced_pool,
                         evidence=_forced_evidence,
                         preference=capability_preference)
-                    _allowed_routes = {
+                    _allowed_routes = [
                         (c["provider"], c["model"])
-                        for c in _forced_selection["ranked"]}
+                        for c in _forced_selection["ranked"]]
+                    _allowed_route_set = set(_allowed_routes)
                     _guard_ok = [
                         (p, m) for p, m in _guard_ok
-                        if (p, m) in _allowed_routes]
+                        if (p, m) in _allowed_route_set]
                     record_capability_decision({
                         "event": "forced_candidates",
                         "profile": _capability.metadata(),
                         "outcome": (
                             "selected" if _guard_ok else "no_suitable"),
-                        "candidates": [list(r) for r in _forced_pool],
-                        "allowed": [list(r) for r in _allowed_routes],
+                        "candidates": [
+                            [c["provider"], c["model"]]
+                            for c in _forced_pool],
+                        "allowed": [
+                            [p, m] for p, m in _allowed_routes],
+                        "excluded": list(
+                            _forced_selection.get("excluded") or []),
                         "workspace_id": self.workspace_id or "default",
                         "tenant_id": self.tenant_id or "default",
                     })

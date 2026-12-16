@@ -134,10 +134,24 @@ export interface AssignmentDeliverable {
   sha256: string | null;
 }
 
+export type ModelReviewState = "reported" | "unconfirmed" | "rejected";
+
+export interface ModelReviewRecord {
+  stage: string | null;
+  profile: string | null;
+  version: string | null;
+  provider: string | null;
+  model: string | null;
+  attempt_id: string | null;
+  generation_id: string | null;
+  state: ModelReviewState;
+}
+
 export interface AssignmentDetail {
   run_id: string;
   corrects_run_id?: string | null;
   task_version?: number | null;
+  model_review?: ModelReviewRecord[] | null;
   can_assign_question_recipient?: boolean;
   can_download_email_drafts?: boolean;
   can_review_formula?: boolean;

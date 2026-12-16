@@ -130,3 +130,98 @@ def test_unset_preference_is_a_noop(monkeypatch):
     monkeypatch.delenv("ATOM_PREFERRED_LLM_MODEL", raising=False)
     h = _handler()
     assert _rank(h) == [("openai", "o4-mini")]
+
+
+def _real_bpc_rank(handler, monkeypatch, preference=None, cooldown=()):
+    from unittest.mock import MagicMock, patch
+
+    fetcher = MagicMock()
+    fetcher.pricing_cache = {
+        "flash": {
+            "litellm_provider": "fast", "input_cost_per_token": 1e-7,
+            "output_cost_per_token": 1e-7, "max_input_tokens": 32768,
+            "supports_tools": True, "supports_structured": True,
+        },
+        "steady": {
+            "litellm_provider": "slow", "input_cost_per_token": 1e-6,
+            "output_cost_per_token": 2e-6, "max_input_tokens": 32768,
+            "supports_tools": True, "supports_structured": True,
+        },
+        "weak": {
+            "litellm_provider": "slow", "input_cost_per_token": 1e-7,
+            "output_cost_per_token": 1e-7, "max_input_tokens": 32768,
+            "supports_tools": True, "supports_structured": True,
+        },
+    }
+    scores = {"flash": 95, "steady": 90, "weak": 5}
+
+    def _score(*args, **kwargs):
+        text = " ".join(str(a) for a in args) + " " + " ".join(
+            str(v) for v in kwargs.values())
+        return next(
+            (score for name, score in scores.items() if name in text), 90)
+
+    if preference:
+        monkeypatch.setenv("ATOM_PREFERRED_LLM_PROVIDER", preference[0])
+        monkeypatch.setenv("ATOM_PREFERRED_LLM_MODEL", preference[1])
+    else:
+        monkeypatch.delenv("ATOM_PREFERRED_LLM_PROVIDER", raising=False)
+        monkeypatch.delenv("ATOM_PREFERRED_LLM_MODEL", raising=False)
+    handler.provider_policy = None
+    handler.clients = {"fast": MagicMock(), "slow": MagicMock()}
+    handler.env_key_providers = {"fast", "slow"}
+    handler.excluded_models = set()
+    handler.cache_router.calculate_effective_cost = MagicMock(
+        return_value=1e-4)
+    handler._provider_serves_model = lambda p, m: True
+    handler._ranked_model_is_known_unserved = lambda p, m: False
+    handler._model_supports_tools = lambda m: True
+    handler._provider_cooldown_active = lambda p: False
+    handler._model_cooldown_active = lambda p, m: (p, m) in cooldown
+    with patch(
+            "core.llm.byok_handler.get_pricing_fetcher_initialized_sync",
+            return_value=fetcher), patch(
+            "core.llm.byok_handler.get_quality_score",
+            side_effect=_score):
+        return list(handler.get_ranked_providers(
+            QueryComplexity.COMPLEX, None, True, "free", False,
+            requires_tools=True, requires_structured=True,
+            estimated_tokens=3000,
+            capability_profile="employee_adaptive_planning"))
+
+
+def test_real_bpc_preference_reorders_two_eligible_routes(monkeypatch):
+    from tests.test_bpc_frontier_reserved_gate import _handler_cm
+
+    with _handler_cm() as handler:
+        ranked = _real_bpc_rank(
+            handler, monkeypatch, preference=("slow", "steady"))
+    assert ranked == [("slow", "steady"), ("fast", "flash")], ranked
+
+
+def test_real_bpc_absent_preference_preserves_ranking(monkeypatch):
+    from tests.test_bpc_frontier_reserved_gate import _handler_cm
+
+    with _handler_cm() as handler:
+        ranked = _real_bpc_rank(handler, monkeypatch)
+    assert ranked == [("fast", "flash"), ("slow", "steady")], ranked
+
+
+def test_real_bpc_below_floor_preference_not_inserted(monkeypatch):
+    from tests.test_bpc_frontier_reserved_gate import _handler_cm
+
+    with _handler_cm() as handler:
+        ranked = _real_bpc_rank(
+            handler, monkeypatch, preference=("slow", "weak"))
+    assert ("slow", "weak") not in ranked, ranked
+    assert ranked == [("fast", "flash"), ("slow", "steady")], ranked
+
+
+def test_real_bpc_cooldown_preference_ignored(monkeypatch):
+    from tests.test_bpc_frontier_reserved_gate import _handler_cm
+
+    with _handler_cm() as handler:
+        ranked = _real_bpc_rank(
+            handler, monkeypatch, preference=("slow", "steady"),
+            cooldown=(("slow", "steady"),))
+    assert ranked[0] == ("fast", "flash"), ranked

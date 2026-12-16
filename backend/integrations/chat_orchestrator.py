@@ -2508,6 +2508,19 @@ _NO_LOOKUP_BLOCK = (
 )
 
 
+def _canvas_evidence_status_for_turn(shared_tool, gate_relevance):
+    from core.chat_canvas_editor import (
+        canvas_evidence_status as _canvas_status_from_flags,
+    )
+
+    shared = shared_tool or {}
+    block = shared.get("block")
+    block_text = block.strip() if isinstance(block, str) else ""
+    if not block_text or block_text == _NO_LOOKUP_BLOCK.strip():
+        return _canvas_status_from_flags(shared)
+    return _canvas_status_from_flags(shared, gate_relevance)
+
+
 async def _planner_timeout_evidence(
     message: str,
     user_id: Optional[str],
@@ -18354,16 +18367,12 @@ class ChatOrchestrator:
                 # transition (documented precedence) instead of OR-ed booleans
                 # — "evidence judged unrelated" can no longer be reported as
                 # "a required live-data lookup failed" (live 2026-09-22).
-                from core.chat_canvas_editor import (
-                    canvas_evidence_status as _canvas_status_from_flags,
-                )
-
                 _gate_relevance = _evidence_relevance(
                     _shared_tool.get("block"), message, history,
                     _request_reference, _canvas_ctx,
                     _canvas_edit_shaped(message, {"canvas": _canvas_ctx}),
                 )
-                _canvas_evidence_status = _canvas_status_from_flags(
+                _canvas_evidence_status = _canvas_evidence_status_for_turn(
                     _shared_tool, _gate_relevance)
 
                 # WOBBLE → SUPERVISOR/MORE-SKILLED AGENT (2026-10-01
@@ -19635,7 +19644,10 @@ class ChatOrchestrator:
                 "data": combined_data,
                 "suggested_actions": suggested_actions[:5],
                 "requires_confirmation": False,
-                "next_steps": _ledger_next_steps or self._generate_next_steps(intent_analysis, feature_responses),
+                "next_steps": _ledger_next_steps or (
+                    [] if self._is_no_action_instruction(message)
+                    else self._generate_next_steps(
+                        intent_analysis, feature_responses)),
                 "timestamp": datetime.now().isoformat(),
                 "model": used_model,
                 "provider": used_provider,
@@ -28357,7 +28369,21 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                        if _tool_block
                        and _tool_block != miss_handoff_block
                        else ""))
-            if _tool_block:
+            from core.chat_tool_planner import explicit_prior_inputs_excluded
+
+            if explicit_prior_inputs_excluded(message):
+                messages.append({
+                    "role": "system",
+                    "content": (
+                        "The user excluded earlier inputs. Use only inputs in the "
+                        "current request. If any required input is missing, respond "
+                        "with one direct question for the missing information and "
+                        "stop. Do not supply examples, defaults, hypothetical results "
+                        "or a provisional answer. Preserve governing policies and "
+                        "approval obligations."
+                    ),
+                })
+            elif _tool_block:
                 # RECENT USER REQUESTS, and THE ASSISTANT TURNS THAT SUCCEEDED.
                 #
                 # Two defects here, both RCA 2026-09-17 finding 1:
@@ -28585,7 +28611,14 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                     "tool-call, XML, or protocol syntax, and do not attempt to call "
                     "tools yourself — the harness handles tools. Answer the user's "
                     "current message in plain language using this fresh result:")
-                if "NO LIVE LOOKUP EXECUTED" in _tool_block:
+                if _tool_block.strip() == _NO_LOOKUP_BLOCK.strip():
+                    _evidence_instruction = (
+                        "NO TOOL LOOKUP RAN THIS TURN — no lookup was performed, "
+                        "so do not describe or invent tool activity. If you cannot "
+                        "answer without a lookup, ask the user for the missing "
+                        "inputs needed to proceed."
+                    )
+                elif "NO LIVE LOOKUP EXECUTED" in _tool_block:
                     # OFF-REQUEST FRAMING (RCA 2026-09-17 finding 2): this
                     # block is an explicit retrieval failure, not fresh
                     # results — the success framing below would convert a
@@ -35511,6 +35544,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
 
     async def _analyze_intent(self, message: str, session: Dict) -> Dict[str, Any]:
         """Analyze user intent using AI NLP engine"""
+        if ChatOrchestrator._is_no_action_instruction(message):
+            return self._fallback_intent_analysis(message)
         try:
             if "nlp" in self.ai_engines:
                 nlp_result = await self.ai_engines["nlp"].parse_command(message)
