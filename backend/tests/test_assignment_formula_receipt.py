@@ -113,8 +113,9 @@ def test_reviewed_formula_approval_is_role_bound_and_durable(route_env, tmp_path
     assert receipt["guidance"]["revision"] == step["result"]["formula_proof"]["workbook_revision"]
 
 
+@pytest.mark.parametrize("paired", [False, True])
 def test_second_quote_reuses_approved_formula_and_excludes_parts(
-        route_env, tmp_path, monkeypatch):
+        route_env, tmp_path, monkeypatch, paired):
     import hashlib
     from io import BytesIO
     from unittest.mock import AsyncMock
@@ -168,9 +169,18 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
         }, "source": "model", "errors": []}
 
     async def compact(_llm, *, response_model, **kwargs):
-        return response_model.model_validate({
-            "decision": "replan",
-            "work_request": {
+        if paired:
+            work_request = {
+                "source_step_id": "source-1",
+                "item_id": "Item Number",
+                "unit_price": "Unit Price",
+                "currency": "Currency",
+                "freight_ref": "freight",
+                "tax_basis": "none",
+                "tax_ref": "tax_basis",
+            }
+        else:
+            work_request = {
                 "operation": "quote_calculation",
                 "source_step_id": "source-1",
                 "item_id": "Item Number",
@@ -179,7 +189,10 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
                 "currency": "USD",
                 "freight_ref": "freight",
                 "tax_basis": "none",
-            },
+            }
+        return response_model.model_validate({
+            "decision": "replan",
+            "work_request": work_request,
         })
 
     monkeypatch.setenv("ATOM_EMPLOYEE_PROVIDER_MODEL", "ollama:fixture")
@@ -188,9 +201,11 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     monkeypatch.setattr("core.llm.pinned_planning.pinned_structured_call", compact)
     client = route_env["client"]
     lifecycle = route_env["lifecycle"]
+    starts = 0
 
     def start(row, category):
-        response = client.post("/api/assignments/from-objective", json={
+        nonlocal starts
+        payload = {
             "objective": "Quote the selected customer item",
             "agent_id": agent_id,
             "sources": [{
@@ -206,7 +221,24 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
             },
             "authorized_actions": ["retrieve", "calculate"],
             "use_model": True,
-        })
+        }
+        if paired:
+            starts += 1
+            payload.update({
+                "requested_output": "document_reply",
+                "idempotency_key": f"paired-start-{starts}",
+                "original_scope": client.get(
+                    "/api/assignments/launch-scope").json()["scope"],
+                "quote_lines": [{
+                    "item_id": f"SC-{row - 1}",
+                    "quantity": str({2: 2, 3: 3, 4: 1}[row]),
+                    "unit": "each",
+                    "price_basis": "list",
+                    "pack_size": 1,
+                    "currency": "USD",
+                }],
+            })
+        response = client.post("/api/assignments/from-objective", json=payload)
         assert response.status_code == 200, response.text
         result = response.json()
         record = lifecycle.get_task(result["run_id"])
@@ -253,6 +285,33 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
         "workbook_revision": entry.content_hash,
     }
 
+    def public_reviewed(run_id):
+        response = client.get(f"/api/assignments/{run_id}")
+        assert response.status_code == 200, response.text
+        found, = [item["reviewed_freight"] for item in
+                  response.json()["assignment"]["steps"]
+                  if item.get("reviewed_freight")]
+        return found
+
+    def deliverable_bytes():
+        applied = {item["kind"]: item for item in
+                   next_quote["assignment"]["deliverables"]
+                   if item.get("status") == "applied"}
+        assert {"document", "email_draft"} <= applied.keys()
+        contents = {}
+        for kind in ("document", "email_draft"):
+            item = applied[kind]
+            identifier = item["deliverable_id"]
+            response = client.get(
+                f"/api/assignments/{next_quote['run_id']}/deliverables/"
+                f"{identifier}/download")
+            assert response.status_code == 200, response.text
+            assert response.content
+            contents[kind] = response.content
+        return contents
+
+    before_deliverables = deliverable_bytes() if paired else None
+
     parts = start(4, "parts")
     parts_question, = open_unresolved_questions(parts)
     assert parts_question["concept"] == "quote_freight"
@@ -275,6 +334,17 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     assert correction_question["concept"] == "quote_freight"
     assert not any(item["fact_id"] == "freight"
                    for item in after_correction["assignment"]["facts"])
+    assert public_reviewed(next_quote["run_id"]) == reviewed
+    if paired:
+        assert deliverable_bytes() == before_deliverables
+        pending = {item["kind"]: item for item in
+                   after_correction["assignment"]["deliverables"]}
+        assert {"document", "email_draft"} <= pending.keys()
+        assert all(pending[kind].get("status") == "pending"
+                   for kind in ("document", "email_draft"))
+        assert not any(step["adapter"] == "quote.calculate"
+                       and step.get("status") == "applied"
+                       for step in after_correction["assignment"]["steps"])
     stale = client.post(approval_url, json=approval_request)
     assert stale.status_code == 409, stale.text
     latest = client.get(f"/api/assignments/{original['run_id']}")
@@ -288,6 +358,14 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     final_fact, = [item for item in final_quote["assignment"]["facts"]
                    if item["fact_id"] == "freight"]
     assert final_fact["source_refs"][0]["id"] == renewed.json()["lesson_id"]
+    final_step, = [step for step in final_quote["assignment"]["steps"]
+                   if step["adapter"] == "quote.calculate"]
+    assert final_step["status"] == "applied"
+    final_freight = final_step["inputs"]["term_receipt"]["freight"]
+    assert final_freight["source_refs"][0]["id"] == renewed.json()["lesson_id"]
+    assert public_reviewed(next_quote["run_id"]) == reviewed
+    if paired:
+        assert deliverable_bytes() == before_deliverables
     assert route_env["calls"]["send"] == 0
 
 
