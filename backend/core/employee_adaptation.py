@@ -941,10 +941,30 @@ def _compact_single_request_context(
             item.get("kind") == "waiting_state"
             or str(item.get("step_id") or "") in relevant_ids)
     ]
+    retain_blocked = bool(
+        reviewed_freight_available and not has_open_wait
+        and assignment is not None
+        and assignment.get("status") == "blocked"
+        and any(
+            isinstance(d, Mapping) and d.get("required") is True
+            and d.get("kind") == "document" and d.get("status") == "pending"
+            for d in (assignment.get("deliverables") or ())
+        )
+        and not any(
+            isinstance(s, Mapping) and s.get("adapter") == "quote.calculate"
+            for s in (assignment.get("steps") or ())
+        )
+    )
+    decisions = ["replan", "clarify"] if retain_blocked else [
+        "replan", "retain", "clarify"]
+    decision_type = (
+        Literal["replan", "clarify"] if retain_blocked
+        else Literal["replan", "retain", "clarify"]
+    )
     response_model = create_model(
         "CompactEmployeeWorkProposal",
         __config__=ConfigDict(extra="forbid"),
-        decision=(Literal["replan", "retain", "clarify"], ...),
+        decision=(decision_type, ...),
         reason=(_CompactExplanation, ""),
         observation_ids=(List[str], Field(default_factory=list)),
         work_request=(Optional[request_model], None),
@@ -976,7 +996,7 @@ def _compact_single_request_context(
         "reviewed_freight_available": reviewed_freight_available,
         "resolved_obligations": list(
             context.get("resolved_obligations") or [])[-20:],
-        "decisions": ["replan", "retain", "clarify"],
+        "decisions": decisions,
     }
     operation_rule = ""
     if operation == "invoice_reconciliation":
@@ -1048,15 +1068,21 @@ def _compact_single_request_context(
     request_fields = ", ".join(
         str(name) for name in (getattr(request_model, "model_fields", {}) or {})
     )
+    decision_rule = (
+        "Retain is unavailable; choose replan or clarify.\n"
+        if retain_blocked else
+        "Choose retain when no material work is justified, or clarify.\n"
+    )
     prompt = (
         "You choose one bounded employee response. The only allowed operation "
         f"is {operation}.\n"
         "Choose replan only when the accepted evidence and taught terms "
         "support that operation; return one typed work_request with accepted "
-        "step IDs/identities. Choose retain when no material work is "
-        "justified, or clarify when one specific fact is missing. Do not "
+        "step IDs/identities. Clarify when one specific fact is missing; "
+        "ask one specific question if unsure. Do not "
         "invent rows, prices, totals, identities or authority; do not return "
         "a different operation.\n"
+        + decision_rule
         + scope_rule
         + operation_rule
         + "Return JSON only with this shape: {decision, reason, "

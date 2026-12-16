@@ -1061,6 +1061,50 @@ def test_compact_quote_selects_reviewed_freight_reference():
             context, [], require_unresolved_requirement=True)
     assert compact is not None
 
+def _compact_result(assignment, waiting=None):
+    from unittest.mock import patch
+    context = {**_reviewed_quote_context(), "assignment": assignment,
+               "waiting": [] if waiting is None else waiting}
+    with patch("core.employee_money_terms.resolve_accepted_term",
+               return_value=_reviewed_freight_term()):
+        return _compact_single_request_context(
+            context, [], require_unresolved_requirement=True,
+            assignment=assignment)
+
+def _blocked_assignment(**overrides):
+    assignment = {
+        "status": "blocked", "steps": [],
+        "deliverables": [
+            {"required": True, "kind": "document", "status": "pending"}]}
+    assignment.update(overrides)
+    return assignment
+
+def test_compact_retain_gate_uses_assignment_schema_and_prompt():
+    import pytest
+    from pydantic import ValidationError
+    result = _compact_result(_blocked_assignment())
+    model = result["response_model"]
+    prompt = result["prompt"]
+    model.model_validate({"decision": "replan"})
+    model.model_validate({"decision": "clarify"})
+    with pytest.raises(ValidationError):
+        model.model_validate({"decision": "retain"})
+    assert "Retain is unavailable" in prompt
+    assert "one specific question" in prompt
+    for assignment, waiting in [
+        (_blocked_assignment(
+            steps=[{"adapter": "quote.calculate"}]), None),
+        (_blocked_assignment(), [{"id": "w1", "status": "open"}]),
+        (_blocked_assignment(deliverables=[
+            {"required": True, "kind": "document", "status": "complete"}]),
+         None),
+    ]:
+        result = _compact_result(assignment, waiting)
+        model = result["response_model"]
+        prompt = result["prompt"]
+        model.model_validate({"decision": "retain"})
+        assert "Retain is unavailable" not in prompt
+
 
 def test_compact_quote_rejects_reviewed_freight_for_wrong_or_unverified_step():
     from unittest.mock import patch
