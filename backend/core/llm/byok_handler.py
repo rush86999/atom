@@ -3357,7 +3357,17 @@ class BYOKHandler:
                 "operator-selected route admitted under the documented "
                 "override policy", attempt_provider_id, model, operation)
             return True
-        return self._provider_serves_model(attempt_provider_id, model)
+        if not self._provider_serves_model(attempt_provider_id, model):
+            return False
+        # FABRICATION BENCH applies to every served automatic pair,
+        # including fallbacks and sweep candidates that bypass ranking.
+        if self._fabrication_benched(attempt_provider_id, model):
+            logger.info(
+                "[route-gate] skip %s/%s for operation=%s: "
+                "fabrication-benched (other routes unaffected)",
+                attempt_provider_id, model, operation)
+            return False
+        return True
 
     def _local_route_is_audio_only(self, provider_id: Any, model: str) -> bool:
         """True when the EXACT registered local route is declared audio-only.

@@ -1127,19 +1127,35 @@ class TestChatCompletion:
     @pytest.mark.asyncio
     async def test_budget_exceeded_blocked(self):
         h = make_handler()
-        with patch("core.llm.byok_handler.llm_usage_tracker",
-                   Mock(is_budget_exceeded=Mock(return_value=True))):
-            with pytest.raises(GatewayBlockedError):
-                await h.chat_completion([], "m", "openai")
+        fake_client = Mock()
+        fake_client.chat.completions.create = AsyncMock()
+        h.async_clients = {"openai": fake_client}
+        tracker = Mock(is_budget_exceeded=Mock(return_value=True))
+        with patch("core.llm.byok_handler.llm_usage_tracker", tracker):
+            with pytest.raises(GatewayBlockedError) as exc_info:
+                await h.chat_completion(
+                    [{"role": "user", "content": "Hello"}], "m", "openai"
+                )
+        assert exc_info.value.reason == "budget_exceeded"
+        tracker.is_budget_exceeded.assert_called_once_with(h.workspace_id)
+        fake_client.chat.completions.create.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_budget_tracker_error_fail_closed(self):
         h = make_handler()
+        fake_client = Mock()
+        fake_client.chat.completions.create = AsyncMock()
+        h.async_clients = {"openai": fake_client}
         tracker = Mock()
         tracker.is_budget_exceeded = Mock(side_effect=RuntimeError("db down"))
         with patch("core.llm.byok_handler.llm_usage_tracker", tracker):
-            with pytest.raises(GatewayBlockedError):
-                await h.chat_completion([], "m", "openai")
+            with pytest.raises(GatewayBlockedError) as exc_info:
+                await h.chat_completion(
+                    [{"role": "user", "content": "Hello"}], "m", "openai"
+                )
+        assert exc_info.value.reason == "budget_check_failed"
+        tracker.is_budget_exceeded.assert_called_once_with(h.workspace_id)
+        fake_client.chat.completions.create.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_trial_check_error_advisory(self):

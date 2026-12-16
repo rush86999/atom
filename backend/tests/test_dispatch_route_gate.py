@@ -182,6 +182,81 @@ class TestCatalogGateAtTheDispatchSeam:
         assert h.clients["goodprov"].attempts, (
             "a served route must still be reached after an unsupported one")
 
+    def test_benched_automatic_first_provider_is_skipped(self):
+        h = _handler("benchprov", "goodprov")
+        with _no_serve(), \
+             patch.object(BYOKHandler, "_provider_cooldown_active",
+                          lambda self, p: False), \
+             patch.object(BYOKHandler, "_model_cooldown_active",
+                          lambda self, p, m: False), \
+             patch.object(BYOKHandler, "_llm_taint_check",
+                          lambda self, *a, **k: None), \
+             patch.object(BYOKHandler, "_fabrication_benched",
+                          lambda self, p, m: p == "benchprov"), \
+             patch.object(BYOKHandler, "_get_provider_fallback_order",
+                          lambda self, *a, **k: ["benchprov", "goodprov"]):
+            import asyncio
+
+            asyncio.run(h.chat_completion(
+                [{"role": "user", "content": "hi"}],
+                model="gpt-x", provider_id="benchprov",
+                explicit_route=False))
+        assert h.clients["benchprov"].attempts == [], (
+            "a served benched automatic provider must receive zero attempts")
+        assert len(h.clients["goodprov"].attempts) == 1, (
+            "the healthy fallback provider must receive exactly one attempt")
+
+    def test_explicit_failure_does_not_fall_back_to_benched_provider(self):
+        h = _handler("primary", "secondary")
+        h.clients["primary"].fail_with = RuntimeError("primary failed")
+        with _no_serve(), \
+             patch.object(BYOKHandler, "_provider_cooldown_active",
+                          lambda self, p: False), \
+             patch.object(BYOKHandler, "_model_cooldown_active",
+                          lambda self, p, m: False), \
+             patch.object(BYOKHandler, "_llm_taint_check",
+                          lambda self, *a, **k: None), \
+             patch.object(BYOKHandler, "_fabrication_benched",
+                          lambda self, p, m: p == "secondary"), \
+             patch.object(BYOKHandler, "_get_provider_fallback_order",
+                          lambda self, *a, **k: ["primary", "secondary"]):
+            import asyncio
+
+            try:
+                asyncio.run(h.chat_completion(
+                    [{"role": "user", "content": "hi"}],
+                    model="gpt-x", provider_id="primary",
+                    explicit_route=True))
+            except AllProvidersFailedError:
+                pass
+        assert h.clients["primary"].attempts, (
+            "the explicitly selected primary must actually be attempted")
+        assert h.clients["secondary"].attempts == [], (
+            "a failing explicit primary must not fall back to a benched second")
+
+    def test_explicit_override_admits_benched_primary(self):
+        h = _handler("benchprov", "otherprov")
+        with _no_serve(), \
+             patch.object(BYOKHandler, "_provider_cooldown_active",
+                          lambda self, p: False), \
+             patch.object(BYOKHandler, "_model_cooldown_active",
+                          lambda self, p, m: False), \
+             patch.object(BYOKHandler, "_llm_taint_check",
+                          lambda self, *a, **k: None), \
+             patch.object(BYOKHandler, "_fabrication_benched",
+                          lambda self, p, m: p == "benchprov"), \
+             patch.object(BYOKHandler, "_get_provider_fallback_order",
+                          lambda self, *a, **k: ["benchprov", "otherprov"]):
+            import asyncio
+
+            asyncio.run(h.chat_completion(
+                [{"role": "user", "content": "hi"}],
+                model="gpt-x", provider_id="benchprov",
+                explicit_route=True))
+        assert len(h.clients["benchprov"].attempts) == 1, (
+            "explicit_route override must admit the benched primary")
+        assert h.clients["otherprov"].attempts == []
+
     def test_unknown_catalog_is_refused_for_automatic_routes(self):
         """Support is not assumed from a never-discovered catalogue."""
         h = _handler("unknownprov")
