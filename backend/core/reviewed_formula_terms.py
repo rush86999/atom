@@ -96,6 +96,22 @@ def reviewed_freight_fact(assignment: dict, lessons: list[dict]) -> dict | None:
                 value = str(validate_role_value(ROLE_FREIGHT_AMOUNT, value))
             except TermContractError:
                 continue
+            lesson_provenance = lesson.get("provenance")
+            freight_status = (
+                lesson_provenance.get("freight_status")
+                if isinstance(lesson_provenance, dict) else None
+            )
+            source_ref = {
+                "kind": REVIEWED_FORMULA,
+                "id": str(lesson["id"]),
+                "lesson_revision": str(lesson["revision"]),
+                "resource_id": resource_id,
+                "source_version": version,
+                "step_id": step["step_id"],
+                "sha256": canonical_sha256(proof),
+            }
+            if freight_status == "estimate":
+                source_ref["freight_status"] = "estimate"
             candidates.append({
                 "fact_id": "freight",
                 "authority_ref": "freight",
@@ -105,15 +121,7 @@ def reviewed_freight_fact(assignment: dict, lessons: list[dict]) -> dict | None:
                 "evidence_state": "established",
                 "subject": dict(scope_identity),
                 "validity": {"currency": output_currency},
-                "source_refs": [{
-                    "kind": REVIEWED_FORMULA,
-                    "id": str(lesson["id"]),
-                    "lesson_revision": str(lesson["revision"]),
-                    "resource_id": resource_id,
-                    "source_version": version,
-                    "step_id": step["step_id"],
-                    "sha256": canonical_sha256(proof),
-                }],
+                "source_refs": [source_ref],
             })
     return candidates[0] if len(candidates) == 1 else None
 
