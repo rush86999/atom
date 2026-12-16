@@ -328,6 +328,33 @@ section of `report.json`. A passing `--failure-controls` run alone tests
 how Atom handles failures and makes no model calls. The command exits
 with 0 on success, 1 for a failed check and 2 for blocked setup.
 
+### Check a model before connecting business records
+
+A model can pick the right tool and still mishandle record IDs. Before using
+the [supplier bill review](../guides/BOOKKEEPING_REVIEW.md), load your
+candidate in Ollama with at least 16,384 tokens of context. From the
+repository root, run this example with your installed model tag and port.
+
+```sh
+python scripts/acceptance/local_model_qualification.py --connected-reads \
+  --model llama3.1:8b --ollama-url http://127.0.0.1:11434/v1 \
+  --out "$(mktemp -d)"
+```
+
+The check asks the employee planner to propose a read. It uses made-up IDs
+and never calls Zoho. Open the printed report path and inspect
+`connected_reads.cases`.
+
+- **complete** requires one proposed read with all four supplied IDs.
+- **missing_receipt** requires a question about the receipt identifier
+  and no proposed read. Inspect the question in the adjacent `calls.jsonl`
+  to confirm it asks only for the missing information.
+
+If either case fails, keep a person involved and compare another approved
+model using the same cases. Passing both still leaves the actual record
+lookup, reconciliation and audit trail to verify in your workspace.
+This optional check runs only when explicitly requested, even with `--all`.
+
 ### Check that an employee can finish the work
 
 Before assigning real work, try one task with made-up records and a human
