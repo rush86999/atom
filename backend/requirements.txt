@@ -184,7 +184,8 @@ playwright==1.58.0
 pytest-playwright==0.5.2
 pytest-xdist==3.6.1
 faker==22.7.0
-instructor>=1.0.0
+# Instructor 1.12 repeated rejected requests. The retry tests pass with 1.16.
+instructor>=1.16.0
 networkx>=3.0
 # Phase 2 GraphRAG: Leiden community detection (optional — falls back to
 # NetworkX Louvain when not installed, but these give the marketed algorithm).

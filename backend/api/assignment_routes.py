@@ -131,6 +131,7 @@ class AssignmentFormulaGuidance(BaseModel):
     output_role: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
     #: Explicit output unit, independent of ``unit`` (the measurement unit).
     output_unit: str | None = Field(default=None, min_length=1, max_length=64)
+    freight_status: str | None = Field(default=None, pattern="^estimate$")
     #: Passed through exactly as reviewed; ``build_guidance`` owns its
     #: numerical/domain validation so this route never coerces a bound.
     maximum: str = Field(min_length=1, max_length=80)
@@ -5541,6 +5542,11 @@ async def approve_formula_guidance(
         "output_currency": body.output_currency,
         "output_unit": body.output_unit,
     }
+    if body.freight_status is not None and body.output_role != ROLE_FREIGHT_AMOUNT:
+        raise HTTPException(
+            status_code=422,
+            detail="freight_status is only valid for freight output roles.",
+        )
     try:
         if body.output_role == ROLE_FREIGHT_AMOUNT:
             FormulaOutputContract.legacy_freight(approval_projection)
@@ -5561,14 +5567,39 @@ async def approve_formula_guidance(
     output_identity = [body.output_currency, body.output_role]
     if body.output_unit is not None:
         output_identity.append(body.output_unit)
+    if body.freight_status is not None:
+        output_identity.append({"freight_status": body.freight_status})
     fingerprint = canonical_sha256([guidance, *output_identity])
+    opposite_freight_fingerprint = None
+    if body.output_role == ROLE_FREIGHT_AMOUNT:
+        opposite_identity = [body.output_currency, body.output_role]
+        if body.output_unit is not None:
+            opposite_identity.append(body.output_unit)
+        if body.freight_status is None:
+            opposite_identity.append({"freight_status": "estimate"})
+        opposite_freight_fingerprint = canonical_sha256(
+            [guidance, *opposite_identity])
     lesson_agent_id = str(agent.id)
 
     def matching_lessons():
+        entries = get_agent_lessons(
+            db, lesson_agent_id, include_workspace=False,
+            include_context_bound=True, limit=50)
+        if opposite_freight_fingerprint is not None and any(
+            not entry.get("edited_at")
+            and (entry.get("provenance") or {}).get("guidance_fingerprint")
+            == opposite_freight_fingerprint
+            for entry in entries
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Withdraw existing guidance before changing freight "
+                    "estimate status."
+                ),
+            )
         return [
-            entry for entry in get_agent_lessons(
-                db, lesson_agent_id, include_workspace=False,
-                include_context_bound=True, limit=50)
+            entry for entry in entries
             if (entry.get("provenance") or {}).get("guidance_fingerprint")
             == fingerprint
         ]
@@ -5604,6 +5635,8 @@ async def approve_formula_guidance(
         }
         if body.output_unit is not None:
             provenance["output_unit"] = body.output_unit
+        if body.freight_status is not None:
+            provenance["freight_status"] = body.freight_status
 
         delivered = deliver_teacher_lesson(
             db, lesson_agent_id,

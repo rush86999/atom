@@ -97,6 +97,13 @@ def test_reviewed_formula_approval_is_role_bound_and_durable(route_env, tmp_path
     assert duplicate.json()["status"] == "duplicate"
     assert approved.json()["lesson_id"]
     assert duplicate.json()["lesson_id"] == approved.json()["lesson_id"]
+    conflict = route_env["client"].post(
+        url, json={
+            **request, "freight_status": "estimate",
+        })
+    assert conflict.status_code == 409, conflict.text
+    detail = conflict.json()["detail"].lower()
+    assert "withdraw" in detail and "guidance" in detail
     assert route_env["calls"]["send"] == 0
     with route_env["factory"]() as fresh:
         lessons = get_agent_lessons(
@@ -113,9 +120,10 @@ def test_reviewed_formula_approval_is_role_bound_and_durable(route_env, tmp_path
     assert receipt["guidance"]["revision"] == step["result"]["formula_proof"]["workbook_revision"]
 
 
+@pytest.mark.parametrize("freight_status", [None, "estimate"])
 @pytest.mark.parametrize("paired", [False, True])
 def test_second_quote_reuses_approved_formula_and_excludes_parts(
-        route_env, tmp_path, monkeypatch, paired):
+        route_env, tmp_path, monkeypatch, freight_status, paired):
     import hashlib
     from io import BytesIO
     from unittest.mock import AsyncMock
@@ -257,6 +265,8 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
         "output_currency": "USD", "output_role": "freight_amount",
         "expected_task_version": original["task_version"],
     }
+    if freight_status is not None:
+        approval_request["freight_status"] = freight_status
     response = client.post(approval_url, json=approval_request)
     assert response.status_code == 200, response.text
     lesson_id = response.json()["lesson_id"]
@@ -272,18 +282,24 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     assert quote["result"]["value"] == "159.00"
     freight = quote["inputs"]["term_receipt"]["freight"]
     assert freight["source_refs"][0]["id"] == lesson_id
+    receipt = quote["result"]["freight_guidance_receipt"]
+    assert receipt.get("freight_status") == freight_status
+    assert ("freight_status" in receipt) is (freight_status is not None)
     displayed = client.get(f"/api/assignments/{next_quote['run_id']}")
     assert displayed.status_code == 200, displayed.text
     reviewed, = [
         item["reviewed_freight"] for item in displayed.json()["assignment"]["steps"]
         if item.get("reviewed_freight")
     ]
-    assert reviewed == {
+    expected_reviewed = {
         "amount": "99.00", "currency": "USD",
         "lesson_id": lesson_id, "lesson_revision": "1",
         "source_step_id": "source-1", "resource_id": str(entry.id),
         "workbook_revision": entry.content_hash,
     }
+    if freight_status is not None:
+        expected_reviewed["freight_status"] = freight_status
+    assert reviewed == expected_reviewed
 
     def public_reviewed(run_id):
         response = client.get(f"/api/assignments/{run_id}")

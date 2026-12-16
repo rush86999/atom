@@ -73,6 +73,7 @@ export interface AssignmentStep {
     source_step_id: string;
     resource_id: string;
     workbook_revision: string;
+    freight_status?: "estimate";
   };
   reviewed_quantity?: {
     quantity?: string | number;
@@ -585,6 +586,7 @@ export type FormulaGuidancePayload =
   | (FormulaGuidanceCommon & {
       output_role: "freight_amount";
       output_currency: string;
+      freight_status?: "estimate";
     })
   | (FormulaGuidanceCommon & {
       output_role: "replenishment_quantity";

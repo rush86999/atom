@@ -1379,7 +1379,7 @@ def _reviewed_freight_guidance(
     if len(refs) != 1 or refs[0].get("kind") != REVIEWED_FORMULA:
         return None
     ref = refs[0]
-    return {
+    guidance = {
         "amount": amount,
         "currency": currency,
         "lesson_id": ref["id"],
@@ -1388,6 +1388,9 @@ def _reviewed_freight_guidance(
         "resource_id": ref["resource_id"],
         "workbook_revision": ref["source_version"],
     }
+    if ref.get("freight_status") == "estimate":
+        guidance["freight_status"] = "estimate"
+    return guidance
 
 
 def _validate_term_receipt(
