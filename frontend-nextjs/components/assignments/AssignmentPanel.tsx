@@ -855,6 +855,9 @@ function FreightGuidanceAudit({
       <summary className="cursor-pointer break-words font-medium [overflow-wrap:anywhere]">
         Freight guidance (mentor review) ·{" "}
         <span className="font-mono">{freight.amount} {freight.currency}</span>
+        {freight.freight_status === "estimate" && (
+          <>{" "}· Estimated freight</>
+        )}
       </summary>
       <dl className="mt-0.5 grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[auto,minmax(0,1fr)]">
         <EvidenceField label="Lesson"
@@ -1222,6 +1225,7 @@ function FormulaGuidanceControl({
     output_unit: "",
     output_role: "freight_amount",
   }));
+  const [labelFreightEstimate, setLabelFreightEstimate] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   useEffect(() => {
     setDraft((current) => ({ ...current, measurement_cell: prefillCell }));
@@ -1276,6 +1280,7 @@ function FormulaGuidanceControl({
               ...base,
               output_role: "freight_amount",
               output_currency: draft.output_currency,
+              ...(labelFreightEstimate ? { freight_status: "estimate" as const } : {}),
             };
       await onSubmit(payload);
     } finally {
@@ -1321,6 +1326,16 @@ function FormulaGuidanceControl({
           <option value="freight_amount">Freight amount</option>
           <option value="replenishment_quantity">Replenishment quantity</option>
         </select>
+        {!replenishmentQuantity && (
+          <label className="flex items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={labelFreightEstimate}
+              onChange={(event) => setLabelFreightEstimate(event.target.checked)}
+            />
+            Label freight as an estimate in quotes and replies
+          </label>
+        )}
         <Button
           size="sm"
           type="button"

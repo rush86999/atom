@@ -1405,6 +1405,8 @@ def _projected_reviewed_freight(
         if _price_proof_text(value) is None:
             return None
         projected[field] = _bounded(value, _PRICE_PROOF_LABEL_LIMIT)
+    if receipt.get("freight_status") == "estimate":
+        projected["freight_status"] = "estimate"
     return projected
 
 
