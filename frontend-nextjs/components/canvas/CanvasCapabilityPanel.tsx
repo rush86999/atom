@@ -1248,8 +1248,7 @@ export function CanvasCapabilityPanel({
                                     <div>
                                         <div className="text-[10px] uppercase tracking-wider text-zinc-400">Decision rules — guided</div>
                                         <p className="text-[10px] text-muted-foreground">
-                                            Build the rules without JSON. Rules run top to bottom and the first full match wins;
-                                            REVIEW is the fallback when nothing matches or a value is blank.
+                                            Use guided rules for exact numeric limits. The first full match wins unless missing information in an earlier rule could change the decision. Unmatched rows go to REVIEW.
                                         </p>
                                         <span className="text-[10px] text-muted-foreground" data-testid="capability-guided-mode">
                                             {guidedMode === "deterministic" ? "deterministic rules" : "saving switches assessment to deterministic rules"}
@@ -1736,9 +1735,9 @@ export function CanvasCapabilityPanel({
                                     ) : null}
                                     {result.clarification?.state === "open" && result.qualification?.status === "deterministic_rules" ? (
                                         <div className="rounded border border-amber-300 bg-amber-50 p-2" data-testid="capability-deterministic-clarification">
-                                            <p className="font-medium">Deterministic rules need cell corrections</p>
+                                            <p className="font-medium">Check the data and rules</p>
                                             <p className="text-[11px]">
-                                                The rule engine reads only the Canvas cells, so free-text clarification answers cannot resolve these records.
+                                                Rules use only the Canvas cells, so free-text clarification answers cannot resolve these records.
                                             </p>
                                             {(result.clarification.requirements || [])
                                                 .filter((item: any) => !item.answer)
@@ -1748,10 +1747,10 @@ export function CanvasCapabilityPanel({
                                                     </div>
                                                 ))}
                                             <p className="mt-1 text-[11px]">
-                                                Correct the Canvas snapshot using Row (header row 1), Column, and Value, then Apply edit if editable, and Assess again.
+                                                Edit only verified data errors in the Canvas snapshot using Row (header row 1), Column, and Value, then Apply edit if editable.
                                             </p>
                                             <p className="text-[11px]">
-                                                Otherwise, check the source or rules and keep unresolved records in review.
+                                                For valid values outside the rules, leave cells unchanged and ask the policy owner to confirm a rule change. Assess again after correction.
                                             </p>
                                             <p className="text-[11px] text-zinc-500">
                                                 The source file remains unchanged. No automatic edits are made.

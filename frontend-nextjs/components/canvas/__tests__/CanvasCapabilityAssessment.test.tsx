@@ -233,6 +233,36 @@ it("keeps malformed evidence entries and missing fields readable without raw obj
     expect(screen.getByText(/source file remains unchanged/i)).toBeInTheDocument();
   });
 
+  it("guides valid decimal values between rule ranges without a free text answer", async () => {
+    (apiClient.post as jest.Mock).mockImplementationOnce(async () => ({
+      data: {
+        ...DRAFT,
+        clarification: {
+          state: "open",
+          open_count: 1,
+          requirements: [{
+            subject: "R-4",
+            requirement: "Distance 2.5 is between rule ranges 1-2 and 3-5.",
+            answer: null,
+          }],
+        },
+        qualification: { status: "deterministic_rules" },
+      },
+    }));
+    await openAndAssess();
+    expect(screen.getByTestId("capability-deterministic-clarification")).toBeInTheDocument();
+    expect(screen.getByText("R-4: Distance 2.5 is between rule ranges 1-2 and 3-5.", { exact: true })).toBeInTheDocument();
+    expect(screen.queryByTestId("capability-clarification")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("capability-clarification-submit")).not.toBeInTheDocument();
+    expect(screen.getByText("Check the data and rules")).toBeInTheDocument();
+    expect(screen.getByText("Use guided rules for exact numeric limits", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("Edit only verified data errors", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("leave cells unchanged", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("ask the policy owner", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("Assess again", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("source file remains unchanged", { exact: false })).toBeInTheDocument();
+  });
+
   it("labels an unapproved assessment as a draft and approves the exact execution", async () => {
     await openAndAssess();
     expect(screen.getByText(/Draft assessment — not authorized/i)).toBeInTheDocument();
