@@ -80,12 +80,11 @@ The current [personal Compose file](../../docker-compose-personal.yml) publishes
 frontend 3001/backend 8001 and declares a host-gateway alias. In a **fresh** checkout,
 prepare the private root configuration using the installation instructions;
 never overwrite an existing `.env` or regenerate its secrets for a restart.
-Configure local-only mode and the installed model, with the container endpoint:
+Configure local-only mode with the container endpoint:
 
 ```dotenv
 ATOM_LOCAL_ONLY=true
 OLLAMA_BASE_URL=http://host.docker.internal:11434/v1
-OLLAMA_MODEL=your-installed-local-model
 ```
 
 Then the owned stack can be started with:
@@ -116,10 +115,17 @@ For native local Ollama, use the private backend configuration:
 ```dotenv
 ATOM_LOCAL_ONLY=true
 OLLAMA_BASE_URL=http://localhost:11434/v1
-OLLAMA_MODEL=your-installed-local-model
 ```
 
-Replace the model placeholder with the actual installed local model id. Ollama's
+Leave `OLLAMA_MODEL` unset for automatic local routing. Earlier sample files
+set `OLLAMA_MODEL=llama3:8b`. If you copied one, remove that line only if
+you want automatic selection. Check your shell environment as well. To
+prefer a specific model, set `OLLAMA_MODEL` to its exact installed tag.
+Restart the backend or recreate the Personal backend container after
+changing the setting. This does not download a model or establish that it
+can complete your task.
+
+Ollama's
 [OpenAI compatibility documentation](https://docs.ollama.com/api/openai-compatibility)
 uses the `/v1` base path and documents a subset of the OpenAI API, not every
 feature of every model.
