@@ -1465,7 +1465,7 @@ export function AssignmentPanel({
   }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | { uploadedFile: string } | null>(null);
   const correctionNoteRef = useRef<HTMLTextAreaElement>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
 
@@ -2617,9 +2617,16 @@ export function AssignmentPanel({
       {notice ? (
         <div
           data-testid="assignment-notice"
-          className="rounded border border-amber-200 bg-amber-50 p-2 text-amber-800"
+          role="status"
+          className="[overflow-wrap:anywhere] rounded border border-amber-200 bg-amber-50 p-2 text-amber-800"
         >
-          {notice}
+          {typeof notice === "string"
+            ? notice
+            : startDraft.discover || startDraft.employeeDecides
+              ? `Uploaded ${notice.uploadedFile}. Check the source settings before starting.`
+              : selectedSource
+                ? `Uploaded ${notice.uploadedFile}. Currently selected — ${sourceLabels.get(sourceKey(selectedSource)) || sourceBaseLabel(selectedSource)}.`
+                : `Uploaded ${notice.uploadedFile}. No source selected. Refresh or search for the file to select it.`}
         </div>
       ) : null}
 
@@ -2773,8 +2780,7 @@ export function AssignmentPanel({
               try {
                 await uploadAssignmentSource(file);
                 await refreshSources();
-                setNotice(
-                  `Uploaded ${file.name}. Check the selected file and sheet before starting. If missing, refresh or search for it.`);
+                setNotice({ uploadedFile: file.name });
               } catch (err) {
                 setError(userFacingError(err, "Source upload failed"));
               } finally {
