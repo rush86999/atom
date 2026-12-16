@@ -297,6 +297,34 @@ examples from the intended workflow. For connected work, verify source
 records, approval decisions and the resulting action separately. A good
 draft alone cannot establish that a workflow sent the right item.
 
+### Check a combined answer from two specialists
+
+Use this check if your workspace has enabled collaboration and has Finance
+and Sales specialists. Keep connected actions off and use fictional figures.
+
+> Ask Finance and Sales to review these figures independently. We closed
+> USD 100 against a USD 250 target and have USD 200 in open pipeline.
+> Give me one answer that credits each specialist, shows attainment and
+> shortfall, and explains whether the pipeline counts. Do not send anything
+> or modify records.
+
+Expect **40% attainment** (100 ÷ 250) and a **USD 150 shortfall** (250 − 100).
+The open pipeline is potential revenue. It does not count toward attainment.
+If both specialists report the same figures, different wording alone is no
+reason to report a dispute.
+
+Check the run history for two completed specialist contributions. A single
+answer written from two perspectives is insufficient. If Chat returns the
+two raw contributions because it could not combine them, review those
+contributions before repeating any work. Check for recorded actions first.
+
+A preferred model can be ineligible for one step of a task. Atom uses the
+recorded complexity and the available evidence when choosing a model to
+combine the findings. A low-complexity summary of one or two successful
+contributions can use the versatile tier when there are no recorded actions,
+failed contributions or clipped evidence. Other summaries keep the higher
+quality requirement. Test a harder example separately before relying on it.
+
 ### Check when the employee should wait
 
 Pick a task from your own work. Use made-up records and keep external

@@ -474,13 +474,23 @@ _LABEL_WORD_RE = re.compile(r"[^a-z0-9]+")
 # unsupported no-conflict sentence with an explicit disagreement while keeping
 # the evidence-supported figure (and the rest of the disclosure).
 _CONFLICT_DISAGREEMENT_RE = re.compile(
-    r"(?i)(?:\b(?:disagree(?:s|d|ment|ments)?|"
-    r"differ(?:s|ed|ence|ences)?|whereas|unresolved|inconsistent|"
-    r"conflicting)\b|"
-    r"\b(?:states?|says?|reports?|calculates?)\b[^.\n]{0,120}\b"
-    r"(?:while|whereas|but|versus|vs\.?)\b|"
-    r"\b(?:while|whereas)\b[^.\n]{0,120}\b"
-    r"(?:states?|says?|reports?|calculates?)\b)")
+    r"(?i)(?:"
+    r"\b(?<!no\s)(?<!not\s)(?<!never\s)(?<!without\s)"
+    r"(?:disagree(?:s|d|ment|ments)?|"
+    r"contradict(?:s|ed|ing|ion|ions|ory)?)\b|"
+    r"\b(?<!no\s)(?<!not\s)(?<!never\s)(?<!without\s)"
+    r"(?:conflicting|contradictory|opposing)\s+"
+    r"(?:figures?|numbers?|totals?|amounts?|claims?|statements?|"
+    r"reports?|calculations?|results?|conclusions?)\b|"
+    r"\b(?<!no\s)(?<!not\s)(?<!never\s)(?<!without\s)"
+    r"conflict(?:s|ed|ing)?\s+"
+    r"(?:with|over|on|about|regarding)\b|"
+    r"\b(?:states?|says?|reports?|calculates?|claims?|contends?|"
+    r"argues?|asserts?)\b[^.\n]{0,120}\b"
+    r"(?:while|whereas|but|versus|vs\.?)\b[^.\n]{0,120}\b"
+    r"(?:states?|says?|reports?|calculates?|claims?|contends?|"
+    r"argues?|asserts?)\b|"
+    r"\binconsistent\s+(?:figures?|numbers?|totals?|amounts?)\b)")
 _NO_CONFLICT_CLAIM_RE = re.compile(
     r"(?i)\b(?:no\s+(?:conflicts?|disagreements?)|none)\b")
 _NO_CONFLICT_SENTENCE_RE = re.compile(

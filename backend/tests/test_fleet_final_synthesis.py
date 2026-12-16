@@ -1518,6 +1518,79 @@ FROZEN_ORIGINAL_MESSAGE = (
 )
 
 
+def test_conflict_correction_leaves_framing_and_unresolved_note_unchanged():
+    content = (
+        "DIRECT ANSWER:\n"
+        "Both report 40% attainment and USD 150 shortfall.\n"
+        "CONFLICTS RECONCILED:\n"
+        "No conflicts. Both report 40% attainment and USD 150 shortfall. "
+        "Differences are in framing only, not in figures. Nothing remains "
+        "unresolved between them; what remains unresolved is factual, not a "
+        "specialist dispute.\n"
+        "QUANTITATIVE RECONCILIATION:\n"
+        "Both report 40% attainment and USD 150 shortfall.\n"
+    )
+
+    corrected, changed = FleetAdmiral._correct_conflicts_section(content, [])
+
+    assert changed is False
+    assert corrected == content
+
+
+def test_conflict_correction_leaves_no_disagreements_alone_unchanged():
+    content = (
+        "DIRECT ANSWER:\n"
+        "Both report 40% attainment.\n"
+        "CONFLICTS RECONCILED:\n"
+        "No disagreements.\n"
+        "QUANTITATIVE RECONCILIATION:\n"
+        "Both report 40% attainment.\n"
+    )
+
+    corrected, changed = FleetAdmiral._correct_conflicts_section(content, [])
+
+    assert changed is False
+    assert corrected == content
+
+
+def test_conflict_correction_leaves_coverage_and_framing_differences_unchanged():
+    content = (
+        "DIRECT ANSWER:\n"
+        "Both report 40% attainment.\n"
+        "CONFLICTS RECONCILED:\n"
+        "No conflicts. Coverage and framing differences remain, but the "
+        "figures agree.\n"
+        "QUANTITATIVE RECONCILIATION:\n"
+        "Both report 40% attainment.\n"
+    )
+
+    corrected, changed = FleetAdmiral._correct_conflicts_section(content, [])
+
+    assert changed is False
+    assert corrected == content
+
+
+def test_conflict_correction_fixes_real_disagreement_despite_qualifiers():
+    content = (
+        "DIRECT ANSWER:\n"
+        "The shortfall is disputed.\n"
+        "CONFLICTS RECONCILED:\n"
+        "No conflicts. Despite the framing differences, the specialists "
+        "disagree on the total shortfall: finance reports $36,000 USD, "
+        "while the Sales Analyst reports $42,000 USD.\n"
+        "QUANTITATIVE RECONCILIATION:\n"
+        "The figures differ by $6,000 USD.\n"
+    )
+
+    corrected, changed = FleetAdmiral._correct_conflicts_section(content, [])
+
+    assert changed is True
+    assert "no conflicts" not in corrected.lower()
+    assert "The specialists disagree on the total shortfall." in corrected
+    assert "$36,000 USD" in corrected
+    assert "$42,000 USD" in corrected
+
+
 def test_captured_frozen_message_keeps_conditional_attribution_and_conflict():
     reply, metadata = FleetAdmiral._reconcile_synthesis_text(
         LIVE_TASK,
