@@ -836,12 +836,57 @@ function EvidenceField({
   );
 }
 
+function isNonblankFormulaProof(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function SourceFormulaEvidence({
+  steps,
+  sourceStepId,
+  workbookRevision,
+}: {
+  steps: AssignmentStep[];
+  sourceStepId?: unknown;
+  workbookRevision?: unknown;
+}) {
+  if (
+    !isNonblankFormulaProof(sourceStepId) ||
+    !isNonblankFormulaProof(workbookRevision)
+  ) return null;
+  const matches = steps.filter((step) => step.step_id === sourceStepId);
+  if (matches.length !== 1) return null;
+  const step = matches[0];
+  if (
+    step.status !== "applied" ||
+    step.historical_result ||
+    (step.adapter !== "workbook.read" && step.adapter !== "dataset.read")
+  ) return null;
+  const proof = step.formula_proof;
+  if (
+    !proof ||
+    proof.workbook_revision !== workbookRevision ||
+    !isNonblankFormulaProof(proof.cell) ||
+    !isNonblankFormulaProof(proof.formula) ||
+    !isNonblankFormulaProof(proof.computation) ||
+    !isNonblankFormulaProof(proof.workbook_revision)
+  ) return null;
+  return (
+    <>
+      <EvidenceField label="Source cell" value={proof.cell} />
+      <EvidenceField label="Workbook formula" value={proof.formula} />
+      <EvidenceField label="Calculated value" value={proof.computation} />
+    </>
+  );
+}
+
 function FreightGuidanceAudit({
   stepId,
   freight,
+  steps = [],
 }: {
   stepId: string;
   freight?: AssignmentStep["reviewed_freight"];
+  steps?: AssignmentStep[];
 }) {
   if (!freight || Object.values(freight).some(
     (value) => typeof value !== "string" || !value.trim()
@@ -860,6 +905,11 @@ function FreightGuidanceAudit({
         <EvidenceField label="Lesson"
           value={`${freight.lesson_id} · revision ${freight.lesson_revision}`} />
         <EvidenceField label="Workbook revision" value={freight.workbook_revision} />
+        <SourceFormulaEvidence
+          steps={steps}
+          sourceStepId={freight.source_step_id}
+          workbookRevision={freight.workbook_revision}
+        />
       </dl>
     </details>
   );
@@ -868,9 +918,11 @@ function FreightGuidanceAudit({
 function QuantityGuidanceAudit({
   stepId,
   quantity,
+  steps = [],
 }: {
   stepId: string;
   quantity?: AssignmentStep["reviewed_quantity"];
+  steps?: AssignmentStep[];
 }) {
   if (!quantity) return null;
   const auditText = (value: unknown): string | null =>
@@ -930,6 +982,11 @@ function QuantityGuidanceAudit({
         {outputRole ? (
           <EvidenceField label="Output role" value={outputRole} />
         ) : null}
+        <SourceFormulaEvidence
+          steps={steps}
+          sourceStepId={sourceStepId}
+          workbookRevision={workbookRevision}
+        />
       </dl>
       <p className="mt-0.5">
         Calculation only; no external effect.
@@ -4773,10 +4830,15 @@ export function AssignmentPanel({
                           {s.result_value} {s.result_unit || ""}
                         </span>
                       ) : null}
-                      <FreightGuidanceAudit stepId={s.step_id} freight={s.reviewed_freight} />
+                      <FreightGuidanceAudit
+                        stepId={s.step_id}
+                        freight={s.reviewed_freight}
+                        steps={s.historical_result ? [] : detail.assignment.steps}
+                      />
                       <QuantityGuidanceAudit
                         stepId={s.step_id}
                         quantity={s.reviewed_quantity}
+                        steps={s.historical_result ? [] : detail.assignment.steps}
                       />
                       {s.result_measure
                       && s.result_measure.trim() !== (s.result_unit || "").trim() ? (
