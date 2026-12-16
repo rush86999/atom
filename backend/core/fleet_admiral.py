@@ -3478,6 +3478,12 @@ Return JSON matching the TaskAnalysis schema."""
         figures = reconciliation.get("figures") or []
         corrected, metadata = cls._apply_reconciliation(
             task, content, contributor_evidence=contributor_evidence)
+        if not checks:
+            # Parsing requires an explicit Figures: clause to supply figures.
+            metadata["withheld_reason"] = (
+                reconciliation.get("withheld_reason")
+                or ("insufficient_labelled_figures" if figures
+                    else "no_labelled_figures"))
         if content != original:
             metadata["corrected"] = True
         corrected, ratio_corrected = cls._strip_unsupported_ratios(

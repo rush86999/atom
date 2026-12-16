@@ -1030,7 +1030,50 @@ def test_ambiguous_pair_prompt_names_the_reason_and_forbids_guessing(world):
     assert "42,000" not in prompt
     assert result["final_synthesis"]["reconciliation"] == {
         "checked": False, "corrected": False, "residual": None,
-        "conditional": False}
+        "conditional": False, "withheld_reason": "ambiguous_baseline"}
+
+
+def test_unlabelled_attainment_shortfall_is_unchecked_and_withheld(world):
+    _seed_chain(world)
+    task = ("Closed revenue is USD 100, remaining open pipeline USD 200, "
+            "and target USD 250. State attainment and shortfall.")
+    llm = FakeLLM(content=(
+        "DIRECT ANSWER: attainment is 40% and the shortfall is USD 150."))
+    result = _run(world, llm, task=task)
+
+    assert result["success"] is True, result
+    assert result["final_synthesis"]["reconciliation"] == {
+        "checked": False, "corrected": False, "residual": None,
+        "conditional": False, "withheld_reason": "no_labelled_figures"}
+
+
+def test_one_supplied_figure_has_insufficient_labelled_figures():
+    task = "Figures: Closed revenue is USD 100. State attainment and shortfall."
+    content = "DIRECT ANSWER: Unable to establish a gap."
+    _, metadata = FleetAdmiral._reconcile_synthesis_text(task, content)
+
+    assert metadata["checked"] is False
+    assert metadata["withheld_reason"] == "insufficient_labelled_figures"
+
+
+def test_calculate_the_shortfall_with_figures_is_checked():
+    task = ("Calculate the shortfall. Figures: target USD 250, "
+            "closed revenue USD 100.")
+    content = "DIRECT ANSWER: the shortfall is USD 150."
+    _, metadata = FleetAdmiral._reconcile_synthesis_text(task, content)
+
+    assert metadata["checked"] is True
+    assert metadata["residual"] == 150
+    assert "withheld_reason" not in metadata
+
+
+def test_mixed_currencies_with_figures_label_is_withheld():
+    task = "Figures: closed revenue USD 100, target EUR 250."
+    content = "DIRECT ANSWER: Unable to establish a gap."
+    _, metadata = FleetAdmiral._reconcile_synthesis_text(task, content)
+
+    assert metadata["checked"] is False
+    assert metadata["withheld_reason"] == "mixed_units"
 
 
 
