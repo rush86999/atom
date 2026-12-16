@@ -516,6 +516,26 @@ function validatedReviewArithmetic(operation: unknown): string | null {
   return REVIEW_ARITHMETIC_PATTERN.test(rawArithmetic) ? rawArithmetic : null;
 }
 
+function reviewArithmeticDetails(operation: unknown): {
+  currency: string;
+  bill: string;
+  purchaseOrder: string;
+  difference: string;
+  line: string;
+  lineAmount: string;
+} | null {
+  const arithmetic = validatedReviewArithmetic(operation);
+  if (!arithmetic) {
+    return null;
+  }
+  const match = REVIEW_ARITHMETIC_PATTERN.exec(arithmetic);
+  if (!match) {
+    return null;
+  }
+  const [, currency, bill, purchaseOrder, difference, line, lineAmount] = match;
+  return { currency, bill, purchaseOrder, difference, line, lineAmount };
+}
+
 const REVIEW_SOURCE_ID_PATTERN = /^[0-9]{1,128}$/;
 const REVIEW_SOURCE_VERSION_PATTERN = /^[A-Za-z0-9.:+\-_\/ ]{0,128}$/;
 
@@ -5986,32 +6006,115 @@ export function AssignmentPanel({
             const reviewNote = reviewNotes[reviewKey] || "";
             const trimmedReviewNote = reviewNote.trim();
             const reviewNoteValid = trimmedReviewNote.length > 0 && trimmedReviewNote.length <= 300;
+
+            const matchingBillOperations = (Array.isArray(detail.operations) ? detail.operations : []).filter((operation) => {
+              const candidate = recordValue(operation);
+              return candidate !== null
+                && candidate.step_id === s.step_id
+                && candidate.operation_id === s.operation_id
+                && candidate.type === "retrieve"
+                && candidate.status === "failed"
+                && candidate.review_code === "bill_item_unlinked";
+            });
+            const currentBillOperation = matchingBillOperations.length === 1 ? matchingBillOperations[0] : null;
+            const isCurrentBill = currentBillOperation !== null;
+            const billArithmetic = currentBillOperation ? reviewArithmeticDetails(currentBillOperation) : null;
+            const billSources = currentBillOperation ? validatedReviewSources(currentBillOperation) : null;
+            const reviewHeading = billArithmetic
+              ? `Bill line ${billArithmetic.line} needs review`
+              : isCurrentBill
+                ? "Supplier bill needs review"
+                : "Check source records";
+            const recordActionLabel = isCurrentBill ? "Record reviewer decision" : "Record review";
+            const sourceLabel = (source: { kind: string }) =>
+              REVIEW_SOURCE_LABELS[source.kind as keyof typeof REVIEW_SOURCE_LABELS];
             return (
-              <div key={s.step_id} className="mb-2 rounded border border-amber-300 bg-amber-50 p-2">
-                <p className="font-medium text-amber-900">Check source records</p>
-                <p className="text-[10px] text-amber-800">{message}</p>
+              <div
+                key={s.step_id}
+                className="mb-2 min-w-0 space-y-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+                data-testid={isCurrentBill ? "assignment-supplier-review-focus" : undefined}
+              >
+                <h3 className="break-words text-base font-semibold text-amber-900">{reviewHeading}</h3>
+                <p className="break-words text-sm text-amber-800">{message}</p>
+                {billArithmetic ? (
+                  <dl className="min-w-0 space-y-1 border-t border-amber-200 pt-2 text-sm">
+                    <div className="flex min-w-0 flex-wrap gap-x-2">
+                      <dt className="font-medium text-amber-900">Unresolved line amount</dt>
+                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.lineAmount}</dd>
+                    </div>
+                    <div className="flex min-w-0 flex-wrap gap-x-2">
+                      <dt className="font-medium text-amber-900">Bill total</dt>
+                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.bill}</dd>
+                    </div>
+                    <div className="flex min-w-0 flex-wrap gap-x-2">
+                      <dt className="font-medium text-amber-900">Purchase order total</dt>
+                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.purchaseOrder}</dd>
+                    </div>
+                    <div className="flex min-w-0 flex-wrap gap-x-2">
+                      <dt className="font-medium text-amber-900">Difference</dt>
+                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.difference}</dd>
+                    </div>
+                  </dl>
+                ) : null}
+                {billSources && billSources.length > 0 ? (
+                  <div className="min-w-0 space-y-1 border-t border-amber-200 pt-2">
+                    <p className="text-sm font-medium text-amber-900">Source records</p>
+                    <ul className="min-w-0 space-y-1">
+                      {billSources.map((source, index) => (
+                        <li
+                          key={`${source.kind}:${source.resource_id}:${index}`}
+                          className="break-words text-sm text-amber-800"
+                        >
+                          <span className="font-medium text-amber-900">{sourceLabel(source)}</span>{" "}
+                          <span>{source.resource_id}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <details className="min-w-0 text-sm">
+                      <summary className="cursor-pointer font-medium text-amber-900">Details</summary>
+                      <ul className="mt-1 min-w-0 space-y-1">
+                        {billSources.map((source, index) => (
+                          <li
+                            key={`${source.kind}:${source.resource_id}:${index}`}
+                            aria-label={`${sourceLabel(source)} version`}
+                            className="break-words text-sm text-amber-800"
+                          >
+                            {source.version ? `Version ${source.version}` : "Version unavailable"}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </div>
+                ) : null}
                 {existingReview ? (
                   <p
-                    className="text-[10px] text-amber-800"
+                    className="break-words text-sm text-amber-800"
                     data-testid={`assignment-review-recorded-${s.step_id}`}
                   >
                     Review recorded for this failed read. The failed read is kept unchanged; see Read history.
                   </p>
                 ) : null}
                 {rechecksRemaining === 0 ? (
-                  <p className="text-[10px] text-amber-800" role="status">
-                    Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.
-                  </p>
+                  <section className="min-w-0 space-y-1 rounded border border-amber-200 bg-amber-100/60 p-2">
+                    <h4 className="text-sm font-semibold text-amber-900">Recheck</h4>
+                    <p className="break-words text-sm text-amber-800" role="status">
+                      Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.
+                    </p>
+                  </section>
                 ) : (
-                  <>
+                  <section
+                    className="min-w-0 space-y-2 rounded border border-amber-200 bg-amber-100/60 p-2"
+                    aria-label="Recheck records"
+                  >
+                    <h4 className="text-sm font-semibold text-amber-900">Recheck</h4>
                     {rechecksRemaining === 1 && (
-                      <p className="text-[10px] font-medium text-amber-800" role="status">
+                      <p className="break-words text-sm font-medium text-amber-800" role="status">
                         One recheck left.
                       </p>
                     )}
-                    <p className="text-[10px] text-amber-800">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
-                    <div className="mt-1 space-y-1">
-                      <label className="block text-[10px] font-medium text-amber-900" htmlFor={`correction-note-${s.step_id}`}>
+                    <p className="break-words text-sm text-amber-800">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
+                    <div className="min-w-0 space-y-1">
+                      <label className="block text-sm font-medium text-amber-900" htmlFor={`correction-note-${s.step_id}`}>
                         Correction note (optional)
                       </label>
                       <textarea
@@ -6020,7 +6123,7 @@ export function AssignmentPanel({
                         ref={correctionNoteRef}
                         maxLength={300}
                         rows={2}
-                        className="w-full rounded border border-amber-300 bg-white p-1 text-[10px] text-amber-900"
+                        className="w-full min-w-0 rounded border border-amber-300 bg-white p-1 text-sm text-amber-900"
                         placeholder="What changed? Do not include sensitive details."
                       />
                       <Button
@@ -6040,19 +6143,23 @@ export function AssignmentPanel({
                         Recheck records
                       </Button>
                     </div>
-                  </>
+                  </section>
                 )}
                 {!existingReview ? (
-                  <div
-                    className="mt-2 space-y-1 border-t border-amber-200 pt-2"
+                  <section
+                    className="min-w-0 space-y-2 rounded border border-amber-200 bg-white/70 p-2"
                     data-testid={`assignment-record-review-${s.step_id}`}
                   >
-                    <p className="text-[10px] font-medium text-amber-900">Record review</p>
-                    <p className="text-[10px] text-amber-800">
-                      Accept this failed read in the review record. This records only the review; the failed read stays unchanged.
+                    <h4 className="break-words text-sm font-semibold text-amber-900">
+                      {isCurrentBill ? "Reviewer decision" : "Record review"}
+                    </h4>
+                    <p className="break-words text-sm text-amber-800">
+                      {isCurrentBill
+                        ? "Recording this decision saves the reviewer note. It does not change Zoho or resolve the line; the failed read stays unchanged."
+                        : "Accept this failed read in the review record. This records only the review; the failed read stays unchanged."}
                     </p>
                     <label
-                      className="block text-[10px] font-medium text-amber-900"
+                      className="block text-sm font-medium text-amber-900"
                       htmlFor={`review-note-${s.step_id}`}
                     >
                       Review note (required)
@@ -6071,12 +6178,12 @@ export function AssignmentPanel({
                       required
                       aria-required="true"
                       rows={2}
-                      className="w-full rounded border border-amber-300 bg-white p-1 text-[10px] text-amber-900"
+                      className="w-full min-w-0 rounded border border-amber-300 bg-white p-1 text-sm text-amber-900"
                       placeholder="Why is this failed read accepted? Up to 300 characters. Do not include sensitive details."
                       data-testid={`assignment-review-note-${s.step_id}`}
                     />
                     <p
-                      className="text-[10px] text-amber-800"
+                      className="break-words text-sm text-amber-800"
                       data-testid={`assignment-review-note-count-${s.step_id}`}
                     >
                       {reviewNote.length}/300 characters
@@ -6131,9 +6238,9 @@ export function AssignmentPanel({
                         })();
                       }}
                     >
-                      Record review
+                      {recordActionLabel}
                     </Button>
-                  </div>
+                  </section>
                 ) : null}
               </div>
             );

@@ -6816,7 +6816,35 @@ test("shows validated arithmetic for a single failed unlinked read before review
   (getAssignment as jest.Mock).mockResolvedValue(failed);
   render(<AssignmentPanel linkedRunId="run-1" />);
 
-  expect(await screen.findByRole("button", { name: "Record review" })).toBeVisible();
+  const card = await screen.findByTestId("assignment-supplier-review-focus");
+  expect(within(card).getByText("Bill line 3 needs review")).toBeVisible();
+  expect(within(card).getByText("Unresolved line amount")).toBeVisible();
+  expect(within(card).getByText("CAD 128.50")).toBeVisible();
+  expect(within(card).getByText("Bill total")).toBeVisible();
+  expect(within(card).getByText("CAD 640.75")).toBeVisible();
+  expect(within(card).getByText("Purchase order total")).toBeVisible();
+  expect(within(card).getByText("CAD 512.25")).toBeVisible();
+  expect(within(card).getByText("Difference")).toBeVisible();
+  expect(within(card).getByText("CAD +128.50")).toBeVisible();
+  expect(within(card).getByText("Bill")).toBeVisible();
+  expect(within(card).getByText("900001")).toBeVisible();
+  expect(within(card).getByText("Purchase order")).toBeVisible();
+  expect(within(card).getByText("900002")).toBeVisible();
+  expect(within(card).getByText("Receipt")).toBeVisible();
+  expect(within(card).getByText("900003")).toBeVisible();
+  const currentDetails = within(card).getByText("Details").closest("details")!;
+  fireEvent.click(within(card).getByText("Details"));
+  expect(currentDetails).toHaveAttribute("open");
+  expect(within(currentDetails).getByText("Version 2025-04-17")).toBeVisible();
+  expect(within(currentDetails).getByText("Version PO:44/7+v2")).toBeVisible();
+  expect(within(currentDetails).getByText("Version unavailable")).toBeVisible();
+  expect(within(card).getByRole("button", { name: "Record reviewer decision" })).toBeVisible();
+  expect(within(card).getByRole("button", { name: "Recheck records" })).toBeVisible();
+  expect(within(card).getByLabelText("Correction note (optional)")).toBeVisible();
+  expect(within(card).getByLabelText("Review note (required)")).toBeVisible();
+  expect(card).toHaveTextContent(/does not change Zoho or resolve the line/i);
+  expect(recordAssignmentDisposition).not.toHaveBeenCalled();
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
   const summary = await screen.findByText(/Read history \(1\)/);
   const history = summary.closest("details")!;
   expect(history).toHaveAttribute("open");
@@ -6864,7 +6892,18 @@ test("hides malformed review sources while keeping source arithmetic visible", a
   (getAssignment as jest.Mock).mockResolvedValue(failed);
   render(<AssignmentPanel linkedRunId="run-1" />);
 
-  expect(await screen.findByText(/^Source totals \(/)).toBeVisible();
+  const card = await screen.findByTestId("assignment-supplier-review-focus");
+  expect(within(card).getByText("Bill line 2 needs review")).toBeVisible();
+  expect(within(card).getByText("USD 25.00")).toBeVisible();
+  expect(within(card).queryByText("101")).toBeNull();
+  expect(within(card).queryByText("202")).toBeNull();
+  expect(within(card).queryByText("303")).toBeNull();
+  expect(within(card).queryByText("Details")).toBeNull();
+  expect(within(card).getByLabelText("Review note (required)")).toBeVisible();
+  expect(within(card).getByLabelText("Correction note (optional)")).toBeVisible();
+  const summary = await screen.findByText(/Read history \(1\)/);
+  const history = summary.closest("details")!;
+  expect(within(history).getByText(/^Source totals \(/)).toBeVisible();
   expect(screen.queryByText(/Verify records/)).toBeNull();
 });
 
@@ -6886,17 +6925,23 @@ test("records a required bounded review note separately from a recheck", async (
   });
   render(<AssignmentPanel linkedRunId="run-1" />);
 
-  const submit = await screen.findByRole("button", { name: "Record review" });
-  expect(screen.getByRole("button", { name: "Recheck records" })).toBeVisible();
-  const note = screen.getByLabelText("Review note (required)");
+  const card = await screen.findByTestId("assignment-supplier-review-focus");
+  const submit = within(card).getByRole("button", { name: "Record reviewer decision" });
+  expect(within(card).getByRole("button", { name: "Recheck records" })).toBeVisible();
+  expect(within(card).getByText("Reviewer decision")).toBeVisible();
+  expect(within(card).getByText("Recheck")).toBeVisible();
+  const note = within(card).getByLabelText("Review note (required)");
   expect(note).toHaveAttribute("maxlength", "300");
   expect(note).toBeRequired();
   expect(submit).toBeDisabled();
+  expect(recordAssignmentDisposition).not.toHaveBeenCalled();
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
   await userEvent.setup().type(note, "   ");
   expect(submit).toBeDisabled();
   await userEvent.setup().clear(note);
   await userEvent.setup().type(note, "  Bill line 2 remains unmatched; reviewed and accepted.  ");
   expect(submit).toBeEnabled();
+  expect(recordAssignmentDisposition).not.toHaveBeenCalled();
   await userEvent.setup().click(submit);
 
   await waitFor(() => expect(recordAssignmentDisposition).toHaveBeenCalledTimes(1));
@@ -6907,7 +6952,7 @@ test("records a required bounded review note separately from a recheck", async (
   expect(reconcileAssignmentStep).not.toHaveBeenCalled();
   expect(resumeAssignment).not.toHaveBeenCalled();
   await waitFor(() => expect(
-    screen.queryByRole("button", { name: "Record review" }),
+    screen.queryByRole("button", { name: "Record reviewer decision" }),
   ).not.toBeInTheDocument());
   expect(screen.getByText("bill total does not reconcile")).toBeVisible();
   const summary = await screen.findByText(/Read history \(1\)/);
@@ -6941,6 +6986,7 @@ test("renders an existing review disposition in Read history without a duplicate
 
   expect(await screen.findByText("bill total does not reconcile")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Record review" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Record reviewer decision" })).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Review note (required)")).not.toBeInTheDocument();
   const summary = screen.getByText(/Read history \(2\)/);
   await userEvent.setup().click(summary);
@@ -6954,6 +7000,42 @@ test("renders an existing review disposition in Read history without a duplicate
   expect(within(history).getByText("Source totals (USD): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.")).toBeVisible();
   expect(history).toHaveTextContent("Failed");
   expect(recordAssignmentDisposition).not.toHaveBeenCalled();
+});
+
+test("keeps the generic Record review action for a non-bill failed read", async () => {
+  const failed = failedRegisteredReadDetail();
+  failed.operations = [{
+    step_id: "review", type: "retrieve", operation_id: "attempt-one", status: "failed",
+    review_code: "bill_total_mismatch",
+    review_arithmetic: failed.operations[0].review_arithmetic,
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const submit = await screen.findByRole("button", { name: "Record review" });
+  expect(submit).toBeVisible();
+  expect(screen.queryByTestId("assignment-supplier-review-focus")).toBeNull();
+  expect(screen.queryByText(/Bill line \d+ needs review/)).toBeNull();
+  expect(screen.getByText("Check source records")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Record reviewer decision" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Recheck records" })).toBeVisible();
+});
+
+test("falls back to the supplier bill heading when review arithmetic is malformed", async () => {
+  const failed = failedRegisteredReadDetail();
+  failed.operations[0].review_arithmetic = "Source totals (USD): bill nope";
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const card = await screen.findByTestId("assignment-supplier-review-focus");
+  expect(within(card).getByText("Supplier bill needs review")).toBeVisible();
+  expect(within(card).queryByText(/Bill line \d+ needs review/)).toBeNull();
+  expect(within(card).queryByText("Unresolved line amount")).toBeNull();
+  expect(within(card).queryByText("Bill total")).toBeNull();
+  expect(within(card).queryByText("Details")).toBeNull();
+  expect(within(card).getByLabelText("Review note (required)")).toBeVisible();
+  expect(within(card).getByLabelText("Correction note (optional)")).toBeVisible();
+  expect(screen.queryByText(/Read history \(1\)/)).not.toBeInTheDocument();
 });
 
 test("keeps the failed read and arithmetic visible when recording a review fails as stale", async () => {
@@ -6974,8 +7056,11 @@ test("keeps the failed read and arithmetic visible when recording a review fails
   });
   render(<AssignmentPanel linkedRunId="run-1" />);
 
-  const submit = await screen.findByRole("button", { name: "Record review" });
-  const note = screen.getByLabelText("Review note (required)");
+  const card = await screen.findByTestId("assignment-supplier-review-focus");
+  const submit = within(card).getByRole("button", { name: "Record reviewer decision" });
+  const note = within(card).getByLabelText("Review note (required)");
+  expect(recordAssignmentDisposition).not.toHaveBeenCalled();
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
   await userEvent.setup().type(note, "Accepted after checking the original bill.");
   await userEvent.setup().click(submit);
 
@@ -6990,7 +7075,7 @@ test("keeps the failed read and arithmetic visible when recording a review fails
   expect(reconcileAssignmentStep).not.toHaveBeenCalled();
   expect(resumeAssignment).not.toHaveBeenCalled();
   expect(screen.getByText("bill total does not reconcile")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Record review" })).toBeEnabled();
+  expect(within(card).getByRole("button", { name: "Record reviewer decision" })).toBeEnabled();
   expect(note).toHaveValue("Accepted after checking the original bill.");
   const summary = screen.getByText(/Read history/);
   await userEvent.setup().click(summary);
