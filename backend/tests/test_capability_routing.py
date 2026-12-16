@@ -140,6 +140,63 @@ class TestCapabilityRouting:
         assert ("openai", "gpt-4o") in fourth
         assert all_mock.call_count == 4
 
+    @pytest.mark.parametrize("required_capability", [None, "vision"])
+    @pytest.mark.parametrize("pricing_error", [False, True])
+    def test_static_fallback_honors_exclusions_and_required_capability(
+        self, mock_byok_handler, mock_db_session, mock_pricing_fetcher,
+        required_capability, pricing_error
+    ):
+        from core.llm.byok_handler import COST_EFFICIENT_MODELS
+
+        handler = mock_byok_handler
+        handler.clients = {"openai": handler.clients["openai"]}
+        mock_pricing_fetcher.pricing_cache = {}
+        expected_model = COST_EFFICIENT_MODELS["openai"][QueryComplexity.MODERATE]
+        expected = ("openai", expected_model)
+
+        def alternatives():
+            pricing_patch = (
+                patch(
+                    "core.llm.byok_handler.get_pricing_fetcher_initialized_sync",
+                    side_effect=RuntimeError("pricing unavailable"),
+                )
+                if pricing_error
+                else patch(
+                    "core.llm.byok_handler.get_pricing_fetcher_initialized_sync",
+                    return_value=mock_pricing_fetcher,
+                )
+            )
+            with patch(
+                "core.llm.byok_handler.get_db_session",
+                return_value=_db_ctx(mock_db_session),
+            ), pricing_patch, patch(
+                "core.llm.byok_handler.get_quality_score",
+                return_value=90,
+            ):
+                ranked = handler.get_ranked_providers(
+                    complexity=QueryComplexity.MODERATE,
+                    required_capability=required_capability,
+                    is_managed_service=False,
+                )
+            return ranked
+
+        capability = required_capability or "vision"
+        handler.excluded_models = set()
+        handler._load_capability_index = Mock(
+            return_value={expected_model: [capability]}
+        )
+
+        assert expected in alternatives()
+
+        if required_capability:
+            handler._load_capability_index = Mock(
+                return_value={expected_model: ["chat"]}
+            )
+        else:
+            handler.excluded_models = {expected_model}
+
+        assert expected not in alternatives()
+
     def test_lux_excluded_from_general_routing(self, mock_byok_handler, mock_db_session, mock_pricing_fetcher):
         """Test that LUX is excluded from general routing when no capability requirement"""
         # The fixture mocks _refresh_excluded_cache — seed the cache directly

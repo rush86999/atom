@@ -7011,6 +7011,8 @@ class BYOKHandler:
                 capability_preference = _env_preference
         _capability_selection: Optional[Dict[str, Any]] = None
         _capability_order: Dict[tuple, int] = {}
+        excluded_models = None
+        capability_index = None
         
         # 1. Dynamic BPC Selection (Data-Driven)
         try:
@@ -7228,7 +7230,6 @@ class BYOKHandler:
 
             # General routing refreshes the excluded-model cache once per
             # ranking and uses a stable local snapshot throughout the loop.
-            excluded_models = set()
             if not required_capability:
                 self._refresh_excluded_cache()
                 excluded_models = set(self.excluded_models)
@@ -8141,6 +8142,13 @@ class BYOKHandler:
         fallback_min_context = FALLBACK_MIN_CONTEXT.get(complexity, 8000)
         fallback_monthly_tpm_limit = self._monthly_tpm_limit()
 
+        if not required_capability:
+            if excluded_models is None:
+                self._refresh_excluded_cache()
+                excluded_models = set(self.excluded_models)
+        elif capability_index is None:
+            capability_index = self._load_capability_index()
+
         for provider_id in provider_priority:
             if provider_id in self.clients:
                 models = COST_EFFICIENT_MODELS.get(provider_id, {})
@@ -8216,6 +8224,12 @@ class BYOKHandler:
                     model = "deepseek-r2"
                     capability_blocked = False
                 if capability_blocked and requires_tools:
+                    continue
+
+                if required_capability:
+                    if not self._filter_by_capabilities(model, required_capability, capability_index):
+                        continue
+                elif excluded_models is not None and model in excluded_models:
                     continue
 
                 if not is_managed_service:
