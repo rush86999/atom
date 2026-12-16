@@ -655,7 +655,6 @@ def test_paired_reply_quote_rejects_inconsistent_line_fields(
     with pytest.raises(NeedsContext):
         _compose_paired_reply_quote_content({}, context)
 
-
 def test_paired_reply_quote_document_uses_only_calculated_lines():
     context = _paired_quote_context()
     content = _compose_paired_reply_quote_content({}, context)
@@ -808,6 +807,73 @@ def test_reply_body_accepts_consistent_calculation_receipt():
     assert "The total for your quote is 788.40 USD." in body
 
 
+def test_paired_quote_document_labels_estimate_with_matching_guidance():
+    context = _paired_quote_context()
+    result = context["previous_results"]["calculate"]
+    result["freight_guidance_receipt"] = {
+        "freight_status": "estimate",
+        "amount": "8.40",
+        "currency": "USD",
+    }
+    content = _compose_paired_reply_quote_content({}, context)
+    assert "| Estimated freight | 8.40 USD |" in content
+    assert "| Estimated total | 788.40 USD |" in content
+    assert "| Freight | 8.40 USD |" not in content
+    assert "| Total | 788.40 USD |" not in content
+
+
+def test_reply_body_labels_estimate_with_matching_guidance():
+    baseline_context = _paired_quote_context()
+    baseline_body = _compose_reply_total_body(_reply_inputs(), baseline_context)
+    context = _paired_quote_context()
+    result = context["previous_results"]["calculate"]
+    result["freight_guidance_receipt"] = {
+        "freight_status": "estimate",
+        "amount": "8.40",
+        "currency": "USD",
+    }
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    estimated_line = (
+        "The estimated total for your quote is 788.40 USD, "
+        "including estimated freight of 8.40 USD."
+    )
+    assert estimated_line in body
+    assert body == baseline_body.replace(
+        "The total for your quote is 788.40 USD.", estimated_line)
+
+
+@pytest.mark.parametrize(
+    "guidance",
+    [
+        None,
+        {"freight_status": "firm", "amount": "8.40", "currency": "USD"},
+        {"freight_status": "estimate", "amount": "9.99", "currency": "USD"},
+        {"freight_status": "estimate", "amount": "8.40", "currency": "EUR"},
+        {"freight_status": "estimate", "amount": "NaN", "currency": "USD"},
+        {"freight_status": "estimate", "amount": "8.40 USD", "currency": "USD"},
+    ],
+)
+def test_estimate_labels_require_matching_guidance_provenance(guidance):
+    baseline_context = _paired_quote_context()
+    baseline_content = _compose_paired_reply_quote_content({}, baseline_context)
+    baseline_body = _compose_reply_total_body(_reply_inputs(), baseline_context)
+
+    context = _paired_quote_context()
+    result = context["previous_results"]["calculate"]
+    if guidance is None:
+        result.pop("freight_guidance_receipt", None)
+    else:
+        result["freight_guidance_receipt"] = guidance
+
+    content = _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert content == baseline_content
+    assert body == baseline_body
+    assert "Estimated freight" not in content
+    assert "Estimated total" not in content
+    assert "The estimated total for your quote" not in body
+
+
 def test_reply_body_accepts_gross_margin_selling_subtotal():
     context = _paired_quote_context()
     receipt = context["previous_results"]["calculate"]["calculation_receipt"]
@@ -934,3 +1000,92 @@ def test_count_rejects_inconsistent_context(corrupt):
     corrupt(result)
     with pytest.raises(NeedsContext):
         _render_count(result)
+
+
+def test_quote_outputs_add_no_tax_sentence_for_explicit_none_basis():
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["tax"] = {"basis": " None ", "amount": "0"}
+    receipt["freight"] = "108.40"
+    content = _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "No tax has been added to this total." in content
+    assert "Total | 788.40 USD" in content
+    assert "No tax has been added to this total." in body
+    assert "The total for your quote is 788.40 USD." in body
+    assert "exempt" not in content.lower()
+    assert "exempt" not in body.lower()
+
+
+@pytest.mark.parametrize("tax,freight", [
+    ({"basis": "amount", "amount": "100.00"}, "8.40"),
+    ({"basis": "rate", "amount": "100.00"}, "8.40"),
+    ({"basis": "zero", "amount": "0"}, "108.40"),
+    ({"basis": "exempt", "amount": "0"}, "108.40"),
+])
+def test_quote_outputs_add_no_sentence_for_other_tax_bases(tax, freight):
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["tax"] = tax
+    receipt["freight"] = freight
+    content = _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "No tax has been added to this total." not in content
+    assert "No tax has been added to this total." not in body
+    assert "Total | 788.40 USD" in content
+    assert "The total for your quote is 788.40 USD." in body
+
+
+def test_missing_tax_basis_adds_no_note():
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["tax"] = {"amount": "0"}
+    receipt["freight"] = "108.40"
+    content = _compose_paired_reply_quote_content({}, context)
+    assert "No tax has been added to this total." not in content
+    assert "Total | 788.40 USD" in content
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "No tax has been added to this total." not in body
+    assert "The total for your quote is 788.40 USD." in body
+
+
+def test_missing_receipt_adds_no_reply_note_and_still_refuses_document():
+    context = _paired_quote_context(receipt=False)
+    with pytest.raises(NeedsContext):
+        _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "No tax has been added to this total." not in body
+    assert "The total for your quote is 788.40 USD." in body
+
+
+def test_nonquote_reply_does_not_add_no_tax_sentence():
+    context = _context("dataset.aggregate", _sum_result())
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "No tax has been added to this total." not in body
+    assert "The requested total is 75.00 USD." in body
+
+
+def test_none_basis_with_nonzero_tax_still_refuses_both_outputs():
+    context = _paired_quote_context()
+    receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+    receipt["tax"] = {"basis": "none", "amount": "100.00"}
+    with pytest.raises(NeedsContext):
+        _compose_paired_reply_quote_content({}, context)
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)
+
+
+@pytest.mark.parametrize("change", ["pending", "missing_result", "bad_arithmetic"])
+def test_invalid_quote_calculation_still_refuses_both_outputs(change):
+    context = _paired_quote_context()
+    if change == "pending":
+        context["assignment"]["steps"][0]["status"] = "pending"
+    elif change == "missing_result":
+        del context["previous_results"]["calculate"]
+    else:
+        receipt = context["previous_results"]["calculate"]["calculation_receipt"]
+        receipt["tax"] = {"basis": "none", "amount": "0"}
+    with pytest.raises(NeedsContext):
+        _compose_paired_reply_quote_content({}, context)
+    with pytest.raises(NeedsContext):
+        _compose_reply_total_body(_reply_inputs(), context)

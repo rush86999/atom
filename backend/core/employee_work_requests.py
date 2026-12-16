@@ -196,7 +196,14 @@ class QuoteCalculationRequest(BaseModel):
     # value is only a consistency assertion against that authority.
     currency: Optional[str] = Field(default=None, min_length=1, max_length=20)
     freight: MoneyTerm
-    tax: TaxTerm = Field(default_factory=lambda: TaxTerm(basis="none"))
+    tax: TaxTerm = Field(
+        description=(
+            "Tax treatment for the quote. Always cite the accepted tax "
+            "authority in authority_ref, even when basis is 'none'. "
+            "If the tax treatment or authority is unknown, ask the "
+            "requester. Never invent an authority_ref."
+        )
+    )
     gross_margin: Optional[GrossMarginTerm] = None
     #: Already-applied document reads whose discount terms govern this quote.
     #: Omit to let the compiler consider every accepted document read. The

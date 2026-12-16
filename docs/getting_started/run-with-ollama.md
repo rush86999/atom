@@ -135,10 +135,20 @@ controls to inspect availability. Discovery and user-entered capability labels
 are not themselves task-quality or compatibility qualifications. Current
 routing policy, context limits and actual capability evidence still apply.
 
-**Troubleshooting a context-window refusal.** Atom uses
-`OLLAMA_CONTEXT_WINDOW` to declare the available context of an automatically
-discovered Ollama route. It defaults to 8,192 tokens. This setting describes
-capacity to Atom's router. Configure Ollama's runtime capacity separately.
+**Troubleshooting a context-window refusal.** In local-only mode, leave
+`OLLAMA_CONTEXT_WINDOW` unset to let Atom check the running model through
+[Ollama’s running models endpoint](https://docs.ollama.com/api/ps).
+For an automatically discovered route, Atom uses the context length reported
+for that exact model and tag. It can reuse this reading for ten seconds.
+If the model has not loaded or the runtime cannot report a usable value,
+Atom falls back to 8,192 tokens. Load the model, check `ollama ps`, and
+retry the task. A successful connection alone cannot establish that the
+model can complete the task.
+
+An explicit workspace model registration keeps its own settings.
+For automatic routes, setting `OLLAMA_CONTEXT_WINDOW` overrides discovery.
+This tells Atom how much context to plan for. It does not change how much
+memory Ollama allocates.
 
 If Atom refuses a healthy route before inference, compare its context requirement
 with the context reported for the loaded model by `ollama ps`. In a controlled
@@ -146,6 +156,27 @@ workflow-blueprint run, Atom required 16,000 tokens and the loaded model reporte
 32,768. Setting `OLLAMA_CONTEXT_WINDOW=16384` on the Atom backend admitted that
 run. Use a value the loaded runtime supports or choose a model and runtime that
 meet the workload's requirements. Other routing criteria still apply.
+
+### Automatic selection for a single planning step
+
+When a local-only employee has enough evidence to plan one operation, such
+as calculating a quote after mentor approval, Atom can prefer
+`qwen2.5-coder:14b` for that planning step. This applies when you leave
+`OLLAMA_MODEL` unset and have no saved model preference or explicit local
+registration. Ordinary Chat keeps its usual defaults.
+
+Check `ollama ps` for that exact tag and a context of at least 32,768 tokens.
+Atom checks both [installed models](https://docs.ollama.com/api/tags) and
+[running models](https://docs.ollama.com/api/ps). An installed but unloaded
+model, a different tag or a lower configured context keeps the usual selection
+rules. Atom does not download or start the larger model to enable this
+preference. You can still choose a different model explicitly.
+
+In a local workbook rehearsal, the 8B default reached the mentor question
+twice but failed to calculate the quote after approval. The 14B model
+completed that calculation and reused the approved rule on a second item
+after restart. Keep review enabled and verify the calculations on your own
+data before relying on this workflow. The rehearsal grants no autonomy.
 
 ## 4. Verify an authorized request
 
@@ -164,6 +195,19 @@ Mac with synthetic inputs and a confirmed loaded Ollama context of at least
 `qwen2.5-coder:14b` passed 4 of 5 planner runs and 2 of 2 goal-routing cases,
 with one inventory planning timeout at 120 seconds. These results are a narrow
 starting point for your own checks and do not extend to all requests.
+
+### Check whether a local model is loaded
+
+On the **Connect** step, **Detected** means Ollama is reachable. If a chat
+model is installed but none is loaded, expand **Prepare a local model**.
+On the computer running Ollama, use `ollama list` to find an approved
+installed model. Load it in Ollama, then choose **Check again** in Atom.
+
+The check reads Ollama’s installed and running model lists. It sends no
+prompt and leaves your preferences unchanged. A loaded model may differ
+from the one selected for your task. Run a sample and confirm which model
+answered before using business data. If Atom cannot read the running list,
+it leaves the loading status unspecified.
 
 ### If the first starter check times out
 
@@ -327,6 +371,33 @@ includes all five event cases with `--all --goal-waits`. Inspect each
 section of `report.json`. A passing `--failure-controls` run alone tests
 how Atom handles failures and makes no model calls. The command exits
 with 0 on success, 1 for a failed check and 2 for blocked setup.
+
+### Check a model before connecting business records
+
+A model can pick the right tool and still mishandle record IDs. Before using
+the [supplier bill review](../guides/BOOKKEEPING_REVIEW.md), load your
+candidate in Ollama with at least 16,384 tokens of context. From the
+repository root, run this example with your installed model tag and port.
+
+```sh
+python scripts/acceptance/local_model_qualification.py --connected-reads \
+  --model llama3.1:8b --ollama-url http://127.0.0.1:11434/v1 \
+  --out "$(mktemp -d)"
+```
+
+The check asks the employee planner to propose a read. It uses made-up IDs
+and never calls Zoho. Open the printed report path and inspect
+`connected_reads.cases`.
+
+- **complete** requires one proposed read with all four supplied IDs.
+- **missing_receipt** requires a question about the receipt identifier
+  and no proposed read. Inspect the question in the adjacent `calls.jsonl`
+  to confirm it asks only for the missing information.
+
+If either case fails, keep a person involved and compare another approved
+model using the same cases. Passing both still leaves the actual record
+lookup, reconciliation and audit trail to verify in your workspace.
+This optional check runs only when explicitly requested, even with `--all`.
 
 ### Check that an employee can finish the work
 

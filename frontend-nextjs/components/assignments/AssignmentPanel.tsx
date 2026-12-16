@@ -1,5 +1,7 @@
 "use client";
 
+import ModelDecisionReview from "@/components/assignments/ModelDecisionReview";
+import type { ModelReviewRecord, ModelReviewState } from "@/lib/assignment-api";
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
@@ -289,6 +291,10 @@ function emptyQuoteLine(): QuoteLineDraft {
 
 function isDecimalString(value: string): boolean {
   return /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim());
+}
+
+function isPlainNonNegativeAmount(value: string): boolean {
+  return /^\d+(?:\.\d{1,2})?$/.test(value.trim());
 }
 
 function isNonNegativeNumber(value: string): boolean {
@@ -850,6 +856,9 @@ function FreightGuidanceAudit({
       <summary className="cursor-pointer break-words font-medium [overflow-wrap:anywhere]">
         Freight guidance (mentor review) ·{" "}
         <span className="font-mono">{freight.amount} {freight.currency}</span>
+        {freight.freight_status === "estimate" && (
+          <>{" "}· Estimated freight</>
+        )}
       </summary>
       <dl className="mt-0.5 grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[auto,minmax(0,1fr)]">
         <EvidenceField label="Lesson"
@@ -965,6 +974,44 @@ function RecordedReview({
   );
 }
 
+
+const MODEL_REVIEW_STATE_LABELS: Record<ModelReviewState, string> = {
+  reported: "Provider reported",
+  unconfirmed: "Model identity unconfirmed",
+  rejected: "No response accepted",
+};
+
+const MODEL_REVIEW_STAGE_LABELS: Record<string, string> = {
+  employee_proposal: "Employee proposal",
+  employee_adaptation: "Employee adaptation",
+};
+
+function isModelReviewState(value: unknown): value is ModelReviewState {
+  return value === "reported" || value === "unconfirmed" || value === "rejected";
+}
+
+function isModelReviewText(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function modelReviewRecords(value: unknown): ModelReviewRecord[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((row): row is ModelReviewRecord => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+    const record = row as Record<string, unknown>;
+    return (
+      isModelReviewState(record.state) &&
+      isModelReviewText(record.stage) &&
+      isModelReviewText(record.profile) &&
+      isModelReviewText(record.version) &&
+      isModelReviewText(record.provider) &&
+      isModelReviewText(record.model) &&
+      isModelReviewText(record.attempt_id) &&
+      isModelReviewText(record.generation_id)
+    );
+  });
+}
+
 function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
   const assignment = detail.assignment;
   const runId = textValue(detail.run_id);
@@ -973,6 +1020,7 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
   const lessons = reviewLessons(assignment.effective_lesson_ids);
   const sources = reviewSources(assignment.sources);
   const deliverables = reviewDeliverables(assignment.deliverables);
+  const modelDecisions = modelReviewRecords(detail.model_review);
 
   return (
     <details
@@ -992,6 +1040,65 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
             value={teachingFingerprint || "Not recorded"}
           />
         </dl>
+
+        {modelDecisions.length > 0 ? (
+          <div>
+            <p className="font-medium">Recorded model decisions</p>
+            <ul className="mt-1 space-y-1">
+              {modelDecisions.map((record, index) => {
+                const stage = textValue(record.stage) ?? "";
+                const profile = textValue(record.profile);
+                const version = textValue(record.version);
+                const attemptId = textValue(record.attempt_id);
+                const generationId = textValue(record.generation_id);
+                const provider = record.state === "reported"
+                  ? textValue(record.provider)
+                  : "";
+                const model = record.state === "reported"
+                  ? textValue(record.model)
+                  : "";
+                const stageLabel = Object.prototype.hasOwnProperty.call(
+                  MODEL_REVIEW_STAGE_LABELS,
+                  stage,
+                )
+                  ? MODEL_REVIEW_STAGE_LABELS[stage]
+                  : stage || "Stage not recorded";
+                return (
+                  <li
+                    key={`${stage}-${attemptId}-${generationId}-${index}`}
+                    className="break-words [overflow-wrap:anywhere]"
+                  >
+                    <span className="font-medium">{stageLabel}</span>
+                    <span>
+                      {` · Profile ${profile || "Not recorded"}`}
+                      {` · Version ${version || "Not recorded"}`}
+                    </span>
+                    {attemptId ? <span>{` · Attempt ${attemptId}`}</span> : null}
+                    {generationId ? (
+                      <span>{` · Generation ${generationId}`}</span>
+                    ) : null}
+                    <span>{` · ${MODEL_REVIEW_STATE_LABELS[record.state]}`}</span>
+                    {record.state === "reported" ? (
+                      <span>
+                        {` · Provider ${provider || "Not recorded"}`}
+                        {` · Model ${model || "Not recorded"}`}
+                      </span>
+                    ) : null}
+                    {record.state === "reported" && attemptId && generationId && runId ? (
+                      <ModelDecisionReview
+                        key={`${runId}:${attemptId}:${generationId}`}
+                        runId={runId}
+                        attemptId={attemptId}
+                        generationId={generationId}
+                      />
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+            <p>Model responses do not establish task success.</p>
+          </div>
+        ) : null}
 
         <div>
           <p className="font-medium">Effective lessons</p>
@@ -1127,6 +1234,7 @@ function FormulaGuidanceControl({
     output_unit: "",
     output_role: "freight_amount",
   }));
+  const [labelFreightEstimate, setLabelFreightEstimate] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   useEffect(() => {
     setDraft((current) => ({ ...current, measurement_cell: prefillCell }));
@@ -1181,6 +1289,7 @@ function FormulaGuidanceControl({
               ...base,
               output_role: "freight_amount",
               output_currency: draft.output_currency,
+              ...(labelFreightEstimate ? { freight_status: "estimate" as const } : {}),
             };
       await onSubmit(payload);
     } finally {
@@ -1226,6 +1335,16 @@ function FormulaGuidanceControl({
           <option value="freight_amount">Freight amount</option>
           <option value="replenishment_quantity">Replenishment quantity</option>
         </select>
+        {!replenishmentQuantity && (
+          <label className="flex items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={labelFreightEstimate}
+              onChange={(event) => setLabelFreightEstimate(event.target.checked)}
+            />
+            Label freight as an estimate in quotes and replies
+          </label>
+        )}
         <Button
           size="sm"
           type="button"
@@ -1328,6 +1447,9 @@ export function AssignmentPanel({
   const [requesterQuoteCurrency, setRequesterQuoteCurrency] = useState("");
   const [requesterQuoteCurrencyConfirmed, setRequesterQuoteCurrencyConfirmed] =
     useState(false);
+  const [requesterQuoteFreight, setRequesterQuoteFreight] = useState("");
+  const [requesterQuoteBeforeTax, setRequesterQuoteBeforeTax] =
+    useState(false);
   const [quoteFreight, setQuoteFreight] = useState("");
   const [quoteTax, setQuoteTax] = useState("");
   const [quoteUseSourcePrices, setQuoteUseSourcePrices] = useState(false);
@@ -1367,7 +1489,7 @@ export function AssignmentPanel({
   }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | { uploadedFile: string } | null>(null);
   const correctionNoteRef = useRef<HTMLTextAreaElement>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
 
@@ -1812,6 +1934,15 @@ export function AssignmentPanel({
     Boolean(catalogQuotePriceSource)
     && catalogQuoteSourceColumns.length > 0
     && !catalogQuoteHasClearCurrencyColumn;
+  const catalogQuoteSelectedSourceKeys = employeeSourceKeys.join("|");
+  const catalogQuoteFreightValue = requesterQuoteFreight.trim();
+  const catalogQuoteFreightReady = !catalogQuoteFreightValue
+    || isPlainNonNegativeAmount(catalogQuoteFreightValue);
+  const catalogQuoteGuidedTermsProvided =
+    Boolean(catalogQuoteFreightValue) || requesterQuoteBeforeTax;
+  const catalogQuoteTermsMixed = catalogQuoteActive
+    && catalogQuoteGuidedTermsProvided
+    && Boolean(teachingTerms.trim());
   const catalogQuoteLinesComplete = requesterQuoteLines.length > 0
     && requesterQuoteLines.every((line) =>
       isDecimalString(line.quantity) && isQuoteLineComplete(line, false));
@@ -1824,6 +1955,8 @@ export function AssignmentPanel({
     && catalogQuoteCurrencyReady;
   const catalogQuoteReady = catalogQuoteHasOneSource
     && catalogQuoteLinesReady
+    && catalogQuoteFreightReady
+    && !catalogQuoteTermsMixed
     && (!catalogQuoteCurrencyConfirmationRequired
       || requesterQuoteCurrencyConfirmed);
   const requestedOutput = !employeeInventoryQuantityChosen
@@ -1838,10 +1971,16 @@ export function AssignmentPanel({
 
   useEffect(() => {
     setRequesterQuoteCurrencyConfirmed(false);
+    setRequesterQuoteFreight("");
+    setRequesterQuoteBeforeTax(false);
   }, [
     catalogQuoteEnabled,
     catalogQuotePriceSourceKey,
+    catalogQuoteSelectedSourceKeys,
     requesterQuoteCurrency,
+    startDraft.employeeDecides,
+    startDraft.discover,
+    employeeInventoryQuantityChosen,
   ]);
 
   useEffect(() => {
@@ -1888,8 +2027,14 @@ export function AssignmentPanel({
               : !catalogQuoteLinesComplete || !catalogQuoteCurrencyReady
                 ? "Complete item ID, quantity, unit, and price basis for every "
                   + "requester quote line, and enter a three-letter currency."
-                : "Confirm that the entered quote currency also applies to "
-                  + "the selected price-list prices."
+                : !catalogQuoteFreightReady
+                  ? "Enter freight as a nonnegative amount with up to two "
+                    + "decimal places, or leave it blank."
+                  : catalogQuoteTermsMixed
+                    ? "Clear either the guided freight/tax fields or the "
+                      + "Advanced teaching terms JSON before starting."
+                    : "Confirm that the entered quote currency also applies to "
+                      + "the selected price-list prices."
         );
         setBusy(false);
         return;
@@ -1934,6 +2079,15 @@ export function AssignmentPanel({
           setBusy(false);
           return;
         }
+      }
+      if (catalogQuoteActive && catalogQuoteGuidedTermsProvided) {
+        parsedTeachingTerms = {
+          currency: requesterQuoteCurrency.trim().toUpperCase(),
+          ...(catalogQuoteFreightValue
+            ? { freight: catalogQuoteFreightValue }
+            : {}),
+          ...(requesterQuoteBeforeTax ? { tax_basis: "none" } : {}),
+        };
       }
       const taskContext = {
         ...(businessContext.trim()
@@ -2047,6 +2201,9 @@ export function AssignmentPanel({
         setRequesterQuoteLines([emptyQuoteLine()]);
         setRequesterQuoteCurrency("");
         setRequesterQuoteCurrencyConfirmed(false);
+        setRequesterQuoteFreight("");
+        setRequesterQuoteBeforeTax(false);
+        if (catalogQuoteActive) setTeachingTerms("");
         setSelected(result.run_id);
         await refreshList();
         await refreshDetail(result.run_id);
@@ -2484,9 +2641,16 @@ export function AssignmentPanel({
       {notice ? (
         <div
           data-testid="assignment-notice"
-          className="rounded border border-amber-200 bg-amber-50 p-2 text-amber-800"
+          role="status"
+          className="[overflow-wrap:anywhere] rounded border border-amber-200 bg-amber-50 p-2 text-amber-800"
         >
-          {notice}
+          {typeof notice === "string"
+            ? notice
+            : startDraft.discover || startDraft.employeeDecides
+              ? `Uploaded ${notice.uploadedFile}. Check the source settings before starting.`
+              : selectedSource
+                ? `Uploaded ${notice.uploadedFile}. Currently selected — ${sourceLabels.get(sourceKey(selectedSource)) || sourceBaseLabel(selectedSource)}.`
+                : `Uploaded ${notice.uploadedFile}. No source selected. Refresh or search for the file to select it.`}
         </div>
       ) : null}
 
@@ -2640,8 +2804,7 @@ export function AssignmentPanel({
               try {
                 await uploadAssignmentSource(file);
                 await refreshSources();
-                setNotice(
-                  `Uploaded ${file.name}. Check the selected file and sheet before starting. If missing, refresh or search for it.`);
+                setNotice({ uploadedFile: file.name });
               } catch (err) {
                 setError(userFacingError(err, "Source upload failed"));
               } finally {
@@ -3462,6 +3625,53 @@ export function AssignmentPanel({
                     </span>
                   </label>
                 ) : null}
+                {catalogQuoteActive ? (
+                  <div className="space-y-1">
+                    <p>
+                      Freight is optional and uses the confirmed quote currency.
+                      Leave freight blank when it comes from the workbook or
+                      needs mentor review; blank freight does not mean zero.
+                      Leave Quote before tax unchecked unless the quote is
+                      explicitly before tax; unchecked does not mean no tax.
+                    </p>
+                    <label className="block">
+                      <span>Confirmed freight amount (optional)</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={requesterQuoteFreight}
+                        onChange={(e) =>
+                          setRequesterQuoteFreight(e.target.value)}
+                        placeholder="Freight amount (optional)"
+                        className="w-full rounded border px-1.5 py-1"
+                        aria-label="Confirmed freight amount"
+                        data-testid="assignment-catalog-quote-freight"
+                      />
+                    </label>
+                    {!catalogQuoteFreightReady ? (
+                      <p
+                        className="text-rose-700"
+                        role="alert"
+                        data-testid="assignment-catalog-quote-freight-error"
+                      >
+                        Enter freight as a nonnegative amount with up to two
+                        decimal places (for example 0 or 20.00), or leave it
+                        blank.
+                      </p>
+                    ) : null}
+                    <label className="flex items-start gap-1">
+                      <input
+                        type="checkbox"
+                        checked={requesterQuoteBeforeTax}
+                        onChange={(e) =>
+                          setRequesterQuoteBeforeTax(e.target.checked)}
+                        aria-label="Quote before tax"
+                        data-testid="assignment-catalog-quote-before-tax"
+                      />
+                      <span>Quote before tax</span>
+                    </label>
+                  </div>
+                ) : null}
                 {!catalogQuoteHasOneSource ? (
                   <p
                     className="text-rose-700"
@@ -3500,15 +3710,45 @@ export function AssignmentPanel({
           aria-label="Business context"
           data-testid="assignment-context-input"
         />
-        <textarea
-          value={teachingTerms}
-          onChange={(e) => setTeachingTerms(e.target.value)}
-          placeholder='Taught terms JSON (optional, e.g. {"currency":"USD","freight":"20.00","tax_basis":"none"})'
-          rows={2}
-          className="w-full rounded border px-1.5 py-1"
-          aria-label="Teaching terms"
-          data-testid="assignment-teaching-terms-input"
-        />
+        {catalogQuoteActive ? (
+          <details className="rounded border px-1.5 py-1">
+            <summary>Advanced terms (optional)</summary>
+            <p>
+              Use custom teaching terms JSON instead of the guided freight and
+              Quote before tax fields. Do not combine both. Leave this blank to
+              omit unconfirmed freight or tax assumptions.
+            </p>
+            <textarea
+              value={teachingTerms}
+              onChange={(e) => setTeachingTerms(e.target.value)}
+              placeholder='Taught terms JSON (optional, e.g. {"currency":"USD","freight":"20.00","tax_basis":"none"})'
+              rows={2}
+              className="w-full rounded border px-1.5 py-1"
+              aria-label="Teaching terms"
+              data-testid="assignment-teaching-terms-input"
+            />
+          </details>
+        ) : (
+          <textarea
+            value={teachingTerms}
+            onChange={(e) => setTeachingTerms(e.target.value)}
+            placeholder='Taught terms JSON (optional, e.g. {"currency":"USD","freight":"20.00","tax_basis":"none"})'
+            rows={2}
+            className="w-full rounded border px-1.5 py-1"
+            aria-label="Teaching terms"
+            data-testid="assignment-teaching-terms-input"
+          />
+        )}
+        {catalogQuoteActive && catalogQuoteTermsMixed ? (
+          <p
+            className="text-rose-700"
+            role="alert"
+            data-testid="assignment-guided-terms-mix-error"
+          >
+            Guided freight and Quote before tax cannot be combined with
+            Advanced teaching terms JSON. Clear one of them before starting.
+          </p>
+        ) : null}
         <div className="grid grid-cols-2 gap-1">
           <input
             value={qualification}
@@ -4816,6 +5056,26 @@ export function AssignmentPanel({
                                 {s.formula_proof.computation}
                               </span>
                             </p>
+                            {typeof s.formula_proof.cached_value === "string" &&
+                            s.formula_proof.cached_value.trim() !== "" ? (
+                              <>
+                                <p
+                                  className="break-words [overflow-wrap:anywhere]"
+                                  data-testid={`assignment-result-formula-proof-cached-value-${s.step_id}`}
+                                >
+                                  Stored workbook value:{" "}
+                                  <span className="font-mono">
+                                    {s.formula_proof.cached_value}
+                                  </span>
+                                </p>
+                                <p
+                                  className="text-muted-foreground"
+                                  data-testid={`assignment-result-formula-proof-cached-value-note-${s.step_id}`}
+                                >
+                                  Atom uses the computed value for calculations.
+                                </p>
+                              </>
+                            ) : null}
                             <p
                               className="break-words [overflow-wrap:anywhere]"
                               data-testid={`assignment-result-formula-proof-workbook-revision-${s.step_id}`}

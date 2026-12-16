@@ -11,6 +11,8 @@ import React from 'react';
 import { renderWithProviders } from '../../../tests/test-utils';
 import ChatInterface from '../ChatInterface';
 
+let mockProviderError: { message: string; recovery_url: string; error_code: string } | null = null;
+
 // Mock hooks
 jest.mock('@/hooks/useWebSocket', () => ({
   useWebSocket: (): any => ({
@@ -44,6 +46,7 @@ jest.mock('@/hooks/chat/useChatInterface', () => ({
     handleFeedback: jest.fn(),
     uploadFile: jest.fn(),
     toast: jest.fn(),
+    providerError: mockProviderError,
   }),
 }));
 
@@ -65,6 +68,60 @@ jest.mock('@/components/Voice/VoiceModeOverlay', () => ({
 }));
 
 describe('ChatInterface', () => {
+  beforeEach(() => {
+    mockProviderError = null;
+  });
+
+  it('shows the billing recovery action without API key setup advice', () => {
+    mockProviderError = {
+      message: 'Your credits are exhausted.',
+      recovery_url: '/settings/billing',
+      error_code: 'no_llm_provider',
+    };
+
+    const { getByText, getByRole, queryByText } = renderWithProviders(<ChatInterface sessionId={null} />);
+
+    expect(getByText('Your credits are exhausted.')).toBeTruthy();
+    const link = getByRole('link', { name: /Review billing/ });
+    expect(link.getAttribute('href')).toBe('/settings/billing');
+    expect(queryByText(/Add an API key/i)).toBeNull();
+    expect(queryByText(/enable local Ollama/i)).toBeNull();
+  });
+
+  it('shows AI settings review and eligibility guidance for an ineligible model', () => {
+    mockProviderError = {
+      message: 'The selected model does not support this task.',
+      recovery_url: '/settings/ai?model=legacy',
+      error_code: 'no_llm_provider',
+    };
+
+    const { getByText, getByRole, queryByText } = renderWithProviders(<ChatInterface sessionId={null} />);
+
+    expect(getByText('The selected model does not support this task.')).toBeTruthy();
+    const link = getByRole('link', { name: /AI settings/ });
+    expect(link.getAttribute('href')).toBe('/settings/ai?model=legacy');
+    expect(getByText('Check that an enabled local or hosted model can handle this task. A connection test only checks access.')).toBeTruthy();
+    expect(queryByText(/Add an API key/i)).toBeNull();
+    expect(queryByText(/Review billing/i)).toBeNull();
+  });
+
+  it('uses a neutral review action for other recovery URLs', () => {
+    mockProviderError = {
+      message: 'Provider configuration needs attention.',
+      recovery_url: '/settings/providers',
+      error_code: 'no_llm_provider',
+    };
+
+    const { getByText, getByRole, queryByText } = renderWithProviders(<ChatInterface sessionId={null} />);
+
+    expect(getByText('Provider configuration needs attention.')).toBeTruthy();
+    const link = getByRole('link', { name: /Review options/ });
+    expect(link.getAttribute('href')).toBe('/settings/providers');
+    expect(queryByText(/Add an API key/i)).toBeNull();
+    expect(queryByText(/Review billing/i)).toBeNull();
+    expect(queryByText(/connection test only checks access/i)).toBeNull();
+  });
+
   // Test 1: renders the main chat container/layout
   test('renders the main chat container/layout', () => {
     const { container } = renderWithProviders(<ChatInterface sessionId={null} />);

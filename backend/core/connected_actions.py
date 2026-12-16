@@ -1113,7 +1113,7 @@ async def inventory_get_purchase_receive(
     parameters_schema={
         "type": "object",
         "properties": {
-            "purchaseorder_id": {"type": "string"},
+            "purchaseorder_id": {"type": "string", "title": "Purchase order ID"},
             "organization_id": {"type": "string"},
         },
         "required": ["purchaseorder_id", "organization_id"],
@@ -1360,8 +1360,8 @@ def _supplier_version(record: Mapping[str, Any]) -> str:
         "properties": {
             "organization_id": {"type": "string"},
             "bill_id": {"type": "string"},
-            "purchaseorder_id": {"type": "string"},
-            "receive_ids": {"type": "array", "items": {"type": "string",
+            "purchaseorder_id": {"type": "string", "title": "Purchase order ID"},
+            "receive_ids": {"type": "array", "title": "Receipt IDs", "items": {"type": "string",
                 "pattern": "^[0-9]+$"}, "minItems": 1, "maxItems": 33,
                 "uniqueItems": True},
         },

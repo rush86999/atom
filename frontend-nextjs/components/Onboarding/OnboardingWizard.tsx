@@ -25,6 +25,7 @@ import {
     parseProviderCheckResponse,
     parseStarterCheckResponse,
     starterCheckCopyForProvider,
+    starterRecoveryModel,
     PROVIDER_CHECK_COPY,
     StarterCheckResult,
     ProviderCheckState,
@@ -97,6 +98,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     const [ollamaConnecting, setOllamaConnecting] = useState(false);
     const ollamaProbeRequestRef = useRef(0);
     const ollamaProbeBusyRef = useRef(false);
+    const [ollamaRuntimeStatus, setOllamaRuntimeStatus] = useState<"idle" | "running" | "unknown" | null>(null);
 
     // P1.2 — Card B (API key) state.
     const [apiKeyProvider, setApiKeyProvider] = useState<string>("openai");
@@ -229,11 +231,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         const requestId = ollamaProbeRequestRef.current + 1;
         ollamaProbeRequestRef.current = requestId;
         setOllamaStatus(null);
+        setOllamaRuntimeStatus(null);
 
         try {
             const token = localStorage.getItem("token");
             const res = await fetch(
-                `${API_BASE}/api/onboarding/probe-ollama?include_models=true`,
+                `${API_BASE}/api/onboarding/probe-ollama?include_models=true&include_runtime=true`,
                 { headers: token ? { "Authorization": `Bearer ${token}` } : {} }
             );
             if (ollamaProbeRequestRef.current !== requestId) return;
@@ -255,6 +258,15 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             if (typeof payload?.install_url === "string" && payload.install_url) {
                 setOllamaInstallUrl(payload.install_url);
             }
+
+            const runtimeStatus =
+                typeof payload?.runtime_status === "string"
+                    ? payload.runtime_status.trim().toLowerCase()
+                    : "";
+            if (runtimeStatus === "idle") setOllamaRuntimeStatus("idle");
+            else if (runtimeStatus === "running") setOllamaRuntimeStatus("running");
+            else if (runtimeStatus === "unknown") setOllamaRuntimeStatus("unknown");
+            else setOllamaRuntimeStatus(null);
 
             const modelStatus =
                 typeof payload?.model_status === "string"
@@ -687,7 +699,17 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     const starterModels = Array.from(new Set(providerCheck?.models ?? []));
     const showStarterCheck = Boolean(savedProvider && starterModels.length > 0);
     const starterCopy = starterCheckCopyForProvider(savedProvider?.id, starterResult);
-    const showWrongAnswerRecovery = starterResult?.kind === "wrong_answer";
+    const nextStarterModel = savedProvider
+        ? starterRecoveryModel(
+              savedProvider.id,
+              starterModel,
+              providerCheck?.starterSuggestion,
+              providerCheck?.starterAlternative,
+              starterResult
+          )
+        : null;
+    const showWrongAnswerRecovery =
+        starterResult?.kind === "wrong_answer" && !nextStarterModel;
     const showLocalStarterRecovery =
         savedProvider?.id === "ollama" &&
         starterResult !== null &&
@@ -855,6 +877,40 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                         >
                                             {ollamaConnecting ? "Connecting…" : "Enable Ollama"}
                                         </Button>
+                                    )}
+                                    {ollamaStatus === "available" && ollamaRuntimeStatus === "idle" && (
+                                        <div className="space-y-2">
+                                            <p className="text-xs text-muted-foreground">
+                                                No chat model is loaded — the first reply can take longer.
+                                            </p>
+                                            <details className="text-xs text-muted-foreground">
+                                                <summary className="cursor-pointer font-medium">
+                                                    Prepare a local model
+                                                </summary>
+                                                <div className="mt-2 space-y-2">
+                                                    <p>
+                                                        On the Ollama host, use <code>ollama list</code> to see
+                                                        installed models. Run an already installed approved model
+                                                        in Ollama, then check <code>ollama ps</code> for its
+                                                        context.
+                                                    </p>
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        onClick={probeOllama}
+                                                        disabled={ollamaConnecting}
+                                                    >
+                                                        Check again
+                                                    </Button>
+                                                </div>
+                                            </details>
+                                        </div>
+                                    )}
+                                    {ollamaStatus === "available" && ollamaRuntimeStatus === "running" && (
+                                        <p className="text-xs text-muted-foreground">
+                                            A chat model is loaded. Check a sample before starting real work.
+                                        </p>
                                     )}
                                     {ollamaStatus === "empty" && (
                                         <div className="text-xs text-muted-foreground space-y-2">
@@ -1136,6 +1192,31 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                     <p className="mt-1 text-xs">
                                                         {starterCopy.description}
                                                     </p>
+                                                    {nextStarterModel && (
+                                                        <div className="mt-2 space-y-2">
+                                                            <p className="text-xs">
+                                                                Another model from
+                                                                the same provider,
+                                                                ranked for planning.
+                                                                Selecting it only
+                                                                changes the model.
+                                                                Click Run one sample
+                                                                check to try it.
+                                                            </p>
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="outline"
+                                                                onClick={() =>
+                                                                    handleStarterModelChange(
+                                                                        nextStarterModel
+                                                                    )
+                                                                }
+                                                            >
+                                                                Select {nextStarterModel} for the next sample
+                                                            </Button>
+                                                        </div>
+                                                    )}
                                                     {showWrongAnswerRecovery && (
                                                         <p className="mt-2 text-xs">
                                                             {savedProvider?.id === "ollama" ? (

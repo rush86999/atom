@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from core.local_paths import resolve_local_path
 
+from fastapi import Query
 from fastapi import Depends, HTTPException, Response
 from fastapi.responses import FileResponse
 from pydantic import (
@@ -131,6 +132,7 @@ class AssignmentFormulaGuidance(BaseModel):
     output_role: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
     #: Explicit output unit, independent of ``unit`` (the measurement unit).
     output_unit: str | None = Field(default=None, min_length=1, max_length=64)
+    freight_status: str | None = Field(default=None, pattern="^estimate$")
     #: Passed through exactly as reviewed; ``build_guidance`` owns its
     #: numerical/domain validation so this route never coerces a bound.
     maximum: str = Field(min_length=1, max_length=80)
@@ -2385,16 +2387,28 @@ async def _record_round_business_outcome(
         return None
 
 
-def _latest_employee_routing(executor: Any, run_id: str) -> Optional[Dict[str, Any]]:
+def _employee_route_decisions(
+    executor: Any, run_id: str,
+) -> list:
     try:
         decisions = executor.lifecycle.runs.get_decisions(run_id)
     except Exception:  # noqa: BLE001 — a read view must not crash
-        return None
-    for decision in reversed(decisions or []):
-        if not isinstance(decision, Mapping):
-            continue
-        if decision.get("kind") != "employee_route":
-            continue
+        return []
+    return [
+        decision for decision in (decisions or [])
+        if isinstance(decision, Mapping)
+        and decision.get("kind") == "employee_route"
+    ]
+
+
+def _latest_employee_routing(
+    executor: Any,
+    run_id: str,
+    decisions: Optional[list] = None,
+) -> Optional[Dict[str, Any]]:
+    if decisions is None:
+        decisions = _employee_route_decisions(executor, run_id)
+    for decision in reversed(decisions):
         return {
             "mode": decision.get("mode"),
             "requested_route": decision.get("requested_route"),
@@ -2406,6 +2420,56 @@ def _latest_employee_routing(executor: Any, run_id: str) -> Optional[Dict[str, A
                 if decision.get("error_code") else None),
         }
     return None
+
+
+def _model_review(decisions: list) -> list:
+    def text(value: Any) -> Optional[str]:
+        return value if isinstance(value, str) else None
+
+    review: list = []
+    for decision in decisions:
+        if not isinstance(decision, Mapping):
+            continue
+        if decision.get("kind") != "employee_route":
+            continue
+        profile = decision.get("profile")
+        if not isinstance(profile, Mapping):
+            profile = {}
+        identity = decision.get("response_identity")
+        if not isinstance(identity, Mapping):
+            identity = {}
+        accepted = decision.get("accepted")
+        provider = None
+        model = None
+        if accepted is False or bool(decision.get("error_code")):
+            state = "rejected"
+        elif accepted is True:
+            identity_provider = identity.get("provider")
+            identity_model = identity.get("model")
+            if (
+                isinstance(identity_provider, str)
+                and identity_provider.strip()
+                and isinstance(identity_model, str)
+                and identity_model.strip()
+            ):
+                state = "reported"
+                provider = identity_provider
+                model = identity_model
+            else:
+                state = "unconfirmed"
+        else:
+            state = "unconfirmed"
+        review.append({
+            "stage": text(decision.get("stage")),
+            "profile": text(profile.get("name")),
+            "version": text(profile.get("version")),
+            "provider": provider,
+            "model": model,
+            "attempt_id": text(decision.get("attempt_id")),
+            "generation_id": text(decision.get("routing_result_id")),
+            "state": state,
+        })
+    return review
 
 
 async def _record_information_wait(
@@ -4031,6 +4095,144 @@ def _saved_email_draft_response(
     )
 
 
+class AssignmentModelReviewRequest(BaseModel):
+    """Validate a supervisor's model-review flag or withdrawal decision."""
+
+    model_config = {"extra": "forbid"}
+
+    attempt_id: str = Field(..., min_length=1, max_length=240)
+    generation_id: str = Field(..., min_length=1, max_length=240)
+    expected_revision: int = Field(..., ge=0, strict=True)
+    action: str
+    reason: str
+
+    @field_validator("attempt_id", "generation_id")
+    @classmethod
+    def _validate_identifier(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value
+
+    @field_validator("action")
+    @classmethod
+    def _validate_action(cls, value: str) -> str:
+        if value not in {"flag", "withdraw"}:
+            raise ValueError("action must be flag or withdraw")
+        return value
+
+    @field_validator("reason")
+    @classmethod
+    def _validate_reason(cls, value: str) -> str:
+        value = value.strip()
+        if not 1 <= len(value) <= 300:
+            raise ValueError("reason must be between 1 and 300 characters")
+        return value
+
+
+def _model_review_actor(actor, run):
+    from core.employee_model_review import _field
+
+    actor_id = _field(actor, "id")
+    tenant_id = _field(actor, "tenant_id")
+    workspace_id = _field(actor, "workspace_id")
+    tenant_missing = tenant_id in (None, "")
+    workspace_missing = workspace_id in (None, "")
+
+    if not tenant_missing and not workspace_missing:
+        return actor
+
+    if (
+        tenant_missing
+        and workspace_missing
+        and isinstance(actor_id, str)
+        and actor_id.strip()
+        and actor_id == run.get("created_by")
+        and run.get("tenant_id") == "default"
+        and run.get("workspace_id") == "default"
+    ):
+        return {
+            "id": actor_id,
+            "tenant_id": "default",
+            "workspace_id": "default",
+        }
+
+    raise ValueError("unlinked actor")
+
+
+def _assignment_model_review(
+    db, current_user, run_id, attempt_id, generation_id, **kwargs
+):
+    from core.audit_access import AuditAccessDenied, authoritative_actor
+    from core.employee_model_review import review_model
+
+    try:
+        actor = authoritative_actor(db, current_user)
+    except AuditAccessDenied as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
+    if not user_meets_role(actor, UserRole.TEAM_LEAD):
+        raise HTTPException(
+            status_code=403,
+            detail="Only a supervisor may review model decisions.",
+        )
+    run = _scoped_run(run_id, actor)
+    executor = _executor(run)
+    decisions = _model_review(_employee_route_decisions(executor, run_id))
+    try:
+        review_actor = _model_review_actor(actor, run)
+        return review_model(
+            db, review_actor, run_id, decisions, attempt_id, generation_id, **kwargs
+        )
+    except ValueError:
+        raise HTTPException(
+            status_code=409,
+            detail="Model review is stale or unlinked.",
+            headers={"Cache-Control": "no-store"},
+        ) from None
+
+
+@router.get("/{run_id}/model-review")
+async def get_model_review(
+    run_id: str,
+    response: Response,
+    attempt_id: str = Query(..., min_length=1, max_length=240),
+    generation_id: str = Query(..., min_length=1, max_length=240),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Return model-review history for one reported attempt generation."""
+    response.headers["Cache-Control"] = "no-store"
+    if not attempt_id.strip() or not generation_id.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="attempt_id and generation_id must not be blank.",
+        )
+    return _assignment_model_review(
+        db, current_user, run_id, attempt_id, generation_id
+    )
+
+
+@router.post("/{run_id}/model-review")
+async def update_model_review(
+    run_id: str,
+    body: AssignmentModelReviewRequest,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Flag or withdraw a model response with optimistic revision checking."""
+    response.headers["Cache-Control"] = "no-store"
+    return _assignment_model_review(
+        db,
+        current_user,
+        run_id,
+        body.attempt_id,
+        body.generation_id,
+        action=body.action,
+        reason=body.reason,
+        expected_revision=body.expected_revision,
+    )
+
+
 @router.get("/{run_id}")
 async def assignment_status(
     run_id: str,
@@ -4042,8 +4244,10 @@ async def assignment_status(
     record = executor.lifecycle.get_task(run_id) or {}
     provenance = (record.get("assignment") or {}).get("provenance") or {}
     persisted_corrects_run_id = provenance.get("corrects_run_id")
-    employee_routing = _latest_employee_routing(executor, run_id)
-    status["can_review_formula"] = user_meets_role(current_user, UserRole.TEAM_LEAD)
+    decisions = _employee_route_decisions(executor, run_id)
+    employee_routing = _latest_employee_routing(executor, run_id, decisions)
+    can_review = user_meets_role(current_user, UserRole.TEAM_LEAD)
+    status["can_review_formula"] = can_review
     status["task_version"] = record.get("task_version")
     status["can_assign_question_recipient"] = run.get("created_by") == current_user.id
     status["can_download_email_drafts"] = run.get("created_by") == current_user.id
@@ -4055,6 +4259,8 @@ async def assignment_status(
     ):
         status["corrects_run_id"] = persisted_corrects_run_id
     status["employee_routing"] = employee_routing
+    if can_review:
+        status["model_review"] = _model_review(decisions)
     status["employee_job"] = employee_job_view(
         record.get("assignment") or {},
         record=record,
@@ -5475,6 +5681,11 @@ async def approve_formula_guidance(
         "output_currency": body.output_currency,
         "output_unit": body.output_unit,
     }
+    if body.freight_status is not None and body.output_role != ROLE_FREIGHT_AMOUNT:
+        raise HTTPException(
+            status_code=422,
+            detail="freight_status is only valid for freight output roles.",
+        )
     try:
         if body.output_role == ROLE_FREIGHT_AMOUNT:
             FormulaOutputContract.legacy_freight(approval_projection)
@@ -5495,14 +5706,39 @@ async def approve_formula_guidance(
     output_identity = [body.output_currency, body.output_role]
     if body.output_unit is not None:
         output_identity.append(body.output_unit)
+    if body.freight_status is not None:
+        output_identity.append({"freight_status": body.freight_status})
     fingerprint = canonical_sha256([guidance, *output_identity])
+    opposite_freight_fingerprint = None
+    if body.output_role == ROLE_FREIGHT_AMOUNT:
+        opposite_identity = [body.output_currency, body.output_role]
+        if body.output_unit is not None:
+            opposite_identity.append(body.output_unit)
+        if body.freight_status is None:
+            opposite_identity.append({"freight_status": "estimate"})
+        opposite_freight_fingerprint = canonical_sha256(
+            [guidance, *opposite_identity])
     lesson_agent_id = str(agent.id)
 
     def matching_lessons():
+        entries = get_agent_lessons(
+            db, lesson_agent_id, include_workspace=False,
+            include_context_bound=True, limit=50)
+        if opposite_freight_fingerprint is not None and any(
+            not entry.get("edited_at")
+            and (entry.get("provenance") or {}).get("guidance_fingerprint")
+            == opposite_freight_fingerprint
+            for entry in entries
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Withdraw existing guidance before changing freight "
+                    "estimate status."
+                ),
+            )
         return [
-            entry for entry in get_agent_lessons(
-                db, lesson_agent_id, include_workspace=False,
-                include_context_bound=True, limit=50)
+            entry for entry in entries
             if (entry.get("provenance") or {}).get("guidance_fingerprint")
             == fingerprint
         ]
@@ -5538,6 +5774,8 @@ async def approve_formula_guidance(
         }
         if body.output_unit is not None:
             provenance["output_unit"] = body.output_unit
+        if body.freight_status is not None:
+            provenance["freight_status"] = body.freight_status
 
         delivered = deliver_teacher_lesson(
             db, lesson_agent_id,

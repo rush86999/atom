@@ -2238,6 +2238,13 @@ class LearningBasedRouter:
                         row_features["failure_kind"] = str(failure_kind)
                     for key, value in evidence_features.items():
                         row_features[str(key)] = value
+                    if (feedback.success and feedback.quality_satisfied
+                            and str(capability_profile).startswith(
+                                "employee_")
+                            and not verdict
+                            and not business_evaluation):
+                        row_features.setdefault(
+                            "business_outcome", "unresolved")
                     prompt_features = row_features
 
                 row = LLMRoutingFeedback(

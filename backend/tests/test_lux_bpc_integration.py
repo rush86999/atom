@@ -102,33 +102,67 @@ class TestLUXBPCIntegration:
         # LUX via Anthropic should support tools
         assert "lux-1.0" not in MODELS_WITHOUT_TOOLS, \
             "lux-1.0 should support tools (via Anthropic API)"
-
-    @patch('core.llm.byok_handler.BYOKHandler._initialize_clients')
-    def test_lux_in_vision_routing(self, mock_init):
-        """Verify LUX appears in vision task routing when requires_vision=True"""
+    @patch("core.llm.byok_handler.BYOKHandler._initialize_clients")
+    @patch("core.llm.byok_handler.get_pricing_fetcher_initialized_sync")
+    @patch("core.llm.byok_handler.get_capability_score", return_value=85)
+    def test_lux_in_vision_routing(self, mock_capability_score, mock_pricing_fetcher, mock_init):
+        """Verify LUX appears in vision task routing when requires_vision=True; simulated catalog swaps vision support at equal quality"""
         # Mock the clients to avoid actual API calls
         mock_init.return_value = None
+        mock_pricing_fetcher.return_value.pricing_cache = {
+            "lux-1.0": {
+                "litellm_provider": "lux",
+                "max_input_tokens": 128000,
+                "input_cost_per_token": 1e-6,
+                "output_cost_per_token": 1e-6,
+            },
+            "gpt-4o": {
+                "litellm_provider": "openai",
+                "max_input_tokens": 128000,
+                "input_cost_per_token": 1e-6,
+                "output_cost_per_token": 1e-6,
+            },
+        }
 
         handler = BYOKHandler()
+        handler._local_routes = {}
         handler.clients = {
             "lux": Mock(),
             "openai": Mock(),
             "anthropic": Mock()
         }
+        handler.cache_router = Mock()
+        handler.cache_router.calculate_effective_cost.return_value = 0.001
+        handler._filter_by_health = Mock(return_value=True)
+        handler._load_capability_index = Mock(
+            return_value={
+                "lux-1.0": ["vision", "computer_use"],
+                "gpt-4o": ["chat"],
+            }
+        )
 
-        # Test vision routing if method exists
-        if hasattr(handler, 'get_ranked_providers'):
-            ranked = handler.get_ranked_providers(
-                complexity=QueryComplexity.MODERATE,
-                prefer_cost=True,
-                tenant_plan="free",
-                is_managed_service=False
-            )
+        ranked = handler.get_ranked_providers(
+            complexity=QueryComplexity.MODERATE,
+            required_capability="vision",
+            is_managed_service=False,
+        )
+        assert ("lux", "lux-1.0") in ranked
+        assert ("openai", "gpt-4o") not in ranked
 
-            # Check if any option contains LUX (may not be top-ranked due to BPC algorithm)
-            provider_ids = [r[0] for r in ranked]
-            # LUX should be available if it passed quality/cost filters
-            # We don't assert it's in the list since BPC algorithm may filter it out
+        handler._load_capability_index = Mock(
+            return_value={
+                "lux-1.0": ["chat"],
+                "gpt-4o": ["vision", "computer_use"],
+            }
+        )
+
+        ranked = handler.get_ranked_providers(
+            complexity=QueryComplexity.MODERATE,
+            required_capability="vision",
+            is_managed_service=False,
+        )
+        assert ("lux", "lux-1.0") not in ranked
+        assert ("openai", "gpt-4o") in ranked
 
     def test_lux_model_id_consistency(self):
         """Verify lux-1.0 is used consistently across BPC system"""

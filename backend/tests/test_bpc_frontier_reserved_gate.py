@@ -16,7 +16,7 @@ Covers all three enforcement points:
 import os
 os.environ["TESTING"] = "1"
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -68,12 +68,13 @@ def _handler_cm():
             q.filter.return_value.first.return_value = tenant
         else:
             q.filter.return_value.first.return_value = None
+            q.filter.return_value.populate_existing.return_value = q.filter.return_value
             q.all.return_value = []
         return q
 
     session = MagicMock()
     session.query.side_effect = _query
-    ctx = SimpleNamespace(__enter__=lambda s: session, __exit__=lambda s, *a: None)
+    ctx = nullcontext(session)
 
     with patch("core.llm.byok_handler.OpenAI", return_value=MagicMock()), \
          patch("core.llm.byok_handler.AsyncOpenAI", return_value=MagicMock()), \

@@ -15,6 +15,7 @@ from unittest.mock import Mock, MagicMock
 
 from core.llm.cache_aware_router import CacheAwareRouter
 from core.llm.byok_handler import BYOKHandler
+from core.dynamic_pricing_fetcher import DynamicPricingFetcher
 
 
 class TestEffectiveCostCalculation:
@@ -24,6 +25,7 @@ class TestEffectiveCostCalculation:
     def mock_pricing_fetcher(self):
         """Create a mock pricing fetcher with test data"""
         fetcher = Mock()
+        fetcher.material_rates.side_effect = DynamicPricingFetcher.material_rates
 
         # GPT-4o pricing (OpenAI, supports caching)
         fetcher.get_model_price.return_value = {
@@ -223,6 +225,7 @@ class TestBYOKIntegration:
         """Test that short prompts don't benefit from cache prediction"""
         # Need a proper mock that returns pricing data
         mock_fetcher = Mock()
+        mock_fetcher.material_rates.side_effect = DynamicPricingFetcher.material_rates
         mock_fetcher.get_model_price.return_value = {
             "input_cost_per_token": 0.0000025,
             "output_cost_per_token": 0.00001,
@@ -283,6 +286,7 @@ class TestPerformance:
     @pytest.fixture
     def mock_pricing_fetcher(self):
         fetcher = Mock()
+        fetcher.material_rates.side_effect = DynamicPricingFetcher.material_rates
         fetcher.get_model_price.return_value = {
             "input_cost_per_token": 0.0000025,
             "output_cost_per_token": 0.00001,

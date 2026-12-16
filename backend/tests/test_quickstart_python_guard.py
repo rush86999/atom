@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import requests
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -130,6 +131,8 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
     catalog = []
     lessons = []
     submitted_keys = []
+    launch_timeouts = []
+    fail_launch = [True]
     uploads = []
     upload_names = []
     runs = {}
@@ -162,7 +165,11 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
         if path == "/api/assignments" and method == "POST":
             key = kwargs["json"]["idempotency_key"]
             submitted_keys.append(key)
+            launch_timeouts.append(kwargs.get("timeout"))
             run = runs.setdefault(key, f"sample-run-{len(runs) + 1}")
+            if fail_launch[0]:
+                fail_launch[0] = False
+                raise requests.exceptions.ReadTimeout("fixture")
             return 200, {"run_id": run}
         if path.startswith("/api/assignments/sample-run-"):
             return 200, {"assignment": {"status": "completed"}}
@@ -172,18 +179,26 @@ def test_sample_retry_reuses_existing_source_lessons_and_launch(monkeypatch, tmp
     monkeypatch.setitem(main.__globals__, "verify_sample_document", lambda *_: {"sha256": "fixture"})
     monkeypatch.setattr(sys, "argv", ["load_sample_workspace.py", "--backend", base,
                                        "--csv", str(csv), "--password", "fixture-password"])
+    with pytest.raises(SystemExit) as caught:
+        main()
+    assert str(caught.value) == (
+        "The assignment may still be running. Rerun make sample with the same input to check its status.")
+    assert submitted_keys and len(submitted_keys) == 1 and len(runs) == 1
+    assert launch_timeouts == [(120, 180)]
     assert main() == 0
     assert main() == 0
-    assert len(uploads) == 2
-    assert upload_names == ["sample_quote.csv", "sample_quote.csv"]
+    assert len(uploads) == 3
+    assert upload_names == ["sample_quote.csv", "sample_quote.csv", "sample_quote.csv"]
     assert len(catalog) == 1 and len(lessons) == 2 and len(runs) == 1
-    assert submitted_keys[0] == submitted_keys[1]
+    assert submitted_keys[0] == submitted_keys[1] == submitted_keys[2]
+    assert launch_timeouts == [(120, 180)] * 3
 
     csv.write_text("Price\n7.00\n")
     assert main() == 0
     assert len(catalog) == 2 and len(lessons) == 2 and len(runs) == 2
-    assert submitted_keys[2] != submitted_keys[0]
-    assert upload_names == ["sample_quote.csv"] * 3
+    assert submitted_keys[3] != submitted_keys[0]
+    assert upload_names == ["sample_quote.csv"] * 4
+    assert launch_timeouts == [(120, 180)] * 4
 
 
 BUNDLED_STEP = {

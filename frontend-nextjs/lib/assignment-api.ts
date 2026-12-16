@@ -73,6 +73,7 @@ export interface AssignmentStep {
     source_step_id: string;
     resource_id: string;
     workbook_revision: string;
+    freight_status?: "estimate";
   };
   reviewed_quantity?: {
     quantity?: string | number;
@@ -134,10 +135,24 @@ export interface AssignmentDeliverable {
   sha256: string | null;
 }
 
+export type ModelReviewState = "reported" | "unconfirmed" | "rejected";
+
+export interface ModelReviewRecord {
+  stage: string | null;
+  profile: string | null;
+  version: string | null;
+  provider: string | null;
+  model: string | null;
+  attempt_id: string | null;
+  generation_id: string | null;
+  state: ModelReviewState;
+}
+
 export interface AssignmentDetail {
   run_id: string;
   corrects_run_id?: string | null;
   task_version?: number | null;
+  model_review?: ModelReviewRecord[] | null;
   can_assign_question_recipient?: boolean;
   can_download_email_drafts?: boolean;
   can_review_formula?: boolean;
@@ -376,6 +391,56 @@ export async function getAssignment(runId: string): Promise<AssignmentDetail> {
   return data;
 }
 
+export type ModelReviewAction = "flag" | "withdraw";
+
+export interface ModelReviewHistoryEntry {
+  reviewer_id: string;
+  at: string;
+  reason: string;
+  action: ModelReviewAction;
+  revision: number;
+}
+
+export interface ModelReviewResponse {
+  revision: number;
+  history: ModelReviewHistoryEntry[];
+}
+
+export interface SubmitModelReviewInput {
+  attempt_id: string;
+  generation_id: string;
+  expected_revision: number;
+  action: ModelReviewAction;
+  reason: string;
+}
+
+export async function getModelReview(
+  runId: string,
+  attemptId: string,
+  generationId: string,
+): Promise<ModelReviewResponse> {
+  const { data } = await apiClient.get<ModelReviewResponse>(
+    `/api/assignments/${encodeURIComponent(runId)}/model-review`,
+    {
+      params: { attempt_id: attemptId, generation_id: generationId },
+      retry: false,
+    },
+  );
+  return data;
+}
+
+export async function submitModelReview(
+  runId: string,
+  input: SubmitModelReviewInput,
+): Promise<ModelReviewResponse> {
+  const { data } = await apiClient.post<ModelReviewResponse>(
+    `/api/assignments/${encodeURIComponent(runId)}/model-review`,
+    input,
+    { retry: false },
+  );
+  return data;
+}
+
 export async function recheckAssignmentRead(
   runId: string,
   stepId: string,
@@ -571,6 +636,7 @@ export type FormulaGuidancePayload =
   | (FormulaGuidanceCommon & {
       output_role: "freight_amount";
       output_currency: string;
+      freight_status?: "estimate";
     })
   | (FormulaGuidanceCommon & {
       output_role: "replenishment_quantity";

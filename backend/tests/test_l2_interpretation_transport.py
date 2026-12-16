@@ -34,9 +34,14 @@ from unittest.mock import MagicMock
 
 from core.llm.byok_handler import AwaitableResult, BYOKHandler
 from tests.test_reasoning_mandatory_retry import _handler as _minimal_handler
+# Re-export the source suite's autouse accounting boundary: the minimal
+# handler has no tenant/execution usage scope, so real admission would refuse
+# before transport. Importing the fixture makes it active in this module.
+from tests.test_reasoning_mandatory_retry import _fake_accounting  # noqa: F401
 
 LOCAL_PROVIDER = "local_transport1234"
 LOCAL_MODEL = "llama3.1:8b"
+LOCAL_SECOND_MODEL = "llama3.2:3b"
 _MANDATORY_MSG = (
     "Reasoning is mandatory for this endpoint and cannot be disabled.")
 
@@ -80,13 +85,24 @@ def _client(responder) -> openai.OpenAI:
         http_client=httpx.Client(transport=transport))
 
 
-def _transport_handler(responder) -> BYOKHandler:
+def _transport_handler(responder, models=(LOCAL_MODEL,)) -> BYOKHandler:
     handler = _minimal_handler()
     handler.get_ranked_providers = MagicMock(
-        return_value=AwaitableResult([(LOCAL_PROVIDER, LOCAL_MODEL)]))
+        return_value=AwaitableResult([
+            (LOCAL_PROVIDER, model) for model in models]))
     handler.clients = {LOCAL_PROVIDER: _client(responder)}
     handler.async_clients = {}
     return handler
+
+
+def _assert_two_route_models_in_order(calls: list[dict]) -> None:
+    assert len(calls) == 2, (
+        f"expected one wire post per eligible mock route; got {len(calls)}")
+    first = str(calls[0].get("model"))
+    second = str(calls[1].get("model"))
+    assert LOCAL_MODEL in first, first
+    assert LOCAL_SECOND_MODEL in second, second
+    assert first != second, (first, second)
 
 
 def _clear_pair_memos() -> None:
@@ -94,14 +110,15 @@ def _clear_pair_memos() -> None:
     learns. Other suites in the same process may have taught them."""
     from core.llm import byok_handler as bh
 
-    pair = f"{LOCAL_PROVIDER}/{LOCAL_MODEL}"
-    bh._REASONING_MANDATORY.discard(pair)
-    bh._TOOLCHOICE_UNSUPPORTED.discard(pair)
-    bh._AUTH_FAILED.discard(pair)
-    bh._MODEL_TEMPERATURE.pop(pair, None)
-    bh._STRUCTURED_PROTOCOL_UNSUPPORTED.discard(pair)
+    for model in (LOCAL_MODEL, LOCAL_SECOND_MODEL):
+        pair = f"{LOCAL_PROVIDER}/{model}"
+        bh._REASONING_MANDATORY.discard(pair)
+        bh._TOOLCHOICE_UNSUPPORTED.discard(pair)
+        bh._AUTH_FAILED.discard(pair)
+        bh._MODEL_TEMPERATURE.pop(pair, None)
+        bh._STRUCTURED_PROTOCOL_UNSUPPORTED.discard(pair)
+        bh._PROVIDER_COOLDOWN_UNTIL.pop(model, None)
     bh._PROVIDER_COOLDOWN_UNTIL.pop(LOCAL_PROVIDER, None)
-    bh._PROVIDER_COOLDOWN_UNTIL.pop(LOCAL_MODEL, None)
 
 
 def _settings(**overrides) -> dict:
@@ -118,7 +135,8 @@ def _settings(**overrides) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_transport_carries_bounded_settings_and_reasoning_switch():
+async def test_transport_carries_bounded_settings_and_reasoning_switch(
+        _fake_accounting):
     _clear_pair_memos()
     captured: list[dict] = []
 
@@ -137,6 +155,8 @@ async def test_transport_carries_bounded_settings_and_reasoning_switch():
     assert isinstance(out, _Probe), out
     assert out.sources == ["approved_records_q2026_114.txt"]
     assert len(captured) >= 1, "the dispatch must reach the wire"
+    assert _fake_accounting.admissions, (
+        "the successful wire request must pass durable usage admission")
     assert all(b.get("max_tokens") == 4321 for b in captured), (
         "every dispatched body must carry the explicit budget")
     assert all(b.get("reasoning") == {
@@ -340,14 +360,38 @@ async def test_late_worker_completion_cannot_mutate_returned_interpretation(
     _clear_pair_memos()
 
 
+@pytest.mark.parametrize(
+    ("pin_env", "expected_pin"),
+    [
+        pytest.param(None, None, id="unset"),
+        pytest.param("   ", None, id="whitespace"),
+        pytest.param(
+            "qwen3.8-flash",
+            ("opencode-go", "qwen3.8-flash"),
+            id="explicit-bare-id",
+        ),
+        pytest.param(
+            "opencode-go:qwen3.8-flash",
+            ("opencode-go", "qwen3.8-flash"),
+            id="explicit-provider-model",
+        ),
+    ],
+)
 @pytest.mark.asyncio
-async def test_interpretation_pins_measured_route_with_unpinned_fallback():
-    """The diagnostic-selected route is a preference: the pin is tried
-    first, and a failed pin retries unpinned while excluding that route."""
+async def test_interpretation_pin_with_unpinned_fallback(
+        monkeypatch, pin_env, expected_pin):
+    """Profile ranking is used by default; an explicit pin is a preference:
+    the pin is tried first, and a failed pin retries unpinned while excluding
+    that route."""
     from core.turn_decision import (
         interpret_turn_request,
         reset_interpretation_for_tests,
     )
+
+    if pin_env is None:
+        monkeypatch.delenv("ATOM_TURN_INTERPRET_PIN", raising=False)
+    else:
+        monkeypatch.setenv("ATOM_TURN_INTERPRET_PIN", pin_env)
 
     class _PinRecordingService:
         def __init__(self):
@@ -372,23 +416,32 @@ async def test_interpretation_pins_measured_route_with_unpinned_fallback():
 
     assert out["origin"].startswith("llm"), out
     assert out["sources"] == ["approved_records_q2026_114.txt"], out
-    assert len(service.calls) == 2, service.calls
-    first, second = service.calls
-    assert first.get("provider_model") == ("opencode-go", "qwen3.8-flash")
-    assert second.get("provider_model") is None
-    assert second.get("exclude_provider_model") == (
-        "opencode-go", "qwen3.8-flash")
-    assert second.get("max_tokens") == 5500
-    assert second.get("disable_reasoning") is True
-    assert second.get("allow_moa") is False
+    if expected_pin is None:
+        assert len(service.calls) == 1, service.calls
+        only = service.calls[0]
+        assert only.get("provider_model") is None
+        assert only.get("exclude_provider_model") is None
+        assert only.get("max_tokens") == 5500
+        assert only.get("disable_reasoning") is True
+        assert only.get("allow_moa") is False
+    else:
+        assert len(service.calls) == 2, service.calls
+        first, second = service.calls
+        assert first.get("provider_model") == expected_pin
+        assert second.get("provider_model") is None
+        assert second.get("exclude_provider_model") == expected_pin
+        assert second.get("max_tokens") == 5500
+        assert second.get("disable_reasoning") is True
+        assert second.get("allow_moa") is False
     reset_interpretation_for_tests()
 
 
 @pytest.mark.asyncio
 async def test_real_handler_rejects_empty_actions_then_accepts_valid():
     """The schema is enforced by the real structured path; an empty-action
-    first response must not be accepted, and a subsequent valid read-only
-    record (if the transport retries) is usable."""
+    first response must not be accepted. Internal instructor retries are
+    disabled for turn interpretation, so the outer cascade retries on the
+    second eligible mock route and uses its valid read-only record."""
     from core.turn_decision import (
         interpret_turn_request,
         reset_interpretation_for_tests,
@@ -407,18 +460,20 @@ async def test_real_handler_rejects_empty_actions_then_accepts_valid():
         content = empty if len(calls) == 1 else valid
         return httpx.Response(200, json=_completion_body(body, content))
 
-    handler = _transport_handler(_responder)
+    handler = _transport_handler(
+        _responder, models=(LOCAL_MODEL, LOCAL_SECOND_MODEL))
     service = _service(handler)
     reset_interpretation_for_tests()
     out = await interpret_turn_request(
         "check the approved record", {}, [], {},
         request_id="req-actions", llm_service=service)
-    # The real structured path must reject the empty-action record and
-    # use the subsequent valid read-only interpretation.
+    # The real structured path must reject the empty-action record; the
+    # outer cascade then uses the second route's valid interpretation.
     assert out["origin"].startswith("llm"), out
     assert out["scope_change"] == "continue", out
     assert out["actions"], out
     assert len(calls) >= 2, calls
+    _assert_two_route_models_in_order(calls)
     reset_interpretation_for_tests()
     _clear_pair_memos()
 
@@ -441,7 +496,8 @@ async def test_real_handler_repeated_empty_actions_exhausts_bound_and_fails():
         calls.append(body)
         return httpx.Response(200, json=_completion_body(body, empty))
 
-    handler = _transport_handler(_responder)
+    handler = _transport_handler(
+        _responder, models=(LOCAL_MODEL, LOCAL_SECOND_MODEL))
     service = _service(handler)
     reset_interpretation_for_tests()
     out = await interpret_turn_request(
@@ -450,11 +506,12 @@ async def test_real_handler_repeated_empty_actions_exhausts_bound_and_fails():
     assert out["origin"] == "unresolved", out
     assert out["unresolved_reason"] == "no_actions_proposed", out
     assert out["actions"] == []
-    # The real structured path retries validation failures (observed 8
-    # HTTP posts for a persistently empty-action record under the mock
-    # transport); assert the bound stays finite, not that it is small.
+    # Internal instructor retries are disabled for turn interpretation, so
+    # each eligible route gets one wire post. The outer cascade exhausts
+    # the two mocked model routes in order without looping.
     assert 2 <= len(calls) <= 12, (
-        f"the existing retry bound must stay bounded; calls={len(calls)}")
+        f"the outer cascade must stay bounded; calls={len(calls)}")
+    _assert_two_route_models_in_order(calls)
     # A schema-invalid record is not an account/quota failure: the
     # provider must not be benched for 30 minutes because model-written
     # subject text happens to contain "quota" (the test subject is
@@ -463,6 +520,44 @@ async def test_real_handler_repeated_empty_actions_exhausts_bound_and_fails():
 
     assert LOCAL_PROVIDER not in bh._PROVIDER_COOLDOWN_UNTIL, (
         "schema validation failure must not bench the provider")
+    reset_interpretation_for_tests()
+    _clear_pair_memos()
+
+
+@pytest.mark.asyncio
+async def test_real_handler_single_route_empty_actions_has_no_hidden_repeats():
+    """With internal instructor retries disabled, a single eligible route
+    produces exactly one wire post; a persistently empty-action record
+    returns a safe unresolved outcome instead of repeating or succeeding."""
+    from core.turn_decision import (
+        interpret_turn_request,
+        reset_interpretation_for_tests,
+    )
+    from tests.test_llm_service_task_type_forwarding import _service
+
+    _clear_pair_memos()
+    calls: list[dict] = []
+    empty = _valid_interpretation_content()
+    empty["actions"] = []
+
+    def _responder(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        calls.append(body)
+        return httpx.Response(200, json=_completion_body(body, empty))
+
+    handler = _transport_handler(_responder)
+    service = _service(handler)
+    reset_interpretation_for_tests()
+    out = await interpret_turn_request(
+        "check the approved record", {}, [], {},
+        request_id="req-actions-single-route", llm_service=service)
+    assert out["origin"] == "unresolved", out
+    assert out["unresolved_reason"] == "no_actions_proposed", out
+    assert out["actions"] == []
+    assert len(calls) == 1, (
+        f"internal instructor retries are disabled; expected one wire post, "
+        f"got {len(calls)}")
+    assert LOCAL_MODEL in str(calls[0].get("model")), calls[0].get("model")
     reset_interpretation_for_tests()
     _clear_pair_memos()
 
