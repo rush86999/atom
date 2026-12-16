@@ -1153,6 +1153,54 @@ def test_compact_catalog_quote_wide_schema_stays_catalog_only_without_quantity(
             })
 
 
+@pytest.mark.parametrize(
+    "columns,rows,item_id,preview,total,expected",
+    [
+        (
+            ["Item ID", "Alt ID", "Unit Price", "Category"],
+            [{"Item ID": "QH-21", "Alt ID": "QH-21", "Unit Price": "1"}],
+            "QH-21", {"total_count": 1}, 1, ["Item ID", "Alt ID"],
+        ),
+        (
+            [f"Column {index}" for index in range(20)],
+            [{"Column 3": "QH-21", "Column 7": "QH-21"}],
+            "QH-21", {"total_count": 1}, 1, ["Column 3", "Column 7"],
+        ),
+        (
+            ["Item ID", "Unit Price", "Category"],
+            [{"Item ID": "other", "Unit Price": "1"}],
+            "QH-21", {"total_count": 1}, 1,
+            ["Item ID", "Unit Price", "Category"],
+        ),
+        (
+            ["Item ID", "Unit Price", "Category"],
+            [{"Item ID": "QH-21", "Unit Price": "1"}],
+            "QH-21", {"total_count": 2}, 1,
+            ["Item ID", "Unit Price", "Category"],
+        ),
+    ],
+)
+def test_compact_quote_item_id_matches_catalog_columns(
+        columns, rows, item_id, preview, total, expected):
+    from typing import Literal
+
+    assert len(rows) == total
+    context = _quote_context(
+        {"currency": "USD", "freight": "9.00", "tax_basis": "none"})
+    context["quote_lines"] = [{"item_id": item_id, "quantity": "1"}]
+    evidence = context["evidence_results"][0]
+    evidence["schema"] = [{"column": column} for column in columns]
+    evidence["rows"] = rows
+    evidence["preview"] = preview
+    compact = _compact_single_request_context(
+        context, [], require_unresolved_requirement=True)
+    assert compact is not None
+    model = compact["response_model"]
+    work_model = model.model_fields["work_request"].annotation.__args__[0]
+    assert (work_model.model_fields["item_id"].annotation
+            == Literal[tuple(expected)])
+
+
 def test_compact_catalog_quote_expansion_uses_catalog_and_has_no_demand(
         monkeypatch):
     context = _quote_context(

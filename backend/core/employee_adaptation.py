@@ -918,6 +918,7 @@ def _compact_single_request_context(
                 compact_item["requested_item_matches"] = (
                     _requested_item_matches(item, context.get("quote_lines")))
             evidence.append(compact_item)
+            original = item
     if operation == "quote_calculation" and len(evidence) == 1:
         source = evidence[0]
         schema = source["schema"]
@@ -926,6 +927,7 @@ def _compact_single_request_context(
             if isinstance(item, Mapping) and isinstance(item.get("column"), str)
             and item["column"]
         )
+        narrowed = {}
         if (source["step_id"] in relevant_ids and 3 <= len(columns) < 20
                 and len(columns) == len(schema)):
             # The compact prompt exposes the full small schema. Publish the
@@ -939,6 +941,35 @@ def _compact_single_request_context(
             }
             if not has_quote_lines:
                 narrowed["quantity"] = (column, ...)
+        quote_lines = context.get("quote_lines")
+        rows = original.get("rows")
+        preview = original.get("preview")
+        schema_names = original.get("schema")
+        if (has_quote_lines and source["step_id"] in relevant_ids
+                and isinstance(quote_lines, list) and 1 <= len(quote_lines) <= 20
+                and all(isinstance(line, Mapping) and
+                        isinstance(line.get("item_id"), str)
+                        for line in quote_lines)
+                and isinstance(rows, list) and 1 <= len(rows) <= 20
+                and all(type(row) is dict for row in rows)
+                and isinstance(preview, Mapping)
+                and preview.get("total_count") == len(rows)
+                and not original.get("truncated")
+                and isinstance(schema_names, list)):
+            item_ids = tuple(line["item_id"] for line in quote_lines)
+            names = tuple(
+                entry["column"] for entry in schema_names
+                if isinstance(entry, Mapping)
+                and isinstance(entry.get("column"), str) and entry["column"]
+            )[:40]
+            matching = tuple(
+                name for name in names
+                if all(sum(row.get(name) == item_id for row in rows) == 1
+                       for item_id in item_ids)
+            )
+            if matching:
+                narrowed["item_id"] = (Literal[matching], ...)
+        if narrowed:
             request_model = create_model(
                 "CompactQuoteCalculationRequest",
                 __base__=request_model,
