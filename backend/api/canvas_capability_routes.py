@@ -228,6 +228,46 @@ async def read_capability(
         canvas = _canvas(db, canvas_id, current_user)
         manifest = get_manifest(canvas)
         dataset = get_dataset(canvas)
+        authorization = assessment_authorization(canvas, db=db)
+        assessment_provenance = None
+        binding = authorization.get("binding") if isinstance(authorization, dict) else None
+        binding_execution_id = binding.get("execution_id") if isinstance(binding, dict) else None
+        review = canvas.content.get("assessment_review") if isinstance(canvas.content, dict) else None
+        review_execution_id = review.get("execution_id") if isinstance(review, dict) else None
+        if (
+            isinstance(authorization, dict)
+            and authorization.get("state") == "authorized"
+            and isinstance(binding_execution_id, str)
+            and binding_execution_id.strip()
+            and binding_execution_id == review_execution_id
+        ):
+            record = review
+            record = record if isinstance(record, dict) else {}
+            qualification = record.get("qualification")
+            qualification = qualification if isinstance(qualification, dict) else {}
+
+            def safe_label(value):
+                if isinstance(value, str):
+                    value = value.strip()
+                    if value:
+                        return value
+                return None
+
+            def safe_bool(value):
+                return value if isinstance(value, bool) else None
+
+            assessment_provenance = {
+                "execution_id": binding_execution_id,
+                "route": {
+                    "served_provider": safe_label(record.get("served_provider")),
+                    "served_model": safe_label(record.get("served_model")),
+                },
+                "qualification": {
+                    "qualified": safe_bool(qualification.get("qualified")),
+                    "revoked": safe_bool(qualification.get("revoked")),
+                    "status": safe_label(qualification.get("status")),
+                },
+            }
         return {
             "success": True,
             "canvas_id": canvas.id,
@@ -239,7 +279,8 @@ async def read_capability(
             # Existing read consumers see the review state, so none of them
             # can treat the assessment as authorized by omission.
             "review_policy": assessment_review_policy(),
-            "authorization": assessment_authorization(canvas, db=db),
+            "authorization": authorization,
+            "assessment_provenance": assessment_provenance,
             "dataset": {
                 "columns": dataset.get("columns") or [],
                 "row_count": len(dataset.get("rows") or []),
