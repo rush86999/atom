@@ -286,7 +286,7 @@ class TestFeedback:
     def test_thumbs_up_recorded(self, client, orch):
         router = MagicMock()
         router.resolve_feedback_context.return_value = ("coding", "rid_9")
-        router.record_feedback = AsyncMock()
+        router.record_feedback = AsyncMock(return_value="inserted")
         with patch.object(cr, "_get_learning_router", return_value=router), \
              patch("core.learning_llm_router.LearningBasedRouter.build_feedback",
                    return_value=MagicMock()) as build:
@@ -302,7 +302,7 @@ class TestFeedback:
     def test_thumbs_down_with_comment(self, client, orch):
         router = MagicMock()
         router.resolve_feedback_context.return_value = (None, None)
-        router.record_feedback = AsyncMock()
+        router.record_feedback = AsyncMock(return_value="annotated")
         with patch.object(cr, "_get_learning_router", return_value=router), \
              patch("core.learning_llm_router.LearningBasedRouter.build_feedback") as build:
             client.post("/api/chat/feedback",
@@ -317,7 +317,7 @@ class TestFeedback:
     def test_thumbs_down_bare(self, client, orch):
         router = MagicMock()
         router.resolve_feedback_context.return_value = (None, None)
-        router.record_feedback = AsyncMock()
+        router.record_feedback = AsyncMock(return_value="annotated")
         with patch.object(cr, "_get_learning_router", return_value=router), \
              patch("core.learning_llm_router.LearningBasedRouter.build_feedback") as build:
             client.post("/api/chat/feedback",
@@ -335,6 +335,25 @@ class TestFeedback:
                                json={"message_id": "m", "feedback": "thumbs_up"})
         assert resp.json() == {"success": True, "recorded": False,
                                "reason": "db down"}
+
+    @pytest.mark.parametrize("status", [
+        "error",
+        None,
+        "skipped_missing_generation",
+        "unexpected_status",
+    ])
+    def test_unconfirmed_routing_write_not_recorded(self, client, orch, status):
+        router = MagicMock()
+        router.resolve_feedback_context.return_value = ("coding", "rid")
+        router.record_feedback = AsyncMock(return_value=status)
+        with patch.object(cr, "_get_learning_router", return_value=router), \
+             patch("core.learning_llm_router.LearningBasedRouter.build_feedback",
+                   return_value=MagicMock()):
+            resp = client.post("/api/chat/feedback",
+                               json={"message_id": "m", "feedback": "thumbs_up"})
+        assert resp.status_code == 200
+        assert resp.json() == {"success": True, "recorded": False,
+                               "reason": "routing_write_unconfirmed"}
 
 
 class TestRoutingStats:
