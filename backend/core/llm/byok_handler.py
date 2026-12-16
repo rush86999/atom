@@ -8232,6 +8232,9 @@ class BYOKHandler:
                 elif excluded_models is not None and model in excluded_models:
                     continue
 
+                if self._fabrication_benched(provider_id, model):
+                    continue
+
                 if not is_managed_service:
                     ranked_options.append((provider_id, model))
                     continue
