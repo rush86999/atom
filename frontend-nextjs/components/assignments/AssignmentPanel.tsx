@@ -518,24 +518,24 @@ function validatedReviewArithmetic(operation: unknown): string | null {
 const REVIEW_SOURCE_ID_PATTERN = /^[0-9]{1,128}$/;
 const REVIEW_SOURCE_VERSION_PATTERN = /^[A-Za-z0-9.:+\-_\/ ]{0,128}$/;
 
-type ReviewSource = {
+type SupplierReviewSource = {
   kind: "bill" | "purchase_order" | "purchase_receive";
   resource_id: string;
   version: string;
 };
 
-const REVIEW_SOURCE_LABELS: Record<ReviewSource["kind"], string> = {
+const REVIEW_SOURCE_LABELS: Record<SupplierReviewSource["kind"], string> = {
   bill: "Bill",
   purchase_order: "Purchase order",
   purchase_receive: "Receipt",
 };
 
-function validatedReviewSources(operation: unknown): ReviewSource[] | null {
+function validatedReviewSources(operation: unknown): SupplierReviewSource[] | null {
   const rawSources = recordValue(operation)?.review_sources;
   if (!Array.isArray(rawSources) || rawSources.length < 3 || rawSources.length > 35) {
     return null;
   }
-  const sources: ReviewSource[] = [];
+  const sources: SupplierReviewSource[] = [];
   const receiveIds = new Set<string>();
   for (let index = 0; index < rawSources.length; index += 1) {
     const record = recordValue(rawSources[index]);
@@ -554,7 +554,7 @@ function validatedReviewSources(operation: unknown): ReviewSource[] | null {
     const kind = record.kind;
     const resourceId = record.resource_id;
     const version = record.version;
-    const expectedKind: ReviewSource["kind"] =
+    const expectedKind: SupplierReviewSource["kind"] =
       index === 0 ? "bill" : index === 1 ? "purchase_order" : "purchase_receive";
     if (kind !== expectedKind) {
       return null;
