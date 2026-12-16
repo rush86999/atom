@@ -317,6 +317,8 @@ class CognitiveTierService:
         Calculate the estimated cost for a request.
         """
         estimated_tokens = len(prompt) // 4
+        if prompt and estimated_tokens == 0:
+            estimated_tokens = 1
 
         if not model:
             tier_models = self.classifier.get_tier_models(tier)
@@ -340,15 +342,33 @@ class CognitiveTierService:
             cache_hit_probability=0.0,
         )
 
-        cache_discount = 1.0 - (effective_cost / full_cost) if full_cost > 0 else 0.0
+        if (
+            full_cost > 0
+            and full_cost < float("inf")
+            and effective_cost < float("inf")
+        ):
+            cache_discount = 1.0 - (effective_cost / full_cost)
+        else:
+            cache_discount = 0.0
 
-        # Estimate total request cost. effective_cost is the blended per-token
-        # rate ((cached_input_cost + output_cost) / 2). We assume a typical
-        # request is ~1× input + ~2× output tokens (3× the input estimate), so
-        # total ~= effective_cost * estimated_tokens * 3. This is a budget
-        # PRE-CHECK estimate (not exact billing); actual cost is attributed from
-        # real usage in BYOKHandler after the call.
-        total_cost = (effective_cost * estimated_tokens * 3)
+        # Estimate total request cost for ~1× input + ~2× output tokens per
+        # estimated input token. effective_cost is the blended per-token rate
+        # ((discounted_input_cost + output_cost) / 2), so 2 * effective_cost
+        # covers discounted input + output; adding the undiscounted material
+        # output rate covers the second output token without discounting it.
+        # This is a budget PRE-CHECK estimate (not exact billing); actual cost
+        # is attributed from real usage in BYOKHandler after the call.
+        pricing_fetcher = self.cache_router.pricing_fetcher
+        material_rates = pricing_fetcher.material_rates(
+            pricing_fetcher.get_model_price(model)
+        )
+        if estimated_tokens == 0:
+            total_cost = 0.0
+        elif material_rates is None:
+            total_cost = float("inf")
+        else:
+            _, output_rate = material_rates
+            total_cost = estimated_tokens * (2 * effective_cost + output_rate)
 
         return {
             "cost_cents": total_cost * 100,
@@ -366,7 +386,7 @@ class CognitiveTierService:
         if not preference:
             return True
 
-        if preference.max_cost_per_request_cents:
+        if preference.max_cost_per_request_cents is not None:
             if request_cost_cents > preference.max_cost_per_request_cents:
                 logger.warning(f"Request cost {request_cost_cents:.2f}c exceeds limit")
                 return False

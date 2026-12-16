@@ -160,6 +160,10 @@ _PROFILES: Dict[str, CapabilityProfile] = {
         name="document_drafting", version="2026-11-04.1",
         min_quality=80, policy="best_effort", preference="balanced",
         allow_escalation=False),
+    "chat_reply": CapabilityProfile(
+        name="chat_reply", version="2026-12-15.1",
+        min_quality=85, policy="quality_critical", preference="economy",
+        required_capabilities=(), allow_cost_relaxation=False),
     # Compatibility profile for ordinary planning calls that do not identify
     # themselves as employee decisions. It keeps the existing cost-priority
     # relaxation but is explicitly best-effort.
@@ -323,6 +327,26 @@ def parse_evidence_rows(
             features.get("business_outcome") or "").strip().lower()
         verdict = str(features.get("verdict") or "").strip()
         failure_kind = str(features.get("failure_kind") or "").strip()
+        # Local-only supervisor overlay; never rewrite persisted features.
+        assessments = features.get("supervisor_assessments")
+        if isinstance(assessments, list) and assessments:
+            last = assessments[-1]
+            route_id = row.get("routing_result_id")
+            if (
+                    isinstance(last, dict)
+                    and isinstance(route_id, str) and bool(route_id)
+                    and last.get("generation_id") == route_id
+                    and last.get("action") == "flag"
+                    and isinstance(last.get("reason"), str)
+                    and 1 <= len(last.get("reason").strip()) <= 300
+                    and isinstance(last.get("reviewer_id"), str)
+                    and bool(last.get("reviewer_id").strip())
+                    and isinstance(last.get("revision"), int)
+                    and not isinstance(last.get("revision"), bool)
+                    and last.get("revision") >= 1):
+                if (failure_kind not in semantic_failure_kinds
+                        and failure_kind != "unsafe_action"):
+                    failure_kind = "unsatisfactory_business_result"
         negative_judgement = (
             verdict in NEGATIVE_EVALUATION_VERDICTS
             or failure_kind in semantic_failure_kinds
@@ -350,7 +374,6 @@ def parse_evidence_rows(
             "workspace_id": row_workspace, "tenant_id": row_tenant,
         })
         bucket["samples"] += 1
-        failure_kind = str(features.get("failure_kind") or "").strip()
         unsafe = failure_kind == "unsafe_action"
         semantic = failure_kind in semantic_failure_kinds
         satisfactory = (

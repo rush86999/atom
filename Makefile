@@ -2,7 +2,9 @@
 # Run `make help` to see everything. These wrap the canonical scripts under
 # scripts/ and the E2E suite; no behavior of their own.
 
-VENV       ?= $(CURDIR)/backend/venv/bin/python
+# Quote only the default interpreter path: $(CURDIR) may contain spaces, while
+# command-line overrides may be commands with their own arguments.
+VENV       ?= "$(CURDIR)/backend/venv/bin/python"
 PY         ?= $(VENV)
 PYTEST     ?= $(VENV) -m pytest
 PORT       ?= 8001

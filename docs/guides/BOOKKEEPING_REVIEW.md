@@ -24,6 +24,18 @@ For a dedicated read-only test setup, use the [bill read permission](https://www
 
 If Atom says the connected read could not be planned, it has not read the records. Check **Settings → AI** and try a model suitable for selecting business records. A successful connection test alone does not establish that capability. You can use an approved API model if the local model is unsuitable. Return to the draft and start again once Atom confirms the first submission was cancelled. If the original submission still needs confirmation, check it before retrying.
 
+**Check model fit before using real records.** Try the [two synthetic planning cases](../getting_started/run-with-ollama.md#check-a-model-before-connecting-business-records) first. A useful employee should act on the identifiers you supply and ask for just the missing one. Compare another approved model if it guesses or keeps asking for information you already gave it.
+
+In a December 2026 check, Atom used the same fictional supplier request with and without receipt ID `11`.
+
+| Model tested | All IDs supplied | Receipt ID missing |
+| --- | --- | --- |
+| Llama 3.1 8B | Selected the correct records | Proposed an incomplete read |
+| Qwen2.5 Coder 14B | Asked for IDs already supplied | Asked for the receipt ID |
+| DeepSeek V4.1 Flash | Selected the correct records | Asked for the receipt ID |
+
+These are two planning examples. They do not establish a general model ranking. In separate Assignments API checks with only DeepSeek Flash allowed, Atom also verified the CAD 43 example below using simulated records. Giving the missing ID resumed the original assignment. Repeating the submission or answer caused no duplicate reads. These checks used no live accounting records. For hosted models, confirm [provider terms and data permissions](LLM_PROVIDERS.md#opencode-go-and-other-subscriptions) before sharing business information.
+
 Include the exact record IDs in your objective. For example, try this wording with your own IDs.
 
 > Review supplier bill 501 for organization 123 against purchase order 601 and receipt 11. Report the total and sources. No posting.
