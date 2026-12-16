@@ -1328,6 +1328,38 @@ def _context_action(context: Mapping[str, Any], action: str) -> Optional[Dict]:
     return None
 
 
+def _requires_selected_workbook_price_read(context: Mapping[str, Any]) -> bool:
+    quote_lines = context.get("quote_lines")
+    authorized_actions = context.get("authorized_actions")
+    sources = context.get("sources")
+    unread_sources = context.get("unread_sources")
+    if not isinstance(quote_lines, list) or not quote_lines:
+        return False
+    if not isinstance(authorized_actions, list) or "retrieve" not in authorized_actions:
+        return False
+    if not isinstance(sources, list) or not isinstance(unread_sources, list):
+        return False
+    if len(sources) != 1 or len(unread_sources) != 1:
+        return False
+    source, unread = sources[0], unread_sources[0]
+    if not isinstance(source, Mapping) or not isinstance(unread, Mapping):
+        return False
+    source_id = source.get("source_id")
+    if not isinstance(source_id, str) or not source_id.strip():
+        return False
+    if unread.get("source_id") != source_id:
+        return False
+    if source.get("kind") != "workbook" or unread.get("kind") != "workbook":
+        return False
+    if source.get("read") or unread.get("read"):
+        return False
+    if not context.get("confirmed_price_currency"):
+        return False
+    if context.get("evidence_results") or context.get("waiting"):
+        return False
+    return not context.get("connected_read_answer")
+
+
 def validate_employee_proposal(
     proposal: Any,
     context: Mapping[str, Any],
@@ -1354,6 +1386,15 @@ def validate_employee_proposal(
             errors.append("clarification proposal requires a question")
         elif not normalized.clarification.question.strip():
             errors.append("clarification question is empty")
+    if (
+        kind == "clarification"
+        and not normalized.evidence_reads
+        and _requires_selected_workbook_price_read(context)
+    ):
+        errors.append(
+            "clarification-only proposal must read the selected price workbook "
+            "first instead of asking the requester to restate supplied quote_lines"
+        )
     if len(normalized.evidence_reads) > MAX_EVIDENCE_READS:
         errors.append(f"at most {MAX_EVIDENCE_READS} evidence reads are allowed")
     seen_steps = set()
@@ -1508,11 +1549,19 @@ def deterministic_employee_proposal(context: Mapping[str, Any]) -> Dict[str, Any
 
 
 def _proposal_prompt(context: Mapping[str, Any]) -> str:
+    workbook_guidance = (
+        "- Requester-supplied quote_lines are already present and the selected "
+        "workbook is unread: read the selected workbook first instead of asking "
+        "the requester to restate the price basis.\n"
+        if _requires_selected_workbook_price_read(context)
+        else ""
+    )
     return (
         "You are the accountable employee's planning reasoner. Choose the "
         "next useful supported work from the bounded context below.\n\n"
         "Rules:\n"
-        "- Propose at most five READ-ONLY evidence reads, one targeted "
+        + workbook_guidance
+        + "- Propose at most five READ-ONLY evidence reads, one targeted "
         "business clarification, or both.\n"
         "- You cannot execute a tool, create an external effect, grant "
         "permission, invent source/action IDs, or provide receipts.\n"
