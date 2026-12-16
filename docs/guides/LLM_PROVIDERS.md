@@ -151,7 +151,13 @@ successful follow-up has its own record. It does not erase the earlier error.
 
 The [capability selector](../../backend/core/llm/capability_profiles.py)
 uses recent results for the same workspace, tenant, model route and task
-profile version. For example, three rejected proposals in three evaluated
+profile version. On SQLite and PostgreSQL, when the workspace and tenant
+are supplied, Atom takes the latest 500 matching records within the
+profile’s time window, then groups them by model route. The 500 records
+are shared across routes. Activity in other workspaces or on different
+task profiles or versions does not use up that allowance.
+
+For example, three rejected proposals in three evaluated
 attempts exceed the default failure threshold. This can exclude the route
 for that task even when its initial quality estimate is high. Earlier
 unresolved records remain unchanged.

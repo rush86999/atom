@@ -1109,6 +1109,62 @@ def test_business_verdicts_do_not_enter_the_fabrication_numerator():
     assert not (BUSINESS_VERDICTS & FABRICATION_VERDICTS)
 
 
+def test_feedback_evidence_filters_scope_before_row_cap(feedback_db):
+    from datetime import datetime, timedelta
+
+    from core.llm.capability_profiles import (
+        get_profile, load_feedback_evidence, reset_capability_evidence_cache)
+    from core.models import LLMRoutingFeedback
+
+    profile = get_profile("employee_evidence_selection")
+    now = datetime.utcnow()
+    base = {
+        "tenant_id": "tenant-ctrl", "task_type": "general",
+        "model_id": "llama3.1:8b", "success": True,
+        "quality_satisfied": True, "cost_within_budget": True,
+        "user_satisfaction": 0.8, "actual_cost": 0.0123,
+        "actual_latency_ms": 45.6, "prompt_features": {
+            "route_provider": "local_ctrl1234", "failure_kind": None,
+            "capability_profile": profile.name, "business_outcome": "success",
+            "profile_version": profile.version, "workspace_id": "ws-ctrl"}}
+    overrides = {
+        "unrelated-workspace-success": {"workspace_id": "ws-other"},
+        "unrelated-version-success": {"profile_version": "2026-01-01.1"},
+        "unrelated-profile-success": {"capability_profile": "other_profile"},
+    }
+    rows = []
+    for i in range(1803):
+        if i < 3:
+            prefix, n, hours = "semantic-failure", i, 2
+            fields = {"success": False, "quality_satisfied": False,
+                      "user_satisfaction": 0.15}
+            features = {"failure_kind": "semantic_failure",
+                        "business_outcome": "failed"}
+        else:
+            g, n = divmod(i - 3, 600)
+            prefix = list(overrides)[g]
+            hours, fields, features = 1, {}, overrides[prefix]
+        rows.append({
+            **base, **fields, "routing_result_id": f"{prefix}-{n}",
+            "created_at": now - timedelta(hours=hours) + timedelta(seconds=n),
+            "prompt_features": {**base["prompt_features"], **features}})
+
+    with feedback_db["Session"]() as session:
+        session.bulk_insert_mappings(LLMRoutingFeedback, rows)
+        session.commit()
+
+    reset_capability_evidence_cache()
+    evidence = load_feedback_evidence(
+        profile, workspace_id="ws-ctrl", tenant_id="tenant-ctrl")
+
+    expected_key = "local_ctrl1234/llama3.1:8b"
+    assert set(evidence) == {expected_key}
+    bucket = evidence[expected_key]
+    assert bucket["samples"] == 3
+    assert bucket["semantic_failures"] == 3
+    assert bucket["successes"] == 0
+
+
 def test_semantic_failure_records_generic_failure_and_skips_satisfied_attempt(
     feedback_db, fresh_router,
 ):
