@@ -1692,6 +1692,34 @@ def _references_conversation(message: str) -> bool:
     return bool(message) and bool(_CONVERSATION_REF_RE.search(message))
 
 
+def _prior_user_context_for_verification(message: str, history) -> str | None:
+    """Return the latest eligible prior user message for this verification."""
+    if not isinstance(message, str) or not _references_conversation(message):
+        return None
+    from core.chat_tool_planner import explicit_prior_inputs_excluded
+    if explicit_prior_inputs_excluded(message) or not isinstance(history, list):
+        return None
+    current = message.strip()
+    for row in reversed(history[-6:]):
+        if not isinstance(row, dict):
+            return None
+        role = row.get("role")
+        if role == "assistant":
+            continue
+        if role not in (None, "user") or row.get("error"):
+            return None
+        user_text = row.get("message")
+        if not isinstance(user_text, str):
+            return None
+        text = user_text.strip()
+        if not text:
+            continue
+        if text == current or len(text) > 1500:
+            return None
+        return text
+    return None
+
+
 # Approval phrases ("go ahead", "proceed", "yes do it") mean EXECUTE the
 # resolved action now — without this, reply models loop on proposing
 # instead of producing (observed live 2026-09-01: three consecutive
@@ -31255,6 +31283,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         agent_id=agent_id,
                         enforce=(_vpm == "enforce"),
                         user_context=message,
+                        prior_user_context=_prior_user_context_for_verification(message, history),
                     ))
                     if _verdict.get("ran"):
                         logger.info(
@@ -31347,6 +31376,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                     agent_id=agent_id,
                                     enforce=True,
                                     user_context=message,
+                                    prior_user_context=_prior_user_context_for_verification(message, history),
                                 ))
                                 if not _verdict2.get("ran") or not _verdict2.get("grounded"):
                                     _content += (
