@@ -22,10 +22,16 @@ The exact OpenCode Go ``deepseek-v4-pro`` route has the same rejection in-repo
 ``deepseek-v4.1-flash`` route was observed on 2026-12-14 at
 ``https://opencode.ai/inference/go/openai/v1``: JSON object plus ``logprobs``
 returned HTTP 400 (the cell router does not support logprobs), then four HTTP
-200 JSON-object rounds without logprobs passed Pydantic validation. Both Go
-routes are declared JSON-only with ``supports_logprobs=False``; neither
-declares or sends a thinking-disable extension because the gateway's
-forwarding of one was never attested.
+200 JSON-object rounds without logprobs passed Pydantic validation. On
+2026-12-15, three synthetic Atom Chat interpretation rounds on that exact
+route with JSON object plus ``thinking: {"type": "disabled"}`` and no
+``logprobs`` each returned HTTP 200; recorded structured completion tokens were
+296/280/321 versus prior 1188/805/1764 without the toggle. That is evidence of
+acceptance, not a guarantee of forwarding. Both Go routes are declared
+JSON-only with ``supports_logprobs=False``; only Flash declares the
+thinking-disable extension and emits it on explicit ``disable_reasoning``
+(``requires_thinking_disabled`` stays false), while ``deepseek-v4-pro``
+declares and sends no switch.
 
 Ollama local route
 ------------------
@@ -72,7 +78,15 @@ the attested route. Therefore:
   exact Go endpoint from the 2026-12-14 Atom mentor observation: JSON object
   plus ``logprobs`` returned HTTP 400 (cell router does not support logprobs),
   then four HTTP 200 JSON-object rounds without logprobs passed Pydantic
-  validation; no thinking switch is declared or sent;
+  validation. On 2026-12-15, three synthetic Atom Chat interpretation rounds
+  with JSON object plus ``thinking: {"type": "disabled"}`` and no ``logprobs``
+  each returned HTTP 200, with recorded structured completion tokens
+  296/280/321 versus prior 1188/805/1764 without the toggle. This is evidence
+  of acceptance, not a guarantee of forwarding. Flash declares
+  ``thinking_disable_key="thinking"`` with
+  ``thinking_disable_extra={"thinking": {"type": "disabled"}}`` and emits it
+  only on explicit ``disable_reasoning``; ``requires_thinking_disabled`` stays
+  false;
 * ``opencode-go``/``deepseek-unannounced-synthetic-v999`` and native
   ``deepseek``/``deepseek-r1-distill-synthetic`` are NOT declared — an
   unverified/future/legacy identifier inherits nothing from its brand name;
@@ -132,6 +146,13 @@ Sources
   object mode was combined with ``logprobs`` ("cell router does not support
   logprobs"), then four HTTP 200 JSON-object rounds without logprobs passed
   Pydantic validation.
+* OpenCode Go Flash synthetic Atom Chat interpretation observation
+  (2026-12-15): exact route ``opencode-go/deepseek-v4.1-flash`` at
+  ``https://opencode.ai/inference/go/openai/v1`` returned HTTP 200 in all
+  three rounds with JSON object mode plus ``thinking={"type":"disabled"}`` and
+  no ``logprobs``; recorded structured completion tokens were 296/280/321
+  versus prior 1188/805/1764 without the toggle. This is evidence of
+  acceptance, not a guarantee of forwarding.
 * Official base URLs: DeepSeek documents ``https://api.deepseek.com`` and,
   for OpenAI compatibility, ``https://api.deepseek.com/v1``
   (https://api-docs.deepseek.com/). The Go route's documented base is
@@ -156,6 +177,7 @@ this is a documented-route compatibility layer, not a diagnosis.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, Dict, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
@@ -176,13 +198,15 @@ class RouteWireDeclaration:
     that disables hidden thinking when it is required for the selected
     protocol (or when the caller asked for ``disable_reasoning``). It is
     ``None`` when the vendor documents no such switch — and also when the
-    configured endpoint is a gateway whose forwarding of the vendor's switch
-    has not been attested: vendor documentation is not proof that a gateway
-    accepts the field. In both cases the handler omits it rather than
-    inventing one. A declared endpoint that rejects the field with an actual
-    provider HTTP 400/422 may have it dropped once and memoized; a 5xx,
-    auth/rate-limit status, or a local validation/schema error is not
-    evidence about field support and never changes the declared request.
+    configured endpoint is a gateway whose acceptance of the vendor's switch
+    has not been observed: vendor documentation is not proof that a gateway
+    accepts the field. Observed acceptance is evidence for emitting the field,
+    not a guarantee that the gateway forwards it upstream. In both omission
+    cases the handler keeps the historical payload rather than inventing one.
+    A declared endpoint that rejects the field with an actual provider HTTP
+    400/422 may have it dropped once and memoized; a 5xx, auth/rate-limit
+    status, or a local validation/schema error is not evidence about field
+    support and never changes the declared request.
     """
 
     provider_id: str
@@ -233,9 +257,18 @@ class StructuredWireContract:
 # DeepSeek's OpenAI-format toggle. ``reasoning_effort: "none"`` is documented
 # as disabling thinking mode (the ``thinking`` object is the explicit object
 # form used in the vendor's OpenAI-SDK example). Only the FIRST-PARTY native
-# routes declare it: the Go gateway's forwarding of this field is not attested,
-# and vendor documentation does not establish a gateway's request schema.
+# routes use this ``reasoning_effort`` form; vendor documentation alone does
+# not establish a gateway's request schema. The exact Go Flash route separately
+# declares the explicit ``thinking`` object extension from its 2026-12-15
+# acceptance evidence, which does not guarantee gateway forwarding.
 _DEEPSEEK_THINKING_OFF = {"reasoning_effort": "none"}
+
+# Immutable nested mapping for the exact Go Flash route's explicit thinking
+# disable extension. ``StructuredWireContract.extra_body`` returns a mutable
+# copy for dispatch.
+_GO_FLASH_THINKING_OFF = MappingProxyType(
+    {"thinking": MappingProxyType({"type": "disabled"})}
+)
 
 #: Documented first-party DeepSeek base paths. Both are the SAME official
 #: service: ``/v1`` is the OpenAI-compatibility alias, not a model version.
@@ -245,9 +278,9 @@ _NATIVE_DEEPSEEK_ENDPOINTS = (
 )
 
 #: The exact Go OpenAI-compatible endpoint that served the 2026-10-18
-#: ``deepseek-v4-pro`` evidence and the 2026-12-14 ``deepseek-v4.1-flash``
-#: Atom mentor observation. The Zen base is a different endpoint and is NOT
-#: included.
+#: ``deepseek-v4-pro`` evidence and the 2026-12-14 and 2026-12-15
+#: ``deepseek-v4.1-flash`` observations. The Zen base is a different endpoint
+#: and is NOT included.
 _GO_OPENCODE_ENDPOINTS = (
     "https://opencode.ai/inference/go/openai/v1",
 )
@@ -270,11 +303,12 @@ _OLLAMA_LOCAL_ENDPOINTS = (
 #: Native identifiers are limited to the two the first-party endpoint itself
 #: reported as supported (2026-09-16). Go is limited to the two exact routes
 #: with served/observed evidence: ``deepseek-v4-pro`` (2026-10-18) and
-#: ``deepseek-v4.1-flash`` (2026-12-14). Ollama is limited to the one local
-#: route with runtime evidence (2026-11-18) plus the separate 2026-12-11
-#: observation at the isolated qualification endpoint, and to those three
-#: exact loopback ``/v1`` spellings. Everything else resolves to ``None`` and
-#: keeps the historical payload plus reactive recovery.
+#: ``deepseek-v4.1-flash`` (2026-12-14; 2026-12-15 explicit thinking-disable
+#: acceptance). Ollama is limited to the one local route with runtime evidence
+#: (2026-11-18) plus the separate 2026-12-11 observation at the isolated
+#: qualification endpoint, and to those three exact loopback ``/v1``
+#: spellings. Everything else resolves to ``None`` and keeps the historical
+#: payload plus reactive recovery.
 _DECLARATIONS: Tuple[RouteWireDeclaration, ...] = (
     RouteWireDeclaration(
         provider_id="deepseek",
@@ -359,24 +393,31 @@ _DECLARATIONS: Tuple[RouteWireDeclaration, ...] = (
         provider_id="opencode-go",
         model_id="deepseek-v4.1-flash",
         protocol=STRUCTURED_PROTOCOL_JSON,
-        observed_on="2026-12-14",
+        observed_on="2026-12-15",
         evidence=(
             "Atom mentor observation 2026-12-14 at "
             "https://opencode.ai/inference/go/openai/v1 on exact route "
             "opencode-go/deepseek-v4.1-flash: JSON object mode plus "
             "logprobs returned HTTP 400 ('cell router does not support "
             "logprobs'), then four HTTP 200 JSON-object rounds without "
-            "logprobs completed with Pydantic validation. Only that exact "
-            "Go endpoint is attested. The gateway's acceptance or "
-            "forwarding of a thinking-disable extension was never "
-            "captured, so this declaration carries NO thinking switch and "
-            "injects none even when the caller asks to disable reasoning; "
-            "JSON object mode with optional logprobs skipped is all that "
-            "is declared"),
+            "logprobs completed with Pydantic validation. Newly observed "
+            "2026-12-15 on that exact route and endpoint: three synthetic "
+            "Atom Chat interpretation rounds with JSON object mode plus "
+            "thinking={\"type\": \"disabled\"} and no logprobs each "
+            "returned HTTP 200; recorded structured completion tokens were "
+            "296/280/321 versus prior 1188/805/1764 without the toggle. "
+            "This is evidence that the gateway accepted the toggle, not a "
+            "guarantee that it forwards it upstream. Only that exact Go "
+            "endpoint is attested; JSON object mode with optional logprobs "
+            "skipped remains declared, and the thinking-disable extension "
+            "is emitted only when the caller explicitly requests "
+            "disable_reasoning (requires_thinking_disabled stays false)"),
         attested_endpoints=_GO_OPENCODE_ENDPOINTS,
-        # JSON output is attested. No switch is declared or sent: see evidence.
-        thinking_disable_extra=None,
-        thinking_disable_key=None,
+        # JSON output is attested and needs no switch. The switch is declared
+        # for explicit disable_reasoning only; requires_thinking_disabled
+        # stays False.
+        thinking_disable_extra=_GO_FLASH_THINKING_OFF,
+        thinking_disable_key="thinking",
         requires_thinking_disabled=False,
         supports_logprobs=False,
         logprobs_note=(
