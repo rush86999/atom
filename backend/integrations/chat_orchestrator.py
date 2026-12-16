@@ -1640,6 +1640,39 @@ _TOOL_PLAN_INTENT_MAP: Dict[str, Any] = {
 }
 
 
+async def _rank_chat_reply_routes(service, scope, messages, estimated_tokens):
+    """Rank chat reply routes for the scoped workspace and return
+    (primary, fallbacks), keeping up to three unique-model routes."""
+    handler = service._get_handler(
+        workspace_id=scope["workspace_id"],
+        tenant_id=scope["tenant_id"],
+    )
+    if handler is None:
+        raise ValueError("No chat reply handler available")
+    joined = " ".join(str(m.get("content") or "") for m in messages)
+    complexity = handler.analyze_query_complexity(joined)
+    if estimated_tokens is not None and estimated_tokens > 0:
+        token_estimate = int(estimated_tokens)
+    else:
+        token_estimate = max(1000, len(joined) // 4)
+    ranked = await handler.get_ranked_providers(
+        complexity,
+        capability_profile="chat_reply",
+        workspace_id=scope["workspace_id"],
+        estimated_tokens=token_estimate,
+    )
+    routes = []
+    seen_models = set()
+    for provider, model in ranked or ():
+        if not provider or not model or model in seen_models:
+            continue
+        seen_models.add(model)
+        routes.append((provider, model))
+        if len(routes) == 3:
+            break
+    if not routes:
+        raise ValueError("No ranked chat reply routes available")
+    return routes[0], routes[1:3]
 
 
 _CONVERSATION_REF_RE = re.compile(
@@ -29236,24 +29269,12 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
 
                     from core.websockets import manager as _ws_manager
 
-                    _prompt_for_cx = " ".join(
-                        str(m.get("content") or "") for m in messages
+                    (_s_prov, _s_model), _fb_routes = await _rank_chat_reply_routes(
+                        self.llm_service,
+                        _llm_scope,
+                        messages,
+                        int(_acct.total_input_tokens) if _acct is not None else None,
                     )
-                    _cx = self.llm_service.handler.analyze_query_complexity(_prompt_for_cx)
-                    _s_prov, _s_model = await self.llm_service.handler.get_optimal_provider(_cx)
-                    # Route-level fallback ladder: if every provider for the
-                    # chosen route fails (empty stream, outage), try the next
-                    # ranked ROUTE. The provider travels with the model — the
-                    # previous shape carried names only, and the streaming
-                    # fallback re-attached the ORIGINAL provider, so a model
-                    # ranked for provider B was dispatched to provider A. That
-                    # is how a ladder of three independent providers failed on
-                    # all three rungs (live 2026-09-16).
-                    try:
-                        _fb_routes = self.llm_service.handler.get_fallback_routes(
-                            _cx, _s_model, primary_provider=_s_prov, limit=2)
-                    except Exception:
-                        _fb_routes = []
 
                     _buf: List[str] = []
                     _t0 = _time.monotonic()
@@ -29286,6 +29307,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         execution_id=execution_id,
                         reasoning_sink=_reasoning_sink,
                         fallback_routes=_fb_routes,
+                        ranked_routes_only=True,
                         # MEASURED input size: without it the streaming path
                         # cannot apply the dispatch-time window check the
                         # non-streaming path applies (a streaming turn could
