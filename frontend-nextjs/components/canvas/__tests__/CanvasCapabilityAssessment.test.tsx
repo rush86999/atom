@@ -279,6 +279,85 @@ it("keeps malformed evidence entries and missing fields readable without raw obj
       expect(screen.getByTestId("capability-decisions-result")).toHaveTextContent("R-1: APPROVE"));
   });
 
+  it("keeps the unverified model notice before and after approval", async () => {
+    (apiClient.post as jest.Mock).mockImplementationOnce(async () => ({
+      data: {
+        ...DRAFT,
+        route: { served_model: "  model-u  ", served_provider: "  provider-u  " },
+        qualification: { status: "model_assessment", qualified: false, revoked: false },
+      },
+    }));
+    await openAndAssess();
+    expect(screen.getByText("Model: model-u · Provider: provider-u")).toBeInTheDocument();
+    expect(screen.getByText(/This model has not been verified for this assessment/)).toBeInTheDocument();
+    expect(screen.getByText(/Check the evidence and any thresholds\. Approval applies only to this result\./)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("capability-assess-approve"));
+    await waitFor(() => expect(screen.getByText(/Authorized assessment/i)).toBeInTheDocument());
+    expect(screen.getByText(/This model has not been verified for this assessment/)).toBeInTheDocument();
+    expect(screen.getByText(/Check the evidence and any thresholds\. Approval applies only to this result\./)).toBeInTheDocument();
+  });
+
+  it("shows the unverified notice for a revoked qualification", async () => {
+    (apiClient.post as jest.Mock).mockImplementationOnce(async () => ({
+      data: {
+        ...DRAFT,
+        route: { served_model: "model-r", served_provider: "provider-r" },
+        qualification: { status: "model_assessment", qualified: true, revoked: true },
+      },
+    }));
+    await openAndAssess();
+    expect(screen.getByText(/This model has not been verified for this assessment/)).toBeInTheDocument();
+  });
+
+  it("shows only the served model and provider for a qualified result", async () => {
+    (apiClient.post as jest.Mock).mockImplementationOnce(async () => ({
+      data: {
+        ...DRAFT,
+        route: { served_model: "  model-q  ", served_provider: "  provider-q  " },
+        qualification: { status: "model_assessment", qualified: true, revoked: false },
+      },
+    }));
+    await openAndAssess();
+    expect(screen.getByText("Model: model-q · Provider: provider-q")).toBeInTheDocument();
+    expect(screen.queryByText(/not been verified/i)).not.toBeInTheDocument();
+  });
+
+  it("reports guided rules without a model warning", async () => {
+    (apiClient.post as jest.Mock).mockImplementationOnce(async () => ({
+      data: {
+        ...DRAFT,
+        route: { served_model: "model-rules", served_provider: "provider-rules" },
+        qualification: { status: "deterministic_rules", qualified: false, revoked: true },
+      },
+    }));
+    await openAndAssess();
+    expect(screen.getByText("Guided rules evaluated these rows.")).toBeInTheDocument();
+    expect(screen.queryByText(/model-rules|provider-rules/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/not been verified/i)).not.toBeInTheDocument();
+  });
+
+  it("omits missing or malformed served model and provider values", async () => {
+    (apiClient.post as jest.Mock).mockImplementationOnce(async () => ({
+      data: {
+        ...DRAFT,
+        route: { served_model: "   ", served_provider: 42 },
+        qualification: { status: "model_assessment", qualified: true, revoked: false },
+      },
+    }));
+    await openAndAssess();
+    expect(screen.queryByTestId("capability-assessment-note")).not.toBeInTheDocument();
+  });
+
+  it("handles legacy payloads without route or qualification", async () => {
+    (apiClient.post as jest.Mock).mockImplementationOnce(async () => ({
+      data: { ...DRAFT, route: undefined, qualification: undefined },
+    }));
+    await openAndAssess();
+    expect(screen.queryByTestId("capability-assessment-note")).not.toBeInTheDocument();
+    expect(screen.queryByText(/undefined|null/i)).not.toBeInTheDocument();
+  });
+
   it("preserves the single-subject legacy payload without a requirement id", async () => {
     (apiClient.post as jest.Mock).mockImplementation(async (url: string) => {
       if (String(url).endsWith("/clarify")) {
@@ -568,6 +647,45 @@ it("keeps malformed evidence entries and missing fields readable without raw obj
     expect(screen.getByTestId("capability-decisions-outstanding")).toHaveTextContent("R-2");
     expect(decisionsCalls()).toHaveLength(1);
   });
+
+  it.each([
+    { executionId: "exec-1", showsUnverifiedNote: true },
+    { executionId: "exec-other", showsUnverifiedNote: false },
+  ])(
+    "shows the saved unverified note only for $executionId without fetching decisions",
+    async ({ executionId, showsUnverifiedNote }) => {
+      (apiClient.get as jest.Mock).mockImplementation(async (url: string) => {
+        if (String(url).includes("/capability/decisions")) {
+          return { data: decisionsReadback({ assessments: [] }) };
+        }
+        return {
+          data: {
+            ...REOPENED_STATE,
+            assessment_provenance: {
+              execution_id: executionId,
+              route: { served_model: "saved-model", served_provider: "saved-provider" },
+              qualification: { qualified: false, revoked: false, status: "unverified" },
+            },
+          },
+        };
+      });
+
+      render(<CanvasCapabilityPanel canvasId="canvas-1" />);
+      await waitFor(() => expect(screen.getByTestId("capability-reopened-authorization")).toBeInTheDocument());
+
+      if (showsUnverifiedNote) {
+        expect(screen.getByTestId("capability-assessment-note")).toHaveTextContent("Model: saved-model");
+        expect(screen.getByTestId("capability-assessment-note")).toHaveTextContent("Provider: saved-provider");
+        expect(screen.getByTestId("capability-assessment-note")).toHaveTextContent(
+          "This model has not been verified for this assessment. Check the evidence and any thresholds. Approval applies only to this result.",
+        );
+      } else {
+        expect(screen.queryByTestId("capability-assessment-note")).not.toBeInTheDocument();
+        expect(screen.queryByText(/has not been verified for this assessment/)).not.toBeInTheDocument();
+      }
+      expect(decisionsCalls()).toHaveLength(0);
+    },
+  );
 
   it("does not restore a draft authorization", async () => {
     (apiClient.get as jest.Mock).mockImplementation(async () => ({

@@ -218,11 +218,56 @@ function approvalConfirmed(data: any, canvasId: string, executionId: string, dra
             || String(confirmedDigest ?? "") === String(draftDigest));
 }
 
+type AssessmentProvenance = {
+    execution_id?: string;
+    route?: {
+        served_model?: string;
+        served_provider?: string;
+    };
+    qualification?: {
+        qualified?: boolean;
+        revoked?: boolean;
+        status?: string;
+    };
+};
+
+function AssessmentNote({ result }: { result?: AssessmentProvenance | null }) {
+    if (!result) return null;
+    if (result.qualification?.status === "deterministic_rules") {
+        return (
+            <p className="text-xs text-muted-foreground" data-testid="capability-assessment-note">
+                Guided rules evaluated these rows.
+            </p>
+        );
+    }
+    const model = typeof result.route?.served_model === "string" ? result.route.served_model.trim() : "";
+    const provider = typeof result.route?.served_provider === "string" ? result.route.served_provider.trim() : "";
+    const unverified = result.qualification?.qualified === false || result.qualification?.revoked === true;
+    if (!model && !provider && !unverified) return null;
+    return (
+        <div className="mt-1 space-y-1 text-xs text-muted-foreground" data-testid="capability-assessment-note">
+            {model || provider ? (
+                <p className="break-words">
+                    {model ? `Model: ${model}` : null}
+                    {model && provider ? " · " : null}
+                    {provider ? `Provider: ${provider}` : null}
+                </p>
+            ) : null}
+            {unverified ? (
+                <p className="text-amber-800 dark:text-amber-200 font-medium">
+                    This model has not been verified for this assessment. Check the evidence and any thresholds. Approval applies only to this result.
+                </p>
+            ) : null}
+        </div>
+    );
+}
+
 type PersistedAuthorization = {
     executionId: string;
     digest: string;
     approvedBy?: string;
     approvedAt?: string;
+    provenance?: AssessmentProvenance;
 };
 
 const RELOAD_DECISIONS_GUIDANCE =
@@ -236,11 +281,14 @@ function authorizedBindingFromCapability(data: any, canvasId: string): Persisted
     const executionId = String(authorization?.binding?.execution_id ?? "").trim();
     const digest = String(authorization?.binding?.assessment_content_sha256 ?? "").trim();
     if (!executionId || !digest) return null;
+    const assessmentProvenance = data?.assessment_provenance;
+    const provenance = assessmentProvenance?.execution_id === executionId ? assessmentProvenance : undefined;
     return {
         executionId,
         digest,
         approvedBy: authorization?.approval?.approved_by ?? undefined,
         approvedAt: authorization?.approval?.approved_at ?? undefined,
+        ...(provenance ? { provenance } : {}),
     };
 }
 
@@ -1189,6 +1237,7 @@ export function CanvasCapabilityPanel({
                         <span className="min-w-0 break-all" data-testid="capability-reopened-execution">execution: {reopened.executionId}</span>
                         {reopened.approvedBy ? <span>approved by: {reopened.approvedBy}</span> : null}
                     </div>
+                    <AssessmentNote result={reopened.provenance} />
                     <div className="mt-1">
                         <Button
                             size="sm"
@@ -1683,6 +1732,7 @@ export function CanvasCapabilityPanel({
                                             </span>
                                         ) : null}
                                     </p>
+                                    <AssessmentNote result={result} />
                                     {assessmentGaps.open ? (
                                         <div role="alert" className="rounded border border-amber-400 bg-amber-50 p-2" data-testid="capability-assessment-gaps-warning">
                                             <p className="font-medium">
