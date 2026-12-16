@@ -196,6 +196,19 @@ Mac with synthetic inputs and a confirmed loaded Ollama context of at least
 with one inventory planning timeout at 120 seconds. These results are a narrow
 starting point for your own checks and do not extend to all requests.
 
+### Check whether a local model is loaded
+
+On the **Connect** step, **Detected** means Ollama is reachable. If a chat
+model is installed but none is loaded, expand **Prepare a local model**.
+On the computer running Ollama, use `ollama list` to find an approved
+installed model. Load it in Ollama, then choose **Check again** in Atom.
+
+The check reads Ollama’s installed and running model lists. It sends no
+prompt and leaves your preferences unchanged. A loaded model may differ
+from the one selected for your task. Run a sample and confirm which model
+answered before using business data. If Atom cannot read the running list,
+it leaves the loading status unspecified.
+
 ### If the first starter check times out
 
 A cold model can spend part of the request loading into memory. For an
