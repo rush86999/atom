@@ -157,6 +157,27 @@ workflow-blueprint run, Atom required 16,000 tokens and the loaded model reporte
 run. Use a value the loaded runtime supports or choose a model and runtime that
 meet the workload's requirements. Other routing criteria still apply.
 
+### Automatic selection for a single planning step
+
+When a local-only employee has enough evidence to plan one operation, such
+as calculating a quote after mentor approval, Atom can prefer
+`qwen2.5-coder:14b` for that planning step. This applies when you leave
+`OLLAMA_MODEL` unset and have no saved model preference or explicit local
+registration. Ordinary Chat keeps its usual defaults.
+
+Check `ollama ps` for that exact tag and a context of at least 32,768 tokens.
+Atom checks both [installed models](https://docs.ollama.com/api/tags) and
+[running models](https://docs.ollama.com/api/ps). An installed but unloaded
+model, a different tag or a lower configured context keeps the usual selection
+rules. Atom does not download or start the larger model to enable this
+preference. You can still choose a different model explicitly.
+
+In a local workbook rehearsal, the 8B default reached the mentor question
+twice but failed to calculate the quote after approval. The 14B model
+completed that calculation and reused the approved rule on a second item
+after restart. Keep review enabled and verify the calculations on your own
+data before relying on this workflow. The rehearsal grants no autonomy.
+
 ## 4. Verify an authorized request
 
 Start with one model already installed for your hardware and a small known-input

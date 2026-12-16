@@ -5553,6 +5553,7 @@ class BYOKHandler:
                 "quality_score": route.get("quality_score"),
                 "provider_key": route["provider_key"],
                 "workspace_id": route["workspace_id"],
+                "runtime_declared": bool(route.get("runtime_declared")),
             }
 
     def _policy_is_local_only(self) -> bool:
@@ -5616,7 +5617,9 @@ class BYOKHandler:
             cache[key] = (now, context_window)
         return context_window
 
-    def _admit_runtime_local_route(self) -> None:
+    def _admit_runtime_local_route(
+        self, profile_name: Optional[str] = None
+    ) -> Optional[str]:
         """Materialize the healthy auto-local runtime as a declared local route.
 
         F5 (Phase D, 2026-10-17): under the documented local path
@@ -5649,13 +5652,22 @@ class BYOKHandler:
         Scoped to LOCAL-ONLY mode: mixed-mode ranking is unchanged.
         """
         if not (self._local_only_active() or self._policy_is_local_only()):
-            return
+            return None
+        # Narrow evidence-based planning default from task replay. Only the
+        # exact full runtime tag with verified live context is eligible.
+        profile_runtime_defaults = {
+            "employee_adaptive_planning_compact": (
+                "qwen2.5-coder:14b",
+                32768,
+            ),
+        }
         for provider_id in ("ollama",):
             if provider_id not in self.clients:
                 continue
             # Declared-model candidates, in precedence order: the operator's
-            # OLLAMA_MODEL, the product's cost-efficient default, then the
-            # documented settings default for the auto-initialized runtime
+            # OLLAMA_MODEL, the narrow profile planning default when eligible,
+            # the product's cost-efficient default, then the documented
+            # settings default for the auto-initialized runtime
             # (settings_catalog / byok_endpoints: "llama3:8b"). The FIRST
             # candidate the runtime probe confirms it actually serves wins —
             # a documented default must work with the documented
@@ -5665,10 +5677,6 @@ class BYOKHandler:
             env_model = os.getenv("OLLAMA_MODEL", "").strip()
             if env_model:
                 declared_candidates.append(env_model)
-            declared_candidates.append(
-                (COST_EFFICIENT_MODELS.get(provider_id) or {}).get(
-                    QueryComplexity.SIMPLE) or "")
-            declared_candidates.append("llama3:8b")
             served = self._served_local_models_for(provider_id)
             if not served:
                 continue
@@ -5682,6 +5690,38 @@ class BYOKHandler:
                     low in served_norm
                     or low.split(":", 1)[0] in served_norm
                 )
+
+            profile_default = profile_runtime_defaults.get(profile_name or "")
+            if profile_default is not None and not env_model:
+                preferred_tag, minimum_context = profile_default
+                explicit_preferred = any(
+                    not (
+                        isinstance(entry, dict)
+                        and entry.get("runtime_declared") is True
+                    )
+                    for entry in (self._local_routes or {}).values()
+                )
+                preference_pair = self._preference_pair()
+                env_context_ok = True
+                pinned_context = os.getenv("OLLAMA_CONTEXT_WINDOW")
+                if pinned_context is not None:
+                    try:
+                        env_context_ok = int(pinned_context) >= minimum_context
+                    except (TypeError, ValueError):
+                        env_context_ok = False
+                if (
+                    preferred_tag in served_norm
+                    and not explicit_preferred
+                    and not preference_pair
+                    and env_context_ok
+                    and self._probe_runtime_context_window(preferred_tag)
+                    >= minimum_context
+                ):
+                    declared_candidates.append(preferred_tag)
+            declared_candidates.append(
+                (COST_EFFICIENT_MODELS.get(provider_id) or {}).get(
+                    QueryComplexity.SIMPLE) or "")
+            declared_candidates.append("llama3:8b")
 
             model = next(
                 (m.strip() for m in declared_candidates
@@ -5731,6 +5771,7 @@ class BYOKHandler:
                 "(probe UP; declared quality %.2f; served: %s)",
                 provider_id, model, quality,
                 ", ".join(sorted(served_norm)[:6]))
+            return model
 
     def _load_local_providers(self) -> None:
         """Load registered local model providers from the DB into self.clients.
@@ -7082,7 +7123,8 @@ class BYOKHandler:
             # F5: materialize the healthy auto-local runtime as an implicit
             # declared route BEFORE the stamp, so an explicit registration
             # for the same model name keeps precedence.
-            self._admit_runtime_local_route()
+            _admitted_runtime_model = self._admit_runtime_local_route(
+                getattr(_capability, "name", None))
             self._stamp_local_routes_into_pricing_cache(fetcher)
             
             # Context window requirements
@@ -7320,6 +7362,20 @@ class BYOKHandler:
                 # stamp marks it foreign, and the handler's own rows
                 # keep the local association authoritative either way.
                 _own_route = (self._local_routes or {}).get(model_id)
+                if (
+                    _own_route is not None
+                    and _own_route.get("runtime_declared") is True
+                    and (
+                        model_id != _admitted_runtime_model
+                        or _own_route.get("workspace_id") != self.workspace_id
+                    )
+                ):
+                    continue
+                if (
+                    _own_route is None
+                    and pricing.get("runtime_declared") is True
+                ):
+                    continue
                 if _own_route is not None:
                     # Defensive: an audio-only declaration is never a chat
                     # candidate, even if a synthetic route put it here.
