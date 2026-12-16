@@ -37,6 +37,21 @@ _CALC_WORD_RE = re.compile(
     r"median|min|max|minimum|maximum)\b",
     re.IGNORECASE,
 )
+# Row/column nouns that are the bounded object of an explicit negative
+# write constraint do not make the turn a selection request.
+_NEGATED_WRITE_SELECTION_RE = re.compile(
+    r"\b(?:do\s+not|never|don['’]t|must\s+not|without)\s+"
+    r"(?:(?:send|share|return|provide|give|output|touch|change|modify|"
+    r"edit|update|alter|overwrite|write|delete|insert|append|add|create|"
+    r"remove|replace)\s+anything\s+or\s+)?"
+    r"(?:modify|modifying|change|changing|edit|editing|update|updating|"
+    r"alter|altering|overwrite|overwriting|write|writing|delete|deleting|"
+    r"insert|inserting|append|appending|add|adding|create|creating|"
+    r"remove|removing|replace|replacing)\s+"
+    r"(?:(?:the|any|existing|source)\s+){0,3}"
+    r"(?:rows?|records?|entries?|lines?|columns?)\b",
+    re.IGNORECASE,
+)
 
 _COMPARISON_OPS = [
     (">=", ">="), ("<=", "<="), ("!=", "!="), ("<>", "!="),
@@ -111,7 +126,11 @@ def is_table_selection_request(message: str) -> bool:
     # a row/record word or an explicit "columns" is required.
     # A row/record/column word is what distinguishes "list the approved
     # rows" from an item lookup ("show ticket HD-88") or a price ask.
-    return bool(_ROW_WORD_RE.search(text) or _COLUMN_WORD_RE.search(text))
+    selection_text = _NEGATED_WRITE_SELECTION_RE.sub(" ", text)
+    return bool(
+        _ROW_WORD_RE.search(selection_text)
+        or _COLUMN_WORD_RE.search(selection_text)
+    )
 
 
 def _cell_value_candidates(
