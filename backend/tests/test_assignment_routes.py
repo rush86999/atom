@@ -5409,6 +5409,55 @@ def test_no_suitable_reasoning_route_is_durable_and_business_safe(
     assert route_env["lifecycle"].get_assignment(run_id)["status"] != (
         "cancelled")
 
+    review = detail["model_review"]
+    assert [item["state"] for item in review] == ["rejected"]
+    assert review[0]["stage"] == "employee_proposal"
+    assert review[0]["profile"] == "employee_evidence_selection"
+    assert review[0]["version"] == "2026-11-04.1"
+    assert review[0]["provider"] is None
+    assert review[0]["model"] is None
+    assert "raw provider exception" not in json.dumps(review)
+    assert "weak-candidate" not in json.dumps(review)
+
+    route_env["lifecycle"].runs.append_decision(run_id, {
+        "kind": "employee_route",
+        "stage": "employee_repair",
+        "profile": {
+            "name": "employee_evidence_selection",
+            "version": "2026-11-04.2",
+        },
+        "attempt_id": "attempt-accepted",
+        "routing_result_id": "generation-accepted",
+        "accepted": True,
+        "requested_route": {
+            "provider": "local", "model": "weak-candidate"},
+        "served_route": {
+            "provider": "served-route-provider",
+            "model": "served-route-model"},
+        "response_identity": {
+            "provider": "accepted-provider",
+            "model": "accepted-model"},
+    })
+    detail = route_env["client"].get(
+        f"/api/assignments/{run_id}").json()
+    review = detail["model_review"]
+    assert [item["state"] for item in review] == [
+        "rejected", "reported"]
+    assert [item["stage"] for item in review] == [
+        "employee_proposal", "employee_repair"]
+    assert review[-1] == {
+        "stage": "employee_repair",
+        "profile": "employee_evidence_selection",
+        "version": "2026-11-04.2",
+        "provider": "accepted-provider",
+        "model": "accepted-model",
+        "attempt_id": "attempt-accepted",
+        "generation_id": "generation-accepted",
+        "state": "reported",
+    }
+    assert "weak-candidate" not in json.dumps(review)
+    assert "served-route-model" not in json.dumps(review)
+
 
 @pytest.mark.parametrize("item, confirmed, expected, mailbox, restart", [
     ("SC-1", "10.00", "131.25", False, False),
