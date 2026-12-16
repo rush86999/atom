@@ -68,6 +68,46 @@ def test_sales_supplied_value_grounds():
                for p in r.get("provenance") or [])
 
 
+def test_prohibited_only_request_has_no_actions_or_evidence():
+    from core.turn_decision import extract_request_assignments, turn_evidence_required
+    text = "Analyze these figures. Do not send anything or modify records."
+    result = extract_request_assignments(text)
+    assert result["additional_actions"] == []
+    assert turn_evidence_required({"message": text}) is False
+
+
+def test_prohibition_variants_are_ignored():
+    from core.turn_decision import extract_request_assignments
+    for text in (
+        "Don't send anything.",
+        "Don’t send anything.",
+        "DO NOT send anything.",
+        "Never send anything.",
+        "You must not send anything.",
+    ):
+        result = extract_request_assignments(text)
+        assert result["additional_actions"] == [], text
+
+
+def test_affirmative_actions_survive_adjacent_prohibitions():
+    from core.turn_decision import extract_request_assignments
+    after = extract_request_assignments("Do not send anything. Please email it.")
+    assert [a["text"] for a in after["additional_actions"]] == ["email it"]
+    before = extract_request_assignments("Please email it. Do not send anything.")
+    assert [a["text"] for a in before["additional_actions"]] == ["email it"]
+
+
+def test_do_not_forget_to_send_is_still_counted():
+    from core.turn_decision import extract_request_assignments
+    result = extract_request_assignments("Do not forget to send it.")
+    assert [a["text"] for a in result["additional_actions"]] == ["send it"]
+
+
+def test_records_source_still_requires_evidence():
+    from core.turn_decision import turn_evidence_required
+    assert turn_evidence_required({"message": "Analyze these figures from our records."}) is True
+
+
 def test_sales_unrelated_value_refused():
     # The bead roller's price assigned to the press brake: the accepted
     # assignment for the press brake carries 45,000.00 — the op's value
