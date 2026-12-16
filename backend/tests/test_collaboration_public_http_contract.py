@@ -501,6 +501,50 @@ def test_authenticated_public_http_fleet_synthesis_timeout_is_partial(
         assert final_synthesis["reason"] == "timeout", final_synthesis
 
 
+def test_collaboration_plan_skip_helper_excludes_general_tool_plan():
+    from integrations.chat_orchestrator import _skip_plan_for_collaboration_turn
+
+    decision = {
+        "message": "Compare supplied figures",
+        "requested_actions": [{
+            "kind": "collaboration",
+            "roles": ["finance", "sales"],
+            "explicit": True,
+            "generic": False,
+        }],
+    }
+    assert _skip_plan_for_collaboration_turn(decision, None, None) is True
+
+    assert _skip_plan_for_collaboration_turn(
+        {
+            **decision,
+            "references": {"file": "figures.csv"},
+        },
+        None,
+        None,
+    ) is False
+    assert _skip_plan_for_collaboration_turn(
+        {
+            **decision,
+            "requested_actions": [
+                decision["requested_actions"][0],
+                {
+                    "kind": "research",
+                    "explicit": True,
+                    "generic": False,
+                },
+            ],
+        },
+        None,
+        None,
+    ) is False
+    assert _skip_plan_for_collaboration_turn(
+        decision, {"id": "canvas-1"}, None) is False
+    assert _skip_plan_for_collaboration_turn(
+        decision, None, {"id": "pending-file-1"}) is False
+    assert _skip_plan_for_collaboration_turn(None, None, None) is False
+
+
 def test_authenticated_public_http_runs_scoped_fleet_and_binds_answer(
         http_boundary, monkeypatch):
     """One real POST: real auth -> real scoped atom -> real chain/links."""
@@ -584,6 +628,7 @@ def test_authenticated_public_http_runs_scoped_fleet_and_binds_answer(
     assert FINANCE in synthesis_text and SALES in synthesis_text
     assert B_FINANCE not in synthesis_text
     assert FOREIGN_FINANCE not in synthesis_text
+    assert "ToolPlan" not in calls.structured
 
 
 def test_second_actor_gets_own_scope_agents_and_no_cross_session_leak(

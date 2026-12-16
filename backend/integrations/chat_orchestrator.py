@@ -3331,6 +3331,40 @@ def _user_grounded_edit_directive(message: str) -> bool:
     return bool(_USER_EDIT_DIRECTIVE_RE.search(t))
 
 
+def _skip_plan_for_collaboration_turn(
+    decision: Optional[Dict[str, Any]],
+    canvas_ctx: Optional[Dict[str, Any]],
+    pending_file_task: Any,
+) -> bool:
+    """True when a governed collaboration turn needs no live evidence."""
+    if canvas_ctx or pending_file_task or not isinstance(decision, dict):
+        return False
+    try:
+        from core.turn_decision import (
+            turn_collaboration_requirement,
+            turn_evidence_required,
+        )
+
+        actions = decision.get("requested_actions")
+        if not isinstance(actions, list) or len(actions) != 1:
+            return False
+        action = actions[0]
+        if not isinstance(action, dict) or action.get("kind") != "collaboration":
+            return False
+        references = decision.get("references")
+        if references is not None and not isinstance(references, dict):
+            return False
+        requirement = turn_collaboration_requirement(decision)
+        return (
+            requirement.get("required") is True
+            and requirement.get("authorization") == "granted"
+            and not requirement.get("clarification_required")
+            and turn_evidence_required(decision) is False
+        )
+    except Exception:  # noqa: BLE001 — gate is additive
+        return False
+
+
 def _self_contained_edit_turn(
     message: str,
     canvas_ctx: Optional[Dict[str, Any]],
@@ -16458,6 +16492,12 @@ class ChatOrchestrator:
                         "[tool-plan] pre-start skipped — the accepted "
                         "request requires no live evidence and the edit "
                         "lane owns this turn (self-contained edit)")
+                elif _skip_plan_for_collaboration_turn(
+                        _td_decision, _canvas_ctx, _pending_file_task):
+                    logger.info(
+                        "[tool-plan] pre-start skipped — the accepted "
+                        "collaboration requires no live evidence and runs "
+                        "through its governed lane")
                 else:
                     _tool_plan_task = asyncio.create_task(
                         _planned_with_provenance())
