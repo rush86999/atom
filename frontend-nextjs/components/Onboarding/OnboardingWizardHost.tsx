@@ -1,5 +1,6 @@
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/router";
 import { OnboardingWizard } from "./OnboardingWizard";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "";
@@ -15,10 +16,23 @@ const DISMISS_KEY = "atom.onboarding.dismissed";
  * status fetch must never break the app shell.
  */
 export const OnboardingWizardHost: React.FC = () => {
+    const router = useRouter();
     const [show, setShow] = useState(false);
     const [user, setUser] = useState<any>(null);
 
+    const isRouterReady = router?.isReady === true;
+    const run = router?.query?.run;
+    const isLinkedAssignment =
+        router?.pathname === "/assignments" &&
+        typeof run === "string" &&
+        run.trim().length > 0;
+
     useEffect(() => {
+        if (isLinkedAssignment) setShow(false);
+    }, [isLinkedAssignment]);
+
+    useEffect(() => {
+        if (!isRouterReady || isLinkedAssignment) return;
         let cancelled = false;
         (async () => {
             if (typeof window === "undefined") return;
@@ -49,7 +63,7 @@ export const OnboardingWizardHost: React.FC = () => {
 
                 if (userRes && userRes.ok) {
                     const userData = await userRes.json().catch((): unknown => null);
-                    setUser(userData?.data ?? userData ?? null);
+                    if (!cancelled) setUser(userData?.data ?? userData ?? null);
                 }
                 if (!cancelled) setShow(true);
             } catch {
@@ -57,7 +71,7 @@ export const OnboardingWizardHost: React.FC = () => {
             }
         })();
         return () => { cancelled = true; };
-    }, []);
+    }, [isRouterReady, isLinkedAssignment]);
 
     const handleClose = useCallback(() => {
         sessionStorage.setItem(DISMISS_KEY, "1");
@@ -70,7 +84,7 @@ export const OnboardingWizardHost: React.FC = () => {
         }
     }, []);
 
-    if (!show) return null;
+    if (!show || isLinkedAssignment) return null;
 
     return (
         <OnboardingWizard

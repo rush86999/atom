@@ -6,7 +6,7 @@ preserves **143 original claim identities**, **18 canonical goals**, the
 historical **111/123 functional result (90.2%)**, and `app_complete: false`.
 No readiness percentage is invented, no claim is re-scored, and no bounded test
 is promoted to whole-goal acceptance. The
-[December 14 checkpoint](#december-14-business-pilot-verification)
+[December 15 checkpoint](#december-15-model-selection-and-workflow-verification)
 records what landed for the business pilot and what needs live verification.
 
 When this map was created, the current-tense banner in
@@ -15,6 +15,44 @@ still named the #972 release cut and described #932/#919 as drafts after both
 had merged; the banner now carries the current cut. The historical sections and
 negative records in that index remain intact; this map is the current navigation
 layer over them.
+
+## December 15 model selection and workflow verification
+
+**Model selection and learning (Goals 2, 4 and 7).** At `9b97ababf`, 80
+checks passed offline without provider credentials. These covered
+[cost comparisons with controlled prices](../../backend/tests/test_bpc_cost_priority.py),
+[how task outcomes affect model ratings](../../backend/tests/test_capability_evidence_classification.py)
+and [workbook calculations](../../backend/tests/test_dataset_aggregation.py).
+The checks establish routing behavior. A real model still needs to demonstrate
+that it can complete the intended task.
+
+- A model must meet the [workbook quality requirement](https://github.com/rush86999/atom/pull/1576)
+  before cost can decide the choice. If a named workbook needs model selection
+  and no model qualifies, [the response explains how to recover](https://github.com/rush86999/atom/pull/1579).
+  A total Atom can compute directly can still proceed.
+- A stalled assignment previously earned model credit for four successful
+  responses. [The employee routing change](https://github.com/rush86999/atom/pull/1583)
+  leaves new responses unrated until there is evidence of a business outcome.
+  Earlier records retain their original interpretation.
+
+**Scheduled review (Goals 10 and 12).** At `b2f3fc10e`, the
+[browser scheduler journey](../../backend/tests/e2e_ui/tests/workflows/test_workflow_scheduler_browser_journey.py)
+passed in 180.62 seconds with the workflow capability enabled. A scheduled
+job survived a backend restart and fired without a manual run. Before
+approval there were zero local effects. After approval and refresh there was
+one execution and one local dispatch record. Removing the schedule left both
+system jobs intact. The account and workflow were fixtures. The effect was a
+SQLite record. Live Outlook intake and delivery still require separate checks.
+
+**Quote pilot (Goals 4, 6 and 11).** [Catalog quantities](https://github.com/rush86999/atom/pull/1557)
+and [paired quote and reply drafts](https://github.com/rush86999/atom/pull/1563)
+are on main. A local rehearsal with a real price workbook read all 46 sheets.
+The local model timed out during startup, and a later attempt stopped under
+memory pressure before the quote could be verified. The live workbook and
+model must still pass together, including mentor approval, reuse on a
+different eligible item, exclusion of other categories and an unsent reply.
+The [December 14 checkpoint](#december-14-business-pilot-verification)
+records the earlier controlled evidence and other open pilot checks.
 
 ## December 14 business pilot verification
 

@@ -808,7 +808,7 @@ class TestChatFeedback:
     def test_thumbs_up(self, chat_client):
         router = MagicMock()
         router.resolve_feedback_context.return_value = ("coding", "rid")
-        router.record_feedback = AsyncMock()
+        router.record_feedback = AsyncMock(return_value="inserted")
         fake_fb = object()
         with patch.object(cr, "_get_learning_router", return_value=router), \
              patch("core.learning_llm_router.LearningBasedRouter") as lbr:
@@ -825,7 +825,7 @@ class TestChatFeedback:
     def test_thumbs_down_with_comment(self, chat_client):
         router = MagicMock()
         router.resolve_feedback_context.return_value = (None, None)
-        router.record_feedback = AsyncMock()
+        router.record_feedback = AsyncMock(return_value="annotated")
         with patch.object(cr, "_get_learning_router", return_value=router), \
              patch("core.learning_llm_router.LearningBasedRouter") as lbr:
             lbr.build_feedback.return_value = object()

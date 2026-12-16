@@ -1,5 +1,6 @@
 "use client";
 
+import type { ModelReviewRecord, ModelReviewState } from "@/lib/assignment-api";
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
@@ -969,6 +970,44 @@ function RecordedReview({
   );
 }
 
+
+const MODEL_REVIEW_STATE_LABELS: Record<ModelReviewState, string> = {
+  reported: "Provider reported",
+  unconfirmed: "Model identity unconfirmed",
+  rejected: "No response accepted",
+};
+
+const MODEL_REVIEW_STAGE_LABELS: Record<string, string> = {
+  employee_proposal: "Employee proposal",
+  employee_adaptation: "Employee adaptation",
+};
+
+function isModelReviewState(value: unknown): value is ModelReviewState {
+  return value === "reported" || value === "unconfirmed" || value === "rejected";
+}
+
+function isModelReviewText(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function modelReviewRecords(value: unknown): ModelReviewRecord[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((row): row is ModelReviewRecord => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+    const record = row as Record<string, unknown>;
+    return (
+      isModelReviewState(record.state) &&
+      isModelReviewText(record.stage) &&
+      isModelReviewText(record.profile) &&
+      isModelReviewText(record.version) &&
+      isModelReviewText(record.provider) &&
+      isModelReviewText(record.model) &&
+      isModelReviewText(record.attempt_id) &&
+      isModelReviewText(record.generation_id)
+    );
+  });
+}
+
 function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
   const assignment = detail.assignment;
   const runId = textValue(detail.run_id);
@@ -977,6 +1016,7 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
   const lessons = reviewLessons(assignment.effective_lesson_ids);
   const sources = reviewSources(assignment.sources);
   const deliverables = reviewDeliverables(assignment.deliverables);
+  const modelDecisions = modelReviewRecords(detail.model_review);
 
   return (
     <details
@@ -996,6 +1036,57 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
             value={teachingFingerprint || "Not recorded"}
           />
         </dl>
+
+        {modelDecisions.length > 0 ? (
+          <div>
+            <p className="font-medium">Recorded model decisions</p>
+            <ul className="mt-1 space-y-1">
+              {modelDecisions.map((record, index) => {
+                const stage = textValue(record.stage) ?? "";
+                const profile = textValue(record.profile);
+                const version = textValue(record.version);
+                const attemptId = textValue(record.attempt_id);
+                const generationId = textValue(record.generation_id);
+                const provider = record.state === "reported"
+                  ? textValue(record.provider)
+                  : "";
+                const model = record.state === "reported"
+                  ? textValue(record.model)
+                  : "";
+                const stageLabel = Object.prototype.hasOwnProperty.call(
+                  MODEL_REVIEW_STAGE_LABELS,
+                  stage,
+                )
+                  ? MODEL_REVIEW_STAGE_LABELS[stage]
+                  : stage || "Stage not recorded";
+                return (
+                  <li
+                    key={`${stage}-${attemptId}-${generationId}-${index}`}
+                    className="break-words [overflow-wrap:anywhere]"
+                  >
+                    <span className="font-medium">{stageLabel}</span>
+                    <span>
+                      {` · Profile ${profile || "Not recorded"}`}
+                      {` · Version ${version || "Not recorded"}`}
+                    </span>
+                    {attemptId ? <span>{` · Attempt ${attemptId}`}</span> : null}
+                    {generationId ? (
+                      <span>{` · Generation ${generationId}`}</span>
+                    ) : null}
+                    <span>{` · ${MODEL_REVIEW_STATE_LABELS[record.state]}`}</span>
+                    {record.state === "reported" ? (
+                      <span>
+                        {` · Provider ${provider || "Not recorded"}`}
+                        {` · Model ${model || "Not recorded"}`}
+                      </span>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+            <p>Model responses do not establish task success.</p>
+          </div>
+        ) : null}
 
         <div>
           <p className="font-medium">Effective lessons</p>
@@ -1374,7 +1465,7 @@ export function AssignmentPanel({
   }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | { uploadedFile: string } | null>(null);
   const correctionNoteRef = useRef<HTMLTextAreaElement>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
 
@@ -2526,9 +2617,16 @@ export function AssignmentPanel({
       {notice ? (
         <div
           data-testid="assignment-notice"
-          className="rounded border border-amber-200 bg-amber-50 p-2 text-amber-800"
+          role="status"
+          className="[overflow-wrap:anywhere] rounded border border-amber-200 bg-amber-50 p-2 text-amber-800"
         >
-          {notice}
+          {typeof notice === "string"
+            ? notice
+            : startDraft.discover || startDraft.employeeDecides
+              ? `Uploaded ${notice.uploadedFile}. Check the source settings before starting.`
+              : selectedSource
+                ? `Uploaded ${notice.uploadedFile}. Currently selected — ${sourceLabels.get(sourceKey(selectedSource)) || sourceBaseLabel(selectedSource)}.`
+                : `Uploaded ${notice.uploadedFile}. No source selected. Refresh or search for the file to select it.`}
         </div>
       ) : null}
 
@@ -2682,8 +2780,7 @@ export function AssignmentPanel({
               try {
                 await uploadAssignmentSource(file);
                 await refreshSources();
-                setNotice(
-                  `Uploaded ${file.name}. Check the selected file and sheet before starting. If missing, refresh or search for it.`);
+                setNotice({ uploadedFile: file.name });
               } catch (err) {
                 setError(userFacingError(err, "Source upload failed"));
               } finally {
@@ -4935,6 +5032,26 @@ export function AssignmentPanel({
                                 {s.formula_proof.computation}
                               </span>
                             </p>
+                            {typeof s.formula_proof.cached_value === "string" &&
+                            s.formula_proof.cached_value.trim() !== "" ? (
+                              <>
+                                <p
+                                  className="break-words [overflow-wrap:anywhere]"
+                                  data-testid={`assignment-result-formula-proof-cached-value-${s.step_id}`}
+                                >
+                                  Stored workbook value:{" "}
+                                  <span className="font-mono">
+                                    {s.formula_proof.cached_value}
+                                  </span>
+                                </p>
+                                <p
+                                  className="text-muted-foreground"
+                                  data-testid={`assignment-result-formula-proof-cached-value-note-${s.step_id}`}
+                                >
+                                  Atom uses the computed value for calculations.
+                                </p>
+                              </>
+                            ) : null}
                             <p
                               className="break-words [overflow-wrap:anywhere]"
                               data-testid={`assignment-result-formula-proof-workbook-revision-${s.step_id}`}
