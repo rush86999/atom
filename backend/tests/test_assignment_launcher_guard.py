@@ -64,5 +64,8 @@ def test_launcher_has_no_unconditional_rmtree():
         'os.environ["DATABASE_URL"] =',
         'os.environ["LANCEDB_URI"] =',
         'os.environ["LANCEDB_URI_BASE"] =',
+        'os.environ["EMBEDDING_REGISTRY_FILE"] =',
+        'os.environ["ATOM_PAIR_MEMO_PATH"] =',
+        'os.environ["ATOM_BPE_DATA_DIR"] =',
     ):
         assert source.index(binding) < first_db_import
