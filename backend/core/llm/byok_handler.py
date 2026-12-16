@@ -5572,6 +5572,50 @@ class BYOKHandler:
             not _provider_is_cloud(provider, self._local_routes)
             for provider in allowed)
 
+    def _probe_runtime_context_window(self, model: str) -> int:
+        """Read the served model's positive integer context_length from /api/ps."""
+        base = (os.getenv("OLLAMA_BASE_URL") or "http://localhost:11434/v1").strip()
+        base = base.rstrip("/")
+        if base.endswith("/v1"):
+            base = base[:-3].rstrip("/")
+        cache = getattr(self, "_runtime_context_cache", None)
+        if not isinstance(cache, dict):
+            cache = self._runtime_context_cache = {}
+        key = (base, model.strip().lower())
+        now = time.monotonic()
+        cached = cache.get(key)
+        if cached and now - cached[0] < 10.0:
+            return cached[1]
+        context_window = 8192
+        found = False
+        wanted = model.strip().lower()
+        try:
+            import httpx
+            response = httpx.get(f"{base}/api/ps", timeout=0.5)
+            response.raise_for_status()
+            payload = response.json()
+            models = payload.get("models") if isinstance(payload, dict) else None
+            if isinstance(models, list):
+                for entry in models:
+                    if not isinstance(entry, dict):
+                        continue
+                    if not any(
+                        isinstance(entry.get(field), str)
+                        and entry.get(field).strip().lower() == wanted
+                        for field in ("model", "name")
+                    ):
+                        continue
+                    value = entry.get("context_length")
+                    if type(value) is int and value > 0:
+                        context_window = value
+                        found = True
+                        break
+        except Exception:
+            context_window = 8192
+        if found:
+            cache[key] = (now, context_window)
+        return context_window
+
     def _admit_runtime_local_route(self) -> None:
         """Materialize the healthy auto-local runtime as a declared local route.
 
@@ -5646,7 +5690,11 @@ class BYOKHandler:
             )
             if not model:
                 continue
-            if model in (self._local_routes or {}):
+            existing_route = (self._local_routes or {}).get(model)
+            if existing_route is not None and not (
+                isinstance(existing_route, dict)
+                and existing_route.get("runtime_declared") is True
+            ):
                 # A workspace registration for this model is authoritative.
                 continue
             try:
@@ -5654,10 +5702,14 @@ class BYOKHandler:
             except (TypeError, ValueError):
                 quality = 0.9
             quality = max(0.0, min(1.0, quality))
-            try:
-                context_window = int(os.getenv("OLLAMA_CONTEXT_WINDOW", "8192"))
-            except (TypeError, ValueError):
-                context_window = 8192
+            env_context = os.getenv("OLLAMA_CONTEXT_WINDOW")
+            if env_context is None:
+                context_window = self._probe_runtime_context_window(model)
+            else:
+                try:
+                    context_window = int(env_context)
+                except (TypeError, ValueError):
+                    context_window = 8192
             self._local_routes[model] = {
                 "provider_key": provider_id,
                 "workspace_id": self.workspace_id,
