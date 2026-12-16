@@ -901,6 +901,56 @@ describe("AIProviderSettings", () => {
     ).not.toBeInTheDocument();
   });
 
+  test("offers the ranked alternate after a wrong_answer without running or saving it", async () => {
+    const fetchMock = setupFetch({
+      test: providerTestResult({
+        model: null,
+        sample_models: ["alpha", "beta", "gamma"],
+        starter_suggestion: "alpha",
+        starter_alternative: "beta",
+      }),
+      sample: sampleResult({
+        passed: false,
+        status: "wrong_answer",
+        model: "alpha",
+      }),
+    });
+
+    renderSettings();
+    const { select, run } = await revealSampleChoices();
+    expect(select).toHaveValue("alpha");
+    await clickWhenReady(run);
+
+    await expectTitle("Sample did not pass");
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(1);
+    const recovery = await screen.findByRole("button", {
+      name: "Select beta for the next sample",
+    });
+    expect(recovery).toHaveAttribute("type", "button");
+    expect(
+      screen.getByText(/same provider.*ranked for planning/i)
+    ).toHaveTextContent(/does not run the sample/i);
+
+    const callsBeforeSelecting = fetchMock.mock.calls.length;
+    fireEvent.click(recovery);
+
+    await waitFor(() => expectNoTitle("Sample did not pass"));
+    expect(select).toHaveValue("beta");
+    expect(
+      screen.queryByRole("button", {
+        name: "Select beta for the next sample",
+      })
+    ).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls).toHaveLength(callsBeforeSelecting);
+    expect(callsTo(fetchMock, "/starter-check")).toHaveLength(1);
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]: [string, any]) =>
+          /\/keys\/?/.test(String(url)) && init?.method === "POST"
+      )
+    ).toBe(false);
+  });
+
   test("clears the prior sample result when the selected model changes", async () => {
     const fetchMock = setupFetch();
 
