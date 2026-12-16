@@ -282,6 +282,7 @@ class SelfConsistencyVoter:
         cascade: bool = False,
         sample_count: int | None = None,
         allow_usc_judge: bool = True,
+        capability_profile: str | None = None,
         **kwargs: Any,
     ) -> VoteResult:
         """Draw N samples and return the modal plan + agreement metadata.
@@ -324,8 +325,19 @@ class SelfConsistencyVoter:
 
         # R83 #1: per-sample (provider, model) pins across available handlers
         # (all-None when fan-out is off / unavailable — silent degradation).
-        fanout = self._resolve_fanout_targets(n, prompt=prompt)
+        if capability_profile is None:
+            fanout = self._resolve_fanout_targets(n, prompt=prompt)
+        else:
+            fanout = self._resolve_fanout_targets(
+                n, prompt=prompt, capability_profile=capability_profile
+            )
         fanout_labels = [f"{t[0]}/{t[1]}" if t else None for t in fanout]
+
+        profile_kwargs = (
+            {"capability_profile": capability_profile}
+            if capability_profile is not None
+            else {}
+        )
 
         async def _one(temp: float, idx: int) -> T | None:
             overlay = overlays[idx] if idx < len(overlays) else ""
@@ -345,6 +357,7 @@ class SelfConsistencyVoter:
                     # R72 F: voter samples must never re-trigger MoA.
                     allow_moa=False,
                     provider_model=fanout[idx],
+                    **profile_kwargs,
                 )
             except Exception as exc:
                 logger.warning(f"Self-consistency sample failed at temp={temp}: {exc}")
@@ -443,7 +456,12 @@ class SelfConsistencyVoter:
             # failure degrades to the conservative lowest-temp sample.
             judge_idx: int | None = None
             if allow_usc_judge:
-                judge_idx = await self._usc_judge_pick(valid, prompt)
+                if capability_profile is None:
+                    judge_idx = await self._usc_judge_pick(valid, prompt)
+                else:
+                    judge_idx = await self._usc_judge_pick(
+                        valid, prompt, capability_profile=capability_profile
+                    )
             if judge_idx is not None:
                 logger.info(
                     f"Self-consistency vote: all {len(valid)} distinct; "
@@ -577,7 +595,12 @@ class SelfConsistencyVoter:
                 return 1.0
         return 1.0
 
-    def _resolve_fanout_targets(self, n: int, prompt: str = "") -> list[tuple | None]:
+    def _resolve_fanout_targets(
+        self,
+        n: int,
+        prompt: str = "",
+        capability_profile: str | None = None,
+    ) -> list[tuple | None]:
         """R83 #1: per-sample (provider, model) pins across AVAILABLE handlers.
 
         Candidates come from the handler's own ranking
@@ -626,7 +649,16 @@ class SelfConsistencyVoter:
                 return [None] * n
 
         try:
-            candidates = list(ranked(complexity))
+            if capability_profile is None:
+                candidates = list(ranked(complexity))
+            else:
+                candidates = list(
+                    ranked(
+                        complexity,
+                        requires_structured=True,
+                        capability_profile=capability_profile,
+                    )
+                )
         except Exception as exc:
             logger.info(f"SC fan-out: ranking failed ({exc}); samples unpinned")
             return [None] * n
@@ -758,7 +790,12 @@ class SelfConsistencyVoter:
 
     _USC_JUDGE_TIMEOUT_SECONDS = 5.0
 
-    async def _usc_judge_pick(self, valid: list[Any], prompt: str) -> int | None:
+    async def _usc_judge_pick(
+        self,
+        valid: list[Any],
+        prompt: str,
+        capability_profile: str | None = None,
+    ) -> int | None:
         """Return the index of the most self-consistent plan, or ``None``.
 
         The judge sees every distinct plan rendered as an indexed JSON list
@@ -794,6 +831,11 @@ class SelfConsistencyVoter:
                 + str(len(valid) - 1)
                 + ">}."
             )
+            judge_kwargs = (
+                {"capability_profile": capability_profile}
+                if capability_profile is not None
+                else {}
+            )
             pick = await asyncio.wait_for(
                 self.handler.generate_structured_response(
                     prompt=judge_prompt,
@@ -803,6 +845,7 @@ class SelfConsistencyVoter:
                     max_tokens=64,
                     task_type="usc_judge",
                     allow_moa=False,
+                    **judge_kwargs,
                 ),
                 timeout=self._USC_JUDGE_TIMEOUT_SECONDS,
             )
