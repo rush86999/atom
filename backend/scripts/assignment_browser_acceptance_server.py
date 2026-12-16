@@ -29,6 +29,10 @@ SCRATCH = prepare_scratch_dir(
 )
 os.environ["DATABASE_URL"] = f"sqlite:///{SCRATCH}/atom.db"
 os.environ["ATOM_DATA_DIR"] = str(SCRATCH)
+# Route-level BYOK storage uses separate defaults, never the checkout's.
+os.environ["BYOK_CONFIG_FILE"] = str(SCRATCH / "byok_config.json")
+os.environ["BYOK_KEYS_FILE"] = str(SCRATCH / "byok_keys.json")
+os.environ["BYOK_ENC_KEY_FILE"] = str(SCRATCH / "byok_encryption_key")
 os.environ["ATOM_ASSIGNMENT_CONTROLLED_TRANSPORT"] = "1"
 os.environ["ATOM_ASSIGNMENT_OUTBOX"] = str(SCRATCH / "outbox.jsonl")
 os.environ["ATOM_OFFICE_DIR"] = str(SCRATCH)

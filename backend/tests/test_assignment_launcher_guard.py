@@ -55,3 +55,12 @@ def test_launcher_has_no_unconditional_rmtree():
               "assignment_browser_acceptance_server.py").read_text()
     assert "rmtree(SCRATCH" not in source
     assert "prepare_scratch_dir" in source
+    assert source.count("SCRATCH = prepare_scratch_dir(") == 1
+    first_db_import = source.index("from core.database import")
+    for binding in (
+        'os.environ["BYOK_CONFIG_FILE"] =',
+        'os.environ["BYOK_KEYS_FILE"] =',
+        'os.environ["BYOK_ENC_KEY_FILE"] =',
+        'os.environ["DATABASE_URL"] =',
+    ):
+        assert source.index(binding) < first_db_import
