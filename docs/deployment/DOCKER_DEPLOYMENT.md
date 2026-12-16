@@ -89,6 +89,12 @@ production Compose file (`infra/docker-compose.prod.yml`) uses the same
 [production deployment guide](../operations/deployment.md#persistent-application-data)
 for its upgrade procedure.
 
+If you saved workflows in the backend catalog, also preserve
+`/app/backend/workflows.json` before removing the old container. It is
+outside the named volumes. Follow the [scheduled workflow restore
+check](../operations/production-readiness.md#restore-a-scheduled-workflow)
+before enabling scheduled work on the replacement.
+
 Before recreating an existing Standard deployment that lacks `app_data`,
 stop application writes and copy `/app/backend/data` out of the old
 backend container. Keep that copy and restore it into the new volume with
