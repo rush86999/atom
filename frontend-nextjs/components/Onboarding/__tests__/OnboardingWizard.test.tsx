@@ -224,6 +224,110 @@ describe('OnboardingWizard', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows idle cold start guidance and rechecks to running without saving or enabling', async () => {
+    let probeCalls = 0;
+    const probeRes = () => {
+      probeCalls += 1;
+      return {
+        ok: true,
+        json: {
+          data: {
+            model_status: 'available',
+            runtime_status: probeCalls === 1 ? 'idle' : 'running',
+          },
+        },
+      };
+    };
+    mockFetch([
+      { match: '/api/onboarding/probe-ollama', res: probeRes },
+      { match: '/api/onboarding/probe-ollama', res: probeRes },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /Enable Ollama/i })
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText(/No chat model is loaded/i)).toBeInTheDocument();
+    expect(screen.getByText(/first reply can take longer/i)).toBeInTheDocument();
+    expect(screen.getByText('Prepare a local model')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Prepare a local model'));
+    expect(screen.getByText(/On the Ollama host/i)).toBeInTheDocument();
+    expect(screen.getByText(/ollama list/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/already installed approved model/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/ollama ps/i)).toBeInTheDocument();
+    expect(screen.getByText(/for its context/i)).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Check again/i, hidden: true })
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/A chat model is loaded/i)).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(/Check a sample before starting real work/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No chat model is loaded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Prepare a local model')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Enable Ollama/i })
+    ).toBeInTheDocument();
+    expect(probeCalls).toBe(2);
+  });
+
+  it('leaves the existing UI unchanged for older responses without runtime_status', async () => {
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => ({ ok: true, json: { data: { reachable: true } } }),
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(await screen.findByText('Detected')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Enable Ollama/i })
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No chat model is loaded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/A chat model is loaded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Prepare a local model')).not.toBeInTheDocument();
+  });
+
+  it('does not show cold start hints when runtime_status is unknown', async () => {
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => ({
+          ok: true,
+          json: {
+            data: { model_status: 'available', runtime_status: 'unknown' },
+          },
+        }),
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /Enable Ollama/i })
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/No chat model is loaded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/A chat model is loaded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Prepare a local model')).not.toBeInTheDocument();
+  });
+
   it('enables Ollama, toasts success, updates the user and advances to Ready', async () => {
     mockFetch([
       {
