@@ -1019,6 +1019,113 @@ async def test_employee_proposal_and_pin_attribution_are_business_safe():
     assert "controlled no suitable route" in failure["error"]["detail"]
 
 
+# ---------------------------------------------------------------------------
+# Exact-prior ordering for quality_critical economy
+# ---------------------------------------------------------------------------
+def _flagged_candidate(provider, model, quality, cost, **kwargs):
+    candidate = _candidate(provider, model, quality, cost, **kwargs)
+    candidate["non_exact_prior"] = True
+    return candidate
+
+
+def test_quality_critical_economy_demotes_unmeasured_non_exact_prior():
+    profile = get_profile("employee_adaptive_planning")
+    selection = select_profile_candidates(
+        profile,
+        [
+            _flagged_candidate("generic", "flash-lite", 99, 1.0),
+            _candidate("curated", "exact-plan", 90, 2.0),
+        ])
+    assert selection["outcome"] == "selected"
+    assert [c["model"] for c in selection["ranked"]] == [
+        "exact-plan", "flash-lite"]
+    assert selection["ranked"][1]["non_exact_prior"] is True
+    assert "non-exact prior" in selection["selection_reason"]
+    assert "quality_critical economy" in selection["selection_reason"]
+
+
+def test_quality_critical_economy_measured_non_exact_prior_can_lead():
+    profile = get_profile("employee_adaptive_planning")
+    evidence = _route_evidence(
+        "generic", "flash-lite", successes=3, samples=3)
+    selection = select_profile_candidates(
+        profile,
+        [
+            _flagged_candidate("generic", "flash-lite", 99, 1.0),
+            _candidate("curated", "exact-plan", 90, 2.0),
+        ],
+        evidence=evidence)
+    assert selection["outcome"] == "selected"
+    assert selection["ranked"][0]["model"] == "flash-lite"
+    assert selection["ranked"][0]["evidence_state"] == "measured"
+    assert selection["selection_reason"] == (
+        "lowest expected cost among routes meeting the workload floor")
+
+
+def test_non_exact_prior_demotion_only_applies_to_quality_critical_economy():
+    critical = get_profile("employee_adaptive_planning")
+    for mode in ("quality", "balanced"):
+        selection = select_profile_candidates(
+            critical,
+            [
+                _flagged_candidate("generic", "flash-lite", 99, 1.0),
+                _candidate("curated", "exact-plan", 90, 2.0),
+            ],
+            preference=mode)
+        assert selection["ranked"][0]["model"] == "flash-lite"
+
+    best_effort = get_profile("extraction")
+    selection = select_profile_candidates(
+        best_effort,
+        [
+            _flagged_candidate("generic", "flash-lite", 99, 1.0),
+            _candidate("curated", "exact-plan", 90, 2.0),
+        ])
+    assert selection["ranked"][0]["model"] == "flash-lite"
+    assert selection["selection_reason"] == (
+        "lowest expected cost among routes meeting the workload floor")
+
+
+def test_unmarked_and_false_flag_callers_keep_existing_order():
+    profile = get_profile("employee_adaptive_planning")
+    for flagged_value in (None, False):
+        cheaper = _candidate("generic", "flash-lite", 99, 1.0)
+        if flagged_value is not None:
+            cheaper["non_exact_prior"] = flagged_value
+        selection = select_profile_candidates(
+            profile,
+            [cheaper, _candidate("curated", "exact-plan", 90, 2.0)])
+        assert selection["ranked"][0]["model"] == "flash-lite"
+        assert selection["selection_reason"] == (
+            "lowest expected cost among routes meeting the workload floor")
+
+
+def test_non_exact_prior_demotion_preserves_unknown_cost_last():
+    profile = get_profile("employee_adaptive_planning")
+    unknown = _candidate("mystery", "unpriced", 95, 0.001)
+    unknown["cost_state"] = "unknown"
+    selection = select_profile_candidates(
+        profile,
+        [
+            unknown,
+            _flagged_candidate("generic", "flash-lite", 99, 1.0),
+            _candidate("curated", "exact-plan", 90, 3.0),
+        ])
+    assert [c["model"] for c in selection["ranked"]] == [
+        "exact-plan", "flash-lite", "unpriced"]
+
+
+def test_flagged_non_exact_prior_remains_eligible_fallback():
+    profile = get_profile("employee_adaptive_planning")
+    selection = select_profile_candidates(
+        profile, [_flagged_candidate("generic", "flash-lite", 99, 1.0)])
+    assert selection["outcome"] == "selected"
+    assert selection["excluded"] == []
+    assert selection["ranked"][0]["model"] == "flash-lite"
+    assert selection["selection_reason"] == (
+        "lowest expected cost among routes meeting the workload floor")
+
+
 def test_route_attribution_is_call_local_and_clears_stale_served_state():
     from core.llm.model_provenance import (
         clear_route_attribution, get_route_attribution, set_requested_route,
@@ -1123,3 +1230,65 @@ async def test_successful_unpinned_fallback_clears_prior_pin_failure():
     assert attribution["served_route"] == {
         "provider": "fallback", "model": "capable-flash"}
     assert attribution["error"] is None
+
+
+def test_profile_selection_uses_actual_effective_cost_and_preference():
+    from core.llm.byok_handler import AwaitableResult
+
+    profile = get_profile("employee_evidence_selection")
+    economic = {
+        "provider": "economic-provider",
+        "model": "economic-model",
+        "quality": 88,
+        "cost": AwaitableResult(0.0000004),
+    }
+    stronger = {
+        "provider": "stronger-provider",
+        "model": "stronger-model",
+        "quality": 99,
+        "cost": AwaitableResult(0.000008),
+    }
+
+    ranked = select_profile_candidates(profile, [stronger, economic])["ranked"]
+    assert [candidate["provider"] for candidate in ranked] == [
+        "economic-provider", "stronger-provider"]
+    assert ranked[0]["effective_cost"] == 0.0000004
+    assert ranked[1]["effective_cost"] == 0.000008
+
+    quality_ranked = select_profile_candidates(
+        profile, [economic, stronger], preference="quality")["ranked"]
+    assert [candidate["provider"] for candidate in quality_ranked] == [
+        "stronger-provider", "economic-provider"]
+    assert quality_ranked[0]["effective_cost"] == 0.000008
+    assert quality_ranked[1]["effective_cost"] == 0.0000004
+
+
+def test_profile_selection_handles_wrapped_zero_cost():
+    from core.llm.byok_handler import AwaitableResult
+
+    profile = get_profile("employee_evidence_selection")
+    zero_cost = {
+        "provider": "zero-cost-provider",
+        "model": "zero-cost-model",
+        "quality": 88,
+        "cost": AwaitableResult(0.0),
+    }
+    paid = {
+        "provider": "paid-provider",
+        "model": "paid-model",
+        "quality": 99,
+        "cost": AwaitableResult(0.0000004),
+    }
+
+    ranked = select_profile_candidates(profile, [paid, zero_cost])["ranked"]
+    assert [candidate["provider"] for candidate in ranked] == [
+        "zero-cost-provider", "paid-provider"]
+    assert ranked[0]["effective_cost"] == 0.0
+    assert ranked[1]["effective_cost"] == 0.0000004
+
+    quality_ranked = select_profile_candidates(
+        profile, [zero_cost, paid], preference="quality")["ranked"]
+    assert [candidate["provider"] for candidate in quality_ranked] == [
+        "paid-provider", "zero-cost-provider"]
+    assert quality_ranked[0]["effective_cost"] == 0.0000004
+    assert quality_ranked[1]["effective_cost"] == 0.0

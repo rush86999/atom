@@ -2923,8 +2923,11 @@ async def submit_chat_feedback(
             task_type=task_type,
             quality=quality,
         )
-        await learning_router.record_feedback(fb)
-        return {"success": True, "recorded": True}
+        status = await learning_router.record_feedback(fb)
+        if status in ("inserted", "annotated"):
+            return {"success": True, "recorded": True}
+        return {"success": True, "recorded": False,
+                "reason": "routing_write_unconfirmed"}
     except Exception as e:
         logger.warning(f"Failed to record chat feedback (non-fatal): {e}")
         return {"success": True, "recorded": False, "reason": str(e)}
