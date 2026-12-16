@@ -43,6 +43,20 @@ You can add a model later in **Settings → AI**. If your organization
 allows a hosted provider, check its access and run the synthetic sample
 before using it with work data.
 
+### Check the installed model before selecting it
+
+Copy the full name from `ollama ls` into `OLLAMA_MODEL`, including the tag.
+For example, installing `llama3.1:8b` leaves `llama3.1:70b` unavailable.
+When the requested tag is missing, automatic local selection can still
+consider an installed default. Check which model handled the sample.
+
+For automatic local-only selection, Atom starts with a quality estimate
+of 0.9 unless you set `OLLAMA_QUALITY_SCORE` or explicitly register the
+model with a score. That estimate does not establish that the model can
+select the right records. Try a fictional request with all identifiers,
+then leave one out. Check that the employee asks for the missing identifier
+and uses your answer on the same job before you rely on it for real work.
+
 ## 2. Choose the launch method
 
 ### A. Native quick-start scripts
