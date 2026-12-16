@@ -200,6 +200,7 @@ class TestCostAndBudget:
         router = MagicMock()
         router.predict_cache_hit_probability.return_value = 0.5
         router.calculate_effective_cost.side_effect = [0.001, 0.002]
+        router.pricing_fetcher.material_rates.return_value = (0.002,0.002)
         svc._cache_router = router
         out = svc.calculate_request_cost("hello world", CognitiveTier.MICRO, "gpt-4o-mini")
         assert out["effective_cost"] == 0.001
@@ -212,6 +213,7 @@ class TestCostAndBudget:
         router = MagicMock()
         router.predict_cache_hit_probability.return_value = 0.5
         router.calculate_effective_cost.side_effect = [0.001, 0.002]
+        router.pricing_fetcher.material_rates.return_value = (0.002,0.002)
         svc._cache_router = router
         out = svc.calculate_request_cost("hello", CognitiveTier.MICRO)
         assert out["estimated_tokens"] == 1

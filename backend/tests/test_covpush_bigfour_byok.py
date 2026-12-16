@@ -1264,10 +1264,17 @@ class TestGenerateWithCognitiveTier:
         h = make_handler()
         h.tier_service = Mock()
         h.tier_service.select_tier.return_value = CognitiveTier.MICRO
+        selected_model = "selected-model"
+        h.tier_service.get_optimal_model.return_value = ("selected-provider", selected_model)
         h.tier_service.calculate_request_cost.return_value = {"cost_cents": 999}
         h.tier_service.check_budget_constraint.return_value = False
+        h.generate_response = AsyncMock()
         result = await h.generate_with_cognitive_tier("hi")
         assert result["error"] == "Budget exceeded"
+        h.tier_service.calculate_request_cost.assert_called_once_with(
+            "hi", CognitiveTier.MICRO, selected_model
+        )
+        h.generate_response.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_no_models_available(self):
@@ -1279,6 +1286,67 @@ class TestGenerateWithCognitiveTier:
         h.tier_service.get_optimal_model.return_value = (None, None)
         result = await h.generate_with_cognitive_tier("hi")
         assert result["error"] == "No models available for this tier"
+
+    @pytest.mark.asyncio
+    async def test_exception_escalation_blocks_on_cumulative_budget(self):
+        h = make_handler()
+        h.tier_service = Mock()
+        h.tier_service.select_tier.return_value = CognitiveTier.MICRO
+        h.tier_service.get_optimal_model.side_effect = [
+            ("provider-a", "model-a"),
+            ("provider-b", "model-b"),
+        ]
+        h.tier_service.calculate_request_cost.side_effect = [
+            {"cost_cents": 2},
+            {"cost_cents": 4},
+        ]
+        h.tier_service.check_budget_constraint.side_effect = lambda cents: cents <= 5
+        h.generate_response = AsyncMock(side_effect=RuntimeError("boom"))
+        h.tier_service.handle_escalation.return_value = (
+            True,
+            Mock(value="retry"),
+            CognitiveTier.STANDARD,
+        )
+
+        result = await h.generate_with_cognitive_tier("hi")
+
+        assert result["error"] == "Budget exceeded"
+        assert result["estimated_cost_cents"] == 6
+        assert [
+            call.args[0]
+            for call in h.tier_service.check_budget_constraint.call_args_list
+        ] == [2, 6]
+        h.tier_service.calculate_request_cost.assert_any_call(
+            "hi", CognitiveTier.STANDARD, "model-b"
+        )
+        h.generate_response.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_budget_exceeded_with_infinite_estimate(self):
+        import json
+
+        h = make_handler()
+        h.tier_service = Mock()
+        h.tier_service.select_tier.return_value = CognitiveTier.MICRO
+        selected_model = "selected-model"
+        h.tier_service.get_optimal_model.return_value = (
+            "selected-provider",
+            selected_model,
+        )
+        h.tier_service.calculate_request_cost.return_value = {
+            "cost_cents": float("inf")
+        }
+        h.tier_service.check_budget_constraint.side_effect = lambda cents: cents <= 5
+        h.generate_response = AsyncMock()
+
+        result = await h.generate_with_cognitive_tier("hi")
+
+        assert result["error"] == "Budget exceeded"
+        assert result["estimated_cost_cents"] is None
+        assert result["cost_status"] == "unknown"
+        assert h.tier_service.check_budget_constraint.call_args.args[0] == float("inf")
+        h.generate_response.assert_not_awaited()
+        json.dumps(result, allow_nan=False)
 
     @pytest.mark.asyncio
     async def test_quality_assess_failure_and_success(self):

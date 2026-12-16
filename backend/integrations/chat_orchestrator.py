@@ -1640,6 +1640,39 @@ _TOOL_PLAN_INTENT_MAP: Dict[str, Any] = {
 }
 
 
+async def _rank_chat_reply_routes(service, scope, messages, estimated_tokens):
+    """Rank chat reply routes for the scoped workspace and return
+    (primary, fallbacks), keeping up to three unique-model routes."""
+    handler = service._get_handler(
+        workspace_id=scope["workspace_id"],
+        tenant_id=scope["tenant_id"],
+    )
+    if handler is None:
+        raise ValueError("No chat reply handler available")
+    joined = " ".join(str(m.get("content") or "") for m in messages)
+    complexity = handler.analyze_query_complexity(joined)
+    if estimated_tokens is not None and estimated_tokens > 0:
+        token_estimate = int(estimated_tokens)
+    else:
+        token_estimate = max(1000, len(joined) // 4)
+    ranked = await handler.get_ranked_providers(
+        complexity,
+        capability_profile="chat_reply",
+        workspace_id=scope["workspace_id"],
+        estimated_tokens=token_estimate,
+    )
+    routes = []
+    seen_models = set()
+    for provider, model in ranked or ():
+        if not provider or not model or model in seen_models:
+            continue
+        seen_models.add(model)
+        routes.append((provider, model))
+        if len(routes) == 3:
+            break
+    if not routes:
+        raise ValueError("No ranked chat reply routes available")
+    return routes[0], routes[1:3]
 
 
 _CONVERSATION_REF_RE = re.compile(
@@ -1657,6 +1690,34 @@ def _references_conversation(message: str) -> bool:
     ('the email you found earlier', 'try again') rather than at the world —
     the transcript, not retrieved memory, should then drive the answer."""
     return bool(message) and bool(_CONVERSATION_REF_RE.search(message))
+
+
+def _prior_user_context_for_verification(message: str, history) -> str | None:
+    """Return the latest eligible prior user message for this verification."""
+    if not isinstance(message, str) or not _references_conversation(message):
+        return None
+    from core.chat_tool_planner import explicit_prior_inputs_excluded
+    if explicit_prior_inputs_excluded(message) or not isinstance(history, list):
+        return None
+    current = message.strip()
+    for row in reversed(history[-6:]):
+        if not isinstance(row, dict):
+            return None
+        role = row.get("role")
+        if role == "assistant":
+            continue
+        if role not in (None, "user") or row.get("error"):
+            return None
+        user_text = row.get("message")
+        if not isinstance(user_text, str):
+            return None
+        text = user_text.strip()
+        if not text:
+            continue
+        if text == current or len(text) > 1500:
+            return None
+        return text
+    return None
 
 
 # Approval phrases ("go ahead", "proceed", "yes do it") mean EXECUTE the
@@ -2506,6 +2567,19 @@ _NO_LOOKUP_BLOCK = (
     "already have, or say plainly that you could not check and offer to "
     "retry. Never invent tool activity."
 )
+
+
+def _canvas_evidence_status_for_turn(shared_tool, gate_relevance):
+    from core.chat_canvas_editor import (
+        canvas_evidence_status as _canvas_status_from_flags,
+    )
+
+    shared = shared_tool or {}
+    block = shared.get("block")
+    block_text = block.strip() if isinstance(block, str) else ""
+    if not block_text or block_text == _NO_LOOKUP_BLOCK.strip():
+        return _canvas_status_from_flags(shared)
+    return _canvas_status_from_flags(shared, gate_relevance)
 
 
 async def _planner_timeout_evidence(
@@ -18354,16 +18428,12 @@ class ChatOrchestrator:
                 # transition (documented precedence) instead of OR-ed booleans
                 # — "evidence judged unrelated" can no longer be reported as
                 # "a required live-data lookup failed" (live 2026-09-22).
-                from core.chat_canvas_editor import (
-                    canvas_evidence_status as _canvas_status_from_flags,
-                )
-
                 _gate_relevance = _evidence_relevance(
                     _shared_tool.get("block"), message, history,
                     _request_reference, _canvas_ctx,
                     _canvas_edit_shaped(message, {"canvas": _canvas_ctx}),
                 )
-                _canvas_evidence_status = _canvas_status_from_flags(
+                _canvas_evidence_status = _canvas_evidence_status_for_turn(
                     _shared_tool, _gate_relevance)
 
                 # WOBBLE → SUPERVISOR/MORE-SKILLED AGENT (2026-10-01
@@ -28602,7 +28672,14 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                     "tool-call, XML, or protocol syntax, and do not attempt to call "
                     "tools yourself — the harness handles tools. Answer the user's "
                     "current message in plain language using this fresh result:")
-                if "NO LIVE LOOKUP EXECUTED" in _tool_block:
+                if _tool_block.strip() == _NO_LOOKUP_BLOCK.strip():
+                    _evidence_instruction = (
+                        "NO TOOL LOOKUP RAN THIS TURN — no lookup was performed, "
+                        "so do not describe or invent tool activity. If you cannot "
+                        "answer without a lookup, ask the user for the missing "
+                        "inputs needed to proceed."
+                    )
+                elif "NO LIVE LOOKUP EXECUTED" in _tool_block:
                     # OFF-REQUEST FRAMING (RCA 2026-09-17 finding 2): this
                     # block is an explicit retrieval failure, not fresh
                     # results — the success framing below would convert a
@@ -29220,24 +29297,12 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
 
                     from core.websockets import manager as _ws_manager
 
-                    _prompt_for_cx = " ".join(
-                        str(m.get("content") or "") for m in messages
+                    (_s_prov, _s_model), _fb_routes = await _rank_chat_reply_routes(
+                        self.llm_service,
+                        _llm_scope,
+                        messages,
+                        int(_acct.total_input_tokens) if _acct is not None else None,
                     )
-                    _cx = self.llm_service.handler.analyze_query_complexity(_prompt_for_cx)
-                    _s_prov, _s_model = await self.llm_service.handler.get_optimal_provider(_cx)
-                    # Route-level fallback ladder: if every provider for the
-                    # chosen route fails (empty stream, outage), try the next
-                    # ranked ROUTE. The provider travels with the model — the
-                    # previous shape carried names only, and the streaming
-                    # fallback re-attached the ORIGINAL provider, so a model
-                    # ranked for provider B was dispatched to provider A. That
-                    # is how a ladder of three independent providers failed on
-                    # all three rungs (live 2026-09-16).
-                    try:
-                        _fb_routes = self.llm_service.handler.get_fallback_routes(
-                            _cx, _s_model, primary_provider=_s_prov, limit=2)
-                    except Exception:
-                        _fb_routes = []
 
                     _buf: List[str] = []
                     _t0 = _time.monotonic()
@@ -29270,6 +29335,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         execution_id=execution_id,
                         reasoning_sink=_reasoning_sink,
                         fallback_routes=_fb_routes,
+                        ranked_routes_only=True,
                         # MEASURED input size: without it the streaming path
                         # cannot apply the dispatch-time window check the
                         # non-streaming path applies (a streaming turn could
@@ -31217,6 +31283,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         agent_id=agent_id,
                         enforce=(_vpm == "enforce"),
                         user_context=message,
+                        prior_user_context=_prior_user_context_for_verification(message, history),
                     ))
                     if _verdict.get("ran"):
                         logger.info(
@@ -31309,6 +31376,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                     agent_id=agent_id,
                                     enforce=True,
                                     user_context=message,
+                                    prior_user_context=_prior_user_context_for_verification(message, history),
                                 ))
                                 if not _verdict2.get("ran") or not _verdict2.get("grounded"):
                                     _content += (

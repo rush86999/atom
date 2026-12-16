@@ -53,6 +53,28 @@ before applying a policy to real work.
 review. The policy revision now includes the ordered rules, even when a
 custom summary stays the same.
 
+## Check decimal boundaries
+
+Use guided decision rules for exact thresholds. A model can interpret a
+range too broadly even when it labels the row for review. Check **Still
+needed** to see whether the employee identified the gap.
+
+On a fresh copy of the roster, use the labels `COACH, READY, REVIEW`.
+Set **COACH** when **Score** **is at most** `79` and **READY** when
+**Score** **is at least** `80`. Save the rules and assess these examples.
+
+| Score | Decision | Reason |
+| --- | --- | --- |
+| 79 | COACH | The upper limit includes 79. |
+| 79.99 | REVIEW | Neither rule covers this score. |
+| 80 | READY | The lower limit includes 80. |
+| Blank | REVIEW | The score is missing. |
+
+Ask the policy owner whether all scores below 80 should trigger coaching.
+If they confirm, change the first condition to **is less than** `80`.
+Assess again. Only 79.99 should change, from REVIEW to COACH. Leave the
+blank score unresolved until you can verify it.
+
 ## Correct a missing score
 
 Try this on a fresh copy of the sample. Leave B’s score empty in the CSV

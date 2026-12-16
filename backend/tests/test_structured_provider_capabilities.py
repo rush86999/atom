@@ -18,16 +18,18 @@ behavior:
   enable thinking by default, reject forced/named tool choice while it is on,
   and accept ``reasoning_effort: "none"``; native docs list ``logprobs``;
 * the exact OpenCode Go ``deepseek-v4-pro`` route captures the documented
-  rejection + JSON-mode success. The exact ``deepseek-v4.1-flash`` route was
-  observed on 2026-12-14 at the same Go endpoint: JSON object plus logprobs
-  returned HTTP 400 ("cell router does not support logprobs"), then four
-  HTTP 200 JSON-object rounds without logprobs passed Pydantic validation.
-  Both Go routes are JSON-only with logprobs disabled. The gateway's
-  thinking-switch forwarding was never captured, so no
-  ``reasoning_effort``/``thinking``/OpenRouter ``reasoning`` extension is
-  invented for either, even when the caller disables reasoning; no other
-  Go/DeepSeek model, and no other gateway OR endpoint under the same label,
-  inherits it;
+  rejection + JSON-mode success, with no captured thinking-switch forwarding,
+  so no ``reasoning_effort``/``thinking``/OpenRouter ``reasoning`` extension
+  is invented for it, even when the caller disables reasoning. The exact
+  ``deepseek-v4.1-flash`` route was first observed on 2026-12-14 at the same
+  Go endpoint: JSON object plus logprobs returned HTTP 400 ("cell router does
+  not support logprobs"), then four HTTP 200 JSON-object rounds without
+  logprobs passed Pydantic validation. Its updated 2026-12-15 declaration
+  remains JSON-only without logprobs and supports ``{"thinking":
+  {"type":"disabled"}}`` under the ``thinking`` key only on explicit
+  ``disable_reasoning=True`` structured calls; it does not send that switch
+  for ``disable_reasoning=False``. No other Go/DeepSeek model, and no other
+  gateway OR endpoint under the same label, inherits either Go declaration;
 * the exact local ``ollama``/``llama3.1:8b`` route is JSON-only because the
   same Chat turn interpretation call produced no tool call under Instructor
   TOOLS (and exhausted retries) but returned a valid Pydantic interpretation
@@ -238,18 +240,20 @@ def test_contract_resolution_is_exact_and_sourced():
     assert gateway.thinking_disable_extra is None
     assert gateway.thinking_disable_key is None
 
-    # The exact Go Flash route from the 2026-12-14 Atom mentor observation is
-    # bound only to that same endpoint, JSON object mode, no logprobs and no
-    # thinking switch.
+    # The exact Go Flash route is bound only to that same endpoint. Its
+    # 2026-12-14 observation established JSON object mode without logprobs;
+    # the 2026-12-15 declaration adds the thinking switch for explicit
+    # disable_reasoning=True structured calls only, without making the switch
+    # protocol-required.
     flash = resolve_structured_wire_contract(
         "opencode-go", "deepseek-v4.1-flash", configured_endpoint=_GO_ENDPOINT)
     assert flash is not None
     assert flash.protocol == "json"
     assert flash.supports_logprobs is False
-    assert flash.observed_on == "2026-12-14"
+    assert flash.observed_on == "2026-12-15"
     assert flash.requires_thinking_disabled is False
-    assert flash.thinking_disable_extra is None
-    assert flash.thinking_disable_key is None
+    assert flash.thinking_disable_extra == {"thinking": {"type": "disabled"}}
+    assert flash.thinking_disable_key == "thinking"
     assert "https://opencode.ai/inference/go/openai/v1" in flash.documented
     assert "HTTP 400" in flash.documented
     assert "cell router does not support logprobs" in flash.documented
@@ -704,15 +708,17 @@ def test_opencode_go_deepseek_twin_is_json_only_without_any_reasoning_extension(
         assert expected in contents, contents
 
 
-def test_opencode_go_deepseek_flash_json_rounds_skip_logprobs_and_switches(
+def test_opencode_go_deepseek_flash_json_rounds_send_thinking_switch_and_skip_logprobs(
         monkeypatch):
-    """2026-12-14 Atom mentor observation: JSON object rounds without logprobs.
+    """2026-12-14/15 Atom mentor observation: JSON rounds without logprobs.
 
     The observed JSON-object-plus-logprobs probe returned HTTP 400 ("cell
     router does not support logprobs"); four JSON-object rounds without
-    logprobs then returned HTTP 200 and passed Pydantic validation. The
-    declared Flash route must skip logprobs and all thinking switches before
-    dispatch, even when the caller disables reasoning.
+    logprobs then returned HTTP 200 and passed Pydantic validation. With an
+    explicit disable_reasoning=True structured call, the 2026-12-15 Flash
+    declaration sends {"thinking": {"type": "disabled"}}; tools,
+    reasoning_effort, the OpenRouter reasoning object, and logprobs stay
+    absent.
     """
     monkeypatch.setenv("ATOM_SC_SOFT", "true")
     provider, model = "opencode-go", "deepseek-v4.1-flash"
@@ -737,9 +743,39 @@ def test_opencode_go_deepseek_flash_json_rounds_skip_logprobs_and_switches(
     for body in seen:
         assert "tools" not in body, body
         assert body.get("response_format") == {"type": "json_object"}, body
-        for invented in ("reasoning_effort", "thinking", "reasoning"):
+        assert body.get("thinking") == {"type": "disabled"}, body
+        for invented in ("reasoning_effort", "reasoning"):
             assert invented not in body, body
         assert "logprobs" not in body, body
+    _clear_pair_memos(provider, model)
+
+
+def test_opencode_go_deepseek_flash_omits_thinking_switch_when_not_disabled(
+        monkeypatch):
+    """The Flash thinking switch is only for explicit disable_reasoning=True."""
+    monkeypatch.setenv("ATOM_SC_SOFT", "true")
+    provider, model = "opencode-go", "deepseek-v4.1-flash"
+    _clear_pair_memos(provider, model)
+    seen: list[dict] = []
+
+    def _responder(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body)
+        if "logprobs" in body:
+            return _error(400, "cell router does not support logprobs")
+        return _deepseek_twin(request, model, expect_protocol="json")
+
+    handler = _handler_for(provider, model, _responder)
+    result = _call(handler, disable_reasoning=False)
+    assert isinstance(result, _WireProbe), result
+    assert result.value == model + "-ok"
+    assert len(seen) == 1, seen
+    body = seen[0]
+    assert "tools" not in body, body
+    assert body.get("response_format") == {"type": "json_object"}, body
+    for invented in ("reasoning_effort", "thinking", "reasoning"):
+        assert invented not in body, body
+    assert "logprobs" not in body, body
     _clear_pair_memos(provider, model)
 
 
@@ -954,6 +990,79 @@ def test_native_documented_switch_rejection_is_dropped_once_and_memoized(
     assert "reasoning_effort" not in bodies[2], bodies[2]
     assert "tools" not in bodies[2], bodies[2]
     assert bodies[2].get("response_format") == {"type": "json_object"}, bodies[2]
+    _clear_pair_memos(provider, model)
+
+
+def test_flash_documented_thinking_switch_rejection_is_dropped_once_and_memoized(
+        monkeypatch):
+    """An explicit provider 400 for the Flash thinking parameter recovers once.
+
+    The 2026-12-15 Flash declaration sends {"thinking": {"type": "disabled"}}
+    only on explicit disable_reasoning=True structured calls. If the provider
+    explicitly rejects that thinking parameter with HTTP 400, recovery drops
+    the switch, retries a changed JSON payload without it, and memoizes the
+    pair so the deterministic rejection is not paid again.
+    """
+    monkeypatch.setenv("ATOM_SC_SOFT", "true")
+    provider, model = "opencode-go", "deepseek-v4.1-flash"
+    _clear_pair_memos(provider, model)
+    messages = [
+        {"role": "system", "content": "You return only JSON."},
+        {"role": "user", "content": "first user turn"},
+        {"role": "assistant", "content": "prior assistant answer"},
+        {"role": "user", "content": "second user turn"},
+    ]
+    bodies: list[dict] = []
+
+    def _responder(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        if body.get("thinking") is not None:
+            return _error(
+                400,
+                "Unrecognized request argument supplied: thinking")
+        assert "tools" not in body, body
+        assert body.get("response_format") == {"type": "json_object"}, body
+        assert "reasoning_effort" not in body, body
+        assert "reasoning" not in body, body
+        assert "logprobs" not in body, body
+        return httpx.Response(200, json=_completion_body(
+            body, {"value": "flash-switch-retry-ok"}, model))
+
+    handler = _handler_for(provider, model, _responder)
+    result = _call(handler, disable_reasoning=True, messages=messages)
+    assert isinstance(result, _WireProbe), result
+    assert result.value == "flash-switch-retry-ok"
+    assert len(bodies) == 2, bodies
+    assert bodies[0].get("thinking") == {"type": "disabled"}, bodies[0]
+    assert bodies[0].get("response_format") == {
+        "type": "json_object"}, bodies[0]
+    assert "tools" not in bodies[0], bodies[0]
+    assert "logprobs" not in bodies[0], bodies[0]
+    assert "thinking" not in bodies[1], bodies[1]
+    assert bodies[1].get("response_format") == {
+        "type": "json_object"}, bodies[1]
+    assert "tools" not in bodies[1], bodies[1]
+    assert "logprobs" not in bodies[1], bodies[1]
+    from core.llm import byok_handler as bh
+    assert f"{provider}/{model}" in bh._THINKING_SWITCH_UNSUPPORTED
+    # Full ordered history survives both the first request and the recovery.
+    for body in bodies:
+        wire_messages = body.get("messages") or []
+        roles = [m.get("role") for m in wire_messages
+                 if isinstance(m, dict)]
+        assert roles == ["system", "user", "assistant", "user"], roles
+
+    # The memo prevents paying the same deterministic 400 again, and the
+    # handler starts in the supported JSON protocol without the switch.
+    result2 = _call(handler, disable_reasoning=True, messages=messages)
+    assert isinstance(result2, _WireProbe), result2
+    assert len(bodies) == 3, bodies
+    assert "thinking" not in bodies[2], bodies[2]
+    assert "tools" not in bodies[2], bodies[2]
+    assert bodies[2].get("response_format") == {
+        "type": "json_object"}, bodies[2]
+    assert "logprobs" not in bodies[2], bodies[2]
     _clear_pair_memos(provider, model)
 
 
