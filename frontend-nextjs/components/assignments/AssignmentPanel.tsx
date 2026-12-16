@@ -1968,9 +1968,30 @@ export function AssignmentPanel({
     setFormulaOutputUnit("");
   }, [formulaSourceKey]);
 
+  const [planningFailure, setPlanningFailure] = useState<{
+    draft: typeof startDraft;
+    message: string;
+  } | null>(null);
+  const planningFailureAlertRef = useRef<HTMLDivElement>(null);
+  const lastFocusedFailureRef = useRef<typeof planningFailure>(null);
+
+  useEffect(() => {
+    if (!planningFailure || pendingLaunch || busy) {
+      return;
+    }
+    const alert = planningFailureAlertRef.current;
+    if (!alert || lastFocusedFailureRef.current === planningFailure) {
+      return;
+    }
+    lastFocusedFailureRef.current = planningFailure;
+    alert.focus();
+    alert.scrollIntoView?.({ block: "nearest" });
+  }, [planningFailure, pendingLaunch, busy]);
+
   const start = async () => {
     setBusy(true);
     setError(null);
+    setPlanningFailure(null);
     try {
       if (!launchReady || pendingLaunch) {
         throw new Error("Check the original submission before starting another task.");
@@ -2135,6 +2156,11 @@ export function AssignmentPanel({
             if (discarded.cancelled === true) {
               finishLaunchIntent(intent);
               setPendingLaunch(null);
+              setPlanningFailure({
+                draft: startDraft,
+                message: userFacingError(err, "No records were read."),
+              });
+              return;
             }
           }
           throw err;
@@ -3897,6 +3923,32 @@ export function AssignmentPanel({
             </p>
           </div>
         </details>
+        {planningFailure &&
+          planningFailure.draft === startDraft &&
+          !pendingLaunch &&
+          !busy && (
+            <div
+              role="alert"
+              ref={planningFailureAlertRef}
+              tabIndex={-1}
+              className="mb-3 break-words rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+            >
+              <p>{planningFailure.message}</p>
+              <p className="mt-1">
+                <a
+                  href="/settings/ai"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium underline underline-offset-2"
+                >
+                  Open AI Settings (new tab)
+                </a>
+              </p>
+              <p className="mt-1">
+                Your draft stays here. Return after choosing a model.
+              </p>
+            </div>
+          )}
         <Button
           size="sm"
           disabled={
