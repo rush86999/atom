@@ -192,10 +192,13 @@ class _FakeLLM:
         self.stream_calls = []
         self.generate_calls = []
         self.handler = MagicMock()
+        self._get_handler = MagicMock(return_value=self.handler)
         self.handler.analyze_query_complexity.return_value = (
             QueryComplexity.SIMPLE)
         self.handler.get_optimal_provider = AsyncMock(
             return_value=("scripted", "scripted-model"))
+        self.handler.get_ranked_providers = AsyncMock(
+            return_value=[("scripted", "scripted-model")])
         self.handler.get_fallback_routes.return_value = []
         self.handler._last_used_provider = "scripted"
         self.handler._last_used_model = "scripted-model"
