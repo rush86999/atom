@@ -264,12 +264,17 @@ def _complete_payload(entries, **overrides):
 
 
 def _probe_with_payload(client, manager, configured_model, payload,
-                        provider_id="openai"):
-    manager.providers[provider_id] = SimpleNamespace(model=configured_model)
+                        provider_id="openai", bundled_model_id=None):
+    provider = SimpleNamespace(model=configured_model)
+    if bundled_model_id is not None:
+        provider.bundled_model_id = bundled_model_id
+    manager.providers[provider_id] = provider
     with patch("core.llm.byok_handler.BYOKHandler") as handler_cls:
         model_client = Mock()
         model_client.models.list.return_value = payload
         handler_cls.return_value.clients = {provider_id: model_client}
+        handler_cls.return_value.provider_policy = SimpleNamespace(
+            revision="rev-test")
         response = client.post(f"/api/ai/providers/{provider_id}/test")
     return response
 
@@ -871,6 +876,234 @@ class TestProviderCatalogueProbe:
             client, manager, "model-2", _SdkPage(False)
         ).json()["data"]
         assert terminal["configured_model_available"] is False
+
+
+# =============================================================================
+# Test Class: Catalogue-only starter suggestion
+# =============================================================================
+
+class TestStarterSuggestion:
+    @staticmethod
+    def _patch(monkeypatch, scores, evidence=None):
+        import core.benchmarks as benchmarks
+        import core.llm.capability_profiles as capability_profiles
+
+        monkeypatch.setattr(
+            benchmarks, "MODEL_QUALITY_SCORES", scores, raising=False)
+        calls = {}
+
+        def fake_load(profile, **kwargs):
+            calls["profile"] = profile
+            calls["kwargs"] = kwargs
+            return evidence or {}
+
+        monkeypatch.setattr(
+            capability_profiles, "load_feedback_evidence", fake_load)
+        return calls
+
+    def test_unconfigured_complete_catalogue_suggests_stronger_sixth(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [_model_entry(f"chat-{i}") for i in range(1, 7)]
+        scores = {f"chat-{i}": 84 for i in range(1, 6)}
+        scores["chat-6"] = 99
+        calls = self._patch(monkeypatch, scores)
+
+        data = _probe_with_payload(
+            client, manager, "", _complete_payload(entries)
+        ).json()["data"]
+
+        assert data["starter_suggestion"] == "chat-6"
+        assert data["sample_models"] == [f"chat-{i}" for i in range(1, 6)]
+        assert calls["profile"].name == "employee_adaptive_planning"
+        assert calls["kwargs"] == {
+            "workspace_id": "w-1",
+            "tenant_id": "t-1",
+            "policy_revision": "rev-test",
+        }
+
+    def test_suggestion_ignores_excluded_and_placeholder_ids(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [
+            _model_entry("auto"),
+            _model_entry("text-embedding-3-large"),
+            {"id": "private-embed-99", "mode": "embedding"},
+            _model_entry("chat-ok"),
+        ]
+        self._patch(monkeypatch, {
+            "auto": 100,
+            "text-embedding-3-large": 99,
+            "private-embed-99": 99,
+            "chat-ok": 88,
+        })
+
+        data = _probe_with_payload(
+            client, manager, "", _complete_payload(entries)
+        ).json()["data"]
+
+        assert data["starter_suggestion"] == "chat-ok"
+        assert data["sample_models"] == ["chat-ok"]
+
+    def test_unqualified_catalogue_has_no_suggestion(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        self._patch(monkeypatch, {"chat-low": 50})
+
+        data = _probe_with_payload(
+            client, manager, "", _complete_payload([_model_entry("chat-low")])
+        ).json()["data"]
+
+        assert "starter_suggestion" not in data
+        assert data["starter_selection_required"] is True
+
+    def test_bundled_model_gets_suggestion_and_keeps_configured_fields(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [_model_entry("chat-1"), _model_entry("chat-strong")]
+        self._patch(monkeypatch, {"chat-1": 80, "chat-strong": 99})
+
+        data = _probe_with_payload(
+            client, manager, "chat-1", _complete_payload(entries),
+            bundled_model_id="chat-1",
+        ).json()["data"]
+
+        assert data["starter_bundled_model"] is True
+        assert data["starter_suggestion"] == "chat-strong"
+        assert data["configured_model_sample_eligible"] is True
+        assert data["configured_model_available"] is True
+        assert "starter_selection_required" not in data
+
+    def test_changed_bundled_model_remains_configured(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [_model_entry("chat-1"), _model_entry("chat-strong")]
+        self._patch(monkeypatch, {"chat-1": 80, "chat-strong": 99})
+
+        data = _probe_with_payload(
+            client, manager, "chat-strong", _complete_payload(entries),
+            bundled_model_id="chat-1",
+        ).json()["data"]
+
+        assert "starter_bundled_model" not in data
+        assert "starter_suggestion" not in data
+        assert "starter_selection_required" not in data
+        assert data["configured_model_sample_eligible"] is True
+        assert data["configured_model_available"] is True
+
+    def test_bundled_model_without_suitable_candidate_requires_selection(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        self._patch(monkeypatch, {"chat-low": 50})
+
+        data = _probe_with_payload(
+            client, manager, "chat-low",
+            _complete_payload([_model_entry("chat-low")]),
+            bundled_model_id="chat-low",
+        ).json()["data"]
+
+        assert data["starter_bundled_model"] is True
+        assert "starter_suggestion" not in data
+        assert data["starter_selection_required"] is True
+
+    def test_incomplete_catalogue_requires_selection(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [_model_entry(f"chat-{i}") for i in range(1, 7)]
+        self._patch(monkeypatch, {"chat-6": 99})
+
+        data = _probe_with_payload(
+            client, manager, "",
+            _complete_payload(entries, has_more=True, next_page="next"),
+        ).json()["data"]
+
+        assert "starter_suggestion" not in data
+        assert data["starter_selection_required"] is True
+
+    def test_scoped_failed_evidence_skips_suggested_route(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [_model_entry("chat-strong"), _model_entry("chat-next")]
+        evidence = {"openai/chat-strong": {
+            "samples": 3, "successes": 0, "retries": 0,
+            "unsafe_failures": 0, "last_failure_kind": "semantic_failure",
+        }}
+        calls = self._patch(
+            monkeypatch, {"chat-strong": 99, "chat-next": 88}, evidence)
+
+        data = _probe_with_payload(
+            client, manager, "", _complete_payload(entries)
+        ).json()["data"]
+
+        assert data["starter_suggestion"] == "chat-next"
+        assert calls["kwargs"] == {
+            "workspace_id": "w-1",
+            "tenant_id": "t-1",
+            "policy_revision": "rev-test",
+        }
+
+    def test_passing_measured_evidence_outranks_prior(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [_model_entry("chat-prior"), _model_entry("chat-measured")]
+        evidence = {"openai/chat-measured": {
+            "samples": 5, "successes": 5, "retries": 0,
+            "unsafe_failures": 0, "last_failure_kind": "",
+        }}
+        self._patch(
+            monkeypatch, {"chat-prior": 99, "chat-measured": 88}, evidence)
+
+        data = _probe_with_payload(
+            client, manager, "", _complete_payload(entries)
+        ).json()["data"]
+
+        assert data["starter_suggestion"] == "chat-measured"
+
+    def test_configured_model_gets_no_suggestion(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        self._patch(monkeypatch, {"chat-1": 80, "chat-strong": 99})
+
+        data = _probe_with_payload(
+            client, manager, "other-model",
+            _complete_payload([
+                _model_entry("chat-1"), _model_entry("chat-strong"),
+            ]),
+        ).json()["data"]
+
+        assert "starter_suggestion" not in data
+        assert "starter_bundled_model" not in data
+        assert "starter_selection_required" not in data
+        assert data["configured_model_available"] is False
+
+    def test_suggestion_exception_leaves_catalogue_unchanged(
+            self, catalogue_client, monkeypatch):
+        import core.benchmarks as benchmarks
+        import core.llm.capability_profiles as capability_profiles
+
+        client, manager = catalogue_client
+        entries = [_model_entry(f"chat-{i}") for i in range(1, 7)]
+        monkeypatch.setattr(
+            benchmarks, "MODEL_QUALITY_SCORES", {"chat-6": 99},
+            raising=False)
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("feedback unavailable")
+
+        monkeypatch.setattr(
+            capability_profiles, "load_feedback_evidence", boom)
+
+        body = _probe_with_payload(
+            client, manager, "", _complete_payload(entries)
+        ).json()
+        data = body["data"]
+
+        assert body["success"] is True
+        assert "starter_suggestion" not in data
+        assert data["starter_selection_required"] is True
+        assert data["sample_models"] == [f"chat-{i}" for i in range(1, 6)]
+        assert data["model_count"] == 6
+        assert data["configured_model_available"] is None
 
 
 # =============================================================================

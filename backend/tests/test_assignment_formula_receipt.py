@@ -268,6 +268,11 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     assert correction_question["concept"] == "quote_freight"
     assert not any(item["fact_id"] == "freight"
                    for item in after_correction["assignment"]["facts"])
+    stale = client.post(approval_url, json=approval_request)
+    assert stale.status_code == 409, stale.text
+    latest = client.get(f"/api/assignments/{original['run_id']}")
+    assert latest.status_code == 200, latest.text
+    approval_request["expected_task_version"] = latest.json()["task_version"]
     renewed = client.post(approval_url, json=approval_request)
     assert renewed.status_code == 200, renewed.text
     assert renewed.json()["lesson_id"] != lesson_id

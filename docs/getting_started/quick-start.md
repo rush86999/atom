@@ -174,6 +174,17 @@ Open **Settings** to configure your own provider. General chat and model-backed
 features need an available model; the sample does not. Local inference setup
 is described in [Run with Ollama](run-with-ollama.md).
 
+During setup or in **Settings → AI**, check the provider's model list.
+On a fresh installation, Atom can suggest a planning model from the full
+list using exact model scores and available workspace results. If the
+list is incomplete or no scored model qualifies, select one manually.
+Existing model choices take precedence.
+
+Running the optional sample sends a fictional task to the selected provider
+and may incur usage. It checks arithmetic and how the model handles missing
+information. It leaves your default model unchanged. Each real assignment
+still needs its own quality check.
+
 Before delegating real work, try two examples with known answers. Give
 the agent one complete request and one missing an essential fact. Check
 that it completes the first and asks for help on the second. If a local

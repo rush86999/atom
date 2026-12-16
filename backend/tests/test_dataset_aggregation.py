@@ -1361,3 +1361,72 @@ async def test_nl_unknown_roles_require_clarification_then_explicit_mapping(
     assert result["status"] == "partial"
     assert result["subtotals"]["CAD"]["value"] == "20.00"
     assert result["gaps"][0]["identity"] == "0055"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "guidance"),
+    [
+        (
+            "no_suitable_configured_model",
+            ("Settings → AI", "capable model", "workspace admin", "retry"),
+        ),
+        ("deadline_cancelled", ("timed out", "cancelled", "retry")),
+        ("malformed_structured_output", ("could not be used", "retry")),
+        ("provider_failure", ("AI service", "retry")),
+        (None, ("no usable plan", "retry")),
+        ("unexpected_kind", ("no usable plan", "retry")),
+    ],
+)
+async def test_planner_none_returns_safe_deterministic_guidance(
+    tmp_path, monkeypatch, kind, guidance
+):
+    import core.llm.pinned_planning as pp
+    import core.dataset_aggregation as da
+    from core.dataset_aggregation import aggregate_named_dataset
+
+    entries = _entries(tmp_path)
+    secret = "synthetic-provider-diagnostic"
+    captures = []
+
+    async def fake_plan(*args, failure_capture=None, **kwargs):
+        assert failure_capture is not None
+        captures.append((failure_capture, dict(failure_capture)))
+        if kind is not None:
+            failure_capture["kind"] = kind
+        failure_capture["detail"] = secret
+        return None
+
+    async def no_execution(*args, **kwargs):
+        raise AssertionError("executor must not run when the planner returns None")
+
+    monkeypatch.setattr(pp, "pinned_structured_call", fake_plan)
+    monkeypatch.setattr(pp, "resolve_pinned_provider_model", lambda *a, **k: {})
+    monkeypatch.setattr(da, "_execute_selection_plan", no_execution)
+
+    query = (
+        "Look at the PO Register sheet and select the approved rows. "
+        "Calculate total quantity and total value by currency."
+    )
+    first = await aggregate_named_dataset(
+        entries, query, object(), file_name="spreadsheet_job_20261025.xlsx"
+    )
+    second = await aggregate_named_dataset(
+        entries, query, object(), file_name="spreadsheet_job_20261025.xlsx"
+    )
+
+    assert len(captures) == 2
+    assert captures[0][0] is not captures[1][0]
+    assert captures[0][1] == {} and captures[1][1] == {}
+    assert first["status"] == "error"
+    assert first["complete"] is False
+    assert first["answer"] and first["block"]
+    assert first["subtotals"] == {}
+    assert "No total was computed." in first["block"]
+    assert first["answer"] == second["answer"]
+    assert first["block"] == second["block"]
+    for token in guidance:
+        assert token in first["block"]
+    assert secret not in str(first)
+    if kind == "unexpected_kind":
+        assert kind not in first["block"]

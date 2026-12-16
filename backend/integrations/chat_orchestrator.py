@@ -19635,7 +19635,10 @@ class ChatOrchestrator:
                 "data": combined_data,
                 "suggested_actions": suggested_actions[:5],
                 "requires_confirmation": False,
-                "next_steps": _ledger_next_steps or self._generate_next_steps(intent_analysis, feature_responses),
+                "next_steps": _ledger_next_steps or (
+                    [] if self._is_no_action_instruction(message)
+                    else self._generate_next_steps(
+                        intent_analysis, feature_responses)),
                 "timestamp": datetime.now().isoformat(),
                 "model": used_model,
                 "provider": used_provider,
@@ -28357,7 +28360,21 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                        if _tool_block
                        and _tool_block != miss_handoff_block
                        else ""))
-            if _tool_block:
+            from core.chat_tool_planner import explicit_prior_inputs_excluded
+
+            if explicit_prior_inputs_excluded(message):
+                messages.append({
+                    "role": "system",
+                    "content": (
+                        "The user excluded earlier inputs. Use only inputs in the "
+                        "current request. If any required input is missing, respond "
+                        "with one direct question for the missing information and "
+                        "stop. Do not supply examples, defaults, hypothetical results "
+                        "or a provisional answer. Preserve governing policies and "
+                        "approval obligations."
+                    ),
+                })
+            elif _tool_block:
                 # RECENT USER REQUESTS, and THE ASSISTANT TURNS THAT SUCCEEDED.
                 #
                 # Two defects here, both RCA 2026-09-17 finding 1:
@@ -35511,6 +35528,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
 
     async def _analyze_intent(self, message: str, session: Dict) -> Dict[str, Any]:
         """Analyze user intent using AI NLP engine"""
+        if ChatOrchestrator._is_no_action_instruction(message):
+            return self._fallback_intent_analysis(message)
         try:
             if "nlp" in self.ai_engines:
                 nlp_result = await self.ai_engines["nlp"].parse_command(message)

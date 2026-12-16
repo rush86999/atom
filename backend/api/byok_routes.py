@@ -1,12 +1,13 @@
 import hashlib
 import json
 import logging
+import math
 import os
 import secrets
 import threading
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -142,6 +143,7 @@ class AIProviderConfig:
     is_active: bool = True
     requires_encryption: bool = True
     reasoning_level: int = 1  # 1=Low, 2=Medium, 3=High, 4=Very High
+    bundled_model_id: Optional[str] = None
 
     def __post_init__(self):
         if self.supported_tasks is None:
@@ -642,6 +644,7 @@ class BYOKManager:
         
         for provider in defaults:
             if provider.id not in self.providers:
+                provider.bundled_model_id = provider.model
                 self.providers[provider.id] = provider
         
         # Save defaults
@@ -1664,6 +1667,86 @@ def _configured_model_availability(
     return None
 
 
+def _catalogue_starter_suggestion(
+    provider_id: str,
+    catalogue: Dict[str, Any],
+    *,
+    workspace_id: str,
+    tenant_id: str,
+    policy_revision: Any,
+) -> Optional[str]:
+    from core.benchmarks import MODEL_QUALITY_SCORES
+    from core.llm.capability_profiles import (
+        get_profile,
+        load_feedback_evidence,
+        select_profile_candidates,
+    )
+
+    if not isinstance(MODEL_QUALITY_SCORES, Mapping):
+        return None
+    excluded_ids = catalogue.get("excluded_ids", set())
+    candidates: List[Dict[str, Any]] = []
+    for index, model_id in enumerate(catalogue.get("ids", [])):
+        if model_id in excluded_ids:
+            continue
+        if _is_placeholder_model_target(model_id):
+            continue
+        if _is_known_non_chat_model_id(model_id):
+            continue
+        if model_id not in MODEL_QUALITY_SCORES:
+            continue
+        raw_quality = MODEL_QUALITY_SCORES[model_id]
+        if isinstance(raw_quality, bool):
+            continue
+        try:
+            quality = float(raw_quality)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(quality):
+            continue
+        candidates.append({
+            "provider": provider_id,
+            "model": model_id,
+            "quality": quality,
+            "evidence_order": index,
+        })
+    if not candidates:
+        return None
+
+    profile = get_profile("employee_adaptive_planning")
+    evidence = load_feedback_evidence(
+        profile,
+        workspace_id=workspace_id,
+        tenant_id=tenant_id,
+        policy_revision=policy_revision,
+    )
+    selection = select_profile_candidates(
+        profile, candidates, evidence=evidence, preference="quality")
+    if not isinstance(selection, Mapping) or (
+            selection.get("outcome") != "selected"):
+        return None
+    ranked = [
+        candidate for candidate in (selection.get("ranked") or [])
+        if isinstance(candidate, Mapping)
+    ]
+    if not ranked:
+        return None
+    eligible_models = {candidate["model"] for candidate in candidates}
+    # Passing measured evidence outranks prior-only routes; select's quality
+    # ordering and stable catalogue order break ties within each group.
+    for candidate in ranked:
+        model = candidate.get("model")
+        if (model in eligible_models
+                and candidate.get("expected_success") is not None
+                and candidate.get("evidence_state") == "measured"):
+            return str(model)
+    for candidate in ranked:
+        model = candidate.get("model")
+        if model in eligible_models:
+            return str(model)
+    return None
+
+
 @router.post("/api/ai/providers/{provider_id}/test")
 async def test_provider_key(
     provider_id: str,
@@ -1704,9 +1787,12 @@ async def test_provider_key(
         def _probe() -> Dict[str, Any]:
             from core.llm.byok_handler import BYOKHandler
 
+            workspace_id = (
+                getattr(current_user, "workspace_id", None) or "default")
+            tenant_id = tenant.id
             handler = BYOKHandler(
-                workspace_id=getattr(current_user, "workspace_id", None) or "default",
-                tenant_id=tenant.id,
+                workspace_id=workspace_id,
+                tenant_id=tenant_id,
                 user_id=getattr(current_user, "id", None),
             )
             client = handler.clients.get(provider_id)
@@ -1716,7 +1802,11 @@ async def test_provider_key(
             catalogue = _inspect_model_catalogue(models)
             configured_model = _coerce_catalogue_model_id(
                 getattr(provider, "model", None))
-            return {
+            bundled_model_id = getattr(provider, "bundled_model_id", None)
+            bundled_match = bool(
+                configured_model
+                and configured_model == bundled_model_id)
+            result = {
                 "ok": True,
                 "sample_models": catalogue["sample_models"],
                 "model_count": catalogue["model_count"],
@@ -1731,6 +1821,32 @@ async def test_provider_key(
                 "configured_model_available": _configured_model_availability(
                     getattr(provider, "model", None), catalogue),
             }
+            if bundled_match:
+                result["starter_bundled_model"] = True
+            starter_eligible = configured_model is None or bundled_match
+            if starter_eligible and catalogue["complete"]:
+                try:
+                    policy = getattr(handler, "provider_policy", None)
+                    revision = (
+                        getattr(policy, "revision", "")
+                        if policy is not None else "")
+                    suggestion = _catalogue_starter_suggestion(
+                        provider_id,
+                        catalogue,
+                        workspace_id=str(workspace_id),
+                        tenant_id=str(tenant_id),
+                        policy_revision=revision if revision is not None else "",
+                    )
+                    if suggestion:
+                        result["starter_suggestion"] = suggestion
+                except Exception as exc:  # noqa: BLE001 — advice only
+                    logger.debug(
+                        "Starter suggestion skipped for %s: %s",
+                        provider_id, exc)
+            if (starter_eligible and catalogue["sample_models"]
+                    and not result.get("starter_suggestion")):
+                result["starter_selection_required"] = True
+            return result
 
         # Bound the check at the HTTP boundary. The thread may finish later
         # (the SDK call is not cancellable here) but the UI/API cannot hang

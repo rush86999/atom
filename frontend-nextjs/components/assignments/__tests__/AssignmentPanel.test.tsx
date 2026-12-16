@@ -6840,6 +6840,46 @@ test("assignment review shows the workbook formula and inputs", async () => {
   expect(proof).toHaveTextContent("Cell: B2 · Role: reference · Value: 0.6");
   expect(proof).toHaveTextContent("Cell: M4 · Role: input · Value: 165");
   expect(proof).toHaveTextContent("revision-1");
+  expect(proof).not.toHaveTextContent("Stored workbook value");
+});
+
+test("assignment review displays a stored zero workbook value", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.steps[0].formula_proof = {
+    cell: "Rates!R4",
+    formula: "=$B$2*M4",
+    computation: "12.0",
+    cached_value: "0",
+    workbook_revision: "revision-1",
+    dependencies: [],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-formula-proof-doc");
+  fireEvent.click(within(proof).getByText("Formula source"));
+  expect(proof).toHaveTextContent("Computed value: 12.0");
+  expect(proof).toHaveTextContent("Stored workbook value: 0");
+});
+
+test("assignment review shows differing stored and recomputed strings verbatim", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.assignment.steps[0].formula_proof = {
+    cell: "Rates!R4",
+    formula: "=$B$2*M4",
+    computation: "0.30000000000000004",
+    cached_value: "0.3",
+    workbook_revision: "revision-1",
+    dependencies: [],
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-formula-proof-doc");
+  fireEvent.click(within(proof).getByText("Formula source"));
+  expect(proof).toHaveTextContent("Computed value: 0.30000000000000004");
+  expect(proof).toHaveTextContent("Stored workbook value: 0.3");
+  expect(proof).toHaveTextContent("Atom uses the computed value for calculations.");
 });
 
 
@@ -7300,4 +7340,416 @@ test("result shows reviewed inventory quantity audit beside the freight receipt"
   expect(quantity).toHaveTextContent("no external effect");
   expect(quantity.textContent).not.toMatch(
     /purchase|place an order|order now/i);
+});
+
+test("employee catalog quote guided freight and before-tax checkbox build teaching terms and reset after launch", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "guided-prices",
+    sheet: "Prices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "guided-1",
+    source_version: "v1",
+    columns: ["Item", "Price"],
+    numeric_columns: ["Price"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey("guided-prices", "Prices", "onedrive", "guided-1"),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote with guided freight and before-tax confirmation" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "2" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "selling" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.click(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency"));
+
+  const freight = screen.getByTestId("assignment-catalog-quote-freight");
+  const beforeTax = screen.getByTestId(
+    "assignment-catalog-quote-before-tax");
+  expect(freight).toHaveValue("");
+  expect(beforeTax).not.toBeChecked();
+  fireEvent.change(freight, { target: { value: "20.50" } });
+  fireEvent.click(beforeTax);
+
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const calls = (apiClient.post as jest.Mock).mock.calls;
+  const body = calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.teaching_terms).toEqual({
+    currency: "USD",
+    freight: "20.50",
+    tax_basis: "none",
+  });
+  expect(body.confirmed_price_currency).toBe("USD");
+  expect(body.quote_lines).toEqual([{
+    item_id: "WIDGET-1",
+    quantity: "2",
+    unit: "each",
+    price_basis: "selling",
+    pack_size: "1",
+    currency: "USD",
+  }]);
+  expect(body.quote_lines[0]).not.toHaveProperty("unit_price");
+
+  const employeeDecides = screen.getByTestId(
+    "assignment-employee-decides-checkbox");
+  await waitFor(() => expect(employeeDecides).not.toBeChecked());
+  fireEvent.click(employeeDecides);
+
+  const catalogToggle = await screen.findByTestId(
+    "assignment-employee-catalog-quote");
+  await waitFor(() => expect(catalogToggle).not.toBeChecked());
+  fireEvent.click(catalogToggle);
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-catalog-quote-freight")).toHaveValue(""));
+  expect(screen.getByTestId("assignment-catalog-quote-before-tax"))
+    .not.toBeChecked();
+});
+
+test("employee catalog quote freight validation accepts zero and omits tax basis when unchecked", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "validated-prices",
+    sheet: "Prices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "validated-1",
+    source_version: "v1",
+    columns: ["Item", "Price"],
+    numeric_columns: ["Price"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey(
+        "validated-prices", "Prices", "onedrive", "validated-1",
+      ),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote with a validated freight amount" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "selling" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.click(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency"));
+
+  const start = screen.getByTestId("assignment-start-button");
+  const freight = screen.getByTestId("assignment-catalog-quote-freight");
+  await waitFor(() => expect(start).toBeEnabled());
+  for (const invalid of ["-1", "1.234", "abc", "1.", ".5", "1e2"]) {
+    fireEvent.change(freight, { target: { value: invalid } });
+    expect(start).toBeDisabled();
+    expect(screen.getByTestId("assignment-catalog-quote-freight-error"))
+      .toHaveTextContent("nonnegative amount");
+  }
+
+  fireEvent.change(freight, { target: { value: "0" } });
+  expect(screen.queryByTestId("assignment-catalog-quote-freight-error"))
+    .not.toBeInTheDocument();
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const calls = (apiClient.post as jest.Mock).mock.calls;
+  const body = calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.teaching_terms).toEqual({
+    currency: "USD",
+    freight: "0",
+  });
+  expect(body.teaching_terms).not.toHaveProperty("tax_basis");
+});
+
+test("employee catalog quote blank guided terms omit freight and tax assumptions", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "blank-prices",
+    sheet: "Prices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "blank-1",
+    source_version: "v1",
+    columns: ["Item", "Price"],
+    numeric_columns: ["Price"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey("blank-prices", "Prices", "onedrive", "blank-1"),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote leaving freight and tax terms blank" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "selling" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.click(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency"));
+
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(screen.getByTestId("assignment-catalog-quote-freight"))
+    .toHaveValue("");
+  expect(screen.getByTestId("assignment-catalog-quote-before-tax"))
+    .not.toBeChecked();
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const calls = (apiClient.post as jest.Mock).mock.calls;
+  const body = calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.teaching_terms).toBeUndefined();
+});
+
+test("employee catalog quote blocks mixing guided terms with Advanced JSON and preserves arbitrary JSON", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "json-prices",
+    sheet: "Prices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "json-1",
+    source_version: "v1",
+    columns: ["Item", "Price"],
+    numeric_columns: ["Price"],
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey("json-prices", "Prices", "onedrive", "json-1"),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote using custom Advanced teaching terms JSON" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "selling" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.click(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency"));
+
+  const advancedSummary = screen.getByText("Advanced terms (optional)");
+  expect(advancedSummary.closest("details")).not.toBeNull();
+  fireEvent.click(advancedSummary);
+  const jsonInput = screen.getByTestId("assignment-teaching-terms-input");
+  fireEvent.change(jsonInput, {
+    target: { value: '{"currency":"EUR","custom":["keep"]}' },
+  });
+
+  const start = screen.getByTestId("assignment-start-button");
+  const freight = screen.getByTestId("assignment-catalog-quote-freight");
+  const beforeTax = screen.getByTestId(
+    "assignment-catalog-quote-before-tax");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.change(freight, { target: { value: "5" } });
+  expect(screen.getByTestId("assignment-guided-terms-mix-error"))
+    .toHaveTextContent("cannot be combined");
+  expect(start).toBeDisabled();
+  fireEvent.click(start);
+  expect(apiClient.post).not.toHaveBeenCalled();
+
+  fireEvent.change(freight, { target: { value: "" } });
+  fireEvent.click(beforeTax);
+  expect(screen.getByTestId("assignment-guided-terms-mix-error"))
+    .toHaveTextContent("cannot be combined");
+  expect(start).toBeDisabled();
+  fireEvent.click(start);
+  expect(apiClient.post).not.toHaveBeenCalled();
+
+  fireEvent.click(beforeTax);
+  expect(screen.queryByTestId("assignment-guided-terms-mix-error"))
+    .not.toBeInTheDocument();
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const calls = (apiClient.post as jest.Mock).mock.calls;
+  const body = calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.teaching_terms).toEqual({
+    currency: "EUR",
+    custom: ["keep"],
+  });
+  expect(body.confirmed_price_currency).toBe("USD");
+});
+
+test("employee catalog quote clears guided freight and before-tax fields on source, currency, catalog mode, and employee mode changes", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "reset-a",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "reset-a",
+      source_version: "v1",
+      columns: ["Item", "Price"],
+      numeric_columns: ["Price"],
+    },
+    {
+      dataset_name: "reset-b",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "reset-b",
+      source_version: "v1",
+      columns: ["Item", "Price"],
+      numeric_columns: ["Price"],
+    },
+  ]);
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey("reset-a", "Prices", "onedrive", "reset-a"),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote that must clear guided terms on input changes" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-freight"), {
+    target: { value: "12.50" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-catalog-quote-before-tax"));
+  expect(screen.getByTestId("assignment-catalog-quote-before-tax"))
+    .toBeChecked();
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "eur" },
+  });
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-catalog-quote-freight")).toHaveValue(""));
+  expect(screen.getByTestId("assignment-catalog-quote-before-tax"))
+    .not.toBeChecked();
+
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-freight"), {
+    target: { value: "7" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-catalog-quote-before-tax"));
+  fireEvent.click(screen.getByTestId("assignment-source-checkbox-reset-b"));
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-catalog-quote-freight")).toHaveValue(""));
+  expect(screen.getByTestId("assignment-catalog-quote-before-tax"))
+    .not.toBeChecked();
+
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-freight"), {
+    target: { value: "7" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-catalog-quote-before-tax"));
+  const catalogToggle = screen.getByTestId(
+    "assignment-employee-catalog-quote");
+  fireEvent.click(catalogToggle);
+  await waitFor(() => expect(catalogToggle).not.toBeChecked());
+  fireEvent.click(catalogToggle);
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-catalog-quote-freight")).toHaveValue(""));
+  expect(screen.getByTestId("assignment-catalog-quote-before-tax"))
+    .not.toBeChecked();
+
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-freight"), {
+    target: { value: "9" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-catalog-quote-before-tax"));
+  const employeeToggle = screen.getByTestId(
+    "assignment-employee-decides-checkbox");
+  fireEvent.click(employeeToggle);
+  fireEvent.click(employeeToggle);
+  const catalogToggleAfterEmployee = screen.getByTestId(
+    "assignment-employee-catalog-quote") as HTMLInputElement;
+  if (!catalogToggleAfterEmployee.checked) {
+    fireEvent.click(catalogToggleAfterEmployee);
+  }
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-catalog-quote-freight")).toHaveValue(""));
+  expect(screen.getByTestId("assignment-catalog-quote-before-tax"))
+    .not.toBeChecked();
 });

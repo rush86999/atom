@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from decimal import Decimal, InvalidOperation
-from typing import Any, Dict, Mapping
+import math
+import sys
+from decimal import Decimal, DecimalException
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 from openpyxl.utils import get_column_letter
 
@@ -14,6 +16,51 @@ from core.xlsx_openpyxl_compat import openpyxl_compatible_bytes
 
 class FormulaEvidenceError(ValueError):
     """The workbook could not supply independent formula evidence."""
+
+
+_APPROXIMATE_TOLERANCE = Decimal("1e-12")
+
+
+def _finite_decimal(raw: Any) -> Optional[Decimal]:
+    try:
+        value = Decimal(raw)
+    except (DecimalException, TypeError, ValueError, OverflowError):
+        return None
+    return value if value.is_finite() else None
+
+
+def _cached_value_agrees(cached: Any, computed: Decimal) -> Tuple[bool, bool]:
+    """Return whether values agree, and whether the bounded fallback was used."""
+    cached_decimal = _finite_decimal(cached)
+    computed_decimal = _finite_decimal(computed)
+    if cached_decimal is None or computed_decimal is None:
+        return False, False
+    if cached_decimal == computed_decimal:
+        return True, False
+    if cached_decimal.is_zero() or computed_decimal.is_zero():
+        return False, False
+    if (cached_decimal > 0) != (computed_decimal > 0):
+        return False, False
+    try:
+        if abs(cached_decimal - computed_decimal) > _APPROXIMATE_TOLERANCE:
+            return False, False
+    except DecimalException:
+        return False, False
+    try:
+        cached_float = float(cached_decimal)
+        computed_float = float(computed_decimal)
+    except (DecimalException, TypeError, ValueError, OverflowError):
+        return False, False
+    if not (math.isfinite(cached_float) and math.isfinite(computed_float)):
+        return False, False
+    if (cached_float == 0.0 or computed_float == 0.0
+            or abs(cached_float) < sys.float_info.min
+            or abs(computed_float) < sys.float_info.min):
+        return False, False
+    if (cached_float == computed_float
+            or cached_float == math.nextafter(computed_float, cached_float)):
+        return True, True
+    return False, False
 
 
 def workbook_formula_evidence(
@@ -38,11 +85,9 @@ def workbook_formula_evidence(
     value = result.value
     if result.status != "computed" or value is None or not value.is_finite():
         raise FormulaEvidenceError("The formula could not be recomputed from its inputs.")
+    approximate = False
     if cached not in (None, ""):
-        try:
-            agrees = Decimal(cached) == value
-        except InvalidOperation:
-            agrees = False
+        agrees, approximate = _cached_value_agrees(cached, value)
         if not agrees:
             raise FormulaEvidenceError("The formula disagrees with the stored workbook value.")
     return {
@@ -50,6 +95,7 @@ def workbook_formula_evidence(
         "formula": formula,
         "computation": str(value),
         "cached_value": result.cached_value,
+        "approximate_cached_match": approximate,
         "dependencies": [dependency.to_dict() for dependency in result.dependencies],
         "steps": result.steps,
         "workbook_revision": revision,
