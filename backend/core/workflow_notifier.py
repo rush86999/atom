@@ -244,10 +244,16 @@ class WorkflowNotifier:
         
         # Send Email notification
         if settings.email_enabled and settings.email_recipients:
+            custom_failure_message = getattr(settings, "custom_failure_message", None)
+            email_body = custom_failure_message or (
+                f"Workflow {workflow_name} failed.\n\n"
+                f"Execution ID: {execution_id}\n\n"
+                "Open the run in Atom to review the failure details."
+            )
             await self._send_email(
                 recipients=settings.email_recipients,
                 subject=f"❌ Workflow Failed: {workflow_name}",
-                body=message.replace("*", "").replace("`", "")
+                body=email_body
             )
     
     async def notify_paused(
@@ -300,7 +306,11 @@ class WorkflowNotifier:
             await self._send_email(
                 recipients=settings.email_recipients,
                 subject=f"⏸️ Workflow Paused: {workflow_name}",
-                body=message.replace("*", "").replace("`", "")
+                body=(
+                    f"Workflow {workflow_name} is paused and needs input.\n\n"
+                    f"Execution ID: {execution_id}\n\n"
+                    "Open the run in Atom to review details or provide input."
+                )
             )
 
     async def _send_slack(self, channel: str, message: str) -> str:

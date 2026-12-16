@@ -1558,6 +1558,61 @@ class TestWorkflowNotifier:
         assert "Workflow Failed" in email_kwargs["subject"]
         assert "MyWF" in email_kwargs["body"]
 
+    async def test_notify_failure_email_excludes_raw_error_details(self):
+        n = WorkflowNotifier()
+        n._send_slack = AsyncMock()
+        n._send_email = AsyncMock()
+        s = NotificationSettings(email_enabled=True, email_recipients=["x@y.z"])
+        await n.notify_failure("wf", "MyWF", "exec-123", "RAW_ERROR_SECRET_42", s)
+        email_kwargs = n._send_email.await_args.kwargs
+        body = email_kwargs["body"]
+        assert email_kwargs["subject"] == "❌ Workflow Failed: MyWF"
+        assert "MyWF" in body
+        assert "exec-123" in body
+        assert "Atom" in body
+        assert "RAW_ERROR_SECRET_42" not in body
+
+    async def test_notify_failure_email_custom_message_override(self):
+        n = WorkflowNotifier()
+        n._send_slack = AsyncMock()
+        n._send_email = AsyncMock()
+        s = NotificationSettings(
+            email_enabled=True,
+            email_recipients=["x@y.z"],
+            custom_failure_message="Please check the run in Atom manually.",
+        )
+        await n.notify_failure("wf", "MyWF", "exec-456", "RAW_ERROR_SECRET_42", s)
+        email_kwargs = n._send_email.await_args.kwargs
+        assert email_kwargs["body"] == "Please check the run in Atom manually."
+        assert "RAW_ERROR_SECRET_42" not in email_kwargs["body"]
+
+    async def test_notify_paused_email_excludes_internal_details(self):
+        n = WorkflowNotifier()
+        n._send_slack = AsyncMock()
+        n._send_email = AsyncMock()
+        s = NotificationSettings(email_enabled=True, email_recipients=["x@y.z"])
+        await n.notify_paused(
+            "wf",
+            "MyWF",
+            "exec-789",
+            "Waiting on RAW_PAUSE_REASON",
+            step_id="step-1",
+            missing_var="RAW_MISSING_VAR",
+            hitl_action_id="RAW_APPROVAL_ID",
+            settings=s,
+        )
+        email_kwargs = n._send_email.await_args.kwargs
+        body = email_kwargs["body"]
+        assert "Workflow Paused" in email_kwargs["subject"]
+        assert "MyWF" in body
+        assert "exec-789" in body
+        assert "Atom" in body
+        assert "RAW_PAUSE_REASON" not in body
+        assert "RAW_MISSING_VAR" not in body
+        assert "RAW_APPROVAL_ID" not in body
+        assert "step-1" not in body
+        assert "Slack" not in body
+
     async def test_send_slack_no_token(self):
         n = WorkflowNotifier()
         n.slack_token = None
