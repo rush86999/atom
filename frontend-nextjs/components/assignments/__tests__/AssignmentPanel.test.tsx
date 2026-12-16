@@ -5996,7 +5996,10 @@ test("employee opts into exactly one connected read and can clear the choice", a
     path === "/api/assignments/connected-reads" ? { data: { actions: [
       { action, description: "Review a supplier bill", parameters_schema: {
         required: ["bill_id", "receive_ids"],
-        properties: { bill_id: { type: "string" }, receive_ids: { type: "array" } },
+        properties: {
+          bill_id: { type: "string" },
+          receive_ids: { type: "array", title: "Receipt IDs" },
+        },
       } },
       { action: "connected.inventory.get_purchase_order" },
     ] } } : { data: { scope: launchScope } });
@@ -6015,9 +6018,19 @@ test("employee opts into exactly one connected read and can clear the choice", a
   const picker = await screen.findByLabelText("Connected read");
   expect(picker).toHaveValue("");
   await user.selectOptions(picker, action);
-  expect(screen.getByText("receive_ids")).toBeInTheDocument();
+  expect(screen.getByText("Bill ID")).toBeInTheDocument();
+  expect(screen.getByText("Receipt IDs")).toBeInTheDocument();
+  expect(screen.getByText(/one or more/)).toBeInTheDocument();
+  expect(screen.getByText(/exact internal IDs/i)).toBeInTheDocument();
+  const fieldNames = screen.getByText("Field names").closest("details");
+  expect(fieldNames).not.toBeNull();
+  expect(fieldNames).not.toHaveAttribute("open");
+  expect(fieldNames).toHaveTextContent("bill_id");
+  expect(fieldNames).toHaveTextContent("receive_ids");
   await user.click(screen.getByRole("button", { name: "Clear" }));
   expect(picker).toHaveValue("");
+  expect(screen.queryByText("Bill ID")).not.toBeInTheDocument();
+  expect(screen.queryByText("Receipt IDs")).not.toBeInTheDocument();
   await user.selectOptions(picker, action);
   await user.click(screen.getByTestId("assignment-start-button"));
   await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));

@@ -6,6 +6,7 @@ import { apiClient } from "@/lib/api-client";
 
 type ParameterProperty = {
   type?: string;
+  title?: string;
   items?: { type?: string } | Array<{ type?: string }>;
 };
 
@@ -67,15 +68,61 @@ async function fetchConnectedReads(): Promise<ConnectedReadAction[]> {
   return Array.isArray(payload?.actions) ? payload.actions : [];
 }
 
+function fieldWords(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/IDs\b/g, " \uE000")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+    .replace(/\uE000/g, "IDs")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function humanizeFieldName(name: string): string {
+  const words = fieldWords(name);
+  if (words.length === 0) return name;
+  return words
+    .map((word) => {
+      const lower = word.toLowerCase();
+      if (lower === "id") return "ID";
+      if (lower === "ids") return "IDs";
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(" ");
+}
+
+function isIdField(name: string): boolean {
+  return fieldWords(name).some((word) => {
+    const lower = word.toLowerCase();
+    return lower === "id" || lower === "ids";
+  });
+}
+
 function requiredHints(action: ConnectedReadAction | undefined) {
   const schema = action?.parameters_schema;
   const required = Array.isArray(schema?.required) ? schema.required : [];
+  const seen = new Set<string>();
   return required
     .filter((name): name is string => typeof name === "string")
-    .map((name) => ({
-      name,
-      list: schema?.properties?.[name]?.type === "array",
-    }));
+    .filter((name) => {
+      if (seen.has(name)) return false;
+      seen.add(name);
+      return true;
+    })
+    .map((name) => {
+      const property = schema?.properties?.[name];
+      const title =
+        typeof property?.title === "string" ? property.title.trim() : "";
+      const label = title || humanizeFieldName(name);
+      return {
+        name,
+        label,
+        list: property?.type === "array",
+        id: isIdField(name) || isIdField(label),
+      };
+    });
 }
 
 export function ConnectedReadPicker({
@@ -211,17 +258,33 @@ export function ConnectedReadPicker({
                     {selected.description || "No description provided."}
                   </p>
                   {hints.length > 0 ? (
-                    <p id={hintsId}>
-                      Include these fields in the objective:{" "}
-                      {hints.map((hint, index) => (
-                        <span key={hint.name}>
-                          {index > 0 ? ", " : ""}
-                          <code>{hint.name}</code>
-                          {hint.list ? " (list of strings)" : ""}
-                        </span>
-                      ))}
-                      .
-                    </p>
+                    <div id={hintsId} className="flex flex-col gap-1">
+                      <p>
+                        Required fields include{" "}
+                        {hints.map((hint, index) => (
+                          <span key={hint.name}>
+                            {index > 0 ? ", " : ""}
+                            <span>{hint.label}</span>
+                            {hint.list ? " (one or more)" : ""}
+                          </span>
+                        ))}
+                        .
+                      </p>
+                      {hints.some((hint) => hint.id) ? (
+                        <p>Use exact internal IDs where IDs are required.</p>
+                      ) : null}
+                      <details>
+                        <summary className="cursor-pointer">Field names</summary>
+                        <p>
+                          {hints.map((hint, index) => (
+                            <span key={hint.name}>
+                              {index > 0 ? ", " : ""}
+                              <code>{hint.name}</code>
+                            </span>
+                          ))}
+                        </p>
+                      </details>
+                    </div>
                   ) : (
                     <p id={hintsId}>
                       Include the required fields from the selected action in
