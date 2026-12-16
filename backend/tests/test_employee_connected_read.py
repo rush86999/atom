@@ -497,6 +497,13 @@ def test_unlinked_review_arithmetic_survives_retry_in_public_history(
     bill, order = _unlinked_note_sources("valid_plain")
     reads = _patch_reads(monkeypatch, bill=bill, order=order,
                          receipts={"11": _receipt()})
+    expected_sources = [
+        {"kind": "bill", "resource_id": "501", "version": "bill-v1"},
+        {"kind": "purchase_order", "resource_id": "601",
+         "version": "order-v1"},
+        {"kind": "purchase_receive", "resource_id": "11",
+         "version": "receipt-v1-11"},
+    ]
     monkeypatch.setattr(zoho_supplier_review, "normalize_supplier_evidence",
                         lambda *args, **kwargs: {})
     reconcile_calls = []
@@ -528,6 +535,8 @@ def test_unlinked_review_arithmetic_survives_retry_in_public_history(
     stored = {op["operation_id"]: op for op in state["operations"]}
     assert stored[step["operation_id"]]["receipt"]["review_arithmetic"] == (
         VALID_UNLINKED_NOTE)
+    assert stored[step["operation_id"]]["receipt"]["review_sources"] == (
+        expected_sources)
 
     retry = client.post(
         f"/api/assignments/{run_id}/retry/{step['step_id']}",
@@ -548,7 +557,9 @@ def test_unlinked_review_arithmetic_survives_retry_in_public_history(
     assert applied_op["status"] == "applied"
     assert failed_op["receipt"]["review_code"] == "bill_item_unlinked"
     assert failed_op["receipt"]["review_arithmetic"] == VALID_UNLINKED_NOTE
+    assert failed_op["receipt"]["review_sources"] == expected_sources
     assert "review_arithmetic" not in applied_op["receipt"]
+    assert "review_sources" not in applied_op["receipt"]
 
     latest = client.get(f"/api/assignments/{run_id}")
     assert latest.status_code == 200
@@ -558,7 +569,36 @@ def test_unlinked_review_arithmetic_survives_retry_in_public_history(
         step["operation_id"], updated["operation_id"]]
     assert public[0]["review_code"] == "bill_item_unlinked"
     assert public[0]["review_arithmetic"] == VALID_UNLINKED_NOTE
+    assert public[0]["review_sources"] == expected_sources
     assert "review_arithmetic" not in public[1]
+    assert "review_sources" not in public[1]
+
+    from core import assignment_executor
+    malformed_sources = []
+    extra_key = [dict(source) for source in expected_sources]
+    extra_key[0]["provider"] = "not allowed"
+    malformed_sources.append(extra_key)
+    bad_type = [dict(source) for source in expected_sources]
+    bad_type[2]["resource_id"] = 11
+    malformed_sources.append(bad_type)
+    malformed_sources.append([dict(source) for source in expected_sources[:2]])
+    duplicate_receipt = [dict(source) for source in expected_sources]
+    duplicate_receipt.append({
+        "kind": "purchase_receive", "resource_id": "11",
+        "version": "receipt-v1-11"})
+    malformed_sources.append(duplicate_receipt)
+    control_char = [dict(source) for source in expected_sources]
+    control_char[1]["version"] = "order-v1\n"
+    malformed_sources.append(control_char)
+    malformed_sources.append("not-a-list")
+    assert assignment_executor._valid_review_sources(expected_sources) == (
+        expected_sources)
+    for candidate in malformed_sources:
+        assert assignment_executor._valid_review_sources(candidate) is None
+        assert assignment_executor._review_fields(
+            VALID_UNLINKED_NOTE, candidate) == {
+                "review_arithmetic": VALID_UNLINKED_NOTE}
+        assert assignment_executor._review_fields(candidate, expected_sources) == {}
     assert len(reads) == 6
     assert route_env["calls"]["send"] == 0
 

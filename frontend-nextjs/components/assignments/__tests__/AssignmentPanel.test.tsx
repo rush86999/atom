@@ -6765,6 +6765,11 @@ test("shows validated arithmetic for a single failed unlinked read before review
     status: "failed",
     review_code: "bill_item_unlinked",
     review_arithmetic: arithmetic,
+    review_sources: [
+      { kind: "bill", resource_id: "900001", version: "2025-04-17" },
+      { kind: "purchase_order", resource_id: "900002", version: "PO:44/7+v2" },
+      { kind: "purchase_receive", resource_id: "900003", version: "" },
+    ],
   }];
   (getAssignment as jest.Mock).mockResolvedValue(failed);
   render(<AssignmentPanel linkedRunId="run-1" />);
@@ -6778,7 +6783,47 @@ test("shows validated arithmetic for a single failed unlinked read before review
     "Is this a separate charge such as freight, or does the merchandise need an item link? Check the original bill before retrying.",
   )).toBeVisible();
   expect(within(history).getByText(arithmetic)).toBeVisible();
+  const verify = within(history).getByText(/Verify records \(3\)/);
+  const recordsDetails = verify.closest("details")!;
+  expect(recordsDetails).not.toHaveAttribute("open");
+  fireEvent.click(verify);
+  expect(recordsDetails).toHaveAttribute("open");
+  const records = within(recordsDetails).getByRole("list");
+  expect(within(records).getAllByRole("listitem")).toHaveLength(3);
+  expect(within(records).getByText("Bill")).toBeVisible();
+  expect(within(records).getByText("900001")).toBeVisible();
+  expect(within(records).getByText("Version 2025-04-17")).toBeVisible();
+  expect(within(records).getByText("Purchase order")).toBeVisible();
+  expect(within(records).getByText("900002")).toBeVisible();
+  expect(within(records).getByText("Version PO:44/7+v2")).toBeVisible();
+  expect(within(records).getByText("Receipt")).toBeVisible();
+  expect(within(records).getByText("900003")).toBeVisible();
+  expect(within(records).getByText("Version unavailable")).toBeVisible();
   expect(within(history).queryByText(/Review recorded/)).toBeNull();
+});
+
+test("hides malformed review sources while keeping source arithmetic visible", async () => {
+  const failed = failedRegisteredReadDetail();
+  failed.operations = failed.operations.map((operation) => {
+    const candidate = operation as { status?: unknown; review_arithmetic?: unknown };
+    if (candidate.status === "failed" && typeof candidate.review_arithmetic === "string") {
+      return {
+        ...operation,
+        review_sources: [
+          { kind: "bill", resource_id: "101", version: "" },
+          { kind: "purchase_order", resource_id: "202", version: "1" },
+          { kind: "purchase_receive", resource_id: "303", version: "1" },
+          { kind: "purchase_receive", resource_id: "303", version: "2" },
+        ],
+      };
+    }
+    return operation;
+  });
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  expect(await screen.findByText(/^Source totals \(/)).toBeVisible();
+  expect(screen.queryByText(/Verify records/)).toBeNull();
 });
 
 test("records a required bounded review note separately from a recheck", async () => {

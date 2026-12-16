@@ -1466,6 +1466,7 @@ async def books_review_supplier_bill(args: Dict[str, Any],
             if note:
                 result["error"] = f"{result['error']} {note}"
                 result["review_arithmetic"] = note
+                result["review_sources"] = sources
         return result
     except Exception:
         return _supplier_review(

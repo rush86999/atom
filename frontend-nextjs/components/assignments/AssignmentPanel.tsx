@@ -515,6 +515,67 @@ function validatedReviewArithmetic(operation: unknown): string | null {
   return REVIEW_ARITHMETIC_PATTERN.test(rawArithmetic) ? rawArithmetic : null;
 }
 
+const REVIEW_SOURCE_ID_PATTERN = /^[0-9]{1,128}$/;
+const REVIEW_SOURCE_VERSION_PATTERN = /^[A-Za-z0-9.:+\-_\/ ]{0,128}$/;
+
+type ReviewSource = {
+  kind: "bill" | "purchase_order" | "purchase_receive";
+  resource_id: string;
+  version: string;
+};
+
+const REVIEW_SOURCE_LABELS: Record<ReviewSource["kind"], string> = {
+  bill: "Bill",
+  purchase_order: "Purchase order",
+  purchase_receive: "Receipt",
+};
+
+function validatedReviewSources(operation: unknown): ReviewSource[] | null {
+  const rawSources = recordValue(operation)?.review_sources;
+  if (!Array.isArray(rawSources) || rawSources.length < 3 || rawSources.length > 35) {
+    return null;
+  }
+  const sources: ReviewSource[] = [];
+  const receiveIds = new Set<string>();
+  for (let index = 0; index < rawSources.length; index += 1) {
+    const record = recordValue(rawSources[index]);
+    if (!record || Array.isArray(record)) {
+      return null;
+    }
+    const keys = Object.keys(record);
+    if (
+      keys.length !== 3 ||
+      !keys.includes("kind") ||
+      !keys.includes("resource_id") ||
+      !keys.includes("version")
+    ) {
+      return null;
+    }
+    const kind = record.kind;
+    const resourceId = record.resource_id;
+    const version = record.version;
+    const expectedKind: ReviewSource["kind"] =
+      index === 0 ? "bill" : index === 1 ? "purchase_order" : "purchase_receive";
+    if (kind !== expectedKind) {
+      return null;
+    }
+    if (typeof resourceId !== "string" || !REVIEW_SOURCE_ID_PATTERN.test(resourceId)) {
+      return null;
+    }
+    if (typeof version !== "string" || !REVIEW_SOURCE_VERSION_PATTERN.test(version)) {
+      return null;
+    }
+    if (expectedKind === "purchase_receive") {
+      if (receiveIds.has(resourceId)) {
+        return null;
+      }
+      receiveIds.add(resourceId);
+    }
+    sources.push({ kind: expectedKind, resource_id: resourceId, version });
+  }
+  return sources;
+}
+
 function readDisposition(value: unknown): AssignmentDisposition | null {
   const record = recordValue(value);
   if (!record) return null;
@@ -4680,9 +4741,25 @@ export function AssignmentPanel({
                         if (!arithmetic) {
                           return null;
                         }
+                        const reviewSources = validatedReviewSources(operation);
                         return (
                           <div className="mt-0.5 break-words">
                             Source arithmetic: <span>{arithmetic}</span>
+                            {reviewSources && (
+                              <details className="mt-1">
+                                <summary className="cursor-pointer font-medium">Verify records ({reviewSources.length})</summary>
+                                <ul className="mt-1 list-disc space-y-1 pl-5">
+                                  {reviewSources.map((source) => (
+                                    <li key={`${source.kind}-${source.resource_id}`} className="break-words">
+                                      <span className="font-medium">{REVIEW_SOURCE_LABELS[source.kind]}</span>{" "}
+                                      <span className="break-all">{source.resource_id}</span>
+                                      {" · "}
+                                      <span>{source.version ? `Version ${source.version}` : "Version unavailable"}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </details>
+                            )}
                           </div>
                         );
                       })()}

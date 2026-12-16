@@ -156,10 +156,64 @@ def _failed_read_review_arithmetic(
     return _valid_review_arithmetic(result.get("review_arithmetic"))
 
 
+_REVIEW_VERSION_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    ".:+-_/ ")
+
+
+def _valid_review_sources(sources: Any) -> Optional[list]:
+    if type(sources) is not list or not 3 <= len(sources) <= 35:
+        return None
+    valid = []
+    seen_receive_ids = set()
+    for index, source in enumerate(sources):
+        if (type(source) is not dict
+                or set(source) != {"kind", "resource_id", "version"}):
+            return None
+        kind = source["kind"]
+        resource_id = source["resource_id"]
+        version = source["version"]
+        expected_kind = (
+            "bill" if index == 0
+            else "purchase_order" if index == 1
+            else "purchase_receive")
+        if kind != expected_kind:
+            return None
+        if (not isinstance(resource_id, str)
+                or not 1 <= len(resource_id) <= 128
+                or any(not "0" <= char <= "9" for char in resource_id)):
+            return None
+        if kind == "purchase_receive":
+            if resource_id in seen_receive_ids:
+                return None
+            seen_receive_ids.add(resource_id)
+        if (not isinstance(version, str)
+                or len(version) > 128
+                or any(char not in _REVIEW_VERSION_CHARS for char in version)):
+            return None
+        valid.append({
+            "kind": kind,
+            "resource_id": resource_id,
+            "version": version,
+        })
+    return valid
+
+
+def _review_fields(review_arithmetic: Any, review_sources: Any) -> Dict[str, Any]:
+    arithmetic = _valid_review_arithmetic(review_arithmetic)
+    if not arithmetic:
+        return {}
+    fields: Dict[str, Any] = {"review_arithmetic": arithmetic}
+    sources = _valid_review_sources(review_sources)
+    if sources is not None:
+        fields["review_sources"] = sources
+    return fields
+
+
 def _public_review_arithmetic(
     operation: Mapping[str, Any],
     step: Optional[Mapping[str, Any]],
-) -> Dict[str, str]:
+) -> Dict[str, Any]:
     if (not isinstance(operation, Mapping)
             or not isinstance(step, Mapping)
             or operation.get("status") != "failed"
@@ -173,8 +227,8 @@ def _public_review_arithmetic(
             or receipt.get("operation_id") != operation.get("operation_id")
             or receipt.get("review_code") != "bill_item_unlinked"):
         return {}
-    arithmetic = _valid_review_arithmetic(receipt.get("review_arithmetic"))
-    return {"review_arithmetic": arithmetic} if arithmetic else {}
+    return _review_fields(
+        receipt.get("review_arithmetic"), receipt.get("review_sources"))
 
 
 _READ_DISPOSITION_DECISION_LIMIT = 64
@@ -7404,6 +7458,10 @@ class AssignmentExecutor:
             remote_identity = None
         review_arithmetic = _failed_read_review_arithmetic(
             step, result, observed_status)
+        review_fields = _review_fields(
+            review_arithmetic,
+            result.get("review_sources")
+            if review_arithmetic and isinstance(result, Mapping) else None)
         return {
             "receipt_version": 1,
             "operation_id": operation.get("operation_id"),
@@ -7419,8 +7477,7 @@ class AssignmentExecutor:
                and step.get("operation_type") == "retrieve"
                and result.get("review_code") in _READ_REVIEW_CODES
                else {}),
-            **({"review_arithmetic": review_arithmetic}
-               if review_arithmetic else {}),
+            **review_fields,
             "reconciliation_required": bool(reconciliation_required),
             "oracle_verified": result.get("oracle_verified"),
             "oracle_evidence": result.get("oracle_evidence"),
@@ -10806,13 +10863,14 @@ async def _action_registry_adapter(
             "data": safe,
             **identity,
         }
-    review_arithmetic = None
+    review_fields: Dict[str, Any] = {}
     if (not mutating
             and name == _REVIEW_ARITHMETIC_ACTION
             and payload.get("error_kind") == "review_required"
             and payload.get("review_code") == "bill_item_unlinked"):
-        review_arithmetic = _valid_review_arithmetic(
-            payload.get("review_arithmetic"))
+        review_fields = _review_fields(
+            payload.get("review_arithmetic"),
+            payload.get("review_sources"))
     return {
         "status": "failed",
         "message": (
@@ -10827,8 +10885,7 @@ async def _action_registry_adapter(
            and payload.get("error_kind") == "review_required"
            and payload.get("review_code") in _READ_REVIEW_CODES
            else {}),
-        **({"review_arithmetic": review_arithmetic}
-           if review_arithmetic else {}),
+        **review_fields,
     }
 
 
