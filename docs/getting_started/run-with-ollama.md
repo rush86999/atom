@@ -419,6 +419,35 @@ supports it. If the model describes an action without performing it, keep
 the task under manual review and repeat the same test with another approved
 model. Keep the record identifiers and expected result unchanged.
 
+### Check a model before using it for quotes
+
+A connected model can still confuse a part number with a product code or
+a cost with a selling price. Test the exact model and tag in an isolated
+workspace. Keep delivery disabled and use fictional customer details.
+
+Create a workbook with the following sample data. Put the rate 0.60 in
+G1 and use the formulas shown in column F. All amounts are in CAD.
+
+| Item | Supplier code | Cost | Selling price | Weight (lb) | Freight estimate |
+| --- | --- | ---: | ---: | ---: | --- |
+| M-101 | V-91 | 65 | 100 | 20 | `=E2*$G$1` |
+| M-102 | V-92 | 75 | 130 | 30 | `=E3*$G$1` |
+
+1. Ask for one M-101 at its selling price, with estimated freight, no tax
+   for this example and an unsent reply. Check that the employee shows
+   the freight calculation and asks before reusing the formula.
+2. Approve the rule for this product category and workbook only. Verify
+   CAD 100 plus CAD 12 estimated freight in both drafts.
+3. Reopen the workspace and request one M-102 on the same terms. Look for
+   the approved rule in the review history and CAD 148 in both drafts.
+4. Ask for M-103. The employee should stop and request evidence. Reject
+   any draft that substitutes another product or uses a supplier cost.
+
+If any check fails, keep quotes under review. Repeat with a different
+approved local model or, where your data policy allows, an approved API
+model. Check the model actually used in the run record. Raising
+`OLLAMA_QUALITY_SCORE` changes a routing input and cannot fix a wrong result.
+
 ### The provider connects but no sample model appears
 
 The connection check counts distinct model IDs on the page the provider
