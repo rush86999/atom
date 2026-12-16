@@ -102,7 +102,22 @@ class TestTheGateIsWiredIntoTheRequestPath:
         """`main_message` is the template when the reply leg produced nothing;
         extracting durable facts from it would write invented "facts"."""
         src = self._src()
-        assert "if not budget_failure and not _legacy_skipped_reason and main_message:" in src
+        normalized = " ".join(src.split())
+        assert (
+            '_final_response_message = response.get("message") '
+            "if ( not budget_failure and not _legacy_skipped_reason and "
+            "_final_response_fact_extraction_eligible( response, _final_response_message) ): "
+            "self._dispatch_turn_fact_extraction( message, _final_response_message, session_id, user_id )"
+            in normalized
+        )
+        assert co._final_response_fact_extraction_eligible(
+            {"success": False, "error_code": "agent_execution_interrupted"},
+            "unverified draft",
+        ) is False
+        assert co._final_response_fact_extraction_eligible(
+            {"success": True, "message": "The deployment completed successfully."},
+            "The deployment completed successfully.",
+        ) is True
 
 
 class TestEveryReplyLegGenerationIsBounded:
