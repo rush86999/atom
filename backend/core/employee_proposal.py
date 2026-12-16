@@ -1321,6 +1321,71 @@ def _context_source(context: Mapping[str, Any], source_id: str) -> Optional[Dict
     return None
 
 
+def _missing_field_label(
+    exc: Any,
+    context: Mapping[str, Any],
+    normalized: EmployeeWorkProposal,
+    action: str,
+    arguments: Mapping[str, Any],
+    strict_schema: Mapping[str, Any],
+) -> Optional[str]:
+    import jsonschema
+
+    if (
+        exc.validator != "required"
+        or exc.absolute_path
+        or not action.lower().startswith("connected.")
+    ):
+        return None
+    required_keys = strict_schema.get("required")
+    if not isinstance(required_keys, (list, tuple)):
+        return None
+    absent_keys = [
+        key for key in required_keys
+        if isinstance(key, str) and key not in arguments
+    ]
+    if len(absent_keys) != 1:
+        return None
+    if (
+        len(normalized.evidence_reads) != 1
+        or normalized.proposal_kind != "evidence_read"
+        or normalized.clarification
+        or context.get("sources")
+        or context.get("connected_read_answer")
+    ):
+        return None
+    action_views = context.get("action_views") or []
+    if sum(
+        1 for view in action_views
+        if isinstance(view, dict)
+        and isinstance(view.get("parameters_schema"), dict)
+    ) != 1:
+        return None
+    key = absent_keys[0]
+    properties = strict_schema.get("properties")
+    if not isinstance(properties, dict) or key not in properties:
+        return None
+    validator = jsonschema.validators.validator_for(strict_schema)(
+        strict_schema)
+    schema_errors = validator.iter_errors(arguments)
+    if (next(schema_errors, None) is None
+            or next(schema_errors, None) is not None):
+        return None
+    property_schema = properties[key]
+    title = (
+        property_schema.get("title")
+        if isinstance(property_schema, Mapping)
+        else None)
+    if isinstance(title, str) and title.strip():
+        label = title.strip()
+    else:
+        label = " ".join(
+            "ID" if part.lower() == "id" else part
+            for part in key.replace("_", " ").split())
+        label = label[:1].upper() + label[1:]
+    return label[:80]
+
+
 def _context_action(context: Mapping[str, Any], action: str) -> Optional[Dict]:
     for item in context.get("action_views") or []:
         if str(item.get("action") or "") == action:
@@ -1334,6 +1399,7 @@ def validate_employee_proposal(
 ) -> Dict[str, Any]:
     """Return ``{"valid", "errors", "proposal"}``; never adopt on errors."""
     errors: List[str] = []
+    missing_field = None
     if isinstance(proposal, BaseModel):
         proposal = proposal.model_dump()
     if not isinstance(proposal, Mapping):
@@ -1405,6 +1471,15 @@ def validate_employee_proposal(
                         errors.append(
                             f"{where} arguments for action {action!r} do not "
                             f"match the trusted schema: {exc.message}")
+                        if missing_field is None:
+                            missing_field = _missing_field_label(
+                                exc,
+                                context,
+                                normalized,
+                                action,
+                                read.arguments,
+                                strict_schema,
+                            )
 
                     objective = context.get("objective")
                     if not isinstance(objective, str):
@@ -1465,11 +1540,14 @@ def validate_employee_proposal(
                 normalize_requirements(read.requires)
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{where} requirements: {_text(exc, 300)}")
-    return {
+    result = {
         "valid": not errors,
         "errors": errors,
         "proposal": normalized.model_dump() if not errors else None,
     }
+    if missing_field is not None and len(errors) == 1:
+        result["missing_field"] = missing_field
+    return result
 
 
 def deterministic_employee_proposal(context: Mapping[str, Any]) -> Dict[str, Any]:
@@ -1826,8 +1904,24 @@ async def propose_employee_work(
                 journal.record(
                     "evaluation", stage="employee_evidence_selection",
                     evaluation=evaluation)
-            fallback = deterministic_employee_proposal(context)
-            return {
+            missing_field = checked.get("missing_field")
+            if missing_field:
+                fallback = {
+                    "proposal_kind": "clarification",
+                    "reason": (
+                        "Ask for the missing required field before checking "
+                        "the selected records."),
+                    "evidence_reads": [],
+                    "clarification": {
+                        "question": (
+                            f"Can you confirm this field ({missing_field})?"),
+                        "concept": "record identifier",
+                        "unblocks": "Checking the selected records",
+                    },
+                }
+            else:
+                fallback = deterministic_employee_proposal(context)
+            result = {
                 "proposal": fallback,
                 "source": "deterministic",
                 "technical_fallback": True,
@@ -1837,6 +1931,9 @@ async def propose_employee_work(
                 "evaluation": evaluation,
                 "routing": routing,
             }
+            if missing_field:
+                result["missing_field_question"] = True
+            return result
     fallback = deterministic_employee_proposal(context)
     routing = _routing_snapshot(provenance)
     errors = []

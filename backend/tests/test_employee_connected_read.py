@@ -3,6 +3,7 @@ import copy
 
 import pytest
 
+from core.employee_proposal import validate_employee_proposal
 from tests import test_assignment_routes as assignment_fixtures
 from tests.test_zoho_supplier_review import _bill, _order, _patch_reads, _receipt
 
@@ -24,6 +25,123 @@ def _proposal(arguments):
     return {"proposal_kind": "evidence_read", "reason": "Compare the selected records",
             "evidence_reads": [{"step_id": "compare", "title": "Review supplier bill",
                                 "action": ACTION, "arguments": arguments}]}
+
+
+STOCK_ACTION = "connected.inventory.lookup_stock_item"
+TITLE = "Warehouse record identifier"
+
+
+def _stock_view():
+    return {
+        "action": STOCK_ACTION,
+        "effect": "read_only",
+        "parameters_schema": {
+            "type": "object",
+            "properties": {
+                "warehouse_id": {"type": "string", "title": TITLE},
+                "item_id": {"type": "string"},
+            },
+            "required": ["warehouse_id", "item_id"],
+        },
+    }
+
+
+def _stock_context(**extra):
+    return {
+        "objective": "Check stock item SKU-9.",
+        "action_views": [_stock_view()],
+        **extra,
+    }
+
+
+def _stock_proposal(arguments):
+    return {
+        "proposal_kind": "evidence_read",
+        "reason": "Check the selected stock item",
+        "evidence_reads": [{
+            "step_id": "lookup",
+            "title": "Look up stock item",
+            "action": STOCK_ACTION,
+            "arguments": arguments,
+        }],
+    }
+
+
+def test_validator_recovers_one_missing_required_connected_argument():
+    context = _stock_context()
+    proposal = _stock_proposal({"item_id": "SKU-9"})
+    checked = validate_employee_proposal(proposal, context)
+    assert not checked["valid"]
+    assert checked["missing_field"] == TITLE
+    assert len(checked["errors"]) == 1
+
+
+def test_validator_recovers_missing_field_without_schema_title():
+    context = _stock_context()
+    del context["action_views"][0]["parameters_schema"]["properties"]["warehouse_id"]["title"]
+    proposal = _stock_proposal({"item_id": "SKU-9"})
+    checked = validate_employee_proposal(proposal, context)
+    assert not checked["valid"]
+    assert checked["missing_field"] == "Warehouse ID"
+    assert len(checked["errors"]) == 1
+
+
+def test_validator_rejects_invented_argument_for_missing_field_recovery():
+    context = _stock_context()
+    proposal = _stock_proposal(
+        {"item_id": "SKU-9", "invented_field": "made-up"})
+    checked = validate_employee_proposal(proposal, context)
+    assert not checked["valid"]
+    assert "missing_field" not in checked
+
+
+def test_missing_field_recovery_requires_single_schema_view():
+    context = _stock_context(action_views=[_stock_view(), copy.deepcopy(_stock_view())])
+    proposal = _stock_proposal({"item_id": "SKU-9"})
+    checked = validate_employee_proposal(proposal, context)
+    assert not checked["valid"]
+    assert "missing_field" not in checked
+
+
+def test_missing_field_recovery_skips_when_sources_present():
+    context = _stock_context(sources=[{"source_id": "s1"}])
+    proposal = _stock_proposal({"item_id": "SKU-9"})
+    checked = validate_employee_proposal(proposal, context)
+    assert not checked["valid"]
+    assert "missing_field" not in checked
+
+
+def test_missing_field_recovery_skips_when_connected_read_answer_present():
+    context = _stock_context(connected_read_answer={"total": 10})
+    proposal = _stock_proposal({"item_id": "SKU-9"})
+    checked = validate_employee_proposal(proposal, context)
+    assert not checked["valid"]
+    assert "missing_field" not in checked
+
+
+def test_missing_field_recovery_rejects_invented_item_value_without_extra_field():
+    context = _stock_context()
+    context["action_views"][0]["parameters_schema"]["properties"]["item_id"][
+        "enum"] = ["SKU-9"]
+    proposal = _stock_proposal({"item_id": "SKU-INVENTED"})
+    checked = validate_employee_proposal(proposal, context)
+    assert not checked["valid"]
+    assert "missing_field" not in checked
+
+def _patch_pinned_proposals(monkeypatch, *proposals):
+    calls = []
+
+    async def fake_pinned_structured_call(*args, **kwargs):
+        calls.append((args, kwargs))
+        if len(calls) > len(proposals):
+            raise AssertionError("unexpected extra inference")
+        return copy.deepcopy(proposals[len(calls) - 1])
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm",
+                        lambda *args, **kwargs: object())
+    monkeypatch.setattr("core.llm.pinned_planning.pinned_structured_call",
+                        fake_pinned_structured_call)
+    return calls
 
 
 def test_catalog_excludes_writes_and_needs_no_provider(route_env, monkeypatch):
@@ -233,6 +351,84 @@ def test_read_projection_omits_invalid_source_proof(case):
     shown = assignment_projection(plan)["steps"][0]
     assert not shown.get("result_sources")
     assert not shown.get("result_value")
+
+
+def test_connected_answer_clarifies_missing_receipt_then_reads_once(route_env, monkeypatch):
+    from core.task_lifecycle import open_unresolved_questions
+
+    reads = _patch_reads(monkeypatch)
+    calls = _patch_pinned_proposals(
+        monkeypatch,
+        _proposal({key: value for key, value in ARGS.items() if key != "receive_ids"}),
+        _proposal(ARGS),
+    )
+    client = route_env["client"]
+    body = dict(_request(), objective=OBJECTIVE.replace(" and receipt 11", ""))
+    start = client.post("/api/assignments/from-objective", json=body)
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+    state = route_env["lifecycle"].get_task(run_id)
+    question, = open_unresolved_questions(state)
+    assert question["kind"] == "business_decision"
+    assert "receipt" in question["question"].lower(), question
+    assert state["assignment"]["provenance"]["technical_fallback"] is True
+    assert len(calls) == 1
+    assert not reads
+    assert route_env["calls"]["send"] == 0
+
+    replay = client.post("/api/assignments/from-objective", json=body)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["run_id"] == run_id
+    assert len(calls) == 1
+    assert not reads
+    assert route_env["calls"]["send"] == 0
+
+    path = f"/api/assignments/{run_id}/gaps/{question['question_id']}/resolve"
+    answer = {"resolution": "Use receipt 11"}
+    response = client.post(path, json=answer)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    state = route_env["lifecycle"].get_task(run_id)
+    assert len(calls) == 2, (state["assignment"]["status"],
+                             state["task_revision"]["unresolved"], result.get("adaptive_rounds"))
+    assert reads and len(reads) == 3, str(result.get("adaptive_rounds"))
+    step, = result["assignment"]["steps"]
+    assert step["result_value"] == "43.00"
+    assert step["result_unit"] == "CAD"
+    assert step["result_breakdown"] == {
+        "item_subtotal": "35.00", "freight": "5.00",
+        "tax_amount": "3.00", "tax_treatment": "added"}
+    assert [s["resource_id"] for s in step["result_sources"]] == ["501", "601", "11"]
+    assert not open_unresolved_questions(state)
+    assert route_env["calls"]["send"] == 0
+
+    replay_response = client.post(path, json=answer)
+    assert replay_response.status_code == 200, replay_response.text
+    assert reads and len(reads) == 3
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("arguments", [
+    {**{key: value for key, value in ARGS.items() if key != "receive_ids"},
+     "bill_id": "999999"},
+    {key: value for key, value in ARGS.items()
+     if key not in ("bill_id", "receive_ids")},
+    {**{key: value for key, value in ARGS.items() if key != "receive_ids"},
+     "unexpected": "value"},
+], ids=["missing-receipt-invented-bill", "two-missing-fields",
+        "missing-receipt-extra-key"])
+def test_connected_read_planning_unavailable_rejects_bad_arguments(
+        route_env, monkeypatch, arguments):
+    reads = _patch_reads(monkeypatch)
+    calls = _patch_pinned_proposals(monkeypatch, _proposal(arguments))
+    client = route_env["client"]
+    body = dict(_request(), objective=OBJECTIVE.replace(" and receipt 11", ""))
+    response = client.post("/api/assignments/from-objective", json=body)
+    assert response.status_code == 422, response.text
+    assert "connected_read_planning_unavailable" in response.text
+    assert len(calls) == 1
+    assert not reads
+    assert route_env["calls"]["send"] == 0
 
 
 def test_connected_answer_resumes_original_read_once(route_env, monkeypatch):

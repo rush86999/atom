@@ -3526,9 +3526,28 @@ async def _prepare_employee_objective(body, current_user, db):
             context, llm_service=llm, provider_model=provider_model,
             deadline_seconds=float(os.getenv(
                 "ATOM_EMPLOYEE_ADVANCE_DEADLINE_SECONDS", "240")))
+    question_proposal = proposal_result.get("proposal")
+    question_clarification = (
+        question_proposal.get("clarification")
+        if isinstance(question_proposal, dict)
+        else None)
+    question_text = (
+        question_clarification.get("question")
+        if isinstance(question_clarification, dict)
+        else None)
+    missing_field_question_only = (
+        proposal_result.get("missing_field_question") is True
+        and isinstance(question_proposal, dict)
+        and question_proposal.get("proposal_kind") == "clarification"
+        and not question_proposal.get("evidence_reads")
+        and llm is not None
+        and isinstance(question_text, str)
+        and bool(question_text.strip())
+    )
     if (body.use_model and has_explicit_connected_read
             and not body.sources and not body.source_scope
             and not resolved_sources
+            and not (initial_wait_allowed and missing_field_question_only)
             and proposal_result.get("source") == "deterministic"
             and (llm is None or proposal_result.get(
                 "technical_fallback", False))):
