@@ -217,6 +217,292 @@ def _fake_async_client(response):
     return FakeAsyncClient
 
 
+class _FakePlannerHTTP:
+    def __init__(self, routes, **kwargs):
+        self.kwargs = kwargs
+        self.routes = {
+            key: list(value) if isinstance(value, list) else [value]
+            for key, value in routes.items()
+        }
+        self.calls = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc_info):
+        return False
+
+    def _next(self, method, url, kwargs):
+        self.calls.append((method, url, kwargs))
+        key = url.rstrip("/").rsplit("/", 1)[-1]
+        values = self.routes[key]
+        return values.pop(0) if len(values) > 1 else values[0]
+
+    async def get(self, url, **kwargs):
+        return self._next("GET", url, kwargs)
+
+    async def post(self, url, **kwargs):
+        return self._next("POST", url, kwargs)
+
+
+class _PlannerHTTPFactory:
+    def __init__(self, routes):
+        self.routes = routes
+        self.instances = []
+
+    def __call__(self, **kwargs):
+        instance = _FakePlannerHTTP(self.routes, **kwargs)
+        self.instances.append(instance)
+        return instance
+
+
+def _enable_planner(monkeypatch, **env):
+    for key in (
+        "OLLAMA_MODEL",
+        "ATOM_EMPLOYEE_PROVIDER_MODEL",
+        "OLLAMA_CONTEXT_WINDOW",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("ATOM_LOCAL_ONLY", "true")
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://localhost:11434")
+    monkeypatch.setattr(or_, "_probe_ollama", lambda *args, **kwargs: True)
+    for key, value in env.items():
+        if value is None:
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, value)
+
+
+def _planner_routes(ps):
+    return {
+        "tags": _FakeProbeResponse(payload={"models": [{"name": "qwen2.5-coder:14b"}]}),
+        "ps": ps,
+    }
+
+
+def _ps_model(context_length=32768):
+    return _FakeProbeResponse(
+        payload={
+            "models": [
+                {"name": "qwen2.5-coder:14b", "context_length": context_length}
+            ]
+        }
+    )
+
+
+def test_probe_reports_planner_status_only_with_eligible_runtime(client, mock_user, monkeypatch):
+    _enable_planner(monkeypatch)
+    mock_user.role = "admin"
+    factory = _PlannerHTTPFactory(_planner_routes(_ps_model()))
+    with patch.object(or_.httpx, "AsyncClient", side_effect=factory):
+        response = client.get(
+            "/api/onboarding/probe-ollama?include_models=true&include_runtime=true"
+        )
+        assert response.status_code == 200
+        assert response.json()["data"]["planner_status"] == "ready"
+
+        response = client.get("/api/onboarding/probe-ollama?include_models=true")
+        assert response.status_code == 200
+        assert "planner_status" not in response.json()["data"]
+
+        mock_user.role = "member"
+        response = client.get(
+            "/api/onboarding/probe-ollama?include_models=true&include_runtime=true"
+        )
+        assert response.status_code == 200
+        assert "planner_status" not in response.json()["data"]
+
+
+def test_probe_omits_planner_status_when_install_is_missing(client, mock_user, monkeypatch):
+    _enable_planner(monkeypatch)
+    mock_user.role = "admin"
+    routes = _planner_routes(_ps_model())
+    routes["tags"] = _FakeProbeResponse(payload={"models": [{"name": "qwen2.5-coder:7b"}]})
+    factory = _PlannerHTTPFactory(routes)
+    with patch.object(or_.httpx, "AsyncClient", side_effect=factory):
+        response = client.get(
+            "/api/onboarding/probe-ollama?include_models=true&include_runtime=true"
+        )
+    assert response.status_code == 200
+    assert "planner_status" not in response.json()["data"]
+
+
+@pytest.mark.parametrize(
+    "model_item",
+    [
+        {"name": "qwen2.5-coder:7b", "model": "qwen2.5-coder:14b"},
+        {"name": "qwen2.5-coder:14b", "model": "qwen2.5-coder:7b"},
+    ],
+)
+def test_probe_rejects_mismatched_planner_identifiers(
+    client, mock_user, monkeypatch, model_item
+):
+    _enable_planner(monkeypatch)
+    mock_user.role = "admin"
+    routes = _planner_routes(_ps_model())
+    routes["tags"] = _FakeProbeResponse(payload={"models": [model_item]})
+    factory = _PlannerHTTPFactory(routes)
+    with patch.object(or_.httpx, "AsyncClient", side_effect=factory):
+        response = client.get(
+            "/api/onboarding/probe-ollama?include_models=true&include_runtime=true"
+        )
+    assert response.status_code == 200
+    assert "planner_status" not in response.json()["data"]
+
+
+def test_probe_rejects_mismatched_runtime_planner_identifiers(
+    client, mock_user, monkeypatch
+):
+    _enable_planner(monkeypatch)
+    mock_user.role = "admin"
+    ps = _FakeProbeResponse(
+        payload={
+            "models": [
+                {
+                    "name": "qwen2.5-coder:7b",
+                    "model": "qwen2.5-coder:14b",
+                    "context_length": 32768,
+                }
+            ]
+        }
+    )
+    factory = _PlannerHTTPFactory(_planner_routes(ps))
+    with patch.object(or_.httpx, "AsyncClient", side_effect=factory):
+        response = client.get(
+            "/api/onboarding/probe-ollama?include_models=true&include_runtime=true"
+        )
+    assert response.status_code == 200
+    assert response.json()["data"]["planner_status"] == "cold"
+
+
+@pytest.mark.parametrize(
+    "context_fields",
+    [
+        {},
+        {"context_length": None},
+        {"context_length": "32768"},
+        {"context_length": 32768.0},
+        {"context_length": True},
+        {"context_length": -1},
+    ],
+)
+def test_probe_omits_planner_status_for_invalid_context(
+    client, mock_user, monkeypatch, context_fields
+):
+    _enable_planner(monkeypatch)
+    mock_user.role = "admin"
+    ps = _FakeProbeResponse(
+        payload={
+            "models": [
+                {"name": "qwen2.5-coder:14b", **context_fields}
+            ]
+        }
+    )
+    factory = _PlannerHTTPFactory(_planner_routes(ps))
+    with patch.object(or_.httpx, "AsyncClient", side_effect=factory):
+        response = client.get(
+            "/api/onboarding/probe-ollama?include_models=true&include_runtime=true"
+        )
+    assert response.status_code == 200
+    assert "planner_status" not in response.json()["data"]
+
+
+def test_probe_reports_cold_for_insufficient_planner_context(
+    client, mock_user, monkeypatch
+):
+    _enable_planner(monkeypatch)
+    mock_user.role = "admin"
+    factory = _PlannerHTTPFactory(_planner_routes(_ps_model(context_length=2048)))
+    with patch.object(or_.httpx, "AsyncClient", side_effect=factory):
+        response = client.get(
+            "/api/onboarding/probe-ollama?include_models=true&include_runtime=true"
+        )
+    assert response.status_code == 200
+    assert response.json()["data"]["planner_status"] == "cold"
+
+
+@pytest.mark.parametrize(
+    "role,key,value",
+    [
+        ("member", None, None),
+        ("admin", "ATOM_LOCAL_ONLY", "false"),
+        ("admin", "OLLAMA_MODEL", "other-model"),
+        ("admin", "ATOM_EMPLOYEE_PROVIDER_MODEL", "other-model"),
+        ("admin", "OLLAMA_CONTEXT_WINDOW", "16384"),
+        ("admin", "OLLAMA_BASE_URL", "http://example.com:11434"),
+    ],
+)
+def test_prepare_planner_forbidden_when_ineligible(
+    client, mock_user, monkeypatch, role, key, value
+):
+    _enable_planner(monkeypatch)
+    mock_user.role = role
+    if key is not None:
+        monkeypatch.setenv(key, value)
+    response = client.post("/api/onboarding/prepare-ollama-planner")
+    assert response.status_code == 403
+
+
+def test_prepare_planner_skips_generate_when_ready(client, mock_user, monkeypatch):
+    _enable_planner(monkeypatch)
+    mock_user.role = "owner"
+    factory = _PlannerHTTPFactory(_planner_routes(_ps_model()))
+    with patch.object(or_.httpx, "AsyncClient", side_effect=factory):
+        response = client.post("/api/onboarding/prepare-ollama-planner")
+    assert response.status_code == 200
+    assert response.json()["data"] == {"planner_status": "ready"}
+    assert all(method == "GET" for method, _, _ in factory.instances[-1].calls)
+
+
+def test_prepare_planner_loads_cold_model_and_rechecks_ps(client, mock_user, monkeypatch):
+    _enable_planner(monkeypatch, OLLAMA_BASE_URL="http://localhost:11434/v1/")
+    mock_user.role = "super_admin"
+    routes = _planner_routes([_ps_model(context_length=8192), _ps_model()])
+    routes["generate"] = _FakeProbeResponse(payload={"done": True})
+    factory = _PlannerHTTPFactory(routes)
+    with patch.object(or_.httpx, "AsyncClient", side_effect=factory):
+        response = client.post("/api/onboarding/prepare-ollama-planner")
+    assert response.status_code == 200
+    assert response.json()["data"] == {"planner_status": "ready"}
+    fake = factory.instances[-1]
+    assert fake.kwargs["trust_env"] is False
+    assert fake.kwargs["follow_redirects"] is False
+    assert fake.kwargs["timeout"] == 360.0
+    posts = [(url, kwargs) for method, url, kwargs in fake.calls if method == "POST"]
+    assert len(posts) == 1
+    url, kwargs = posts[0]
+    assert url == "http://localhost:11434/api/generate"
+    assert kwargs["json"] == {
+        "model": "qwen2.5-coder:14b",
+        "prompt": "",
+        "stream": False,
+        "keep_alive": "10m",
+        "options": {"num_ctx": 32768},
+    }
+    assert sum(
+        method == "GET" and url.endswith("/api/ps") for method, url, _ in fake.calls
+    ) == 2
+
+
+def test_prepare_planner_generic_failure_and_busy_guard(client, mock_user, monkeypatch):
+    _enable_planner(monkeypatch)
+    mock_user.role = "admin"
+    routes = _planner_routes(_ps_model(context_length=8192))
+    routes["generate"] = _FakeProbeResponse(status_code=500)
+    factory = _PlannerHTTPFactory(routes)
+    with patch.object(or_.httpx, "AsyncClient", side_effect=factory):
+        response = client.post("/api/onboarding/prepare-ollama-planner")
+    assert response.status_code == 503
+    assert "qwen2.5-coder" not in response.text
+
+    monkeypatch.setattr(or_, "_planner_prepare_busy", True, raising=False)
+    try:
+        response = client.post("/api/onboarding/prepare-ollama-planner")
+        assert response.status_code == 409
+    finally:
+        monkeypatch.setattr(or_, "_planner_prepare_busy", False, raising=False)
+
+
 class TestProbeModels:
     def _get(self, client, response, base_url="http://localhost:11434"):
         FakeAsyncClient = _fake_async_client(response)

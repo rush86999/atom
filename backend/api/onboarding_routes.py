@@ -5,7 +5,7 @@ import socket
 from typing import Optional
 
 import httpx
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -422,9 +422,189 @@ async def probe_ollama(
             data["model_status"] = model_status
             if include_runtime and model_status == "available":
                 data["runtime_status"] = await _ollama_runtime_status(base_url)
+                planner_status = await _planner_status_for_user(current_user)
+                if planner_status is not None:
+                    data["planner_status"] = planner_status
         else:
             data["model_status"] = "unavailable"
     return router.success_response(
         data=data,
         message="Ollama reachable" if reachable else "Ollama not detected",
     )
+
+
+_PLANNER_MODEL = "qwen2.5-coder:14b"
+_PLANNER_MIN_CONTEXT = 32768
+_PLANNER_GENERATE_TIMEOUT = 360.0
+_PLANNER_PROBE_TIMEOUT = 5.0
+_PLANNER_ALLOWED_ROLES = frozenset({"admin", "owner", "super_admin"})
+_PLANNER_ALLOWED_BASE_URLS = frozenset(
+    {
+        "http://localhost:11434",
+        "http://127.0.0.1:11434",
+        "http://host.docker.internal:11434",
+    }
+)
+_planner_prepare_busy = False
+
+
+def _planner_eligible_base_url(current_user: User) -> Optional[str]:
+    role = str(getattr(current_user, "role", "") or "").strip().lower()
+    if role not in _PLANNER_ALLOWED_ROLES:
+        return None
+    if (os.getenv("ATOM_LOCAL_ONLY") or "").strip().lower() != "true":
+        return None
+    if (os.getenv("OLLAMA_MODEL") or "").strip():
+        return None
+    if (os.getenv("ATOM_EMPLOYEE_PROVIDER_MODEL") or "").strip():
+        return None
+    context_window = os.getenv("OLLAMA_CONTEXT_WINDOW")
+    if context_window is not None:
+        try:
+            if int(context_window) < _PLANNER_MIN_CONTEXT:
+                return None
+        except (TypeError, ValueError):
+            return None
+    raw_base = (os.getenv("OLLAMA_BASE_URL", "http://localhost:11434") or "").strip()
+    base = raw_base.rstrip("/")
+    if base.endswith("/v1"):
+        base = base[:-3].rstrip("/")
+    if base not in _PLANNER_ALLOWED_BASE_URLS:
+        return None
+    return base
+
+
+def _planner_http_ok(status_code) -> bool:
+    return isinstance(status_code, int) and not isinstance(status_code, bool) and 200 <= status_code < 300
+
+
+def _planner_model_matches(item) -> bool:
+    if not isinstance(item, dict):
+        return False
+    identifiers = [item[key] for key in ("name", "model") if key in item]
+    return bool(identifiers) and all(value == _PLANNER_MODEL for value in identifiers)
+
+
+async def _planner_load_status(base_url: str, client) -> Optional[str]:
+    try:
+        tags_response = await client.get(f"{base_url}/api/tags")
+        if not _planner_http_ok(getattr(tags_response, "status_code", None)):
+            return None
+        tags_payload = tags_response.json()
+    except Exception:
+        return None
+    if not isinstance(tags_payload, dict):
+        return None
+    installed = tags_payload.get("models")
+    if not isinstance(installed, list):
+        return None
+    if not any(_planner_model_matches(item) for item in installed):
+        return None
+
+    try:
+        ps_response = await client.get(f"{base_url}/api/ps")
+        if not _planner_http_ok(getattr(ps_response, "status_code", None)):
+            return None
+        ps_payload = ps_response.json()
+    except Exception:
+        return None
+    if not isinstance(ps_payload, dict):
+        return None
+    running = ps_payload.get("models")
+    if not isinstance(running, list):
+        return None
+    status = "cold"
+    for item in running:
+        if not isinstance(item, dict):
+            return None
+        if "name" not in item and "model" not in item:
+            return None
+        if any(
+            key in item and not isinstance(item.get(key), str)
+            for key in ("name", "model")
+        ):
+            return None
+        if not _planner_model_matches(item):
+            continue
+        if "context_length" not in item:
+            return None
+        context_length = item.get("context_length")
+        if (
+            not isinstance(context_length, int)
+            or isinstance(context_length, bool)
+            or context_length <= 0
+        ):
+            return None
+        if context_length >= _PLANNER_MIN_CONTEXT:
+            status = "ready"
+    return status
+
+
+async def _planner_status_for_user(current_user: User) -> Optional[str]:
+    base_url = _planner_eligible_base_url(current_user)
+    if base_url is None:
+        return None
+    try:
+        async with httpx.AsyncClient(
+            trust_env=False,
+            follow_redirects=False,
+            timeout=_PLANNER_PROBE_TIMEOUT,
+        ) as client:
+            return await _planner_load_status(base_url, client)
+    except Exception:
+        return None
+
+
+def _planner_generic_error() -> HTTPException:
+    return HTTPException(status_code=503, detail="Local planner could not be prepared")
+
+
+@router.post("/prepare-ollama-planner")
+async def prepare_ollama_planner(current_user: User = Depends(get_current_user)):
+    """Opt in to preloading the fixed local planner model."""
+    global _planner_prepare_busy
+    base_url = _planner_eligible_base_url(current_user)
+    if base_url is None:
+        raise HTTPException(status_code=403, detail="Local planner preload is not permitted")
+    if _planner_prepare_busy:
+        raise HTTPException(status_code=409, detail="Local planner preparation is already in progress")
+    _planner_prepare_busy = True
+    try:
+        try:
+            async with httpx.AsyncClient(
+                trust_env=False,
+                follow_redirects=False,
+                timeout=_PLANNER_GENERATE_TIMEOUT,
+            ) as client:
+                status = await _planner_load_status(base_url, client)
+                if status is None:
+                    raise _planner_generic_error()
+                if status != "ready":
+                    try:
+                        response = await client.post(
+                            f"{base_url}/api/generate",
+                            json={
+                                "model": _PLANNER_MODEL,
+                                "prompt": "",
+                                "stream": False,
+                                "keep_alive": "10m",
+                                "options": {"num_ctx": _PLANNER_MIN_CONTEXT},
+                            },
+                        )
+                    except Exception:
+                        raise _planner_generic_error()
+                    if not _planner_http_ok(getattr(response, "status_code", None)):
+                        raise _planner_generic_error()
+                    status = await _planner_load_status(base_url, client)
+                    if status != "ready":
+                        raise _planner_generic_error()
+            return router.success_response(
+                data={"planner_status": "ready"},
+                message="Local planner is ready",
+            )
+        except HTTPException:
+            raise
+        except Exception:
+            raise _planner_generic_error()
+    finally:
+        _planner_prepare_busy = False
