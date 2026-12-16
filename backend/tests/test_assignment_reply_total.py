@@ -655,7 +655,6 @@ def test_paired_reply_quote_rejects_inconsistent_line_fields(
     with pytest.raises(NeedsContext):
         _compose_paired_reply_quote_content({}, context)
 
-
 def test_paired_reply_quote_document_uses_only_calculated_lines():
     context = _paired_quote_context()
     content = _compose_paired_reply_quote_content({}, context)
@@ -806,6 +805,73 @@ def test_total_body_rejects_malformed_total(value):
 def test_reply_body_accepts_consistent_calculation_receipt():
     body = _compose_reply_total_body(_reply_inputs(), _paired_quote_context())
     assert "The total for your quote is 788.40 USD." in body
+
+
+def test_paired_quote_document_labels_estimate_with_matching_guidance():
+    context = _paired_quote_context()
+    result = context["previous_results"]["calculate"]
+    result["freight_guidance_receipt"] = {
+        "freight_status": "estimate",
+        "amount": "8.40",
+        "currency": "USD",
+    }
+    content = _compose_paired_reply_quote_content({}, context)
+    assert "| Estimated freight | 8.40 USD |" in content
+    assert "| Estimated total | 788.40 USD |" in content
+    assert "| Freight | 8.40 USD |" not in content
+    assert "| Total | 788.40 USD |" not in content
+
+
+def test_reply_body_labels_estimate_with_matching_guidance():
+    baseline_context = _paired_quote_context()
+    baseline_body = _compose_reply_total_body(_reply_inputs(), baseline_context)
+    context = _paired_quote_context()
+    result = context["previous_results"]["calculate"]
+    result["freight_guidance_receipt"] = {
+        "freight_status": "estimate",
+        "amount": "8.40",
+        "currency": "USD",
+    }
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    estimated_line = (
+        "The estimated total for your quote is 788.40 USD, "
+        "including estimated freight of 8.40 USD."
+    )
+    assert estimated_line in body
+    assert body == baseline_body.replace(
+        "The total for your quote is 788.40 USD.", estimated_line)
+
+
+@pytest.mark.parametrize(
+    "guidance",
+    [
+        None,
+        {"freight_status": "firm", "amount": "8.40", "currency": "USD"},
+        {"freight_status": "estimate", "amount": "9.99", "currency": "USD"},
+        {"freight_status": "estimate", "amount": "8.40", "currency": "EUR"},
+        {"freight_status": "estimate", "amount": "NaN", "currency": "USD"},
+        {"freight_status": "estimate", "amount": "8.40 USD", "currency": "USD"},
+    ],
+)
+def test_estimate_labels_require_matching_guidance_provenance(guidance):
+    baseline_context = _paired_quote_context()
+    baseline_content = _compose_paired_reply_quote_content({}, baseline_context)
+    baseline_body = _compose_reply_total_body(_reply_inputs(), baseline_context)
+
+    context = _paired_quote_context()
+    result = context["previous_results"]["calculate"]
+    if guidance is None:
+        result.pop("freight_guidance_receipt", None)
+    else:
+        result["freight_guidance_receipt"] = guidance
+
+    content = _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert content == baseline_content
+    assert body == baseline_body
+    assert "Estimated freight" not in content
+    assert "Estimated total" not in content
+    assert "The estimated total for your quote" not in body
 
 
 def test_reply_body_accepts_gross_margin_selling_subtotal():

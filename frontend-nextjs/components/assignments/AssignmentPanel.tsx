@@ -1,5 +1,6 @@
 "use client";
 
+import ModelDecisionReview from "@/components/assignments/ModelDecisionReview";
 import type { ModelReviewRecord, ModelReviewState } from "@/lib/assignment-api";
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
@@ -855,6 +856,9 @@ function FreightGuidanceAudit({
       <summary className="cursor-pointer break-words font-medium [overflow-wrap:anywhere]">
         Freight guidance (mentor review) ·{" "}
         <span className="font-mono">{freight.amount} {freight.currency}</span>
+        {freight.freight_status === "estimate" && (
+          <>{" "}· Estimated freight</>
+        )}
       </summary>
       <dl className="mt-0.5 grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[auto,minmax(0,1fr)]">
         <EvidenceField label="Lesson"
@@ -1080,6 +1084,14 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
                         {` · Model ${model || "Not recorded"}`}
                       </span>
                     ) : null}
+                    {record.state === "reported" && attemptId && generationId && runId ? (
+                      <ModelDecisionReview
+                        key={`${runId}:${attemptId}:${generationId}`}
+                        runId={runId}
+                        attemptId={attemptId}
+                        generationId={generationId}
+                      />
+                    ) : null}
                   </li>
                 );
               })}
@@ -1222,6 +1234,7 @@ function FormulaGuidanceControl({
     output_unit: "",
     output_role: "freight_amount",
   }));
+  const [labelFreightEstimate, setLabelFreightEstimate] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   useEffect(() => {
     setDraft((current) => ({ ...current, measurement_cell: prefillCell }));
@@ -1276,6 +1289,7 @@ function FormulaGuidanceControl({
               ...base,
               output_role: "freight_amount",
               output_currency: draft.output_currency,
+              ...(labelFreightEstimate ? { freight_status: "estimate" as const } : {}),
             };
       await onSubmit(payload);
     } finally {
@@ -1321,6 +1335,16 @@ function FormulaGuidanceControl({
           <option value="freight_amount">Freight amount</option>
           <option value="replenishment_quantity">Replenishment quantity</option>
         </select>
+        {!replenishmentQuantity && (
+          <label className="flex items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={labelFreightEstimate}
+              onChange={(event) => setLabelFreightEstimate(event.target.checked)}
+            />
+            Label freight as an estimate in quotes and replies
+          </label>
+        )}
         <Button
           size="sm"
           type="button"
@@ -1465,7 +1489,7 @@ export function AssignmentPanel({
   }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | { uploadedFile: string } | null>(null);
   const correctionNoteRef = useRef<HTMLTextAreaElement>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
 
@@ -2617,9 +2641,16 @@ export function AssignmentPanel({
       {notice ? (
         <div
           data-testid="assignment-notice"
-          className="rounded border border-amber-200 bg-amber-50 p-2 text-amber-800"
+          role="status"
+          className="[overflow-wrap:anywhere] rounded border border-amber-200 bg-amber-50 p-2 text-amber-800"
         >
-          {notice}
+          {typeof notice === "string"
+            ? notice
+            : startDraft.discover || startDraft.employeeDecides
+              ? `Uploaded ${notice.uploadedFile}. Check the source settings before starting.`
+              : selectedSource
+                ? `Uploaded ${notice.uploadedFile}. Currently selected — ${sourceLabels.get(sourceKey(selectedSource)) || sourceBaseLabel(selectedSource)}.`
+                : `Uploaded ${notice.uploadedFile}. No source selected. Refresh or search for the file to select it.`}
         </div>
       ) : null}
 
@@ -2773,8 +2804,7 @@ export function AssignmentPanel({
               try {
                 await uploadAssignmentSource(file);
                 await refreshSources();
-                setNotice(
-                  `Uploaded ${file.name}. Check the selected file and sheet before starting. If missing, refresh or search for it.`);
+                setNotice({ uploadedFile: file.name });
               } catch (err) {
                 setError(userFacingError(err, "Source upload failed"));
               } finally {

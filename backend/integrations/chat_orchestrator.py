@@ -1640,6 +1640,39 @@ _TOOL_PLAN_INTENT_MAP: Dict[str, Any] = {
 }
 
 
+async def _rank_chat_reply_routes(service, scope, messages, estimated_tokens):
+    """Rank chat reply routes for the scoped workspace and return
+    (primary, fallbacks), keeping up to three unique-model routes."""
+    handler = service._get_handler(
+        workspace_id=scope["workspace_id"],
+        tenant_id=scope["tenant_id"],
+    )
+    if handler is None:
+        raise ValueError("No chat reply handler available")
+    joined = " ".join(str(m.get("content") or "") for m in messages)
+    complexity = handler.analyze_query_complexity(joined)
+    if estimated_tokens is not None and estimated_tokens > 0:
+        token_estimate = int(estimated_tokens)
+    else:
+        token_estimate = max(1000, len(joined) // 4)
+    ranked = await handler.get_ranked_providers(
+        complexity,
+        capability_profile="chat_reply",
+        workspace_id=scope["workspace_id"],
+        estimated_tokens=token_estimate,
+    )
+    routes = []
+    seen_models = set()
+    for provider, model in ranked or ():
+        if not provider or not model or model in seen_models:
+            continue
+        seen_models.add(model)
+        routes.append((provider, model))
+        if len(routes) == 3:
+            break
+    if not routes:
+        raise ValueError("No ranked chat reply routes available")
+    return routes[0], routes[1:3]
 
 
 _CONVERSATION_REF_RE = re.compile(
@@ -1657,6 +1690,34 @@ def _references_conversation(message: str) -> bool:
     ('the email you found earlier', 'try again') rather than at the world —
     the transcript, not retrieved memory, should then drive the answer."""
     return bool(message) and bool(_CONVERSATION_REF_RE.search(message))
+
+
+def _prior_user_context_for_verification(message: str, history) -> str | None:
+    """Return the latest eligible prior user message for this verification."""
+    if not isinstance(message, str) or not _references_conversation(message):
+        return None
+    from core.chat_tool_planner import explicit_prior_inputs_excluded
+    if explicit_prior_inputs_excluded(message) or not isinstance(history, list):
+        return None
+    current = message.strip()
+    for row in reversed(history[-6:]):
+        if not isinstance(row, dict):
+            return None
+        role = row.get("role")
+        if role == "assistant":
+            continue
+        if role not in (None, "user") or row.get("error"):
+            return None
+        user_text = row.get("message")
+        if not isinstance(user_text, str):
+            return None
+        text = user_text.strip()
+        if not text:
+            continue
+        if text == current or len(text) > 1500:
+            return None
+        return text
+    return None
 
 
 # Approval phrases ("go ahead", "proceed", "yes do it") mean EXECUTE the
@@ -29236,24 +29297,12 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
 
                     from core.websockets import manager as _ws_manager
 
-                    _prompt_for_cx = " ".join(
-                        str(m.get("content") or "") for m in messages
+                    (_s_prov, _s_model), _fb_routes = await _rank_chat_reply_routes(
+                        self.llm_service,
+                        _llm_scope,
+                        messages,
+                        int(_acct.total_input_tokens) if _acct is not None else None,
                     )
-                    _cx = self.llm_service.handler.analyze_query_complexity(_prompt_for_cx)
-                    _s_prov, _s_model = await self.llm_service.handler.get_optimal_provider(_cx)
-                    # Route-level fallback ladder: if every provider for the
-                    # chosen route fails (empty stream, outage), try the next
-                    # ranked ROUTE. The provider travels with the model — the
-                    # previous shape carried names only, and the streaming
-                    # fallback re-attached the ORIGINAL provider, so a model
-                    # ranked for provider B was dispatched to provider A. That
-                    # is how a ladder of three independent providers failed on
-                    # all three rungs (live 2026-09-16).
-                    try:
-                        _fb_routes = self.llm_service.handler.get_fallback_routes(
-                            _cx, _s_model, primary_provider=_s_prov, limit=2)
-                    except Exception:
-                        _fb_routes = []
 
                     _buf: List[str] = []
                     _t0 = _time.monotonic()
@@ -29286,6 +29335,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         execution_id=execution_id,
                         reasoning_sink=_reasoning_sink,
                         fallback_routes=_fb_routes,
+                        ranked_routes_only=True,
                         # MEASURED input size: without it the streaming path
                         # cannot apply the dispatch-time window check the
                         # non-streaming path applies (a streaming turn could
@@ -31233,6 +31283,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         agent_id=agent_id,
                         enforce=(_vpm == "enforce"),
                         user_context=message,
+                        prior_user_context=_prior_user_context_for_verification(message, history),
                     ))
                     if _verdict.get("ran"):
                         logger.info(
@@ -31325,6 +31376,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                     agent_id=agent_id,
                                     enforce=True,
                                     user_context=message,
+                                    prior_user_context=_prior_user_context_for_verification(message, history),
                                 ))
                                 if not _verdict2.get("ran") or not _verdict2.get("grounded"):
                                     _content += (

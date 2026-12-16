@@ -1940,6 +1940,105 @@ describe('OnboardingWizard', () => {
     }
   );
 
+  it('offers the ranked alternate after the suggested model is wrong and selects it without running or saving', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: null,
+              sample_models: ['gpt-4o-mini', 'gpt-4o'],
+              starter_suggestion: 'gpt-4o-mini',
+              starter_alternative: 'gpt-4o',
+            },
+          },
+        }),
+      },
+      {
+        match: '/api/ai/providers/openai/starter-check',
+        res: () => ({
+          ok: true,
+          json: {
+            success: false,
+            data: {
+              status: 'wrong_answer',
+              passed: false,
+              provider: 'openai',
+              model: 'gpt-4o-mini',
+            },
+            message: 'RAW BACKEND DETAIL',
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithCatalogue();
+
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    expect(modelSelect.value).toBe('gpt-4o-mini');
+    const fetchMock = global.fetch as jest.Mock;
+    const starterCalls = () =>
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes('/starter-check')
+      );
+    expect(starterCalls()).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /Run one sample check/i }));
+
+    expect(await screen.findByText(/did not match the sample/i)).toBeInTheDocument();
+    expect(screen.queryByText(/RAW BACKEND DETAIL/)).not.toBeInTheDocument();
+    const selectAlternate = await screen.findByRole('button', {
+      name: 'Select gpt-4o for the next sample',
+    });
+    expect(selectAlternate).toHaveAttribute('type', 'button');
+    expect(
+      screen.getByText(/same provider, ranked for planning/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/click Run one sample check to try it/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Choose another model above, or review/i)
+    ).not.toBeInTheDocument();
+    expect(starterCalls()).toHaveLength(1);
+
+    const callsBeforeSelect = fetchMock.mock.calls.length;
+    const updatesBeforeSelect = mockOnUpdate.mock.calls.length;
+
+    fireEvent.click(selectAlternate);
+
+    expect(modelSelect.value).toBe('gpt-4o');
+    expect(screen.queryByText(/did not match the sample/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', {
+        name: /Select gpt-4o for the next sample/i,
+      })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/same provider, ranked for planning/i)
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Run one sample check/i })
+    ).toBeEnabled();
+    // Selecting the alternate only changes the model selection.
+    expect(fetchMock.mock.calls).toHaveLength(callsBeforeSelect);
+    expect(starterCalls()).toHaveLength(1);
+    expect(mockOnUpdate.mock.calls).toHaveLength(updatesBeforeSelect);
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes('/api/onboarding/update')
+      )
+    ).toBe(false);
+  });
+
   it('offers manual recovery after a failed local starter check without switching providers', async () => {
     await goToReadyWithOllama();
     fireEvent.click(screen.getByRole('button', { name: /Check provider/i }));

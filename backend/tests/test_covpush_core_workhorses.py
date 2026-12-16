@@ -722,6 +722,7 @@ class TestCognitiveTierCoverage:
         tier_service.select_tier = Mock(return_value=tier)
         tier_service.calculate_request_cost = Mock(return_value={"cost_cents": 500})
         tier_service.check_budget_constraint = Mock(return_value=False)
+        tier_service.get_optimal_model = Mock(return_value=("openai", "gpt-4o"))
         h.tier_service = tier_service
 
         out = await h.generate_with_cognitive_tier("prompt", "chat")

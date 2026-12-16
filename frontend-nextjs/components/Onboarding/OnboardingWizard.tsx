@@ -25,6 +25,7 @@ import {
     parseProviderCheckResponse,
     parseStarterCheckResponse,
     starterCheckCopyForProvider,
+    starterRecoveryModel,
     PROVIDER_CHECK_COPY,
     StarterCheckResult,
     ProviderCheckState,
@@ -780,7 +781,17 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     const starterModels = Array.from(new Set(providerCheck?.models ?? []));
     const showStarterCheck = Boolean(savedProvider && starterModels.length > 0);
     const starterCopy = starterCheckCopyForProvider(savedProvider?.id, starterResult);
-    const showWrongAnswerRecovery = starterResult?.kind === "wrong_answer";
+    const nextStarterModel = savedProvider
+        ? starterRecoveryModel(
+              savedProvider.id,
+              starterModel,
+              providerCheck?.starterSuggestion,
+              providerCheck?.starterAlternative,
+              starterResult
+          )
+        : null;
+    const showWrongAnswerRecovery =
+        starterResult?.kind === "wrong_answer" && !nextStarterModel;
     const showLocalStarterRecovery =
         savedProvider?.id === "ollama" &&
         starterResult !== null &&
@@ -1308,6 +1319,31 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                     <p className="mt-1 text-xs">
                                                         {starterCopy.description}
                                                     </p>
+                                                    {nextStarterModel && (
+                                                        <div className="mt-2 space-y-2">
+                                                            <p className="text-xs">
+                                                                Another model from
+                                                                the same provider,
+                                                                ranked for planning.
+                                                                Selecting it only
+                                                                changes the model.
+                                                                Click Run one sample
+                                                                check to try it.
+                                                            </p>
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="outline"
+                                                                onClick={() =>
+                                                                    handleStarterModelChange(
+                                                                        nextStarterModel
+                                                                    )
+                                                                }
+                                                            >
+                                                                Select {nextStarterModel} for the next sample
+                                                            </Button>
+                                                        </div>
+                                                    )}
                                                     {showWrongAnswerRecovery && (
                                                         <p className="mt-2 text-xs">
                                                             {savedProvider?.id === "ollama" ? (

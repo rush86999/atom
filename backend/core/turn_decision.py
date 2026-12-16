@@ -3018,16 +3018,12 @@ async def interpret_turn_request(
                 else "unparseable", reason=reason)
             return _unresolved(reason)
 
-        # ROUTE SELECTION FROM THE 2026-10-19 DIAGNOSTIC: the measured
-        # compatible interpretation route accepts the reasoning-disable
-        # switch and produced a schema-valid record (the cheap
-        # reasoning-mandatory candidate rejected the switch and never
-        # validated within 90s). The pin is a preference only — the
-        # existing wrapper retries unpinned (excluding the failed pin)
-        # when this route yields nothing. Operators can override the
-        # measured default through ATOM_TURN_INTERPRET_PIN.
+        # Rank routes by profile by default rather than pinning an implicit
+        # model. The pin is a preference only — the existing wrapper retries
+        # unpinned (excluding the failed pin) when this route yields nothing.
+        # Operators can override the default through ATOM_TURN_INTERPRET_PIN.
         _interpret_pin = resolve_pinned_provider_model(
-            llm_service, "ATOM_TURN_INTERPRET_PIN", "qwen3.8-flash",
+            llm_service, "ATOM_TURN_INTERPRET_PIN", "",
             provider="opencode-go")
         result = await asyncio.wait_for(
             pinned_structured_call(
