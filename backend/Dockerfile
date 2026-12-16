@@ -74,6 +74,8 @@ RUN mkdir -p /app/backend/data /app/backend/scheduler-data && \
 # (for bare imports like `advanced_workflow_orchestrator`).
 WORKDIR /app/backend
 ENV PYTHONPATH=/app:/app/backend
+# Shared app data volume for the workflow catalog.
+ENV ATOM_WORKFLOW_CATALOG_DIR=/app/backend/data
 USER atomuser
 
 # Health check — uses /health (dependency-aware: checks DB, Redis, vector store)

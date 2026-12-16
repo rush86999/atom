@@ -238,8 +238,10 @@ replacement or host maintenance.
 The current production file mounts `app_data` at `/app/backend/data`.
 For older deployments, [check the existing mount and preserve local
 files](deployment.md#persistent-application-data) before replacing the backend.
-All three profiles also need the [workflow catalog check](#restore-a-scheduled-workflow)
-below if workflows have been saved in the backend filesystem.
+All three current Compose profiles store the file-backed workflow catalog
+in the application data volume. For an upgrade, follow the [catalog migration
+steps](deployment.md#preserve-existing-workflow-definitions) before removing
+the old container.
 
 Stop application writes before archiving. Keep the configuration and
 encryption keys in a separate secure store; a database backup alone cannot
@@ -268,11 +270,12 @@ all three before allowing a restored scheduler to act.
 
 1. Before replacing the backend, stop writers and record a known workflow
    ID, execution ID, approval state, effect count and expected schedules.
-   Preserve the backend revision and the matching
-   `/app/backend/workflows.json` alongside the volume backups. The file
-   sits outside both mounted data directories in the Compose files above.
-   An image rebuild can replace locally edited definitions with the shipped
-   catalog. Record a checksum and protect the copy as business data.
+   Record the backend revision and the checksum of the active catalog.
+   The Compose image uses `/app/backend/data/workflows.json`. Older images
+   used `/app/backend/workflows.json`, outside the named volumes. Source
+   installations default to `backend/workflows.json`. Preserve a separate
+   copy when the catalog lives outside the backup or when the backup tool
+   copies only selected files.
 2. Restore the database, application files, scheduler store and matching
    catalog from the same checkpoint to an isolated installation. Keep
    outbound delivery disabled and scheduled execution paused. Verify the
@@ -290,7 +293,7 @@ all three before allowing a restored scheduler to act.
    overdue jobs before resuming delivery.
 
 In a controlled SQLite replay, the database retained one completed run,
-one approval and one local result. With the shipped catalog the signed-in
+one approval and one local result. With the source checkout’s catalog the signed-in
 execution lookup returned 404. Restoring the matching file returned 200
 without another execution. This check covers a file-backed workflow.
 Verify database-backed definitions and external delivery separately.

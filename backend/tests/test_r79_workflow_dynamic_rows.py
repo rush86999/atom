@@ -9,10 +9,7 @@ WorkflowDefinition requires nodes/connections/triggers/enabled — so the
 primary workflow list is broken whenever dynamic workflows exist.
 """
 import json
-import sys
 from types import SimpleNamespace
-
-sys.path.insert(0, "/Users/rushiparikh/projects/atom/backend")
 
 import pytest
 from fastapi import FastAPI
