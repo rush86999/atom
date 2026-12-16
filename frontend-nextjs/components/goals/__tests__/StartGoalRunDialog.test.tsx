@@ -178,4 +178,142 @@ describe("StartGoalRunDialog", () => {
       expect.objectContaining({ role: "claims" })));
     expect(createGoalRun.mock.calls[0][0].supervision_mode).not.toBe("autonomous");
   });
+
+  // ---- optional supervisor-only initial event wait -----------------------
+
+  it("supervisor enables an exact initial event wait with multiple field pairs", async () => {
+    const onStarted = jest.fn();
+    render(<StartGoalRunDialog open onOpenChange={() => {}} onStarted={onStarted} />);
+    await waitFor(() =>
+      expect((screen.getByTestId("submit-start-run") as HTMLButtonElement).disabled).toBe(false));
+
+    fireEvent.click(screen.getByTestId("initial-wait-enabled"));
+    fireEvent.change(screen.getByTestId("initial-wait-event"), {
+      target: { value: " email_reply " },
+    });
+    fireEvent.change(screen.getByTestId("initial-wait-field-0"), {
+      target: { value: "from" },
+    });
+    fireEvent.change(screen.getByTestId("initial-wait-value-0"), {
+      target: { value: "acme@x.com" },
+    });
+    fireEvent.click(screen.getByTestId("initial-wait-add-pair"));
+    fireEvent.change(screen.getByTestId("initial-wait-field-1"), {
+      target: { value: "subject" },
+    });
+    fireEvent.change(screen.getByTestId("initial-wait-value-1"), {
+      target: { value: " Re: quote " },
+    });
+    fireEvent.click(screen.getByTestId("submit-start-run"));
+
+    await waitFor(() => expect(createGoalRun).toHaveBeenCalledTimes(1));
+    expect(createGoalRun).toHaveBeenCalledWith(expect.objectContaining({
+      goal_id: "g-1",
+      initial_wait: {
+        event: "email_reply",
+        match_exact: { from: "acme@x.com", subject: " Re: quote " },
+      },
+    }));
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith("run-9"));
+  });
+
+  it("omits initial_wait when the optional supervisor wait is disabled", async () => {
+    render(<StartGoalRunDialog open onOpenChange={() => {}} onStarted={() => {}} />);
+    await waitFor(() =>
+      expect((screen.getByTestId("submit-start-run") as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByTestId("initial-wait-event")).toBeNull();
+    fireEvent.click(screen.getByTestId("submit-start-run"));
+
+    await waitFor(() => expect(createGoalRun).toHaveBeenCalledTimes(1));
+    expect(createGoalRun.mock.calls[0][0]).not.toHaveProperty("initial_wait");
+  });
+
+  it("member form never exposes or submits an initial event wait", async () => {
+    render(<StartGoalRunDialog open canSupervise={false}
+                               onOpenChange={() => {}} onStarted={() => {}} />);
+    await waitFor(() => screen.getByText("Prepare a quote for Acme"));
+    expect(screen.queryByTestId("initial-wait-section")).toBeNull();
+    fireEvent.change(screen.getByTestId("role-input"), { target: { value: "claims" } });
+    fireEvent.click(screen.getByTestId("submit-start-run"));
+
+    await waitFor(() => expect(createGoalRun).toHaveBeenCalledTimes(1));
+    expect(createGoalRun.mock.calls[0][0]).not.toHaveProperty("initial_wait");
+  });
+
+  it("rejects incomplete and duplicate initial-wait field pairs before submit", async () => {
+    render(<StartGoalRunDialog open onOpenChange={() => {}} onStarted={() => {}} />);
+    await waitFor(() =>
+      expect((screen.getByTestId("submit-start-run") as HTMLButtonElement).disabled).toBe(false));
+    const submit = screen.getByTestId("submit-start-run") as HTMLButtonElement;
+
+    fireEvent.click(screen.getByTestId("initial-wait-enabled"));
+    expect(submit.disabled).toBe(true);
+    expect(screen.getByTestId("initial-wait-error")).toBeTruthy();
+
+    fireEvent.change(screen.getByTestId("initial-wait-event"), {
+      target: { value: "email_reply" },
+    });
+    expect(submit.disabled).toBe(true); // missing field name and value
+
+    fireEvent.change(screen.getByTestId("initial-wait-field-0"), {
+      target: { value: "from" },
+    });
+    expect(submit.disabled).toBe(true); // field without value
+
+    fireEvent.change(screen.getByTestId("initial-wait-value-0"), {
+      target: { value: "acme@x.com" },
+    });
+    expect(submit.disabled).toBe(false);
+
+    fireEvent.click(screen.getByTestId("initial-wait-add-pair"));
+    fireEvent.change(screen.getByTestId("initial-wait-field-1"), {
+      target: { value: " from " },
+    });
+    fireEvent.change(screen.getByTestId("initial-wait-value-1"), {
+      target: { value: "other@x.com" },
+    });
+    expect(submit.disabled).toBe(true);
+    expect(screen.getByTestId("initial-wait-error").textContent).toMatch(/duplicate/i);
+    fireEvent.click(submit);
+    expect(createGoalRun).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("initial-wait-field-1"), {
+      target: { value: "subject" },
+    });
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+    await waitFor(() => expect(createGoalRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        initial_wait: {
+          event: "email_reply",
+          match_exact: { from: "acme@x.com", subject: "other@x.com" },
+        },
+      })));
+  });
+
+  it("rejects timer, any, and wildcard initial events case-insensitively", async () => {
+    render(<StartGoalRunDialog open onOpenChange={() => {}} onStarted={() => {}} />);
+    await waitFor(() =>
+      expect((screen.getByTestId("submit-start-run") as HTMLButtonElement).disabled).toBe(false));
+    const submit = screen.getByTestId("submit-start-run") as HTMLButtonElement;
+
+    fireEvent.click(screen.getByTestId("initial-wait-enabled"));
+    fireEvent.change(screen.getByTestId("initial-wait-field-0"), {
+      target: { value: "from" },
+    });
+    fireEvent.change(screen.getByTestId("initial-wait-value-0"), {
+      target: { value: "acme@x.com" },
+    });
+    const eventInput = screen.getByTestId("initial-wait-event");
+    for (const value of ["timer", "TIMER", "any", "ANY", "Any", "*", "email_*", "?"]) {
+      fireEvent.change(eventInput, { target: { value } });
+      expect(submit.disabled).toBe(true);
+      expect(screen.getByTestId("initial-wait-error").textContent).toMatch(
+        /timer|any|wildcard/i,
+      );
+    }
+
+    fireEvent.change(eventInput, { target: { value: "email_reply" } });
+    expect(submit.disabled).toBe(false);
+  });
 });

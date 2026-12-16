@@ -186,6 +186,68 @@ def _service(current_user: User, db: Session):
 
 # ---------------------------------------------------------------- schemas
 
+class InitialWait(BaseModel):
+    event: object = ""
+    match_exact: object = None
+
+
+_INITIAL_WAIT_STEP_ID = "initial-event-wait"
+
+
+def _initial_event_wait_spec(initial: InitialWait) -> dict:
+    """Validate the supervisor's exact initial event wait.
+
+    General wait shape is owned by validate_wait_spec; this only narrows it to
+    a non-timer, non-wildcard event with a complete, non-empty exact mapping.
+    """
+    from core.goals.goal_plan_validation import validate_wait_spec
+
+    raw_event = initial.event
+    raw_match = initial.match_exact
+    errors = list(validate_wait_spec({
+        "event": raw_event,
+        "match_exact": raw_match,
+    }))
+
+    event = raw_event.strip() if isinstance(raw_event, str) else ""
+    normalized_event = event.lower()
+    if normalized_event in ("timer", "any"):
+        errors.append(
+            f"initial_wait does not accept {normalized_event} events")
+    if "*" in event or "?" in event:
+        errors.append("initial_wait does not accept wildcard events")
+
+    exact: dict[str, str] = {}
+    if raw_match is None:
+        errors.append("initial_wait.match_exact is required")
+    elif isinstance(raw_match, dict):
+        if not raw_match:
+            errors.append(
+                "initial_wait.match_exact requires at least one field")
+        for key, value in raw_match.items():
+            field = key.strip() if isinstance(key, str) else ""
+            if not field:
+                errors.append(
+                    "initial_wait.match_exact field names must be non-empty")
+            elif not isinstance(value, str) or not value.strip():
+                errors.append(
+                    f"initial_wait.match_exact.{field} must be a non-empty "
+                    "exact string value")
+            elif field in exact:
+                errors.append(
+                    f"initial_wait.match_exact has duplicate field "
+                    f"{field!r}")
+            else:
+                exact[field] = value
+
+    if errors:
+        raise HTTPException(
+            status_code=422,
+            detail="; ".join(dict.fromkeys(errors)),
+        )
+    return {"event": event, "match_exact": exact}
+
+
 class GoalRunCreate(BaseModel):
     goal_id: str = Field(min_length=1)
     agent_id: Optional[str] = None
@@ -193,6 +255,8 @@ class GoalRunCreate(BaseModel):
     supervision_mode: str = "shadow"
     plan: Optional[List[dict]] = None   # omitted → seed from role playbooks
     parameters: Optional[dict] = None
+    # Supervisor-only: prepend an exact event wait before the seeded plan.
+    initial_wait: Optional[InitialWait] = None
     # Kick off the first loop turn on create (2026-09-10 journey fix): a
     # started run must actually start working — otherwise it sits `active`
     # with a cursor and does nothing until a human finds the Advance button.
@@ -305,6 +369,11 @@ async def create_goal_run(
     supervisor = _is_supervisor(db, current_user)
     if not supervisor:
         _require_runner(db, current_user)
+        if payload.initial_wait is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="initial_wait requires a supervisor (team_lead or "
+                       "higher)")
     svc = _service(current_user, db)
     goal = db.query(GoalObjective).filter(
         GoalObjective.id == payload.goal_id).first()
@@ -350,6 +419,20 @@ async def create_goal_run(
         parameters = {k: v for k, v in (parameters or {}).items()
                       if k not in _GOVERNANCE_PARAM_KEYS}
 
+    initial_wait_step = None
+    if payload.initial_wait is not None:
+        if payload.plan:
+            raise HTTPException(
+                status_code=422,
+                detail="initial_wait cannot be combined with a custom plan")
+        wait_spec = _initial_event_wait_spec(payload.initial_wait)
+        initial_wait_step = {
+            "id": _INITIAL_WAIT_STEP_ID,
+            "kind": "wait_for",
+            "title": f"Wait for {wait_spec['event']}",
+            "wait_spec": wait_spec,
+        }
+
     plan = payload.plan
     seed_source = None
     if not plan:
@@ -358,6 +441,17 @@ async def create_goal_run(
             tenant_id=resolve_tenant_id(current_user))
         plan = seeded["plan"]
         seed_source = seeded["source"]
+    if initial_wait_step is not None:
+        if any(
+            isinstance(step, dict)
+            and str(step.get("id") or "").strip() == _INITIAL_WAIT_STEP_ID
+            for step in plan
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail=f"seeded plan already contains step id "
+                       f"'{_INITIAL_WAIT_STEP_ID}'")
+        plan = [initial_wait_step, *plan]
     try:
         run = svc.create_run(payload.goal_id, agent_id=payload.agent_id,
                              role=role,
@@ -368,15 +462,23 @@ async def create_goal_run(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
-    # Kick off the first loop turn so "start" means started. Fault-isolated:
-    # a router/executor hiccup still returns the created run (the supervisor
-    # can Advance it), and an exception here must never lose the run row.
+    # Kick off the first loop turn so "start" means started. A supervisor's
+    # explicit wait is armed directly — no model turn may decline it — while
+    # ordinary kickoff still runs the first loop turn. Fault-isolated: a
+    # router/executor hiccup still returns the created run, and an exception
+    # here must never lose the run row.
     started = None
     if payload.start:
         try:
-            started = await svc.advance(run["id"])
+            if initial_wait_step is not None:
+                svc.set_wait(
+                    run["id"], initial_wait_step["wait_spec"],
+                    planned_wait_id=_INITIAL_WAIT_STEP_ID)
+                started = {"advanced": True, "decision": "WAIT"}
+            else:
+                started = await svc.advance(run["id"])
         except Exception as exc:  # pragma: no cover - defensive
-            logger.warning(f"goal run {run['id']}: kickoff advance failed: {exc}")
+            logger.warning(f"goal run {run['id']}: kickoff failed: {exc}")
             started = {"advanced": False, "error": "kickoff failed"}
     return {"success": True, "id": run["id"], "seed_source": seed_source,
             "started": started, "run": svc.get_run(run["id"])}
