@@ -62,5 +62,7 @@ def test_launcher_has_no_unconditional_rmtree():
         'os.environ["BYOK_KEYS_FILE"] =',
         'os.environ["BYOK_ENC_KEY_FILE"] =',
         'os.environ["DATABASE_URL"] =',
+        'os.environ["LANCEDB_URI"] =',
+        'os.environ["LANCEDB_URI_BASE"] =',
     ):
         assert source.index(binding) < first_db_import

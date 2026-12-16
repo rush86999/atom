@@ -29,6 +29,8 @@ SCRATCH = prepare_scratch_dir(
 )
 os.environ["DATABASE_URL"] = f"sqlite:///{SCRATCH}/atom.db"
 os.environ["ATOM_DATA_DIR"] = str(SCRATCH)
+os.environ["LANCEDB_URI"] = str(SCRATCH / "atom_memory")
+os.environ["LANCEDB_URI_BASE"] = str(SCRATCH / "atom_memory")
 # Route-level BYOK storage uses separate defaults, never the checkout's.
 os.environ["BYOK_CONFIG_FILE"] = str(SCRATCH / "byok_config.json")
 os.environ["BYOK_KEYS_FILE"] = str(SCRATCH / "byok_keys.json")
