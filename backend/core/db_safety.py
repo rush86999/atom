@@ -405,6 +405,10 @@ def write_fingerprint() -> Optional[Dict[str, Any]]:
         return None
 
 
+import subprocess
+import sys
+
+
 def lance_version_cleanup_step(retention_hours: Optional[float] = None,
                                root: Optional[str] = None) -> Dict[str, Any]:
     """Reclaim LanceDB storage: every table keeps ALL version manifests
@@ -429,8 +433,10 @@ def lance_version_cleanup_step(retention_hours: Optional[float] = None,
             retention_hours = float(os.getenv("ATOM_LANCE_VERSION_RETENTION_HOURS", "24"))
         except ValueError:
             retention_hours = 24.0
-    backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    memory_root = root or os.path.join(backend_dir, "data", "atom_memory")
+    memory_root, skip_reason = _resolve_lance_cleanup_root(root)
+    if skip_reason:
+        out["reason"] = skip_reason
+        return out
     if not os.path.isdir(memory_root):
         out["reason"] = "no_atom_memory_dir"
         return out
@@ -477,6 +483,103 @@ def lance_version_cleanup_step(retention_hours: Optional[float] = None,
             out["cleaned"], out["tables"], retention_hours,
         )
     return out
+
+
+def _resolve_lance_cleanup_root(root: Optional[str]):
+    if root:
+        path = root
+    else:
+        backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        uri = None
+        for name in ("LANCEDB_URI_BASE", "LANCEDB_URI"):
+            value = os.getenv(name)
+            if value is None:
+                continue
+            value = value.strip()
+            if not value:
+                return None, "blank_uri"
+            uri = value
+            break
+        if uri is None:
+            return os.path.join(backend_dir, "data", "atom_memory"), None
+        if "://" in uri:
+            return None, "remote_uri"
+        path = uri
+        if os.path.isabs(path):
+            path = os.path.abspath(path)
+        else:
+            from core.lancedb_handler import _resolve_local_db_path
+            path = _resolve_local_db_path(path)
+            if not os.path.isabs(path):
+                path = os.path.join(backend_dir, path)
+            path = os.path.abspath(path)
+    if os.path.dirname(path) == path:
+        return None, "filesystem_root"
+    resolved = os.path.realpath(path)
+    if os.path.dirname(resolved) == resolved:
+        return None, "filesystem_root"
+    return path, None
+
+
+_LANCE_CLEANUP_CHILD_CODE = """\
+import json
+import sys
+from core.db_safety import lance_version_cleanup_step
+
+retention_hours = json.loads(sys.argv[1])
+root = json.loads(sys.argv[2])
+summary = lance_version_cleanup_step(retention_hours=retention_hours, root=root)
+print("ATOM_LANCE_CLEANUP_SUMMARY=" + json.dumps(summary, default=str), flush=True)
+"""
+_LANCE_CLEANUP_SUMMARY_MARKER = "ATOM_LANCE_CLEANUP_SUMMARY="
+
+
+def lance_version_cleanup_isolated_step(
+    retention_hours: Optional[float] = None,
+    root: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Run the cleanup in a child interpreter so a cold native import cannot
+    hold this process's GIL; failures are raised, never retried in-process."""
+    out: Dict[str, Any] = {"tables": 0, "cleaned": 0, "errors": 0}
+    if os.getenv("TESTING") == "1":
+        out["reason"] = "testing"
+        return out
+    memory_root, skip_reason = _resolve_lance_cleanup_root(root)
+    if skip_reason:
+        out["reason"] = skip_reason
+        return out
+    backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cmd = [
+        sys.executable, "-c", _LANCE_CLEANUP_CHILD_CODE,
+        json.dumps(retention_hours), json.dumps(memory_root),
+    ]
+    try:
+        proc = subprocess.run(
+            cmd, cwd=backend_dir, capture_output=True, text=True,
+            timeout=1800, shell=False,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError(f"isolated lance cleanup timed out after {e.timeout}s") from e
+    stdout = getattr(proc, "stdout", "") or ""
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"isolated lance cleanup failed (exit {proc.returncode})"
+        )
+    marker = _LANCE_CLEANUP_SUMMARY_MARKER
+    marked = None
+    for line in stdout.splitlines():
+        idx = line.find(marker)
+        if idx != -1:
+            marked = line[idx + len(marker):]
+    if marked is None:
+        raise RuntimeError("isolated lance cleanup produced no summary")
+    try:
+        summary = json.loads(marked)
+    except Exception as e:
+        raise RuntimeError(f"isolated lance cleanup returned invalid JSON: {e}") from e
+    if not isinstance(summary, dict):
+        raise RuntimeError("isolated lance cleanup summary is not an object")
+    return summary
 
 
 def maintenance_db_safety_step() -> Dict[str, Any]:

@@ -683,7 +683,7 @@ async def run_maintenance_cycle(db) -> Dict[str, Any]:
     except Exception as e:
         logger.debug("db safety step failed: %s", e)
     try:
-        from core.db_safety import lance_version_cleanup_step
+        from core.db_safety import lance_version_cleanup_isolated_step
 
         # OFF-LOOP (wedge root cause, 2026-09-06): cleanup_old_versions is a
         # long-running Rust operation (a busy day creates thousands of table
@@ -692,7 +692,8 @@ async def run_maintenance_cycle(db) -> Dict[str, Any]:
         # starved, the chat "open in canvas" button timing out silently. The
         # faulthandler SIGUSR1 dump pinned the main thread inside
         # lance/dataset.py cleanup_old_versions via this exact call.
-        summary["lance_cleanup"] = await asyncio.to_thread(lance_version_cleanup_step)
+        summary["lance_cleanup"] = await asyncio.to_thread(
+            lance_version_cleanup_isolated_step)
     except Exception as e:
         logger.debug("lance cleanup step failed: %s", e)
     return summary
