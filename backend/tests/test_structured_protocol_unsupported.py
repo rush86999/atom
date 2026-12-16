@@ -26,6 +26,8 @@ import pytest
 
 os.environ.setdefault("TESTING", "1")
 
+from tests.test_oracle_mini_app_host_mutations import TENANT, WORKSPACE, host
+
 _PROTO_MSG = (
     "Error code: 400 - {'type': 'error', 'error': {'type': "
     "'ModelProtocolUnsupported', 'message': 'Model does not support this "
@@ -34,7 +36,7 @@ _PROTO_MSG = (
 
 
 @pytest.fixture(autouse=True)
-def _fake_instructor(monkeypatch):
+def _fake_instructor(monkeypatch, host):
     """Fake instructor that raises the protocol 400 per the pair's script.
 
     ``from_openai(client)`` builds a TOOLS-mode client;
@@ -73,8 +75,9 @@ def _fake_instructor(monkeypatch):
     monkeypatch.setattr(byok_handler, "INSTRUCTOR_AVAILABLE", True)
 
     fake_db = MagicMock()
-    paid_workspace = SimpleNamespace(tenant_id="t-1")
-    paid_tenant = SimpleNamespace(id="t-1", plan_type=SimpleNamespace(value="pro"))
+    # Real durable spending checks require the scratch tenant and workspace to exist.
+    paid_workspace = SimpleNamespace(tenant_id=TENANT)
+    paid_tenant = SimpleNamespace(id=TENANT, plan_type=SimpleNamespace(value="pro"))
     fake_db.query.return_value.filter.return_value.first.side_effect = itertools.cycle(
         [paid_workspace, paid_tenant]
     )
@@ -99,8 +102,8 @@ def _handler(ranked):
     from core.llm.byok_handler import AwaitableResult, BYOKHandler
 
     handler = BYOKHandler.__new__(BYOKHandler)
-    handler.workspace_id = "ws-1"
-    handler.tenant_id = "t-1"
+    handler.workspace_id = WORKSPACE
+    handler.tenant_id = TENANT
     handler.db_session = MagicMock()
     handler.clients = {"opencode-go": MagicMock()}
     handler.async_clients = {}
