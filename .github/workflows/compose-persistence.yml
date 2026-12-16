@@ -11,6 +11,7 @@ on:
       - docker-compose.yml
       - docker-compose-personal.yml
       - infra/docker-compose.prod.yml
+      - infra/docker-compose.recovery.yml
       - infra/postgres/generate-tls.sh
       - backend/Dockerfile
       - backend/main_api_app.py

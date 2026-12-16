@@ -1,0 +1,6 @@
+# Docker Compose recovery overlay
+# Pauses only scheduler startup; isolation is still required.
+services:
+  atom-backend:
+    environment:
+      ENABLE_SCHEDULER: "false"
