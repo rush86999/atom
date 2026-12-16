@@ -351,12 +351,78 @@ class WorkflowNotifier:
             return "unconfirmed"
 
     async def _send_email(self, recipients: List[str], subject: str, body: str) -> str:
-        """Send email notification (placeholder)"""
-        try:
-            logger.info("Email notification unavailable (placeholder)")
-        except Exception as e:
-            logger.error(f"Failed to send email notification: {type(e).__name__}")
-        return "unavailable"
+        """Send opt-in email alerts through configured SMTP delivery."""
+        import asyncio
+        import os
 
+        from core.email_utils import (
+            send_smtp_email,
+            smtp_delivery_configured,
+            validate_email,
+        )
+
+        if (os.getenv("WORKFLOW_EMAIL_ENABLED") or "").lower() != "true":
+            return "unavailable"
+
+        try:
+            smtp_configured = smtp_delivery_configured()
+        except Exception:
+            smtp_configured = False
+        if not smtp_configured:
+            return "not_configured"
+
+        allowlist = {}
+        raw_allowlist = os.getenv("WORKFLOW_EMAIL_RECIPIENTS") or ""
+        for entry in raw_allowlist.split(","):
+            candidate = entry.strip()
+            if candidate:
+                allowlist.setdefault(candidate.lower(), candidate)
+        if not recipients or not allowlist:
+            return "not_configured"
+
+        if "\n" in subject or "\r" in subject:
+            return "rejected"
+
+        resolved = []
+        seen = set()
+        for raw_recipient in recipients:
+            recipient = raw_recipient.strip() if isinstance(raw_recipient, str) else ""
+            if not recipient:
+                return "rejected"
+            key = recipient.lower()
+            destination = allowlist.get(key)
+            if destination is None:
+                return "rejected"
+            if key in seen:
+                continue
+            try:
+                validation = validate_email(destination)
+            except Exception:
+                return "rejected"
+            if validation is not True:
+                return "rejected"
+            seen.add(key)
+            resolved.append(destination)
+
+        accepted = 0
+        for destination in resolved:
+            try:
+                outcome = await asyncio.to_thread(
+                    send_smtp_email,
+                    destination,
+                    subject,
+                    body,
+                    require_delivery=True,
+                )
+            except Exception:
+                continue
+            if outcome is True:
+                accepted += 1
+
+        if accepted == 0:
+            return "unconfirmed"
+        if accepted == len(resolved):
+            return "accepted"
+        return "partial"
 # Global notifier instance
 notifier = WorkflowNotifier()

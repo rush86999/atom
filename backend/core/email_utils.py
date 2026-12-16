@@ -18,7 +18,14 @@ def smtp_delivery_configured() -> bool:
     return all(os.getenv(name) for name in ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD"))
 
 
-def send_smtp_email(to_email: str, subject: str, body: str, html_body: Optional[str] = None):
+def send_smtp_email(
+    to_email: str,
+    subject: str,
+    body: str,
+    html_body: Optional[str] = None,
+    *,
+    require_delivery: bool = False,
+):
     """
     Send an email using SMTP settings from environment variables.
     """
@@ -28,6 +35,8 @@ def send_smtp_email(to_email: str, subject: str, body: str, html_body: Optional[
     smtp_password = os.getenv("SMTP_PASSWORD")
 
     if not all([smtp_host, smtp_port, smtp_user, smtp_password]):
+        if require_delivery:
+            return False
         logger.warning(f"SMTP not fully configured. Email to {to_email} skipped.")
         # In dev, we still want to see the content in logs
         logger.info(f"--- MOCK EMAIL START ---")
@@ -41,10 +50,16 @@ def send_smtp_email(to_email: str, subject: str, body: str, html_body: Optional[
     # accept validated recipients — the email package serializes raw newlines
     # verbatim, so unvalidated input would let callers inject Bcc/To headers.
     if "\r" in subject or "\n" in subject:
-        logger.error(f"Refusing to send email: subject contains a newline (header injection attempt)")
+        if require_delivery:
+            logger.error("Refusing to send email: validation failed.")
+        else:
+            logger.error(f"Refusing to send email: subject contains a newline (header injection attempt)")
         return False
     if not validate_email(to_email):
-        logger.error(f"Refusing to send email: invalid recipient {to_email!r}")
+        if require_delivery:
+            logger.error("Refusing to send email: validation failed.")
+        else:
+            logger.error(f"Refusing to send email: invalid recipient {to_email!r}")
         return False
 
     try:
@@ -57,18 +72,32 @@ def send_smtp_email(to_email: str, subject: str, body: str, html_body: Optional[
         if html_body:
             msg.attach(MIMEText(html_body, 'html'))
 
-        with smtplib.SMTP(smtp_host, int(smtp_port)) as server:
+        if require_delivery:
+            smtp = smtplib.SMTP(smtp_host, int(smtp_port), timeout=10)
+        else:
+            smtp = smtplib.SMTP(smtp_host, int(smtp_port))
+
+        with smtp as server:
             # Python 3.12 documented secure default: a real default context
             # verifies the server certificate chain AND hostname. A bare
             # starttls() would accept an untrusted/self-signed certificate.
             server.starttls(context=ssl.create_default_context())
             server.login(smtp_user, smtp_password)
-            server.send_message(msg)
-        
-        logger.info(f"Email sent successfully to {to_email}")
+            response = server.send_message(msg)
+
+        if require_delivery:
+            if response != {}:
+                logger.error("SMTP server refused delivery.")
+                return False
+            logger.info("Email sent successfully.")
+        else:
+            logger.info(f"Email sent successfully to {to_email}")
         return True
     except Exception as e:
-        logger.error(f"Failed to send email to {to_email}: {e}")
+        if require_delivery:
+            logger.error("Failed to send email.")
+        else:
+            logger.error(f"Failed to send email to {to_email}: {e}")
         return False
 
 

@@ -133,7 +133,7 @@ async def test_notification(workflow_id: str, current_user: User = Depends(get_c
         )
 
         known_channels = {"slack", "email"}
-        safe_statuses = {"accepted", "rejected", "unconfirmed", "not_configured", "unavailable"}
+        safe_statuses = {"accepted", "rejected", "unconfirmed", "not_configured", "unavailable", "partial"}
 
         if result is None or not isinstance(result, dict):
             return router.success_response(
@@ -153,6 +153,8 @@ async def test_notification(workflow_id: str, current_user: User = Depends(get_c
             if channel in known_channels and isinstance(status, str) and status in safe_statuses
         }
         accepted = sum(1 for status in channels.values() if status == "accepted")
+        has_partial = any(status == "partial" for status in channels.values())
+        has_unconfirmed = any(status == "unconfirmed" for status in channels.values())
         all_returned_accepted = all(
             channel in known_channels and status == "accepted"
             for channel, status in result.items()
@@ -161,16 +163,18 @@ async def test_notification(workflow_id: str, current_user: User = Depends(get_c
         if channels and all_returned_accepted:
             status = "success"
             message = "Test notification accepted by all enabled channels"
-        elif accepted > 0:
+        elif has_partial or accepted > 0:
             status = "partial"
-            if any(value == "unconfirmed" for value in channels.values()):
-                message = "Test notification accepted by some channels; others unconfirmed - check notification configuration"
+            if has_partial:
+                message = "Some recipients were accepted. Check recipients before repeating to avoid duplicates."
+            elif has_unconfirmed:
+                message = "Some channels are unconfirmed. Check the destination and configuration before retrying."
             else:
                 message = "Test notification accepted by some channels - check notification configuration"
         else:
             status = "failed"
-            if any(value == "unconfirmed" for value in channels.values()):
-                message = "Test notification unconfirmed - check notification configuration"
+            if has_unconfirmed:
+                message = "Acceptance is unconfirmed. Check the destination and configuration before retrying."
             else:
                 message = "Test notification not accepted - check notification configuration"
 
