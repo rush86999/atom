@@ -1,16 +1,24 @@
-# Atom — Self-hosted AI agents for business workflows
+# Atom — Self-hosted AI workflow automation with human review
 
-**Teach an agent your process, give it the right records, and review what it did.**
+**Delegate spreadsheet work, document drafting, and request routing to AI agents
+you can teach and supervise.**
 
-Atom is an open-source workspace for operations teams and developers automating
-work that needs business context, human approval, and an audit trail. Start with
-a quote, a workbook, or a task waiting on missing information. Give the agent
-your rules, inspect its sources and output, and save useful corrections for
-the next assignment.
+Atom is an open-source workspace for operations teams and developers building
+repeatable business workflows. Give an agent your spreadsheet or connected
+records and teach it how your team does the work. Review the source data,
+calculations, and draft before approving an action. Save approved corrections
+as guidance the agent can reuse on similar assignments.
 
-[Run the local sample](#try-atom-locally) ·
-[See verified workflows](#see-what-an-employee-can-do) ·
-[Share a workflow you want to automate](#bring-a-workflow)
+[Run the sample without an API key](#try-atom-locally) ·
+[Explore verified workflows](#see-what-an-employee-can-do) ·
+[Share your use case](#bring-a-workflow)
+
+- **Sales operations** — Check how a quote was calculated, then download the
+  Word document for review.
+- **Operations and finance** — Review spreadsheet calculations, teach inventory
+  rules in Canvas, and route requests by topic to the right workflow.
+- **Internal tools teams** — Build Canvas mini-apps for repeatable data entry
+  and calculations, and add human review where your process calls for it.
 
 ## Try Atom locally
 
@@ -49,8 +57,7 @@ the same checkout. This also creates **Sample Quote Analyst** and editable
 lessons under **Agents → Sample Quote Analyst → Training**. You can use this
 route if you already finished setup.
 
-For install
-options, alternate ports, and a reproducible checkout, see the [quick start](docs/getting_started/quick-start.md),
+For install options, alternate ports, and a reproducible checkout, see the [quick start](docs/getting_started/quick-start.md),
 [workflow walkthrough](docs/demo/VERIFIED_WORKFLOWS.md#first-use-target--15-minutes),
 and [first-use test record](docs/demo/FIRST_USE_TEST_2026-11-01.md).
 
@@ -104,7 +111,7 @@ receipt before connecting an external action.
 [Agent training and graduation](docs/agents/graduation.md) ·
 [Permissions and oversight](docs/agents/governance.md)
 
-## Connect your own data and models
+## Connect business data and choose a model
 
 For your first AI draft, choose a supported provider in **Settings → AI**.
 Use a local model when the work needs to stay on your hardware. If it
@@ -137,6 +144,9 @@ requirements before relying on them in production.
 | [Deployment guide](docs/deployment/README.md) | Choose the deployment setup and prerequisites for your use. |
 
 ## Bring a workflow
+
+If you’re evaluating self-hosted AI for your team, **star Atom on GitHub** to
+save it and find it again when you’re ready to try a workflow.
 
 What recurring job does your team want to hand off?
 [Share a workflow in GitHub Discussions](https://github.com/rush86999/atom/discussions/new?category=ideas).
