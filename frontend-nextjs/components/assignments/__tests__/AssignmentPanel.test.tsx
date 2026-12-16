@@ -5148,6 +5148,73 @@ test("review evidence starts collapsed and resets when the run changes", async (
   expect(secondReview.open).toBe(false);
 });
 
+test("review evidence reports model decisions, hides rejected identities, and stays collapsed", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.run_id = "run-model-review";
+  reviewed.model_review = [
+    {
+      stage: "employee_proposal",
+      profile: "balanced",
+      version: "2026-01",
+      provider: "Provider One",
+      model: "model-one",
+      attempt_id: "attempt-7",
+      generation_id: "generation-9",
+      state: "reported",
+    },
+    {
+      stage: "employee_adaptation",
+      profile: "strict",
+      version: "2026-02",
+      provider: "hidden-provider",
+      model: "hidden-model",
+      attempt_id: "attempt-8",
+      generation_id: null,
+      state: "rejected",
+    },
+    {
+      stage: "employee_proposal",
+      profile: "other",
+      version: "2026-03",
+      provider: "unconfirmed-provider",
+      model: "unconfirmed-model",
+      attempt_id: null,
+      generation_id: "generation-10",
+      state: "unconfirmed",
+    },
+    { stage: "employee_proposal", state: "reported" },
+    null,
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+
+  render(<AssignmentPanel linkedRunId="run-model-review" />);
+  const review = await screen.findByTestId(
+    "assignment-review-evidence") as HTMLDetailsElement;
+  expect(review.open).toBe(false);
+
+  const content = review.textContent ?? "";
+  expect(content).toContain("Recorded model decisions");
+  expect(content).toContain("Employee proposal");
+  expect(content).toContain("Profile balanced");
+  expect(content).toContain("Version 2026-01");
+  expect(content).toContain("Attempt attempt-7");
+  expect(content).toContain("Generation generation-9");
+  expect(content).toContain("Provider reported");
+  expect(content).toContain("Provider One");
+  expect(content).toContain("model-one");
+  expect(content).toContain("Employee adaptation");
+  expect(content).toContain("Profile strict");
+  expect(content).toContain("Version 2026-02");
+  expect(content).toContain("Attempt attempt-8");
+  expect(content).toContain("No response accepted");
+  expect(content).toContain("Model identity unconfirmed");
+  expect(content).toContain("Model responses do not establish task success.");
+  expect(content).not.toContain("hidden-provider");
+  expect(content).not.toContain("hidden-model");
+  expect(content).not.toContain("unconfirmed-provider");
+  expect(content).not.toContain("unconfirmed-model");
+  expect(review.open).toBe(false);
+});
 test("review evidence skips malformed values and states what is missing", async () => {
   (getAssignment as jest.Mock).mockResolvedValue({
     ...detail,

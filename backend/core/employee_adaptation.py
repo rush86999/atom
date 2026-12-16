@@ -749,6 +749,54 @@ def _has_reviewed_freight_formula(
         for step in entry.get("evidence") or []
     )
 
+def _requested_item_matches(
+    item: Mapping[str, Any], quote_lines: Any,
+) -> List[Dict[str, Any]]:
+    """Bounded per-line ID match counts using names only, never row values."""
+    def normalize_id(value: Any) -> Optional[str]:
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, str):
+            return value.strip() or None
+        if isinstance(value, int):
+            return str(value)
+        return None
+
+    columns: List[str] = []
+    for entry in list(item.get("schema") or [])[:20]:
+        if (isinstance(entry, Mapping)
+                and isinstance(entry.get("column"), str)
+                and entry["column"] and entry["column"] not in columns):
+            columns.append(entry["column"])
+    rows = [
+        row for row in list(item.get("rows") or [])[:20]
+        if isinstance(row, Mapping)
+    ]
+    matches: List[Dict[str, Any]] = []
+    for line_index, line in enumerate(list(quote_lines or [])[:20]):
+        if not isinstance(line, Mapping):
+            continue
+        wanted = normalize_id(line.get("item_id"))
+        matched_columns = set()
+        matching_row_count = 0
+        if wanted is not None:
+            for row in rows:
+                row_matched = False
+                for column in columns:
+                    if normalize_id(row.get(column)) == wanted:
+                        matched_columns.add(column)
+                        row_matched = True
+                if row_matched:
+                    matching_row_count += 1
+        matches.append({
+            "line_index": line_index,
+            "matched_columns": [
+                column for column in columns if column in matched_columns],
+            "matching_row_count": matching_row_count,
+        })
+    return matches
+
+
 def _has_owner_freight_answer(
     assignment: Mapping[str, Any], context: Mapping[str, Any],
 ) -> bool:
@@ -906,7 +954,11 @@ def _compact_single_request_context(
             continue
         if str(item.get("step_id") or "") in relevant_ids or str(
                 item.get("business_role") or "") in relevant_roles:
-            evidence.append(_compact_evidence(item))
+            compact_item = _compact_evidence(item)
+            if has_quote_lines:
+                compact_item["requested_item_matches"] = (
+                    _requested_item_matches(item, context.get("quote_lines")))
+            evidence.append(compact_item)
     if operation == "quote_calculation" and len(evidence) == 1:
         source = evidence[0]
         schema = source["schema"]
@@ -1028,9 +1080,13 @@ def _compact_single_request_context(
                 "put a currency code in the currency field. "
                 "Omit quantity entirely because the compiler uses the "
                 "immutable quote_lines; never infer demand from source rows "
-                "or shipment weights. If any requested item is missing or "
-                "ambiguous in the verified read, choose clarify instead of "
-                "guessing. "
+                "or shipment weights. requested_item_matches is preview only "
+                "for the first 20 rows and first 20 quote_lines; unshown is "
+                "not absent. One row matching multiple columns is still one "
+                "row. Do not ask for row confirmation if the column mapping "
+                "is clear; the compiler validates the full mapping. If any "
+                "requested item is missing or ambiguous in the verified read, "
+                "choose clarify instead of guessing. "
             )
         else:
             mode_rule = (

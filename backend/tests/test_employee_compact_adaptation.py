@@ -1312,3 +1312,122 @@ def test_compact_catalog_quote_expansion_uses_catalog_and_has_no_demand(
     assert "Qty" not in json.dumps(request)
     assert "Omit quantity entirely" in prompts[0]
     assert '"quote_lines": [{"item_id": "QH-21"' in prompts[0]
+
+
+def _compact_context_payload(compact):
+    import json
+
+    text = compact["prompt"].split("CONTEXT:\n", 1)[1]
+    text = text.split("\n\nOBSERVATIONS:\n", 1)[0]
+    return json.loads(text)
+
+
+def test_compact_catalog_quote_requested_item_matches_bounded_preview():
+    import json
+
+    context = _quote_context(
+        {"currency": "USD", "freight": "9.00", "tax_basis": "none"})
+    columns = (["SKU", "Order code", "List", "Price"]
+               + [f"Extra {index}" for index in range(20)] + ["Late"])
+    rows = []
+    for index in range(25):
+        row = {column: "" for column in columns}
+        row.update({
+            "SKU": " X1 ", "Order code": "X1",
+            "List": 123 if index == 0 else index + 2,
+            "Price": f"90{index}.55", "Late": "Z9",
+        })
+        row["Extra 0"] = True
+        row["Extra 1"] = "RAW-SECRET"
+        rows.append(row)
+    context["evidence_results"][0]["schema"] = [
+        {"column": column} for column in columns]
+    context["evidence_results"][0]["rows"] = rows
+    context["quote_lines"] = (
+        [{"item_id": "X1", "quantity": "1"},
+         {"item_id": "Z9", "quantity": "1"},
+         {"item_id": "123", "quantity": "1"},
+         {"item_id": "True", "quantity": "1"}]
+        + [{"item_id": f"MISSING-{index}", "quantity": "1"}
+           for index in range(16)]
+        + [{"item_id": "X1", "quantity": "1"} for _ in range(5)])
+    compact = _compact_single_request_context(
+        context, [], require_unresolved_requirement=True)
+    assert compact is not None
+    payload = _compact_context_payload(compact)
+    evidence = payload["evidence"][0]
+    assert evidence["data_preview"] == {}
+    assert "rows" not in evidence
+    assert [entry["column"] for entry in evidence["schema"]] == columns[:20]
+    matches = evidence["requested_item_matches"]
+    assert len(matches) == 20
+    assert [entry["line_index"] for entry in matches] == list(range(20))
+    assert all(set(entry) == {
+        "line_index", "matched_columns", "matching_row_count"}
+        for entry in matches)
+    assert matches[0] == {
+        "line_index": 0, "matched_columns": ["SKU", "Order code"],
+        "matching_row_count": 20,
+    }
+    assert matches[1] == {
+        "line_index": 1, "matched_columns": [], "matching_row_count": 0,
+    }
+    assert matches[2] == {
+        "line_index": 2, "matched_columns": ["List"],
+        "matching_row_count": 1,
+    }
+    assert matches[3] == {
+        "line_index": 3, "matched_columns": [], "matching_row_count": 0,
+    }
+    assert all(entry["matched_columns"] == []
+               and entry["matching_row_count"] == 0
+               for entry in matches[4:])
+    evidence_text = json.dumps(evidence)
+    assert "900.55" not in compact["prompt"]
+    assert "RAW-SECRET" not in compact["prompt"]
+    assert "900.55" not in evidence_text
+    assert "RAW-SECRET" not in evidence_text
+
+
+def test_compact_catalog_quote_match_counts_rows_not_matching_cells():
+    context = _quote_context(
+        {"currency": "USD", "freight": "9.00", "tax_basis": "none"})
+    context["evidence_results"][0]["schema"] = [
+        {"column": "SKU"}, {"column": "Order code"}, {"column": "List"}]
+    context["evidence_results"][0]["rows"] = [
+        {"SKU": "X1", "Order code": "X1", "List": 111},
+        {"SKU": "Y1", "Order code": "Y1", "List": 222},
+        {"SKU": "Y1", "Order code": "Y9", "List": 333},
+    ]
+    context["quote_lines"] = [
+        {"item_id": "X1", "quantity": "1"},
+        {"item_id": "Y1", "quantity": "2"},
+    ]
+    compact = _compact_single_request_context(
+        context, [], require_unresolved_requirement=True)
+    assert compact is not None
+    payload = _compact_context_payload(compact)
+    evidence = payload["evidence"][0]
+    assert evidence["requested_item_matches"] == [
+        {"line_index": 0, "matched_columns": ["SKU", "Order code"],
+         "matching_row_count": 1},
+        {"line_index": 1, "matched_columns": ["SKU", "Order code"],
+         "matching_row_count": 2},
+    ]
+    for raw_value in ("111", "222", "333"):
+        assert raw_value not in compact["prompt"]
+
+
+def test_compact_workbook_quote_evidence_has_no_requested_item_matches():
+    context = _quote_context(
+        {"currency": "USD", "freight": "9.00", "tax_basis": "none"})
+    context["evidence_results"][0]["rows"] = [
+        {"Item": "X1", "Qty": "2", "Price": "987.65", "Currency": "USD"}]
+    compact = _compact_single_request_context(
+        context, [], require_unresolved_requirement=True)
+    assert compact is not None
+    payload = _compact_context_payload(compact)
+    evidence = payload["evidence"][0]
+    assert "requested_item_matches" not in evidence
+    assert "rows" not in evidence
+    assert "987.65" not in compact["prompt"]

@@ -258,11 +258,18 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     assert parts_question["concept"] == "quote_freight"
     assert not any(item["fact_id"] == "freight" for item in parts["assignment"]["facts"])
 
-    from core.student_learning_service import update_teaching_point
+    from api.agent_maturity_routes import router as maturity_router
 
-    correction = update_teaching_point(
-        db, agent_id, lesson_id, text="Withdraw this rate pending a new workbook review.")
-    assert correction["status"] == "ok"
+    client.app.include_router(maturity_router)
+    lessons = client.get(f"/api/maturity/agents/{agent_id}/lessons")
+    assert lessons.status_code == 200, lessons.text
+    assert any(item["id"] == lesson_id for item in lessons.json()["lessons"])
+    correction = client.patch(
+        f"/api/maturity/agents/{agent_id}/teaching-points/{lesson_id}",
+        json={"text": "Withdraw this rate pending a new workbook review."},
+    )
+    assert correction.status_code == 200, correction.text
+    assert correction.json()["status"] == "ok"
     after_correction = start(3, "machinery")
     correction_question, = open_unresolved_questions(after_correction)
     assert correction_question["concept"] == "quote_freight"
