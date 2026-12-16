@@ -581,20 +581,31 @@ def _recruitment_service(monkeypatch):
             complexity_estimate="medium", estimated_parallelizable=True,
             suggested_specialist_count=1)
 
-    monkeypatch.setattr(svc, "analyze_goal_domains", _plan)
+    monkeypatch.setattr(
+        svc, "analyze_goal_domains", AsyncMock(side_effect=_plan))
     return svc
 
 
 def test_requested_domains_are_exact_constraints_on_recruitment(monkeypatch):
     svc = _recruitment_service(monkeypatch)
     result = asyncio.run(svc.orchestrate_recruitment(
-        "Analyze Q3 facts with finance and sales specialists", "u-collab", {},
+        "Analyze Q3 facts with finance and sales specialists", "u-collab",
+        {"task_complexity": "high"},
         requested_domains=["finance", "sales"]))
+    svc.analyze_goal_domains.assert_not_awaited()
     assert result["success"] is True
     assert [item["domain"] for item in result["recruitment_roster"]] == [
         "finance", "sales"]
-    assert result["recruitment_plan"]["required_domains"] == [
-        "finance", "sales"]
+    plan = result["recruitment_plan"]
+    assert plan["required_domains"] == ["finance", "sales"]
+    assert plan["complexity_estimate"] == "high"
+    assert plan["estimated_parallelizable"] is False
+    assert plan["suggested_specialist_count"] == 2
+    assert plan["domain_rationale"] == {
+        "finance": "User explicitly requested finance",
+        "sales": "User explicitly requested sales",
+    }
+    assert "accepted request" in plan["goal_analysis"]
 
 
 def test_unknown_requested_domain_fails_before_fleet_substitution(monkeypatch):
@@ -602,9 +613,22 @@ def test_unknown_requested_domain_fails_before_fleet_substitution(monkeypatch):
     result = asyncio.run(svc.orchestrate_recruitment(
         "Analyze Q3 facts with finance and astrology specialists",
         "u-collab", {}, requested_domains=["finance", "astrology"]))
+    svc.analyze_goal_domains.assert_not_awaited()
     assert result["success"] is False
     assert "astrology" in result["error"]
     assert result["unresolved_domains"] == ["astrology"]
+    assert result["recruitment_plan"] is None
+
+
+def test_generic_recruitment_awaits_goal_analysis_and_keeps_marketing(monkeypatch):
+    svc = _recruitment_service(monkeypatch)
+    result = asyncio.run(svc.orchestrate_recruitment(
+        "Analyze Q3 facts for the marketing team", "u-collab", {}))
+    svc.analyze_goal_domains.assert_awaited_once()
+    assert result["success"] is True
+    assert result["recruitment_plan"]["required_domains"] == ["marketing"]
+    assert [item["domain"] for item in result["recruitment_roster"]] == [
+        "marketing"]
 
 
 # ---------------------------------------------------------------------------
