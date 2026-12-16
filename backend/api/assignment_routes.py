@@ -3551,14 +3551,32 @@ async def _prepare_employee_objective(body, current_user, db):
             and proposal_result.get("source") == "deterministic"
             and (llm is None or proposal_result.get(
                 "technical_fallback", False))):
+        routing = proposal_result.get("routing")
+        routing_error = (
+            routing.get("error") if isinstance(routing, dict) else None
+        )
+        routing_error_code = (
+            routing_error.get("code")
+            if isinstance(routing_error, dict)
+            else None
+        )
+        if (isinstance(routing_error_code, str)
+                and routing_error_code == "no_suitable_configured_model"):
+            message = (
+                "Selected connected read could not be planned. "
+                "No records were read. No configured model meets the "
+                "requirements for selecting records. In AI Settings, enable "
+                "a suitable model approved for this data, then retry.")
+        else:
+            message = (
+                "Selected connected read could not be planned. "
+                "No records were read. Check model availability in AI "
+                "Settings and retry.")
         raise HTTPException(
             status_code=422,
             detail={
                 "error": "connected_read_planning_unavailable",
-                "message": (
-                    "Selected connected read could not be planned. "
-                    "No records were read. Check model availability in AI "
-                    "Settings and retry."),
+                "message": message,
             },
         )
     checked = validate_employee_proposal(

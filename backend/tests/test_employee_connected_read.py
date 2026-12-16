@@ -1,9 +1,10 @@
 """Connected read selection through the original employee launch contract."""
 import copy
+import json
 
 import pytest
 
-from core.employee_proposal import validate_employee_proposal
+from core.employee_proposal import _proposal_prompt, validate_employee_proposal
 from tests import test_assignment_routes as assignment_fixtures
 from tests.test_zoho_supplier_review import _bill, _order, _patch_reads, _receipt
 
@@ -111,12 +112,111 @@ def test_missing_field_recovery_skips_when_sources_present():
     assert "missing_field" not in checked
 
 
+_ACTION = {
+    "action": "connected.read",
+    "effect": "read_only",
+    "parameters_schema": {
+        "required": ["item_id", "note_ids"],
+        "properties": {
+            "item_id": {"type": "string", "description": "DESCRIPTION LEAK"},
+            "note_ids": {"type": "array", "items": {"type": "string"}},
+        },
+    },
+}
+
+
 def test_missing_field_recovery_skips_when_connected_read_answer_present():
     context = _stock_context(connected_read_answer={"total": 10})
     proposal = _stock_proposal({"item_id": "SKU-9"})
     checked = validate_employee_proposal(proposal, context)
     assert not checked["valid"]
     assert "missing_field" not in checked
+
+
+@pytest.mark.parametrize(("answer", "obligations"), [
+    (None, [{"question_id": "q-1", "resolution_value": "VALUE"}]),
+    ({"question_id": "q-1"}, []),
+    ({"question_id": "q-1"}, [
+        {"question_id": "q-1", "resolution_value": "FIRST"},
+        {"question_id": "q-1", "resolution_value": "SECOND"},
+    ]),
+    ({"question_id": "q-1"}, [{"question_id": "q-other", "resolution_value": "VALUE"}]),
+    ({"question_id": "q-1"}, [{"question_id": "q-1", "resolution_value": "  "}]),
+])
+def test_reminder_requires_unique_nonblank_answer(answer, obligations):
+    context = {"connected_read_answer": answer,
+               "resolved_obligations": obligations, "action_views": [_ACTION]}
+    prompt = _proposal_prompt(context)
+    context_text = "CONTEXT:\n" + json.dumps(context, sort_keys=True, default=str)
+    assert prompt.endswith(context_text)
+    assert "REMINDER" not in prompt
+
+
+@pytest.mark.parametrize("views", [
+    [],
+    None,
+    [_ACTION, _ACTION],
+    [{"action": "connected.read", "effect": "read_only",
+      "parameters_schema": {
+        "required": ["item_id", "tags"],
+        "properties": {"item_id": {"type": "string"},
+                       "tags": {"type": "array", "items": {"type": "integer"}}}}}],
+    [{"action": "connected.read", "effect": "retrieve",
+      "parameters_schema": {
+        "required": ["tags"], "properties": {"tags": {"type": "array"}}}}],
+    [{"action": "connected.read", "effect": "read_only",
+      "parameters_schema": {
+        "required": ["item_id", "missing_id"],
+        "properties": {"item_id": {"type": "string"}}}}],
+    [{"action": "connected_write", "effect": "read_only",
+      "parameters_schema": {
+        "required": ["item_id"],
+        "properties": {"item_id": {"type": "string"}}}}],
+    [{"action": "read.connected", "effect": "read_only",
+      "parameters_schema": {
+        "required": ["item_id"],
+        "properties": {"item_id": {"type": "string"}}}}],
+    [{"action": "connected.read", "effect": "write",
+      "parameters_schema": {
+        "required": ["item_id"],
+        "properties": {"item_id": {"type": "string"}}}}],
+    [{"connected": True, "parameters_schema": {
+        "required": ["item_id"],
+        "properties": {"item_id": {"type": "string"}}}}],
+])
+def test_reminder_requires_one_connected_action_with_valid_schema(views):
+    context = {"connected_read_answer": {"question_id": "q-1"},
+               "resolved_obligations": [
+                   {"question_id": "q-1", "resolution_value": "VALUE"}],
+               "action_views": views}
+    prompt = _proposal_prompt(context)
+    context_text = "CONTEXT:\n" + json.dumps(context, sort_keys=True, default=str)
+    assert prompt.endswith(context_text)
+    assert "REMINDER" not in prompt
+
+
+def test_reminder_lists_typed_required_arguments_from_action_schema():
+    context = {
+        "objective": "Read with the supplied identifier",
+        "connected_read_answer": {"question_id": "q-1",
+            "resolution_value": "MARKER VALUE LEAK",
+            "annotation": "ANNOTATION LEAK"},
+        "resolved_obligations": [{"question_id": "q-1",
+            "resolution_value": "EXACT MATCHING ANSWER",
+            "annotation": "ANNOTATION LEAK"}],
+        "action_views": [_ACTION],
+    }
+    prompt = _proposal_prompt(context)
+    context_text = "CONTEXT:\n" + json.dumps(context, sort_keys=True, default=str)
+    prefix, reminder = prompt.split("\n\nREMINDER:", 1)
+    assert prefix.endswith(context_text)
+    suffix = "\n\nREMINDER:" + reminder
+    assert " Required arguments for your single action read: " in suffix
+    assert '{"item_id": "string", "note_ids": "array of strings"}' in suffix
+    assert json.dumps("EXACT MATCHING ANSWER") in suffix
+    assert "DESCRIPTION LEAK" not in suffix
+    assert "MARKER VALUE LEAK" not in suffix
+    assert "ANNOTATION LEAK" not in suffix
 
 
 def test_missing_field_recovery_rejects_invented_item_value_without_extra_field():
@@ -245,11 +345,29 @@ def test_connected_read_without_model_is_unavailable_before_reads(route_env, mon
     assert route_env["calls"]["send"] == 0
 
 
-def test_connected_read_model_failure_is_unavailable_before_reads(route_env, monkeypatch):
+@pytest.mark.parametrize(
+    ("routing", "expects_specific_guidance"),
+    [
+        (None, False),
+        (
+            {
+                "error": {
+                    "code": "no_suitable_configured_model",
+                    "detail": "raw routing detail",
+                    "message": "internal routing message",
+                },
+            },
+            True,
+        ),
+        ({"error": {"code": "unknown_routing_code"}}, False),
+    ],
+)
+def test_connected_read_model_failure_is_unavailable_before_reads(
+        route_env, monkeypatch, routing, expects_specific_guidance):
     reads = _patch_reads(monkeypatch)
 
     async def propose(context, **kwargs):
-        return {
+        result = {
             "proposal": {
                 "proposal_kind": "clarification",
                 "reason": "source_access",
@@ -263,6 +381,9 @@ def test_connected_read_model_failure_is_unavailable_before_reads(route_env, mon
             "technical_fallback": True,
             "errors": ["provider unavailable"],
         }
+        if routing is not None:
+            result["routing"] = routing
+        return result
 
     monkeypatch.setattr("api.assignment_routes._employee_llm", lambda *args: object())
     monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
@@ -272,9 +393,21 @@ def test_connected_read_model_failure_is_unavailable_before_reads(route_env, mon
     assert response.status_code == 422, response.text
     detail = response.json()["detail"]
     assert detail["error"] == "connected_read_planning_unavailable"
-    assert "Selected connected read could not be planned" in detail["message"]
-    assert "No records were read" in detail["message"]
-    assert "AI Settings" in detail["message"]
+    if expects_specific_guidance:
+        assert detail["message"] == (
+            "Selected connected read could not be planned. "
+            "No records were read. No configured model meets the "
+            "requirements for selecting records. In AI Settings, enable "
+            "a suitable model approved for this data, then retry.")
+    else:
+        assert detail["message"] == (
+            "Selected connected read could not be planned. "
+            "No records were read. Check model availability in AI "
+            "Settings and retry.")
+        assert "No configured model meets the requirements" not in detail["message"]
+    assert "no_suitable_configured_model" not in response.text
+    assert "raw routing detail" not in response.text
+    assert "internal routing message" not in response.text
     assert "provider unavailable" not in response.text
     replay = client.post(path, json=_request())
     assert replay.status_code == 422, replay.text
