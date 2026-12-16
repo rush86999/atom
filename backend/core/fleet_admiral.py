@@ -4866,6 +4866,7 @@ Return JSON matching the TaskAnalysis schema."""
         recorded_actions: Optional[List[Dict[str, Any]]] = None,
         workspace_id: Optional[str],
         tenant_id: Optional[str],
+        task_complexity: Optional[str] = None,
     ) -> tuple[Optional[str], Dict[str, Any]]:
         """Run one bounded, read-only synthesis over completed specialist work.
 
@@ -4876,6 +4877,24 @@ Return JSON matching the TaskAnalysis schema."""
         this call only reads evidence and asks for text -- no tools, no
         operations, no durable work is started here.
         """
+        def _synthesis_requested_tier(
+            task_complexity: Optional[str],
+            successful: List[Dict[str, Any]],
+            failed: List[Dict[str, Any]],
+            recorded_actions: Optional[List[Dict[str, Any]]],
+            evidence_truncated: bool,
+        ) -> str:
+            """Pure routing decision: versatile only for routine low-risk work."""
+            if (
+                task_complexity == "low"
+                and 1 <= len(successful) <= 2
+                and not failed
+                and not recorded_actions
+                and not evidence_truncated
+            ):
+                return "versatile"
+            return "heavy"
+
         # Resolve the editorial ceiling before building the request. A
         # malformed configured value fails closed: no completion is dispatched
         # and the caller uses the complete attributed work instead of quietly
@@ -4938,6 +4957,17 @@ Return JSON matching the TaskAnalysis schema."""
         prompt, evidence_truncated = self._build_synthesis_prompt(
             task, successful, failed, recorded_actions)
         metadata["evidence_truncated"] = evidence_truncated
+        requested_tier = _synthesis_requested_tier(
+            task_complexity, successful, failed, recorded_actions,
+            evidence_truncated)
+        metadata["requested_tier"] = requested_tier
+        generate_kwargs: Dict[str, Any] = {}
+        if requested_tier == "versatile":
+            synthesis_model = "auto"
+            generate_kwargs["cognitive_tier"] = "versatile"
+            generate_kwargs["disable_reasoning"] = True
+        else:
+            synthesis_model = "quality"
         try:
             response = await asyncio.wait_for(
                 generate(
@@ -4946,12 +4976,13 @@ Return JSON matching the TaskAnalysis schema."""
                          "content": _SYNTHESIS_SYSTEM_INSTRUCTION},
                         {"role": "user", "content": prompt},
                     ],
-                    model="quality",
+                    model=synthesis_model,
                     temperature=0.2,
                     max_tokens=metadata["effective_max_output_tokens"],
                     # Same authenticated scope the specialists ran under.
                     workspace_id=workspace_id or None,
                     tenant_id=tenant_id or None,
+                    **generate_kwargs,
                 ),
                 timeout=_SYNTHESIS_TIMEOUT_SECONDS,
             )
@@ -5665,6 +5696,11 @@ Return JSON matching the TaskAnalysis schema."""
                     successful=successful,
                     failed=failed,
                     recorded_actions=recorded_actions,
+                    task_complexity=(
+                        metadata.get("task_analysis", {}).get("complexity")
+                        if isinstance(metadata.get("task_analysis"), dict)
+                        else None
+                    ),
                     workspace_id=workspace_id or chain_workspace or None,
                     tenant_id=tenant_id or chain_tenant or None,
                 ))

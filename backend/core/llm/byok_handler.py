@@ -4244,6 +4244,28 @@ class BYOKHandler:
     # be strictly higher than the reasoning budget". Planning already disables
     # reasoning entirely (`disable_reasoning` / `_REASONING_MANDATORY`); this is
     # the chat-path counterpart.
+    def _disable_reasoning_request_body(
+        self, provider_id: str, model: str, client: Any,
+        disable_reasoning: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        """``extra_body`` disabling reasoning on the attested plain Go route."""
+        if disable_reasoning is not True:
+            return None
+        if provider_id != "opencode-go" or model != "deepseek-v4.1-flash":
+            return None
+        if f"{provider_id}/{model}" in _THINKING_SWITCH_UNSUPPORTED:
+            return None
+        try:
+            contract = resolve_structured_wire_contract(
+                provider_id, model,
+                configured_endpoint=getattr(client, "base_url", None),
+            )
+            if contract:
+                return contract.extra_body()
+        except Exception:
+            return None
+        return None
+
     def _reasoning_request_body(
         self, provider_id: str, model: str, max_tokens: int,
     ) -> Optional[Dict[str, Any]]:
@@ -8513,6 +8535,7 @@ class BYOKHandler:
         # passed, and its existing SDK timeout is capped to the remaining
         # budget with automatic SDK retries disabled for that call.
         caller_deadline: Optional[float] = None,
+        disable_reasoning: bool = False,
     ) -> str:
         """
         Generate a response using cost-optimized provider routing.
@@ -9112,8 +9135,13 @@ class BYOKHandler:
                         "max_tokens": _cap,
                     }
                     # Same bounded-reasoning rule as the streaming path.
-                    _reasoning_body = self._reasoning_request_body(
-                        provider_id, model, _cap)
+                    _reasoning_body = (
+                        self._disable_reasoning_request_body(
+                            provider_id, model, client,
+                            disable_reasoning=disable_reasoning)
+                        or self._reasoning_request_body(
+                            provider_id, model, _cap)
+                    )
                     if _reasoning_body:
                         _req_kwargs["extra_body"] = _reasoning_body
                     # Expire BEFORE the single-flight claim and durable
@@ -10122,8 +10150,13 @@ class BYOKHandler:
                                 max_tokens if max_tokens is not None
                                 else _DEFAULT_COMPLETION_MAX_TOKENS),
                         }
-                        _reasoning_body = self._reasoning_request_body(
-                            _sp, _sm, _sweep_kwargs["max_tokens"])
+                        _reasoning_body = (
+                            self._disable_reasoning_request_body(
+                                _sp, _sm, _client,
+                                disable_reasoning=disable_reasoning)
+                            or self._reasoning_request_body(
+                                _sp, _sm, _sweep_kwargs["max_tokens"])
+                        )
                         if _reasoning_body:
                             _sweep_kwargs["extra_body"] = _reasoning_body
                         if caller_deadline is not None:
