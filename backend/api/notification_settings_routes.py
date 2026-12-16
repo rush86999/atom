@@ -99,7 +99,7 @@ async def test_notification(workflow_id: str, current_user: User = Depends(get_c
         )
 
     try:
-        await notifier.notify_completion(
+        result = await notifier.notify_completion(
             workflow_id=workflow_id,
             workflow_name="Test Workflow",
             execution_id="test-" + workflow_id,
@@ -107,11 +107,53 @@ async def test_notification(workflow_id: str, current_user: User = Depends(get_c
             settings=settings
         )
 
-        return router.success_response(
-            data={"status": "success"},
-            message="Test notification sent"
+        known_channels = {"slack", "email"}
+        safe_statuses = {"accepted", "rejected", "unconfirmed", "not_configured", "unavailable"}
+
+        if result is None or not isinstance(result, dict):
+            return router.success_response(
+                data={"status": "failed", "channels": {}},
+                message="Test notification not accepted - check notification configuration"
+            )
+
+        if not result:
+            return router.success_response(
+                data={"status": "skipped", "channels": {}},
+                message="No active notification channels - check notification configuration"
+            )
+
+        channels = {
+            channel: status
+            for channel, status in result.items()
+            if channel in known_channels and isinstance(status, str) and status in safe_statuses
+        }
+        accepted = sum(1 for status in channels.values() if status == "accepted")
+        all_returned_accepted = all(
+            channel in known_channels and status == "accepted"
+            for channel, status in result.items()
         )
 
-    except Exception as e:
-        logger.error(f"Test notification failed: {e}")
+        if channels and all_returned_accepted:
+            status = "success"
+            message = "Test notification accepted by all enabled channels"
+        elif accepted > 0:
+            status = "partial"
+            if any(value == "unconfirmed" for value in channels.values()):
+                message = "Test notification accepted by some channels; others unconfirmed - check notification configuration"
+            else:
+                message = "Test notification accepted by some channels - check notification configuration"
+        else:
+            status = "failed"
+            if any(value == "unconfirmed" for value in channels.values()):
+                message = "Test notification unconfirmed - check notification configuration"
+            else:
+                message = "Test notification not accepted - check notification configuration"
+
+        return router.success_response(
+            data={"status": status, "channels": channels},
+            message=message
+        )
+
+    except Exception:
+        logger.error("Test notification failed")
         raise router.internal_error("Test notification failed")

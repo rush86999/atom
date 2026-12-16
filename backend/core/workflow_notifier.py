@@ -68,22 +68,22 @@ class WorkflowNotifier:
         self.default_slack_channel = os.getenv("WORKFLOW_SLACK_CHANNEL", "#workflow-alerts")
         self.slack_token = os.getenv("WORKFLOW_SLACK_TOKEN") or os.getenv("SLACK_BOT_TOKEN")
         self.slack_service = None
-        
+
         # Initialize Slack service if available
         try:
             from core.integration_registry import IntegrationRegistry
             from core.database import get_db_session
-            
+
             # Using system tenant for background alerts
             with get_db_session() as db:
                 registry = IntegrationRegistry(db)
                 # Attempt to get Slack service if configured for the system
-                self.slack_service = registry.get_all_integrations().get("slack")
-            
+                self.slack_service = registry.get_integration("slack")
+
             logger.info("WorkflowNotifier: Slack service discovery initialized")
         except Exception as e:
             logger.warning(f"WorkflowNotifier: Slack initialization deferred: {e}")
-    
+
     async def notify_completion(
         self,
         workflow_id: str,
@@ -91,14 +91,15 @@ class WorkflowNotifier:
         execution_id: str,
         results: Dict[str, Any],
         settings: Optional[NotificationSettings] = None
-    ):
+    ) -> Dict[str, str]:
         """Send notification when a workflow completes successfully"""
         settings = settings or get_notification_settings(workflow_id)
-        
+        notification_results: Dict[str, str] = {}
+
         if not settings.enabled or not settings.notify_on_success:
             logger.info(f"Notifications disabled for workflow {workflow_id}")
-            return
-        
+            return notification_results
+
         # Build message
         message = settings.custom_success_message or (
             f"✅ *Workflow Completed*\n"
@@ -106,24 +107,31 @@ class WorkflowNotifier:
             f"• Execution ID: `{execution_id}`\n"
             f"• Steps Completed: {len(results)}"
         )
-        
+
         # Add mentions
         if settings.slack_mention_users:
             mentions = " ".join([f"<@{uid}>" for uid in settings.slack_mention_users])
             message = f"{mentions}\n{message}"
-        
+
         # Send Slack notification
         if settings.slack_enabled:
-            await self._send_slack(settings.slack_channel or self.default_slack_channel, message)
-        
-        # Send Email notification
-        if settings.email_enabled and settings.email_recipients:
-            await self._send_email(
-                recipients=settings.email_recipients,
-                subject=f"✅ Workflow Complete: {workflow_name}",
-                body=message.replace("*", "").replace("`", "")  # Strip markdown
+            notification_results["slack"] = await self._send_slack(
+                settings.slack_channel or self.default_slack_channel, message
             )
-    
+
+        # Send Email notification
+        if settings.email_enabled:
+            if settings.email_recipients:
+                notification_results["email"] = await self._send_email(
+                    recipients=settings.email_recipients,
+                    subject=f"✅ Workflow Complete: {workflow_name}",
+                    body=message.replace("*", "").replace("`", "")  # Strip markdown
+                )
+            else:
+                notification_results["email"] = "not_configured"
+
+        return notification_results
+
     async def notify_failure(
         self,
         workflow_id: str,
@@ -217,12 +225,12 @@ class WorkflowNotifier:
                 body=message.replace("*", "").replace("`", "")
             )
 
-    async def _send_slack(self, channel: str, message: str):
+    async def _send_slack(self, channel: str, message: str) -> str:
         """Send Slack message using system configuration"""
         if not self.slack_token:
             logger.warning("Slack token not configured, skipping notification")
-            return
-        
+            return "not_configured"
+
         try:
             # Simple direct POST to Slack API if unified service not ready
             import httpx
@@ -232,19 +240,45 @@ class WorkflowNotifier:
                     headers={"Authorization": f"Bearer {self.slack_token}"},
                     json={"channel": channel, "text": message}
                 )
-                if response.status_code == 200:
-                    logger.info(f"Slack notification sent to {channel}")
-                else:
-                    logger.error(f"Slack API error: {response.text}")
+            if 400 <= response.status_code < 500:
+                logger.error(f"Slack notification rejected for {channel}")
+                return "rejected"
+            if response.status_code != 200:
+                logger.error(
+                    f"Slack notification unconfirmed for {channel}: "
+                    f"HTTP {response.status_code}"
+                )
+                return "unconfirmed"
+            try:
+                payload = response.json()
+            except Exception:
+                logger.error(f"Slack notification unconfirmed for {channel}: malformed response")
+                return "unconfirmed"
+            if not isinstance(payload, dict):
+                logger.error(f"Slack notification unconfirmed for {channel}: malformed response")
+                return "unconfirmed"
+            ok = payload.get("ok")
+            if ok is True:
+                logger.info(f"Slack notification accepted for {channel}")
+                return "accepted"
+            if ok is False:
+                logger.error(f"Slack notification rejected for {channel}")
+                return "rejected"
+            logger.error(f"Slack notification unconfirmed for {channel}: malformed response")
+            return "unconfirmed"
         except Exception as e:
-            logger.error(f"Failed to send Slack notification: {e}")
-    
-    async def _send_email(self, recipients: List[str], subject: str, body: str):
+            logger.error(
+                f"Slack notification unconfirmed for {channel}: {type(e).__name__}"
+            )
+            return "unconfirmed"
+
+    async def _send_email(self, recipients: List[str], subject: str, body: str) -> str:
         """Send email notification (placeholder)"""
         try:
-            logger.info(f"Would send email to {recipients}: {subject}")
+            logger.info("Email notification unavailable (placeholder)")
         except Exception as e:
-            logger.error(f"Failed to send email notification: {e}")
+            logger.error(f"Failed to send email notification: {type(e).__name__}")
+        return "unavailable"
 
 # Global notifier instance
 notifier = WorkflowNotifier()
