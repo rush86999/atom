@@ -57,6 +57,12 @@ from core.email_utils import (
 
 
 class TestSendSmtpEmail:
+    def _configure_smtp(self, monkeypatch):
+        monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+        monkeypatch.setenv("SMTP_PORT", "587")
+        monkeypatch.setenv("SMTP_USER", "user@example.com")
+        monkeypatch.setenv("SMTP_PASSWORD", "secret")
+
     @pytest.fixture(autouse=True)
     def _clean_env(self, monkeypatch):
         for var in ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD"]:
@@ -103,6 +109,94 @@ class TestSendSmtpEmail:
             assert send_smtp_email("to@example.com", "Hello", "plain body") is True
         sent = smtp.send_message.call_args.args[0]
         assert "text/html" not in str(sent)
+
+    def test_strict_missing_config_returns_false_without_mock(self, caplog):
+        with patch.object(eu.smtplib, "SMTP") as smtp_cls:
+            assert send_smtp_email(
+                "private.recipient@example.com",
+                "Private Subject",
+                "Private Body",
+                require_delivery=True,
+            ) is False
+        smtp_cls.assert_not_called()
+        assert "MOCK EMAIL" not in caplog.text
+        assert "private.recipient@example.com" not in caplog.text
+        assert "Private Subject" not in caplog.text
+        assert "Private Body" not in caplog.text
+
+    def test_strict_accepts_empty_response_with_timeout_and_safe_logs(
+        self, monkeypatch, caplog
+    ):
+        self._configure_smtp(monkeypatch)
+        smtp = MagicMock()
+        smtp.__enter__.return_value = smtp
+        smtp.send_message.return_value = {}
+        with patch.object(eu.smtplib, "SMTP", return_value=smtp) as smtp_cls:
+            assert send_smtp_email(
+                "private.recipient@example.com",
+                "Private Subject",
+                "Private Body",
+                html_body="<p>Private HTML</p>",
+                require_delivery=True,
+            ) is True
+        smtp_cls.assert_called_once_with("smtp.example.com", 587, timeout=10)
+        smtp.starttls.assert_called_once()
+        smtp.login.assert_called_once_with("user@example.com", "secret")
+        smtp.send_message.assert_called_once()
+        assert "private.recipient@example.com" not in caplog.text
+        assert "Private Subject" not in caplog.text
+        assert "Private Body" not in caplog.text
+        assert "Private HTML" not in caplog.text
+
+    def test_strict_refusal_dict_returns_false_with_safe_logs(
+        self, monkeypatch, caplog
+    ):
+        self._configure_smtp(monkeypatch)
+        smtp = MagicMock()
+        smtp.__enter__.return_value = smtp
+        smtp.send_message.return_value = {
+            "private.recipient@example.com": (550, "Private refusal details")
+        }
+        with patch.object(eu.smtplib, "SMTP", return_value=smtp):
+            assert send_smtp_email(
+                "private.recipient@example.com",
+                "Private Subject",
+                "Private Body",
+                require_delivery=True,
+            ) is False
+        assert "private.recipient@example.com" not in caplog.text
+        assert "Private Subject" not in caplog.text
+        assert "Private Body" not in caplog.text
+        assert "Private refusal details" not in caplog.text
+
+    def test_strict_exception_returns_false_without_raw_exception_in_logs(
+        self, monkeypatch, caplog
+    ):
+        self._configure_smtp(monkeypatch)
+        smtp = MagicMock()
+        smtp.__enter__.return_value = smtp
+        error = "raw failure for private.recipient@example.com Private Subject Private Body"
+        smtp.send_message.side_effect = RuntimeError(error)
+        with patch.object(eu.smtplib, "SMTP", return_value=smtp):
+            assert send_smtp_email(
+                "private.recipient@example.com",
+                "Private Subject",
+                "Private Body",
+                require_delivery=True,
+            ) is False
+        assert error not in caplog.text
+        assert "raw failure" not in caplog.text
+        assert "private.recipient@example.com" not in caplog.text
+        assert "Private Subject" not in caplog.text
+        assert "Private Body" not in caplog.text
+
+    def test_legacy_smtp_call_does_not_pass_timeout(self, monkeypatch):
+        self._configure_smtp(monkeypatch)
+        smtp = MagicMock()
+        smtp.__enter__.return_value = smtp
+        with patch.object(eu.smtplib, "SMTP", return_value=smtp) as smtp_cls:
+            assert send_smtp_email("to@example.com", "Hello", "plain body") is True
+        smtp_cls.assert_called_once_with("smtp.example.com", 587)
 
     def test_smtp_exception_returns_false(self, monkeypatch):
         monkeypatch.setenv("SMTP_HOST", "smtp.example.com")

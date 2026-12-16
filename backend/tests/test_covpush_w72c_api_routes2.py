@@ -1011,6 +1011,32 @@ class TestNotificationSettingsRoutes:
         assert "delivered" not in message
         notifier.notify_completion.assert_awaited_once()
 
+    @pytest.mark.parametrize(
+        "result",
+        [
+            {"email": "partial"},
+            {"slack": "accepted", "email": "partial"},
+        ],
+        ids=["email_alone_partial", "slack_accepted_email_partial"],
+    )
+    def test_test_notification_partial_recipients(self, client, result):
+        settings = MagicMock()
+        settings.enabled = True
+        notifier = MagicMock()
+        notifier.notify_completion = AsyncMock(return_value=result)
+        with patch("core.workflow_notifier.get_notification_settings",
+                   return_value=settings), \
+                patch("core.workflow_notifier.notifier", notifier):
+            resp = client.post("/api/notifications/wf-1/test")
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        assert data["status"] == "partial"
+        assert data["channels"] == result
+        message = resp.json()["message"].lower()
+        assert "check recipients before repeating" in message
+        assert "duplicates" in message
+        notifier.notify_completion.assert_awaited_once()
+
     def test_test_notification_unavailable(self, client):
         settings = MagicMock()
         settings.enabled = True
