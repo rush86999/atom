@@ -655,6 +655,106 @@ describe('TrainingPanel teaching point editing', () => {
     await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(2));
   }
 
+  it('warns before saving an edited formula, reloads revision 2, and shows the review note', async () => {
+    const original = {
+      id: 'tp-formula-1',
+      source: 'teacher',
+      topic: 'formula',
+      text: 'Use SUM for totals.',
+      learned_at: '2026-08-30T10:00:00+00:00',
+      edited_at: null as string | null,
+      reviewed_formula: true,
+      revision: 1,
+    };
+    const edited = {
+      ...original,
+      text: 'Use SUMIF for refund totals.',
+      edited_at: '2026-09-02T12:00:00+00:00',
+      revision: 2,
+    };
+    let currentPoints = [original];
+    mockApi.getCanvasTrainingContext.mockImplementation(() =>
+      Promise.resolve(makeContext({ teaching_points: currentPoints }))
+    );
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getByTestId('teaching-point')).toBeInTheDocument());
+
+    expect(screen.getByText('Revision 1')).toBeInTheDocument();
+    const initialDetails = screen.getByTestId('teaching-point-details');
+    expect(within(initialDetails).getByText(/tp-formula-1/)).toBeInTheDocument();
+    expect(screen.queryByText('This formula revision needs approval.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    expect(
+      screen.getByText(
+        'Saving this correction stops automatic reuse until a mentor approves the formula again.'
+      )
+    ).toBeInTheDocument();
+
+    currentPoints = [edited];
+    fireEvent.change(screen.getByTestId('teaching-point-text-input'), {
+      target: { value: 'Use SUMIF for refund totals.' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-save'));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          'Formula correction saved. A mentor must approve the formula again before reuse.'
+        )
+      ).toBeInTheDocument()
+    );
+    await waitFor(() => expect(screen.getByText('Revision 2')).toBeInTheDocument());
+    expect(screen.getByText('This formula revision needs approval.')).toBeInTheDocument();
+    const reloadedDetails = screen.getByTestId('teaching-point-details');
+    expect(within(reloadedDetails).getByText(/tp-formula-1/)).toBeInTheDocument();
+    expect(within(reloadedDetails).getByText(/Corrected /)).toBeInTheDocument();
+  });
+
+  it('keeps the generic notice and lesson details for an ordinary legacy control', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(
+      makeContext({
+        teaching_points: [
+          {
+            id: 'log:0',
+            source: 'teacher',
+            topic: 'email tone',
+            text: 'Keep refund emails short.',
+            learned_at: '2026-08-30T10:00:00+00:00',
+          },
+        ],
+      })
+    );
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getByTestId('teaching-point')).toBeInTheDocument());
+
+    expect(screen.queryByText('Lesson details')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-point-details')).not.toBeInTheDocument();
+    expect(screen.queryByText(/log:0/)).not.toBeInTheDocument();
+    expect(screen.queryByText('This formula revision needs approval.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    expect(
+      screen.queryByText(
+        'Saving this correction stops automatic reuse until a mentor approves the formula again.'
+      )
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('teaching-point-text-input'), {
+      target: { value: 'Keep refund emails very short.' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-save'));
+
+    await waitFor(() =>
+      expect(screen.getByText('Teaching point corrected.')).toBeInTheDocument()
+    );
+    expect(
+      screen.queryByText(
+        'Formula correction saved. A mentor must approve the formula again before reuse.'
+      )
+    ).not.toBeInTheDocument();
+  });
+
   it('corrects a taught lesson in place and refreshes the journal', async () => {
     await renderWithPoints();
 

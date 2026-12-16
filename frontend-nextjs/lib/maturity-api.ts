@@ -345,6 +345,8 @@ export interface TeachingPoint {
   learned_at: string | null;
   /** Set when a human corrected this point in place (learned_at is preserved). */
   edited_at?: string | null;
+  /** Indicates formula origin only. */
+  reviewed_formula?: boolean;
   teacher_agent_id?: string | null;
   /** The canvas the lesson was taught on (right-panel teaches), when captured. */
   canvas?: { canvas_id: string; name: string; canvas_type: string; label: string } | null;
