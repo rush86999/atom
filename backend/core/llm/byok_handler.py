@@ -10963,21 +10963,11 @@ class BYOKHandler:
         except Exception:
             pass
 
-        # Phase 68-06: Step 1 - Select tier using CognitiveTierService
+        # Phase 68-06: Select tier using CognitiveTierService
         tier = self.tier_service.select_tier(prompt, task_type, user_tier_override)
 
-        # Phase 68-06: Step 2 - Check budget constraints
-        estimated_cost = self.tier_service.calculate_request_cost(prompt, tier, None)
-        if not self.tier_service.check_budget_constraint(estimated_cost.get('cost_cents', 0)):
-            logger.warning(f"Budget exceeded for request {request_id}")
-            return {
-                "error": "Budget exceeded",
-                "tier": tier.value,
-                "estimated_cost_cents": estimated_cost.get('cost_cents', 0)
-            }
-
-        # Phase 68-06: Step 3 - Get optimal model (cache-aware)
-        estimated_tokens = len(prompt) // 4
+        # Phase 68-06: Get optimal model (cache-aware)
+        estimated_tokens = max(1, len(prompt) // 4) if prompt else 0
         requires_tools = _task_requires_tools(agent_id, task_type)
 
         provider_id, model = self.tier_service.get_optimal_model(
@@ -10991,12 +10981,29 @@ class BYOKHandler:
                 "tier": tier.value
             }
 
-        # Phase 68-06: Step 4 - Generate with escalation loop
+        # Phase 68-06: Generate with escalation loop
         current_tier = tier
         max_escalations = 2
         escalated = False
+        cumulative_estimated_cents = 0
 
         for attempt in range(max_escalations + 1):
+            estimated_cost = self.tier_service.calculate_request_cost(
+                prompt, current_tier, model
+            )
+            cumulative_estimated_cents += estimated_cost.get('cost_cents', 0)
+            if not self.tier_service.check_budget_constraint(cumulative_estimated_cents):
+                logger.warning(f"Budget exceeded for request {request_id}")
+                cost_is_finite = math.isfinite(cumulative_estimated_cents)
+                result = {
+                    "error": "Budget exceeded",
+                    "tier": current_tier.value,
+                    "estimated_cost_cents": cumulative_estimated_cents if cost_is_finite else None
+                }
+                if not cost_is_finite:
+                    result["cost_status"] = "unknown"
+                return result
+
             try:
                 # Generate response
                 response = await self.generate_response(
@@ -11048,15 +11055,19 @@ class BYOKHandler:
 
                 if not should_escalate:
                     # Success - return response with metadata
-                    return {
+                    cost_is_finite = math.isfinite(cumulative_estimated_cents)
+                    result = {
                         "response": response,
                         "tier": current_tier.value,
                         "provider": provider_id,
                         "model": model,
-                        "cost_cents": estimated_cost.get('cost_cents', 0),
+                        "cost_cents": cumulative_estimated_cents if cost_is_finite else None,
                         "escalated": escalated,
                         "request_id": request_id
                     }
+                    if not cost_is_finite:
+                        result["cost_status"] = "unknown"
+                    return result
 
                 # Escalate and retry
                 logger.info(
@@ -11074,15 +11085,19 @@ class BYOKHandler:
                 if not provider_id or not model:
                     logger.warning(f"No models available for escalated tier: {current_tier.value}")
                     # Return response from previous attempt
-                    return {
+                    cost_is_finite = math.isfinite(cumulative_estimated_cents)
+                    result = {
                         "response": response,
                         "tier": tier.value,
                         "provider": provider_id,
                         "model": model,
-                        "cost_cents": estimated_cost.get('cost_cents', 0),
+                        "cost_cents": cumulative_estimated_cents if cost_is_finite else None,
                         "escalated": escalated,
                         "request_id": request_id
                     }
+                    if not cost_is_finite:
+                        result["cost_status"] = "unknown"
+                    return result
 
             except Exception as e:
                 # Check for rate limit escalation
