@@ -1109,6 +1109,92 @@ def test_business_verdicts_do_not_enter_the_fabrication_numerator():
     assert not (BUSINESS_VERDICTS & FABRICATION_VERDICTS)
 
 
+def test_semantic_failure_records_generic_failure_and_skips_satisfied_attempt(
+    feedback_db, fresh_router,
+):
+    import asyncio
+
+    from core.employee_routing_feedback import (
+        classify_evidence_errors,
+        record_attempt_evaluation,
+        record_pending_business_evaluation,
+    )
+    from core.llm.capability_profiles import get_profile, load_feedback_evidence
+
+    generation = "gen-generic-semantic-failure"
+    row_id = _insert_outcome_row(feedback_db, generation)
+    result = _synthetic_result(generation)
+    stage = "employee_evidence_selection"
+    scope = {"workspace_id": "ws-ctrl", "tenant_id": "tenant-ctrl"}
+
+    pending = asyncio.run(record_pending_business_evaluation(
+        result, stage=stage, **scope))
+    assert pending["recorded"] is True
+
+    failed = asyncio.run(record_attempt_evaluation(
+        result,
+        stage=stage,
+        **scope,
+        evaluation="failed",
+        failure_kind=classify_evidence_errors([
+            "arguments do not match the trusted schema: "
+            "a required property is missing",
+        ]),
+    ))
+    assert failed["recorded"] is True
+    assert failed["failure_kind"] == "semantic_failure"
+
+    row = _row_by_id(feedback_db, row_id)
+    assert row.prompt_features["verdict"] == "semantic_failure"
+    assert row.prompt_features["business_outcome"] == "failed"
+    assert row.quality_satisfied is False
+    assert row.success is False
+    assert abs(float(row.actual_cost) - 0.0123) < 1e-9
+
+    skipped = asyncio.run(record_attempt_evaluation(
+        result, stage=stage, **scope, evaluation="satisfied"))
+    assert skipped["recorded"] is False
+    row = _row_by_id(feedback_db, row_id)
+    assert row.prompt_features["verdict"] == "semantic_failure"
+    assert row.prompt_features["business_outcome"] == "failed"
+    assert row.quality_satisfied is False
+    assert row.success is False
+    assert abs(float(row.actual_cost) - 0.0123) < 1e-9
+
+    profile = get_profile("employee_evidence_selection")
+    bucket = load_feedback_evidence(profile, **scope)["local_ctrl1234/llama3.1:8b"]
+    assert bucket["samples"] == 1
+    assert bucket["semantic_failures"] == 1
+    assert bucket["successes"] == 0
+
+
+def test_semantic_failure_rank_and_fabrication_disjointness():
+    from core.llm.fabrication_accounting import (
+        BUSINESS_FAILURE_VERDICTS,
+        FABRICATION_VERDICTS,
+        VERDICT_PRECEDENCE,
+    )
+
+    assert "semantic_failure" in BUSINESS_FAILURE_VERDICTS
+    assert "semantic_failure" not in FABRICATION_VERDICTS
+    assert not (BUSINESS_FAILURE_VERDICTS & FABRICATION_VERDICTS)
+
+    rank = VERDICT_PRECEDENCE["semantic_failure"]
+    assert rank == 3
+    assert rank > max(
+        VERDICT_PRECEDENCE["grounding_ok"],
+        VERDICT_PRECEDENCE["grounding_passed"],
+        VERDICT_PRECEDENCE["business_satisfied"],
+    )
+    assert rank < min(
+        VERDICT_PRECEDENCE[verdict]
+        for verdict in BUSINESS_FAILURE_VERDICTS - {"semantic_failure"}
+    )
+    assert rank < min(
+        VERDICT_PRECEDENCE[verdict] for verdict in FABRICATION_VERDICTS
+    )
+
+
 def test_real_model_wait_choice_is_pending_not_business_success(
         feedback_db, fresh_router, monkeypatch):
     """The real compact wait consumer produces a receipt; parsed != success."""

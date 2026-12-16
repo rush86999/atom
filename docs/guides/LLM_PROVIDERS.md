@@ -143,6 +143,19 @@ admission, pins, context and request controls. Configured providers do not all
 participate automatically. Ranking is an implementation policy, not a guarantee
 that the cheapest or highest-quality model always wins.
 
+For employee tasks, Atom evaluates the proposed work separately from the
+model connection. A valid question about missing information stays pending.
+If the model instead proposes a lookup without a required identifier, Atom
+can record that rejected proposal against the model that produced it. A
+successful follow-up has its own record. It does not erase the earlier error.
+
+The [capability selector](../../backend/core/llm/capability_profiles.py)
+uses recent results for the same workspace, tenant, model route and task
+profile version. For example, three rejected proposals in three evaluated
+attempts exceed the default failure threshold. This can exclude the route
+for that task even when its initial quality estimate is high. Earlier
+unresolved records remain unchanged.
+
 A fallback may be unavailable or refused. In particular, after visible streaming
 content has been yielded, the request's shared retry state prevents another
 generation attempt from duplicating the visible answer. A partial interrupted
