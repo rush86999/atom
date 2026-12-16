@@ -27,6 +27,7 @@ SCRATCH = prepare_scratch_dir(
     SCRATCH,
     reset=os.getenv("ATOM_ASSIGNMENT_BROWSER_WORLD_RESET") == "1",
 )
+os.environ["DATABASE_URL"] = f"sqlite:///{SCRATCH}/atom.db"
 os.environ["ATOM_DATA_DIR"] = str(SCRATCH)
 os.environ["ATOM_ASSIGNMENT_CONTROLLED_TRANSPORT"] = "1"
 os.environ["ATOM_ASSIGNMENT_OUTBOX"] = str(SCRATCH / "outbox.jsonl")
@@ -54,23 +55,8 @@ from core.student_learning_service import deliver_teacher_lesson  # noqa: E402
 from core.task_lifecycle import TaskLifecycle  # noqa: E402
 from core.runtime_identity import get_runtime_identity  # noqa: E402
 
-SCRATCH = prepare_scratch_dir(
-    SCRATCH,
-    reset=os.getenv("ATOM_ASSIGNMENT_BROWSER_WORLD_RESET") == "1",
-)
-os.environ["ATOM_DATA_DIR"] = str(SCRATCH)
-os.environ["ATOM_ASSIGNMENT_CONTROLLED_TRANSPORT"] = "1"
-os.environ["ATOM_ASSIGNMENT_OUTBOX"] = str(SCRATCH / "outbox.jsonl")
-
 engine = create_engine(f"sqlite:///{SCRATCH}/atom.db")
-for table in (User.__table__, AgentRegistry.__table__,
-              AgentEpisode.__table__, GoalObjective.__table__,
-              GoalRun.__table__, TaskOperationRecord.__table__,
-              HITLAction.__table__, IngestedDocument.__table__,
-              Tenant.__table__, Workspace.__table__,
-              DatasetEntry.__table__, IntegrationToken.__table__,
-              RuntimeSetting.__table__):
-    table.create(engine, checkfirst=True)
+Base.metadata.create_all(engine)
 factory = sessionmaker(bind=engine, expire_on_commit=False)
 db = factory()
 admin = db.query(User).filter(User.id == "browser-admin").first()
