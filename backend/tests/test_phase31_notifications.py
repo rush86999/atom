@@ -11,6 +11,32 @@ from core.workflow_notifier import (
     get_notification_settings,
     set_notification_settings,
 )
+from core.models import Workflow
+from tests.test_oracle_mini_app_host_mutations import host, TENANT, USER
+
+
+def test_workflow_settings_persist(host):
+    with host.Session() as db:
+        workflow = Workflow(
+            id="wf-alert",
+            name="Alert",
+            user_id=USER,
+            tenant_id=TENANT,
+            configuration={"other": 1},
+        )
+        db.add(workflow)
+        set_notification_settings(
+            "wf-alert",
+            NotificationSettings(enabled=False, notify_on_pause=False),
+            workflow=workflow,
+        )
+        db.commit()
+    with host.Session() as db:
+        workflow = db.query(Workflow).filter(Workflow.id == "wf-alert").first()
+        assert workflow.configuration["other"] == 1
+        settings = get_notification_settings("wf-alert")
+        assert settings.enabled is False
+        assert settings.notify_on_pause is False
 
 
 class TestPhase31Notifications(unittest.IsolatedAsyncioTestCase):
