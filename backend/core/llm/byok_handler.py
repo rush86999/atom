@@ -5706,11 +5706,8 @@ class BYOKHandler:
             def _served_by_runtime(name: str) -> bool:
                 if not name:
                     return False
-                low = name.lower()
-                return (
-                    low in served_norm
-                    or low.split(":", 1)[0] in served_norm
-                )
+                # Require an exact normalized match; never strip tags.
+                return name.strip().lower() in served_norm
 
             profile_default = profile_runtime_defaults.get(profile_name or "")
             if profile_default is not None and not env_model:
