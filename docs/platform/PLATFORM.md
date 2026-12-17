@@ -7,7 +7,7 @@ Production deployment, monitoring, and platform-specific guides.
 ### Production Deployment
 - **Production Readiness** — Pre-flight checklist ([operations/production-readiness.md](../operations/production-readiness.md))
 - **Deployment Guide** — Step-by-step deployment ([deployment/DEPLOYMENT_GUIDE.md](../deployment/DEPLOYMENT_GUIDE.md))
-- **Rollback Procedure** — Emergency rollback ([operations/rollback.md](../operations/rollback.md))
+- [Data, backup and recovery gates](../operations/production-readiness.md#data-backup-and-recovery-gates) for current Compose deployments. [Historical migration procedure](../operations/rollback.md).
 
 ### Personal Edition
 - **Personal Edition** — Local Docker setup ([operations/personal-edition.md](../operations/personal-edition.md))
