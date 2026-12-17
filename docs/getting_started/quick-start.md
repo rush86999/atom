@@ -50,6 +50,16 @@ without a model or a connected account.
 
 If startup takes longer than three minutes, check the route named in the
 terminal. The default backend readiness URL is http://localhost:8001/health/ready.
+A readiness time-out leaves the dev servers running because startup may still
+be in progress or need more time. Recheck those already running servers from
+the same checkout in a second terminal with the read-only command printed by
+the launcher, using the ports selected for that launch. For the default ports,
+that command is:
+
+~~~bash
+python3 scripts/dev_readiness.py --backend-port 8001 --frontend-port 3001 --deadline 300
+~~~
+
 If the frontend responds but the session route returns 404, stop this launch
 with **Ctrl+C** and restart with `make dev` from the repository root.
 Check the server logs if it happens again.

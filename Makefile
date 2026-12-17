@@ -36,7 +36,7 @@ backend: ## Run the full backend (main_api_app) on :$(PORT)
 frontend: ## Run the frontend dev server on :$(FE_PORT)
 	cd frontend-nextjs && npm run dev -- -p $(FE_PORT)
 
-dev: ## Run backend + frontend together (requires tmux or two terminals)
+dev: ## Run backend + frontend together
 	@bash scripts/dev.sh
 
 sample: ## Load the documented sample workspace into a running local app
