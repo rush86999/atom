@@ -347,3 +347,56 @@ def test_final_report_verdict_connected_reads_is_opt_in():
     assert all_with_opt_in_failure["status"] == "failed"
     assert all_with_opt_in_failure["capability_status"][
         "connected_reads"] == "failed"
+
+
+@pytest.mark.parametrize(
+    "mode,expected_status,request_count",
+    [
+        ("correct", "passed", 6),
+        ("wrong_category", "failed", 6),
+        ("wrong_model", "failed", 6),
+        ("timeout", "failed", 2),
+        ("remote", "failed", 0),
+    ],
+)
+def test_workflow_topic_qualification(mode, expected_status, request_count, monkeypatch):
+    import io
+
+    expected_categories = ["quote review", None, None, None, "room booking", None]
+    model = "synthetic-model"
+    requests = []
+
+    def open_request(request, timeout):
+        assert request.full_url == "http://127.0.0.1:11436/api/chat"
+        assert timeout == 45
+        payload = json.loads(request.data)
+        assert payload["model"] == model
+        assert payload["options"]["num_ctx"] == local.OLLAMA_CONTEXT_WINDOW
+        position = len(requests)
+        requests.append(payload)
+        if mode == "timeout" and position == 1:
+            raise TimeoutError("synthetic timeout")
+        category = expected_categories[position]
+        if mode == "wrong_category" and position == 1:
+            category = "service request"
+        identity = "other-model" if mode == "wrong_model" else model
+        response = io.BytesIO(json.dumps({
+            "model": identity,
+            "message": {"content": json.dumps({"category": category})},
+        }).encode())
+        response.status = 200
+        return response
+
+    monkeypatch.setattr(
+        local.urllib.request, "build_opener",
+        lambda *_: types.SimpleNamespace(open=open_request),
+    )
+    origin = "https://example.invalid/v1" if mode == "remote" else "http://127.0.0.1:11436/v1"
+    calls = []
+    result = local._run_workflow_topics(origin, model, calls)
+    assert len(requests) == len(calls) == request_count
+    assert result["status"] == expected_status
+    assert local._final_report_verdict({"workflow_topics": result})["status"] == expected_status
+    if mode == "correct":
+        assert [case["result"]["category"] for case in result["cases"]] == expected_categories
+        assert requests[1]["messages"] != requests[2]["messages"]
