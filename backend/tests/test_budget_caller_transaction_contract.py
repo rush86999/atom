@@ -35,7 +35,7 @@ def test_budget_check_does_not_commit_the_callers_edit(host,monkeypatch,flushed,
 
 
 def test_explicit_rollup_writer_still_persists_cache(host):
-    from datetime import datetime
+    from datetime import datetime, timezone
     from core.models import TokenUsage
     from core.spend_aggregation_service import SpendAggregationService
     with host.Session() as db:
@@ -44,7 +44,8 @@ def test_explicit_rollup_writer_still_persists_cache(host):
         workspace = db.get(Workspace, WORKSPACE)
         assert workspace is not None and str(workspace.tenant_id) == TENANT
         db.add(AgentRegistry(id="rollup-agent",name="Rollup agent",category="Operations",module_path="core.generic_agent",class_name="GenericAgent",user_id=USER,workspace_id=WORKSPACE,tenant_id=TENANT,status="autonomous"))
-        db.add(TokenUsage(agent_id="rollup-agent",workspace_id=WORKSPACE,tenant_id=TENANT,model_name="controlled-no-provider",cost_usd=2,timestamp=datetime.now()))
+        # Match production: TokenUsage timestamps are naive UTC from the database.
+        db.add(TokenUsage(agent_id="rollup-agent",workspace_id=WORKSPACE,tenant_id=TENANT,model_name="controlled-no-provider",cost_usd=2,timestamp=datetime.now(timezone.utc).replace(tzinfo=None)))
         db.commit()
         result=SpendAggregationService(db).update_tenant_spend(TENANT)
         assert result["current_spend_usd"]==2,result
