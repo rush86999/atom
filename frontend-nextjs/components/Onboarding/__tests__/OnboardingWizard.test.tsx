@@ -282,6 +282,219 @@ describe('OnboardingWizard', () => {
     expect(probeCalls).toBe(2);
   });
 
+  it('prepares the spreadsheet planner from cold status and shows ready sample guidance', async () => {
+    localStorage.setItem('token', 'test-token');
+    let prepareCalls = 0;
+    let probeCalls = 0;
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => {
+          probeCalls += 1;
+          return {
+            ok: true,
+            json: {
+              data: {
+                model_status: 'available',
+                runtime_status: 'running',
+                planner_status: 'cold',
+              },
+            },
+          };
+        },
+      },
+      {
+        match: '/api/onboarding/prepare-ollama-planner',
+        res: () => {
+          prepareCalls += 1;
+          return {
+            ok: true,
+            json: { data: { planner_status: 'ready' } },
+          };
+        },
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /Prepare spreadsheet planner/i })
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/No chat model is loaded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/A chat model is loaded/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/For multi-step spreadsheets/i)).toBeInTheDocument();
+    expect(screen.getByText(/load Qwen2\.5 Coder 14B locally/i)).toBeInTheDocument();
+    expect(screen.getByText(/may take several minutes/i)).toBeInTheDocument();
+    expect(screen.getByText(/substantial memory/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ollama keeps it loaded for 10 minutes after use/i)).toBeInTheDocument();
+    expect(screen.getByText(/sends no work data and leaves your model preferences unchanged/i)).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Prepare spreadsheet planner/i })
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Qwen2\.5 Coder 14B is loaded for spreadsheet planning/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Try a sample and check which model answered/i)).toBeInTheDocument();
+    expect(screen.queryByText(/qualified/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Prepare spreadsheet planner/i })
+    ).not.toBeInTheDocument();
+    expect(prepareCalls).toBe(1);
+    expect(probeCalls).toBe(1);
+
+    const prepareCall = (global.fetch as jest.Mock).mock.calls.find(([url]) =>
+      String(url).includes('/api/onboarding/prepare-ollama-planner')
+    );
+    expect(prepareCall?.[1]).toEqual({
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-token' },
+    });
+    localStorage.removeItem('token');
+  });
+
+  it('shows a safe message when planner prep is not ready and lets the user check again via probe', async () => {
+    localStorage.setItem('token', 'test-token');
+    let prepareCalls = 0;
+    let probeCalls = 0;
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => {
+          probeCalls += 1;
+          return {
+            ok: true,
+            json: {
+              data: {
+                model_status: 'available',
+                runtime_status: 'idle',
+                planner_status: probeCalls === 1 ? 'cold' : 'ready',
+              },
+            },
+          };
+        },
+      },
+      {
+        match: '/api/onboarding/prepare-ollama-planner',
+        res: () => {
+          prepareCalls += 1;
+          return {
+            ok: true,
+            json: {
+              data: {
+                planner_status: 'cold',
+                error: 'raw secret failure',
+              },
+            },
+          };
+        },
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /Prepare spreadsheet planner/i })
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Prepare spreadsheet planner/i })
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/could not be prepared/i);
+    });
+    expect(screen.queryByText(/raw secret failure/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Qwen2\.5 Coder 14B is loaded for spreadsheet planning/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Prepare spreadsheet planner/i })
+    ).toBeEnabled();
+    expect(prepareCalls).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /Check again/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Qwen2\.5 Coder 14B is loaded for spreadsheet planning/i)).toBeInTheDocument();
+    });
+    expect(probeCalls).toBe(2);
+    expect(prepareCalls).toBe(1);
+    localStorage.removeItem('token');
+  });
+
+  it('shows a safe message on planner prep failure and ignores a ready payload when res is not ok', async () => {
+    localStorage.setItem('token', 'test-token');
+    let prepareCalls = 0;
+    let attempt = 0;
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => ({
+          ok: true,
+          json: {
+            data: {
+              model_status: 'available',
+              runtime_status: 'running',
+              planner_status: 'cold',
+            },
+          },
+        }),
+      },
+      {
+        match: '/api/onboarding/prepare-ollama-planner',
+        res: () => {
+          prepareCalls += 1;
+          attempt += 1;
+          if (attempt === 1) {
+            return {
+              ok: false,
+              status: 503,
+              json: { data: { planner_status: 'ready' } },
+            };
+          }
+          throw new Error('socket hang up');
+        },
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /Prepare spreadsheet planner/i })
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Prepare spreadsheet planner/i })
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/could not be prepared/i);
+    });
+    expect(screen.queryByText(/Qwen2\.5 Coder 14B is loaded for spreadsheet planning/i)).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Prepare spreadsheet planner/i })
+    );
+    await waitFor(() => {
+      expect(prepareCalls).toBe(2);
+      expect(
+        screen.getByRole('button', { name: /Prepare spreadsheet planner/i })
+      ).toBeEnabled();
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not be prepared/i);
+    expect(screen.queryByText(/socket hang up/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Qwen2\.5 Coder 14B is loaded for spreadsheet planning/i)).not.toBeInTheDocument();
+    localStorage.removeItem('token');
+  });
+
   it('leaves the existing UI unchanged for older responses without runtime_status', async () => {
     mockFetch([
       {

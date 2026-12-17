@@ -99,6 +99,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     const ollamaProbeRequestRef = useRef(0);
     const ollamaProbeBusyRef = useRef(false);
     const [ollamaRuntimeStatus, setOllamaRuntimeStatus] = useState<"idle" | "running" | "unknown" | null>(null);
+    const [ollamaPlannerStatus, setOllamaPlannerStatus] = useState<"cold" | "ready" | null>(null);
+    const [ollamaPlannerPreparing, setOllamaPlannerPreparing] = useState(false);
+    const [ollamaPlannerError, setOllamaPlannerError] = useState<string | null>(null);
+    const ollamaPlannerRequestRef = useRef(0);
+    const ollamaPlannerBusyRef = useRef(false);
 
     // P1.2 — Card B (API key) state.
     const [apiKeyProvider, setApiKeyProvider] = useState<string>("openai");
@@ -177,7 +182,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         // the card after the user leaves Connect or closes the wizard.
         ollamaProbeRequestRef.current += 1;
         ollamaProbeBusyRef.current = false;
+        ollamaPlannerRequestRef.current += 1;
+        ollamaPlannerBusyRef.current = false;
         setOllamaStatus(null);
+        setOllamaPlannerStatus(null);
+        setOllamaPlannerPreparing(false);
+        setOllamaPlannerError(null);
     };
 
     useEffect(() => {
@@ -230,8 +240,15 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         ollamaProbeBusyRef.current = true;
         const requestId = ollamaProbeRequestRef.current + 1;
         ollamaProbeRequestRef.current = requestId;
+        // A reprobe invalidates any in-flight planner preparation so its stale
+        // result cannot overwrite the fresh status.
+        ollamaPlannerRequestRef.current += 1;
+        ollamaPlannerBusyRef.current = false;
         setOllamaStatus(null);
         setOllamaRuntimeStatus(null);
+        setOllamaPlannerStatus(null);
+        setOllamaPlannerPreparing(false);
+        setOllamaPlannerError(null);
 
         try {
             const token = localStorage.getItem("token");
@@ -268,6 +285,14 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             else if (runtimeStatus === "unknown") setOllamaRuntimeStatus("unknown");
             else setOllamaRuntimeStatus(null);
 
+            const plannerStatus =
+                typeof payload?.planner_status === "string"
+                    ? payload.planner_status.trim().toLowerCase()
+                    : "";
+            if (plannerStatus === "cold") setOllamaPlannerStatus("cold");
+            else if (plannerStatus === "ready") setOllamaPlannerStatus("ready");
+            else setOllamaPlannerStatus(null);
+
             const modelStatus =
                 typeof payload?.model_status === "string"
                     ? payload.model_status.trim().toLowerCase()
@@ -292,6 +317,61 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         }
     };
 
+    const prepareOllamaPlanner = async () => {
+        if (ollamaPlannerBusyRef.current) return;
+
+        ollamaPlannerBusyRef.current = true;
+        const requestId = ollamaPlannerRequestRef.current + 1;
+        ollamaPlannerRequestRef.current = requestId;
+        setOllamaPlannerPreparing(true);
+        setOllamaPlannerError(null);
+
+        try {
+            const token = localStorage.getItem("token");
+            const res = await fetch(
+                `${API_BASE}/api/onboarding/prepare-ollama-planner`,
+                {
+                    method: "POST",
+                    headers: token ? { "Authorization": `Bearer ${token}` } : {},
+                }
+            );
+            if (ollamaPlannerRequestRef.current !== requestId) return;
+
+            let body: any = null;
+            try {
+                body = await res.json();
+            } catch {
+                body = null;
+            }
+            if (ollamaPlannerRequestRef.current !== requestId) return;
+
+            const data =
+                body?.data && typeof body.data === "object" ? body.data : null;
+            const plannerStatus =
+                typeof data?.planner_status === "string"
+                    ? data.planner_status.trim().toLowerCase()
+                    : "";
+            if (res.ok && plannerStatus === "ready") {
+                setOllamaPlannerStatus("ready");
+                setOllamaPlannerError(null);
+            } else {
+                setOllamaPlannerError(
+                    "The spreadsheet planner could not be prepared right now. Check again to refresh the local status, then try again."
+                );
+            }
+        } catch {
+            if (ollamaPlannerRequestRef.current !== requestId) return;
+            setOllamaPlannerError(
+                "The spreadsheet planner could not be prepared right now. Check again to refresh the local status, then try again."
+            );
+        } finally {
+            if (ollamaPlannerRequestRef.current === requestId) {
+                ollamaPlannerBusyRef.current = false;
+                setOllamaPlannerPreparing(false);
+            }
+        }
+    };
+
     // P1.2 — probe Ollama when the user reaches step 2 so Card A renders the
     // right state (1-click enable, model guidance, or install instructions).
     useEffect(() => {
@@ -304,6 +384,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         return () => {
             ollamaProbeRequestRef.current += 1;
             ollamaProbeBusyRef.current = false;
+            ollamaPlannerRequestRef.current += 1;
+            ollamaPlannerBusyRef.current = false;
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, activeStep, ollamaStatus]);
@@ -878,7 +960,52 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                             {ollamaConnecting ? "Connecting…" : "Enable Ollama"}
                                         </Button>
                                     )}
-                                    {ollamaStatus === "available" && ollamaRuntimeStatus === "idle" && (
+                                    {ollamaStatus === "available" && ollamaPlannerStatus === "cold" && (
+                                        <div className="space-y-2">
+                                            <p className="text-xs text-muted-foreground">
+                                                For multi-step spreadsheets, you can load Qwen2.5 Coder 14B locally. This may take several minutes and use substantial memory. Ollama keeps it loaded for 10 minutes after use. This step sends no work data and leaves your model preferences unchanged.
+                                            </p>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    onClick={prepareOllamaPlanner}
+                                                    disabled={ollamaPlannerPreparing || ollamaConnecting}
+                                                >
+                                                    Prepare spreadsheet planner
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    onClick={probeOllama}
+                                                    disabled={ollamaPlannerPreparing || ollamaConnecting}
+                                                >
+                                                    Check again
+                                                </Button>
+                                            </div>
+                                            {ollamaPlannerPreparing && (
+                                                <p
+                                                    className="text-xs text-muted-foreground"
+                                                    role="status"
+                                                >
+                                                    Preparing the spreadsheet planner locally… This may take several minutes.
+                                                </p>
+                                            )}
+                                            {ollamaPlannerError && (
+                                                <p className="text-xs text-destructive" role="alert">
+                                                    {ollamaPlannerError}
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
+                                    {ollamaStatus === "available" && ollamaPlannerStatus === "ready" && (
+                                        <p className="text-xs text-muted-foreground">
+                                            Qwen2.5 Coder 14B is loaded for spreadsheet planning. Try a sample and check which model answered.
+                                        </p>
+                                    )}
+                                    {ollamaStatus === "available" && ollamaPlannerStatus === null && ollamaRuntimeStatus === "idle" && (
                                         <div className="space-y-2">
                                             <p className="text-xs text-muted-foreground">
                                                 No chat model is loaded — the first reply can take longer.
@@ -907,7 +1034,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                             </details>
                                         </div>
                                     )}
-                                    {ollamaStatus === "available" && ollamaRuntimeStatus === "running" && (
+                                    {ollamaStatus === "available" && ollamaPlannerStatus === null && ollamaRuntimeStatus === "running" && (
                                         <p className="text-xs text-muted-foreground">
                                             A chat model is loaded. Check a sample before starting real work.
                                         </p>

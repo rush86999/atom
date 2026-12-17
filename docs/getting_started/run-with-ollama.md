@@ -229,6 +229,32 @@ from the one selected for your task. Run a sample and confirm which model
 answered before using business data. If Atom cannot read the running list,
 it leaves the loading status unspecified.
 
+### Prepare a local spreadsheet planner
+
+On **Connect**, an administrator may see **Prepare spreadsheet planner**
+when Qwen2.5 Coder 14B is installed but unloaded or running with a smaller
+context. This is optional. Check available memory first. One Mac rehearsal
+used about 17 GB for the loaded model. Allow several minutes for a cold
+start, especially on external storage.
+
+The button asks Ollama to [load the installed model with an empty
+prompt](https://docs.ollama.com/faq) and requests a 32,768-token context
+with a ten-minute keep-alive. Atom checks the [running model and context
+length](https://docs.ollama.com/api/ps) before reporting it loaded. No
+workbook or user prompt is sent. This step does not download a model,
+enable a provider or change your selection. If a request times out,
+use **Check again** before repeating it.
+
+This option requires local-only mode, an owner, admin or super admin account,
+and a local HTTP Ollama endpoint on port 11434 using localhost, 127.0.0.1
+or host.docker.internal. The installed tag must be `qwen2.5-coder:14b`.
+Leave `OLLAMA_MODEL` and `ATOM_EMPLOYEE_PROVIDER_MODEL` unset. A configured
+`OLLAMA_CONTEXT_WINDOW` below 32,768 also hides the option.
+
+Use a fictional spreadsheet first. Verify which model planned the work,
+then check the calculation and downloaded result after a follow-up question.
+A loaded model still needs to pass that task.
+
 ### If the first starter check times out
 
 A cold model can spend part of the request loading into memory. For an
