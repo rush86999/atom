@@ -21,7 +21,7 @@ every side effect flows through the existing security chain
 ## Implemented architecture (backend, Aug 2026)
 
 **Model (MVC):** `Canvas` = View · `CanvasLogic` (P7) = Controller, executed
-one-shot per invocation in a **Firecracker microVM** with state round-tripped
+one-shot per invocation in the configured mini-app runtime, with state round-tripped
 via `CanvasState` and storage ops host-mediated · `MiniApp` manifest = Model.
 
 | Piece | Implemented as |
@@ -29,11 +29,11 @@ via `CanvasState` and storage ops host-mediated · `MiniApp` manifest = Model.
 | **App definition** | `MiniApp` (`models.py`) — name, manifest, `blueprint_canvas_id`, `runtime_image` (ext4 rootfs), `runtime_version`, status (`draft\|published\|archived`), `is_public`, `share_token` |
 | **Instance state** | `CanvasState` (`models.py`) — **one row per instance canvas**, versioned, latest-wins. *Not* `CanvasAudit` (which stays the audit/history log) |
 | **App assets** | `MiniAppAsset` rows + `core/mini_app_storage.py` (`MiniAppStorage` — pluggable local-FS / S3-R2, path-traversal-guarded) |
-| **Runtime** | `core/mini_app_runtime.py` — **Firecracker microVM is the ONLY mini-app runtime.** `get_miniapp_runtime()` fails closed (`RuntimeError`) on non-Linux / missing `firecracker` / missing kernel / missing base rootfs template. No Docker/E2B fallback. Real boot path in `core/sandbox_runtime/firecracker_runner.py` (vsock command channel to `core/sandbox_runtime/firecracker_guest/agent.py`) |
+| **Runtime** | `core/mini_app_runtime.py` — **Firecracker microVM is the default and required production mini-app runtime.** In Firecracker mode, `get_miniapp_runtime()` fails closed (`RuntimeError`) on non-Linux / missing `firecracker` / missing kernel / missing base rootfs template. Local development may explicitly select `ATOM_MINIAAP_RUNTIME=docker-dev` with a reachable Docker daemon. Production refuses this mode. There is no automatic runtime fallback. Real boot path in `core/sandbox_runtime/firecracker_runner.py` (vsock command channel to `core/sandbox_runtime/firecracker_guest/agent.py`) |
 | **Deps** | Manifest `dependencies` → fail-closed pip-audit/Safety scan (`core/package_dependency_scanner.py`) + operator-built per-app ext4 rootfs (`scripts/build_miniapp_rootfs.sh`). `prepare_runtime` scans + verifies rootfs presence — it never auto-builds. Dep change clears `runtime_image` to force rebuild |
 | **Execution** | `core/mini_app_service.py` — `scaffold` / `syntax_check` / `publish` (snapshot blueprint + `initial_state`, `strip_credentials`) / `install` (copy-on-install, fresh id, `share_token=None`, `CanvasState` v1, exactly one `mini_app_install` audit) / `run_stateful` (state in → state out envelope, host-executed `storage_ops`, `CanvasState` upsert, WS `canvas:update` broadcast) |
 | **API** | `api/mini_app_routes.py` (12 endpoints under `/api/mini-apps`) |
-| **Ops** | `docs/deployment/FIRECRACKER_HOST_SETUP.md` (host provisioning, base template, per-app rootfs, real-boot smoke) |
+| **Ops** | [Firecracker host setup](../deployment/FIRECRACKER_HOST_SETUP.md) covers host provisioning and rootfs builds. [Mini-app local development](../deployment/MINIAPP_LOCAL_DEV.md) covers the explicit Docker mode. |
 | **Migration** | `alembic/versions/20260805_add_mini_apps.py` (guarded `_table_exists`/`_column_exists`, hybrid SQLite/PG) |
 
 ### Agent authoring harness (agent-driven coding — 13 `mini_app_*` actions)
@@ -129,9 +129,9 @@ The implementation revised the original design in these ways:
 1. **Instance state lives in `CanvasState`, not `CanvasAudit`.** A dedicated,
    versioned, latest-wins row per instance canvas. `CanvasAudit` remains the
    append-only audit/history trail.
-2. **Firecracker microVM is mandatory** — no Docker runtime for mini apps.
-   `get_miniapp_runtime()` fails closed. (The generic sandbox runtime keeps its
-   Docker fallback for non-mini-app workloads.)
+2. **Production uses Firecracker.** Local development can explicitly select
+   `ATOM_MINIAAP_RUNTIME=docker-dev` with a reachable Docker daemon.
+   `get_miniapp_runtime()` rejects unavailable or incompatible runtime settings.
 3. **Blueprint is stored in `MiniApp.manifest["blueprint"]`** (content/style/
    `logic_source`/component configs + `initial_state`) — no separate
    `MiniAppBlueprint` model.

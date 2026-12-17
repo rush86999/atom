@@ -340,30 +340,30 @@ curl -X POST http://localhost:8000/api/mini-apps/instances/{instance_id}/share \
 
 ## Firecracker Runtime (Required)
 
-> **Mini-apps ONLY run in Firecracker microVMs** — no Docker fallback.
+> **Production mini-apps require Firecracker.** Firecracker is the default. For local development with Docker running, explicitly choose `ATOM_MINIAAP_RUNTIME=docker-dev`.
 
 ### Host Setup (One-Time)
 
-```bash
-# See docs/deployment/FIRECRACKER_HOST_SETUP.md for full guide
-# Summary:
-1. Linux host with KVM (not macOS/Windows directly)
-2. Install firecracker, kernel, base rootfs template
-3. scripts/build_miniapp_rootfs.sh <app_id>  # per-app rootfs with deps
-4. Verify: mini_app_status shows FC available
-```
+See [Firecracker Host Setup](../deployment/FIRECRACKER_HOST_SETUP.md) for the full guide. For local development, see [Mini-App Local Dev](../deployment/MINIAPP_LOCAL_DEV.md).
+
+1. Prepare a Linux host with KVM.
+2. Install Firecracker and provision the kernel and base rootfs template.
+3. For an app with dependencies, build its per-app rootfs.
+4. Run `mini_app_status` to verify that Firecracker is available.
 
 ### Rootfs Building (Per-App, When Deps Declared)
 
 ```bash
-# Operator runs after author declares dependencies
-scripts/build_miniapp_rootfs.sh <app_id>
+# From the repository root, set APP_ID to the ID of your mini-app.
+cd backend
+APP_ID=my_app
+scripts/build_miniapp_rootfs.sh "$APP_ID"
 
 # Does:
 # 1. Read manifest.dependencies
 # 2. pip-audit + Safety scan (fail-closed)
 # 3. Build ext4 rootfs with deps baked in
-# 4. Store at ./data/miniapp_rootfs/<app_id>.ext4
+# 4. Store at ./data/mini_app_rootfs/miniapp-${APP_ID}.ext4
 # 5. mini_app_publish will verify rootfs exists
 ```
 
@@ -497,6 +497,7 @@ def main():
 
 - [MINI_APPS Architecture](../architecture/MINI_APPS.md) — Full design doc
 - [Firecracker Host Setup](../deployment/FIRECRACKER_HOST_SETUP.md) — Host provisioning
+- [Mini-app local development](../deployment/MINIAPP_LOCAL_DEV.md) — Configure the local Docker runtime
 - [Canvas System](../canvas/README.md) — Canvas primitives
 - [Office Automation](../guides/ATOM_OFFICE_AUTOMATION_GUIDE.md) — Office read/write/recalc
 - [Execution Sandbox](../guides/EXECUTION_SANDBOX.md) — Sandbox internals
