@@ -62,12 +62,12 @@ def _lesson(text, topic="general"):
 @pytest.fixture
 def world(monkeypatch):
     """One workspace, two agents: the lesson lives on the OTHER one."""
-    sales = _Agent("sales", "Sales Agent", workspace=None)
+    sales = _Agent("sales", "Sales Agent", workspace="default")
     chat = _Agent("chat", "Chat Assistant", workspace="default")
     store = {"sales": [_lesson("depreciate the NEW list price to the machine's age",
                               topic="used machine pricing")],
              "chat": [_lesson("always CC the lead on quotes", topic="email")]}
-    db = _DB([sales, chat])
+    db = _DB([chat, sales])
 
     def _permanent(_db, agent_id):
         return list(store.get(str(agent_id), []))

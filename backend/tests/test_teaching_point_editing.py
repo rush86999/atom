@@ -17,8 +17,6 @@ destructive and stays supervisor-gated (TEAM_LEAD+, the R65 gate).
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from unittest.mock import Mock
-
 from api.agent_maturity_routes import router
 from core.auth import get_current_user
 from core.database import get_db as _get_db
@@ -38,9 +36,7 @@ from core.student_learning_service import (
 def _make_client(db, viewer_id: str) -> TestClient:
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: Mock(
-        id=viewer_id, tenant_id=None, status="active"
-    )
+    app.dependency_overrides[get_current_user] = lambda: db.get(User, viewer_id)
     app.dependency_overrides[_get_db] = lambda: db
     return TestClient(app)
 
@@ -50,6 +46,7 @@ def supervisor_client(db_session):
     db_session.add(User(
         id="tp-lead", email="tp-lead@example.com", first_name="Tp",
         last_name="Lead", role=UserRole.TEAM_LEAD.value, status="active",
+        tenant_id="t-a", workspace_id="ws-a", is_active=True,
     ))
     db_session.commit()
     return _make_client(db_session, "tp-lead")
@@ -60,6 +57,7 @@ def member_client(db_session):
     db_session.add(User(
         id="tp-member", email="tp-member@example.com", first_name="Tp",
         last_name="Member", role=UserRole.MEMBER.value, status="active",
+        tenant_id="t-a", workspace_id="ws-a", is_active=True,
     ))
     db_session.commit()
     return _make_client(db_session, "tp-member")
@@ -75,11 +73,11 @@ LOG = [
 ]
 
 
-def _agent(db, agent_id="agent-1", log=None, tenant_id="default", confidence=0.3):
+def _agent(db, agent_id="agent-1", log=None, tenant_id="t-a", confidence=0.3):
     agent = AgentRegistry(
         id=agent_id, name="Hire One", category="email",
         module_path="m", class_name="C", status=AgentStatus.STUDENT.value,
-        confidence_score=confidence, tenant_id=tenant_id, workspace_id="default",
+        confidence_score=confidence, tenant_id=tenant_id, workspace_id="ws-a",
         configuration={"learning": {"log": [dict(e) for e in (log if log is not None else LOG)]}},
     )
     db.add(agent)
@@ -89,11 +87,12 @@ def _agent(db, agent_id="agent-1", log=None, tenant_id="default", confidence=0.3
 
 def _canvas(db, canvas_id="cv-tp"):
     canvas = Canvas(
-        id=canvas_id, tenant_id="default", workspace_id="default",
+        id=canvas_id, tenant_id="t-a", workspace_id="ws-a",
         created_by="tp-lead", name="Canvas", canvas_type="document",
         content={"type": "doc"}, status="active",
     )
     db.add(canvas)
+    db.add(CanvasAudit(id="create-"+canvas_id,canvas_id=canvas_id,tenant_id="t-a",user_id="tp-lead",canvas_type="document",action_type="create",details_json={"content":{"type":"doc"}}))
     db.commit()
     return canvas
 
@@ -141,6 +140,7 @@ class TestTeachingPointService:
         assert entry["learned_at"] == "2026-08-30T10:00:00+00:00"  # preserved
         assert entry["edited_at"]  # stamped
         assert entry["id"]  # a stable id is minted on first edit
+        assert entry["revision"] == 2
 
     def test_edit_does_not_touch_other_entries_or_confidence(self, db_session):
         agent = _agent(db_session, confidence=0.3)
@@ -163,6 +163,7 @@ class TestTeachingPointService:
 
         assert result["status"] == "ok"
         assert _log(db_session)[1]["summary"] == "Corrected: always greet by name."
+        assert _log(db_session)[1]["revision"] == 2
 
     def test_topic_is_not_editable_on_observations(self, db_session):
         """observation_type classifies the entry (human_correction IS standing
@@ -254,6 +255,39 @@ class TestTeachingPointRoutes:
         assert teacher["topic"] == "cc policy"
         assert teacher["edited_at"]
         assert teacher["id"]
+        assert teacher["revision"] == 2
+
+    def test_sequential_text_only_then_topic_only_edits_advance_revision(
+        self, db_session,
+    ):
+        agent = _agent(db_session)
+
+        first = update_teaching_point(
+            db_session, agent.id, "log:0",
+            text="Keep refund emails under three sentences.",
+        )
+
+        assert first["status"] == "ok"
+        first_entry = _log(db_session)[0]
+        minted_id = first_entry["id"]
+        assert minted_id
+        assert first["point_id"] == minted_id
+        assert first_entry["revision"] == 2
+        assert first_entry["learned_at"] == "2026-08-30T10:00:00+00:00"
+
+        second = update_teaching_point(
+            db_session, agent.id, minted_id,
+            topic="refund tone",
+        )
+
+        assert second["status"] == "ok"
+        second_entry = _log(db_session)[0]
+        assert second["point_id"] == minted_id
+        assert second_entry["id"] == minted_id
+        assert second_entry["revision"] == 3
+        assert second_entry["learned_at"] == "2026-08-30T10:00:00+00:00"
+        assert second_entry["lesson"] == "Keep refund emails under three sentences."
+        assert second_entry["topic"] == "refund tone"
 
     def test_member_may_edit_but_not_delete(self, member_client, db_session):
         """Teaching is the guidance channel any signed-in human owns (parity
