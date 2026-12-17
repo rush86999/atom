@@ -233,14 +233,15 @@ replacement or host maintenance.
 |---|---|
 | Personal | `atom-personal-data` (SQLite database, vector store, local artifacts) and `scheduler_data` |
 | Standard | `postgres_data`, `app_data` and `scheduler_data` |
-| Production Compose | `postgres_data` and `scheduler_data` — **plus a verified persistence path for `/app/backend/data`** |
+| Production Compose | `postgres_data`, `app_data` and `scheduler_data` |
 
-> **Production Compose persistence gap:** `infra/docker-compose.prod.yml`
-> declares `postgres_data` and `scheduler_data` but no named volume for the
-> backend's `/app/backend/data` directory. Unless an operator adds a volume or
-> external mount there, container recreation can discard local application
-> files and retrieval data. Resolve and verify this before serving production
-> traffic.
+The current production file mounts `app_data` at `/app/backend/data`.
+For older deployments, [check the existing mount and preserve local
+files](deployment.md#persistent-application-data) before replacing the backend.
+All three current Compose profiles store the file-backed workflow catalog
+in the application data volume. For an upgrade, follow the [catalog migration
+steps](deployment.md#preserve-existing-workflow-definitions) before removing
+the old container.
 
 Stop application writes before archiving. Keep the configuration and
 encryption keys in a separate secure store; a database backup alone cannot
@@ -260,6 +261,42 @@ installation before relying on it.
 Off-site copies, retention policy, encryption at rest, restore time and
 acceptable data loss must be defined and measured for the actual deployment.
 The isolated records do not qualify those objectives.
+
+### Restore a scheduled workflow
+
+A job tells Atom **when** to run. The workflow definition tells it **what**
+to run. The execution and approval records show **what happened**. Verify
+all three before allowing a restored scheduler to act.
+
+1. Before replacing the backend, stop writers and record a known workflow
+   ID, execution ID, approval state, effect count and expected schedules.
+   Record the backend revision and the checksum of the active catalog.
+   The Compose image uses `/app/backend/data/workflows.json`. Older images
+   used `/app/backend/workflows.json`, outside the named volumes. Source
+   installations default to `backend/workflows.json`. Preserve a separate
+   copy when the catalog lives outside the backup or when the backup tool
+   copies only selected files.
+2. Restore the database, application files, scheduler store and matching
+   catalog from the same checkpoint to an isolated installation. Keep
+   outbound delivery disabled and scheduled execution paused. Verify the
+   catalog checksum and ownership before starting the backend. For an
+   existing target with newer edits, reconcile the two versions separately
+   before replacing anything.
+3. Sign in as an authorized reviewer and reopen the recorded execution.
+   Compare its workflow ID, status, approval and effects with the original.
+   If a known execution returns 404, check the restored definition and
+   workspace first. A missing definition can prevent Atom from establishing
+   who may read the record. Preserve the access checks.
+4. Inspect the restored scheduler store while dispatch is paused. Compare
+   job IDs and next run times, including any schedules that were removed.
+   Confirm the effect count is unchanged after another restart. Review
+   overdue jobs before resuming delivery.
+
+In a controlled SQLite replay, the database retained one completed run,
+one approval and one local result. With the source checkout’s catalog the signed-in
+execution lookup returned 404. Restoring the matching file returned 200
+without another execution. This check covers a file-backed workflow.
+Verify database-backed definitions and external delivery separately.
 
 ## Exposure and security gate
 

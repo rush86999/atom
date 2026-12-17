@@ -95,10 +95,8 @@ async def get_mobile_workflows(
         import json
         import os
 
-        workflows_file = os.path.join(
-            os.path.dirname(os.path.dirname(__file__)),
-            "workflows.json"
-        )
+        from core.workflow_catalog_path import workflow_catalog_path
+        workflows_file = workflow_catalog_path()
 
         if not os.path.exists(workflows_file):
             return []
@@ -148,7 +146,7 @@ async def get_mobile_workflows(
             ).all()
 
             total_execs = len(executions)
-            successful_execs = len([e for e in executions if e.status == 'completed'])
+            successful_execs = len([e for e in executions if (e.status or '').lower() == 'completed'])
             success_rate = (successful_execs / total_execs * 100) if total_execs > 0 else 0.0
 
             # Get last execution
@@ -720,10 +718,8 @@ def _load_workflow_definition(db: Session, workflow_id: str) -> Optional[Dict[st
     import json
     import os
 
-    workflows_file = os.path.join(
-        os.path.dirname(os.path.dirname(__file__)),
-        "workflows.json"
-    )
+    from core.workflow_catalog_path import workflow_catalog_path
+    workflows_file = workflow_catalog_path()
 
     if not os.path.exists(workflows_file):
         return None

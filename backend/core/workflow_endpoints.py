@@ -49,7 +49,8 @@ router = APIRouter()
 # lives in core/workflow_security.py so every trigger path shares it.
 
 # Simple file-based storage for MVP
-WORKFLOWS_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "workflows.json")
+from core.workflow_catalog_path import workflow_catalog_path
+WORKFLOWS_FILE = workflow_catalog_path()
 
 # Shared writer guard for the catalog.
 #

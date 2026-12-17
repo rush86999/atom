@@ -184,7 +184,7 @@ Production Compose mounts two named volumes into the backend:
 
 | Volume | Container path | Contents |
 | --- | --- | --- |
-| `app_data` | `/app/backend/data` | BYOK vault and encryption key, LanceDB/agent memory, pricing caches, embedding registry, sheet datasets, BPE workspaces, workspace skills, office uploads/assignments, local backups |
+| `app_data` | `/app/backend/data` | BYOK vault and encryption key, LanceDB/agent memory, pricing caches, embedding registry, sheet datasets, BPE workspaces, workspace skills, workflow definitions, office uploads/assignments, local backups |
 | `scheduler_data` | `/app/backend/scheduler-data` | APScheduler SQLite job store |
 
 PostgreSQL data is kept separately in `postgres_data`. Include all three in the
@@ -397,6 +397,38 @@ non-durable diagnostics, and treat analytics metrics as regenerable. If the
 deployment relies on the generated bootstrap administrator password, set
 `ADMIN_PASSWORD` explicitly instead of relying on
 `backend/logs/bootstrap_admin_password.txt`.
+
+### Preserve existing workflow definitions
+
+The backend image sets `ATOM_WORKFLOW_CATALOG_DIR=/app/backend/data`.
+Personal, Standard and Production Compose mount that directory on the
+application data volume. The catalog, its lock and temporary files for
+atomic updates share the directory. Keep the directory writable and
+mount the directory as a unit. Mounting a single file can prevent atomic
+replacement.
+
+**Before upgrading an existing backend**, stop writers and keep the old
+container. An image replacement cannot recover files from a removed
+container.
+
+1. Check for `/app/backend/workflows.json` in the stopped old container.
+   If present, copy it to protected backup storage and record its checksum.
+   Keep a backup of the application data volume as well.
+2. With the replacement still stopped, place the verified catalog at
+   `/app/backend/data/workflows.json` on its application data volume. Ensure
+   the backend user can read the file and write to its parent. If a different
+   catalog already exists, preserve both and reconcile them before proceeding.
+   Never replace an existing catalog with an empty file.
+3. Start the replacement with scheduled execution and delivery disabled.
+   [Check the restored workflow and receipt](production-readiness.md#restore-a-scheduled-workflow)
+   before resuming work or retiring the previous container.
+
+For a source checkout, leaving the variable unset preserves the original
+`backend/workflows.json` location. To move it, copy the file before starting
+Atom and set the variable to the same existing absolute directory on every
+process. An empty configured directory starts with no workflows. Atom will
+not import an older copy from the source tree. Include the configured
+directory in backups even if the database is stored elsewhere.
 
 ## Environment Variables
 

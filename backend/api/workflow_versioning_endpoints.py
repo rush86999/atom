@@ -116,10 +116,8 @@ async def get_workflow_data(workflow_id: str) -> Dict[str, Any]:
     """Get current workflow data from workflows.json"""
     try:
         # Load workflows from JSON file
-        workflows_file = os.path.join(
-            os.path.dirname(os.path.dirname(__file__)),
-            "workflows.json"
-        )
+        from core.workflow_catalog_path import workflow_catalog_path
+        workflows_file = workflow_catalog_path()
 
         if not os.path.exists(workflows_file):
             logger.warning(f"Workflows file not found: {workflows_file}")

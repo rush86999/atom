@@ -5176,11 +5176,8 @@ Return your response in a clear, structured format."""
         import json
         import os
 
-        # Calculate path to workflows.json (same as in workflow_endpoints.py)
-        workflows_file = os.path.join(
-            os.path.dirname(os.path.dirname(__file__)),
-            "workflows.json"
-        )
+        from core.workflow_catalog_path import workflow_catalog_path
+        workflows_file = workflow_catalog_path()
 
         if not os.path.exists(workflows_file):
             return None
