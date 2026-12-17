@@ -14,6 +14,7 @@ Falls back to static benchmarks if all sources fail.
 
 import asyncio
 import logging
+import os
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -25,8 +26,13 @@ from core.cache import UniversalCacheService
 
 logger = logging.getLogger(__name__)
 
-# Cache file path
-BENCHMARK_CACHE_PATH = Path("./data/benchmark_cache.json")
+# Cache file path — anchored to backend/ so the store is independent of the
+# launch CWD (repo-root and backend launches must share one cache).
+BENCHMARK_CACHE_PATH = (
+    Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    / "data"
+    / "benchmark_cache.json"
+)
 
 # Cache duration (6 hours for benchmarks, they change less frequently than pricing)
 CACHE_DURATION_HOURS = 6
