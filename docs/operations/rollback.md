@@ -1,5 +1,7 @@
 # Frontend to Backend Migration - Rollback Procedure
 
+> **Historical February 2026 migration procedure.** For current Compose operations, see [Data, backup and recovery gates](production-readiness.md#data-backup-and-recovery-gates).
+
 ## Overview
 
 This document provides detailed rollback procedures for the frontend-to-backend database migration, including instant rollback via feature flag and troubleshooting steps.
