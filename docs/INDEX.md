@@ -109,7 +109,7 @@ blanket qualification of every feature or connector.
 | [Agent Graduation](agents/graduation.md) | Promotion criteria & validation | Admins |
 | [Student Training](guides/AGENT_MATURITY_GOVERNANCE.md) | Maturity system (STUDENT→AUTONOMOUS) | Architects |
 | [Round 87 — Agent Journey Updates](agents/2026-08-28-agent-journey-round-87.md) | **NEW** - Linked-evidence completion, agent persona chat, ontology/file introspection, mini canvas, voice opt-in | All |
-| [Agent Workspace Live Trace](agents/agent-workspace-trace.md) | **NEW** - Real-time execution steps + reasoning trace in agent chat, per-step feedback → training, trace replay API, auto-show/hide | All |
+| [Agent Workspace Live Trace](agents/agent-workspace-trace.md) | Real-time execution steps and reasoning trace in agent chat, execution history replay, per-step feedback and linked correction requests, auto-show/hide | All |
 
 ### 🔌 Integrations & LLM Providers
 
