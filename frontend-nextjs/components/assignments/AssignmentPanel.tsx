@@ -957,10 +957,10 @@ function FreightGuidanceAudit({
     <details
       className="ml-1 mt-0.5 inline-block text-[10px] text-muted-foreground"
       data-testid={`assignment-freight-guidance-${stepId}`}
-      aria-label="Freight guidance audit for mentor review"
+      aria-label="Applied freight guidance"
     >
       <summary className="cursor-pointer break-words font-medium [overflow-wrap:anywhere]">
-        Freight guidance (mentor review) ·{" "}
+        Applied freight guidance ·{" "}
         <span className="font-mono">{freight.amount} {freight.currency}</span>
         {freight.freight_status === "estimate" && (
           <>{" "}· Estimated freight</>
@@ -1328,11 +1328,12 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
 }
 
 function FormulaGuidanceControl({
-  step, taskVersion, canReview, onSubmit,
+  step, taskVersion, canReview, completed, onSubmit,
 }: {
   step: AssignmentStep;
   taskVersion: number;
   canReview?: boolean;
+  completed?: boolean;
   onSubmit: (
     payload: Parameters<typeof approveFormulaGuidance>[1]
   ) => Promise<unknown>;
@@ -1421,7 +1422,7 @@ function FormulaGuidanceControl({
       aria-label="Formula guidance"
     >
       <summary className="cursor-pointer font-medium">
-        Mentor formula approval
+        {completed ? "Teach formula guidance" : "Mentor formula approval"}
       </summary>
       <div className="mt-1 space-y-1">
         <p>
@@ -5322,6 +5323,7 @@ export function AssignmentPanel({
                           step={s}
                           taskVersion={detail.task_version}
                           canReview={detail.can_review_formula}
+                          completed={detail.assignment.status === "completed"}
                           onSubmit={(payload) =>
                             act(
                               async () => {
