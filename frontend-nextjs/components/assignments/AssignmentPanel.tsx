@@ -1,5 +1,6 @@
 "use client";
 
+import ModelDecisionReview from "@/components/assignments/ModelDecisionReview";
 import type { ModelReviewRecord, ModelReviewState } from "@/lib/assignment-api";
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
@@ -836,12 +837,57 @@ function EvidenceField({
   );
 }
 
+function isNonblankFormulaProof(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function SourceFormulaEvidence({
+  steps,
+  sourceStepId,
+  workbookRevision,
+}: {
+  steps: AssignmentStep[];
+  sourceStepId?: unknown;
+  workbookRevision?: unknown;
+}) {
+  if (
+    !isNonblankFormulaProof(sourceStepId) ||
+    !isNonblankFormulaProof(workbookRevision)
+  ) return null;
+  const matches = steps.filter((step) => step.step_id === sourceStepId);
+  if (matches.length !== 1) return null;
+  const step = matches[0];
+  if (
+    step.status !== "applied" ||
+    step.historical_result ||
+    (step.adapter !== "workbook.read" && step.adapter !== "dataset.read")
+  ) return null;
+  const proof = step.formula_proof;
+  if (
+    !proof ||
+    proof.workbook_revision !== workbookRevision ||
+    !isNonblankFormulaProof(proof.cell) ||
+    !isNonblankFormulaProof(proof.formula) ||
+    !isNonblankFormulaProof(proof.computation) ||
+    !isNonblankFormulaProof(proof.workbook_revision)
+  ) return null;
+  return (
+    <>
+      <EvidenceField label="Source cell" value={proof.cell} />
+      <EvidenceField label="Workbook formula" value={proof.formula} />
+      <EvidenceField label="Calculated value" value={proof.computation} />
+    </>
+  );
+}
+
 function FreightGuidanceAudit({
   stepId,
   freight,
+  steps = [],
 }: {
   stepId: string;
   freight?: AssignmentStep["reviewed_freight"];
+  steps?: AssignmentStep[];
 }) {
   if (!freight || Object.values(freight).some(
     (value) => typeof value !== "string" || !value.trim()
@@ -855,11 +901,19 @@ function FreightGuidanceAudit({
       <summary className="cursor-pointer break-words font-medium [overflow-wrap:anywhere]">
         Freight guidance (mentor review) ·{" "}
         <span className="font-mono">{freight.amount} {freight.currency}</span>
+        {freight.freight_status === "estimate" && (
+          <>{" "}· Estimated freight</>
+        )}
       </summary>
       <dl className="mt-0.5 grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[auto,minmax(0,1fr)]">
         <EvidenceField label="Lesson"
           value={`${freight.lesson_id} · revision ${freight.lesson_revision}`} />
         <EvidenceField label="Workbook revision" value={freight.workbook_revision} />
+        <SourceFormulaEvidence
+          steps={steps}
+          sourceStepId={freight.source_step_id}
+          workbookRevision={freight.workbook_revision}
+        />
       </dl>
     </details>
   );
@@ -868,9 +922,11 @@ function FreightGuidanceAudit({
 function QuantityGuidanceAudit({
   stepId,
   quantity,
+  steps = [],
 }: {
   stepId: string;
   quantity?: AssignmentStep["reviewed_quantity"];
+  steps?: AssignmentStep[];
 }) {
   if (!quantity) return null;
   const auditText = (value: unknown): string | null =>
@@ -930,6 +986,11 @@ function QuantityGuidanceAudit({
         {outputRole ? (
           <EvidenceField label="Output role" value={outputRole} />
         ) : null}
+        <SourceFormulaEvidence
+          steps={steps}
+          sourceStepId={sourceStepId}
+          workbookRevision={workbookRevision}
+        />
       </dl>
       <p className="mt-0.5">
         Calculation only; no external effect.
@@ -1080,6 +1141,14 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
                         {` · Model ${model || "Not recorded"}`}
                       </span>
                     ) : null}
+                    {record.state === "reported" && attemptId && generationId && runId ? (
+                      <ModelDecisionReview
+                        key={`${runId}:${attemptId}:${generationId}`}
+                        runId={runId}
+                        attemptId={attemptId}
+                        generationId={generationId}
+                      />
+                    ) : null}
                   </li>
                 );
               })}
@@ -1222,6 +1291,7 @@ function FormulaGuidanceControl({
     output_unit: "",
     output_role: "freight_amount",
   }));
+  const [labelFreightEstimate, setLabelFreightEstimate] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   useEffect(() => {
     setDraft((current) => ({ ...current, measurement_cell: prefillCell }));
@@ -1276,6 +1346,7 @@ function FormulaGuidanceControl({
               ...base,
               output_role: "freight_amount",
               output_currency: draft.output_currency,
+              ...(labelFreightEstimate ? { freight_status: "estimate" as const } : {}),
             };
       await onSubmit(payload);
     } finally {
@@ -1321,6 +1392,16 @@ function FormulaGuidanceControl({
           <option value="freight_amount">Freight amount</option>
           <option value="replenishment_quantity">Replenishment quantity</option>
         </select>
+        {!replenishmentQuantity && (
+          <label className="flex items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={labelFreightEstimate}
+              onChange={(event) => setLabelFreightEstimate(event.target.checked)}
+            />
+            Label freight as an estimate in quotes and replies
+          </label>
+        )}
         <Button
           size="sm"
           type="button"
@@ -4773,10 +4854,15 @@ export function AssignmentPanel({
                           {s.result_value} {s.result_unit || ""}
                         </span>
                       ) : null}
-                      <FreightGuidanceAudit stepId={s.step_id} freight={s.reviewed_freight} />
+                      <FreightGuidanceAudit
+                        stepId={s.step_id}
+                        freight={s.reviewed_freight}
+                        steps={s.historical_result ? [] : detail.assignment.steps}
+                      />
                       <QuantityGuidanceAudit
                         stepId={s.step_id}
                         quantity={s.reviewed_quantity}
+                        steps={s.historical_result ? [] : detail.assignment.steps}
                       />
                       {s.result_measure
                       && s.result_measure.trim() !== (s.result_unit || "").trim() ? (

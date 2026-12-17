@@ -160,6 +160,10 @@ _PROFILES: Dict[str, CapabilityProfile] = {
         name="document_drafting", version="2026-11-04.1",
         min_quality=80, policy="best_effort", preference="balanced",
         allow_escalation=False),
+    "chat_reply": CapabilityProfile(
+        name="chat_reply", version="2026-12-15.1",
+        min_quality=85, policy="quality_critical", preference="economy",
+        required_capabilities=(), allow_cost_relaxation=False),
     # Compatibility profile for ordinary planning calls that do not identify
     # themselves as employee decisions. It keeps the existing cost-priority
     # relaxation but is explicitly best-effort.
@@ -323,6 +327,26 @@ def parse_evidence_rows(
             features.get("business_outcome") or "").strip().lower()
         verdict = str(features.get("verdict") or "").strip()
         failure_kind = str(features.get("failure_kind") or "").strip()
+        # Local-only supervisor overlay; never rewrite persisted features.
+        assessments = features.get("supervisor_assessments")
+        if isinstance(assessments, list) and assessments:
+            last = assessments[-1]
+            route_id = row.get("routing_result_id")
+            if (
+                    isinstance(last, dict)
+                    and isinstance(route_id, str) and bool(route_id)
+                    and last.get("generation_id") == route_id
+                    and last.get("action") == "flag"
+                    and isinstance(last.get("reason"), str)
+                    and 1 <= len(last.get("reason").strip()) <= 300
+                    and isinstance(last.get("reviewer_id"), str)
+                    and bool(last.get("reviewer_id").strip())
+                    and isinstance(last.get("revision"), int)
+                    and not isinstance(last.get("revision"), bool)
+                    and last.get("revision") >= 1):
+                if (failure_kind not in semantic_failure_kinds
+                        and failure_kind != "unsafe_action"):
+                    failure_kind = "unsatisfactory_business_result"
         negative_judgement = (
             verdict in NEGATIVE_EVALUATION_VERDICTS
             or failure_kind in semantic_failure_kinds
@@ -350,7 +374,6 @@ def parse_evidence_rows(
             "workspace_id": row_workspace, "tenant_id": row_tenant,
         })
         bucket["samples"] += 1
-        failure_kind = str(features.get("failure_kind") or "").strip()
         unsafe = failure_kind == "unsafe_action"
         semantic = failure_kind in semantic_failure_kinds
         satisfactory = (
@@ -956,17 +979,48 @@ def load_feedback_evidence(
     try:
         from core.database import get_db_session
         from core.models import LLMRoutingFeedback
+        from core.sql_json import (
+            is_postgres, is_sqlite, json_field_equals)
+        from sqlalchemy import func
 
         cutoff = datetime.utcnow() - timedelta(
             days=profile.evidence_window_days)
         with get_db_session() as db:
             query = db.query(LLMRoutingFeedback).filter(
                 LLMRoutingFeedback.created_at >= cutoff)
-            if tenant_id and tenant_id != "default":
+            if tenant_id:
                 query = query.filter(
                     LLMRoutingFeedback.tenant_id == tenant_id)
+            # Filter scope before the 500-row cap so newer unrelated rows
+            # cannot push this profile's valid evidence out of the window.
+            if is_sqlite(db):
+                query = query.filter(
+                    json_field_equals(
+                        db, LLMRoutingFeedback.prompt_features,
+                        "$.capability_profile", profile.name),
+                    json_field_equals(
+                        db, LLMRoutingFeedback.prompt_features,
+                        "$.profile_version", profile.version),
+                )
+                if workspace_id:
+                    query = query.filter(json_field_equals(
+                        db, LLMRoutingFeedback.prompt_features,
+                        "$.workspace_id", workspace_id))
+            elif is_postgres(db):
+                features = LLMRoutingFeedback.prompt_features
+                query = query.filter(
+                    func.jsonb_extract_path_text(
+                        features, "capability_profile") == profile.name,
+                    func.jsonb_extract_path_text(
+                        features, "profile_version") == profile.version,
+                )
+                if workspace_id:
+                    query = query.filter(
+                        func.jsonb_extract_path_text(
+                            features, "workspace_id") == workspace_id)
             for row in query.order_by(
-                    LLMRoutingFeedback.created_at.desc()).limit(500).all():
+                    LLMRoutingFeedback.created_at.desc(),
+                    LLMRoutingFeedback.id.desc()).limit(500).all():
                 rows.append({
                     "id": row.id,
                     "routing_result_id": row.routing_result_id,

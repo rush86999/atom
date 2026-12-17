@@ -360,14 +360,38 @@ async def test_late_worker_completion_cannot_mutate_returned_interpretation(
     _clear_pair_memos()
 
 
+@pytest.mark.parametrize(
+    ("pin_env", "expected_pin"),
+    [
+        pytest.param(None, None, id="unset"),
+        pytest.param("   ", None, id="whitespace"),
+        pytest.param(
+            "qwen3.8-flash",
+            ("opencode-go", "qwen3.8-flash"),
+            id="explicit-bare-id",
+        ),
+        pytest.param(
+            "opencode-go:qwen3.8-flash",
+            ("opencode-go", "qwen3.8-flash"),
+            id="explicit-provider-model",
+        ),
+    ],
+)
 @pytest.mark.asyncio
-async def test_interpretation_pins_measured_route_with_unpinned_fallback():
-    """The diagnostic-selected route is a preference: the pin is tried
-    first, and a failed pin retries unpinned while excluding that route."""
+async def test_interpretation_pin_with_unpinned_fallback(
+        monkeypatch, pin_env, expected_pin):
+    """Profile ranking is used by default; an explicit pin is a preference:
+    the pin is tried first, and a failed pin retries unpinned while excluding
+    that route."""
     from core.turn_decision import (
         interpret_turn_request,
         reset_interpretation_for_tests,
     )
+
+    if pin_env is None:
+        monkeypatch.delenv("ATOM_TURN_INTERPRET_PIN", raising=False)
+    else:
+        monkeypatch.setenv("ATOM_TURN_INTERPRET_PIN", pin_env)
 
     class _PinRecordingService:
         def __init__(self):
@@ -392,15 +416,23 @@ async def test_interpretation_pins_measured_route_with_unpinned_fallback():
 
     assert out["origin"].startswith("llm"), out
     assert out["sources"] == ["approved_records_q2026_114.txt"], out
-    assert len(service.calls) == 2, service.calls
-    first, second = service.calls
-    assert first.get("provider_model") == ("opencode-go", "qwen3.8-flash")
-    assert second.get("provider_model") is None
-    assert second.get("exclude_provider_model") == (
-        "opencode-go", "qwen3.8-flash")
-    assert second.get("max_tokens") == 5500
-    assert second.get("disable_reasoning") is True
-    assert second.get("allow_moa") is False
+    if expected_pin is None:
+        assert len(service.calls) == 1, service.calls
+        only = service.calls[0]
+        assert only.get("provider_model") is None
+        assert only.get("exclude_provider_model") is None
+        assert only.get("max_tokens") == 5500
+        assert only.get("disable_reasoning") is True
+        assert only.get("allow_moa") is False
+    else:
+        assert len(service.calls) == 2, service.calls
+        first, second = service.calls
+        assert first.get("provider_model") == expected_pin
+        assert second.get("provider_model") is None
+        assert second.get("exclude_provider_model") == expected_pin
+        assert second.get("max_tokens") == 5500
+        assert second.get("disable_reasoning") is True
+        assert second.get("allow_moa") is False
     reset_interpretation_for_tests()
 
 

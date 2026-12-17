@@ -177,11 +177,20 @@ except Exception as e:
     sys.exit(1)
 
 try:
-    from core.database import SessionLocal, get_db
+    from core.database import SessionLocal, engine, get_db
 
     startup_logger.info("✓ core.database imported")
 except Exception as e:
     startup_logger.error(f"✗ Failed to import core.database: {e}")
+    startup_logger.error(traceback.format_exc())
+    sys.exit(1)
+
+try:
+    from core.first_run_settings import ensure_first_run_settings
+
+    ensure_first_run_settings(engine)
+except Exception as e:
+    startup_logger.error(f"✗ Failed to initialize first-run runtime settings: {e}")
     startup_logger.error(traceback.format_exc())
     sys.exit(1)
 

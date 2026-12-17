@@ -1640,6 +1640,58 @@ _TOOL_PLAN_INTENT_MAP: Dict[str, Any] = {
 }
 
 
+class _NoRankedChatReply(ValueError):
+    """Raised when route ranking yields no eligible chat reply routes."""
+
+    def as_response(self):
+        return {
+            "success": False,
+            "content": (
+                "No suitable AI model is configured for chat replies. "
+                "Open Settings → AI to add or enable a model, then try again."
+            ),
+            "error_code": "no_suitable_configured_model",
+            "no_suitable_configured_model": True,
+            "model": None,
+            "provider": None,
+        }
+
+
+async def _rank_chat_reply_routes(service, scope, messages, estimated_tokens):
+    """Rank chat reply routes for the scoped workspace and return
+    (primary, fallbacks), keeping up to three unique-model routes."""
+    handler = service._get_handler(
+        workspace_id=scope["workspace_id"],
+        tenant_id=scope["tenant_id"],
+    )
+    if handler is None:
+        raise ValueError("No chat reply handler available")
+    joined = " ".join(str(m.get("content") or "") for m in messages)
+    complexity = handler.analyze_query_complexity(joined)
+    if estimated_tokens is not None and estimated_tokens > 0:
+        token_estimate = int(estimated_tokens)
+    else:
+        token_estimate = max(1000, len(joined) // 4)
+    ranked = await handler.get_ranked_providers(
+        complexity,
+        capability_profile="chat_reply",
+        workspace_id=scope["workspace_id"],
+        estimated_tokens=token_estimate,
+    )
+    routes = []
+    seen_models = set()
+    for provider, model in ranked or ():
+        if not provider or not model or model in seen_models:
+            continue
+        seen_models.add(model)
+        routes.append((provider, model))
+        if len(routes) == 3:
+            break
+    if not routes:
+        raise _NoRankedChatReply(
+            "No eligible chat reply routes available"
+        )
+    return routes[0], routes[1:3]
 
 
 _CONVERSATION_REF_RE = re.compile(
@@ -1657,6 +1709,34 @@ def _references_conversation(message: str) -> bool:
     ('the email you found earlier', 'try again') rather than at the world —
     the transcript, not retrieved memory, should then drive the answer."""
     return bool(message) and bool(_CONVERSATION_REF_RE.search(message))
+
+
+def _prior_user_context_for_verification(message: str, history) -> str | None:
+    """Return the latest eligible prior user message for this verification."""
+    if not isinstance(message, str) or not _references_conversation(message):
+        return None
+    from core.chat_tool_planner import explicit_prior_inputs_excluded
+    if explicit_prior_inputs_excluded(message) or not isinstance(history, list):
+        return None
+    current = message.strip()
+    for row in reversed(history[-6:]):
+        if not isinstance(row, dict):
+            return None
+        role = row.get("role")
+        if role == "assistant":
+            continue
+        if role not in (None, "user") or row.get("error"):
+            return None
+        user_text = row.get("message")
+        if not isinstance(user_text, str):
+            return None
+        text = user_text.strip()
+        if not text:
+            continue
+        if text == current or len(text) > 1500:
+            return None
+        return text
+    return None
 
 
 # Approval phrases ("go ahead", "proceed", "yes do it") mean EXECUTE the
@@ -8921,14 +9001,15 @@ class ChatOrchestrator:
         try:
             import uuid as _uuid
             from core.database import get_db_session
-            from core.models import AgentExecution
+            from core.models import AgentExecution, User
 
             execution_id = str(_uuid.uuid4())
             _start_meta = {
                 "session_id": session_id,
                 "surface": "chat",
                 "user_id": user_id,
-                "workspace_id": workspace_id,
+                "workspace_id": None,
+                "tenant_id": None,
             }
             if request_id:
                 _start_meta["request_id"] = str(request_id)
@@ -8950,12 +9031,26 @@ class ChatOrchestrator:
                 except Exception:
                     pass
             with get_db_session() as db:
+                resolved_workspace_id = None
+                resolved_tenant_id = None
+                if user_id:
+                    user_scope = (
+                        db.query(User.workspace_id, User.tenant_id)
+                        .filter(User.id == user_id)
+                        .first()
+                    )
+                    if user_scope is not None:
+                        resolved_workspace_id, resolved_tenant_id = user_scope
+                _start_meta["workspace_id"] = resolved_workspace_id
+                _start_meta["tenant_id"] = resolved_tenant_id
                 db.add(AgentExecution(
                     id=execution_id,
                     agent_id=agent_id,
                     status="running",
                     input_summary=(message or "")[:300],
                     triggered_by="chat",
+                    workspace_id=resolved_workspace_id,
+                    tenant_id=resolved_tenant_id,
                     metadata_json=_start_meta,
                 ))
             return execution_id
@@ -19719,6 +19814,18 @@ class ChatOrchestrator:
                 # NO billing/setup URL. The generic "[Error: …]" path below
                 # stays exactly as it was.
                 _apply_model_busy_envelope(response)
+            elif (
+                isinstance(ai_response, dict)
+                and ai_response.get("no_suitable_configured_model")
+                and not ai_response.get("budget_failure")
+                and not locals().get("budget_failure")
+                and not locals().get("_terminal_outcome")
+                and locals().get("_agent_done") is None
+            ):
+                response["success"] = False
+                response["error_code"] = "no_llm_provider"
+                response["failure_reason"] = "no_suitable_configured_model"
+                response["recovery_url"] = _NO_LLM_PROVIDER_RECOVERY_URL
             elif locals().get("_llm_provider_failed"):
                 # Mirrors the no_llm_provider convention so the client
                 # renders a distinct retry/top-up UI and the turn counts
@@ -29236,24 +29343,12 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
 
                     from core.websockets import manager as _ws_manager
 
-                    _prompt_for_cx = " ".join(
-                        str(m.get("content") or "") for m in messages
+                    (_s_prov, _s_model), _fb_routes = await _rank_chat_reply_routes(
+                        self.llm_service,
+                        _llm_scope,
+                        messages,
+                        int(_acct.total_input_tokens) if _acct is not None else None,
                     )
-                    _cx = self.llm_service.handler.analyze_query_complexity(_prompt_for_cx)
-                    _s_prov, _s_model = await self.llm_service.handler.get_optimal_provider(_cx)
-                    # Route-level fallback ladder: if every provider for the
-                    # chosen route fails (empty stream, outage), try the next
-                    # ranked ROUTE. The provider travels with the model — the
-                    # previous shape carried names only, and the streaming
-                    # fallback re-attached the ORIGINAL provider, so a model
-                    # ranked for provider B was dispatched to provider A. That
-                    # is how a ladder of three independent providers failed on
-                    # all three rungs (live 2026-09-16).
-                    try:
-                        _fb_routes = self.llm_service.handler.get_fallback_routes(
-                            _cx, _s_model, primary_provider=_s_prov, limit=2)
-                    except Exception:
-                        _fb_routes = []
 
                     _buf: List[str] = []
                     _t0 = _time.monotonic()
@@ -29286,6 +29381,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         execution_id=execution_id,
                         reasoning_sink=_reasoning_sink,
                         fallback_routes=_fb_routes,
+                        ranked_routes_only=True,
                         # MEASURED input size: without it the streaming path
                         # cannot apply the dispatch-time window check the
                         # non-streaming path applies (a streaming turn could
@@ -30034,6 +30130,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                     else:
                         logger.warning("chat streaming produced no tokens — falling back")
                         _stream_zero_visible = True
+                except _NoRankedChatReply as exc:
+                    return exc.as_response()
                 except Exception as stream_err:
                     if _is_model_busy_stream_error(stream_err):
                         # The transport surfaced the reserved busy frame as
@@ -31233,6 +31331,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         agent_id=agent_id,
                         enforce=(_vpm == "enforce"),
                         user_context=message,
+                        prior_user_context=_prior_user_context_for_verification(message, history),
                     ))
                     if _verdict.get("ran"):
                         logger.info(
@@ -31325,6 +31424,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                     agent_id=agent_id,
                                     enforce=True,
                                     user_context=message,
+                                    prior_user_context=_prior_user_context_for_verification(message, history),
                                 ))
                                 if not _verdict2.get("ran") or not _verdict2.get("grounded"):
                                     _content += (
@@ -36178,6 +36278,11 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         unknown fleet identity stays unknown.
         """
         main_message = ai_response["content"]
+        interrupted = self._interrupted_agent_response(feature_responses)
+        if interrupted is not None:
+            main_message = self._interrupted_agent_text(interrupted)
+            ai_response = {"content": main_message, "success": False}
+            return (main_message, ai_response, None, None, None)
         agent_done = self._completed_agent_message(feature_responses)
         used_model = None
         used_provider = None
@@ -36230,6 +36335,33 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         return None
 
     @staticmethod
+    def _interrupted_agent_response(
+            feature_responses: Dict[FeatureType, Any]):
+        """The admitted, handled, terminal partial AGENT interruption."""
+        if not isinstance(feature_responses, dict):
+            return None
+        response = feature_responses.get(FeatureType.AGENT)
+        if (isinstance(response, dict)
+                and response.get("success") is False
+                and response.get("handled") is True
+                and response.get("terminal") is True
+                and response.get("outcome") == "partial"
+                and (response.get("failure_reason")
+                     == "agent_execution_interrupted"
+                     or response.get("error_code")
+                     == "agent_execution_interrupted")):
+            return response
+        return None
+
+    @staticmethod
+    def _interrupted_agent_text(response: Dict[str, Any]) -> str:
+        text = _validated_final_text(response.get("message"))
+        if text is not None and str(text).strip():
+            return text
+        return ("The agent run did not finish. No further automatic work "
+                "will run and the exact progress is unknown.")
+
+    @staticmethod
     def _completed_agent_message(feature_responses: Dict[FeatureType, Any]):
         """Return a completed/terminal AGENT response, or None.
 
@@ -36270,6 +36402,10 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         if FeatureType.AGENT in feature_responses:
             agent_resp = feature_responses[FeatureType.AGENT]
             if isinstance(agent_resp, dict):
+                interrupted = ChatOrchestrator._interrupted_agent_response(
+                    feature_responses)
+                if interrupted is not None:
+                    return ChatOrchestrator._interrupted_agent_text(interrupted)
                 agent_text = _validated_final_text(agent_resp.get("message"))
                 if agent_text is not None:
                     return agent_text

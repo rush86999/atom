@@ -140,6 +140,58 @@ async def _ollama_model_status(base_url: str, timeout: float = 1.5) -> str:
     return "available" if has_eligible_model else "empty"
 
 
+def _ollama_ps_url(base_url: str) -> str:
+    """Native /api/ps URL using the same base derivation as /api/tags."""
+    tags_url = _ollama_tags_url(base_url)
+    return f"{tags_url[:-len('/api/tags')]}/api/ps"
+
+
+async def _ollama_runtime_status(base_url: str, timeout: float = 1.5) -> str:
+    """Classify GET /api/ps as running, idle, or unknown.
+
+    Returns only a status, never model names or provider error details.
+    """
+    from core.chat_model_eligibility import is_known_non_chat_model_id
+
+    try:
+        async with httpx.AsyncClient(
+            timeout=timeout, follow_redirects=False
+        ) as client:
+            response = await client.get(_ollama_ps_url(base_url))
+        if response.status_code != 200:
+            return "unknown"
+        payload = response.json()
+    except Exception:
+        logger.debug("probe-ollama: runtime list request failed")
+        return "unknown"
+
+    models = payload.get("models") if isinstance(payload, dict) else None
+    if not isinstance(models, list):
+        return "unknown"
+    if not models:
+        return "idle"
+    has_chat_model = False
+    for model in models:
+        if not isinstance(model, dict):
+            return "unknown"
+        candidates = []
+        for key in ("name", "model"):
+            if key not in model or model[key] is None:
+                continue
+            value = model[key]
+            if not isinstance(value, str):
+                return "unknown"
+            if value.strip():
+                candidates.append(value)
+        if not candidates:
+            return "unknown"
+        if len(set(candidates)) > 1:
+            return "unknown"
+        if not is_known_non_chat_model_id(candidates[0]):
+            has_chat_model = True
+    return "running" if has_chat_model else "idle"
+
+
 class OnboardingUpdate(BaseModel):
     step: Optional[str] = None
     completed: Optional[bool] = None
@@ -326,13 +378,16 @@ def _provider_configured() -> bool:
 async def probe_ollama(
     include_models: bool = False,
     current_user: User = Depends(get_current_user),
+    include_runtime: bool = False,
 ):
     """Probe whether a local Ollama daemon is reachable.
 
     Powers the "Use local Ollama (free)" card in the onboarding wizard.
     Reads OLLAMA_BASE_URL if set (so a custom port/host is respected),
     otherwise defaults to localhost:11434. With ``include_models``, also
-    classify /api/tags without listing names.
+    classify /api/tags without listing names. With both ``include_models``
+    and ``include_runtime``, additionally classify /api/ps as running,
+    idle, or unknown without listing names.
     """
     base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
     # Parse just host+port from the base URL; tolerate missing scheme.
@@ -363,7 +418,10 @@ async def probe_ollama(
     }
     if include_models:
         if reachable:
-            data["model_status"] = await _ollama_model_status(base_url)
+            model_status = await _ollama_model_status(base_url)
+            data["model_status"] = model_status
+            if include_runtime and model_status == "available":
+                data["runtime_status"] = await _ollama_runtime_status(base_url)
         else:
             data["model_status"] = "unavailable"
     return router.success_response(

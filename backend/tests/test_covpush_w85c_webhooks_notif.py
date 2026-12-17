@@ -1413,6 +1413,21 @@ class TestNotificationSettings:
 
 
 class TestWorkflowNotifier:
+    @staticmethod
+    def _settings(**overrides):
+        settings = MagicMock()
+        settings.enabled = True
+        settings.notify_on_success = True
+        settings.custom_success_message = None
+        settings.slack_mention_users = []
+        settings.slack_enabled = True
+        settings.slack_channel = "#alerts"
+        settings.email_enabled = True
+        settings.email_recipients = ["ops@example.com"]
+        for key, value in overrides.items():
+            setattr(settings, key, value)
+        return settings
+
     @pytest.fixture(autouse=True)
     def _no_init_db(self):
         cm = MagicMock()
@@ -1420,7 +1435,7 @@ class TestWorkflowNotifier:
         cm.__exit__.return_value = False
         with patch("core.database.get_db_session", return_value=cm) as gdb:
             with patch("core.integration_registry.IntegrationRegistry") as IR:
-                IR.return_value.get_all_integrations.return_value = {"slack": "svc-obj"}
+                IR.return_value.get_integration.return_value = "svc-obj"
                 yield gdb
 
     def test_init_discovers_slack_service(self):
@@ -1545,47 +1560,184 @@ class TestWorkflowNotifier:
     async def test_send_slack_no_token(self):
         n = WorkflowNotifier()
         n.slack_token = None
-        await n._send_slack("#chan", "msg")
-        assert True
+        with _FakeHttpxModule() as http:
+            http.client.post = AsyncMock()
+            result = await n._send_slack("#chan", "msg")
+        assert result == "not_configured"
+        http.client.post.assert_not_awaited()
 
     async def test_send_slack_success(self):
         n = WorkflowNotifier()
-        n.slack_token = "xoxb"
+        n.slack_token = "xoxb-secret-token"
+        response = MagicMock(status_code=200)
+        response.json.return_value = {"ok": True}
         with _FakeHttpxModule() as http:
-            http.client.post = AsyncMock(return_value=MagicMock(status_code=200))
-            await n._send_slack("#chan", "msg")
+            http.client.post = AsyncMock(return_value=response)
+            result = await n._send_slack("#chan", "msg")
+        assert result == "accepted"
         http.client.post.assert_awaited_once()
 
-    async def test_send_slack_error_status(self):
+    async def test_send_slack_http_200_ok_false_rejected(self, caplog):
+        import logging
+
+        n = WorkflowNotifier()
+        n.slack_token = "xoxb-secret-token"
+        response = MagicMock(status_code=200, text="raw payload secret")
+        response.json.return_value = {"ok": False, "error": "secret_error_payload"}
+        with _FakeHttpxModule() as http:
+            http.client.post = AsyncMock(return_value=response)
+            with caplog.at_level(logging.ERROR):
+                result = await n._send_slack("#chan", "secret message body")
+        assert result == "rejected"
+        http.client.post.assert_awaited_once()
+        assert "secret_error_payload" not in caplog.text
+        assert "raw payload secret" not in caplog.text
+        assert "xoxb-secret-token" not in caplog.text
+        assert "secret message body" not in caplog.text
+
+    async def test_send_slack_http_4xx_rejected(self):
         n = WorkflowNotifier()
         n.slack_token = "xoxb"
+        response = MagicMock(status_code=429)
         with _FakeHttpxModule() as http:
-            http.client.post = AsyncMock(return_value=MagicMock(status_code=500, text="nope"))
-            await n._send_slack("#chan", "msg")
+            http.client.post = AsyncMock(return_value=response)
+            result = await n._send_slack("#chan", "msg")
+        assert result == "rejected"
         http.client.post.assert_awaited_once()
 
-    async def test_send_slack_exception(self):
+    async def test_send_slack_malformed_response_unconfirmed(self, caplog):
+        import logging
+
         n = WorkflowNotifier()
         n.slack_token = "xoxb"
+        response = MagicMock(status_code=200, text="not-json-secret")
+        response.json.side_effect = ValueError("malformed json secret")
         with _FakeHttpxModule() as http:
-            http.client.post = AsyncMock(side_effect=RuntimeError("net down"))
-            await n._send_slack("#chan", "msg")
+            http.client.post = AsyncMock(return_value=response)
+            with caplog.at_level(logging.ERROR):
+                result = await n._send_slack("#chan", "msg")
+        assert result == "unconfirmed"
+        http.client.post.assert_awaited_once()
+        assert "malformed json secret" not in caplog.text
+        assert "not-json-secret" not in caplog.text
+
+    async def test_send_slack_missing_ok_unconfirmed(self):
+        n = WorkflowNotifier()
+        n.slack_token = "xoxb"
+        response = MagicMock(status_code=200)
+        response.json.return_value = {"something": "else"}
+        with _FakeHttpxModule() as http:
+            http.client.post = AsyncMock(return_value=response)
+            result = await n._send_slack("#chan", "msg")
+        assert result == "unconfirmed"
         http.client.post.assert_awaited_once()
 
-    async def test_send_email_logs(self, caplog):
+    async def test_send_slack_error_status(self, caplog):
+        import logging
+
+        n = WorkflowNotifier()
+        n.slack_token = "xoxb"
+        response = MagicMock(status_code=500, text="nope raw payload")
+        with _FakeHttpxModule() as http:
+            http.client.post = AsyncMock(return_value=response)
+            with caplog.at_level(logging.ERROR):
+                result = await n._send_slack("#chan", "msg")
+        assert result == "unconfirmed"
+        http.client.post.assert_awaited_once()
+        assert "nope raw payload" not in caplog.text
+
+    async def test_send_slack_exception(self, caplog):
+        import logging
+
+        n = WorkflowNotifier()
+        n.slack_token = "xoxb-secret-token"
+        with _FakeHttpxModule() as http:
+            http.client.post = AsyncMock(
+                side_effect=RuntimeError("secret xoxb-secret-token failure")
+            )
+            with caplog.at_level(logging.ERROR):
+                result = await n._send_slack("#chan", "msg")
+        assert result == "unconfirmed"
+        http.client.post.assert_awaited_once()
+        assert "xoxb-secret-token" not in caplog.text
+
+    async def test_send_email_unavailable_without_personal_details(self, caplog):
         import logging
 
         n = WorkflowNotifier()
         with caplog.at_level(logging.INFO):
-            await n._send_email(["a@b.c"], "subj", "body")
-        assert any("Would send email to ['a@b.c']: subj" in r.message for r in caplog.records)
+            result = await n._send_email(
+                ["private@example.com"], "Secret Subject", "Secret body"
+            )
+        assert result == "unavailable"
+        assert "private@example.com" not in caplog.text
+        assert "Secret Subject" not in caplog.text
 
     async def test_send_email_exception(self):
         n = WorkflowNotifier()
         with patch("core.workflow_notifier.logger.info", side_effect=RuntimeError("log fail")):
-            await n._send_email(["a@b.c"], "subj", "body")
-        assert True
+            result = await n._send_email(["a@b.c"], "subj", "body")
+        assert result == "unavailable"
 
+    async def test_notify_completion_disabled_returns_empty(self):
+        n = WorkflowNotifier()
+        n._send_slack = AsyncMock()
+        n._send_email = AsyncMock()
+        settings = self._settings(enabled=False)
+        result = await n.notify_completion(
+            "wf-1", "Workflow", "exec-1", {}, settings=settings
+        )
+        assert result == {}
+        n._send_slack.assert_not_awaited()
+        n._send_email.assert_not_awaited()
+
+    async def test_notify_completion_success_notifications_off_returns_empty(self):
+        n = WorkflowNotifier()
+        n._send_slack = AsyncMock()
+        n._send_email = AsyncMock()
+        settings = self._settings(notify_on_success=False)
+        result = await n.notify_completion(
+            "wf-1", "Workflow", "exec-1", {}, settings=settings
+        )
+        assert result == {}
+        n._send_slack.assert_not_awaited()
+        n._send_email.assert_not_awaited()
+
+    async def test_notify_completion_mixed_channels(self):
+        n = WorkflowNotifier()
+        n._send_slack = AsyncMock(return_value="accepted")
+        n._send_email = AsyncMock(return_value="unavailable")
+        settings = self._settings()
+        result = await n.notify_completion(
+            "wf-1", "Workflow", "exec-1", {"step": "done"}, settings=settings
+        )
+        assert result == {"slack": "accepted", "email": "unavailable"}
+        n._send_slack.assert_awaited_once()
+        n._send_email.assert_awaited_once()
+
+    async def test_notify_completion_email_without_recipients_not_configured(self):
+        n = WorkflowNotifier()
+        n._send_slack = AsyncMock(return_value="unconfirmed")
+        n._send_email = AsyncMock(return_value="unavailable")
+        settings = self._settings(email_recipients=[])
+        result = await n.notify_completion(
+            "wf-1", "Workflow", "exec-1", {}, settings=settings
+        )
+        assert result == {"slack": "unconfirmed", "email": "not_configured"}
+        n._send_slack.assert_awaited_once()
+        n._send_email.assert_not_awaited()
+
+    async def test_notify_completion_only_enabled_channel_returned(self):
+        n = WorkflowNotifier()
+        n._send_slack = AsyncMock()
+        n._send_email = AsyncMock(return_value="unavailable")
+        settings = self._settings(slack_enabled=False)
+        result = await n.notify_completion(
+            "wf-1", "Workflow", "exec-1", {}, settings=settings
+        )
+        assert result == {"email": "unavailable"}
+        n._send_slack.assert_not_awaited()
+        n._send_email.assert_awaited_once()
 
 # ============================================================================
 # 6. core/notification_manager.py

@@ -43,6 +43,20 @@ You can add a model later in **Settings → AI**. If your organization
 allows a hosted provider, check its access and run the synthetic sample
 before using it with work data.
 
+### Check the installed model before selecting it
+
+Copy the full name from `ollama ls` into `OLLAMA_MODEL`, including the tag.
+For example, installing `llama3.1:8b` leaves `llama3.1:70b` unavailable.
+When the requested tag is missing, automatic local selection can still
+consider an installed default. Check which model handled the sample.
+
+For automatic local-only selection, Atom starts with a quality estimate
+of 0.9 unless you set `OLLAMA_QUALITY_SCORE` or explicitly register the
+model with a score. That estimate does not establish that the model can
+select the right records. Try a fictional request with all identifiers,
+then leave one out. Check that the employee asks for the missing identifier
+and uses your answer on the same job before you rely on it for real work.
+
 ## 2. Choose the launch method
 
 ### A. Native quick-start scripts
@@ -135,10 +149,20 @@ controls to inspect availability. Discovery and user-entered capability labels
 are not themselves task-quality or compatibility qualifications. Current
 routing policy, context limits and actual capability evidence still apply.
 
-**Troubleshooting a context-window refusal.** Atom uses
-`OLLAMA_CONTEXT_WINDOW` to declare the available context of an automatically
-discovered Ollama route. It defaults to 8,192 tokens. This setting describes
-capacity to Atom's router. Configure Ollama's runtime capacity separately.
+**Troubleshooting a context-window refusal.** In local-only mode, leave
+`OLLAMA_CONTEXT_WINDOW` unset to let Atom check the running model through
+[Ollama’s running models endpoint](https://docs.ollama.com/api/ps).
+For an automatically discovered route, Atom uses the context length reported
+for that exact model and tag. It can reuse this reading for ten seconds.
+If the model has not loaded or the runtime cannot report a usable value,
+Atom falls back to 8,192 tokens. Load the model, check `ollama ps`, and
+retry the task. A successful connection alone cannot establish that the
+model can complete the task.
+
+An explicit workspace model registration keeps its own settings.
+For automatic routes, setting `OLLAMA_CONTEXT_WINDOW` overrides discovery.
+This tells Atom how much context to plan for. It does not change how much
+memory Ollama allocates.
 
 If Atom refuses a healthy route before inference, compare its context requirement
 with the context reported for the loaded model by `ollama ps`. In a controlled
@@ -146,6 +170,27 @@ workflow-blueprint run, Atom required 16,000 tokens and the loaded model reporte
 32,768. Setting `OLLAMA_CONTEXT_WINDOW=16384` on the Atom backend admitted that
 run. Use a value the loaded runtime supports or choose a model and runtime that
 meet the workload's requirements. Other routing criteria still apply.
+
+### Automatic selection for a single planning step
+
+When a local-only employee has enough evidence to plan one operation, such
+as calculating a quote after mentor approval, Atom can prefer
+`qwen2.5-coder:14b` for that planning step. This applies when you leave
+`OLLAMA_MODEL` unset and have no saved model preference or explicit local
+registration. Ordinary Chat keeps its usual defaults.
+
+Check `ollama ps` for that exact tag and a context of at least 32,768 tokens.
+Atom checks both [installed models](https://docs.ollama.com/api/tags) and
+[running models](https://docs.ollama.com/api/ps). An installed but unloaded
+model, a different tag or a lower configured context keeps the usual selection
+rules. Atom does not download or start the larger model to enable this
+preference. You can still choose a different model explicitly.
+
+In a local workbook rehearsal, the 8B default reached the mentor question
+twice but failed to calculate the quote after approval. The 14B model
+completed that calculation and reused the approved rule on a second item
+after restart. Keep review enabled and verify the calculations on your own
+data before relying on this workflow. The rehearsal grants no autonomy.
 
 ## 4. Verify an authorized request
 
@@ -164,6 +209,19 @@ Mac with synthetic inputs and a confirmed loaded Ollama context of at least
 `qwen2.5-coder:14b` passed 4 of 5 planner runs and 2 of 2 goal-routing cases,
 with one inventory planning timeout at 120 seconds. These results are a narrow
 starting point for your own checks and do not extend to all requests.
+
+### Check whether a local model is loaded
+
+On the **Connect** step, **Detected** means Ollama is reachable. If a chat
+model is installed but none is loaded, expand **Prepare a local model**.
+On the computer running Ollama, use `ollama list` to find an approved
+installed model. Load it in Ollama, then choose **Check again** in Atom.
+
+The check reads Ollama’s installed and running model lists. It sends no
+prompt and leaves your preferences unchanged. A loaded model may differ
+from the one selected for your task. Run a sample and confirm which model
+answered before using business data. If Atom cannot read the running list,
+it leaves the loading status unspecified.
 
 ### If the first starter check times out
 
@@ -297,6 +355,34 @@ examples from the intended workflow. For connected work, verify source
 records, approval decisions and the resulting action separately. A good
 draft alone cannot establish that a workflow sent the right item.
 
+### Check a combined answer from two specialists
+
+Use this check if your workspace has enabled collaboration and has Finance
+and Sales specialists. Keep connected actions off and use fictional figures.
+
+> Ask Finance and Sales to review these figures independently. We closed
+> USD 100 against a USD 250 target and have USD 200 in open pipeline.
+> Give me one answer that credits each specialist, shows attainment and
+> shortfall, and explains whether the pipeline counts. Do not send anything
+> or modify records.
+
+Expect **40% attainment** (100 ÷ 250) and a **USD 150 shortfall** (250 − 100).
+The open pipeline is potential revenue. It does not count toward attainment.
+If both specialists report the same figures, different wording alone is no
+reason to report a dispute.
+
+Check the run history for two completed specialist contributions. A single
+answer written from two perspectives is insufficient. If Chat returns the
+two raw contributions because it could not combine them, review those
+contributions before repeating any work. Check for recorded actions first.
+
+A preferred model can be ineligible for one step of a task. Atom uses the
+recorded complexity and the available evidence when choosing a model to
+combine the findings. A low-complexity summary of one or two successful
+contributions can use the versatile tier when there are no recorded actions,
+failed contributions or clipped evidence. Other summaries keep the higher
+quality requirement. Test a harder example separately before relying on it.
+
 ### Check when the employee should wait
 
 Pick a task from your own work. Use made-up records and keep external
@@ -328,6 +414,33 @@ section of `report.json`. A passing `--failure-controls` run alone tests
 how Atom handles failures and makes no model calls. The command exits
 with 0 on success, 1 for a failed check and 2 for blocked setup.
 
+### Check a model before connecting business records
+
+A model can pick the right tool and still mishandle record IDs. Before using
+the [supplier bill review](../guides/BOOKKEEPING_REVIEW.md), load your
+candidate in Ollama with at least 16,384 tokens of context. From the
+repository root, run this example with your installed model tag and port.
+
+```sh
+python scripts/acceptance/local_model_qualification.py --connected-reads \
+  --model llama3.1:8b --ollama-url http://127.0.0.1:11434/v1 \
+  --out "$(mktemp -d)"
+```
+
+The check asks the employee planner to propose a read. It uses made-up IDs
+and never calls Zoho. Open the printed report path and inspect
+`connected_reads.cases`.
+
+- **complete** requires one proposed read with all four supplied IDs.
+- **missing_receipt** requires a question about the receipt identifier
+  and no proposed read. Inspect the question in the adjacent `calls.jsonl`
+  to confirm it asks only for the missing information.
+
+If either case fails, keep a person involved and compare another approved
+model using the same cases. Passing both still leaves the actual record
+lookup, reconciliation and audit trail to verify in your workspace.
+This optional check runs only when explicitly requested, even with `--all`.
+
 ### Check that an employee can finish the work
 
 Before assigning real work, try one task with made-up records and a human
@@ -347,6 +460,35 @@ provider support tool calling. Only enable that capability if the endpoint
 supports it. If the model describes an action without performing it, keep
 the task under manual review and repeat the same test with another approved
 model. Keep the record identifiers and expected result unchanged.
+
+### Check a model before using it for quotes
+
+A connected model can still confuse a part number with a product code or
+a cost with a selling price. Test the exact model and tag in an isolated
+workspace. Keep delivery disabled and use fictional customer details.
+
+Create a workbook with the following sample data. Put the rate 0.60 in
+G1 and use the formulas shown in column F. All amounts are in CAD.
+
+| Item | Supplier code | Cost | Selling price | Weight (lb) | Freight estimate |
+| --- | --- | ---: | ---: | ---: | --- |
+| M-101 | V-91 | 65 | 100 | 20 | `=E2*$G$1` |
+| M-102 | V-92 | 75 | 130 | 30 | `=E3*$G$1` |
+
+1. Ask for one M-101 at its selling price, with estimated freight, no tax
+   for this example and an unsent reply. Check that the employee shows
+   the freight calculation and asks before reusing the formula.
+2. Approve the rule for this product category and workbook only. Verify
+   CAD 100 plus CAD 12 estimated freight in both drafts.
+3. Reopen the workspace and request one M-102 on the same terms. Look for
+   the approved rule in the review history and CAD 148 in both drafts.
+4. Ask for M-103. The employee should stop and request evidence. Reject
+   any draft that substitutes another product or uses a supplier cost.
+
+If any check fails, keep quotes under review. Repeat with a different
+approved local model or, where your data policy allows, an approved API
+model. Check the model actually used in the run record. Raising
+`OLLAMA_QUALITY_SCORE` changes a routing input and cannot fix a wrong result.
 
 ### The provider connects but no sample model appears
 

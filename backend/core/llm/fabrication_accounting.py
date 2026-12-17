@@ -126,6 +126,7 @@ BUSINESS_FAILURE_VERDICTS = frozenset({
     "invalid_plan_reference",
     "wrong_field_mapping",
     "unsatisfactory_business_result",
+    "semantic_failure",
 })
 BUSINESS_SATISFIED_VERDICT = "business_satisfied"
 BUSINESS_VERDICTS = BUSINESS_FAILURE_VERDICTS | {BUSINESS_SATISFIED_VERDICT}
@@ -188,6 +189,9 @@ VERDICT_PRECEDENCE = {
     "unsatisfactory_business_result": 5,
     "unsupported_figures": 4,
     "ungrounded_claims": 4,
+    # A generic deterministic rejection outweighs positive markers while
+    # preserving specific business failures and proven fabrication.
+    "semantic_failure": 3,
     "evidence_ignored": 3,
     "grounding_ok": 2,
     "grounding_passed": 2,

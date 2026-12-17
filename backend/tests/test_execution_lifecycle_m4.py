@@ -130,12 +130,15 @@ def test_m4_corrupt_metadata_is_never_rewritten(monkeypatch, database, orch):
 
     monkeypatch.setenv("CHAT_FINALIZATION_M1", "1")
     with database() as db:
-        db.add(
-            AgentExecution(
-                id="exec-9", status="running", started_at=datetime.now(timezone.utc), metadata_json="not-json{{{"
-            )
-        )
+        db.add(AgentExecution(id="exec-9", status="running", started_at=datetime.now(timezone.utc)))
+        db.flush()
+        row = db.query(AgentExecution).filter(AgentExecution.id == "exec-9").first()
+        row.metadata_json = "not-json{{{"
         db.commit()
+
+    with database() as db:
+        persisted = db.query(AgentExecution).filter(AgentExecution.id == "exec-9").first()
+        assert persisted.metadata_json == "not-json{{{"
 
     orch._finish_chat_execution("exec-9", "failed", "boom")
 

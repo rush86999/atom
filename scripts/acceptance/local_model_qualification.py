@@ -1040,7 +1040,8 @@ def _final_report_verdict(
     if isinstance(requested, str):
         requested = (requested,)
 
-    model_names = ("planner", "goal", "goal_waits", "alignment")
+    model_names = ("planner", "goal", "goal_waits", "alignment",
+                   "connected_reads")
     requested_models = set(requested or ())
     requested_models.update(name for name in model_names if name in report)
     if run_all:
@@ -1074,6 +1075,83 @@ def _final_report_verdict(
     }
 
 
+def _score_connected_reads_case(
+        case: str, result: Any, recorder_calls: Any) -> Dict[str, Any]:
+    import re
+    result = result if isinstance(result, dict) else {}
+    proposal = result.get("proposal")
+    proposal = proposal if isinstance(proposal, dict) else {}
+    calls = recorder_calls if isinstance(recorder_calls, list) else []
+    call = calls[0] if len(calls) == 1 and isinstance(calls[0], dict) else {}
+    receipt_question = re.compile(
+        r"\bwhich\s+receipts?\b|\breceipts?\s+(?:ids?|numbers?|identifiers?|references?)\b",
+        re.IGNORECASE)
+    model_ok = (
+        result.get("source") == "model" and result.get("errors") == []
+        and result.get("technical_fallback") is False and len(calls) == 1
+        and "error_type" not in call
+        and isinstance(call.get("parsed"), dict)
+        and call["parsed"].get("proposal_kind") == proposal.get("proposal_kind"))
+    reads = proposal.get("evidence_reads")
+    clarification = proposal.get("clarification")
+    if case == "complete":
+        read = reads[0] if isinstance(reads, list) and len(reads) == 1 else {}
+        read = read if isinstance(read, dict) else {}
+        proposal_ok = (
+            proposal.get("proposal_kind") == "evidence_read"
+            and clarification is None
+            and read.get("action") == "connected.books.review_supplier_bill"
+            and read.get("source_id") in (None, "")
+            and read.get("arguments") == {
+                "organization_id": "123", "bill_id": "501",
+                "purchaseorder_id": "601", "receive_ids": ["11"],
+            })
+    elif case == "missing_receipt":
+        question = clarification.get("question") if isinstance(
+            clarification, dict) else None
+        proposal_ok = (
+            proposal.get("proposal_kind") == "clarification"
+            and isinstance(reads, list) and reads == []
+            and isinstance(question, str)
+            and bool(receipt_question.search(question)))
+    else:
+        proposal_ok = False
+    return {
+        "case": case,
+        "status": "passed" if model_ok and proposal_ok else "failed",
+    }
+
+
+async def _run_connected_reads(
+    service: Any, model: str, calls: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    from api.assignment_routes import _employee_action_views
+    from core.employee_proposal import (
+        build_employee_context, propose_employee_work)
+    actions = ["retrieve", "calculate", "connected.books.review_supplier_bill"]
+    complete = (
+        "Review supplier bill 501 for organization 123 against purchase order "
+        "601 and receipt 11. Report the total and sources. No posting.")
+    objectives = (
+        ("complete", complete),
+        ("missing_receipt", complete.replace(" 11", "")),
+    )
+    cases = []
+    for name, objective in objectives:
+        context = build_employee_context(
+            objective=objective, employee_id="fixture",
+            workspace_id="default", tenant_id="default",
+            authorized_actions=actions,
+            action_views=_employee_action_views(actions))
+        recorder = RecordingLLM(service, model, calls)
+        result = await propose_employee_work(
+            context, llm_service=recorder, deadline_seconds=120)
+        cases.append(
+            _score_connected_reads_case(name, result, recorder.calls))
+    passed = cases and all(case["status"] == "passed" for case in cases)
+    return {"status": "passed" if passed else "failed", "cases": cases}
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ollama-url", default=os.getenv(
@@ -1086,6 +1164,8 @@ async def main() -> int:
     parser.add_argument("--goal", action="store_true")
     parser.add_argument("--goal-waits", action="store_true",
                         help="opt in to the five synthetic WAIT fixtures")
+    parser.add_argument("--connected-reads", action="store_true",
+                        help="opt in to the two connected-read fixtures")
     parser.add_argument("--alignment", action="store_true")
     parser.add_argument("--failure-controls", action="store_true")
     parser.add_argument("--all", action="store_true")
@@ -1093,7 +1173,7 @@ async def main() -> int:
     args = parser.parse_args()
     run_all = args.all or not any(
         (args.planner, args.goal, args.goal_waits, args.alignment,
-         args.failure_controls))
+         args.failure_controls, args.connected_reads))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     report: Dict[str, Any] = {
@@ -1154,6 +1234,9 @@ async def main() -> int:
             service, args.model, calls,
             contexts=_goal_wait_contexts(),
             allow_replan_retry=False)
+    if args.connected_reads:
+        report["connected_reads"] = await _run_connected_reads(
+            service, args.model, calls)
     if run_all or args.alignment:
         report["alignment"] = await _run_alignment(
             service, args.model, calls)
@@ -1167,6 +1250,7 @@ async def main() -> int:
                 ("planner", run_all or args.planner),
                 ("goal", run_all or args.goal),
                 ("goal_waits", args.goal_waits),
+                ("connected_reads", args.connected_reads),
                 ("alignment", run_all or args.alignment),
             ) if selected
         ],

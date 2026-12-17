@@ -976,7 +976,9 @@ def update_teaching_point(
 
     An edit is a CORRECTION, not new learning: ``learned_at`` is preserved,
     no confidence nudge is applied, and ``edited_at`` records the change. The
-    rewritten text is what ``get_agent_lessons`` injects from now on.
+    rewritten text is what ``get_agent_lessons`` injects from now on. Every
+    accepted edit increments ``revision`` exactly once, based on the original
+    entry revision (defaulting to 1), regardless of which fields changed.
     """
     agent = db.query(AgentRegistry).filter(AgentRegistry.id == agent_id).first()
     if agent is None:
@@ -1034,12 +1036,10 @@ def update_teaching_point(
                 "reason": "invalid_format_spec",
                 "errors": normalized["format_errors"],
             }
-        next_revision = int(entry.get("revision") or 1) + 1
         for key in ("applies_to", "format_spec", "conditions",
                     "unsupported_format_keys", "format_errors"):
             updated.pop(key, None)
         updated.update(normalized)
-        updated["revision"] = next_revision
     elif context is not None:
         from core.artifact_teaching import normalize_lesson_context
 
@@ -1068,7 +1068,7 @@ def update_teaching_point(
             normalized_context["field_mappings"] = list(merged_by_key.values())
         merged_context.update(normalized_context)
         updated["context"] = merged_context
-        updated["revision"] = int(entry.get("revision") or 1) + 1
+    updated["revision"] = int(entry.get("revision") or 1) + 1
     updated["id"] = updated.get("id") or _new_entry_id()
     updated["edited_at"] = datetime.now(timezone.utc).isoformat()
 

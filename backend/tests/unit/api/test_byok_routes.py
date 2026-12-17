@@ -264,17 +264,23 @@ def _complete_payload(entries, **overrides):
 
 
 def _probe_with_payload(client, manager, configured_model, payload,
-                        provider_id="openai", bundled_model_id=None):
+                        provider_id="openai", bundled_model_id=None,
+                        excluded_models=None, benched_models=None):
     provider = SimpleNamespace(model=configured_model)
     if bundled_model_id is not None:
         provider.bundled_model_id = bundled_model_id
     manager.providers[provider_id] = provider
     with patch("core.llm.byok_handler.BYOKHandler") as handler_cls:
+        handler = handler_cls.return_value
         model_client = Mock()
         model_client.models.list.return_value = payload
-        handler_cls.return_value.clients = {provider_id: model_client}
-        handler_cls.return_value.provider_policy = SimpleNamespace(
-            revision="rev-test")
+        handler.clients = {provider_id: model_client}
+        handler.provider_policy = SimpleNamespace(revision="rev-test")
+        handler.excluded_models = set(excluded_models or ())
+        benched = set(benched_models or ())
+        handler._refresh_excluded_cache = Mock()
+        handler._fabrication_benched = Mock(
+            side_effect=lambda _provider_id, model: model in benched)
         response = client.post(f"/api/ai/providers/{provider_id}/test")
     return response
 
@@ -921,6 +927,47 @@ class TestStarterSuggestion:
             "tenant_id": "t-1",
             "policy_revision": "rev-test",
         }
+
+    def test_suggestion_skips_routing_excluded_and_benched_models(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [_model_entry(f"chat-{i}") for i in range(1, 7)]
+        scores = {f"chat-{i}": 84 for i in range(1, 7)}
+        scores.update({
+            "chat-6": 100,
+            "chat-5": 99,
+            "chat-4": 98,
+            "chat-3": 97,
+            "chat-2": 90,
+        })
+        self._patch(monkeypatch, scores)
+
+        data = _probe_with_payload(
+            client, manager, "", _complete_payload(entries),
+            excluded_models={"chat-6", "chat-5"},
+            benched_models={"chat-4", "chat-3"},
+        ).json()["data"]
+
+        assert data["starter_suggestion"] == "chat-2"
+        assert data["starter_alternative"] == "chat-1"
+        assert "starter_selection_required" not in data
+
+    def test_suggestion_all_blocked_requires_manual_selection(
+            self, catalogue_client, monkeypatch):
+        client, manager = catalogue_client
+        entries = [_model_entry(f"chat-{i}") for i in range(1, 5)]
+        scores = {f"chat-{i}": 90 for i in range(1, 5)}
+        self._patch(monkeypatch, scores)
+
+        data = _probe_with_payload(
+            client, manager, "", _complete_payload(entries),
+            excluded_models={"chat-1", "chat-2"},
+            benched_models={"chat-3", "chat-4"},
+        ).json()["data"]
+
+        assert data["starter_selection_required"] is True
+        assert "starter_suggestion" not in data
+        assert "starter_alternative" not in data
 
     def test_suggestion_ignores_excluded_and_placeholder_ids(
             self, catalogue_client, monkeypatch):

@@ -105,6 +105,37 @@ def _quote_request():
         reason="compute the exact quote from accepted rows and terms")
 
 
+def _quote_payload(mode):
+    payload = _quote_request().model_dump(mode="json", exclude_none=True)
+    if mode == "catalog":
+        payload["mode"] = "catalog"
+        payload.pop("columns", None)
+        payload["price_lookup"] = {"item_column": "Item", "price_column": "Price"}
+    return payload
+
+
+@pytest.mark.parametrize("mode", ["workbook", "catalog"])
+def test_quote_request_requires_tax(mode):
+    payload = _quote_payload(mode)
+    validated = QuoteCalculationRequest.model_validate(payload)
+    assert validated.tax.basis == "none"
+
+    schema = QuoteCalculationRequest.model_json_schema()
+    assert "tax" in schema["required"]
+
+    omitted = dict(payload)
+    omitted.pop("tax")
+    with pytest.raises(ValidationError) as exc_info:
+        QuoteCalculationRequest.model_validate(omitted)
+    assert exc_info.value.errors()[0]["loc"] == ("tax",)
+
+    without_authority = dict(payload)
+    without_authority["tax"] = {"basis": "none"}
+    with pytest.raises(ValidationError) as exc_info:
+        QuoteCalculationRequest.model_validate(without_authority)
+    assert exc_info.value.errors()[0]["loc"][0] == "tax"
+
+
 @pytest.mark.parametrize("margin, mixed_register, field, value", [
     (None, False, None, None), ("0.20", False, None, None),
     (None, True, None, None),

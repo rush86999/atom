@@ -77,6 +77,12 @@ This asks for a list of models. If a sample model selector appears, pick
 the model you intend to use and choose **Run sample check**. This sends a
 synthetic request and may incur charges. The choice is for this check only.
 
+If Atom suggests a model, start with that sample. Atom skips models
+excluded from general use and models temporarily set aside for repeatedly
+inventing facts. They can still appear in the provider’s list. If no
+suggestion appears, choose a model for a supervised test. Before relying
+on it, try a typical task with a known answer and check the source data.
+
 Choose a **chat model that supports structured text**. A provider can
 also list models for embeddings, transcription or image generation.
 These count toward the catalogue total. Atom leaves known incompatible

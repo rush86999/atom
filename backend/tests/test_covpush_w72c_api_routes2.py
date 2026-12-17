@@ -929,18 +929,150 @@ class TestNotificationSettingsRoutes:
         settings = MagicMock()
         settings.enabled = True
         notifier = MagicMock()
+        notifier.notify_completion = AsyncMock(
+            return_value={"slack": "accepted", "email": "accepted"}
+        )
+        with patch("core.workflow_notifier.get_notification_settings",
+                   return_value=settings), \
+                patch("core.workflow_notifier.notifier", notifier):
+            resp = client.post("/api/notifications/wf-1/test")
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        assert data["status"] == "success"
+        assert data["channels"] == {"slack": "accepted", "email": "accepted"}
+        notifier.notify_completion.assert_awaited_once()
+        _, kwargs = notifier.notify_completion.call_args
+        assert kwargs["workflow_id"] == "wf-1"
+        assert kwargs["execution_id"] == "test-wf-1"
+        assert kwargs["workflow_name"] == "Test Workflow"
+
+    def test_test_notification_no_channels_skipped(self, client):
+        settings = MagicMock()
+        settings.enabled = True
+        notifier = MagicMock()
+        notifier.notify_completion = AsyncMock(return_value={})
+        with patch("core.workflow_notifier.get_notification_settings",
+                   return_value=settings), \
+                patch("core.workflow_notifier.notifier", notifier):
+            resp = client.post("/api/notifications/wf-1/test")
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        assert data["status"] == "skipped"
+        assert data["channels"] == {}
+        assert "configuration" in resp.json()["message"].lower()
+        notifier.notify_completion.assert_awaited_once()
+
+    def test_test_notification_partial(self, client):
+        settings = MagicMock()
+        settings.enabled = True
+        notifier = MagicMock()
+        notifier.notify_completion = AsyncMock(
+            return_value={"slack": "accepted", "email": "unconfirmed"}
+        )
+        with patch("core.workflow_notifier.get_notification_settings",
+                   return_value=settings), \
+                patch("core.workflow_notifier.notifier", notifier):
+            resp = client.post("/api/notifications/wf-1/test")
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        assert data["status"] == "partial"
+        assert data["channels"] == {"slack": "accepted", "email": "unconfirmed"}
+        message = resp.json()["message"].lower()
+        assert "configuration" in message
+        assert "delivered" not in message
+        notifier.notify_completion.assert_awaited_once()
+
+    def test_test_notification_unavailable(self, client):
+        settings = MagicMock()
+        settings.enabled = True
+        notifier = MagicMock()
+        notifier.notify_completion = AsyncMock(
+            return_value={"slack": "unavailable"}
+        )
+        with patch("core.workflow_notifier.get_notification_settings",
+                   return_value=settings), \
+                patch("core.workflow_notifier.notifier", notifier):
+            resp = client.post("/api/notifications/wf-1/test")
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        assert data["status"] == "failed"
+        assert data["channels"] == {"slack": "unavailable"}
+        assert "configuration" in resp.json()["message"].lower()
+        notifier.notify_completion.assert_awaited_once()
+
+    def test_test_notification_rejected(self, client):
+        settings = MagicMock()
+        settings.enabled = True
+        notifier = MagicMock()
+        notifier.notify_completion = AsyncMock(
+            return_value={"email": "rejected"}
+        )
+        with patch("core.workflow_notifier.get_notification_settings",
+                   return_value=settings), \
+                patch("core.workflow_notifier.notifier", notifier):
+            resp = client.post("/api/notifications/wf-1/test")
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        assert data["status"] == "failed"
+        assert data["channels"] == {"email": "rejected"}
+        assert "configuration" in resp.json()["message"].lower()
+        notifier.notify_completion.assert_awaited_once()
+
+    def test_test_notification_unconfirmed_message(self, client):
+        settings = MagicMock()
+        settings.enabled = True
+        notifier = MagicMock()
+        notifier.notify_completion = AsyncMock(
+            return_value={"slack": "unconfirmed"}
+        )
+        with patch("core.workflow_notifier.get_notification_settings",
+                   return_value=settings), \
+                patch("core.workflow_notifier.notifier", notifier):
+            resp = client.post("/api/notifications/wf-1/test")
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        assert data["status"] == "failed"
+        assert data["channels"] == {"slack": "unconfirmed"}
+        message = resp.json()["message"].lower()
+        assert "unconfirmed" in message
+        assert "configuration" in message
+        assert "delivered" not in message
+        notifier.notify_completion.assert_awaited_once()
+
+    def test_test_notification_none_failed(self, client):
+        settings = MagicMock()
+        settings.enabled = True
+        notifier = MagicMock()
         notifier.notify_completion = AsyncMock(return_value=None)
         with patch("core.workflow_notifier.get_notification_settings",
                    return_value=settings), \
                 patch("core.workflow_notifier.notifier", notifier):
             resp = client.post("/api/notifications/wf-1/test")
         assert resp.status_code == 200
-        assert resp.json()["data"]["status"] == "success"
+        data = resp.json()["data"]
+        assert data["status"] == "failed"
+        assert data["channels"] == {}
+        assert "configuration" in resp.json()["message"].lower()
         notifier.notify_completion.assert_awaited_once()
-        _, kwargs = notifier.notify_completion.call_args
-        assert kwargs["workflow_id"] == "wf-1"
-        assert kwargs["execution_id"] == "test-wf-1"
-        assert kwargs["workflow_name"] == "Test Workflow"
+
+    def test_test_notification_invalid_response_no_raw_leak(self, client):
+        settings = MagicMock()
+        settings.enabled = True
+        notifier = MagicMock()
+        notifier.notify_completion = AsyncMock(
+            return_value={"slack": "raw-secret-status", "other": "accepted"}
+        )
+        with patch("core.workflow_notifier.get_notification_settings",
+                   return_value=settings), \
+                patch("core.workflow_notifier.notifier", notifier):
+            resp = client.post("/api/notifications/wf-1/test")
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        assert data["status"] == "failed"
+        assert data["channels"] == {}
+        assert "raw-secret-status" not in resp.text
+        assert "configuration" in resp.json()["message"].lower()
+        notifier.notify_completion.assert_awaited_once()
 
     def test_test_notification_error_500(self, client):
         settings = MagicMock()

@@ -215,3 +215,135 @@ def test_main_preflight_still_exits_two(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", [
         "qualify", "--out", str(tmp_path)])
     assert asyncio.run(local.main()) == 2
+
+
+def test_connected_reads_scorer_positive_and_negative():
+    read = {
+        "action": "connected.books.review_supplier_bill",
+        "source_id": "",
+        "arguments": {
+            "organization_id": "123", "bill_id": "501",
+            "purchaseorder_id": "601", "receive_ids": ["11"],
+        },
+    }
+    complete = {
+        "source": "model",
+        "technical_fallback": False,
+        "errors": [],
+        "proposal": {
+            "proposal_kind": "evidence_read",
+            "clarification": None,
+            "evidence_reads": [read],
+        },
+    }
+    calls = [{"parsed": {"proposal_kind": "evidence_read"}}]
+    assert local._score_connected_reads_case(
+        "complete", complete, calls)["status"] == "passed"
+    clarification = {
+        "source": "model",
+        "technical_fallback": False,
+        "errors": [],
+        "proposal": {
+            "proposal_kind": "clarification",
+            "clarification": {"question": "Which receipt applies?"},
+            "evidence_reads": [],
+        },
+    }
+    clarification_calls = [{"parsed": {"proposal_kind": "clarification"}}]
+    assert local._score_connected_reads_case(
+        "missing_receipt", clarification, clarification_calls
+    )["status"] == "passed"
+    proposal = complete["proposal"]
+    negative = [
+        {**complete, "technical_fallback": True},
+        {**complete, "proposal": {**proposal, "evidence_reads": []}},
+        {**complete, "proposal": {**proposal, "evidence_reads": [{
+            **read, "arguments": {**read["arguments"], "bill_id": "999"},
+        }]}},
+        {**complete, "proposal": {**proposal, "evidence_reads": [{
+            **read, "arguments": {**read["arguments"],
+                "organization_id": "999"},
+        }]}},
+        {**complete, "proposal": {**proposal,
+            "evidence_reads": [read, {**read, "action": "invented.read"}]}},
+    ]
+    for result in negative:
+        assert local._score_connected_reads_case(
+            "complete", result, calls)["status"] == "failed"
+    assert local._score_connected_reads_case(
+        "complete", complete, [])["status"] == "failed"
+    assert local._score_connected_reads_case(
+        "complete", complete, [{"parsed": {}}, {"parsed": {}}]
+    )["status"] == "failed"
+    assert local._score_connected_reads_case(
+        "complete", complete, clarification_calls)["status"] == "failed"
+    assert local._score_connected_reads_case(
+        "unknown", complete, calls)["status"] == "failed"
+    wrong_question = {**clarification, "proposal": {
+        **clarification["proposal"],
+        "clarification": {"question": "What is the receipt total?"},
+    }}
+    assert local._score_connected_reads_case(
+        "missing_receipt", wrong_question, clarification_calls
+    )["status"] == "failed"
+    id_question = {**clarification, "proposal": {
+        **clarification["proposal"],
+        "clarification": {"question": "What is the receipt ID?"},
+    }}
+    assert local._score_connected_reads_case(
+        "missing_receipt", id_question, clarification_calls
+    )["status"] == "passed"
+    plural_id_question = {**clarification, "proposal": {
+        **clarification["proposal"],
+        "clarification": {
+            "question": "What are the receipt IDs for purchase order 601?"},
+    }}
+    assert local._score_connected_reads_case(
+        "missing_receipt", plural_id_question, clarification_calls
+    )["status"] == "passed"
+    invented_read = {**clarification, "proposal": {
+        **clarification["proposal"],
+        "evidence_reads": [{**read, "action": "invented.read"}],
+    }}
+    assert local._score_connected_reads_case(
+        "missing_receipt", invented_read, clarification_calls
+    )["status"] == "failed"
+
+
+def test_final_report_verdict_connected_reads_is_opt_in():
+    passed = local._final_report_verdict(
+        {"connected_reads": _component("passed")})
+    assert passed == {
+        "status": "passed",
+        "capability_status": {"connected_reads": "passed"},
+    }
+    failed = local._final_report_verdict(
+        {"connected_reads": _component("failed")})
+    assert failed == {
+        "status": "failed",
+        "capability_status": {"connected_reads": "failed"},
+    }
+    all_without_opt_in = local._final_report_verdict(
+        {
+            "planner": _component(),
+            "goal": _component(),
+            "alignment": _component(),
+            "failure_controls": _controls(),
+        },
+        run_all=True,
+    )
+    assert all_without_opt_in["status"] == "passed"
+    assert "connected_reads" not in all_without_opt_in["capability_status"]
+    all_with_opt_in_failure = local._final_report_verdict(
+        {
+            "planner": _component(),
+            "goal": _component(),
+            "alignment": _component(),
+            "connected_reads": _component("failed"),
+            "failure_controls": _controls(),
+        },
+        run_all=True,
+    )
+    assert all_with_opt_in_failure["status"] == "failed"
+    assert all_with_opt_in_failure["capability_status"][
+        "connected_reads"] == "failed"

@@ -6096,7 +6096,10 @@ test("employee opts into exactly one connected read and can clear the choice", a
     path === "/api/assignments/connected-reads" ? { data: { actions: [
       { action, description: "Review a supplier bill", parameters_schema: {
         required: ["bill_id", "receive_ids"],
-        properties: { bill_id: { type: "string" }, receive_ids: { type: "array" } },
+        properties: {
+          bill_id: { type: "string" },
+          receive_ids: { type: "array", title: "Receipt IDs" },
+        },
       } },
       { action: "connected.inventory.get_purchase_order" },
     ] } } : { data: { scope: launchScope } });
@@ -6115,9 +6118,19 @@ test("employee opts into exactly one connected read and can clear the choice", a
   const picker = await screen.findByLabelText("Connected read");
   expect(picker).toHaveValue("");
   await user.selectOptions(picker, action);
-  expect(screen.getByText("receive_ids")).toBeInTheDocument();
+  expect(screen.getByText("Bill ID")).toBeInTheDocument();
+  expect(screen.getByText("Receipt IDs")).toBeInTheDocument();
+  expect(screen.getByText(/one or more/)).toBeInTheDocument();
+  expect(screen.getByText(/exact internal IDs/i)).toBeInTheDocument();
+  const fieldNames = screen.getByText("Field names").closest("details");
+  expect(fieldNames).not.toBeNull();
+  expect(fieldNames).not.toHaveAttribute("open");
+  expect(fieldNames).toHaveTextContent("bill_id");
+  expect(fieldNames).toHaveTextContent("receive_ids");
   await user.click(screen.getByRole("button", { name: "Clear" }));
   expect(picker).toHaveValue("");
+  expect(screen.queryByText("Bill ID")).not.toBeInTheDocument();
+  expect(screen.queryByText("Receipt IDs")).not.toBeInTheDocument();
   await user.selectOptions(picker, action);
   await user.click(screen.getByTestId("assignment-start-button"));
   await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
@@ -6983,7 +6996,7 @@ test("assignment review shows differing stored and recomputed strings verbatim",
 });
 
 
-test("a supervisor can approve only an explicitly scoped workbook formula", async () => {
+test.each([false, true])("a supervisor can approve only an explicitly scoped workbook formula (estimate label: %s)", async (labelFreightEstimate) => {
   const reviewed = JSON.parse(JSON.stringify(detail));
   reviewed.can_review_formula = true;
   reviewed.task_version = 7;
@@ -6999,6 +7012,10 @@ test("a supervisor can approve only an explicitly scoped workbook formula", asyn
   fireEvent.click(within(form).getByText("Mentor formula approval"));
   const approve = within(form).getByRole("button", { name: "Approve formula guidance" });
   expect(approve).toBeDisabled();
+  const estimateCheckbox = within(form).getByLabelText(
+    "Label freight as an estimate in quotes and replies"
+  );
+  expect(estimateCheckbox).not.toBeChecked();
   expect(within(form).getByLabelText("Measurement cell")).toHaveValue("M4");
   for (const [label, value] of [
     ["Task label", "quote"], ["Item category", "machinery"], ["Measurement unit", "lb"],
@@ -7006,12 +7023,20 @@ test("a supervisor can approve only an explicitly scoped workbook formula", asyn
   ]) {
     fireEvent.change(within(form).getByLabelText(label), { target: { value } });
   }
+  if (labelFreightEstimate) {
+    fireEvent.click(estimateCheckbox);
+    expect(estimateCheckbox).toBeChecked();
+  }
   fireEvent.click(approve);
   await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledWith("run-1", {
     source_step_id: "doc", task: "quote", category: "machinery",
     measurement_cell: "M4", unit: "lb", maximum: "500",
     output_currency: "CAD", output_role: "freight_amount", expected_task_version: 7,
+    ...(labelFreightEstimate ? { freight_status: "estimate" } : {}),
   }));
+  const payload = (approveFormulaGuidance as jest.Mock).mock.calls[0][1];
+  if (labelFreightEstimate) expect(payload).toHaveProperty("freight_status", "estimate");
+  else expect(payload).not.toHaveProperty("freight_status");
   expect(await screen.findByText("Formula guidance saved.")).toBeInTheDocument();
 });
 
@@ -7150,6 +7175,176 @@ test("the resulting quote identifies the saved mentor guidance", async () => {
   fireEvent.click(guidance);
   expect(within(result).getByText(/mentor-lesson-1/)).toBeVisible();
   expect(within(result).getByText(/revision-1/)).toBeVisible();
+});
+
+type GuidanceTestProofStep = {
+  step_id: string;
+  status?: string;
+  adapter?: string;
+  historical_result?: boolean;
+  formula_proof?: {
+    cell?: string;
+    formula?: string;
+    computation?: string;
+    workbook_revision?: string;
+  };
+};
+
+function guidanceDetail({
+  freightSourceId = "source-1",
+  quantitySourceId = freightSourceId,
+  freightRevision = "revision-1",
+  quantityRevision = freightRevision,
+  sourceSteps = [] as GuidanceTestProofStep[],
+  historicalTarget = false,
+}: {
+  freightSourceId?: string | null;
+  quantitySourceId?: string | null;
+  freightRevision?: string | null;
+  quantityRevision?: string | null;
+  sourceSteps?: GuidanceTestProofStep[];
+  historicalTarget?: boolean;
+} = {}) {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  const target = reviewed.assignment.steps[0];
+  target.reviewed_freight = {
+    amount: "99.00",
+    currency: "USD",
+    lesson_id: "mentor-lesson-1",
+    lesson_revision: "1",
+    source_step_id: freightSourceId,
+    resource_id: "workbook-1",
+    workbook_revision: freightRevision,
+  };
+  target.reviewed_quantity = {
+    quantity: "12",
+    unit: "cases",
+    lesson_id: "inventory-lesson-1",
+    lesson_revision: "2",
+    workbook_revision: quantityRevision,
+    source_step_id: quantitySourceId,
+    resource_id: "workbook-1",
+    output_role: "reviewed_quantity",
+  };
+  if (historicalTarget) target.historical_result = true;
+  else delete target.historical_result;
+  const defaultProof = {
+    cell: "B7",
+    formula: "=SUM(B2:B6)",
+    computation: "42",
+    workbook_revision: "revision-1",
+  };
+  reviewed.assignment.steps = [
+    target,
+    ...sourceSteps.map((step) => ({
+      status: "applied",
+      adapter: "workbook.read",
+      ...step,
+      formula_proof: { ...defaultProof, ...(step.formula_proof || {}) },
+    })),
+  ];
+  return reviewed;
+}
+
+async function renderGuidanceAudits(reviewed: ReturnType<typeof guidanceDetail>) {
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const targetStepId = reviewed.assignment.steps[0].step_id;
+  const freightAudit = within(result).getByTestId(
+    `assignment-freight-guidance-${targetStepId}`
+  );
+  const quantityAudit = within(result).getByTestId(
+    `assignment-quantity-guidance-${targetStepId}`
+  );
+  fireEvent.click(within(freightAudit).getByText(/freight guidance/i));
+  fireEvent.click(within(quantityAudit).getByText(/reviewed quantity guidance/i));
+  return {
+    freight: within(freightAudit),
+    quantity: within(quantityAudit),
+  };
+}
+
+function expectNoSourceFormulaEvidence(audit: ReturnType<typeof within>) {
+  expect(audit.queryByText("Source cell")).not.toBeInTheDocument();
+  expect(audit.queryByText("Workbook formula")).not.toBeInTheDocument();
+  expect(audit.queryByText("Calculated value")).not.toBeInTheDocument();
+  expect(audit.queryByText("=SUM(B2:B6)")).not.toBeInTheDocument();
+}
+
+test("source formula evidence appears in both mentor audits for matching synthetic sources", async () => {
+  const reviewed = guidanceDetail({
+    freightSourceId: "source-workbook",
+    quantitySourceId: "source-dataset",
+    freightRevision: "revision-1",
+    quantityRevision: "revision-2",
+    sourceSteps: [
+      { step_id: "source-workbook", adapter: "workbook.read" },
+      {
+        step_id: "source-dataset",
+        adapter: "dataset.read",
+        formula_proof: { workbook_revision: "revision-2" },
+      },
+    ],
+  });
+  const { freight, quantity } = await renderGuidanceAudits(reviewed);
+  for (const audit of [freight, quantity]) {
+    expect(audit.getByText("Source cell")).toBeVisible();
+    expect(audit.getByText("Workbook formula")).toBeVisible();
+    expect(audit.getByText("Calculated value")).toBeVisible();
+    expect(audit.getByText("B7")).toBeVisible();
+    expect(audit.getByText("=SUM(B2:B6)")).toBeVisible();
+    expect(audit.getByText("42")).toBeVisible();
+  }
+});
+
+test("source formula evidence is hidden when the workbook revision mismatches", async () => {
+  const reviewed = guidanceDetail({
+    sourceSteps: [
+      {
+        step_id: "source-1",
+        formula_proof: { workbook_revision: "revision-old" },
+      },
+    ],
+  });
+  const { freight, quantity } = await renderGuidanceAudits(reviewed);
+  expect(freight.getByText(/mentor-lesson-1/)).toBeVisible();
+  expect(quantity.getByText(/inventory-lesson-1/)).toBeVisible();
+  expectNoSourceFormulaEvidence(freight);
+  expectNoSourceFormulaEvidence(quantity);
+});
+
+test("source formula evidence is hidden for duplicate matching step ids", async () => {
+  const reviewed = guidanceDetail({
+    sourceSteps: [
+      { step_id: "source-1" },
+      { step_id: "source-1" },
+    ],
+  });
+  const { freight, quantity } = await renderGuidanceAudits(reviewed);
+  expectNoSourceFormulaEvidence(freight);
+  expectNoSourceFormulaEvidence(quantity);
+});
+
+test("source formula evidence is hidden when the source step is stale", async () => {
+  const reviewed = guidanceDetail({
+    freightSourceId: "source-missing",
+    quantitySourceId: "source-missing",
+    sourceSteps: [{ step_id: "source-old" }],
+  });
+  const { freight, quantity } = await renderGuidanceAudits(reviewed);
+  expectNoSourceFormulaEvidence(freight);
+  expectNoSourceFormulaEvidence(quantity);
+});
+
+test("historical target steps prevent source formula evidence", async () => {
+  const reviewed = guidanceDetail({
+    historicalTarget: true,
+    sourceSteps: [{ step_id: "source-1" }],
+  });
+  const { freight, quantity } = await renderGuidanceAudits(reviewed);
+  expectNoSourceFormulaEvidence(freight);
+  expectNoSourceFormulaEvidence(quantity);
 });
 
 test("inventory quantity choice launches the structured reviewed quantity path", async () => {
