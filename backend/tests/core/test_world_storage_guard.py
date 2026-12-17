@@ -71,10 +71,54 @@ def _fake_diskutil(monkeypatch, name: str, uuid: str) -> None:
     def _run(cmd, *a, **kw):
         if cmd[:2] == ["diskutil", "info"]:
             out = f"   Volume Name:   {name}\n   Volume UUID:   {uuid}\n"
-            return subprocess.CompletedProcess(cmd, 0, out.encode(), b"")
-        return subprocess.CompletedProcess(cmd, 1, b"", b"")
+            return out.encode()
+        raise subprocess.CalledProcessError(1, cmd, b"", b"")
 
-    monkeypatch.setattr(G.subprocess, "run", _run)
+    monkeypatch.setattr(G, "_run_diskutil", _run)
+
+
+def test_diskutil_timeout_returns_while_cleanup_reap_is_blocked(monkeypatch):
+    import threading
+    import time
+
+    killed = threading.Event()
+    reaping = threading.Event()
+    release = threading.Event()
+    created = {}
+
+    class _StuckChild:
+        def __init__(self, cmd, **kwargs):
+            created["cmd"] = cmd
+            created["kwargs"] = kwargs
+            self.cmd = cmd
+
+        def communicate(self, timeout=None):
+            if not killed.is_set():
+                raise subprocess.TimeoutExpired(self.cmd, timeout)
+            reaping.set()
+            release.wait(5)
+            return b"", b""
+
+        def kill(self):
+            killed.set()
+
+    monkeypatch.setattr(G.subprocess, "Popen", _StuckChild)
+
+    started = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        G._run_diskutil(
+            ["diskutil", "info", "/fake/volume74"], timeout=30
+        )
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 1.0
+    assert killed.wait(1.0)
+    assert reaping.wait(1.0)
+    assert created["cmd"] == ["diskutil", "info", "/fake/volume74"]
+    assert created["kwargs"]["stdout"] == subprocess.PIPE
+    assert created["kwargs"]["stderr"] == subprocess.PIPE
+    assert not release.is_set()
+    release.set()
 
 
 # ---------------------------------------------------------------------------

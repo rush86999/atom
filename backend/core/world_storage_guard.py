@@ -540,6 +540,37 @@ def _lock_message(lock: Dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 # Volume identity
 # ---------------------------------------------------------------------------
+def _run_diskutil(args, timeout: float = 30) -> bytes:
+    """Run ``diskutil`` with a bounded wait, never blocking on a stuck child."""
+    proc = subprocess.Popen(
+        args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        from threading import Thread
+
+        def _cleanup() -> None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            try:
+                proc.communicate()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+
+        Thread(target=_cleanup, daemon=True).start()
+        raise
+    if proc.returncode:
+        raise subprocess.CalledProcessError(
+            proc.returncode, args, output=stdout, stderr=stderr
+        )
+    return stdout
+
+
 def volume_identity(mount_point: Path) -> Dict[str, str]:
     """Read name + UUID for a mounted volume via ``diskutil``.
 
@@ -548,19 +579,14 @@ def volume_identity(mount_point: Path) -> Dict[str, str]:
     copied onto".
     """
     try:
-        out = subprocess.run(
-            ["diskutil", "info", str(mount_point)],
-            capture_output=True,
-            check=True,
-            timeout=30,
-        )
+        out = _run_diskutil(["diskutil", "info", str(mount_point)], timeout=30)
     except (OSError, subprocess.SubprocessError) as exc:
         raise WorldStorageError(
             f"cannot read identity of {mount_point}: {exc}"
         ) from exc
 
     info: Dict[str, str] = {}
-    for line in out.stdout.decode("utf-8", "replace").splitlines():
+    for line in out.decode("utf-8", "replace").splitlines():
         if ":" not in line:
             continue
         key, _, value = line.partition(":")
@@ -569,12 +595,9 @@ def volume_identity(mount_point: Path) -> Dict[str, str]:
     # Fall back to the plist form for keys the text form omits.
     if "Volume UUID" not in info or "Volume Name" not in info:
         try:
-            raw = subprocess.run(
-                ["diskutil", "info", "-plist", str(mount_point)],
-                capture_output=True,
-                check=True,
-                timeout=30,
-            ).stdout
+            raw = _run_diskutil(
+                ["diskutil", "info", "-plist", str(mount_point)], timeout=30
+            )
             plist = plistlib.loads(raw)
             for key, out_key in (
                 ("VolumeName", "Volume Name"),
