@@ -501,6 +501,7 @@ export function TrainingPanel({
     const text = pointDraft.text.trim();
     if (!text) return;
     const point = (ctx?.teaching_points ?? []).find((p) => p.id === editingPointId);
+    const isReviewedFormula = point?.reviewed_formula === true;
     // An observation's "topic" is its classification (human_correction IS
     // standing guidance) — text is the only editable field there.
     const topic = point && point.source !== "observation" ? pointDraft.topic.trim() : "";
@@ -523,7 +524,11 @@ export function TrainingPanel({
         // and untouched settings keep their existing values.
         ...(format.spec ? { format_spec: format.spec } : {}),
       });
-      setNotice("Teaching point corrected — the hire uses this version from now on.");
+      setNotice(
+        isReviewedFormula
+          ? "Formula correction saved. A mentor must approve the formula again before reuse."
+          : "Teaching point corrected."
+      );
       cancelPointEdit();
       await load();
     } catch (e) {
@@ -1210,7 +1215,7 @@ export function TrainingPanel({
                 ? ctx?.teaching_points ?? []
                 : (ctx?.teaching_points ?? []).slice(0, TEACHING_PREVIEW_COUNT)
               ).map((tp) => (
-                <div key={tp.id} className="border rounded px-2 py-1.5 space-y-0.5" data-testid="teaching-point">
+                <div key={tp.id} className="border rounded px-2 py-1.5 space-y-0.5 min-w-0" data-testid="teaching-point">
                   <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
                     <span
                       className={`px-1 rounded ${
@@ -1258,6 +1263,46 @@ export function TrainingPanel({
                       </button>
                     )}
                   </div>
+                  {editingPointId === tp.id && tp.reviewed_formula && (
+                    <p
+                      className="text-[10px] text-amber-700 dark:text-amber-400 break-words"
+                      data-testid="teaching-point-formula-warning"
+                    >
+                      Saving this correction stops automatic reuse until a mentor approves the formula again.
+                    </p>
+                  )}
+                  {tp.reviewed_formula && tp.edited_at && (
+                    <p
+                      className="text-[10px] text-amber-700 dark:text-amber-400 break-words"
+                      data-testid="teaching-point-formula-review"
+                    >
+                      This formula revision needs approval.
+                    </p>
+                  )}
+                  {(tp.edited_at || (tp.id && !tp.id.startsWith("log:"))) && (
+                    <details
+                      className="w-full min-w-0 text-[10px] text-muted-foreground"
+                      data-testid="teaching-point-details"
+                    >
+                      <summary className="cursor-pointer select-none">
+                        {typeof tp.revision === "number" && Number.isInteger(tp.revision) && tp.revision > 0
+                          ? `Revision ${tp.revision}`
+                          : "Lesson details"}
+                      </summary>
+                      <div className="mt-1 min-w-0 space-y-0.5 break-words">
+                        {tp.id && !tp.id.startsWith("log:") && (
+                          <p className="break-all" data-testid="teaching-point-id">
+                            Lesson ID: {tp.id}
+                          </p>
+                        )}
+                        {tp.edited_at && (
+                          <p data-testid="teaching-point-corrected">
+                            Corrected {formatPointDate(tp.edited_at)}
+                          </p>
+                        )}
+                      </div>
+                    </details>
+                  )}
                   {tp.applies_to?.length || tp.context || tp.format_spec ? (
                     <div className="text-[10px] text-muted-foreground space-y-0.5" data-testid="teaching-point-scope">
                       {!!tp.applies_to?.length && (
@@ -1368,7 +1413,7 @@ export function TrainingPanel({
                         </Button>
                       </div>
                       <p className="text-[10px] text-muted-foreground">
-                        Corrections apply to every later turn — the hire uses this version at work time.
+                        Corrections explain what should change for future work.
                       </p>
                     </div>
                   ) : (

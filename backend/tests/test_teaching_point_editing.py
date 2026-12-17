@@ -239,6 +239,55 @@ class TestTeachingPointRoutes:
 
         assert [p["id"] for p in points] == ["log:1", "log:0"]
 
+    def test_reviewed_formula_flag_survives_text_edit(self, supervisor_client, db_session):
+        from core.formula_output_contract import REVIEWED_FORMULA
+
+        log = [
+            {"id": "tp-reviewed-formula", "source": "teacher",
+             "teacher_agent_id": "human_supervisor", "topic": "formula",
+             "lesson": "Use the reviewed formula.",
+             "provenance": {"kind": REVIEWED_FORMULA, "formula_id": "formula-1"}},
+            {"id": "tp-unrelated-provenance", "source": "teacher",
+             "teacher_agent_id": "human_supervisor", "topic": "other",
+             "lesson": "Unrelated provenance.",
+             "provenance": {"kind": "manual_authoring", "formula_id": "formula-2"}},
+            {"id": "tp-malformed-provenance", "source": "teacher",
+             "teacher_agent_id": "human_supervisor", "topic": "other",
+             "lesson": "Malformed provenance.", "provenance": "not-a-dict"},
+        ]
+        agent = _agent(db_session, log=log)
+        _canvas(db_session)
+
+        points = {p["id"]: p for p in _read_context(supervisor_client, agent)}
+        assert set(points) == {
+            "tp-reviewed-formula", "tp-unrelated-provenance", "tp-malformed-provenance",
+        }
+        assert points["tp-reviewed-formula"]["reviewed_formula"] is True
+        assert "provenance" not in points["tp-reviewed-formula"]
+        for point_id in ("tp-unrelated-provenance", "tp-malformed-provenance"):
+            assert "reviewed_formula" not in points[point_id]
+            assert "provenance" not in points[point_id]
+
+        resp = supervisor_client.patch(
+            f"/api/maturity/agents/{agent.id}/teaching-points/tp-reviewed-formula",
+            json={"text": "Keep refund emails short and clear."},
+        )
+        assert resp.status_code == 200
+
+        points = {
+            p["id"]: p
+            for p in _read_context(supervisor_client, agent, db=db_session)
+        }
+        edited = points["tp-reviewed-formula"]
+        assert edited["text"] == "Keep refund emails short and clear."
+        assert edited["reviewed_formula"] is True
+        assert edited["revision"] == 2
+        assert edited["edited_at"]
+        assert "provenance" not in edited
+        for point_id in ("tp-unrelated-provenance", "tp-malformed-provenance"):
+            assert "reviewed_formula" not in points[point_id]
+            assert "provenance" not in points[point_id]
+
     def test_supervisor_edit_is_reflected_in_the_journal(self, supervisor_client, db_session):
         agent = _agent(db_session)
         _canvas(db_session)

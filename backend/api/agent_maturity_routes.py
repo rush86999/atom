@@ -803,6 +803,7 @@ async def get_canvas_training_context(
         handle) so the panel can edit or remove THAT point in place.
         """
         from core.student_learning_service import teaching_point_id
+        from core.formula_output_contract import REVIEWED_FORMULA
 
         config = a.configuration if isinstance(a.configuration, dict) else {}
         learning = config.get("learning") if isinstance(config.get("learning"), dict) else {}
@@ -857,6 +858,14 @@ async def get_canvas_training_context(
                         "teacher_agent_id": entry.get("teacher_agent_id"),
                     }
                 )
+                provenance = entry.get("provenance")
+                if (
+                    source == "teacher"
+                    and entry.get("teacher_agent_id") == "human_supervisor"
+                    and isinstance(provenance, dict)
+                    and provenance.get("kind") == REVIEWED_FORMULA
+                ):
+                    point["reviewed_formula"] = True
             points.append(point)
         points.sort(key=lambda p: p.get("learned_at") or "", reverse=True)
         return points[:50]
