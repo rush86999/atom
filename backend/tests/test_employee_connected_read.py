@@ -33,6 +33,13 @@ def test_catalog_excludes_writes_and_needs_no_provider(route_env, monkeypatch):
     views = {item["action"]: item for item in response.json()["actions"]}
     assert ACTION in views
     assert set(views[ACTION]["parameters_schema"]["required"]) == set(ARGS)
+    assert (views[ACTION]["parameters_schema"]["properties"]
+            ["purchaseorder_id"]["title"]) == "Purchase order ID"
+    assert (views[ACTION]["parameters_schema"]["properties"]
+            ["receive_ids"]["title"]) == "Receipt IDs"
+    assert (views["connected.inventory.get_purchase_order"]
+            ["parameters_schema"]["properties"]["purchaseorder_id"]["title"]
+            == "Purchase order ID")
     assert "connected.books.create_bill" not in views
     assert "connected.outlook.create_draft" not in views
     assert "connected.inventory.get_purchase_order" in views

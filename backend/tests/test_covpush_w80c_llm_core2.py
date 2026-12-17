@@ -404,6 +404,7 @@ class TestCalculateRequestCost:
         router = MagicMock()
         router.predict_cache_hit_probability.return_value = 0.5
         router.calculate_effective_cost.side_effect = [effective, full]
+        router.pricing_fetcher.material_rates.return_value = (full, full)
         return router
 
     def test_with_model(self):
@@ -414,7 +415,7 @@ class TestCalculateRequestCost:
         assert out["effective_cost"] == 1.0
         assert out["full_cost"] == 2.0
         assert out["cache_discount"] == pytest.approx(0.5)
-        assert out["cost_cents"] == pytest.approx(1.0 * 7 * 3 * 100)
+        assert out["cost_cents"] == pytest.approx((2*1.0+2.0)*7*100)
 
     def test_without_model_uses_default(self):
         svc = _svc()

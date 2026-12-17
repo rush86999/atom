@@ -83,6 +83,60 @@ def test_selection_classifier_is_generic():
     assert classify_file_operation("find GR-2026-014") == "read"
 
 
+def test_selection_classifier_ignores_negated_write_objects():
+    false_positives = [
+        "Give me one combined answer. Do not send anything or modify records.",
+        "Give me a summary. Don't change records.",
+        "Give me a summary. Don’t change records.",
+        "Return a note. Never edit the rows.",
+        "Give me the result without modifying records.",
+        "Show ticket HD-88 without updating the columns.",
+    ]
+    genuine = [
+        "List the open records. Do not modify records.",
+        "Do not modify records. Show the open rows.",
+        "Show rows without changing records",
+        "Show rows. Never change the columns.",
+        "Give me the following columns: name and date",
+        "List the open records. Show the columns: name and date.",
+        "Do not edit rows; list the open rows and show columns.",
+    ]
+    for ask in false_positives:
+        assert is_table_selection_request(ask) is False, ask
+        assert classify_file_operation(ask) != "table_select", ask
+    for ask in genuine:
+        assert is_table_selection_request(ask) is True, ask
+        assert classify_file_operation(ask) == "table_select", ask
+
+
+def _valid_selection_payload():
+    return {
+        "table_selection": {
+            "status": "complete",
+            "columns": ["name", "date"],
+            "rows": [{"name": "A", "date": "2026-01-01"}],
+            "source": {"file_name": "open.csv", "content_hash": "hash-1"},
+        }
+    }
+
+
+def test_selection_response_ok_distinguishes_negated_write_from_selection():
+    from core.table_selection import selection_response_ok
+
+    false_positive = (
+        "Give me one combined answer. Do not send anything or modify records."
+    )
+    assert is_table_selection_request(false_positive) is False
+    assert selection_response_ok(false_positive, None) is True
+    assert selection_response_ok(false_positive, _valid_selection_payload()) is True
+
+    genuine = "List the open records. Do not modify records."
+    assert is_table_selection_request(genuine) is True
+    assert selection_response_ok(genuine, None) is False
+    assert selection_response_ok(genuine, {}) is False
+    assert selection_response_ok(genuine, _valid_selection_payload()) is True
+
+
 def test_exact_grants_selection(tmp_path):
     entry = _grants(tmp_path)
     result = select_named_dataset(

@@ -226,6 +226,84 @@ class TestProbeModels:
             resp = client.get("/api/onboarding/probe-ollama?include_models=true")
         return resp, FakeAsyncClient
 
+    @staticmethod
+    def _run(
+        client,
+        ps=None,
+        tags=None,
+        base_url="http://localhost:11434/v1/",
+        query="include_models=true&include_runtime=true",
+        reachable=True,
+    ):
+        FakeAsyncClient = _fake_async_client(None)
+        urls = []
+        async def async_get(self, url, **kwargs):
+            urls.append(url)
+            if url.endswith("/api/tags"):
+                return _FakeProbeResponse(
+                    payload=tags if tags is not None else {"models": [{"name": "listed-secret:7b"}]}
+                )
+            if url.endswith("/api/ps") and ps is not None:
+                return ps
+            raise AssertionError(url)
+        with patch.dict(os.environ, {"OLLAMA_BASE_URL": base_url}), \
+             patch.object(or_, "_probe_ollama", return_value=reachable), \
+             patch.object(FakeAsyncClient, "get", new=async_get), \
+             patch.object(or_.httpx, "AsyncClient", FakeAsyncClient):
+            resp = client.get(f"/api/onboarding/probe-ollama?{query}")
+        return resp, FakeAsyncClient, urls
+
+    @pytest.mark.parametrize(
+        "ps,expected",
+        [
+            (_FakeProbeResponse(payload={"models": [{"name": "running-secret:7b", "model": "running-secret:7b", "size": 123}]}), "running"),
+            (_FakeProbeResponse(payload={"models": []}), "idle"),
+            (_FakeProbeResponse(payload={"models": [{"name": "nomic-embed-text:latest"}]}), "idle"),
+            (_FakeProbeResponse(status_code=500, payload={"models": [{"name": "error-secret:1"}]}), "unknown"),
+            (_FakeProbeResponse(json_exc=ValueError("bad json")), "unknown"),
+            (_FakeProbeResponse(payload={"models": "not-a-list"}), "unknown"),
+            (_FakeProbeResponse(payload={"models": [{"name": ""}]}), "unknown"),
+            (_FakeProbeResponse(payload={"models": [{"name": 123}]}), "unknown"),
+            (_FakeProbeResponse(payload={"models": [{"name": "a-secret:1", "model": "b-secret:2"}]}), "unknown"),
+        ],
+        ids=["running", "empty", "nonchat", "http-error", "invalid-json", "invalid-list", "blank", "non-string", "ambiguous"],
+    )
+    def test_runtime_status(self, client, ps, expected):
+        resp, FakeAsyncClient, urls = self._run(client, ps=ps)
+        data = resp.json()["data"]
+        assert resp.status_code == 200
+        assert (data["model_status"], data["runtime_status"]) == ("available", expected)
+        assert urls == ["http://localhost:11434/api/tags", "http://localhost:11434/api/ps"]
+        assert FakeAsyncClient.instances[1].kwargs == {"timeout": 1.5, "follow_redirects": False}
+        assert all(n not in resp.text for n in ("listed-secret:7b", "running-secret:7b", "error-secret", "nomic-embed-text:latest", "a-secret", "b-secret"))
+
+    @pytest.mark.parametrize(
+        "kwargs,expected_urls,expected_data",
+        [
+            ({"reachable": False}, [], {"reachable": False, "model_status": "unavailable"}),
+            ({"tags": {"models": []}}, ["http://localhost:11434/api/tags"], {"model_status": "empty"}),
+            ({"query": "include_models=true"}, ["http://localhost:11434/api/tags"], {"model_status": "available"}),
+            ({"query": "include_runtime=true"}, [], {}),
+        ],
+        ids=["unavailable", "empty", "old-caller", "runtime-only"],
+    )
+    def test_skip_ps(self, client, kwargs, expected_urls, expected_data):
+        resp, FakeAsyncClient, urls = self._run(
+            client,
+            ps=_FakeProbeResponse(payload={"models": [{"name": "should-not-run:1"}]}),
+            **kwargs,
+        )
+        data = resp.json()["data"]
+        assert resp.status_code == 200
+        assert urls == expected_urls
+        for key, value in expected_data.items():
+            assert data[key] == value
+        if not expected_data:
+            assert "model_status" not in data
+        assert "runtime_status" not in data
+        assert len(FakeAsyncClient.instances) == (1 if expected_urls else 0)
+        assert all(n not in resp.text for n in ("listed-secret:7b", "should-not-run:1"))
+
     def test_models_available_uses_tags_path_and_no_redirects(self, client):
         resp, FakeAsyncClient = self._get(
             client,

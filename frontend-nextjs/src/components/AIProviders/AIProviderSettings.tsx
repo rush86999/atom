@@ -688,7 +688,6 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
   if (loading) {
     return (
       <div className={`ai-provider-settings ${className}`}>
-        <h2>AI Provider Settings</h2>
         <div className="loading">Loading AI provider status...</div>
       </div>
     );
@@ -703,7 +702,6 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
   if (error) {
     return (
       <div className={`ai-provider-settings ${className}`}>
-        <h2>AI Provider Settings</h2>
         <div className="error-message">
           {error}
           <button onClick={loadUserAPIKeyStatus} className="retry-btn">
@@ -716,12 +714,18 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
 
   return (
     <div className={`ai-provider-settings ${className}`}>
-      <h2>AI Provider Settings</h2>
+      <h2>Check a model for your work</h2>
       <p className="description">
-        Configure your own API keys for different AI providers. Each user brings
-        their own keys. A saved key is permission to store a credential; it is
-        not permission to send every request to that provider.
+        Choose one approved provider. Saving a key does not override policy.
+        Select Test Connection, then Run sample check if available. The sample
+        may use paid credits. If the answer is wrong, try another eligible model.
+        Review the first result on your own task before relying on it.
       </p>
+      {userStatus && (
+        <p className="mb-3 underline">
+          <a href="#provider-status">Go to provider checks</a>
+        </p>
+      )}
 
       <div className="summary-card provider-policy-section">
         <div className="provider-header">
@@ -989,7 +993,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
       </div>
 
       {userStatus && (
-        <div className="status-summary">
+        <div className="status-summary" id="provider-status">
           <div className="summary-card">
             <h3>Provider Status</h3>
             <div className="summary-stats">

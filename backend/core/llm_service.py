@@ -1458,6 +1458,7 @@ class LLMService:
         estimated_tokens: Optional[int] = None,
         workspace_id: Optional[str] = None,
         tenant_id: Optional[str] = None,
+        ranked_routes_only: bool = False,
     ):
         """
         Stream LLM responses token-by-token with automatic provider fallback.
@@ -1477,6 +1478,9 @@ class LLMService:
                 to every physical stream attempt so the durable usage ledger
                 attributes actual provider usage to the turn that caused it.
             db: Optional database session for governance tracking
+            ranked_routes_only: When True, disable the handler's unranked
+                catalogue sweep so only explicitly ranked routes are attempted.
+                Defaults to False, preserving the normal handler behaviour.
 
         Yields:
             Individual tokens as they arrive from the LLM
@@ -1522,6 +1526,12 @@ class LLMService:
             if model == "auto":
                 model = optimal_model
 
+        # Only constrain handler routing when the caller asked for ranked
+        # routes; the default handler call keeps its existing kwargs exactly.
+        extra_handler_kwargs = {}
+        if ranked_routes_only:
+            extra_handler_kwargs["_allow_ladder_sweep"] = False
+
         # Delegate to BYOKHandler's stream_completion
         async for token in handler.stream_completion(
             messages=messages,
@@ -1540,6 +1550,7 @@ class LLMService:
             # MEASURED input size so the streaming path can apply the same
             # dispatch-time window check the non-streaming path uses.
             estimated_tokens=estimated_tokens,
+            **extra_handler_kwargs,
         ):
             yield token
 

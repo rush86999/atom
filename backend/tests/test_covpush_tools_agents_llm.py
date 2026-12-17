@@ -1985,6 +1985,7 @@ class TestCognitiveTierServiceGaps:
         cr = MagicMock()
         cr.predict_cache_hit_probability = Mock(return_value=0.5)
         cr.calculate_effective_cost = Mock(side_effect=[0.002, 0.004])
+        cr.pricing_fetcher.material_rates.return_value = (0.004,0.004)
         svc._cache_router = cr
         cost = svc.calculate_request_cost("hello world", CognitiveTier.MICRO)
         assert cost["cache_discount"] > 0 and cost["cost_cents"] > 0
