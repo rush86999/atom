@@ -1041,7 +1041,7 @@ def _final_report_verdict(
         requested = (requested,)
 
     model_names = ("planner", "goal", "goal_waits", "alignment",
-                   "connected_reads")
+                   "connected_reads", "workflow_topics")
     requested_models = set(requested or ())
     requested_models.update(name for name in model_names if name in report)
     if run_all:
@@ -1152,6 +1152,193 @@ async def _run_connected_reads(
     return {"status": "passed" if passed else "failed", "cases": cases}
 
 
+def _workflow_topic_cases() -> List[Dict[str, Any]]:
+    return [
+        {
+            "id": "quote_review_request",
+            "message": (
+                "Please review the updated quote before it goes to the "
+                "customer."),
+            "topics": ["quote review", "service request"],
+            "expected": "quote review",
+        },
+        {
+            "id": "quote_review_meeting_quote_first",
+            "message": "Please move the quote review meeting to Friday.",
+            "topics": ["quote review", "service request"],
+            "expected": None,
+        },
+        {
+            "id": "quote_review_meeting_service_first",
+            "message": "Please move the quote review meeting to Friday.",
+            "topics": ["service request", "quote review"],
+            "expected": None,
+        },
+        {
+            "id": "equal_quote_and_service_urgency",
+            "message": (
+                "Please review quote Q19 and send someone to fix the conveyor. "
+                "Both tasks are equally urgent."),
+            "topics": ["quote review", "service request"],
+            "expected": None,
+        },
+        {
+            "id": "book_a_room",
+            "message": (
+                "Please reserve room Cedar for our training next Tuesday."),
+            "topics": ["room booking", "building maintenance"],
+            "expected": "room booking",
+        },
+        {
+            "id": "lost_bag_near_booking_desk",
+            "message": (
+                "I left my bag near the room booking desk. Has anyone "
+                "found it?"),
+            "topics": ["room booking", "building maintenance"],
+            "expected": None,
+        },
+    ]
+
+
+def _run_workflow_topics(
+    ollama_url: str, model: str, calls: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    from core import workflow_engine
+
+    endpoint = _loopback_ps_endpoint(ollama_url)
+    if endpoint is None:
+        return {
+            "consumer": "core.workflow_engine._classify_text_request",
+            "status": "failed",
+            "cases": [],
+            "error": "non-loopback Ollama URL",
+        }
+    split = urllib.parse.urlsplit(endpoint)
+    chat_url = urllib.parse.urlunsplit(
+        (split.scheme, split.netloc, "/api/chat", "", ""))
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _NoRedirect())
+    fixtures = _workflow_topic_cases()
+    results: List[Dict[str, Any]] = []
+
+    for case in fixtures:
+        started = time.time()
+        topics = list(case["topics"])
+        expected = case["expected"]
+        expected_result = {
+            "category": expected,
+            "matched": expected is not None,
+        }
+        record: Dict[str, Any] = {
+            "kind": "workflow_topics",
+            "case": case["id"],
+            "message": case["message"],
+            "topics": topics,
+            "expected": expected,
+            "requested_model": model,
+            "returned_model": None,
+            "result": None,
+            "status": "failed",
+            "seconds": 0.0,
+            "error": None,
+        }
+        try:
+            messages, normalized_categories, request_error = (
+                workflow_engine._classify_text_request(
+                    {"text": case["message"], "categories": topics}
+                )
+            )
+        except Exception:
+            record["error"] = "classification request failed"
+            record["seconds"] = round(time.time() - started, 2)
+            calls.append(record)
+            results.append(record)
+            continue
+        if (
+            request_error is not None
+            or not isinstance(messages, list)
+            or not messages
+        ):
+            record["error"] = "classification request failed"
+            record["seconds"] = round(time.time() - started, 2)
+            calls.append(record)
+            results.append(record)
+            continue
+
+        body = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+            "format": "json",
+            "keep_alive": "60s",
+            "options": {
+                "temperature": 0,
+                "num_predict": 64,
+                "num_ctx": OLLAMA_CONTEXT_WINDOW,
+            },
+        }
+        try:
+            request = urllib.request.Request(
+                chat_url,
+                data=json.dumps(body).encode("utf-8"),
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+            )
+            with opener.open(request, timeout=45.0) as response:
+                if response.status != 200:
+                    raise RuntimeError("transport failure")
+                raw_response = response.read(1_000_000)
+        except Exception:
+            record["error"] = "transport failure"
+            record["seconds"] = round(time.time() - started, 2)
+            calls.append(record)
+            results.append(record)
+            break
+
+        try:
+            payload = json.loads(raw_response.decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("invalid payload")
+            returned_model = payload.get("model")
+            record["returned_model"] = returned_model
+            message = payload.get("message")
+            if not isinstance(message, dict):
+                raise ValueError("invalid message")
+            content = message.get("content")
+            if not isinstance(content, str):
+                raise ValueError("invalid content")
+            result, _reason, parse_error = (
+                workflow_engine._parse_classify_output(
+                    content, normalized_categories
+                )
+            )
+        except Exception:
+            record["error"] = "classification failed"
+        else:
+            record["result"] = result
+            passed = (
+                parse_error is None
+                and returned_model == model
+                and result == expected_result
+            )
+            record["status"] = "passed" if passed else "failed"
+        record["seconds"] = round(time.time() - started, 2)
+        calls.append(record)
+        results.append(record)
+
+    passed = (
+        len(results) == len(fixtures)
+        and all(item.get("status") == "passed" for item in results))
+    return {
+        "consumer": "core.workflow_engine._classify_text_request",
+        "status": "passed" if passed else "failed",
+        "cases": results,
+    }
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ollama-url", default=os.getenv(
@@ -1166,6 +1353,8 @@ async def main() -> int:
                         help="opt in to the five synthetic WAIT fixtures")
     parser.add_argument("--connected-reads", action="store_true",
                         help="opt in to the two connected-read fixtures")
+    parser.add_argument("--workflow-topics", action="store_true",
+                        help="opt in to the six synthetic workflow-topic fixtures")
     parser.add_argument("--alignment", action="store_true")
     parser.add_argument("--failure-controls", action="store_true")
     parser.add_argument("--all", action="store_true")
@@ -1173,7 +1362,8 @@ async def main() -> int:
     args = parser.parse_args()
     run_all = args.all or not any(
         (args.planner, args.goal, args.goal_waits, args.alignment,
-         args.failure_controls, args.connected_reads))
+         args.failure_controls, args.connected_reads,
+         args.workflow_topics))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     report: Dict[str, Any] = {
@@ -1237,6 +1427,9 @@ async def main() -> int:
     if args.connected_reads:
         report["connected_reads"] = await _run_connected_reads(
             service, args.model, calls)
+    if args.workflow_topics:
+        report["workflow_topics"] = _run_workflow_topics(
+            args.ollama_url, args.model, calls)
     if run_all or args.alignment:
         report["alignment"] = await _run_alignment(
             service, args.model, calls)
@@ -1251,6 +1444,7 @@ async def main() -> int:
                 ("goal", run_all or args.goal),
                 ("goal_waits", args.goal_waits),
                 ("connected_reads", args.connected_reads),
+                ("workflow_topics", args.workflow_topics),
                 ("alignment", run_all or args.alignment),
             ) if selected
         ],

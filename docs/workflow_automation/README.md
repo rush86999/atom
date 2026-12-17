@@ -60,6 +60,24 @@ unmatched path to a person who can split the work. A model can still choose
 the wrong category, so check **Step Results** and keep approval on for
 consequential actions.
 
+### Run a local workflow-topic benchmark
+
+Start with an installed local model that is loaded with a context window
+of at least 16,384 tokens. Run the check from the repository root.
+
+```bash
+out=$(mktemp -d)
+PYTHONPATH=backend backend/venv/bin/python scripts/acceptance/local_model_qualification.py \
+  --workflow-topics --ollama-url http://127.0.0.1:11434/v1 \
+  --model qwen2.5-coder:14b --out "$out"
+cat "$out/report.json"
+```
+
+Use your installed model name. A pass requires all six synthetic cases to
+return the expected category or abstention and the requested model identity.
+This uses Atom's topic prompt and parser. Check the actual workflow branch
+and approval separately before connecting actions.
+
 ### Send only one topic to a particular action
 
 The starter sends **both billing and support** to **Topic matched**.
