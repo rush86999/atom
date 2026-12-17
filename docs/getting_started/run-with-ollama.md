@@ -335,6 +335,21 @@ work it cannot reliably complete.
    model. Keep the instructions and input identical. Use fictional data in a
    workspace with no connected business apps.
 
+### Verify the step after a mentor answers
+
+Try a fictional assignment that needs a missing term. Supply the term,
+then reopen the assignment and check that the next operation actually
+ran. For a quote, verify the calculation, currency, source reference and
+downloadable draft. Compare the subtotal, freight and total separately.
+A revised subtotal can equal an earlier total.
+
+A model may say it will revise a plan without specifying any work.
+Atom rejects an empty revision. If the correction attempt cannot produce
+a usable plan, check the last completed step before retrying. Keep the
+assignment under review. Test another permitted model on the same sample
+and check which model handled the follow-up. A successful connection or
+first answer alone does not qualify the whole task.
+
 ### Check a correction and a missing fact
 
 After **Sample passed**, open **Try a task before delegating** in setup

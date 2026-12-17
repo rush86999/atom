@@ -495,6 +495,13 @@ def _adaptation_errors(
             "effect"]
     if normalized.decision != "replan":
         return []
+    if normalized.work_request is None and not (
+            normalized.step_ids or normalized.facts or
+            normalized.new_steps or normalized.update_steps):
+        return [
+            "replan must make a real change: supply a complete typed "
+            "work_request for a ready operation, or choose clarify and ask "
+            "for one specific missing fact"]
     if normalized.work_request is not None:
         operation = str(getattr(
             normalized.work_request, "operation", "") or "")

@@ -445,9 +445,16 @@ def test_new_source_version_triggers_model_chosen_reassessment(
         for row in table.rows:
             third_text += "\n" + " | ".join(
                 cell.text for cell in row.cells)
+    third_lines = third_text.splitlines()
     assert "185.00" in third_text, third_text
     assert "100.00" in third_text and "60.00" in third_text, third_text
-    assert "165.00" not in third_text, third_text
+    assert third_lines.count("Subtotal | 165.00 USD") == 1, third_text
+    assert third_lines.count("Total | 185.00 USD") == 1, third_text
+    assert third_lines.count("Freight | 20.00 USD") == 1, third_text
+    assert third_lines.count("Tax amount | 0.00 USD") == 1, third_text
+    assert sum(
+        line.endswith("= 185.00 USD") for line in third_lines) == 1, third_text
+    assert third_text.count("165.00") == 1, third_text
     assert "105.00" not in third_text, third_text
 
     # Re-adding the third version is still idempotent: same steps/operations

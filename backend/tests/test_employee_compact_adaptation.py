@@ -482,7 +482,31 @@ def test_quote_after_exact_receiving_question_is_recorded(open_operations, allow
         assert errors and "before unrelated work" in errors[0]
 
 
-def test_compact_quote_expands_to_the_existing_typed_request(monkeypatch):
+@pytest.mark.parametrize(
+    ("empty_first", "first_response"),
+    [
+        pytest.param(False, None, id="normal"),
+        pytest.param(
+            True,
+            {
+                "decision": "replan",
+                "reason": "The quote is ready to prepare.",
+            },
+            id="empty_replan_with_reason",
+        ),
+        pytest.param(
+            True,
+            {
+                "decision": "replan",
+                "reason": "The quote is ready to prepare.",
+                "observation_ids": ["waiting-1"],
+            },
+            id="empty_replan_with_reason_and_observation_id",
+        ),
+    ],
+)
+def test_compact_quote_expands_to_the_existing_typed_request(
+        monkeypatch, empty_first, first_response):
     context = {
         "objective": "Quote the price list while the receiving record is owed",
         "identity": {"workspace_id": "ws-1", "tenant_id": "tenant-1"},
@@ -522,8 +546,12 @@ def test_compact_quote_expands_to_the_existing_typed_request(monkeypatch):
         }],
         "business_requirements": [],
     }
+    calls = []
 
     async def fake_pinned(_llm, *, response_model, **_kwargs):
+        calls.append(1)
+        if empty_first and len(calls) == 1:
+            return response_model.model_validate(first_response)
         return response_model.model_validate({
             "decision": "replan",
             "work_request": {
@@ -549,6 +577,11 @@ def test_compact_quote_expands_to_the_existing_typed_request(monkeypatch):
             "observation_id": "waiting-1", "kind": "waiting_state",
             "step_id": "await"}],
         assignment=_quote_assignment(), llm_service=FakeLLM()))
+    if empty_first:
+        assert len(calls) == 2, result
+        assert result["repair"]["recovered"] is True, result
+    else:
+        assert len(calls) == 1, result
     assert result["source"] == "model_compact", result
     request = result["proposal"]["work_request"]
     assert request["operation"] == "quote_calculation"
