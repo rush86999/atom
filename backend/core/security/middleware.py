@@ -276,6 +276,11 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+_WORKFLOW_SOURCE_NOTIFICATION_PATH = re.compile(
+    r"/api/v1/workflows/event-sources/[^/]+/notifications"
+)
+
+
 class CSRFProtectionMiddleware(BaseHTTPMiddleware):
     """
     Distributed CSRF protection middleware.
@@ -317,6 +322,15 @@ class CSRFProtectionMiddleware(BaseHTTPMiddleware):
         # this an EXACT path match (never a /api/menubar/ prefix): every other
         # companion route keeps the normal CSRF check.
         if request.url.path.rstrip("/") in {"/api/menubar/auth/login"}:
+            return await call_next(request)
+
+        # Provider callbacks verify a stored registration at the receiver and
+        # do not authenticate with a browser session. Enrollment and recovery
+        # still require the normal authentication and CSRF checks.
+        if (
+            request.method == "POST"
+            and _WORKFLOW_SOURCE_NOTIFICATION_PATH.fullmatch(request.url.path)
+        ):
             return await call_next(request)
 
         # Bypass CSRF validation during pytest execution. pytest sets
