@@ -1083,6 +1083,12 @@ function QuantityGuidanceAudit({
   );
 }
 
+const REVIEW_DECISION_LABELS = new Map([
+  ["accept", "Accepted"],
+  ["reject", "Rejected"],
+  ["accept_failure", "Failure accepted"],
+]);
+
 function RecordedReview({
   disposition,
   operationId,
@@ -1096,8 +1102,7 @@ function RecordedReview({
       data-testid={`assignment-read-disposition-${operationId}`}
     >
       <p className="font-medium">
-        Review recorded · Decision: {disposition.decision}
-        {disposition.decision === "accept_failure" ? " (failure accepted)" : ""}
+        Review recorded · Decision: {REVIEW_DECISION_LABELS.get(disposition.decision) ?? disposition.decision}
       </p>
       <p className="whitespace-pre-wrap">{disposition.note}</p>
       {disposition.reviewer_id || disposition.at ? (
@@ -6023,10 +6028,11 @@ export function AssignmentPanel({
             const isCurrentBill = currentBillOperation !== null;
             const billArithmetic = currentBillOperation ? reviewArithmeticDetails(currentBillOperation) : null;
             const billSources = currentBillOperation ? validatedReviewSources(currentBillOperation) : null;
+            const billReviewState = existingReview ? "reviewed" : "needs review";
             const reviewHeading = billArithmetic
-              ? `Bill line ${billArithmetic.line} needs review`
+              ? `Bill line ${billArithmetic.line} ${billReviewState}`
               : isCurrentBill
-                ? "Supplier bill needs review"
+                ? `Supplier bill ${billReviewState}`
                 : "Check source records";
             const recordActionLabel = isCurrentBill ? "Record reviewer decision" : "Record review";
             const sourceLabel = (source: { kind: string }) =>

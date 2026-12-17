@@ -7049,7 +7049,7 @@ test("records a required bounded review note separately from a recheck", async (
   const summary = await screen.findByText(/Read history \(1\)/);
   await userEvent.setup().click(summary);
   const history = summary.closest("details")!;
-  expect(history).toHaveTextContent("Review recorded · Decision: accept_failure (failure accepted)");
+  expect(history).toHaveTextContent("Review recorded · Decision: Failure accepted");
   expect(within(history).getByText("Bill line 2 remains unmatched; reviewed and accepted.")).toBeVisible();
   expect(within(history).getByText("reviewer-7")).toBeVisible();
   expect(within(history).getByText("2026-12-14T09:30:00Z")).toBeVisible();
@@ -7091,7 +7091,7 @@ test("renders an existing review disposition in Read history without a duplicate
   await userEvent.setup().click(summary);
   const history = summary.closest("details")!;
   const recorded = within(history).getByTestId("assignment-read-disposition-attempt-one");
-  expect(recorded).toHaveTextContent("Review recorded · Decision: accept_failure (failure accepted)");
+  expect(recorded).toHaveTextContent("Review recorded · Decision: Failure accepted");
   expect(recorded).toHaveTextContent("Reviewed: the original bill remains unmatched.");
   expect(recorded).toHaveTextContent("reviewer-9");
   expect(recorded).toHaveTextContent("2026-12-14T10:00:00Z");
