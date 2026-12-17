@@ -1098,6 +1098,8 @@ Return JSON matching the TaskAnalysis schema."""
         if requested_domains:
             _recruitment_kwargs["requested_domains"] = list(
                 requested_domains)
+            _recruitment_kwargs["context"]["task_complexity"] = (
+                task_analysis.get("complexity"))
         recruitment_result = (
             await self.recruitment_intelligence.orchestrate_recruitment(
                 **_recruitment_kwargs))
