@@ -179,6 +179,96 @@ def _row(scratch, *, tenant, workspace, status="running"):
     return exec_id
 
 
+def test_cancelled_execution_scoped_cleanup(scratch, monkeypatch):
+    from core.models import ChainLink, DelegationChain
+
+    tenant, workspace = "tenant-1", "ws-1"
+    exec_id = _row(scratch, tenant=tenant, workspace=workspace)
+    other_exec_id = _row(scratch, tenant=tenant, workspace=workspace)
+    with scratch() as db:
+        for chain_id, root_execution_id, status, metadata in (
+            ("chain-active", exec_id, "active",
+             {"workspace_id": workspace, "note": "keep"}),
+            ("chain-foreign", exec_id, "active",
+             {"workspace_id": "ws-foreign", "note": "keep"}),
+            ("chain-other-exec", other_exec_id, "active",
+             {"workspace_id": workspace, "note": "keep"}),
+            ("chain-terminal", exec_id, "completed",
+             {"workspace_id": workspace, "note": "keep"}),
+        ):
+            db.add(DelegationChain(
+                id=chain_id,
+                tenant_id=tenant,
+                root_agent_id="atom_main",
+                root_execution_id=root_execution_id,
+                status=status,
+                metadata_json=metadata,
+            ))
+        for index, (link_id, chain_id, status) in enumerate((
+            ("link-active-pending", "chain-active", "pending"),
+            ("link-active-in-progress", "chain-active", "in_progress"),
+            ("link-active-completed", "chain-active", "completed"),
+            ("link-foreign", "chain-foreign", "pending"),
+            ("link-other-exec", "chain-other-exec", "pending"),
+            ("link-terminal", "chain-terminal", "pending"),
+        )):
+            db.add(ChainLink(
+                id=link_id,
+                chain_id=chain_id,
+                parent_agent_id="atom_main",
+                child_agent_id=f"child-{index}",
+                task_description=f"task-{index}",
+                link_order=index,
+                status=status,
+            ))
+        db.commit()
+
+    monkeypatch.setattr(ama, "SessionLocal", scratch)
+    agent = _cancelled_agent(tenant=tenant, workspace=workspace)
+    assert agent._finalize_cancelled_execution(
+        exec_id, reason="operator_cancel") is True
+
+    with scratch() as db:
+        assert db.query(AgentExecution).filter(
+            AgentExecution.id == exec_id).one().status == "cancelled"
+
+        active_chain = db.query(DelegationChain).filter(
+            DelegationChain.id == "chain-active").one()
+        assert active_chain.status == "cancelled"
+        assert active_chain.completed_at is not None
+        assert active_chain.metadata_json == {
+            "workspace_id": workspace, "note": "keep"}
+
+        for link_id in ("link-active-pending", "link-active-in-progress"):
+            link = db.query(ChainLink).filter(ChainLink.id == link_id).one()
+            assert link.status == "failed"
+            assert link.completed_at is not None
+            assert "cancellation" in link.error_message.lower()
+            assert "exact effects unknown" in link.error_message.lower()
+            assert "no automatic retry" in link.error_message.lower()
+
+        completed_link = db.query(ChainLink).filter(
+            ChainLink.id == "link-active-completed").one()
+        assert completed_link.status == "completed"
+        assert completed_link.completed_at is None
+        assert completed_link.error_message is None
+
+        for chain_id, link_id, expected_chain_status in (
+            ("chain-foreign", "link-foreign", "active"),
+            ("chain-other-exec", "link-other-exec", "active"),
+            ("chain-terminal", "link-terminal", "completed"),
+        ):
+            chain = db.query(DelegationChain).filter(
+                DelegationChain.id == chain_id).one()
+            assert chain.status == expected_chain_status
+            assert chain.completed_at is None
+            assert chain.metadata_json["note"] == "keep"
+            link = db.query(ChainLink).filter(ChainLink.id == link_id).one()
+            assert link.status == "pending"
+            assert link.completed_at is None
+            assert link.error_message is None
+
+
 def test_cancel_scope_rejects_same_tenant_different_workspace(scratch):
     exec_id = _row(scratch, tenant="tenant-1", workspace="ws-other")
     agent = _cancelled_agent(tenant="tenant-1", workspace="ws-1")

@@ -60,6 +60,128 @@ def test_context_is_bounded_and_excludes_paths():
     assert context["identity"]["execution_owner"] == "assignment"
 
 
+def _price_quote_context():
+    context = _context()
+    context["quote_lines"] = [{
+        "item_id": "SKU-1",
+        "price_basis": "list",
+        "unit": "ea",
+        "quantity": "1",
+        "pack_size": "1",
+        "currency": "USD",
+    }]
+    context["confirmed_price_currency"] = "USD"
+    context["authorized_actions"] = ["retrieve"]
+    context["unread_sources"] = [{
+        "source_id": "fixture:price-book.xlsx",
+        "kind": "workbook",
+        "read": False,
+    }]
+    context["evidence_results"] = []
+    context["waiting"] = None
+    context["connected_read_answer"] = None
+    return context
+
+
+def _clarification_only_proposal():
+    return {
+        "proposal_kind": "clarification",
+        "evidence_reads": [],
+        "clarification": {
+            "question": "Please restate the price basis from quote_lines.",
+        },
+    }
+
+
+def test_clarification_only_restating_supplied_quote_is_rejected():
+    result = validate_employee_proposal(
+        _clarification_only_proposal(), _price_quote_context())
+    assert result["valid"] is False
+    assert any("workbook" in error for error in result["errors"])
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        pytest.param(
+            lambda c: c.update(quote_lines=[]), id="empty_quote_lines"),
+        pytest.param(
+            lambda c: c.update(confirmed_price_currency=None),
+            id="no_confirmed_price_currency"),
+        pytest.param(
+            lambda c: c.update(authorized_actions=["inventory.get_item"]),
+            id="retrieve_not_authorized"),
+        pytest.param(
+            lambda c: c.update(sources=[]), id="no_sources"),
+        pytest.param(
+            lambda c: c.update(
+                sources=list(c["sources"]) + [
+                    dict(c["sources"][0], source_id="fixture:other")]),
+            id="multiple_sources"),
+        pytest.param(
+            lambda c: c.update(unread_sources=[]), id="no_unread_sources"),
+        pytest.param(
+            lambda c: c.update(
+                unread_sources=list(c["unread_sources"]) + [
+                    dict(c["unread_sources"][0], source_id="fixture:other")]),
+            id="multiple_unread_sources"),
+        pytest.param(
+            lambda c: c["unread_sources"][0].update(
+                source_id="fixture:other"),
+            id="mismatched_source_id"),
+        pytest.param(
+            lambda c: (
+                c["sources"][0].update(source_id=""),
+                c["unread_sources"][0].update(source_id=""),
+            ),
+            id="empty_source_id"),
+        pytest.param(
+            lambda c: (
+                c["sources"][0].update(kind="table"),
+                c["unread_sources"][0].update(kind="table"),
+            ),
+            id="not_workbook"),
+        pytest.param(
+            lambda c: c["sources"][0].update(read=True),
+            id="source_already_read"),
+        pytest.param(
+            lambda c: c["unread_sources"][0].update(read=True),
+            id="unread_source_marked_read"),
+        pytest.param(
+            lambda c: c.update(evidence_results=[{"fact": "price"}]),
+            id="has_evidence_results"),
+        pytest.param(
+            lambda c: c.update(waiting={"kind": "approval"}), id="waiting"),
+        pytest.param(
+            lambda c: c.update(connected_read_answer={"text": "read"}),
+            id="connected_read_answer"),
+    ],
+)
+def test_clarification_only_restatement_allowed_outside_fallback_gate(mutate):
+    context = _price_quote_context()
+    mutate(context)
+    result = validate_employee_proposal(
+        _clarification_only_proposal(), context)
+    assert result["valid"] is True, result["errors"]
+
+
+def test_combined_evidence_and_clarification_is_preserved():
+    result = validate_employee_proposal(
+        {
+            "proposal_kind": "evidence_and_clarification",
+            "evidence_reads": [{
+                "step_id": "read-1",
+                "source_id": "fixture:price-book.xlsx",
+            }],
+            "clarification": {
+                "question": "Which quote line should be used?",
+            },
+        },
+        _price_quote_context(),
+    )
+    assert result["valid"] is True, result["errors"]
+
+
 def test_valid_evidence_and_clarification_proposal():
     context = _context()
     checked = validate_employee_proposal({

@@ -34,6 +34,7 @@ from core.llm.cache_aware_router import CacheAwareRouter
 from core.llm.cognitive_tier_service import CognitiveTierService
 from core.llm.cognitive_tier_system import CognitiveTier
 from core.llm.provider_rate_limits import ProviderRateTracker
+from core.dynamic_pricing_fetcher import DynamicPricingFetcher
 
 
 class FakePricingFetcher:
@@ -49,6 +50,10 @@ class FakePricingFetcher:
             if cached.lower() == name.lower():
                 return pricing
         return None
+
+    @classmethod
+    def material_rates(cls, pricing):
+        return DynamicPricingFetcher.material_rates(pricing)
 
     def get_model_capabilities(self, name):
         entry = self.pricing_cache.get(name, {})
@@ -171,6 +176,65 @@ class TestCacheProbabilityKwarg:
         assert effective_kwargs.get("cache_hit_probability") == 0.2
         # "full cost" baseline must be the 0% cached price, not the 50% default.
         assert full_kwargs.get("cache_hit_probability") == 0.0
+
+    def test_request_cost_uses_material_output_rate_for_estimate(self):
+        prompt = "a" * 2000  # 500 estimated input tokens
+        service, router, model = self._make_service(prompt=prompt)
+        for key in router.cache_hit_history:
+            router.cache_hit_history[key] = [0, 10]
+        entry = _entry("openai", cost=1e-5)
+        entry["output_cost_per_token"] = 3e-5
+        router.pricing_fetcher.pricing_cache[model] = entry
+
+        result = service.calculate_request_cost(prompt, CognitiveTier.MICRO, model=model)
+
+        assert result["estimated_tokens"] == 500
+        assert result["effective_cost"] == pytest.approx(2e-5)
+        assert result["cost_cents"] == pytest.approx(3.5)
+
+    def test_zero_per_request_cap_is_enforced(self):
+        service, router, model = self._make_service()
+        preference = Mock()
+        preference.max_cost_per_request_cents = 0
+        preference.monthly_budget_cents = None
+        with patch.object(service, "get_workspace_preference", return_value=preference):
+            assert service.check_budget_constraint(0.0) is True
+            assert service.check_budget_constraint(0.01) is False
+
+        preference.max_cost_per_request_cents = None
+        with patch.object(service, "get_workspace_preference", return_value=preference):
+            assert service.check_budget_constraint(0.01) is True
+
+    def test_request_cost_unknown_rates_stay_infinite_not_zero(self):
+        service, router, model = self._make_service()
+        router.pricing_fetcher.pricing_cache.pop(model, None)
+
+        result = service.calculate_request_cost("short prompt", CognitiveTier.MICRO, model=model)
+
+        assert result["cost_cents"] == float("inf")
+        assert result["effective_cost"] == float("inf")
+        assert result["full_cost"] == float("inf")
+        assert result["cache_discount"] == 0.0
+
+    def test_request_cost_zero_material_rates_are_preserved(self):
+        service, router, model = self._make_service()
+        router.pricing_fetcher.pricing_cache[model] = _entry("openai", cost=0.0)
+
+        result = service.calculate_request_cost("short prompt", CognitiveTier.MICRO, model=model)
+
+        assert result["cost_cents"] == 0.0
+        assert result["effective_cost"] == 0.0
+        assert result["full_cost"] == 0.0
+        assert result["cache_discount"] == 0.0
+
+    def test_short_prompt_estimates_one_token_and_empty_prompt_zero(self):
+        service, router, model = self._make_service()
+        short = service.calculate_request_cost("hi", CognitiveTier.MICRO, model=model)
+        empty = service.calculate_request_cost("", CognitiveTier.MICRO, model=model)
+
+        assert short["estimated_tokens"] == 1
+        assert empty["estimated_tokens"] == 0
+        assert empty["cost_cents"] == 0.0
 
 
 # ============================================================================

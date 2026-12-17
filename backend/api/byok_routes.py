@@ -1674,6 +1674,7 @@ def _catalogue_starter_suggestion(
     workspace_id: str,
     tenant_id: str,
     policy_revision: Any,
+    handler: Any,
 ) -> List[str]:
     from core.benchmarks import MODEL_QUALITY_SCORES
     from core.llm.capability_profiles import (
@@ -1682,9 +1683,11 @@ def _catalogue_starter_suggestion(
         select_profile_candidates,
     )
 
+    handler._refresh_excluded_cache()
     if not isinstance(MODEL_QUALITY_SCORES, Mapping):
         return []
-    excluded_ids = catalogue.get("excluded_ids", set())
+    excluded_ids = set(catalogue.get("excluded_ids", ()) or ())
+    excluded_ids.update(getattr(handler, "excluded_models", ()) or ())
     candidates: List[Dict[str, Any]] = []
     for index, model_id in enumerate(catalogue.get("ids", [])):
         if model_id in excluded_ids:
@@ -1733,6 +1736,14 @@ def _catalogue_starter_suggestion(
         return []
     eligible_models = {candidate["model"] for candidate in candidates}
     suggestions: List[str] = []
+    benched_cache: Dict[str, bool] = {}
+
+    def _is_benched(model: str) -> bool:
+        if model not in benched_cache:
+            benched_cache[model] = bool(
+                handler._fabrication_benched(provider_id, model))
+        return benched_cache[model]
+
     # Passing measured evidence outranks prior-only routes; select's quality
     # ordering and stable catalogue order break ties within each group.
     for candidate in ranked:
@@ -1741,18 +1752,26 @@ def _catalogue_starter_suggestion(
                 and candidate.get("expected_success") is not None
                 and candidate.get("evidence_state") == "measured"):
             value = str(model)
-            if value not in suggestions:
-                suggestions.append(value)
-                if len(suggestions) == 2:
-                    return suggestions
+            if value in suggestions:
+                continue
+            if _is_benched(value):
+                continue
+            suggestions.append(value)
+            if len(suggestions) == 2:
+                return suggestions
     for candidate in ranked:
         if len(suggestions) == 2:
             break
         model = candidate.get("model")
         if model in eligible_models:
             value = str(model)
-            if value not in suggestions:
-                suggestions.append(value)
+            if value in suggestions:
+                continue
+            if _is_benched(value):
+                continue
+            suggestions.append(value)
+            if len(suggestions) == 2:
+                break
     return suggestions
 
 
@@ -1845,6 +1864,7 @@ async def test_provider_key(
                         workspace_id=str(workspace_id),
                         tenant_id=str(tenant_id),
                         policy_revision=revision if revision is not None else "",
+                        handler=handler,
                     )
                     if suggestions:
                         result["starter_suggestion"] = suggestions[0]

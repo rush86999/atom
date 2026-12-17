@@ -543,6 +543,28 @@ def test_no_event_prompt_keeps_normal_wait_guidance_without_wake_block():
     assert "Include every stated correlation field together" in prompt
 
 
+def test_no_event_prompt_defines_general_decision_priority():
+    prompt = _router_prompt(**_router_context())
+
+    wait = prompt.index("WAIT before ADVANCE even if the prior step succeeded")
+    ask = prompt.index(
+        "ASK_HUMAN regardless of an empty remaining plan or autonomy"
+    )
+    advance = prompt.index(
+        "ADVANCE with target_step null only when prerequisites are satisfied"
+    )
+    replan = prompt.index("Only REPLAN for evidence requiring changed steps")
+    assert wait < ask < advance < replan
+    assert (
+        "short or empty remaining list alone never warrants REPLAN"
+        in prompt
+    )
+    assert "top-level new_plan" in prompt
+    assert "never in parameter_updates" in prompt
+    assert "copy exact field names as well as values" in prompt
+    assert "no added suffixes or synonyms" in prompt
+
+
 def _json_after_heading(prompt, heading):
     section = prompt[prompt.index(heading):].split("\n\n", 1)[0]
     if section.startswith(f"{heading} "):

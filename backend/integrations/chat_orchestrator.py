@@ -1742,6 +1742,34 @@ def _references_conversation(message: str) -> bool:
     return bool(message) and bool(_CONVERSATION_REF_RE.search(message))
 
 
+def _prior_user_context_for_verification(message: str, history) -> str | None:
+    """Return the latest eligible prior user message for this verification."""
+    if not isinstance(message, str) or not _references_conversation(message):
+        return None
+    from core.chat_tool_planner import explicit_prior_inputs_excluded
+    if explicit_prior_inputs_excluded(message) or not isinstance(history, list):
+        return None
+    current = message.strip()
+    for row in reversed(history[-6:]):
+        if not isinstance(row, dict):
+            return None
+        role = row.get("role")
+        if role == "assistant":
+            continue
+        if role not in (None, "user") or row.get("error"):
+            return None
+        user_text = row.get("message")
+        if not isinstance(user_text, str):
+            return None
+        text = user_text.strip()
+        if not text:
+            continue
+        if text == current or len(text) > 1500:
+            return None
+        return text
+    return None
+
+
 # Approval phrases ("go ahead", "proceed", "yes do it") mean EXECUTE the
 # resolved action now — without this, reply models loop on proposing
 # instead of producing (observed live 2026-09-01: three consecutive
@@ -31369,6 +31397,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         agent_id=agent_id,
                         enforce=(_vpm == "enforce"),
                         user_context=message,
+                        prior_user_context=_prior_user_context_for_verification(message, history),
                     ))
                     if _verdict.get("ran"):
                         logger.info(
@@ -31461,6 +31490,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                     agent_id=agent_id,
                                     enforce=True,
                                     user_context=message,
+                                    prior_user_context=_prior_user_context_for_verification(message, history),
                                 ))
                                 if not _verdict2.get("ran") or not _verdict2.get("grounded"):
                                     _content += (
@@ -36314,6 +36344,11 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         unknown fleet identity stays unknown.
         """
         main_message = ai_response["content"]
+        interrupted = self._interrupted_agent_response(feature_responses)
+        if interrupted is not None:
+            main_message = self._interrupted_agent_text(interrupted)
+            ai_response = {"content": main_message, "success": False}
+            return (main_message, ai_response, None, None, None)
         agent_done = self._completed_agent_message(feature_responses)
         used_model = None
         used_provider = None
@@ -36366,6 +36401,33 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         return None
 
     @staticmethod
+    def _interrupted_agent_response(
+            feature_responses: Dict[FeatureType, Any]):
+        """The admitted, handled, terminal partial AGENT interruption."""
+        if not isinstance(feature_responses, dict):
+            return None
+        response = feature_responses.get(FeatureType.AGENT)
+        if (isinstance(response, dict)
+                and response.get("success") is False
+                and response.get("handled") is True
+                and response.get("terminal") is True
+                and response.get("outcome") == "partial"
+                and (response.get("failure_reason")
+                     == "agent_execution_interrupted"
+                     or response.get("error_code")
+                     == "agent_execution_interrupted")):
+            return response
+        return None
+
+    @staticmethod
+    def _interrupted_agent_text(response: Dict[str, Any]) -> str:
+        text = _validated_final_text(response.get("message"))
+        if text is not None and str(text).strip():
+            return text
+        return ("The agent run did not finish. No further automatic work "
+                "will run and the exact progress is unknown.")
+
+    @staticmethod
     def _completed_agent_message(feature_responses: Dict[FeatureType, Any]):
         """Return a completed/terminal AGENT response, or None.
 
@@ -36406,6 +36468,10 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         if FeatureType.AGENT in feature_responses:
             agent_resp = feature_responses[FeatureType.AGENT]
             if isinstance(agent_resp, dict):
+                interrupted = ChatOrchestrator._interrupted_agent_response(
+                    feature_responses)
+                if interrupted is not None:
+                    return ChatOrchestrator._interrupted_agent_text(interrupted)
                 agent_text = _validated_final_text(agent_resp.get("message"))
                 if agent_text is not None:
                     return agent_text

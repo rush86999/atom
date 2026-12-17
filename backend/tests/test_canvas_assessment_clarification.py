@@ -628,8 +628,19 @@ def test_canvas_prompt_requires_specific_gap_clarifications(
     assert "mandated REVIEW" in system
     assert "external action recommendation" in system
     assert "leave `unresolved_requirements` empty" in system
+    assert "In each `unresolved_requirements` entry" in system
+    assert "precise missing fact or rule" in system
+    assert "briefly explain which policy decision it affects" in system
+    assert (
+        "plain language a mentor can answer without opening `basis`" in system)
+    assert "same field and policy terms as `basis`" in system
+    assert (
+        "never guess an answer or imply a policy the source does not teach"
+        in system)
     assert "Synthetic example:" in system
     assert (
-        "`unresolved_requirements`: [\"Confirm the missing inspection date "
-        "or the policy for blank inspection dates.\"]" in system)
+        "`unresolved_requirements`: [\"What is the inspection date, or what "
+        "rule applies to blank inspection dates? Without it, the service "
+        "record must stay under review.\"]"
+        in system)
     assert "`unresolved_requirements`: []." in system

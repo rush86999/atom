@@ -1343,6 +1343,60 @@ def test_plain_text_success_stamps_the_served_route(monkeypatch):
     assert len(provider.calls) == 1
 
 
+@pytest.mark.parametrize(
+    "disable_reasoning,provider_id,model,endpoint,unsupported,expected_extra_body",
+    [
+        (True, "opencode-go", "deepseek-v4.1-flash",
+         "https://opencode.ai/inference/go/openai/v1", False,
+         {"thinking": {"type": "disabled"}}),
+        (None, "opencode-go", "deepseek-v4.1-flash",
+         "https://opencode.ai/inference/go/openai/v1", False, None),
+        (True, "opencode-go", "deepseek-v4.1-flash",
+         "https://opencode.ai/inference/go/openai/v2", False, None),
+        (True, "opencode-go", "deepseek-v4.1",
+         "https://opencode.ai/inference/go/openai/v1", False, None),
+        (True, "other-provider", "deepseek-v4.1-flash",
+         "https://opencode.ai/inference/go/openai/v1", False, None),
+        (True, "opencode-go", "deepseek-v4.1-flash",
+         "https://opencode.ai/inference/go/openai/v1", True, None),
+    ],
+)
+def test_disable_reasoning_payload_only_for_attested_plain_go_route(
+    monkeypatch, disable_reasoning, provider_id, model, endpoint,
+    unsupported, expected_extra_body,
+):
+    provider = _FakeTextProvider(provider_id, model, content="plain")
+    provider.base_url = endpoint
+    if unsupported:
+        monkeypatch.setattr(
+            byok_handler,
+            "_THINKING_SWITCH_UNSUPPORTED",
+            set(byok_handler._THINKING_SWITCH_UNSUPPORTED)
+            | {f"{provider_id}/{model}"},
+        )
+    handler = _plain_text_handler(
+        monkeypatch,
+        [(provider_id, model)],
+        {provider_id: provider},
+    )
+    model_provenance.clear_route_attribution()
+
+    async def _run():
+        kwargs = (
+            {} if disable_reasoning is None
+            else {"disable_reasoning": disable_reasoning})
+        await handler.generate_response(
+            prompt="hello", task_type="chat", **kwargs)
+
+    asyncio.run(_run())
+
+    request = provider.calls[0]
+    if expected_extra_body is None:
+        assert "extra_body" not in request
+    else:
+        assert request["extra_body"] == expected_extra_body
+
+
 def test_plain_text_fallback_stamps_the_actual_served_route(monkeypatch):
     primary = _FakeTextProvider("alpha", "alpha-large", fail=True)
     fallback = _FakeTextProvider(

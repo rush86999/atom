@@ -6096,7 +6096,10 @@ test("employee opts into exactly one connected read and can clear the choice", a
     path === "/api/assignments/connected-reads" ? { data: { actions: [
       { action, description: "Review a supplier bill", parameters_schema: {
         required: ["bill_id", "receive_ids"],
-        properties: { bill_id: { type: "string" }, receive_ids: { type: "array" } },
+        properties: {
+          bill_id: { type: "string" },
+          receive_ids: { type: "array", title: "Receipt IDs" },
+        },
       } },
       { action: "connected.inventory.get_purchase_order" },
     ] } } : { data: { scope: launchScope } });
@@ -6115,9 +6118,19 @@ test("employee opts into exactly one connected read and can clear the choice", a
   const picker = await screen.findByLabelText("Connected read");
   expect(picker).toHaveValue("");
   await user.selectOptions(picker, action);
-  expect(screen.getByText("receive_ids")).toBeInTheDocument();
+  expect(screen.getByText("Bill ID")).toBeInTheDocument();
+  expect(screen.getByText("Receipt IDs")).toBeInTheDocument();
+  expect(screen.getByText(/one or more/)).toBeInTheDocument();
+  expect(screen.getByText(/exact internal IDs/i)).toBeInTheDocument();
+  const fieldNames = screen.getByText("Field names").closest("details");
+  expect(fieldNames).not.toBeNull();
+  expect(fieldNames).not.toHaveAttribute("open");
+  expect(fieldNames).toHaveTextContent("bill_id");
+  expect(fieldNames).toHaveTextContent("receive_ids");
   await user.click(screen.getByRole("button", { name: "Clear" }));
   expect(picker).toHaveValue("");
+  expect(screen.queryByText("Bill ID")).not.toBeInTheDocument();
+  expect(screen.queryByText("Receipt IDs")).not.toBeInTheDocument();
   await user.selectOptions(picker, action);
   await user.click(screen.getByTestId("assignment-start-button"));
   await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
@@ -6983,7 +6996,7 @@ test("assignment review shows differing stored and recomputed strings verbatim",
 });
 
 
-test("a supervisor can approve only an explicitly scoped workbook formula", async () => {
+test.each([false, true])("a supervisor can approve only an explicitly scoped workbook formula (estimate label: %s)", async (labelFreightEstimate) => {
   const reviewed = JSON.parse(JSON.stringify(detail));
   reviewed.can_review_formula = true;
   reviewed.task_version = 7;
@@ -6999,6 +7012,10 @@ test("a supervisor can approve only an explicitly scoped workbook formula", asyn
   fireEvent.click(within(form).getByText("Mentor formula approval"));
   const approve = within(form).getByRole("button", { name: "Approve formula guidance" });
   expect(approve).toBeDisabled();
+  const estimateCheckbox = within(form).getByLabelText(
+    "Label freight as an estimate in quotes and replies"
+  );
+  expect(estimateCheckbox).not.toBeChecked();
   expect(within(form).getByLabelText("Measurement cell")).toHaveValue("M4");
   for (const [label, value] of [
     ["Task label", "quote"], ["Item category", "machinery"], ["Measurement unit", "lb"],
@@ -7006,12 +7023,20 @@ test("a supervisor can approve only an explicitly scoped workbook formula", asyn
   ]) {
     fireEvent.change(within(form).getByLabelText(label), { target: { value } });
   }
+  if (labelFreightEstimate) {
+    fireEvent.click(estimateCheckbox);
+    expect(estimateCheckbox).toBeChecked();
+  }
   fireEvent.click(approve);
   await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledWith("run-1", {
     source_step_id: "doc", task: "quote", category: "machinery",
     measurement_cell: "M4", unit: "lb", maximum: "500",
     output_currency: "CAD", output_role: "freight_amount", expected_task_version: 7,
+    ...(labelFreightEstimate ? { freight_status: "estimate" } : {}),
   }));
+  const payload = (approveFormulaGuidance as jest.Mock).mock.calls[0][1];
+  if (labelFreightEstimate) expect(payload).toHaveProperty("freight_status", "estimate");
+  else expect(payload).not.toHaveProperty("freight_status");
   expect(await screen.findByText("Formula guidance saved.")).toBeInTheDocument();
 });
 

@@ -312,13 +312,6 @@ Return JSON matching the RecruitmentPlan schema."""
             analytics_tenant = self.tenant_id or user_id
             analytics_workspace = self.workspace_id or "default"
 
-            # Step 1: Analyze goal to identify domains
-            recruitment_plan = await self.analyze_goal_domains(
-                goal=goal,
-                user_id=user_id,
-                max_specialists=max_specialists
-            )
-
             # EXPLICIT COLLABORATION IS A CONSTRAINT, NOT A SUGGESTION.
             # The accepted turn interpretation named the participant roles;
             # recruitment must not let the goal-analysis model add, drop or
@@ -341,19 +334,34 @@ Return JSON matching the RecruitmentPlan schema."""
                         "error": (
                             "Unresolved requested specialist domains: "
                             + ", ".join(unresolved or list(requested_domains))),
-                        "recruitment_plan": recruitment_plan.dict(),
+                        "recruitment_plan": None,
                         "unresolved_domains": unresolved,
                     }
-                retained_rationale = dict(
-                    recruitment_plan.domain_rationale or {})
-                recruitment_plan.required_domains = requested_canonical
-                recruitment_plan.suggested_specialist_count = max(
-                    1, len(requested_canonical))
-                recruitment_plan.domain_rationale = {
-                    domain: retained_rationale.get(
-                        domain, f"User explicitly requested {domain}")
-                    for domain in requested_canonical
-                }
+                requested_complexity = context.get("task_complexity")
+                recruitment_plan = RecruitmentPlan(
+                    goal_analysis=(
+                        "Domains specified in accepted request: "
+                        + ", ".join(requested_canonical)),
+                    required_domains=requested_canonical,
+                    domain_rationale={
+                        domain: f"User explicitly requested {domain}"
+                        for domain in requested_canonical
+                    },
+                    complexity_estimate=(
+                        requested_complexity
+                        if requested_complexity in ("low", "medium", "high")
+                        else "medium"),
+                    estimated_parallelizable=False,
+                    suggested_specialist_count=min(
+                        10, len(requested_canonical)),
+                )
+            else:
+                # Step 1: Analyze goal to identify domains
+                recruitment_plan = await self.analyze_goal_domains(
+                    goal=goal,
+                    user_id=user_id,
+                    max_specialists=max_specialists
+                )
 
             logger.info(
                 f"[RecruitmentIntelligence] Goal: {goal}\n"

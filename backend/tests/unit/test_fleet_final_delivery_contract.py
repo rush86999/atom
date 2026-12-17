@@ -127,6 +127,113 @@ BAD_PROTOCOL = (
 )
 
 
+def _deadline_partial(orchestrator):
+    session = {"_agent_attempts": {"turn-1": {"execution_id": "exec-1"}}}
+    return orchestrator._admitted_agent_deadline_response(session, "turn-1")
+
+
+def _direct_draft():
+    return {
+        "content": A, "success": True, "model": "direct-model",
+        "provider": "direct-provider", "agent_id": "specialist-1",
+        "reasoning": "the specialist finished the work",
+    }
+
+
+def _main_message(orchestrator, response):
+    return orchestrator._generate_main_message(
+        "ignored", {"primary_intent": "agent"},
+        {co.FeatureType.AGENT: response})
+
+
+def test_actual_deadline_interruption_replaces_fake_success_draft_both_carriers():
+    orch = co.ChatOrchestrator.__new__(co.ChatOrchestrator)
+    response = _deadline_partial(orch)
+    assert response["success"] is False
+    main, carrier, model, provider, done = orch._initial_turn_carrier(
+        _direct_draft(), {co.FeatureType.AGENT: response})
+    assert main == response["message"]
+    assert carrier == {"content": response["message"], "success": False}
+    assert model is None and provider is None and done is None
+    assert main != A
+    for forbidden in ("direct-model", "direct-provider", "specialist-1",
+                      "specialist finished"):
+        assert forbidden not in main
+        assert forbidden not in str(carrier)
+    assert _main_message(orch, response) == response["message"]
+
+
+def test_raw_protocol_interruption_falls_back_to_neutral_message_both_carriers():
+    orch = co.ChatOrchestrator.__new__(co.ChatOrchestrator)
+    response = _deadline_partial(orch)
+    response["message"] = BAD_PROTOCOL
+    main, carrier, model, provider, done = orch._initial_turn_carrier(
+        _direct_draft(), {co.FeatureType.AGENT: response})
+    assert main and main != A and BAD_PROTOCOL not in main
+    assert carrier == {"content": main, "success": False}
+    assert model is None and provider is None and done is None
+    assert _main_message(orch, response) == main
+
+
+def test_interruption_accepts_either_failure_marker_both_carriers():
+    orch = co.ChatOrchestrator.__new__(co.ChatOrchestrator)
+    for kept in ("failure_reason", "error_code"):
+        response = _deadline_partial(orch)
+        response.pop("failure_reason" if kept == "error_code"
+                     else "error_code")
+        main, carrier, model, provider, done = orch._initial_turn_carrier(
+            _direct_draft(), {co.FeatureType.AGENT: response})
+        assert main == response["message"]
+        assert carrier == {"content": main, "success": False}
+        assert model is None and provider is None and done is None
+        assert _main_message(orch, response) == main
+
+
+def test_missing_interruption_markers_and_unrelated_failure_preserve_behavior():
+    orch = co.ChatOrchestrator.__new__(co.ChatOrchestrator)
+    variants = []
+    for key in ("handled", "terminal", "outcome", "success"):
+        response = _deadline_partial(orch)
+        response.pop(key)
+        variants.append(response)
+    for key in ("handled", "terminal"):
+        response = _deadline_partial(orch)
+        response[key] = False
+        variants.append(response)
+    response = _deadline_partial(orch)
+    response["outcome"] = "full"
+    variants.append(response)
+    response = _deadline_partial(orch)
+    response.pop("failure_reason")
+    response.pop("error_code")
+    variants.append(response)
+    response = _deadline_partial(orch)
+    response["failure_reason"] = "agent_timeout"
+    response["error_code"] = "agent_timeout"
+    variants.append(response)
+
+    for response in variants:
+        draft = _direct_draft()
+        main, carrier, model, provider, done = orch._initial_turn_carrier(
+            draft, {co.FeatureType.AGENT: response})
+        assert main == A and carrier is draft
+        assert model is None and provider is None and done is None
+        based = dict(response)
+        based["message"] = B
+        assert _main_message(orch, based) == B
+
+
+def test_valid_completion_still_wins_both_carriers():
+    orch = co.ChatOrchestrator.__new__(co.ChatOrchestrator)
+    response = _agent()
+    main, carrier, model, provider, done = orch._initial_turn_carrier(
+        _direct_draft(), {co.FeatureType.AGENT: response})
+    assert main == B and carrier == {"content": B, "success": True}
+    assert model == "fleet-core" and provider == "atom"
+    assert done is not None and done.get("message") == B
+    assert _main_message(orch, response) == B
+
+
 def test_bad_fleet_protocol_fails_the_existing_shared_validation():
     _normalized, reject = co._normalize_final_text(BAD_PROTOCOL)
     assert reject is not None

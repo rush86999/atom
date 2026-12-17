@@ -145,10 +145,27 @@ def _client(db, user):
 
 def test_exact_assessment_approval_and_drift_refusal(
         store, user, monkeypatch):
+    import core.review_result
+
     db, _Session = store
     canvas = _seed(db, user)
     _fake_review(monkeypatch)
     client = _client(db, user)
+    served_provider = "controlled"
+    served_model = "fixture"
+    monkeypatch.setitem(
+        core.review_result.LAST_STRUCTURED_REVIEW,
+        "served_provider",
+        served_provider,
+    )
+    monkeypatch.setitem(
+        core.review_result.LAST_STRUCTURED_REVIEW,
+        "served_model",
+        served_model,
+    )
+    before = client.get(f"/api/canvas/{canvas.id}/capability")
+    assert before.status_code == 200, before.text
+    assert before.json()["assessment_provenance"] is None
 
     assessed = client.post(
         f"/api/canvas/{canvas.id}/capability/assess",
@@ -156,11 +173,29 @@ def test_exact_assessment_approval_and_drift_refusal(
     )
     assert assessed.status_code == 200, assessed.text
     body = assessed.json()
+    fixture_qualification = {
+        key: body["qualification"].get(key)
+        for key in ("qualified", "revoked", "status")
+    }
     assert body["certified"] is True
     assert body["authorized"] is False
     assert body["rendered"] == ""
     assert body["rendered_suppressed"] is True
     execution_id = body["execution_id"]
+
+    monkeypatch.setitem(
+        core.review_result.LAST_STRUCTURED_REVIEW,
+        "served_provider",
+        "unrelated-provider",
+    )
+    monkeypatch.setitem(
+        core.review_result.LAST_STRUCTURED_REVIEW,
+        "served_model",
+        "unrelated-model",
+    )
+    pending = client.get(f"/api/canvas/{canvas.id}/capability")
+    assert pending.status_code == 200, pending.text
+    assert pending.json()["assessment_provenance"] is None
 
     refused = client.get(f"/api/canvas/{canvas.id}/capability/decisions")
     assert refused.status_code == 409, refused.text
@@ -171,6 +206,21 @@ def test_exact_assessment_approval_and_drift_refusal(
     )
     assert approved.status_code == 200, approved.text
     assert approved.json()["authorization"]["state"] == "authorized"
+
+    capability = client.get(f"/api/canvas/{canvas.id}/capability")
+    assert capability.status_code == 200, capability.text
+    provenance = capability.json()["assessment_provenance"]
+    assert set(provenance) == {"execution_id", "route", "qualification"}
+    assert provenance["execution_id"] == execution_id
+    assert set(provenance["route"]) == {"served_provider", "served_model"}
+    assert provenance["route"] == {
+        "served_provider": served_provider,
+        "served_model": served_model,
+    }
+    assert set(provenance["qualification"]) == {
+        "qualified", "revoked", "status",
+    }
+    assert provenance["qualification"] == fixture_qualification
 
     allowed = client.get(f"/api/canvas/{canvas.id}/capability/decisions")
     assert allowed.status_code == 200, allowed.text

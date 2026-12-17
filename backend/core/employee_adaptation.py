@@ -715,6 +715,40 @@ def _compact_evidence(item: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _has_reviewed_freight_formula(
+    assignment: Mapping[str, Any], entry: Mapping[str, Any],
+) -> bool:
+    """Recognize approved mentor freight backed by one verified formula step."""
+    from core.employee_money_terms import (
+        ROLE_FREIGHT_AMOUNT, TermContractError, resolve_accepted_term,
+    )
+    from core.reviewed_formula_terms import REVIEWED_FORMULA
+
+    try:
+        term = resolve_accepted_term("freight", assignment=assignment)
+    except TermContractError:
+        return False
+    if not isinstance(term, Mapping):
+        return False
+    if term.get("source") != "fact" or term.get("role") != ROLE_FREIGHT_AMOUNT:
+        return False
+
+    reviewed_refs = [
+        ref for ref in term.get("source_refs") or []
+        if isinstance(ref, Mapping) and ref.get("kind") == REVIEWED_FORMULA
+    ]
+    if len(reviewed_refs) != 1:
+        return False
+    ref = reviewed_refs[0]
+    if not ref.get("id") or not ref.get("step_id"):
+        return False
+    return any(
+        isinstance(step, Mapping)
+        and step.get("step_id") == ref.get("step_id")
+        and step.get("verified") is True
+        for step in entry.get("evidence") or []
+    )
+
 def _requested_item_matches(
     item: Mapping[str, Any], quote_lines: Any,
 ) -> List[Dict[str, Any]]:
@@ -881,6 +915,12 @@ def _compact_single_request_context(
         and not context.get("missing_prerequisites")
         and _has_owner_freight_answer(assignment or {}, context)
     )
+    reviewed_freight_available = (
+        operation == "quote_calculation"
+        and bool(context.get("quote_lines"))
+        and not context.get("missing_prerequisites")
+        and _has_reviewed_freight_formula(assignment or {}, entry)
+    )
     if require_unresolved_requirement and requirement is None:
         # Compact-first is primarily for the continuation of an unresolved
         # scoped requirement. The independent quote is the other legitimate
@@ -895,6 +935,7 @@ def _compact_single_request_context(
             and str(entry.get("status") or "") == "ready"
         )
         if (not independent_quote and not owner_freight_answered
+                and not reviewed_freight_available
                 and not _has_matching_source_answer(
                     operation, entry, context, observations)):
             return None
@@ -952,10 +993,30 @@ def _compact_single_request_context(
             item.get("kind") == "waiting_state"
             or str(item.get("step_id") or "") in relevant_ids)
     ]
+    retain_blocked = bool(
+        reviewed_freight_available and not has_open_wait
+        and assignment is not None
+        and assignment.get("status") == "blocked"
+        and any(
+            isinstance(d, Mapping) and d.get("required") is True
+            and d.get("kind") == "document" and d.get("status") == "pending"
+            for d in (assignment.get("deliverables") or ())
+        )
+        and not any(
+            isinstance(s, Mapping) and s.get("adapter") == "quote.calculate"
+            for s in (assignment.get("steps") or ())
+        )
+    )
+    decisions = ["replan", "clarify"] if retain_blocked else [
+        "replan", "retain", "clarify"]
+    decision_type = (
+        Literal["replan", "clarify"] if retain_blocked
+        else Literal["replan", "retain", "clarify"]
+    )
     response_model = create_model(
         "CompactEmployeeWorkProposal",
         __config__=ConfigDict(extra="forbid"),
-        decision=(Literal["replan", "retain", "clarify"], ...),
+        decision=(decision_type, ...),
         reason=(_CompactExplanation, ""),
         observation_ids=(List[str], Field(default_factory=list)),
         work_request=(Optional[request_model], None),
@@ -984,9 +1045,10 @@ def _compact_single_request_context(
         "quote_lines": list(context.get("quote_lines") or []),
         "confirmed_price_currency": context.get("confirmed_price_currency"),
         "owner_freight_answered": owner_freight_answered,
+        "reviewed_freight_available": reviewed_freight_available,
         "resolved_obligations": list(
             context.get("resolved_obligations") or [])[-20:],
-        "decisions": ["replan", "retain", "clarify"],
+        "decisions": decisions,
     }
     operation_rule = ""
     if operation == "invoice_reconciliation":
@@ -1040,6 +1102,9 @@ def _compact_single_request_context(
             "freight_ref='freight' and tax_ref='tax_basis'; do not copy "
             "numeric term values. If owner_freight_answered is true, the "
             "accepted freight fact is available under the freight reference. "
+            "If reviewed_freight_available is true, the approved reviewed "
+            "freight formula is available under the freight reference; it is "
+            "separate from owner_freight_answered. "
             "The compiler resolves approved freight, "
             "tax and currency and computes the total. Omit currency when "
             "a taught currency is available. In catalog mode set currency "
@@ -1059,15 +1124,21 @@ def _compact_single_request_context(
     request_fields = ", ".join(
         str(name) for name in (getattr(request_model, "model_fields", {}) or {})
     )
+    decision_rule = (
+        "Retain is unavailable; choose replan or clarify.\n"
+        if retain_blocked else
+        "Choose retain when no material work is justified, or clarify.\n"
+    )
     prompt = (
         "You choose one bounded employee response. The only allowed operation "
         f"is {operation}.\n"
         "Choose replan only when the accepted evidence and taught terms "
         "support that operation; return one typed work_request with accepted "
-        "step IDs/identities. Choose retain when no material work is "
-        "justified, or clarify when one specific fact is missing. Do not "
+        "step IDs/identities. Clarify when one specific fact is missing; "
+        "ask one specific question if unsure. Do not "
         "invent rows, prices, totals, identities or authority; do not return "
         "a different operation.\n"
+        + decision_rule
         + scope_rule
         + operation_rule
         + "Return JSON only with this shape: {decision, reason, "
@@ -1450,18 +1521,29 @@ def _adaptation_prompt(
     )
     if typed and context.get("quote_lines"):
         quote_rule = (
-            "- For quote_calculation with quote_lines present, use "
-            "mode='catalog' with source_step_id naming one applied verified "
-            "read and price_lookup containing only exact item_column, "
-            "price_column and optional currency_column names. item_column is "
-            "the descriptive item/product column; price_column is a numeric "
+            "- For quote_calculation with quote_lines present, mode is "
+            "mandatory and must be mode='catalog' with source_step_id "
+            "naming one applied verified read. Emit this explicit JSON "
+            "mapping shape: {\"mode\": \"catalog\", \"price_lookup\": "
+            "{\"item_column\": \"<exact column name>\", \"price_column\": "
+            "\"<exact column name>\", \"currency_column\": \"<optional "
+            "exact column name>\"}}. Omit currency_column when the read has "
+            "no standalone currency column. Never emit a columns field or "
+            "a quantity field, even as null: catalog mode rejects columns "
+            "and the compiler owns demand from immutable quote_lines. "
+            "item_column is the exact column whose row VALUES match the "
+            "requested quote_lines item_ids; choose by values, not by name, "
+            "since its name need not be descriptive or contain item/product. "
+            "price_column must honor the approved selling column: a numeric "
             "selling price column, never an internal acquisition or buy-side "
-            "price column. Omit "
-            "currency_column when the read has no standalone currency "
-            "column; the requester's confirmed_price_currency in context is "
-            "server-owned and must never be supplied or altered by the "
-            "model. Never supply quantity, infer demand from source "
-            "rows/weights, or guess numeric columns.\n"
+            "price column. Use the current approved freight only, bound to "
+            "its taught term key; a full proposal freight requires the exact "
+            "current approved freight value and authority_ref from this "
+            "assignment only, or clarify if missing. Never supply quantity, "
+            "infer demand from source rows/weights, or "
+            "guess numeric columns. The "
+            "requester's confirmed_price_currency in context is server-owned "
+            "and must never be supplied or altered by the model.\n"
             "- Never supply a discount rate: the compiler extracts an "
             "explicit rate and scope from accepted document evidence and the "
             "calculator resolves applicability. Optionally set "
@@ -2104,14 +2186,40 @@ async def propose_adaptation(
                     failure_stage = "compact"
                 if result is not None:
                     try:
-                        normalized = _bind_compact_observations(
-                            _normalize(
-                                result, compact["response_model"],
-                                expand=_expand_compact_payload),
-                            compact)
-                        proposal = AdaptationProposal.model_validate(normalized)
-                        errors = _adaptation_errors(
-                            proposal, assignment, context)
+                        from pydantic import ValidationError
+
+                        normalized = None
+                        validation_failed = False
+                        quote_validation_error = False
+                        try:
+                            normalized = _bind_compact_observations(
+                                _normalize(
+                                    result, compact["response_model"],
+                                    expand=_expand_compact_payload),
+                                compact)
+                            proposal = AdaptationProposal.model_validate(normalized)
+                        except ValidationError as exc:
+                            validation_failed = True
+                            errors = []
+                            for detail in exc.errors(
+                                    include_input=False,
+                                    include_url=False,
+                                    include_context=False)[:20]:
+                                loc = detail.get("loc", ())
+                                if not isinstance(loc, (list, tuple)):
+                                    loc = (loc,)
+                                if "quote_calculation" in loc:
+                                    quote_validation_error = True
+                                loc_text = ".".join(
+                                    str(part) for part in loc[:12])[:200]
+                                msg = str(detail.get("msg", ""))[:500]
+                                errors.append(
+                                    (f"{loc_text or '<root>'}: {msg}")[:500])
+                            if not errors:
+                                errors = ["ValidationError"]
+                        else:
+                            errors = _adaptation_errors(
+                                proposal, assignment, context)
                         if not errors:
                             return {
                                 "proposal": proposal.model_dump(),
@@ -2133,12 +2241,37 @@ async def propose_adaptation(
                                 "skipped_due_to_budget: compact_repair"]
                             failure_stage = "compact"
                         else:
+                            repair_payload = normalized
+                            quote_repair_instruction = ""
+                            if validation_failed:
+                                repair_payload = (
+                                    result.model_dump()
+                                    if hasattr(result, "model_dump")
+                                    else result)
+                                allowed_operations = compact.get(
+                                    "allowed_operations") or ()
+                                if isinstance(allowed_operations, str):
+                                    allowed_operations = (
+                                        allowed_operations,)
+                                if (
+                                    (
+                                        isinstance(
+                                            allowed_operations,
+                                            (list, tuple, set, frozenset))
+                                        and "quote_calculation"
+                                        in allowed_operations)
+                                    or quote_validation_error):
+                                    quote_repair_instruction = (
+                                        "\nUse distinct item and selling price "
+                                        "column names, and omit optional currency "
+                                        "if there is no separate currency column.")
                             repair_prompt = (
                                 compact["prompt"]
                                 + "\n\nYour previous proposal was invalid:\n"
                                 + json.dumps(
-                                    normalized, sort_keys=True, default=str
+                                    repair_payload, sort_keys=True, default=str
                                 )[:4000]
+                                + quote_repair_instruction
                                 + "\nValidation errors:\n- "
                                 + "\n- ".join(errors[:20]))
                             try:
