@@ -82,7 +82,10 @@ if [ "$READY_STATUS" -eq 130 ]; then
     exit 0
 elif [ "$READY_STATUS" -eq 2 ]; then
     echo ""
-    echo "⚠️  Startup readiness timed out; dev servers were left running."
+    echo "⚠️  Startup readiness timed out; startup is still in progress or needs more time."
+    echo "   Dev servers were left running."
+    echo "   From the same checkout, in a second terminal, recheck the running servers with:"
+    echo "   python3 scripts/dev_readiness.py --backend-port $BACKEND_PORT --frontend-port $FRONTEND_PORT --deadline 300"
     echo "   Fix the route reported above, or press Ctrl+C to stop them."
 elif [ "$READY_STATUS" -ne 0 ]; then
     echo ""
