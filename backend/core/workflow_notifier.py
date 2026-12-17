@@ -17,6 +17,10 @@ class NotificationType(Enum):
     SLACK = "slack"
     EMAIL = "email"
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 @dataclass
 class NotificationSettings:
     """User-configurable notification settings for a workflow"""
@@ -47,15 +51,89 @@ class NotificationSettings:
     def from_dict(cls, data: Dict[str, Any]) -> "NotificationSettings":
         return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
 
-# Global settings store (in production, use database)
+# Fallback only for workflows without rows
 _notification_settings_store: Dict[str, NotificationSettings] = {}
 
-def get_notification_settings(workflow_id: str) -> NotificationSettings:
+def _read_workflow_settings(workflow) -> NotificationSettings:
+    config = workflow.configuration
+    if config is None:
+        config = {}
+    elif not isinstance(config, dict):
+        raise TypeError("configuration")
+    if "workflow_notification_settings" not in config:
+        return NotificationSettings()
+    data = config["workflow_notification_settings"]
+    if not isinstance(data, dict):
+        raise TypeError("settings")
+    if "enabled" not in data:
+        raise TypeError("settings")
+    settings = NotificationSettings.from_dict(data)
+    for name in ("enabled", "notify_on_success", "notify_on_failure", "notify_on_pause",
+                 "slack_enabled", "email_enabled"):
+        if not isinstance(getattr(settings, name), bool):
+            raise TypeError("settings")
+    if not isinstance(settings.slack_channel, str):
+        raise TypeError("settings")
+    for name in ("slack_mention_users", "email_recipients"):
+        values = getattr(settings, name)
+        if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+            raise TypeError("settings")
+    for name in ("custom_success_message", "custom_failure_message"):
+        value = getattr(settings, name)
+        if value is not None and not isinstance(value, str):
+            raise TypeError("settings")
+    return settings
+
+def _write_workflow_settings(workflow, settings: NotificationSettings):
+    config = workflow.configuration
+    if config is None:
+        config = {}
+    elif not isinstance(config, dict):
+        raise TypeError("configuration")
+    config = dict(config)
+    config["workflow_notification_settings"] = settings.to_dict()
+    workflow.configuration = config
+
+def get_notification_settings(workflow_id: str, *, workflow=None) -> NotificationSettings:
     """Get notification settings for a workflow, or default if not set"""
+    try:
+        if workflow is not None:
+            return _read_workflow_settings(workflow)
+        from core.database import get_db_session
+        from core.models import Workflow
+        with get_db_session() as db:
+            workflow = db.query(Workflow).filter(Workflow.id == workflow_id).first()
+            if workflow is not None:
+                return _read_workflow_settings(workflow)
+    except Exception as exc:
+        logger.error(
+            "Failed to get notification settings for workflow %s: %s",
+            workflow_id,
+            type(exc).__name__,
+        )
+        return NotificationSettings(enabled=False)
     return _notification_settings_store.get(workflow_id, NotificationSettings())
 
-def set_notification_settings(workflow_id: str, settings: NotificationSettings):
+def set_notification_settings(workflow_id: str, settings: NotificationSettings, *, workflow=None):
     """Save notification settings for a workflow"""
+    if workflow is not None:
+        _write_workflow_settings(workflow, settings)
+        return
+    from sqlalchemy import text
+    from core.database import get_db_session
+    from core.models import Workflow
+    with get_db_session() as db:
+        dialect = db.get_bind().dialect.name
+        query = db.query(Workflow).filter(Workflow.id == workflow_id)
+        if dialect == "sqlite":
+            db.execute(text("BEGIN IMMEDIATE"))
+        elif dialect == "postgresql":
+            query = query.with_for_update()
+        workflow = query.first()
+        if workflow is not None:
+            _write_workflow_settings(workflow, settings)
+            db.commit()
+            return
     _notification_settings_store[workflow_id] = settings
 
 class WorkflowNotifier:

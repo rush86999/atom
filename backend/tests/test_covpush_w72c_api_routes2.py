@@ -788,12 +788,22 @@ class TestNotificationSettingsRoutes:
     def client(self):
         from api.notification_settings_routes import router
 
-        return make_client(router, {get_current_user: user_override()})
+        self._current_user = user_override()
+        session = MagicMock()
+        session_cls = MagicMock()
+        session_cls.return_value = session
+        session.query.return_value = _chain(first_return=self._workflow())
+        with patch("core.database.SessionLocal", session_cls), \
+                patch("core.models.Workflow", MagicMock()):
+            yield make_client(
+                router, {get_current_user: self._current_user}
+            )
 
-    def _workflow(self, created_by="u-72c"):
+    def _workflow(self, user_id="u-72c", tenant_id="t-1"):
         wf = MagicMock()
         wf.id = "wf-1"
-        wf.created_by = created_by
+        wf.user_id = user_id
+        wf.tenant_id = tenant_id
         return wf
 
     def test_requires_auth(self):
@@ -863,9 +873,10 @@ class TestNotificationSettingsRoutes:
         session.query.return_value = _chain(first_return=self._workflow())
         saved = {}
 
-        def _set(wf_id, settings):
+        def _set(wf_id, settings, workflow=None):
             saved["wf"] = wf_id
             saved["settings"] = settings
+            saved["workflow"] = workflow
 
         with patch("core.database.SessionLocal", session_cls), \
                 patch("core.models.Workflow", MagicMock()), \
@@ -875,6 +886,7 @@ class TestNotificationSettingsRoutes:
                 "/api/notifications/wf-1",
                 json={
                     "enabled": True,
+                    "notify_on_pause": False,
                     "notify_on_success": False,
                     "notify_on_failure": True,
                     "slack_enabled": True,
@@ -890,7 +902,9 @@ class TestNotificationSettingsRoutes:
         body = resp.json()["data"]["settings"]
         assert body["slack_channel"] == "#deploy"
         assert saved["wf"] == "wf-1"
+        assert saved["workflow"] is not None
         s = saved["settings"]
+        assert s.notify_on_pause is False
         assert s.notify_on_success is False
         assert s.slack_mention_users == ["@alice"]
         assert s.email_recipients == ["a@b.co"]
@@ -912,6 +926,21 @@ class TestNotificationSettingsRoutes:
             "/api/notifications/wf-1", json={"enabled": "not-a-bool"}
         )
         assert resp.status_code == 422
+
+    def test_test_notification_404(self, client):
+        session = MagicMock()
+        session_cls = MagicMock()
+        session_cls.return_value = session
+        session.query.return_value = _chain(first_return=None)
+        notifier = MagicMock()
+        with patch("core.database.SessionLocal", session_cls), \
+                patch("core.models.Workflow", MagicMock()), \
+                patch("core.workflow_notifier.notifier", notifier), \
+                patch("core.workflow_notifier.get_notification_settings") as get_settings:
+            resp = client.post("/api/notifications/wf-1/test")
+        assert resp.status_code == 404
+        notifier.notify_completion.assert_not_called()
+        get_settings.assert_not_called()
 
     def test_test_notification_disabled_skipped(self, client):
         settings = MagicMock()

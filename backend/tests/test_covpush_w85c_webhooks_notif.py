@@ -1432,6 +1432,7 @@ class TestWorkflowNotifier:
     def _no_init_db(self):
         cm = MagicMock()
         cm.__enter__.return_value = MagicMock()
+        cm.__enter__.return_value.query.return_value.filter.return_value.first.return_value = None
         cm.__exit__.return_value = False
         with patch("core.database.get_db_session", return_value=cm) as gdb:
             with patch("core.integration_registry.IntegrationRegistry") as IR:

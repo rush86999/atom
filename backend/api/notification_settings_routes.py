@@ -17,6 +17,7 @@ router = BaseAPIRouter(prefix="/api/notifications", tags=["Notification Settings
 
 class NotificationSettingsRequest(BaseModel):
     enabled: bool = True
+    notify_on_pause: bool = True
     notify_on_success: bool = True
     notify_on_failure: bool = True
     slack_enabled: bool = True
@@ -27,23 +28,57 @@ class NotificationSettingsRequest(BaseModel):
     custom_success_message: Optional[str] = None
     custom_failure_message: Optional[str] = None
 
-@router.get("/{workflow_id}")
-async def get_notification_settings(workflow_id: str, current_user: User = Depends(get_current_user)):
-    """Get notification settings for a workflow"""
-    # H7 fix: verify ownership — was fetching current_user but never using it.
+def _workflow_settings(workflow_id: str, current_user: User, settings=None):
+    """Load an authorized workflow and read or write its notification settings."""
+    import sqlalchemy
+
     from core.database import SessionLocal as _SL
     from core.models import Workflow as _WF
+
     _db = _SL()
     try:
-        _wf = _db.query(_WF).filter(_WF.id == workflow_id).first()
-        if not _wf or (_wf.created_by and _wf.created_by != current_user.id):
+        bind = getattr(_db, "bind", None)
+        dialect = getattr(getattr(bind, "dialect", None), "name", None)
+        if not isinstance(dialect, str):
+            get_bind = getattr(_db, "get_bind", None)
+            if callable(get_bind):
+                bound = get_bind()
+                bound_dialect = getattr(
+                    getattr(bound, "dialect", None), "name", None
+                )
+                if isinstance(bound_dialect, str):
+                    dialect = bound_dialect
+        is_write = settings is not None
+        if is_write and dialect == "sqlite":
+            _db.execute(sqlalchemy.text("BEGIN IMMEDIATE"))
+        query = _db.query(_WF).filter(_WF.id == workflow_id)
+        if is_write and dialect == "postgresql":
+            query = query.with_for_update()
+        _wf = query.first()
+        user_tenant = getattr(current_user, "tenant_id", None)
+        user_id = getattr(current_user, "id", None)
+        owner_mismatch = (
+            _wf is not None
+            and _wf.user_id is not None
+            and _wf.user_id != ""
+            and _wf.user_id != user_id
+        )
+        if not _wf or _wf.tenant_id != user_tenant or owner_mismatch:
             raise router.not_found_error("Workflow", workflow_id)
+        if not is_write:
+            from core.workflow_notifier import get_notification_settings
+            return get_notification_settings(workflow_id, workflow=_wf)
+        from core.workflow_notifier import set_notification_settings
+        set_notification_settings(workflow_id, settings, workflow=_wf)
+        _db.commit()
+        return settings
     finally:
         _db.close()
 
-    from core.workflow_notifier import get_notification_settings
-
-    settings = get_notification_settings(workflow_id)
+@router.get("/{workflow_id}")
+async def get_notification_settings(workflow_id: str, current_user: User = Depends(get_current_user)):
+    """Get notification settings for a workflow"""
+    settings = _workflow_settings(workflow_id, current_user)
     return router.success_response(
         data=settings.to_dict(),
         message="Notification settings retrieved successfully"
@@ -52,21 +87,11 @@ async def get_notification_settings(workflow_id: str, current_user: User = Depen
 @router.put("/{workflow_id}")
 async def update_notification_settings(workflow_id: str, request: NotificationSettingsRequest, current_user: User = Depends(get_current_user)):
     """Update notification settings for a workflow"""
-    # H7 fix: verify ownership.
-    from core.database import SessionLocal as _SL
-    from core.models import Workflow as _WF
-    _db = _SL()
-    try:
-        _wf = _db.query(_WF).filter(_WF.id == workflow_id).first()
-        if not _wf or (_wf.created_by and _wf.created_by != current_user.id):
-            raise router.not_found_error("Workflow", workflow_id)
-    finally:
-        _db.close()
-
-    from core.workflow_notifier import NotificationSettings, set_notification_settings
+    from core.workflow_notifier import NotificationSettings
 
     settings = NotificationSettings(
         enabled=request.enabled,
+        notify_on_pause=request.notify_on_pause,
         notify_on_success=request.notify_on_success,
         notify_on_failure=request.notify_on_failure,
         slack_enabled=request.slack_enabled,
@@ -78,7 +103,7 @@ async def update_notification_settings(workflow_id: str, request: NotificationSe
         custom_failure_message=request.custom_failure_message
     )
 
-    set_notification_settings(workflow_id, settings)
+    settings = _workflow_settings(workflow_id, current_user, settings)
 
     return router.success_response(
         data={"settings": settings.to_dict()},
@@ -88,9 +113,9 @@ async def update_notification_settings(workflow_id: str, request: NotificationSe
 @router.post("/{workflow_id}/test")
 async def test_notification(workflow_id: str, current_user: User = Depends(get_current_user)):
     """Send a test notification for a workflow"""
-    from core.workflow_notifier import get_notification_settings, notifier
+    from core.workflow_notifier import notifier
 
-    settings = get_notification_settings(workflow_id)
+    settings = _workflow_settings(workflow_id, current_user)
 
     if not settings.enabled:
         return router.success_response(
