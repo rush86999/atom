@@ -896,7 +896,7 @@ function FreightGuidanceAudit({
     <details
       className="ml-1 mt-0.5 inline-block text-[10px] text-muted-foreground"
       data-testid={`assignment-freight-guidance-${stepId}`}
-      aria-label="Freight guidance audit for mentor review"
+      aria-label="Applied freight guidance"
     >
       <summary className="cursor-pointer break-words font-medium [overflow-wrap:anywhere]">
         Applied freight guidance ·{" "}
