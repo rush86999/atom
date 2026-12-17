@@ -91,6 +91,20 @@ ATOM_PRODUCT_PROFILE= \
     and .services["atom-backend"].environment.ATOM_PRODUCT_PROFILE == "core"
   ' >/dev/null
 
+# Recovery override must force scheduling off as a string while preserving the
+# product profile. Command-scoped overrides must not leak ENABLE_SCHEDULER.
+ENABLE_SCHEDULER=true ATOM_PRODUCT_PROFILE=full \
+  "${compose[@]}" -f infra/docker-compose.recovery.yml config --format json |
+  jq -e '
+    def nonbackend:
+      .services | to_entries[]
+      | select(.key != "atom-backend")
+      | (.value.environment // {});
+    .services["atom-backend"].environment.ENABLE_SCHEDULER == "false"
+    and .services["atom-backend"].environment.ATOM_PRODUCT_PROFILE == "full"
+    and all(nonbackend; has("ENABLE_SCHEDULER") | not)
+  ' >/dev/null
+
 # Test-owned scratch only: the generated legacy override and the documented
 # migration backup directory. Both are removed on exit, including on failure.
 scratch_dirs=()

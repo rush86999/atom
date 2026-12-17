@@ -72,6 +72,43 @@ does not apply changed environment values.
    Test with an isolated mailbox. Verify a matching and a nonmatching
    event in **Executions** and download the run receipts.
 
+## Inspect restored schedules before they run
+
+A restored job may already be due. Before the first backend start, isolate
+the recovery host from live providers and incoming traffic. Stop other workers
+that can use the recovered store. Restore the application database, managed
+files, matching workflow catalog and scheduler store from the same checkpoint.
+The SQLite release kit needs separate copies of the catalog and scheduler
+store. The default Compose job database is `jobs.sqlite` in `scheduler_data`.
+
+Use the [recovery override](../../infra/docker-compose.recovery.yml) **last**
+on every Compose command until the review is complete. Setting
+`ENABLE_SCHEDULER=false` in the host shell alone does not pass it through
+the base templates. This override pauses scheduler startup only. Incoming
+events, startup recovery and other workers can still act.
+
+On the isolated host, use the same project name and files used for the
+restored volumes. This Personal example assumes the repository root and
+the default project name. For Standard use `docker-compose.yml`. For
+Production use `infra/docker-compose.prod.yml` with `--project-directory .`.
+
+```bash
+recovery() {
+  docker compose -f docker-compose-personal.yml -f infra/docker-compose.recovery.yml "$@"
+}
+recovery config --format json | jq -e '.services["atom-backend"].environment.ENABLE_SCHEDULER == "false"' &&
+  recovery up -d --wait atom-backend
+recovery exec -T atom-backend printenv ENABLE_SCHEDULER
+```
+
+Confirm the running backend prints `false`. Compare job IDs, due times,
+workflow definitions, approval records and execution counts with the
+checkpoint. Verify overdue jobs remain pending. Decide which to resume
+before allowing delivery. To resume, omit the recovery override and
+recreate the backend with the original project settings. A restart alone
+keeps the old container environment. Verify one controlled run and check
+its receipt again after restart for duplicate effects.
+
 ## Plan a Standard deployment
 
 The Standard configuration adds PostgreSQL, the piece engine, and a browser
