@@ -474,6 +474,33 @@ class TestThroughputSpeedTiebreak:
 
 
 class TestOpenRouterBenchmarkSource:
+    def test_default_cache_path_is_backend_anchored_and_cwd_independent(
+        self, tmp_path, monkeypatch
+    ):
+        import importlib.util
+        from pathlib import Path
+
+        import core.dynamic_benchmark_fetcher as dbf
+
+        expected = (
+            Path(dbf.__file__).resolve().parent.parent
+            / "data"
+            / "benchmark_cache.json"
+        )
+        assert dbf.BENCHMARK_CACHE_PATH == expected
+        assert dbf.BENCHMARK_CACHE_PATH.is_absolute()
+
+        monkeypatch.chdir(tmp_path)
+        spec = importlib.util.spec_from_file_location(
+            "core._benchmark_cache_path_cwd_probe", dbf.__file__
+        )
+        probe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(probe)
+
+        assert probe.BENCHMARK_CACHE_PATH == expected
+        assert probe.BENCHMARK_CACHE_PATH.is_absolute()
+        assert probe.BENCHMARK_CACHE_PATH != tmp_path / "data" / "benchmark_cache.json"
+
     @pytest.mark.asyncio
     async def test_parses_artificial_analysis_indices(self, tmp_path):
         fetcher = _benchmark_fetcher(tmp_path)
