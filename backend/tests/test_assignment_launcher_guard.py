@@ -55,3 +55,17 @@ def test_launcher_has_no_unconditional_rmtree():
               "assignment_browser_acceptance_server.py").read_text()
     assert "rmtree(SCRATCH" not in source
     assert "prepare_scratch_dir" in source
+    assert source.count("SCRATCH = prepare_scratch_dir(") == 1
+    first_db_import = source.index("from core.database import")
+    for binding in (
+        'os.environ["BYOK_CONFIG_FILE"] =',
+        'os.environ["BYOK_KEYS_FILE"] =',
+        'os.environ["BYOK_ENC_KEY_FILE"] =',
+        'os.environ["DATABASE_URL"] =',
+        'os.environ["LANCEDB_URI"] =',
+        'os.environ["LANCEDB_URI_BASE"] =',
+        'os.environ["EMBEDDING_REGISTRY_FILE"] =',
+        'os.environ["ATOM_PAIR_MEMO_PATH"] =',
+        'os.environ["ATOM_BPE_DATA_DIR"] =',
+    ):
+        assert source.index(binding) < first_db_import

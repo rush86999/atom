@@ -148,6 +148,53 @@ def test_learned_clause_never_grounds_an_edit():
     assert _user_grounded_edit_instruction("tell me if the price changed") == ""
 
 
+def test_edit_authorization_tighten_draft_direct_imperatives():
+    from core.turn_decision import (
+        AUTH_GRANTED,
+        AUTH_NEEDS_GRANT,
+        edit_authorization,
+    )
+
+    active_canvas = "canvas-1"
+
+    for message in (
+        "tighten the draft",
+        "tighten this draft!",
+        "tighten my draft.",
+        "please tighten the draft",
+        "Please tighten this draft.",
+        "PLEASE TIGHTEN MY DRAFT!",
+    ):
+        assert edit_authorization(
+            message, canvas_id=active_canvas
+        ) == (AUTH_GRANTED, message)
+
+    for message in (
+        "do not tighten the draft",
+        "don't tighten the draft",
+        "won't tighten this draft",
+        "how do I tighten the draft?",
+        "how to tighten my draft",
+        "learn to tighten the draft",
+        "tighten it",
+        "tighten the",
+        '"tighten the draft"',
+        "'tighten the draft'",
+        "tighten the draft.docx",
+        "tighten the draft in notes.docx",
+        "tighten the report",
+        "tighten the draft now",
+    ):
+        assert edit_authorization(
+            message, canvas_id=active_canvas
+        ) == (AUTH_NEEDS_GRANT, "")
+
+    assert edit_authorization("tighten the draft", canvas_id=None) == (
+        AUTH_NEEDS_GRANT,
+        "",
+    )
+
+
 def test_transition_formatting():
     """Formatting-only: a PRESENTATION action over existing evidence —
     no research, no edit, no learning, and no re-read."""

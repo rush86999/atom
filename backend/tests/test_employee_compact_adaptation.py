@@ -795,6 +795,40 @@ def test_noncompact_quote_retry_prompt_keeps_catalog_only_rules():
     assert "For invoice_reconciliation" in prompt
 
 
+def test_noncompact_quote_lines_prompt_shape_is_explicit_and_isolated():
+    from core.employee_adaptation import (
+        AdaptationProposal, WorkAdaptationProposal, _adaptation_prompt)
+
+    context = _quote_context(_structured_quote_terms())
+    context["quote_lines"] = [{"item_id": "QH-21"}]
+    observations = [{
+        "observation_id": "waiting-1", "kind": "waiting_state",
+        "step_id": "await"}]
+    shape = (
+        '{"mode": "catalog", "price_lookup": {"item_column": '
+        '"<exact column name>", "price_column": "<exact column name>", '
+        '"currency_column": "<optional exact column name>"}}')
+    assert '"columns"' not in shape and '"quantity"' not in shape
+
+    catalog_prompt = _adaptation_prompt(
+        context, observations, response_model=WorkAdaptationProposal)
+    assert shape in catalog_prompt
+    assert "Never emit a columns field or a quantity field" in catalog_prompt
+    assert "choose by values, not by name" in catalog_prompt
+    assert "approved selling column" in catalog_prompt
+    assert "current approved freight only" in catalog_prompt
+
+    without_lines = {key: value for key, value in context.items()
+                     if key != "quote_lines"}
+    workbook_prompt = _adaptation_prompt(
+        without_lines, observations, response_model=WorkAdaptationProposal)
+    assert shape not in workbook_prompt
+    assert '"price_lookup": {"item_column":' not in workbook_prompt
+    untyped_prompt = _adaptation_prompt(
+        context, observations, response_model=AdaptationProposal)
+    assert shape not in untyped_prompt
+
+
 def test_noncompact_prompt_exposes_scalar_term_values_not_records():
     from core.employee_adaptation import _adaptation_prompt
 
@@ -1022,6 +1056,128 @@ def test_legacy_compact_fallback_uses_the_narrow_model_and_binds_observations(
         "receiving_step_id") == "receiving"
 
 
+def _reviewed_quote_context():
+    context = _quote_context(
+        {"currency": "USD", "freight": "9.00", "tax_basis": "none"})
+    context["quote_lines"] = [{"item_id": "QH-21", "quantity": "5"}]
+    context["rules"] = {"allowed_work_requests": ["quote_calculation"]}
+    context["waiting"] = []
+    context["missing_prerequisites"] = []
+    context["business_requirements"] = []
+    return context
+
+
+def _reviewed_freight_term(step_id="price-rows", source="fact", kind=None):
+    from core.employee_money_terms import ROLE_FREIGHT_AMOUNT
+    from core.reviewed_formula_terms import REVIEWED_FORMULA
+
+    return {
+        "source": source,
+        "role": ROLE_FREIGHT_AMOUNT,
+        "source_refs": [{
+            "kind": REVIEWED_FORMULA if kind is None else kind,
+            "id": "freight-formula-1",
+            "step_id": step_id,
+        }],
+    }
+
+
+def test_compact_quote_selects_reviewed_freight_reference():
+    from unittest.mock import patch
+
+    context = _reviewed_quote_context()
+    term = _reviewed_freight_term()
+    with patch(
+        "core.employee_money_terms.resolve_accepted_term",
+        return_value=term,
+    ):
+        compact = _compact_single_request_context(
+            context, [], require_unresolved_requirement=True)
+    assert compact is not None
+
+def _compact_result(assignment, waiting=None):
+    from unittest.mock import patch
+    context = {**_reviewed_quote_context(), "assignment": assignment,
+               "waiting": [] if waiting is None else waiting}
+    with patch("core.employee_money_terms.resolve_accepted_term",
+               return_value=_reviewed_freight_term()):
+        return _compact_single_request_context(
+            context, [], require_unresolved_requirement=True,
+            assignment=assignment)
+
+def _blocked_assignment(**overrides):
+    assignment = {
+        "status": "blocked", "steps": [],
+        "deliverables": [
+            {"required": True, "kind": "document", "status": "pending"}]}
+    assignment.update(overrides)
+    return assignment
+
+def test_compact_retain_gate_uses_assignment_schema_and_prompt():
+    import pytest
+    from pydantic import ValidationError
+    result = _compact_result(_blocked_assignment())
+    model = result["response_model"]
+    prompt = result["prompt"]
+    model.model_validate({"decision": "replan"})
+    model.model_validate({"decision": "clarify"})
+    with pytest.raises(ValidationError):
+        model.model_validate({"decision": "retain"})
+    assert "Retain is unavailable" in prompt
+    assert "one specific question" in prompt
+    for assignment, waiting in [
+        (_blocked_assignment(
+            steps=[{"adapter": "quote.calculate"}]), None),
+        (_blocked_assignment(), [{"id": "w1", "status": "open"}]),
+        (_blocked_assignment(deliverables=[
+            {"required": True, "kind": "document", "status": "complete"}]),
+         None),
+    ]:
+        result = _compact_result(assignment, waiting)
+        model = result["response_model"]
+        prompt = result["prompt"]
+        model.model_validate({"decision": "retain"})
+        assert "Retain is unavailable" not in prompt
+
+
+def test_compact_quote_rejects_reviewed_freight_for_wrong_or_unverified_step():
+    from unittest.mock import patch
+
+    cases = [
+        (_reviewed_freight_term(step_id="missing-step"), True),
+        (_reviewed_freight_term(step_id="price-rows"), False),
+    ]
+    for term, verified in cases:
+        context = _reviewed_quote_context()
+        context["available_business_operations"][0]["evidence"][0][
+            "verified"] = verified
+        with patch(
+            "core.employee_money_terms.resolve_accepted_term",
+            return_value=term,
+        ):
+            compact = _compact_single_request_context(
+                context, [], require_unresolved_requirement=True)
+        assert compact is None
+
+
+def test_compact_quote_rejects_unrelated_freight_source():
+    from unittest.mock import patch
+
+    terms = [
+        _reviewed_freight_term(source="policy"),
+        _reviewed_freight_term(kind="unrelated_ref"),
+    ]
+    for term in terms:
+        context = _reviewed_quote_context()
+        with patch(
+            "core.employee_money_terms.resolve_accepted_term",
+            return_value=term,
+        ):
+            compact = _compact_single_request_context(
+                context, [], require_unresolved_requirement=True)
+        assert compact is None
+
+
 def test_compact_catalog_quote_schema_is_catalog_only_and_has_no_quantity():
     from typing import Literal
 
@@ -1119,8 +1275,9 @@ def test_compact_catalog_quote_wide_schema_stays_catalog_only_without_quantity(
             })
 
 
+@pytest.mark.parametrize("invalid_first", [True, False])
 def test_compact_catalog_quote_expansion_uses_catalog_and_has_no_demand(
-        monkeypatch):
+        monkeypatch, invalid_first):
     context = _quote_context(
         {"currency": "USD", "freight": "9.00", "tax_basis": "none"})
     context["quote_lines"] = [
@@ -1135,19 +1292,22 @@ def test_compact_catalog_quote_expansion_uses_catalog_and_has_no_demand(
 
     async def fake_pinned(_llm, *, response_model, prompt, **_kwargs):
         prompts.append(prompt)
+        work_request = {
+            "source_step_id": "price-rows",
+            "item_id": "Item",
+            "unit_price": "Price",
+            "currency": "Currency",
+            "freight_ref": "freight",
+            "tax_basis": "none",
+            "tax_ref": "tax_basis",
+        }
+        if invalid_first and len(prompts) == 1:
+            work_request["unit_price"] = "Item"
         return response_model.model_validate({
             "decision": "replan",
             "reason": "catalog quote",
             # Mode is omitted on purpose: the schema default must be catalog.
-            "work_request": {
-                "source_step_id": "price-rows",
-                "item_id": "Item",
-                "unit_price": "Price",
-                "currency": "Currency",
-                "freight_ref": "freight",
-                "tax_basis": "none",
-                "tax_ref": "tax_basis",
-            },
+            "work_request": work_request,
         })
 
     class FakeLLM:
@@ -1162,7 +1322,11 @@ def test_compact_catalog_quote_expansion_uses_catalog_and_has_no_demand(
         lambda *_args, **_kwargs: [])
     result = asyncio.run(propose_adaptation(
         context, observations, assignment=assignment, llm_service=FakeLLM()))
+    if invalid_first:
+        assert len(prompts) == 2
+        assert "distinct" in prompts[1]
     assert result["source"] == "model_compact", result
+    assert result["technical_fallback"] is False
     request = result["proposal"]["work_request"]
     assert request["operation"] == "quote_calculation"
     assert request["mode"] == "catalog"

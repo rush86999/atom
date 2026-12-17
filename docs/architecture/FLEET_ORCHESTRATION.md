@@ -606,3 +606,27 @@ claimed here). See
 [EXPLICIT_COLLABORATION_AUTHORITY_2026_11_17.md](../engineering/EXPLICIT_COLLABORATION_AUTHORITY_2026_11_17.md)
 and its
 [filtered result](../engineering/evidence/explicit_collaboration_authority_20261117/result.json).
+
+## How to check a numerical answer
+
+When asking specialists for a combined answer, label the inputs and name the
+calculation. For example, ask “Calculate the shortfall. Figures: target USD 250,
+closed revenue USD 100.” The expected gap is USD 150. Keep open pipeline
+separate from closed revenue. An unexplained gap does not establish its cause.
+
+For a generated synthesis, inspect `final_synthesis.reconciliation`. A true
+`checked` means the service calculated at least one supported relationship.
+It does not certify every number in the answer, such as a model's attainment
+percentage. `corrected` records whether the service revised the answer.
+
+When a calculation was withheld, use `withheld_reason` to decide what to ask next.
+
+| Reason | Next step |
+| --- | --- |
+| `no_labelled_figures` or `insufficient_labelled_figures` | Supply both labelled amounts together after “Figures:” as in the example. |
+| `mixed_units` | Separate currencies or units and verify the inputs before comparing them. |
+| `ambiguous_baseline`, `ambiguous_actual` or `ambiguous_gap_pair` | Have the requester identify one matching pair for the same period and scope. |
+| `no_explicit_relationship` | Specify the gap to calculate or name the total and its components. |
+
+Older receipts and runs that skipped synthesis can lack this reason. Treat
+`checked: false` as unverified even when the written answer looks correct.

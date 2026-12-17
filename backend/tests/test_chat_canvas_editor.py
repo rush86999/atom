@@ -475,7 +475,7 @@ async def test_canvas_edit_plans_against_durable_store_content():
     plan = CanvasEditPlan(wants_edit=True, updated_content_json='"new"', reply="ok")
     seen = {}
 
-    async def fake_plan(message, history, canvas, llm, corrections=None, versions=None, lessons=None, similar_corrections=None, correction_patterns=None, provenance=None, user_identity=None, playbooks=None, fresh_data=None):
+    async def fake_plan(message, history, canvas, llm, corrections=None, versions=None, lessons=None, similar_corrections=None, correction_patterns=None, provenance=None, user_identity=None, playbooks=None, fresh_data=None, workspace_id=None, tenant_id=None, execution_id=None, job_findings=None):
         seen["content"] = canvas.get("content")
         return plan
 
@@ -487,7 +487,7 @@ async def test_canvas_edit_plans_against_durable_store_content():
          patch("core.chat_canvas_editor.apply_canvas_edit", new=AsyncMock(
              return_value=_verified_apply())):
         resp = await orch._try_canvas_edit(
-            "update it", [],
+            "update the draft", [],
             {"canvas_id": "c-123", "canvas_type": "email", "title": "stale",
              "content": "stale client body"},
             "user-1", "s-1", "exec-1", None,
@@ -505,7 +505,7 @@ async def test_canvas_edit_passes_supervisor_corrections_to_planner():
     plan = CanvasEditPlan(wants_edit=True, updated_content_json='"new"', reply="ok")
     seen = {}
 
-    async def fake_plan(message, history, canvas, llm, corrections=None, versions=None, lessons=None, similar_corrections=None, correction_patterns=None, provenance=None, user_identity=None, playbooks=None, fresh_data=None):
+    async def fake_plan(message, history, canvas, llm, corrections=None, versions=None, lessons=None, similar_corrections=None, correction_patterns=None, provenance=None, user_identity=None, playbooks=None, fresh_data=None, workspace_id=None, tenant_id=None, execution_id=None, job_findings=None):
         seen["corrections"] = corrections
         return plan
 
@@ -524,7 +524,7 @@ async def test_canvas_edit_passes_supervisor_corrections_to_planner():
          patch("core.service_factory.ServiceFactory.get_canvas_context_service",
                return_value=ctx_svc):
         resp = await orch._try_canvas_edit(
-            "tighten it", [], _canvas(), "user-1", "s-1", "exec-1", "hire-1",
+            "trim the draft", [], _canvas(), "user-1", "s-1", "exec-1", "hire-1",
         )
     assert resp and resp["success"]
     assert seen["corrections"] == ctx_row.user_corrections
@@ -538,7 +538,7 @@ async def test_canvas_edit_survives_corrections_lookup_failure():
     plan = CanvasEditPlan(wants_edit=True, updated_content_json='"new"', reply="ok")
     seen = {}
 
-    async def fake_plan(message, history, canvas, llm, corrections=None, versions=None, lessons=None, similar_corrections=None, correction_patterns=None, provenance=None, user_identity=None, playbooks=None, fresh_data=None):
+    async def fake_plan(message, history, canvas, llm, corrections=None, versions=None, lessons=None, similar_corrections=None, correction_patterns=None, provenance=None, user_identity=None, playbooks=None, fresh_data=None, workspace_id=None, tenant_id=None, execution_id=None, job_findings=None):
         seen["corrections"] = corrections
         return plan
 
@@ -548,7 +548,7 @@ async def test_canvas_edit_survives_corrections_lookup_failure():
              return_value=_verified_apply())), \
          patch("core.database.get_db_session", side_effect=RuntimeError("db down")):
         resp = await orch._try_canvas_edit(
-            "tighten it", [], _canvas(), "user-1", "s-1", "exec-1", "hire-1",
+            "trim the draft", [], _canvas(), "user-1", "s-1", "exec-1", "hire-1",
         )
     assert resp and resp["success"]
     assert seen["corrections"] == []
@@ -568,7 +568,7 @@ async def test_canvas_action_plans_against_durable_store_content():
                             to="m@x", reply="r")
     seen = {}
 
-    async def fake_plan(message, history, canvas, llm, playbooks=None, fresh_data=None):
+    async def fake_plan(message, history, canvas, llm, playbooks=None, fresh_data=None, workspace_id=None, tenant_id=None, execution_id=None):
         seen["content"] = canvas.get("content")
         return plan
 
@@ -629,7 +629,7 @@ async def test_canvas_action_plan_overlaps_edit_plan_singleflight():
          patch("core.chat_canvas_editor.plan_canvas_action",
                new=AsyncMock(side_effect=fake_action_plan)):
         resp = await orch._try_canvas_edit(
-            "what does this say?", [], _canvas(), "user-1", "s-1", "exec-1", "hire-1",
+            "update the draft", [], _canvas(), "user-1", "s-1", "exec-1", "hire-1",
             shared_tool_state=shared,
         )
         assert resp is None  # not an edit
@@ -638,7 +638,7 @@ async def test_canvas_action_plan_overlaps_edit_plan_singleflight():
         assert pre is not None and not pre.cancelled()
 
         action_resp = await orch._try_canvas_action(
-            "what does this say?", [], _canvas(), "user-1", "s-1", "exec-1", "hire-1",
+            "update the draft", [], _canvas(), "user-1", "s-1", "exec-1", "hire-1",
             shared_tool_state=shared,
         )
 
@@ -887,7 +887,8 @@ async def test_canvas_edit_passes_sender_identity_to_planner():
 
     async def fake_plan(message, history, canvas, llm, corrections=None, versions=None,
                         lessons=None, similar_corrections=None, correction_patterns=None,
-                        provenance=None, user_identity=None, playbooks=None, fresh_data=None):
+                        provenance=None, user_identity=None, playbooks=None, fresh_data=None,
+                        workspace_id=None, tenant_id=None, execution_id=None, job_findings=None):
         seen["identity"] = user_identity
         return plan
 
@@ -898,7 +899,7 @@ async def test_canvas_edit_passes_sender_identity_to_planner():
          patch("core.chat_canvas_editor.apply_canvas_edit", new=AsyncMock(
              return_value=_verified_apply())):
         await orch._try_canvas_edit(
-            "adjust the signature", [], _canvas(), "user-1", "s-1", "exec-1", "hire-1",
+            "update the email draft signature", [], _canvas(), "user-1", "s-1", "exec-1", "hire-1",
         )
     assert seen["identity"] == {"name": "Rish Maniar", "email": "rish@brennan.ca"}
 
@@ -1166,7 +1167,10 @@ async def test_process_edit_no_apply_stops_before_conversation():
             },
         )
 
-    assert out["success"] is True
+    assert out["success"] is False
+    assert out["outcome"] == "unconfirmed"
+    assert out["error_code"] == "outcome_unconfirmed"
+    assert out["data"]["canvas_edit"]["outcome"] == "refused"
     assert out["intent"] == "canvas_edit"
     assert out["data"]["canvas_edit"]["updated"] is False
     assert out["data"]["canvas_edit"]["no_apply"] is True
@@ -1583,7 +1587,7 @@ async def test_no_agent_means_no_governance_gate():
              return_value=_verified_apply())), \
          patch("core.service_factory.ServiceFactory.get_governance_service") as gov:
         resp = await orch._try_canvas_edit(
-            "edit it", [], _canvas(), "user-1", "s-1", "exec-1", None,
+            "edit the draft", [], _canvas(), "user-1", "s-1", "exec-1", None,
         )
     assert resp and resp["success"]
     gov.assert_not_called()
@@ -2018,137 +2022,68 @@ def test_journey_events_expose_actual_content(tmp_path):
 
 # ───────────── feedback: persists across refresh, never double-fed ─────────────
 
-def _feedback_payload(run_id="run-1", summary="Good reply text", ftype="thumbs_up", comment=None):
-    return {
-        "agent_id": "hire-fb", "run_id": run_id, "step_index": -1,
-        "step_content": {"input_summary": summary, "canvas_id": "c-fb", "source": "canvas_chat"},
-        "feedback_type": ftype, "comment": comment,
-    }
+from tests.test_agent_feedback_canvas_atomic_contract import (
+    canvas,
+    mirrors,
+    surfaces,
+    feedback_world,
+    snapshot,
+    body,
+    path,
+)
 
 
-def test_identical_feedback_resubmit_creates_no_duplicate_training_rows(tmp_path):
+def _post_owner_feedback(canvas, operation, summary, kind):
+    p = body("reasoning", "own-agent")
+    p["step_content"].update(source="canvas_chat", canvas_id="own-canvas", input_summary=summary)
+    p["feedback_type"] = kind
+    return canvas[1].post(path("reasoning"), params={"operation_id": operation}, json=p)
+
+
+def test_identical_feedback_resubmit_creates_no_duplicate_training_rows(canvas):
     """Refresh clears the client thumbs state → the user re-clicks the SAME
     thumb. Each re-click used to append another AgentFeedback row and re-run
     adjudication — duplicate training data. Identical resubmits are no-ops."""
-    import asyncio, contextlib, json as _json
-    from unittest.mock import patch, MagicMock
-    from api.reasoning_routes import submit_step_feedback
-    from core.models import AgentFeedback, AgentRegistry
-    from api.reasoning_routes import ReasoningStepFeedback
+    r1 = _post_owner_feedback(canvas, "feedback-resubmit-1", "Good reply text", "thumbs_up")
+    r2 = _post_owner_feedback(canvas, "feedback-resubmit-2", "Good reply text", "thumbs_up")
 
-    eng, Sess = _fresh_engine(tmp_path, "fb1")
-
-    @contextlib.contextmanager
-    def db_session():
-        s = Sess()
-        try:
-            yield s
-        finally:
-            s.close()
-
-    # Real insert (the dedupe must FIND the first row); adjudication mocked.
-    from core.models import AgentFeedback as AF
-    created = {"n": 0}
-    class FakeGov:
-        def __init__(self, db):
-            self._db = db
-        async def submit_feedback(self, **kw):
-            created["n"] += 1
-            row = AF(agent_id=kw["agent_id"], user_id=kw["user_id"],
-                     original_output=kw["original_output"],
-                     user_correction=kw["user_correction"],
-                     input_context=kw["input_context"])
-            self._db.add(row)
-            self._db.commit()
-            self._db.refresh(row)
-            return row
-
-    with Sess() as s:
-        s.add(AgentRegistry(id="hire-fb", name="H", category="b", module_path="t",
-                            class_name="T", status="intern", tenant_id="default"))
-        s.commit()
-    user = MagicMock(); user.id = "u-fb"
-    payload = ReasoningStepFeedback(**_feedback_payload())
-
-    with patch("api.reasoning_routes.AgentGovernanceService", FakeGov):
-        loop = get_event_loop()
-        with Sess() as db_arg:
-            r1 = loop.run_until_complete(submit_step_feedback(feedback=payload, db=db_arg, current_user=user))
-        with Sess() as db_arg:
-            r2 = loop.run_until_complete(submit_step_feedback(feedback=payload, db=db_arg, current_user=user))
-
-    assert created["n"] == 1, "identical resubmit must not create a second training row"
-    def _dup(r):
-        if isinstance(r, dict):
-            return r.get("data") or {}
-        d = getattr(r, "data", None)
-        return d if isinstance(d, dict) else {}
-    assert not _dup(r1).get("duplicate")
-    assert _dup(r2).get("duplicate") is True
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    j1, j2 = r1.json(), r2.json()
+    assert j1["data"]["feedback_id"] == j2["data"]["feedback_id"]
+    assert not j1["data"].get("duplicate")
+    assert j2["data"]["duplicate"] is True
+    assert snapshot(canvas)[1] == 1
 
 
-def test_canvas_chat_feedback_persists_and_clears(tmp_path):
+def test_canvas_chat_feedback_persists_and_clears(canvas):
     """The thumbs choice is stamped onto the canvas context (survives
     refresh) and the clear gesture nulls exactly that entry."""
-    import asyncio, contextlib
-    from unittest.mock import patch, MagicMock
-    from api.reasoning_routes import submit_step_feedback, ReasoningStepFeedback
-    from api.canvas_routes import clear_canvas_chat_feedback, ClearChatFeedbackRequest
-    from core.models import CanvasContext, AgentRegistry
-
-    eng, Sess = _fresh_engine(tmp_path, "fb2")
-
-    @contextlib.contextmanager
-    def db_session():
-        s = Sess()
-        try:
-            yield s
-        finally:
-            s.close()
-
-    class FakeRow: id = "fb-2"
-    gov = MagicMock()
-    gov.submit_feedback = AsyncMock(return_value=FakeRow())
-
-    user = MagicMock(); user.id = "u-fb2"; user.tenant_id = "default"
-    with Sess() as s:
-        s.add(AgentRegistry(id="hire-fb", name="H", category="b", module_path="t",
-                            class_name="T", status="intern", tenant_id="default"))
-        s.add(CanvasContext(canvas_id="c-fb", tenant_id="default", canvas_type="document",
-                            user_id="u-fb2", current_state={}))
-        s.commit()
-
-    payload = ReasoningStepFeedback(**_feedback_payload(summary="Reply A"))
-    loop = get_event_loop()
-    with patch("api.reasoning_routes.AgentGovernanceService", return_value=gov), Sess() as db_arg:
-        loop.run_until_complete(submit_step_feedback(feedback=payload, db=db_arg, current_user=user))
-
-    with Sess() as s:
-        ctx = s.query(CanvasContext).filter(CanvasContext.canvas_id == "c-fb").first()
-        fb = (ctx.current_state or {}).get("chat_feedback") or {}
-        assert fb.get("Reply A", {}).get("feedback_type") == "thumbs_up"
+    r1 = _post_owner_feedback(canvas, "feedback-reply-a", "Reply A", "thumbs_up")
+    assert r1.status_code == 200
+    fb = snapshot(canvas)[0]["chat_feedback"]
+    assert set(fb) == {"Reply A"}
+    assert fb["Reply A"]["feedback_type"] == "thumbs_up"
 
     # a second, DIFFERENT message keeps both entries
-    payload2 = ReasoningStepFeedback(**_feedback_payload(summary="Reply B", ftype="thumbs_down"))
-    with patch("api.reasoning_routes.AgentGovernanceService", return_value=gov), Sess() as db_arg:
-        loop.run_until_complete(submit_step_feedback(feedback=payload2, db=db_arg, current_user=user))
-    with Sess() as s:
-        ctx = s.query(CanvasContext).filter(CanvasContext.canvas_id == "c-fb").first()
-        fb = (ctx.current_state or {}).get("chat_feedback") or {}
-        assert fb.get("Reply A", {}).get("feedback_type") == "thumbs_up"
-        assert fb.get("Reply B", {}).get("feedback_type") == "thumbs_down"
+    r2 = _post_owner_feedback(canvas, "feedback-reply-b", "Reply B", "thumbs_down")
+    assert r2.status_code == 200
+    fb = snapshot(canvas)[0]["chat_feedback"]
+    assert set(fb) == {"Reply A", "Reply B"}
+    assert fb["Reply A"]["feedback_type"] == "thumbs_up"
+    assert fb["Reply B"]["feedback_type"] == "thumbs_down"
 
     # clearing Reply A nulls only that entry
-    req_obj = ClearChatFeedbackRequest(input_summary="Reply A")
-    with Sess() as db_arg:
-        loop.run_until_complete(clear_canvas_chat_feedback("c-fb", req_obj, current_user=user, db=db_arg))
-    with Sess() as s:
-        ctx = s.query(CanvasContext).filter(CanvasContext.canvas_id == "c-fb").first()
-        fb = (ctx.current_state or {}).get("chat_feedback") or {}
-        assert fb.get("Reply A") is None
-        assert fb.get("Reply B", {}).get("feedback_type") == "thumbs_down"
-    eng.dispose()
-
+    rclear = canvas[2].post(
+        "/api/canvas/own-canvas/chat-feedback/clear",
+        params={"operation_id": "feedback-clear-reply-a"},
+        json={"input_summary": "Reply A"},
+    )
+    assert rclear.status_code == 200
+    assert rclear.json()["cleared"] is True
+    fb = snapshot(canvas)[0]["chat_feedback"]
+    assert fb.get("Reply A") is None
+    assert fb["Reply B"]["feedback_type"] == "thumbs_down"
 
 # ---------------------------------------------------------------------------
 # RECENT VERSIONS — the go-back/restore path (audit trail → planner prompt)
@@ -2214,7 +2149,7 @@ async def test_canvas_edit_passes_recent_versions_to_planner():
     seen = {}
     versions = [{"audit_id": "a-9", "content": "old draft", "actor": "supervisor"}]
 
-    async def fake_plan(message, history, canvas, llm, corrections=None, versions=None, lessons=None, similar_corrections=None, correction_patterns=None, provenance=None, user_identity=None, playbooks=None, fresh_data=None):
+    async def fake_plan(message, history, canvas, llm, corrections=None, versions=None, lessons=None, similar_corrections=None, correction_patterns=None, provenance=None, user_identity=None, playbooks=None, fresh_data=None, workspace_id=None, tenant_id=None, execution_id=None, job_findings=None):
         seen["versions"] = versions
         return plan
 
@@ -2349,7 +2284,7 @@ async def test_canvas_edit_passes_taught_lessons_to_planner():
     lessons = [{"source": "teacher", "topic": "tone", "lesson": "Formal register only",
                 "learned_at": "2026-08-01T00:00:00+00:00"}]
 
-    async def fake_plan(message, history, canvas, llm, corrections=None, versions=None, lessons=None, similar_corrections=None, correction_patterns=None, provenance=None, user_identity=None, playbooks=None, fresh_data=None):
+    async def fake_plan(message, history, canvas, llm, corrections=None, versions=None, lessons=None, similar_corrections=None, correction_patterns=None, provenance=None, user_identity=None, playbooks=None, fresh_data=None, workspace_id=None, tenant_id=None, execution_id=None, job_findings=None):
         seen["lessons"] = lessons
         return plan
 
@@ -2359,7 +2294,7 @@ async def test_canvas_edit_passes_taught_lessons_to_planner():
              return_value=_verified_apply())), \
          patch.object(orch, "_agent_lessons", return_value=lessons):
         resp = await orch._try_canvas_edit(
-            "tighten it", [], _canvas(), "user-1", "s-1", "exec-1", "hire-1",
+            "trim the draft", [], _canvas(), "user-1", "s-1", "exec-1", "hire-1",
         )
     assert resp and resp["success"]
     assert seen["lessons"] == lessons
@@ -2372,7 +2307,7 @@ async def test_canvas_edit_without_agent_passes_no_lessons():
     plan = CanvasEditPlan(wants_edit=True, updated_content_json='"new"', reply="ok")
     seen = {}
 
-    async def fake_plan(message, history, canvas, llm, corrections=None, versions=None, lessons=None, similar_corrections=None, correction_patterns=None, provenance=None, user_identity=None, playbooks=None, fresh_data=None):
+    async def fake_plan(message, history, canvas, llm, corrections=None, versions=None, lessons=None, similar_corrections=None, correction_patterns=None, provenance=None, user_identity=None, playbooks=None, fresh_data=None, workspace_id=None, tenant_id=None, execution_id=None, job_findings=None):
         seen["lessons"] = lessons
         return plan
 
@@ -2381,7 +2316,7 @@ async def test_canvas_edit_without_agent_passes_no_lessons():
          patch("core.chat_canvas_editor.apply_canvas_edit", new=AsyncMock(
              return_value=_verified_apply())):
         resp = await orch._try_canvas_edit(
-            "tighten it", [], _canvas(), "user-1", "s-1", "exec-1", None,
+            "trim the draft", [], _canvas(), "user-1", "s-1", "exec-1", None,
         )
     assert resp and resp["success"]
     assert seen["lessons"] == []

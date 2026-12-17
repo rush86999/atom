@@ -116,6 +116,30 @@ Choose a task you can check against a worksheet you already know.
 
 For other examples, see the [verified demo guide](../demo/VERIFIED_WORKFLOWS.md).
 
+## Correct a model decision
+
+For a model-backed assignment, a team lead can expand **Review evidence**
+and look under **Recorded model decisions**. Compare the work with its
+sources. Use the stage, attempt and generation references to identify the
+response that caused the mistake. If you cannot tell which response was
+responsible, leave the model rating unchanged.
+
+Choose **Review decision** on the relevant response. For example, if the
+model selected the wrong quantity column despite clear instructions, give
+a brief reason and choose **Flag model error**. Omit customer details and
+other private information. If a business rule changed, update the
+instructions or lesson instead.
+
+A flag counts against the model for that workload in your workspace.
+It does not edit the deliverable or change a configured default. If you
+flagged the wrong response, enter a reason and choose **Withdraw flag**.
+Atom retains both decisions and returns to the underlying evaluation.
+Use **Reload review** if the save is uncertain. Check the history before
+trying again.
+
+The sample calculation above runs without a model. Only responses with a
+reported identity and matching stored evidence can receive a correction.
+
 ## Busy ports
 
 If either port is already in use, `make dev` stops before launching the

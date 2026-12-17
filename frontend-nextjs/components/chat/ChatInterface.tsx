@@ -308,27 +308,40 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ sessionId, onSessionCreat
                 </div>
             )}
 
-            {/* P1.1: actionable recovery banner when no LLM provider is configured. */}
-            {providerError && (
-                <div className="mx-4 mt-2 rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 p-3 text-sm">
-                    <div className="flex items-start justify-between gap-3">
-                        <div className="flex-1">
-                            <p className="font-medium text-amber-900 dark:text-amber-200">
-                                {providerError.message}
-                            </p>
-                            <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">
-                                Add an API key or enable local Ollama to start chatting.
-                            </p>
+            {/* P1.1: actionable recovery banner when a provider fails or is unavailable. */}
+            {providerError && (() => {
+                const recoveryUrl = providerError.recovery_url;
+                const recoveryPath = recoveryUrl.split(/[?#]/, 1)[0];
+                const isBilling = recoveryPath === '/settings/billing';
+                const isAiSettings = recoveryPath === '/settings/ai';
+                const linkLabel = isBilling ? 'Review billing' : isAiSettings ? 'AI settings' : 'Review options';
+                const guidance = isAiSettings
+                    ? 'Check that an enabled local or hosted model can handle this task. A connection test only checks access.'
+                    : null;
+
+                return (
+                    <div className="mx-4 mt-2 rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 p-3 text-sm">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="min-w-0 flex-1">
+                                <p className="font-medium break-words text-amber-900 dark:text-amber-200">
+                                    {providerError.message}
+                                </p>
+                                {guidance && (
+                                    <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">
+                                        {guidance}
+                                    </p>
+                                )}
+                            </div>
+                            <Link
+                                href={recoveryUrl}
+                                className="inline-flex w-full shrink-0 items-center justify-center rounded-md bg-amber-600 hover:bg-amber-700 px-3 py-1.5 text-center text-xs font-medium text-white sm:w-auto"
+                            >
+                                {linkLabel}
+                            </Link>
                         </div>
-                        <Link
-                            href={providerError.recovery_url}
-                            className="shrink-0 inline-flex items-center rounded-md bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 text-xs font-medium"
-                        >
-                            Configure now →
-                        </Link>
                     </div>
-                </div>
-            )}
+                );
+            })()}
 
             {/* P1.4: empty-state example prompts above the message list. */}
             {showEmptyState && (

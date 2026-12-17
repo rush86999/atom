@@ -329,6 +329,21 @@ class GoalRunRouter:
                 "expected prerequisite until its actual occurrence is "
                 "evidenced. Do not wait again if evidence shows it already "
                 "happened.")
+            rules.extend([
+                "- Priority order: if an outstanding concrete event must occur "
+                "before continuing, WAIT before ADVANCE even if the prior step "
+                "succeeded; for event waits, copy exact field names as well as "
+                "values from the evidence, with no added suffixes or synonyms.",
+                "- If required facts are missing and no known source or pending "
+                "event can supply them, ASK_HUMAN regardless of an empty "
+                "remaining plan or autonomy.",
+                "- ADVANCE with target_step null only when prerequisites are "
+                "satisfied; a short or empty remaining list alone never "
+                "warrants REPLAN.",
+                "- Only REPLAN for evidence requiring changed steps, with the "
+                "full replacement at top-level new_plan, never in "
+                "parameter_updates.",
+            ])
         rules.extend([
             "- DONE only when the evidence shows the goal is met.",
             "- When required facts are missing and no known source or "

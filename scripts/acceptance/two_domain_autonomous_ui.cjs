@@ -119,7 +119,7 @@ async function outbox() { return (await getJson(`${API}/_acceptance/outbox`)).bo
 async function openAssignments(page, health) {
   await page.goto(
     `${UI}/assignments?agent=${encodeURIComponent(health.agent_id)}`,
-    { waitUntil: 'networkidle', timeout: 120000 });
+    { waitUntil: 'domcontentloaded', timeout: 120000 });
   await waitFor(async () => {
     const select = page.locator('[data-testid="assignment-source-select"]');
     if (await select.count() === 0) return false;
@@ -149,9 +149,11 @@ async function startDomain(page, domain) {
     .selectOption({ label: domain.sourceLabel });
   await page.getByTestId('assignment-measure-select')
     .selectOption({ label: domain.measureLabel });
-  await page.locator('details').evaluate((element) => {
-    element.open = true;
-  });
+  await page.locator('details')
+    .filter({ has: page.getByLabel('Artifact content') })
+    .evaluate((element) => {
+      element.open = true;
+    });
   await page.getByLabel('Artifact content').fill(domain.content);
   await page.getByLabel('Send recipient').fill(domain.recipient);
   await page.getByLabel('Correlation id').fill(domain.correlation);
@@ -212,7 +214,13 @@ function hashFile(relative) {
   server = await startServer(true);
   const pid1 = (await state()).pid;
   const health = (await getJson(`${API}/api/health`)).body;
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const launchOptions = { headless: true };
+  if (process.env.ASSIGNMENT_CHROMIUM_EXECUTABLE) {
+    launchOptions.executablePath = process.env.ASSIGNMENT_CHROMIUM_EXECUTABLE;
+  } else {
+    launchOptions.channel = 'chrome';
+  }
+  const browser = await chromium.launch(launchOptions);
   const context = await browser.newContext();
   await context.addCookies([{
     name: 'auth_token', value: 'browser-acceptance-token',
@@ -255,7 +263,7 @@ function hashFile(relative) {
     await stopServer();
     server = await startServer(false);
     const pid2 = (await state()).pid;
-    await page.reload({ waitUntil: 'networkidle', timeout: 120000 });
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
     await waitFor(async () => (
       await page.locator('[data-testid^="assignment-summary-"]').count() >= 2
     ), 45000);
@@ -292,6 +300,7 @@ function hashFile(relative) {
       && recipients.includes('grants@example.invalid');
     record('two domains produced exactly two covered effects and no approval',
       effects.length === 2 && both
+        && pid1 !== pid2
         && Number(finalState.hitl_assignment_approvals) === 0,
       {
         effects: effects.length, recipients,

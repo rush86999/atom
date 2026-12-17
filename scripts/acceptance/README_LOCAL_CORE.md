@@ -184,3 +184,35 @@ Exit codes: `0` all checks pass, `1` a product failure, `2` fatal (including an
 unverified scratch identity), `3` no failures but a capability is missing, `4`
 no failures but a required check was skipped (incomplete). The missing and
 skipped check ids and reasons are in the JSON; a skip is never a silent pass.
+
+## Two-domain restart check
+
+Use a disposable development checkout with the backend dependencies, frontend
+dependencies, Playwright and Chrome installed. Start the frontend on
+`http://127.0.0.1:3004` with its normal local session configuration,
+`NEXT_PUBLIC_API_URL=http://127.0.0.1:8090` and
+`NEXT_PUBLIC_ASSIGNMENT_TRANSPORT=controlled`. Leave port 8090 free for the
+test server. Keep live sends disabled. Run from the repository root in a
+fresh shell with the backend Python environment activated.
+
+```bash
+scratch=$(mktemp -d)
+export ATOM_ASSIGNMENT_SCRATCH_ROOT="$scratch"
+export ASSIGNMENT_TWO_DOMAIN_WORLD="$scratch/world"
+export ASSIGNMENT_TWO_DOMAIN_OUT="$scratch/evidence"
+export ASSIGNMENT_PYTHON="$(command -v python)"
+export ASSIGNMENT_SOURCE_HEAD="$(git rev-parse HEAD)"
+node scripts/acceptance/two_domain_autonomous_ui.cjs
+```
+
+To use a Playwright Chromium binary instead of installed Chrome, set
+`ASSIGNMENT_CHROMIUM_EXECUTABLE` to its absolute path. The standalone server
+sets its database URL to the guarded world before loading application services.
+Run outside pytest. Setting `TESTING=1` independently forces the application
+database to a separate test file and can split notification storage.
+
+Inspect `two-domain.json` in the evidence folder. Both jobs must wait, resume
+after a change of backend process, and consume one grant each. Expect two
+controlled effects, one each for sales and grants, and zero per-send approval
+requests. These are fixture accounts and a local outbox. The check does not
+establish provider delivery or unattended operation on other kinds of work.

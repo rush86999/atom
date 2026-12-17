@@ -218,11 +218,56 @@ function approvalConfirmed(data: any, canvasId: string, executionId: string, dra
             || String(confirmedDigest ?? "") === String(draftDigest));
 }
 
+type AssessmentProvenance = {
+    execution_id?: string;
+    route?: {
+        served_model?: string;
+        served_provider?: string;
+    };
+    qualification?: {
+        qualified?: boolean;
+        revoked?: boolean;
+        status?: string;
+    };
+};
+
+function AssessmentNote({ result }: { result?: AssessmentProvenance | null }) {
+    if (!result) return null;
+    if (result.qualification?.status === "deterministic_rules") {
+        return (
+            <p className="text-xs text-muted-foreground" data-testid="capability-assessment-note">
+                Guided rules evaluated these rows.
+            </p>
+        );
+    }
+    const model = typeof result.route?.served_model === "string" ? result.route.served_model.trim() : "";
+    const provider = typeof result.route?.served_provider === "string" ? result.route.served_provider.trim() : "";
+    const unverified = result.qualification?.qualified === false || result.qualification?.revoked === true;
+    if (!model && !provider && !unverified) return null;
+    return (
+        <div className="mt-1 space-y-1 text-xs text-muted-foreground" data-testid="capability-assessment-note">
+            {model || provider ? (
+                <p className="break-words">
+                    {model ? `Model: ${model}` : null}
+                    {model && provider ? " · " : null}
+                    {provider ? `Provider: ${provider}` : null}
+                </p>
+            ) : null}
+            {unverified ? (
+                <p className="text-amber-800 dark:text-amber-200 font-medium">
+                    This model has not been verified for this assessment. Check the evidence and any thresholds. Approval applies only to this result.
+                </p>
+            ) : null}
+        </div>
+    );
+}
+
 type PersistedAuthorization = {
     executionId: string;
     digest: string;
     approvedBy?: string;
     approvedAt?: string;
+    provenance?: AssessmentProvenance;
 };
 
 const RELOAD_DECISIONS_GUIDANCE =
@@ -236,11 +281,14 @@ function authorizedBindingFromCapability(data: any, canvasId: string): Persisted
     const executionId = String(authorization?.binding?.execution_id ?? "").trim();
     const digest = String(authorization?.binding?.assessment_content_sha256 ?? "").trim();
     if (!executionId || !digest) return null;
+    const assessmentProvenance = data?.assessment_provenance;
+    const provenance = assessmentProvenance?.execution_id === executionId ? assessmentProvenance : undefined;
     return {
         executionId,
         digest,
         approvedBy: authorization?.approval?.approved_by ?? undefined,
         approvedAt: authorization?.approval?.approved_at ?? undefined,
+        ...(provenance ? { provenance } : {}),
     };
 }
 
@@ -1189,6 +1237,7 @@ export function CanvasCapabilityPanel({
                         <span className="min-w-0 break-all" data-testid="capability-reopened-execution">execution: {reopened.executionId}</span>
                         {reopened.approvedBy ? <span>approved by: {reopened.approvedBy}</span> : null}
                     </div>
+                    <AssessmentNote result={reopened.provenance} />
                     <div className="mt-1">
                         <Button
                             size="sm"
@@ -1248,8 +1297,7 @@ export function CanvasCapabilityPanel({
                                     <div>
                                         <div className="text-[10px] uppercase tracking-wider text-zinc-400">Decision rules — guided</div>
                                         <p className="text-[10px] text-muted-foreground">
-                                            Build the rules without JSON. Rules run top to bottom and the first full match wins;
-                                            REVIEW is the fallback when nothing matches or a value is blank.
+                                            Use guided rules for exact numeric limits. The first full match wins unless missing information in an earlier rule could change the decision. Unmatched rows go to REVIEW.
                                         </p>
                                         <span className="text-[10px] text-muted-foreground" data-testid="capability-guided-mode">
                                             {guidedMode === "deterministic" ? "deterministic rules" : "saving switches assessment to deterministic rules"}
@@ -1684,6 +1732,7 @@ export function CanvasCapabilityPanel({
                                             </span>
                                         ) : null}
                                     </p>
+                                    <AssessmentNote result={result} />
                                     {assessmentGaps.open ? (
                                         <div role="alert" className="rounded border border-amber-400 bg-amber-50 p-2" data-testid="capability-assessment-gaps-warning">
                                             <p className="font-medium">
@@ -1736,9 +1785,9 @@ export function CanvasCapabilityPanel({
                                     ) : null}
                                     {result.clarification?.state === "open" && result.qualification?.status === "deterministic_rules" ? (
                                         <div className="rounded border border-amber-300 bg-amber-50 p-2" data-testid="capability-deterministic-clarification">
-                                            <p className="font-medium">Deterministic rules need cell corrections</p>
+                                            <p className="font-medium">Check the data and rules</p>
                                             <p className="text-[11px]">
-                                                The rule engine reads only the Canvas cells, so free-text clarification answers cannot resolve these records.
+                                                Rules use only the Canvas cells, so free-text clarification answers cannot resolve these records.
                                             </p>
                                             {(result.clarification.requirements || [])
                                                 .filter((item: any) => !item.answer)
@@ -1748,10 +1797,10 @@ export function CanvasCapabilityPanel({
                                                     </div>
                                                 ))}
                                             <p className="mt-1 text-[11px]">
-                                                Correct the Canvas snapshot using Row (header row 1), Column, and Value, then Apply edit if editable, and Assess again.
+                                                Edit only verified data errors in the Canvas snapshot using Row (header row 1), Column, and Value, then Apply edit if editable.
                                             </p>
                                             <p className="text-[11px]">
-                                                Otherwise, check the source or rules and keep unresolved records in review.
+                                                For valid values outside the rules, leave cells unchanged and ask the policy owner to confirm a rule change. Assess again after correction.
                                             </p>
                                             <p className="text-[11px] text-zinc-500">
                                                 The source file remains unchanged. No automatic edits are made.

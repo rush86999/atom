@@ -433,6 +433,69 @@ def test_selected_local_only_policy_admits_the_runtime_route(monkeypatch):
     assert route["runtime_declared"] is True
 
 
+@pytest.mark.parametrize(
+    ("env_model", "preferred_model", "served", "expected_keys"),
+    [
+        pytest.param(
+            "llama3.1:405b", "llama3.1:405b",
+            ["llama3.1:8b", "llama3.1"], {"llama3.1:8b"},
+            id="mismatched-tag-falls-back-to-installed-default",
+        ),
+        pytest.param(
+            "llama3.1:405b", "llama3.1:405b",
+            ["llama3.1:70b", "llama3.1", "llama3:8b", "llama3"],
+            {"llama3:8b"},
+            id="mismatched-tag-falls-back-to-second-default",
+        ),
+        pytest.param(
+            None, "llama3.1:8b",
+            ["llama3.1:70b", "llama3.1"], set(),
+            id="default-8b-missing-only-70b-installed",
+        ),
+        pytest.param(
+            "llama3.1", "llama3.1",
+            ["llama3.1:8b", "llama3.1"], {"llama3.1"},
+            id="bare-alias",
+        ),
+        pytest.param(
+            "llama3.1:8b", "llama3.1:8b",
+            ["llama3.1:8b", "llama3.1"], {"llama3.1:8b"},
+            id="exact-tagged",
+        ),
+        pytest.param(
+            "Llama3.1:8B", "Llama3.1:8B",
+            ["llama3.1:8b", "llama3.1"], {"Llama3.1:8B"},
+            id="mixed-case",
+        ),
+    ],
+)
+def test_selected_local_only_policy_requires_direct_served_match(
+    monkeypatch, env_model, preferred_model, served, expected_keys
+):
+    from core.llm.byok_handler import BYOKHandler
+    from core.llm.provider_policy import ProviderPolicy
+
+    handler = BYOKHandler.__new__(BYOKHandler)
+    handler.workspace_id = "ws-local-policy"
+    handler.clients = {"ollama": object()}
+    handler._local_routes = {}
+    handler.provider_policy = ProviderPolicy(
+        mode="selected", allowed_providers=frozenset({"ollama"}),
+        preferred=("ollama", preferred_model))
+    if env_model is None:
+        monkeypatch.delenv("OLLAMA_MODEL", raising=False)
+    else:
+        monkeypatch.setenv("OLLAMA_MODEL", env_model)
+    monkeypatch.setenv("OLLAMA_CONTEXT_WINDOW", "16384")
+    monkeypatch.setattr(
+        handler, "_local_only_active", lambda: False)
+    monkeypatch.setattr(
+        handler, "_served_local_models_for",
+        lambda provider: served)
+    handler._admit_runtime_local_route()
+    assert set(handler._local_routes) == expected_keys
+
+
 def test_profile_resolution_uses_server_label_not_model_name():
     assert resolve_capability_profile(
         None, "planning", "employee adaptation").name == (

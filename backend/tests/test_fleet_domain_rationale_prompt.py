@@ -231,6 +231,15 @@ def test_specialist_prompt_asks_for_fact_coverage_and_grounded_proposals(world):
         assert "propose concrete next steps your domain can own" in prompt
         assert "grounded in the supplied facts or in your findings" in prompt
         assert "labelled as a proposal (not completed work)" in prompt
+        # Routine contributions stay concise while preserving what matters.
+        assert "aim for at most 200 words per specialist" in prompt
+        assert "lead with your finding" in prompt
+        assert "show each calculation once" in prompt
+        assert "avoid restatement" in prompt
+        assert "keep proposals brief" in prompt
+        assert "Preserve required facts, citations, uncertainty" in prompt
+        assert "requested deliverables even when more space is needed" in (
+            prompt)
         assert "do not claim work you did not do" in prompt
     # Coverage guidance is shared, but each specialist still gets its own
     # domain-scoped prompt rather than an interchangeable generic one.
