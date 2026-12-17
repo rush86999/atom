@@ -838,7 +838,8 @@ def _deadline_completion_create(client: Any, caller_deadline: Optional[float]):
 
 async def _to_thread_safe(
     fn, *args, on_worker_done=None, caller_deadline=None,
-    caller_timeout=None, on_worker_pre_dispatch_expiry=None, **kwargs
+    caller_timeout=None, on_worker_pre_dispatch_expiry=None,
+    on_cancelled_worker_result=None, **kwargs
 ):
     """await fn(*args, **kwargs) in a bounded worker pool.
 
@@ -858,6 +859,14 @@ async def _to_thread_safe(
     state, so it still runs when the awaiting coroutine has already been
     cancelled. A future that ran the transport — success or any other
     exception — never triggers it: entered transport is never zero-settled.
+
+    ``on_cancelled_worker_result`` is an OPTIONAL observer registered only in
+    this awaiter's ``asyncio.CancelledError`` handler. It runs when the real
+    worker future finishes (including when it already finished before the
+    cancellation was observed), receiving the worker's actual result or
+    ``None`` for a transport exception, inside the copied caller context.
+    Cancelled futures and the typed ``_CallerDeadlineExceeded`` are skipped:
+    those retain the existing one-shot pre-dispatch zero-settlement path.
 
     ``caller_deadline`` is an OPTIONAL absolute ``time.monotonic()`` instant.
     When supplied, an already-expired deadline raises
@@ -939,7 +948,42 @@ async def _to_thread_safe(
             _run_worker_cleanup(
                 on_worker_done, "worker completion")
         submitted.add_done_callback(_finished)
-    return await asyncio.wrap_future(submitted)
+    try:
+        return await asyncio.wrap_future(submitted)
+    except asyncio.CancelledError:
+        if on_cancelled_worker_result is not None:
+            def _deliver_cancelled_worker_result(future):
+                # Decide from the WORKER future, never from the awaiter.
+                if future.cancelled():
+                    return
+                try:
+                    worker_error = future.exception()
+                except BaseException:  # noqa: BLE001 — cancelled race
+                    return
+                if isinstance(worker_error, _CallerDeadlineExceeded):
+                    return
+                result = None
+                if worker_error is None:
+                    try:
+                        result = future.result()
+                    except BaseException:  # noqa: BLE001 — transport error
+                        result = None
+
+                def _settle_in_caller_context():
+                    try:
+                        on_cancelled_worker_result(result)
+                    except Exception:  # noqa: BLE001 — cleanup must not be lost
+                        logger.exception(
+                            "worker cancelled-result settlement failed")
+
+                try:
+                    caller_context.run(_settle_in_caller_context)
+                except Exception:  # noqa: BLE001 — cleanup must not be lost
+                    logger.exception(
+                        "worker cancelled-result settlement failed")
+
+            submitted.add_done_callback(_deliver_cancelled_worker_result)
+        raise
 
 # --- P4 prompt-taint gate (shadow by default) -------------------------------
 # The prompt IS the exfil payload on the LLM path: the full text leaves for a
@@ -9358,6 +9402,34 @@ class BYOKHandler:
                         execution_id=execution_id,
                         chain_id=chain_id,
                     )
+
+                    def _settle_cancelled_primary_result(
+                        response,
+                        *,
+                        _provider_id=provider_id,
+                        _model=model,
+                        _request_id=_settlement_request_id,
+                        _attempt_id=_attempt_id,
+                        _agent_id=agent_id,
+                        _execution_id=execution_id,
+                        _chain_id=chain_id,
+                        _messages=messages,
+                        _bound=_reservation_bound,
+                    ):
+                        self._settle_physical_response(
+                            provider_id=_provider_id,
+                            model=_model,
+                            response=response,
+                            request_id=_request_id,
+                            attempt_id=_attempt_id,
+                            agent_id=_agent_id,
+                            execution_id=_execution_id,
+                            chain_id=_chain_id,
+                            unknown=_image_cost_is_unknown(
+                                _messages, _bound, _response_usage(response)),
+                            known_free=(_bound == 0.0),
+                        )
+
                     try:
                         response = await _to_thread_safe(
                             _deadline_completion_create(
@@ -9365,6 +9437,8 @@ class BYOKHandler:
                             on_worker_done=_release_once,
                             on_worker_pre_dispatch_expiry=(
                                 _settle_undispatched),
+                            on_cancelled_worker_result=(
+                                _settle_cancelled_primary_result),
                             caller_deadline=caller_deadline,
                             caller_timeout=_caller_deadline_timeout(
                                 provider_id, caller_deadline),

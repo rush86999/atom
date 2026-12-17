@@ -1572,7 +1572,68 @@ def test_queued_workflow_cancellation_clears_unused_intent(host, monkeypatch, tm
     rows = _attempt_rows(host)
     assert not calls
     assert len(rows) == 1
+    assert rows[0].reservation_status == "settled"
     assert rows[0].cost_usd == 0.0, (rows[0].cost_usd, rows[0].reservation_status)
+
+
+def test_cancelled_awaiter_paid_worker_success_settles_exact_attempt(
+        host, monkeypatch, tmp_path):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from core.llm import byok_handler as bh
+
+    _seed(host, spend=0.0)
+    _reservation_pricing(monkeypatch, bound_at=7.0, actual=7.0)
+    started, finish = Event(), Event()
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        started.set()
+        assert finish.wait(10)
+        return _response("paid after cancellation")
+
+    client = SimpleNamespace(chat=SimpleNamespace(
+        completions=SimpleNamespace(create=create)))
+    handler = _make_handler(
+        monkeypatch, tmp_path, {"openai": ["gpt-4o"]},
+        sync={"openai": client})
+    handler.get_ranked_providers = lambda *a, **k: _AwaitableResult(
+        [("openai", "gpt-4o")])
+
+    async def cancel_after_dispatch():
+        task = asyncio.create_task(handler.generate_response(
+            "hello", max_tokens=1000,
+            caller_deadline=time.monotonic() + 10))
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            active = _attempt_rows(host)
+            assert len(active) == 1
+            assert active[0].reservation_status == "active"
+            assert float(active[0].reserved_cost_usd) == pytest.approx(7.0)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            in_flight = _attempt_rows(host)
+            assert len(in_flight) == 1
+            assert in_flight[0].reservation_status == "active"
+            assert in_flight[0].cost_usd is None
+        finally:
+            finish.set()
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        monkeypatch.setattr(bh, "_worker_executor", lambda: executor)
+        asyncio.run(cancel_after_dispatch())
+
+    rows = _attempt_rows(host)
+    assert len(calls) == 1
+    assert len(rows) == 1
+    assert rows[0].reservation_status == "settled"
+    assert rows[0].cost_usd == pytest.approx(7.0)
+    assert rows[0].prompt_tokens == 10
+    assert rows[0].completion_tokens == 5
+
 
 def test_started_workflow_cancellation_keeps_unresolved_intent(host, monkeypatch, tmp_path):
     import time
@@ -1617,7 +1678,8 @@ def test_started_workflow_cancellation_keeps_unresolved_intent(host, monkeypatch
     assert len(calls) == 1
     assert len(rows) == 1
     assert rows[0].cost_usd is None
-    assert rows[0].reservation_status in ("active", "uncertain")
+    assert rows[0].reservation_status == "uncertain"
+    assert float(rows[0].reserved_cost_usd or 0.0) > 0.0
 
 
 @pytest.mark.parametrize("provider,workspace,host,async_host,runtime_declared,expected", [
