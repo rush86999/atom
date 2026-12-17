@@ -1,9 +1,11 @@
 # Atom installation reference
 
-For the recorded local first-use result, follow the [local quick start](quick-start.md)
-at its declared snapshot, `successor-first-use-2026-11-01`, and read the
-[measured setup record](../demo/FIRST_USE_TEST_2026-11-01.md). That result does not
-qualify every later revision, operating system or deployment option below.
+For the current local setup, use the [local quick start](quick-start.md). To
+reproduce the historical measured setup at `successor-first-use-2026-11-01`,
+follow the [first-use target instructions](../demo/VERIFIED_WORKFLOWS.md#first-use-target--15-minutes)
+and read the [measured setup record](../demo/FIRST_USE_TEST_2026-11-01.md). That
+result does not qualify every later revision, operating system or deployment
+option below.
 
 This page describes repository setup paths for Atom's single-tenant app.
 Multiple users, workspaces and agents do not imply a qualified hosted SaaS

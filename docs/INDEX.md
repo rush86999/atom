@@ -157,7 +157,6 @@ blanket qualification of every feature or connector.
 
 | Document | Description | Audience |
 |----------|-------------|----------|
-| [Mobile Quick Start](guides/QUICKSTART.md) | React Native setup | Mobile Devs |
 | [Mobile Architecture](https://github.com/rush86999/atom/tree/main/mobile) | React Native with Expo | Mobile Devs |
 | [Mobile Secure Storage](../mobile/src/storage/secureTokenStorage.ts) | Keychain/EncryptedSharedPreferences | Mobile Devs |
 | [Frontend XSS Protection](../frontend-nextjs/lib/sanitize.ts) | DOMPurify sanitization | Frontend Devs |
