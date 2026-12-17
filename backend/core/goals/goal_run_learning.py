@@ -155,6 +155,52 @@ def record_decision_override(service, run: Dict[str, Any],
 
 # -------------------------------------------------------------- outcomes
 
+GOAL_RUN_STEP_PHRASES = {
+    "dataset.aggregate": "Aggregate dataset rows",
+    "dataset.read": "Read dataset",
+    "workbook.read": "Read workbook",
+    "document.read": "Read document",
+    "document.text": "Read document text",
+    "formula.calculate": "Calculate formula",
+    "quote.calculate": "Calculate quote",
+    "artifact.document": "Create Word document",
+    "artifact.spreadsheet": "Create spreadsheet",
+    "assignment.wait": "Wait for external input",
+    "external.research": "Research externally",
+}
+
+
+def _goal_run_step_summary(run: Any) -> Optional[str]:
+    if not isinstance(run, dict):
+        return None
+    parameters = run.get("parameters")
+    lifecycle = (parameters.get("task_lifecycle")
+                 if isinstance(parameters, dict) else None)
+    assignment = (lifecycle.get("assignment")
+                  if isinstance(lifecycle, dict) else None)
+    steps = (assignment.get("steps")
+             if isinstance(assignment, dict) else None)
+    if not isinstance(steps, list):
+        return None
+    phrases = []
+    seen = set()
+    for step in steps:
+        if not isinstance(step, dict) or step.get("status") != "applied":
+            continue
+        adapter = step.get("adapter")
+        if not isinstance(adapter, str):
+            continue
+        phrase = GOAL_RUN_STEP_PHRASES.get(adapter)
+        if phrase is None or phrase in seen:
+            continue
+        candidate = ", ".join(phrases + [phrase])
+        if len(candidate) > 80:
+            break
+        phrases.append(phrase)
+        seen.add(phrase)
+    return ", ".join(phrases) or None
+
+
 async def record_run_outcome(service, run: Dict[str, Any],
                              outcome: str) -> None:
     """Terminal run → world-model experience (+ critique on failure)."""
@@ -171,7 +217,8 @@ async def record_run_outcome(service, run: Dict[str, Any],
             id=f"goalrun-{run['id']}",
             agent_id=str(agent_id),
             task_type=f"goal_run:{run.get('role') or 'general'}",
-            input_summary=str(run.get("goal_id")),
+            input_summary=(_goal_run_step_summary(run)
+                           or str(run.get("goal_id"))),
             outcome="Success" if outcome == "achieved" else "Failure",
             learnings=learnings[:1000] or "no decisions recorded",
             confidence_score=0.7 if outcome == "achieved" else 0.4,
