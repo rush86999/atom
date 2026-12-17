@@ -114,4 +114,4 @@ jobs:
             ATOM_REAL_FIRECRACKER_RESTART=1 "$(command -v python)" -m pytest \
             -q -s tests/test_mini_app_firecracker_restart.py
 
-# Runtime replay based on main 13a8131c0824463c0e609840fb4c970bfcc719c5.
+# Hosted acceptance base is main 13a8131c0824463c0e609840fb4c970bfcc719c5.
