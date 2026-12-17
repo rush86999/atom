@@ -415,6 +415,13 @@ injection; WorkflowEngine changes; multi-agent negotiation.
   surfaces poll quietly while a run is non-terminal. Canvas gallery groups
   canvases by goal (`pages/canvas/index.tsx`).
 
+A supervisor can select **Wait for an exact event before starting** in the
+start dialog. Enter the event name and each field and value that identifies
+the intended event. Use the field names supplied by the event source.
+The run saves an initial wait before the ordinary seeded plan and arms it
+on start without a model call. When the matching event arrives, the run
+continues with the seeded work under its selected supervision mode.
+
 ## 6. User journey — training a new role agent (sales persona)
 
 Works for any role agent; sales is the reference persona. Surfaces: the

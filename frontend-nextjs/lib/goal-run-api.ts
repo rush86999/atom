@@ -71,12 +71,20 @@ export interface CreateGoalInput {
   target_date?: string;
 }
 
+export interface InitialWaitInput {
+  event: string;
+  /** Non-empty exact field name → exact string value pairs. */
+  match_exact: Record<string, string>;
+}
+
 export interface CreateGoalRunInput {
   goal_id: string;
   agent_id?: string;
   role?: string;
   supervision_mode?: SupervisionMode;
   parameters?: Record<string, unknown>;
+  /** Supervisor-only: exact event wait prepended to the seeded plan. */
+  initial_wait?: InitialWaitInput;
   /** false stages a dormant run (no first loop turn). Defaults to starting. */
   start?: boolean;
 }

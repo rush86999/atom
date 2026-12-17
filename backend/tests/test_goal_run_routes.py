@@ -114,6 +114,179 @@ def test_create_unknown_goal_404(supervisor_env):
     assert resp.status_code == 404
 
 
+def test_supervisor_initial_wait_prepends_step_to_ordinary_seeded_plan(
+        supervisor_env):
+    client = _make_client(supervisor_env, "gr-lead")
+    base = {
+        "goal_id": "goal-1", "agent_id": "agent-1", "role": "sales",
+        "supervision_mode": "training", "start": False,
+    }
+    ordinary = client.post("/api/goal-runs", json=base)
+    assert ordinary.status_code == 200, ordinary.text
+    ordinary_body = ordinary.json()
+
+    waited = client.post("/api/goal-runs", json={
+        **base,
+        "initial_wait": {
+            "event": "email_reply",
+            "match_exact": {
+                "from": "acme@x.com",
+                "subject": " Re: quote ",
+            },
+        },
+    })
+    assert waited.status_code == 200, waited.text
+    body = waited.json()
+    assert body["seed_source"] == ordinary_body["seed_source"] == "fallback"
+    assert body["started"] is None
+    plan = body["run"]["plan"]
+    assert plan[0]["id"] == "initial-event-wait"
+    assert plan[0]["kind"] == "wait_for"
+    assert plan[0]["wait_spec"] == {
+        "event": "email_reply",
+        "match_exact": {
+            "from": "acme@x.com",
+            "subject": " Re: quote ",
+        },
+    }
+    assert plan[1:] == ordinary_body["run"]["plan"]
+    assert [step["kind"] for step in plan] == [
+        "wait_for", "canvas_work", "canvas_work", "human_checkpoint"]
+    assert body["run"]["status"] == "active"
+
+
+def test_initial_wait_still_kicks_off_and_wakes_on_exact_event(
+        supervisor_env):
+    client = _make_client(supervisor_env, "gr-lead")
+    created = client.post("/api/goal-runs", json={
+        "goal_id": "goal-1", "supervision_mode": "shadow",
+        "initial_wait": {
+            "event": "email_reply",
+            "match_exact": {"from": "acme@x.com", "subject": "Re: quote"},
+        },
+    })
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body["started"] is not None
+    assert body["run"]["plan"][0]["id"] == "initial-event-wait"
+    assert body["run"]["status"] == "waiting"
+    event = {"event": "email_reply", "from": "acme@x.com", "subject": "Re: quote"}
+    unrelated = client.post("/api/goal-runs/events", json={
+        **event, "subject": "Re: quote 2",
+    })
+    assert unrelated.status_code == 200, unrelated.text
+    assert body["id"] not in unrelated.json()["woke"]
+    woken = client.post("/api/goal-runs/events", json=event)
+    assert woken.status_code == 200, woken.text
+    assert body["id"] in woken.json()["woke"]
+    repeated = client.post("/api/goal-runs/events", json=event)
+    assert repeated.status_code == 200, repeated.text
+    assert body["id"] not in repeated.json()["woke"]
+
+
+def test_initial_wait_start_true_arms_wait_without_model(
+        supervisor_env, monkeypatch):
+    client = _make_client(supervisor_env, "gr-lead")
+    from core.goals.goal_run_service import GoalRunService
+    advance_calls = []
+
+    async def counted_advance(self, *args, **kwargs):
+        advance_calls.append((args, kwargs))
+        raise AssertionError("initial wait must not invoke advance")
+
+    monkeypatch.setattr(GoalRunService, "advance", counted_advance)
+
+    resp = client.post("/api/goal-runs", json={
+        "goal_id": "goal-1", "supervision_mode": "shadow",
+        "initial_wait": {
+            "event": "email_reply",
+            "match_exact": {
+                "from": "acme@x.com",
+                "subject": " Re: quote ",
+            },
+        },
+    })
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["started"] == {"advanced": True, "decision": "WAIT"}
+    run = body["run"]
+
+    assert run["status"] == "waiting"
+    assert run["waiting_on"]["event"] == "email_reply"
+    assert run["waiting_on"]["match_exact"] == {
+        "from": "acme@x.com",
+        "subject": " Re: quote ",
+    }
+    assert run["cursor"] == run["plan"][1]["id"]
+    assert advance_calls == []
+
+
+def test_member_initial_wait_rejected_before_create(supervisor_env):
+    client = _make_client(supervisor_env, "gr-emp")
+    before = supervisor_env.query(GoalRun).count()
+    resp = client.post("/api/goal-runs", json={
+        "goal_id": "goal-1", "role": "support",
+        "supervision_mode": "training",
+        "initial_wait": {
+            "event": "email_reply",
+            "match_exact": {"from": "acme@x.com"},
+        },
+    })
+    assert resp.status_code == 403, resp.text
+    supervisor_env.expire_all()
+    assert supervisor_env.query(GoalRun).count() == before
+
+
+def test_initial_wait_rejects_custom_plan_before_create(supervisor_env):
+    client = _make_client(supervisor_env, "gr-lead")
+    before = supervisor_env.query(GoalRun).count()
+    resp = client.post("/api/goal-runs", json={
+        "goal_id": "goal-1", "supervision_mode": "shadow", "start": False,
+        "plan": [{"id": "custom-1", "kind": "canvas_work", "title": "Draft"}],
+        "initial_wait": {
+            "event": "email_reply",
+            "match_exact": {"from": "acme@x.com"},
+        },
+    })
+    assert resp.status_code == 422, resp.text
+    supervisor_env.expire_all()
+    assert supervisor_env.query(GoalRun).count() == before
+
+
+@pytest.mark.parametrize("initial_wait", [
+    {"event": "timer", "match_exact": {"from": "acme@x.com"}},
+    {"event": "TIMER", "match_exact": {"from": "acme@x.com"}},
+    {"event": "any", "match_exact": {"from": "acme@x.com"}},
+    {"event": "ANY", "match_exact": {"from": "acme@x.com"}},
+    {"event": "Any", "match_exact": {"from": "acme@x.com"}},
+    {"event": "*", "match_exact": {"from": "acme@x.com"}},
+    {"event": "email_*", "match_exact": {"from": "acme@x.com"}},
+    {"event": "email_reply"},
+    {"event": "email_reply", "match_exact": None},
+    {"event": "email_reply", "match_exact": {}},
+    {"event": "email_reply", "match_exact": {"": "acme@x.com"}},
+    {"event": "email_reply", "match_exact": {"from": ""}},
+    {"event": "email_reply", "match_exact": {"from": "   "}},
+    {"event": "email_reply", "match_exact": {"from": 123}},
+    {"event": "email_reply", "match_exact": {"from": ["acme@x.com"]}},
+    {"event": "email_reply", "match_exact": ["from", "acme@x.com"]},
+    {"event": "email_reply",
+     "match_exact": {"from": "a", " from ": "b"}},
+    {"event": "   ", "match_exact": {"from": "acme@x.com"}},
+])
+def test_initial_wait_rejects_timer_wildcard_and_incomplete_mappings(
+        supervisor_env, initial_wait):
+    client = _make_client(supervisor_env, "gr-lead")
+    before = supervisor_env.query(GoalRun).count()
+    resp = client.post("/api/goal-runs", json={
+        "goal_id": "goal-1", "supervision_mode": "shadow", "start": False,
+        "initial_wait": initial_wait,
+    })
+    assert resp.status_code == 422, resp.text
+    supervisor_env.expire_all()
+    assert supervisor_env.query(GoalRun).count() == before
+
+
 def test_list_and_detail(supervisor_env):
     client = _make_client(supervisor_env, "gr-lead")
     # start=False stages a dormant run — the pre-kickoff contract, kept

@@ -60,6 +60,11 @@ export default function StartGoalRunDialog({
     const [role, setRole] = useState("");
     const [agentId, setAgentId] = useState("");
     const [mode, setMode] = useState<SupervisionMode>("training");
+    const [initialWaitEnabled, setInitialWaitEnabled] = useState(false);
+    const [initialWaitEvent, setInitialWaitEvent] = useState("");
+    const [initialWaitPairs, setInitialWaitPairs] = useState<
+        Array<{ field: string; value: string }>
+    >([{ field: "", value: "" }]);
 
     // Role suggestions come from the business's OWN configured agents — no
     // hardcoded industry list.
@@ -99,6 +104,9 @@ export default function StartGoalRunDialog({
         if (!open) return;
         setNewTitle("");
         setNewDescription("");
+        setInitialWaitEnabled(false);
+        setInitialWaitEvent("");
+        setInitialWaitPairs([{ field: "", value: "" }]);
         void load();
         // Re-fetch each time the dialog opens; `load` reads goalId only to
         // avoid clobbering a selection, so it is intentionally not a dep loop.
@@ -118,7 +126,33 @@ export default function StartGoalRunDialog({
         ? (["training", "shadow", "autonomous"] as SupervisionMode[])
         : MODES_FOR_MEMBER;
 
-    const canSubmit = !starting && (
+    const initialWaitError = useMemo(() => {
+        if (!canSupervise || !initialWaitEnabled) return null;
+        const event = initialWaitEvent.trim();
+        if (!event) return "Enter the exact event to wait for.";
+        const normalizedEvent = event.toLowerCase();
+        if (normalizedEvent === "timer" || normalizedEvent === "any"
+            || /[*?]/.test(event)) {
+            return "Timer, any, and wildcard events are not supported.";
+        }
+        if (initialWaitPairs.length === 0) {
+            return "Add at least one event field to match.";
+        }
+        const seen = new Set<string>();
+        for (const pair of initialWaitPairs) {
+            const field = pair.field.trim();
+            if (!field || !pair.value.trim()) {
+                return "Every event field needs both a name and an exact value.";
+            }
+            if (seen.has(field)) {
+                return `Duplicate event field: ${field}`;
+            }
+            seen.add(field);
+        }
+        return null;
+    }, [canSupervise, initialWaitEnabled, initialWaitEvent, initialWaitPairs]);
+
+    const canSubmit = !starting && !initialWaitError && (
         goalMode === "existing" ? Boolean(goalId) : newTitle.trim().length > 0)
         && (canSupervise || role.trim().length > 0);
 
@@ -135,11 +169,24 @@ export default function StartGoalRunDialog({
                 });
                 gid = goal.id;
             }
+            const initialWait = canSupervise && initialWaitEnabled
+                ? {
+                    event: initialWaitEvent.trim(),
+                    match_exact: initialWaitPairs.reduce<Record<string, string>>(
+                        (exact, pair) => {
+                            exact[pair.field.trim()] = pair.value;
+                            return exact;
+                        },
+                        {},
+                    ),
+                }
+                : undefined;
             const started = await createGoalRun({
                 goal_id: gid,
                 agent_id: agentId || undefined,
                 role: role.trim() || undefined,
                 supervision_mode: mode,
+                ...(initialWait ? { initial_wait: initialWait } : {}),
             });
             onOpenChange(false);
             onStarted(started.id);
@@ -149,11 +196,12 @@ export default function StartGoalRunDialog({
             setStarting(false);
         }
     }, [canSubmit, goalId, goalMode, newTitle, newDescription, agentId, role,
-        mode, onOpenChange, onStarted]);
+        mode, canSupervise, initialWaitEnabled, initialWaitEvent,
+        initialWaitPairs, onOpenChange, onStarted]);
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-lg" id="start-goal-run">
+            <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto" id="start-goal-run">
                 <DialogHeader>
                     <DialogTitle>Start a goal run</DialogTitle>
                     <DialogDescription>
@@ -269,6 +317,90 @@ export default function StartGoalRunDialog({
                             </p>
                         )}
                     </div>
+
+                    {canSupervise && (
+                        <div className="space-y-3 rounded-md border border-input p-3"
+                             data-testid="initial-wait-section">
+                            <label className="flex items-center gap-2 text-sm font-medium">
+                                <input
+                                    type="checkbox"
+                                    data-testid="initial-wait-enabled"
+                                    aria-label="Wait for an event before starting"
+                                    checked={initialWaitEnabled}
+                                    onChange={(e) => setInitialWaitEnabled(e.target.checked)}
+                                />
+                                Wait for an exact event before starting
+                            </label>
+                            {initialWaitEnabled && (
+                                <div className="space-y-3">
+                                    <div className="space-y-2">
+                                        <Label htmlFor="gr-initial-wait-event">Initial event</Label>
+                                        <Input
+                                            id="gr-initial-wait-event"
+                                            data-testid="initial-wait-event"
+                                            placeholder="e.g. email_reply"
+                                            value={initialWaitEvent}
+                                            onChange={(e) => setInitialWaitEvent(e.target.value)}
+                                        />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label>Exact event field matches</Label>
+                                        {initialWaitPairs.map((pair, index) => (
+                                            <div key={index} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                                                <Input
+                                                    aria-label={`Event field ${index + 1}`}
+                                                    data-testid={`initial-wait-field-${index}`}
+                                                    placeholder="Field (e.g. from)"
+                                                    value={pair.field}
+                                                    onChange={(e) => setInitialWaitPairs((pairs) =>
+                                                        pairs.map((p, i) => i === index
+                                                            ? { ...p, field: e.target.value } : p))}
+                                                />
+                                                <Input
+                                                    aria-label={`Exact value ${index + 1}`}
+                                                    data-testid={`initial-wait-value-${index}`}
+                                                    placeholder="Exact value"
+                                                    value={pair.value}
+                                                    onChange={(e) => setInitialWaitPairs((pairs) =>
+                                                        pairs.map((p, i) => i === index
+                                                            ? { ...p, value: e.target.value } : p))}
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    data-testid={`initial-wait-remove-${index}`}
+                                                    aria-label={`Remove field ${index + 1}`}
+                                                    disabled={initialWaitPairs.length <= 1}
+                                                    onClick={() => setInitialWaitPairs((pairs) =>
+                                                        pairs.filter((_, i) => i !== index))}
+                                                >
+                                                    Remove
+                                                </Button>
+                                            </div>
+                                        ))}
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            data-testid="initial-wait-add-pair"
+                                            onClick={() => setInitialWaitPairs((pairs) => [
+                                                ...pairs, { field: "", value: "" },
+                                            ])}
+                                        >
+                                            Add field
+                                        </Button>
+                                    </div>
+                                    {initialWaitError && (
+                                        <p role="alert" className="text-sm text-destructive"
+                                           data-testid="initial-wait-error">
+                                            {initialWaitError}
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     {error && (
                         <p role="alert" className="text-sm text-destructive" data-testid="start-error">
