@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import timezone
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import and_, or_
@@ -61,6 +62,19 @@ WORKFLOW_TEMPLATE_RECEIPT_ACTIONS: Dict[str, str] = {
     "workflow_template_updated": "updated",
 }
 MAX_WORKFLOW_TEMPLATE_RECEIPTS = 100
+
+# Task/project operation receipts are written by core.task_write_service and
+# core.project_write_service through core.agent_decision_write_service with
+# this exact schema and action set.
+TASK_PROJECT_RECEIPT_SCHEMA = "atom-agent-decision-1"
+TASK_PROJECT_RECEIPT_ACTIONS = (
+    "task_create",
+    "task_update",
+    "task_delete",
+    "project_create",
+    "project_update",
+)
+MAX_TASK_PROJECT_RECEIPTS = 100
 
 # Execution ids are server-minted (UUIDs) but durable readers also accept
 # legacy ids such as ``e1``/``legacy-1``. Percent/underscore are deliberately
@@ -271,6 +285,133 @@ def read_workflow_template_receipts(
             "target_id": template_id,
         })
     return items
+
+
+def task_project_receipt_condition(scope: Dict[str, Any]):
+    """Exact, scoped predicate for historical task/project decision receipts.
+
+    Reuses the agent feed's actor/workspace boundary plus the workflow receipt
+    pattern: exact tenant, known UPDATE decision actions and success. Personal
+    rows always require the exact actor, even for a supervisor.
+    """
+    conditions = [
+        _actor_workspace_condition(scope),
+        AuditLog.tenant_id == scope["tenant_id"],
+        AuditLog.event_type == AuditEventType.UPDATE.value,
+        AuditLog.action.in_(TASK_PROJECT_RECEIPT_ACTIONS),
+        AuditLog.success.is_(True),
+    ]
+    if scope["personal"]:
+        conditions.append(AuditLog.user_id == scope["user_id"])
+    return and_(*conditions)
+
+
+def _task_project_receipt_item(row: AuditLog) -> Optional[Dict[str, Any]]:
+    if row.id is None or row.timestamp is None:
+        return None
+    if str(row.action or "") not in TASK_PROJECT_RECEIPT_ACTIONS:
+        return None
+    resource = row.resource if isinstance(row.resource, str) else ""
+    if resource.startswith("task:"):
+        target_type = "task"
+    elif resource.startswith("project:"):
+        target_type = "project"
+    else:
+        return None
+    if not str(row.action or "").startswith(target_type + "_"):
+        return None
+    metadata = parse_metadata(row.metadata_json)
+    if metadata.get("schema") != TASK_PROJECT_RECEIPT_SCHEMA:
+        return None
+    actor_id = metadata.get("actor_id")
+    operation_id = metadata.get("operation_id")
+    target_id = metadata.get("target_id")
+    row_tenant = row.tenant_id
+    metadata_tenant = metadata.get("tenant_id")
+    target_tenant = metadata.get("target_tenant_id")
+    if (
+        not isinstance(actor_id, str)
+        or not actor_id
+        or row.user_id is None
+        or actor_id != str(row.user_id)
+        or not isinstance(operation_id, str)
+        or not operation_id
+        or operation_id != str(row.id)
+        or metadata.get("action") != row.action
+        or not isinstance(target_id, str)
+        or not target_id
+        or metadata.get("resource") != resource
+        or resource != f"{target_type}:{target_id}"
+        or not isinstance(row_tenant, str)
+        or not row_tenant
+        or not isinstance(metadata_tenant, str)
+        or metadata_tenant != row_tenant
+        or not isinstance(target_tenant, str)
+        or target_tenant != row_tenant
+    ):
+        return None
+    recorded_at = row.timestamp
+    if recorded_at.tzinfo is None or recorded_at.utcoffset() is None:
+        recorded_at = recorded_at.replace(tzinfo=timezone.utc)
+    return {
+        "audit_id": str(row.id),
+        "operation_id": str(row.id),
+        "action": row.action,
+        "recorded_at": recorded_at.isoformat(),
+        "target_id": target_id,
+        "target_type": target_type,
+    }
+
+
+def read_task_project_receipts(
+    db: Session, scope: Dict[str, Any], limit: int = 20, offset: int = 0,
+) -> Dict[str, Any]:
+    """Read bounded historical task/project receipts inside the caller's scope.
+
+    Pure read: rows are re-checked against the persisted decision schema and
+    exact row identity; raw metadata is never projected. Ordering is by
+    timestamp then audit id, both descending, and invalid rows are skipped
+    before limit/offset are applied so ``has_more`` is truthful.
+    """
+    try:
+        bounded = max(1, min(int(limit), MAX_TASK_PROJECT_RECEIPTS))
+    except (TypeError, ValueError):
+        bounded = 20
+    try:
+        skip = max(0, int(offset))
+    except (TypeError, ValueError):
+        skip = 0
+
+    query = (
+        db.query(AuditLog)
+        .filter(task_project_receipt_condition(scope))
+        .order_by(AuditLog.timestamp.desc(), AuditLog.id.desc())
+    )
+    items: List[Dict[str, Any]] = []
+    has_more = False
+    skipped = 0
+    raw_offset = 0
+    batch_size = 100
+    while True:
+        batch = query.limit(batch_size).offset(raw_offset).all()
+        if not batch:
+            break
+        raw_offset += len(batch)
+        for row in batch:
+            item = _task_project_receipt_item(row)
+            if item is None:
+                continue
+            if skipped < skip:
+                skipped += 1
+                continue
+            if len(items) < bounded:
+                items.append(item)
+            else:
+                has_more = True
+                break
+        if has_more or len(batch) < batch_size:
+            break
+    return {"items": items, "has_more": has_more}
 
 
 def scoped_event_query(db: Session, scope: Dict[str, Any]):
