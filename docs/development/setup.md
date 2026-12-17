@@ -5,38 +5,44 @@
 ## Quick Start
 
 ### Prerequisites
-- **Python 3.11+** (required)
-- **Node.js 20.9+** (supported; Node 22 LTS recommended, Next.js 16.2.2)
-- **Git** (for cloning and version control)
+- **Python 3.11–3.13** (3.11 recommended, Python 3.14 unsupported)
+- **Node.js 20.9 or newer**
+- **npm, Git, Make** available on your command line
 
 ### Starting the Application
 
+Run setup once from the repository root. See
+[Quick Start](../getting_started/quick-start.md) for the canonical setup and
+first-run flow.
+
+```bash
+PYTHON=python3.11 make setup
+```
+
+Use `PYTHON=python3.12` or `PYTHON=python3.13` if that is your installed
+supported interpreter. Setup creates `backend/venv`, installs backend and
+frontend dependencies, and generates local environment files when missing.
+
 #### Option 1: Makefile (Recommended)
 
+Run this command from the repository root.
+
 ```bash
-make setup       # one-shot: venv + deps + .env
-make backend     # full backend on :8001
-make frontend    # frontend dev server on :3001
-make dev         # both together (tmux or two terminals)
+make dev         # backend :8001 + frontend :3001 together
 ```
 
-#### Option 2: Manual Start
+Wait for **Atom is running!** before opening http://localhost:3001. The
+launcher checks backend readiness at http://localhost:8001/health/ready, the
+frontend, and the browser session endpoint. Both servers run with development
+reload. Press **Ctrl+C** in the launch terminal to stop both servers.
 
-**Backend (Python/FastAPI):**
-```bash
-cd backend
-python3.11 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-cd ..
-PYTHONPATH=$PWD:$PWD/backend ./backend/venv/bin/python -m uvicorn main_api_app:app --reload --port 8001
-```
+To run the servers separately, use two shells from the repository root.
 
-**Frontend (Next.js):**
 ```bash
-cd frontend-nextjs
-npm install --legacy-peer-deps
-npm run dev -- -p 3001
+# Shell 1
+make backend
+# Shell 2
+make frontend
 ```
 
 ## Accessing the Application
@@ -46,7 +52,7 @@ Once both services are running:
 | Service | URL | Description |
 |---------|-----|-------------|
 | **Frontend** | http://localhost:3001 | Main application UI |
-| **Backend API** | http://localhost:8001 | API server (v8.0.0, 197 routers) |
+| **Backend API** | http://localhost:8001 | Full local API |
 | **API Docs** | http://localhost:8001/docs | Interactive API documentation (Swagger UI) |
 | **Health Check** | http://localhost:8001/health/live | Backend liveness probe |
 
@@ -74,18 +80,22 @@ NEXT_PUBLIC_APP_NAME=ATOM Platform
 
 **Problem: "Module not found" errors**
 ```bash
-# You're probably inside backend/ — run from repo root
-cd /path/to/atom
-PYTHONPATH=$PWD:$PWD/backend ./backend/venv/bin/python -m uvicorn main_api_app:app --port 8001
+# From the repository root
+make backend
 ```
 
 **Problem: Port 8001 already in use**
+`make dev` and `make backend` stop before launching when a configured port is
+already in use. Check whether Atom is already running in another terminal. To
+use other ports, choose two different unused ports and use the same pair when
+loading the sample.
+
 ```bash
-# Find and kill the process
-lsof -i :8001          # macOS/Linux
-kill -9 <PID>
-# Or use a different port: --port 8002
+BACKEND_PORT=8101 FRONTEND_PORT=3101 make dev
+# Second terminal:
+make sample PORT=8101 FE_PORT=3101
 ```
+Open http://localhost:3101.
 
 **Problem: `Could not import module "main"`**
 - There is no `backend/main.py`. Use `main_api_app:app` (full app) or `minimal_app:app` (smoke).

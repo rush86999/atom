@@ -7,106 +7,85 @@
 
 ## Prerequisites
 
-- **Python 3.11+** (3.14 works; the codebase is tested against 3.11)
-- **Node.js 18+** and **npm 9+**
-- **git**
-- **openssl** (for generating `SECRET_KEY`)
-- **sqlite3** CLI (optional but useful for inspecting the dev DB)
-- **PostgreSQL 14+** (only if you want to test against Postgres — SQLite is the default)
+- **Python 3.11–3.13** (3.11 recommended, Python 3.14 unsupported)
+- **Node.js 20.9 or newer**
+- **npm, Git, Make** available on your command line
 
-Verify:
+Check the installed versions.
+
 ```bash
 python3.11 --version && node --version && npm --version && git --version
 ```
 
+### Optional development tools
+
+- **openssl** (for generating `SECRET_KEY`)
+- **sqlite3** CLI (useful for inspecting the dev DB)
+- **PostgreSQL 14+** (only if you want to test against Postgres — SQLite is the default)
+
 ---
 
-## One-time setup
+## Setup
 
-### 1. Clone
+Install from the repository root. See the [Quick Start](../getting_started/quick-start.md)
+for the complete first-run walkthrough.
 
 ```bash
 git clone https://github.com/rush86999/atom.git
 cd atom
+PYTHON=python3.11 make setup
 ```
 
-### 2. Backend venv + deps
-
-```bash
-cd backend
-python3.11 -m venv venv
-./venv/bin/pip install --upgrade pip
-./venv/bin/pip install -r requirements.txt
-./venv/bin/pip install -r requirements-dev.txt  # pytest, mypy, etc. (if present)
-cd ..
-```
-
-### 3. Frontend deps
-
-```bash
-cd frontend-nextjs
-npm install --legacy-peer-deps
-cd ..
-```
-
-### 4. Environment
-
-```bash
-cp backend/.env.example backend/.env
-```
-
-Edit `backend/.env` — the minimum required:
-
-```bash
-DATABASE_URL=sqlite:///./atom_dev.db
-SECRET_KEY=$(openssl rand -base64 48)   # paste the actual output, not the command
-```
-
-LLM providers are optional — the server boots without any API key. LLM
-features are disabled until you configure a provider. Options:
-
-| What to set | Cost |
-|-------------|------|
-| `OPENCODE_API_KEY=<your-key>` | Low-cost subscription (recommended) |
-| Nothing — add via Settings > AI after launch | Varies by provider |
-| `ATOM_LOCAL_ONLY=true` + `OLLAMA_BASE_URL=http://localhost:11434/v1` | Free (local) |
+Use `PYTHON=python3.12` or `PYTHON=python3.13` if that is your installed
+supported interpreter. Setup creates `backend/venv`, installs backend and
+frontend dependencies, and generates local environment files when missing.
+Keep the generated secret and encryption keys across restarts. Do not copy
+someone else's environment, keys or database.
 
 ---
 
 ## Daily dev loop
 
-### Start the backend (with hot reload)
+Start both servers from the repository root.
 
 ```bash
-# From repo root — NOT from backend/
-PYTHONPATH=$PWD:$PWD/backend ./backend/venv/bin/python -m uvicorn minimal_app:app --reload --port 8000
+make dev
 ```
 
-The `--reload` flag watches for file changes and restarts automatically.
+`make dev` starts the full FastAPI backend on port **8001** and the Next.js
+frontend on **3001**. Keep the terminal open and wait for **Atom is running!**
+before opening the app. The launcher checks backend readiness at
+http://localhost:8001/health/ready, the frontend, and the browser session
+endpoint. It stops before launching if either port is already in use.
 
-**Aliases you can add to your shell**:
+Both servers run with development reload. Backend file changes restart uvicorn,
+and frontend changes hot-reload. Press **Ctrl+C** in the launch terminal to
+stop both servers.
+
+Use a matched pair of overrides to change ports.
 
 ```bash
-# ~/.zshrc or ~/.bashrc
-alias atom-dev='cd /path/to/atom && PYTHONPATH=$PWD:$PWD/backend ./backend/venv/bin/python -m uvicorn minimal_app:app --reload --port 8000'
-alias atom-fe='cd /path/to/atom/frontend-nextjs && npm run dev'
+BACKEND_PORT=8101 FRONTEND_PORT=3101 make dev
 ```
 
-### Start the frontend
+Open http://localhost:3101. The development launcher sets the browser API URL,
+allowed origins, and hosts to match these ports.
+
+You can also run each server in its own shell from the repository root.
 
 ```bash
-cd frontend-nextjs
-npm run dev
-# → http://localhost:3000
+# Shell 1, from the repository root
+make backend
 ```
-
-### Verify both are up
 
 ```bash
-curl http://localhost:8001/health/live    # backend liveness
-curl http://localhost:8001/health/ready   # backend readiness
-curl http://localhost:3000                # frontend HTML
+# Shell 2, from the repository root
+make frontend
 ```
+
+`make backend` runs the full `main_api_app` on port `PORT` (default 8001) with
+`--reload`. `make frontend` runs the Next.js dev server on port `FE_PORT`
+(default 3001) with frontend hot reload. Use the paired `make dev` launch above when changing ports.
 
 ---
 
