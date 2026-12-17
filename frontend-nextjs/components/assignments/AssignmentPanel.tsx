@@ -1405,6 +1405,7 @@ export function AssignmentPanel({
     Record<string, string>
   >({});
   const selectedSourceKeysInitialized = useRef(false);
+  const guidedSourceChanged = useRef(false);
   const newAssignmentSourceRef = useRef<HTMLSelectElement>(null);
   const focusNewAssignmentSourceRef = useRef(false);
   const [selectedAgentId, setSelectedAgentId] = useState("");
@@ -2183,6 +2184,7 @@ export function AssignmentPanel({
         });
         setConnectedRead("");
         const firstKey = sources[0] ? sourceKey(sources[0]) : "";
+        guidedSourceChanged.current = false;
         setAutomaticSourceKey(firstKey);
         setSelectedSourceKeys(firstKey ? [firstKey] : []);
         setCorrectsRunId("");
@@ -2458,6 +2460,7 @@ export function AssignmentPanel({
       });
       setCorrectsRunId("");
       const firstKey = sources[0] ? sourceKey(sources[0]) : "";
+      guidedSourceChanged.current = false;
       setAutomaticSourceKey(firstKey);
       setSelectedSourceKeys(firstKey ? [firstKey] : []);
       setQuoteMode("guided");
@@ -2863,7 +2866,11 @@ export function AssignmentPanel({
           ref={newAssignmentSourceRef}
           value={selectedSource ? selectedSourceKey : ""}
           onChange={(e) => {
-            setSelectedSourceKey(e.target.value);
+            const nextSourceKey = e.target.value;
+            if (nextSourceKey !== selectedSourceKey) {
+              guidedSourceChanged.current = true;
+            }
+            setSelectedSourceKey(nextSourceKey);
             setMeasure("");
           }}
           className="w-full min-w-0 max-w-full rounded border px-1.5 py-1"
@@ -3773,6 +3780,16 @@ export function AssignmentPanel({
             checked={startDraft.employeeDecides}
             onChange={(e) => {
               const checked = e.target.checked;
+              if (
+                checked
+                && guidedSourceChanged.current
+                && selectedSourceKey
+                && availableSourceKeys.has(selectedSourceKey)
+              ) {
+                setSelectedSourceKeys([selectedSourceKey]);
+                setAutomaticSourceKey("");
+                guidedSourceChanged.current = false;
+              }
               setConnectedRead("");
               setCorrectsRunId("");
               setFormulaInventoryQuantity(false);
@@ -4308,7 +4325,11 @@ export function AssignmentPanel({
                           onClick={() => {
                             const source = answerSource;
                             if (!source) return;
-                            setSelectedSourceKey(sourceKey(source));
+                            const nextSourceKey = sourceKey(source);
+                            if (nextSourceKey !== selectedSourceKey) {
+                              guidedSourceChanged.current = true;
+                            }
+                            setSelectedSourceKey(nextSourceKey);
                             setCorrectsRunId("");
                             setStartDraft((draft) => ({
                               ...draft,

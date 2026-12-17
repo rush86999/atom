@@ -3915,6 +3915,161 @@ test("source search appends unique results to every source picker in order", asy
   expect(listAssignmentSources).toHaveBeenCalledTimes(2);
 });
 
+test("employee decides keeps a non-first guided source for the checklist, formula picker, and outgoing sources", async () => {
+  const first = {
+    dataset_name: "first-workbook",
+    sheet: "First",
+    file_name: "First.xlsx",
+    kind: "workbook",
+    source: "zoho_workdrive",
+    external_id: "first-1",
+    source_version: "v1",
+    columns: ["FirstColumn", "__sheet_row"],
+  };
+  const second = {
+    dataset_name: "second-workbook",
+    sheet: "Second",
+    file_name: "Second.xlsx",
+    kind: "workbook",
+    source: "zoho_workdrive",
+    external_id: "second-1",
+    source_version: "v1",
+    columns: ["SecondFreight", "SecondQuantity", "__sheet_row"],
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([first, second]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel />);
+  const sourceSelect = await screen.findByTestId(
+    "assignment-source-select") as HTMLSelectElement;
+  const firstKey = sourceOptionKey(
+    first.dataset_name, first.sheet, first.source, first.external_id);
+  const secondKey = sourceOptionKey(
+    second.dataset_name, second.sheet, second.source, second.external_id);
+  await waitFor(() => expect(sourceSelect).toHaveValue(firstKey));
+  fireEvent.change(sourceSelect, { target: { value: secondKey } });
+  expect(sourceSelect).toHaveValue(secondKey);
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Use the chosen worksheet" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+
+  const checklist = within(screen.getByTestId("assignment-source-checklist"));
+  expect(checklist.getByRole("checkbox", { name: /First\.xlsx/ }))
+    .not.toBeChecked();
+  expect(checklist.getByRole("checkbox", { name: /Second\.xlsx/ }))
+    .toBeChecked();
+  const fields = await screen.findByTestId("assignment-formula-setup");
+  fireEvent.click(within(fields).getByText("Workbook formula (optional)"));
+  expect(within(within(fields).getByLabelText("Formula column"))
+    .getAllByRole("option").map((option) => option.textContent))
+    .toEqual(["Choose a formula column", "SecondFreight", "SecondQuantity"]);
+
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.sources).toHaveLength(1);
+  expect(body.sources).toEqual([
+    expect.objectContaining({
+      dataset_name: "second-workbook",
+      sheet: "Second",
+      external_id: "second-1",
+    }),
+  ]);
+});
+
+test("employee source multi-selection survives toggles until the guided source changes", async () => {
+  const a = {
+    dataset_name: "spring",
+    sheet: "Main",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "first",
+    source_version: "v1",
+  };
+  const b = { ...a, dataset_name: "summer", external_id: "second" };
+  const c = { ...a, dataset_name: "autumn", external_id: "third" };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([a, b, c]);
+  render(<AssignmentPanel />);
+  const sourceSelect = await screen.findByTestId(
+    "assignment-source-select") as HTMLSelectElement;
+  const keyFor = (source: typeof a) => sourceOptionKey(
+    source.dataset_name, source.sheet, source.source, source.external_id);
+  const checkbox = (name: string) => screen.getByTestId(
+    `assignment-source-checkbox-${name}`) as HTMLInputElement;
+  const employeeToggle = () => screen.getByTestId(
+    "assignment-employee-decides-checkbox");
+  await waitFor(() => expect(sourceSelect).toHaveValue(keyFor(a)));
+
+  fireEvent.change(sourceSelect, { target: { value: keyFor(b) } });
+  fireEvent.click(employeeToggle());
+  expect(checkbox("spring")).not.toBeChecked();
+  expect(checkbox("summer")).toBeChecked();
+  expect(checkbox("autumn")).not.toBeChecked();
+
+  fireEvent.click(checkbox("autumn"));
+  fireEvent.click(employeeToggle());
+  fireEvent.click(employeeToggle());
+  expect(checkbox("spring")).not.toBeChecked();
+  expect(checkbox("summer")).toBeChecked();
+  expect(checkbox("autumn")).toBeChecked();
+
+  fireEvent.click(employeeToggle());
+  const guidedSelect = await screen.findByTestId(
+    "assignment-source-select") as HTMLSelectElement;
+  expect(guidedSelect).toHaveValue(keyFor(b));
+  fireEvent.change(guidedSelect, { target: { value: keyFor(c) } });
+  fireEvent.click(employeeToggle());
+  expect(checkbox("spring")).not.toBeChecked();
+  expect(checkbox("summer")).not.toBeChecked();
+  expect(checkbox("autumn")).toBeChecked();
+});
+
+test("employee decides does not inject a guided source that disappeared from the catalog", async () => {
+  const a = {
+    dataset_name: "spring",
+    sheet: "Main",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "first",
+    source_version: "v1",
+  };
+  const b = { ...a, dataset_name: "summer", external_id: "second" };
+  (listAssignmentSources as jest.Mock)
+    .mockResolvedValueOnce([a, b])
+    .mockResolvedValue([a]);
+  render(<AssignmentPanel />);
+  const sourceSelect = await screen.findByTestId(
+    "assignment-source-select") as HTMLSelectElement;
+  const keyFor = (source: typeof a) => sourceOptionKey(
+    source.dataset_name, source.sheet, source.source, source.external_id);
+  await waitFor(() => expect(sourceSelect).toHaveValue(keyFor(a)));
+  fireEvent.change(sourceSelect, { target: { value: keyFor(b) } });
+  fireEvent.click(screen.getByRole("button", { name: /refresh data/i }));
+  await waitFor(() => expect(listAssignmentSources).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(
+    screen.getByRole("button", { name: /refresh data/i })).toBeEnabled());
+  expect(sourceSelect).toHaveValue("");
+
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Keep the available source" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  expect(screen.getByTestId("assignment-source-checkbox-spring")).toBeChecked();
+  expect(screen.queryByText(/Some selected sources are no longer available/i))
+    .not.toBeInTheDocument();
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-start-button")).toBeEnabled());
+});
+
 test("same-named sources stay distinct across search, labels, selection and checklist", async () => {
   const fileName = "shared-price-list.xlsx";
   const first = {
