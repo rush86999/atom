@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from core import workflow_endpoints as workflows
 from core import workflow_event_source_routes as routes
 from core import security_dependencies
+from core.security.middleware import CSRFProtectionMiddleware
 from core import workflow_event_worker as worker
 from core.models import User, UserConnection, Tenant, Workspace, Notification, WorkflowExecution, TenantSetting
 from core.execution_state_manager import ExecutionStateManager
@@ -80,6 +81,7 @@ def http_world(enrollment_world, monkeypatch, tmp_path):
         with factory() as db:
             return db.get(User, 'owner')
     app = FastAPI()
+    app.add_middleware(CSRFProtectionMiddleware)
     app.include_router(workflows.router, prefix='/api/v1/workflows')
     app.dependency_overrides[security_dependencies.get_current_user] = signed_in
     # Existing create/save route DB metadata lookup uses the same scratch world.
@@ -243,10 +245,28 @@ def test_authority_change_during_content_fetch_cannot_admit(http_world, change):
             assert db.get(UserConnection, 'connection').workspace_id == 'peer-workspace'
 
 
-def test_registered_provider_validation_handshake(http_world):
+def test_registered_provider_validation_handshake(http_world, monkeypatch):
     client, factory, provider, principal, adapter = http_world
     setup, callback, item = setup_source(client, provider)
     principal['signed_in'] = False
+    for key in ('PYTEST_CURRENT_TEST', 'PYTEST_VERSION'):
+        monkeypatch.delenv(key, raising=False)
+
+    # Setup still needs browser/API authorization, even for the same connection.
+    enroll = client.post('/api/v1/workflows/event-sources/connection/enroll', json={})
+    assert enroll.status_code == 403
+    assert enroll.json()['error']['type'] == 'csrf_token_invalid'
+
+    unknown = client.post(
+        '/api/v1/workflows/event-sources/unknown/notifications?validationToken=synthetic-handshake'
+    )
+    assert unknown.status_code == 404
+    assert unknown.json().get('detail', {}).get('code') == 'SOURCE_CONNECTION_UNAVAILABLE'
+
+    wrong_state = dict(item, clientState='synthetic-wrong-state')
+    rejected = client.post(callback, json={'value': [wrong_state]})
+    assert rejected.status_code == 401
+
     response = client.post(callback + '&validationToken=synthetic-handshake')
     assert response.status_code == 200 and response.text == 'synthetic-handshake'
     with factory() as db:
