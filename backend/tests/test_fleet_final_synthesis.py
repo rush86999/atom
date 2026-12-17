@@ -293,6 +293,75 @@ def _synthesis_prompt(llm):
     return llm.calls[0]["messages"][1]["content"]
 
 
+def test_synthesis_low_complexity_routes_versatile_with_auto_model(world):
+    """Only routine low-complexity synthesis uses the existing tier steering."""
+    _seed_chain(
+        world,
+        metadata={
+            "workspace_id": WORKSPACE,
+            "task_analysis": {"complexity": "low"},
+        },
+    )
+    llm = FakeLLM(content="SYNTHESIZED ROUTINE ANSWER")
+
+    result = _run(world, llm)
+
+    assert result["success"] is True, result
+    assert len(llm.calls) == 1, llm.calls
+    request = llm.calls[0]
+    assert request["model"] == "auto"
+    assert request["cognitive_tier"] == "versatile"
+    assert request["disable_reasoning"] is True
+    assert (request["max_tokens"]
+            == result["final_synthesis"]["effective_max_output_tokens"])
+    receipt = result["final_synthesis"]
+    assert receipt["requested_tier"] == "versatile"
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        pytest.param(
+            {"workspace_id": WORKSPACE,
+             "task_analysis": {"complexity": "medium"}},
+            id="medium",
+        ),
+        pytest.param(
+            {"workspace_id": WORKSPACE,
+             "task_analysis": {"complexity": "high"}},
+            id="high",
+        ),
+        pytest.param({"workspace_id": WORKSPACE}, id="absent"),
+        pytest.param(
+            {"workspace_id": WORKSPACE, "task_analysis": "low"},
+            id="malformed-task-analysis",
+        ),
+        pytest.param(
+            {"workspace_id": WORKSPACE,
+             "task_analysis": {"complexity": ["low"]}},
+            id="malformed-complexity",
+        ),
+    ],
+)
+def test_synthesis_non_low_complexity_keeps_quality_without_tier(
+        world, metadata):
+    """Heavy synthesis keeps model=quality and sends no cognitive_tier kwarg."""
+    _seed_chain(world, metadata=metadata)
+    llm = FakeLLM(content="SYNTHESIZED HEAVY ANSWER")
+
+    result = _run(world, llm)
+
+    assert result["success"] is True, result
+    assert len(llm.calls) == 1, llm.calls
+    request = llm.calls[0]
+    assert request["model"] == "quality"
+    assert "cognitive_tier" not in request
+    assert "disable_reasoning" not in request
+    assert (request["max_tokens"]
+            == result["final_synthesis"]["effective_max_output_tokens"])
+    assert result["final_synthesis"]["requested_tier"] == "heavy"
+
+
 def test_synthesis_default_output_ceiling_is_8000(world, monkeypatch):
     """The editorial ceiling ships at a bounded default, not the old 1400."""
     _seed_chain(world)
@@ -1447,6 +1516,79 @@ FROZEN_ORIGINAL_MESSAGE = (
     "actions are recorded in this response's retained evidence. Any proposed "
     "next steps are unexecuted proposals, not completed work."
 )
+
+
+def test_conflict_correction_leaves_framing_and_unresolved_note_unchanged():
+    content = (
+        "DIRECT ANSWER:\n"
+        "Both report 40% attainment and USD 150 shortfall.\n"
+        "CONFLICTS RECONCILED:\n"
+        "No conflicts. Both report 40% attainment and USD 150 shortfall. "
+        "Differences are in framing only, not in figures. Nothing remains "
+        "unresolved between them; what remains unresolved is factual, not a "
+        "specialist dispute.\n"
+        "QUANTITATIVE RECONCILIATION:\n"
+        "Both report 40% attainment and USD 150 shortfall.\n"
+    )
+
+    corrected, changed = FleetAdmiral._correct_conflicts_section(content, [])
+
+    assert changed is False
+    assert corrected == content
+
+
+def test_conflict_correction_leaves_no_disagreements_alone_unchanged():
+    content = (
+        "DIRECT ANSWER:\n"
+        "Both report 40% attainment.\n"
+        "CONFLICTS RECONCILED:\n"
+        "No disagreements.\n"
+        "QUANTITATIVE RECONCILIATION:\n"
+        "Both report 40% attainment.\n"
+    )
+
+    corrected, changed = FleetAdmiral._correct_conflicts_section(content, [])
+
+    assert changed is False
+    assert corrected == content
+
+
+def test_conflict_correction_leaves_coverage_and_framing_differences_unchanged():
+    content = (
+        "DIRECT ANSWER:\n"
+        "Both report 40% attainment.\n"
+        "CONFLICTS RECONCILED:\n"
+        "No conflicts. Coverage and framing differences remain, but the "
+        "figures agree.\n"
+        "QUANTITATIVE RECONCILIATION:\n"
+        "Both report 40% attainment.\n"
+    )
+
+    corrected, changed = FleetAdmiral._correct_conflicts_section(content, [])
+
+    assert changed is False
+    assert corrected == content
+
+
+def test_conflict_correction_fixes_real_disagreement_despite_qualifiers():
+    content = (
+        "DIRECT ANSWER:\n"
+        "The shortfall is disputed.\n"
+        "CONFLICTS RECONCILED:\n"
+        "No conflicts. Despite the framing differences, the specialists "
+        "disagree on the total shortfall: finance reports $36,000 USD, "
+        "while the Sales Analyst reports $42,000 USD.\n"
+        "QUANTITATIVE RECONCILIATION:\n"
+        "The figures differ by $6,000 USD.\n"
+    )
+
+    corrected, changed = FleetAdmiral._correct_conflicts_section(content, [])
+
+    assert changed is True
+    assert "no conflicts" not in corrected.lower()
+    assert "The specialists disagree on the total shortfall." in corrected
+    assert "$36,000 USD" in corrected
+    assert "$42,000 USD" in corrected
 
 
 def test_captured_frozen_message_keeps_conditional_attribution_and_conflict():
