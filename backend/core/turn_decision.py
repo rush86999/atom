@@ -2269,6 +2269,12 @@ def extract_request_assignments(
         if any(start <= m.start() < end or start < m.end() <= end
                for start, end in occupied):
             continue
+        if _re.search(
+            r"\b(?:do[ \t]+not|don['’]t|must[ \t]+not|never)\b[ \t]*\Z",
+            text[:m.start()],
+            _re.I,
+        ):
+            continue
         clause = text[m.start():]
         stop = _re.search(r"(?:[;\n]|\.(?:\s|$))", clause)
         snippet = (clause[:stop.start()] if stop else clause).strip()[:160]
