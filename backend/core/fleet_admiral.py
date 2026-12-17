@@ -68,7 +68,11 @@ _SPECIALIST_INSTRUCTION = (
     "Then propose concrete next steps your domain can own, each grounded in "
     "the supplied facts or in your findings above and labelled as a proposal "
     "(not completed work). "
-    "Keep the contribution concise and do not claim work you did not do."
+    "Keep the contribution concise and do not claim work you did not do. "
+    "For routine requests, aim for at most 200 words per specialist, lead "
+    "with your finding, show each calculation once, avoid restatement, and "
+    "keep proposals brief. Preserve required facts, citations, uncertainty "
+    "and requested deliverables even when more space is needed."
 )
 
 # Fleet final synthesis is one bounded, read-only editorial call over work the
