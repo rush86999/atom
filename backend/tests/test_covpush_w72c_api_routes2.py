@@ -1139,9 +1139,11 @@ class TestNavStubRoutes:
 
     def test_list_tasks_success(self, client):
         db = MagicMock()
-        db.query.return_value = _chain(rows_return=[self._task(due=datetime(2026, 1, 2))])
         client.app.dependency_overrides[get_db] = lambda: db
-        resp = client.get("/api/v1/tasks?limit=10&offset=5")
+        task = self._task(due=datetime(2026, 1, 2))
+        with patch("api.nav_stub_routes.list_user_tasks",
+                   return_value=[task]) as list_user_tasks:
+            resp = client.get("/api/v1/tasks?limit=10&offset=5")
         assert resp.status_code == 200
         tasks = resp.json()["tasks"]
         assert len(tasks) == 1
@@ -1153,28 +1155,107 @@ class TestNavStubRoutes:
         assert t["priority"] == "high"
         assert t["dueDate"] is not None
         assert t["createdAt"] == "2026-01-01T12:00:00"
-        assert t["projectId"] == "p-1"
+        assert t["project"] == "p-1"
+        assert set(t) == {
+            "id",
+            "title",
+            "description",
+            "dueDate",
+            "priority",
+            "status",
+            "project",
+            "tags",
+            "estimatedHours",
+            "actualHours",
+            "color",
+            "metadata",
+            "createdAt",
+            "updatedAt",
+        }
+        list_user_tasks.assert_called_once()
+        args, kwargs = list_user_tasks.call_args
+        assert len(args) == 2
+        assert args[0] is db
+        assert args[1].id == "u-72c"
+        assert args[1].tenant_id == "t-1"
+        assert kwargs == {"limit": 10, "offset": 5}
 
     def test_list_tasks_empty(self, client):
         db = MagicMock()
-        db.query.return_value = _chain(rows_return=[])
         client.app.dependency_overrides[get_db] = lambda: db
-        resp = client.get("/api/v1/tasks")
+        with patch("api.nav_stub_routes.list_user_tasks",
+                   return_value=[]) as list_user_tasks:
+            resp = client.get("/api/v1/tasks")
         assert resp.status_code == 200
         assert resp.json()["tasks"] == []
+        list_user_tasks.assert_called_once()
+        args, kwargs = list_user_tasks.call_args
+        assert args[0] is db
+        assert args[1].id == "u-72c"
+        assert set(kwargs) == {"limit", "offset"}
 
-    def test_list_tasks_exception_returns_empty(self, client):
+    def test_list_tasks_exception_returns_database_error(self, client):
         db = MagicMock()
-        db.query.side_effect = RuntimeError("boom")
         client.app.dependency_overrides[get_db] = lambda: db
-        resp = client.get("/api/v1/tasks")
-        assert resp.status_code == 200
-        assert resp.json()["tasks"] == []
+        with patch("api.nav_stub_routes.list_user_tasks",
+                   side_effect=RuntimeError("boom")):
+            resp = client.get("/api/v1/tasks")
+        assert resp.status_code >= 500
+        assert "DATABASE_ERROR" in resp.text
+        assert "Unable to load tasks" in resp.text
+        db.rollback.assert_called_once()
 
     def test_list_projects(self, client):
-        resp = client.get("/api/v1/projects")
+        from core.models import UserTask
+        from service_delivery.models import Project
+
+        db = MagicMock()
+        project_chain = _chain(rows_return=[])
+        task_chain = _chain(rows_return=[])
+        by_model = {Project: project_chain, UserTask: task_chain}
+
+        def _query(model):
+            if model in by_model:
+                return by_model[model]
+            return _chain(first_return=fake_user())
+
+        db.query.side_effect = _query
+        client.app.dependency_overrides[get_db] = lambda: db
+        actor = fake_user()
+        with patch("api.nav_stub_routes._project_actor",
+                   return_value=actor) as project_actor, \
+                patch("api.nav_stub_routes._current_workspace_id",
+                      return_value="ws-1") as current_workspace_id:
+            resp = client.get("/api/v1/projects")
         assert resp.status_code == 200
-        assert resp.json() == {"projects": []}
+        assert resp.json() == {
+            "scope": {
+                "actor_id": "u-72c",
+                "tenant_id": "t-1",
+                "workspace_id": "ws-1",
+            },
+            "projects": [],
+        }
+        assert project_actor.call_args.args[0] is db
+        assert project_actor.call_args.args[1].id == "u-72c"
+        current_workspace_id.assert_called_once_with(db, actor)
+
+        project_filter = project_chain.filter.call_args.args[0]
+        assert project_filter.left.key == "workspace_id"
+        assert project_filter.right.value == "ws-1"
+        assert str(project_chain.order_by.call_args.args[0]) == str(
+            Project.created_at.desc()
+        )
+        project_chain.all.assert_called_once()
+
+        task_filter = task_chain.filter.call_args.args[0]
+        assert task_filter.left.key == "user_id"
+        assert task_filter.right.value == "u-72c"
+        assert [str(arg) for arg in task_chain.order_by.call_args.args] == [
+            str(UserTask.created_at.desc()),
+            str(UserTask.id.desc()),
+        ]
+        task_chain.all.assert_called_once()
 
     def _ticket(self, tid="tk-1", subject="Need help", status="open",
                 priority="medium"):
