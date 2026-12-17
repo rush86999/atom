@@ -67,7 +67,8 @@ services:
       # at a host-side Ollama instance (host.docker.internal resolves to the host).
       - ATOM_LOCAL_ONLY=${ATOM_LOCAL_ONLY:-false}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
-      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3:8b}
+      # Leaving OLLAMA_MODEL unset permits automatic local routing.
+      - OLLAMA_MODEL
 
       # --- Edition: enterprise = multi-user (employees get own accounts) ---
       - ATOM_EDITION=${ATOM_EDITION:-personal}

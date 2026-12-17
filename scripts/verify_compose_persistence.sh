@@ -57,6 +57,13 @@ compose=(docker compose --env-file /dev/null -p "$project" \
   --project-directory . -f "$compose_file")
 export BYOK_ENCRYPTION_KEY="$(openssl rand -base64 32)"
 
+if [ "$1" = personal ]; then
+  env -u OLLAMA_MODEL "${compose[@]}" config --format json |
+    jq -e '(.services["atom-backend"].environment.OLLAMA_MODEL // null) == null' >/dev/null
+  OLLAMA_MODEL=example:14b "${compose[@]}" config --format json |
+    jq -e '.services["atom-backend"].environment.OLLAMA_MODEL == "example:14b"' >/dev/null
+fi
+
 # Verify the optional webhook base and product profile are injected only into
 # atom-backend. These overrides are command-scoped so they neither persist in
 # the environment nor touch any container.
