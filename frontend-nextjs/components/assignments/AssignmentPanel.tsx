@@ -4828,6 +4828,269 @@ export function AssignmentPanel({
             );
           })}
 
+          {detail.assignment.status === "failed" && detail.assignment.steps.length === 1 && detail.assignment.steps.map((s) => {
+            if (!(s.status === "failed" && s.effect === "read_only" && s.adapter === "action.registry" && s.operation_type === "retrieve" && s.operation_id)) {
+              return null;
+            }
+            const rawMessage = String(s.failure?.message || "The source records could not be verified.");
+            const cleanedMessage = rawMessage.replace(/^registered action [\s\S]*? did not apply:\s*/i, "");
+            const message = cleanedMessage.length > 240 ? `${cleanedMessage.slice(0, 240)}…` : cleanedMessage;
+            const rechecksRemaining = s.rechecks_remaining;
+            const existingReview = failedStepDisposition(s, detail);
+            const reviewKey = `${detail.run_id}:${s.operation_id}`;
+            const reviewNote = reviewNotes[reviewKey] || "";
+            const trimmedReviewNote = reviewNote.trim();
+            const reviewNoteValid = trimmedReviewNote.length > 0 && trimmedReviewNote.length <= 300;
+
+            const matchingBillOperations = (Array.isArray(detail.operations) ? detail.operations : []).filter((operation) => {
+              const candidate = recordValue(operation);
+              return candidate !== null
+                && candidate.step_id === s.step_id
+                && candidate.operation_id === s.operation_id
+                && candidate.type === "retrieve"
+                && candidate.status === "failed"
+                && candidate.review_code === "bill_item_unlinked";
+            });
+            const currentBillOperation = matchingBillOperations.length === 1 ? matchingBillOperations[0] : null;
+            const isCurrentBill = currentBillOperation !== null;
+            const billArithmetic = currentBillOperation ? reviewArithmeticDetails(currentBillOperation) : null;
+            const billSources = currentBillOperation ? validatedReviewSources(currentBillOperation) : null;
+            const billReviewState = existingReview ? "reviewed" : "needs review";
+            const reviewHeading = billArithmetic
+              ? `Bill line ${billArithmetic.line} ${billReviewState}`
+              : isCurrentBill
+                ? `Supplier bill ${billReviewState}`
+                : "Check source records";
+            const recordActionLabel = isCurrentBill ? "Record reviewer decision" : "Record review";
+            const sourceLabel = (source: { kind: string }) =>
+              REVIEW_SOURCE_LABELS[source.kind as keyof typeof REVIEW_SOURCE_LABELS];
+            return (
+              <div
+                key={s.step_id}
+                className="mb-2 min-w-0 space-y-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+                data-testid={isCurrentBill ? "assignment-supplier-review-focus" : undefined}
+              >
+                <h3 className="break-words text-base font-semibold text-amber-900">{reviewHeading}</h3>
+                <p className="break-words text-sm text-amber-800">
+                  {isCurrentBill ? BILL_ITEM_UNLINKED_SUMMARY : message}
+                </p>
+                {billArithmetic ? (
+                  <dl className="min-w-0 space-y-1 border-t border-amber-200 pt-2 text-sm">
+                    <div className="flex min-w-0 flex-wrap gap-x-2">
+                      <dt className="font-medium text-amber-900">Unresolved line amount</dt>
+                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.lineAmount}</dd>
+                    </div>
+                    <div className="flex min-w-0 flex-wrap gap-x-2">
+                      <dt className="font-medium text-amber-900">Bill total</dt>
+                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.bill}</dd>
+                    </div>
+                    <div className="flex min-w-0 flex-wrap gap-x-2">
+                      <dt className="font-medium text-amber-900">Purchase order total</dt>
+                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.purchaseOrder}</dd>
+                    </div>
+                    <div className="flex min-w-0 flex-wrap gap-x-2">
+                      <dt className="font-medium text-amber-900">Difference</dt>
+                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.difference}</dd>
+                    </div>
+                  </dl>
+                ) : null}
+                {billSources && billSources.length > 0 ? (
+                  <div className="min-w-0 space-y-1 border-t border-amber-200 pt-2">
+                    <p className="text-sm font-medium text-amber-900">Source records</p>
+                    <ul className="min-w-0 space-y-1">
+                      {billSources.map((source, index) => (
+                        <li
+                          key={`${source.kind}:${source.resource_id}:${index}`}
+                          className="break-words text-sm text-amber-800"
+                        >
+                          <span className="font-medium text-amber-900">{sourceLabel(source)}</span>{" "}
+                          <span>{source.resource_id}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {isCurrentBill ? (
+                  <details className="min-w-0 text-sm">
+                    <summary className="cursor-pointer font-medium text-amber-900">Details</summary>
+                    <p className="mt-1 break-words text-sm text-amber-800 [overflow-wrap:anywhere]">
+                      {cleanedMessage}
+                    </p>
+                    {billSources && billSources.length > 0 ? (
+                      <ul className="mt-1 min-w-0 space-y-1">
+                        {billSources.map((source, index) => (
+                          <li
+                            key={`${source.kind}:${source.resource_id}:${index}`}
+                            aria-label={`${sourceLabel(source)} version`}
+                            className="break-words text-sm text-amber-800"
+                          >
+                            {source.version ? `Version ${source.version}` : "Version unavailable"}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </details>
+                ) : null}
+                {existingReview ? (
+                  <p
+                    className="break-words text-sm text-amber-800"
+                    data-testid={`assignment-review-recorded-${s.step_id}`}
+                  >
+                    Review recorded for this failed read. The failed read is kept unchanged; see Read history.
+                  </p>
+                ) : null}
+                {rechecksRemaining === 0 ? (
+                  <section className="min-w-0 space-y-1 rounded border border-amber-200 bg-amber-100/60 p-2">
+                    <h4 className="text-sm font-semibold text-amber-900">Recheck</h4>
+                    <p className="break-words text-sm text-amber-800" role="status">
+                      Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.
+                    </p>
+                  </section>
+                ) : (
+                  <section
+                    className="min-w-0 space-y-2 rounded border border-amber-200 bg-amber-100/60 p-2"
+                    aria-label="Recheck records"
+                  >
+                    <h4 className="text-sm font-semibold text-amber-900">Recheck</h4>
+                    {rechecksRemaining === 1 && (
+                      <p className="break-words text-sm font-medium text-amber-800" role="status">
+                        One recheck left.
+                      </p>
+                    )}
+                    <p className="break-words text-sm text-amber-800">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
+                    <div className="min-w-0 space-y-1">
+                      <label className="block text-sm font-medium text-amber-900" htmlFor={`correction-note-${s.step_id}`}>
+                        Correction note (optional)
+                      </label>
+                      <textarea
+                        id={`correction-note-${s.step_id}`}
+                        key={`${detail.run_id}:${s.operation_id}`}
+                        ref={correctionNoteRef}
+                        maxLength={300}
+                        rows={2}
+                        className="w-full min-w-0 rounded border border-amber-300 bg-white p-1 text-sm text-amber-900"
+                        placeholder="What changed? Do not include sensitive details."
+                      />
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          const correctionNote = correctionNoteRef.current?.value.trim();
+                          act(
+                            () =>
+                              correctionNote
+                                ? recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id), correctionNote)
+                                : recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id)),
+                            detail.run_id
+                          );
+                        }}
+                      >
+                        Recheck records
+                      </Button>
+                    </div>
+                  </section>
+                )}
+                {!existingReview ? (
+                  <section
+                    className="min-w-0 space-y-2 rounded border border-amber-200 bg-white/70 p-2"
+                    data-testid={`assignment-record-review-${s.step_id}`}
+                  >
+                    <h4 className="break-words text-sm font-semibold text-amber-900">
+                      {isCurrentBill ? "Reviewer decision" : "Record review"}
+                    </h4>
+                    <p className="break-words text-sm text-amber-800">
+                      {isCurrentBill
+                        ? "Recording this decision saves the reviewer note. It does not change Zoho or resolve the line; the failed read stays unchanged."
+                        : "Accept this failed read in the review record. This records only the review; the failed read stays unchanged."}
+                    </p>
+                    <label
+                      className="block text-sm font-medium text-amber-900"
+                      htmlFor={`review-note-${s.step_id}`}
+                    >
+                      Review note (required)
+                    </label>
+                    <textarea
+                      id={`review-note-${s.step_id}`}
+                      key={reviewKey}
+                      value={reviewNote}
+                      onChange={(event) =>
+                        setReviewNotes((current) => ({
+                          ...current,
+                          [reviewKey]: event.target.value,
+                        }))
+                      }
+                      maxLength={300}
+                      required
+                      aria-required="true"
+                      rows={2}
+                      className="w-full min-w-0 rounded border border-amber-300 bg-white p-1 text-sm text-amber-900"
+                      placeholder="Why is this failed read accepted? Up to 300 characters. Do not include sensitive details."
+                      data-testid={`assignment-review-note-${s.step_id}`}
+                    />
+                    <p
+                      className="break-words text-sm text-amber-800"
+                      data-testid={`assignment-review-note-count-${s.step_id}`}
+                    >
+                      {reviewNote.length}/300 characters
+                    </p>
+                    <Button
+                      size="sm"
+                      type="button"
+                      data-testid={`assignment-record-review-submit-${s.step_id}`}
+                      disabled={busy || !reviewNoteValid}
+                      onClick={() => {
+                        const operationId = String(s.operation_id);
+                        const note = trimmedReviewNote;
+                        if (!note || note.length > 300) return;
+                        setBusy(true);
+                        setError(null);
+                        setNotice(null);
+                        void (async () => {
+                          try {
+                            const result = await recordAssignmentDisposition(
+                              detail.run_id,
+                              s.step_id,
+                              operationId,
+                              note,
+                            );
+                            const projection = result as Partial<AssignmentDetail> | null;
+                            if (
+                              projection
+                              && typeof projection === "object"
+                              && projection.assignment
+                              && Array.isArray(projection.assignment.steps)
+                            ) {
+                              setDetail({ ...detail, ...projection } as AssignmentDetail);
+                            } else {
+                              await refreshDetail(detail.run_id);
+                            }
+                            await refreshList();
+                            setReviewNotes((current) => {
+                              const next = { ...current };
+                              delete next[reviewKey];
+                              return next;
+                            });
+                            setNotice(
+                              result?.status === "already_recorded"
+                                ? "Review was already recorded for this failed read. The original failure is kept."
+                                : "Review recorded for this failed read. The original failure is kept."
+                            );
+                          } catch (err) {
+                            setError(userFacingError(err, "Action failed"));
+                          } finally {
+                            setBusy(false);
+                          }
+                        })();
+                      }}
+                    >
+                      {recordActionLabel}
+                    </Button>
+                  </section>
+                ) : null}
+              </div>
+            );
+          })}
+
           {detail.assignment.steps.map((step) => {
             if (step.adapter !== 'action.registry' || step.effect !== 'read_only' || step.operation_type !== 'retrieve') {
               return null;
@@ -6001,268 +6264,6 @@ export function AssignmentPanel({
             </div>
           ) : null}
 
-          {detail.assignment.status === "failed" && detail.assignment.steps.length === 1 && detail.assignment.steps.map((s) => {
-            if (!(s.status === "failed" && s.effect === "read_only" && s.adapter === "action.registry" && s.operation_type === "retrieve" && s.operation_id)) {
-              return null;
-            }
-            const rawMessage = String(s.failure?.message || "The source records could not be verified.");
-            const cleanedMessage = rawMessage.replace(/^registered action [\s\S]*? did not apply:\s*/i, "");
-            const message = cleanedMessage.length > 240 ? `${cleanedMessage.slice(0, 240)}…` : cleanedMessage;
-            const rechecksRemaining = s.rechecks_remaining;
-            const existingReview = failedStepDisposition(s, detail);
-            const reviewKey = `${detail.run_id}:${s.operation_id}`;
-            const reviewNote = reviewNotes[reviewKey] || "";
-            const trimmedReviewNote = reviewNote.trim();
-            const reviewNoteValid = trimmedReviewNote.length > 0 && trimmedReviewNote.length <= 300;
-
-            const matchingBillOperations = (Array.isArray(detail.operations) ? detail.operations : []).filter((operation) => {
-              const candidate = recordValue(operation);
-              return candidate !== null
-                && candidate.step_id === s.step_id
-                && candidate.operation_id === s.operation_id
-                && candidate.type === "retrieve"
-                && candidate.status === "failed"
-                && candidate.review_code === "bill_item_unlinked";
-            });
-            const currentBillOperation = matchingBillOperations.length === 1 ? matchingBillOperations[0] : null;
-            const isCurrentBill = currentBillOperation !== null;
-            const billArithmetic = currentBillOperation ? reviewArithmeticDetails(currentBillOperation) : null;
-            const billSources = currentBillOperation ? validatedReviewSources(currentBillOperation) : null;
-            const billReviewState = existingReview ? "reviewed" : "needs review";
-            const reviewHeading = billArithmetic
-              ? `Bill line ${billArithmetic.line} ${billReviewState}`
-              : isCurrentBill
-                ? `Supplier bill ${billReviewState}`
-                : "Check source records";
-            const recordActionLabel = isCurrentBill ? "Record reviewer decision" : "Record review";
-            const sourceLabel = (source: { kind: string }) =>
-              REVIEW_SOURCE_LABELS[source.kind as keyof typeof REVIEW_SOURCE_LABELS];
-            return (
-              <div
-                key={s.step_id}
-                className="mb-2 min-w-0 space-y-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
-                data-testid={isCurrentBill ? "assignment-supplier-review-focus" : undefined}
-              >
-                <h3 className="break-words text-base font-semibold text-amber-900">{reviewHeading}</h3>
-                <p className="break-words text-sm text-amber-800">
-                  {isCurrentBill ? BILL_ITEM_UNLINKED_SUMMARY : message}
-                </p>
-                {billArithmetic ? (
-                  <dl className="min-w-0 space-y-1 border-t border-amber-200 pt-2 text-sm">
-                    <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-medium text-amber-900">Unresolved line amount</dt>
-                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.lineAmount}</dd>
-                    </div>
-                    <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-medium text-amber-900">Bill total</dt>
-                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.bill}</dd>
-                    </div>
-                    <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-medium text-amber-900">Purchase order total</dt>
-                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.purchaseOrder}</dd>
-                    </div>
-                    <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-medium text-amber-900">Difference</dt>
-                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.difference}</dd>
-                    </div>
-                  </dl>
-                ) : null}
-                {billSources && billSources.length > 0 ? (
-                  <div className="min-w-0 space-y-1 border-t border-amber-200 pt-2">
-                    <p className="text-sm font-medium text-amber-900">Source records</p>
-                    <ul className="min-w-0 space-y-1">
-                      {billSources.map((source, index) => (
-                        <li
-                          key={`${source.kind}:${source.resource_id}:${index}`}
-                          className="break-words text-sm text-amber-800"
-                        >
-                          <span className="font-medium text-amber-900">{sourceLabel(source)}</span>{" "}
-                          <span>{source.resource_id}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-                {isCurrentBill ? (
-                  <details className="min-w-0 text-sm">
-                    <summary className="cursor-pointer font-medium text-amber-900">Details</summary>
-                    <p className="mt-1 break-words text-sm text-amber-800 [overflow-wrap:anywhere]">
-                      {cleanedMessage}
-                    </p>
-                    {billSources && billSources.length > 0 ? (
-                      <ul className="mt-1 min-w-0 space-y-1">
-                        {billSources.map((source, index) => (
-                          <li
-                            key={`${source.kind}:${source.resource_id}:${index}`}
-                            aria-label={`${sourceLabel(source)} version`}
-                            className="break-words text-sm text-amber-800"
-                          >
-                            {source.version ? `Version ${source.version}` : "Version unavailable"}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </details>
-                ) : null}
-                {existingReview ? (
-                  <p
-                    className="break-words text-sm text-amber-800"
-                    data-testid={`assignment-review-recorded-${s.step_id}`}
-                  >
-                    Review recorded for this failed read. The failed read is kept unchanged; see Read history.
-                  </p>
-                ) : null}
-                {rechecksRemaining === 0 ? (
-                  <section className="min-w-0 space-y-1 rounded border border-amber-200 bg-amber-100/60 p-2">
-                    <h4 className="text-sm font-semibold text-amber-900">Recheck</h4>
-                    <p className="break-words text-sm text-amber-800" role="status">
-                      Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.
-                    </p>
-                  </section>
-                ) : (
-                  <section
-                    className="min-w-0 space-y-2 rounded border border-amber-200 bg-amber-100/60 p-2"
-                    aria-label="Recheck records"
-                  >
-                    <h4 className="text-sm font-semibold text-amber-900">Recheck</h4>
-                    {rechecksRemaining === 1 && (
-                      <p className="break-words text-sm font-medium text-amber-800" role="status">
-                        One recheck left.
-                      </p>
-                    )}
-                    <p className="break-words text-sm text-amber-800">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
-                    <div className="min-w-0 space-y-1">
-                      <label className="block text-sm font-medium text-amber-900" htmlFor={`correction-note-${s.step_id}`}>
-                        Correction note (optional)
-                      </label>
-                      <textarea
-                        id={`correction-note-${s.step_id}`}
-                        key={`${detail.run_id}:${s.operation_id}`}
-                        ref={correctionNoteRef}
-                        maxLength={300}
-                        rows={2}
-                        className="w-full min-w-0 rounded border border-amber-300 bg-white p-1 text-sm text-amber-900"
-                        placeholder="What changed? Do not include sensitive details."
-                      />
-                      <Button
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => {
-                          const correctionNote = correctionNoteRef.current?.value.trim();
-                          act(
-                            () =>
-                              correctionNote
-                                ? recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id), correctionNote)
-                                : recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id)),
-                            detail.run_id
-                          );
-                        }}
-                      >
-                        Recheck records
-                      </Button>
-                    </div>
-                  </section>
-                )}
-                {!existingReview ? (
-                  <section
-                    className="min-w-0 space-y-2 rounded border border-amber-200 bg-white/70 p-2"
-                    data-testid={`assignment-record-review-${s.step_id}`}
-                  >
-                    <h4 className="break-words text-sm font-semibold text-amber-900">
-                      {isCurrentBill ? "Reviewer decision" : "Record review"}
-                    </h4>
-                    <p className="break-words text-sm text-amber-800">
-                      {isCurrentBill
-                        ? "Recording this decision saves the reviewer note. It does not change Zoho or resolve the line; the failed read stays unchanged."
-                        : "Accept this failed read in the review record. This records only the review; the failed read stays unchanged."}
-                    </p>
-                    <label
-                      className="block text-sm font-medium text-amber-900"
-                      htmlFor={`review-note-${s.step_id}`}
-                    >
-                      Review note (required)
-                    </label>
-                    <textarea
-                      id={`review-note-${s.step_id}`}
-                      key={reviewKey}
-                      value={reviewNote}
-                      onChange={(event) =>
-                        setReviewNotes((current) => ({
-                          ...current,
-                          [reviewKey]: event.target.value,
-                        }))
-                      }
-                      maxLength={300}
-                      required
-                      aria-required="true"
-                      rows={2}
-                      className="w-full min-w-0 rounded border border-amber-300 bg-white p-1 text-sm text-amber-900"
-                      placeholder="Why is this failed read accepted? Up to 300 characters. Do not include sensitive details."
-                      data-testid={`assignment-review-note-${s.step_id}`}
-                    />
-                    <p
-                      className="break-words text-sm text-amber-800"
-                      data-testid={`assignment-review-note-count-${s.step_id}`}
-                    >
-                      {reviewNote.length}/300 characters
-                    </p>
-                    <Button
-                      size="sm"
-                      type="button"
-                      data-testid={`assignment-record-review-submit-${s.step_id}`}
-                      disabled={busy || !reviewNoteValid}
-                      onClick={() => {
-                        const operationId = String(s.operation_id);
-                        const note = trimmedReviewNote;
-                        if (!note || note.length > 300) return;
-                        setBusy(true);
-                        setError(null);
-                        setNotice(null);
-                        void (async () => {
-                          try {
-                            const result = await recordAssignmentDisposition(
-                              detail.run_id,
-                              s.step_id,
-                              operationId,
-                              note,
-                            );
-                            const projection = result as Partial<AssignmentDetail> | null;
-                            if (
-                              projection
-                              && typeof projection === "object"
-                              && projection.assignment
-                              && Array.isArray(projection.assignment.steps)
-                            ) {
-                              setDetail({ ...detail, ...projection } as AssignmentDetail);
-                            } else {
-                              await refreshDetail(detail.run_id);
-                            }
-                            await refreshList();
-                            setReviewNotes((current) => {
-                              const next = { ...current };
-                              delete next[reviewKey];
-                              return next;
-                            });
-                            setNotice(
-                              result?.status === "already_recorded"
-                                ? "Review was already recorded for this failed read. The original failure is kept."
-                                : "Review recorded for this failed read. The original failure is kept."
-                            );
-                          } catch (err) {
-                            setError(userFacingError(err, "Action failed"));
-                          } finally {
-                            setBusy(false);
-                          }
-                        })();
-                      }}
-                    >
-                      {recordActionLabel}
-                    </Button>
-                  </section>
-                ) : null}
-              </div>
-            );
-          })}
 
           {uncertain ? (
             <div className="rounded border border-rose-300 bg-rose-50 p-2">

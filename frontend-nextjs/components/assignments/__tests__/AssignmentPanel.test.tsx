@@ -6986,6 +6986,7 @@ test("hides malformed review sources while keeping source arithmetic visible", a
   expect(within(card).getByLabelText("Correction note (optional)")).toBeVisible();
   const summary = await screen.findByText(/Read history \(1\)/);
   const history = summary.closest("details")!;
+  expect(card.nextElementSibling).toBe(history);
   expect(within(history).getByText(/^Source totals \(/)).toBeVisible();
   expect(screen.queryByText(/Verify records/)).toBeNull();
 });
