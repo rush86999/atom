@@ -551,6 +551,9 @@ const REVIEW_SOURCE_LABELS: Record<SupplierReviewSource["kind"], string> = {
   purchase_receive: "Receipt",
 };
 
+const BILL_ITEM_UNLINKED_SUMMARY =
+  "A bill line is missing an item link. Check the original bill before retrying.";
+
 function validatedReviewSources(operation: unknown): SupplierReviewSource[] | null {
   const rawSources = recordValue(operation)?.review_sources;
   if (!Array.isArray(rawSources) || rawSources.length < 3 || rawSources.length > 35) {
@@ -6035,7 +6038,9 @@ export function AssignmentPanel({
                 data-testid={isCurrentBill ? "assignment-supplier-review-focus" : undefined}
               >
                 <h3 className="break-words text-base font-semibold text-amber-900">{reviewHeading}</h3>
-                <p className="break-words text-sm text-amber-800">{message}</p>
+                <p className="break-words text-sm text-amber-800">
+                  {isCurrentBill ? BILL_ITEM_UNLINKED_SUMMARY : message}
+                </p>
                 {billArithmetic ? (
                   <dl className="min-w-0 space-y-1 border-t border-amber-200 pt-2 text-sm">
                     <div className="flex min-w-0 flex-wrap gap-x-2">
@@ -6070,8 +6075,15 @@ export function AssignmentPanel({
                         </li>
                       ))}
                     </ul>
-                    <details className="min-w-0 text-sm">
-                      <summary className="cursor-pointer font-medium text-amber-900">Details</summary>
+                  </div>
+                ) : null}
+                {isCurrentBill ? (
+                  <details className="min-w-0 text-sm">
+                    <summary className="cursor-pointer font-medium text-amber-900">Details</summary>
+                    <p className="mt-1 break-words text-sm text-amber-800 [overflow-wrap:anywhere]">
+                      {cleanedMessage}
+                    </p>
+                    {billSources && billSources.length > 0 ? (
                       <ul className="mt-1 min-w-0 space-y-1">
                         {billSources.map((source, index) => (
                           <li
@@ -6083,8 +6095,8 @@ export function AssignmentPanel({
                           </li>
                         ))}
                       </ul>
-                    </details>
-                  </div>
+                    ) : null}
+                  </details>
                 ) : null}
                 {existingReview ? (
                   <p
