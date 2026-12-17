@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from core.auth import get_current_user
 from core.base_routes import BaseAPIRouter
 from core.database import get_db, engine
-from core.models import User
+from core.models import User, UserRole
+from core.security.rbac import user_meets_role
 
 logger = logging.getLogger(__name__)
 
@@ -437,7 +438,6 @@ _PLANNER_MODEL = "qwen2.5-coder:14b"
 _PLANNER_MIN_CONTEXT = 32768
 _PLANNER_GENERATE_TIMEOUT = 360.0
 _PLANNER_PROBE_TIMEOUT = 5.0
-_PLANNER_ALLOWED_ROLES = frozenset({"admin", "owner", "super_admin"})
 _PLANNER_ALLOWED_BASE_URLS = frozenset(
     {
         "http://localhost:11434",
@@ -449,8 +449,7 @@ _planner_prepare_busy = False
 
 
 def _planner_eligible_base_url(current_user: User) -> Optional[str]:
-    role = str(getattr(current_user, "role", "") or "").strip().lower()
-    if role not in _PLANNER_ALLOWED_ROLES:
+    if not user_meets_role(current_user, UserRole.WORKSPACE_ADMIN):
         return None
     if (os.getenv("ATOM_LOCAL_ONLY") or "").strip().lower() != "true":
         return None

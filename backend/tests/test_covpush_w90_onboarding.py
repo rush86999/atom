@@ -290,9 +290,12 @@ def _ps_model(context_length=32768):
     )
 
 
-def test_probe_reports_planner_status_only_with_eligible_runtime(client, mock_user, monkeypatch):
+@pytest.mark.parametrize("role", ["workspace_admin", "admin", "owner", "super_admin"])
+def test_probe_reports_planner_status_only_with_eligible_runtime(
+    client, mock_user, monkeypatch, role
+):
     _enable_planner(monkeypatch)
-    mock_user.role = "admin"
+    mock_user.role = role
     factory = _PlannerHTTPFactory(_planner_routes(_ps_model()))
     with patch.object(or_.httpx, "AsyncClient", side_effect=factory):
         response = client.get(
@@ -306,6 +309,13 @@ def test_probe_reports_planner_status_only_with_eligible_runtime(client, mock_us
         assert "planner_status" not in response.json()["data"]
 
         mock_user.role = "member"
+        response = client.get(
+            "/api/onboarding/probe-ollama?include_models=true&include_runtime=true"
+        )
+        assert response.status_code == 200
+        assert "planner_status" not in response.json()["data"]
+
+        mock_user.role = "team_lead"
         response = client.get(
             "/api/onboarding/probe-ollama?include_models=true&include_runtime=true"
         )
@@ -425,6 +435,7 @@ def test_probe_reports_cold_for_insufficient_planner_context(
     "role,key,value",
     [
         ("member", None, None),
+        ("team_lead", None, None),
         ("admin", "ATOM_LOCAL_ONLY", "false"),
         ("admin", "OLLAMA_MODEL", "other-model"),
         ("admin", "ATOM_EMPLOYEE_PROVIDER_MODEL", "other-model"),
@@ -454,9 +465,12 @@ def test_prepare_planner_skips_generate_when_ready(client, mock_user, monkeypatc
     assert all(method == "GET" for method, _, _ in factory.instances[-1].calls)
 
 
-def test_prepare_planner_loads_cold_model_and_rechecks_ps(client, mock_user, monkeypatch):
+@pytest.mark.parametrize("role", ["workspace_admin", "admin", "owner", "super_admin"])
+def test_prepare_planner_loads_cold_model_and_rechecks_ps(
+    client, mock_user, monkeypatch, role
+):
     _enable_planner(monkeypatch, OLLAMA_BASE_URL="http://localhost:11434/v1/")
-    mock_user.role = "super_admin"
+    mock_user.role = role
     routes = _planner_routes([_ps_model(context_length=8192), _ps_model()])
     routes["generate"] = _FakeProbeResponse(payload={"done": True})
     factory = _PlannerHTTPFactory(routes)
