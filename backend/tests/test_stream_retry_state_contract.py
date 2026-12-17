@@ -652,3 +652,196 @@ def test_one_request_repair_total_across_ranked_fallback(
     assert all(
         success is not True for success in _feedback_successes(handler)
     ), _feedback_successes(handler)
+
+
+def test_ranked_routes_only_blocks_unlisted_same_model_provider(
+        handler, monkeypatch, tmp_path):
+    calls = _install_case(handler, monkeypatch, tmp_path, dict(
+        providers=["opencode-go", "openai"],
+        catalog={
+            "opencode-go": ["gpt-4o"],
+            "openai": ["gpt-4o"],
+        },
+        script=[_generic_failure(), _content("UNLISTED PROVIDER")],
+    ))
+    tokens = _run(
+        handler, "gpt-4o", "opencode-go",
+        _allow_ladder_sweep=False,
+        _ranked_routes_only=True,
+    )
+    assert tokens == [ERROR_TOKEN]
+    assert calls == [
+        ("opencode-go", "gpt-4o"),
+    ], calls
+
+
+def test_ranked_routes_only_allows_explicit_same_model_pair_fallback(
+        handler, monkeypatch, tmp_path):
+    calls = _install_case(handler, monkeypatch, tmp_path, dict(
+        providers=["opencode-go", "openai"],
+        catalog={
+            "opencode-go": ["gpt-4o"],
+            "openai": ["gpt-4o"],
+        },
+        script=[_generic_failure(), _content("EXPLICIT PAIR")],
+    ))
+    tokens = _run(
+        handler, "gpt-4o", "opencode-go",
+        fallback_routes=[("openai", "gpt-4o")],
+        _allow_ladder_sweep=False,
+        _ranked_routes_only=True,
+    )
+    assert tokens == ["EXPLICIT PAIR"], tokens
+    assert calls == [
+        ("opencode-go", "gpt-4o"),
+        ("openai", "gpt-4o"),
+    ], calls
+
+
+def test_ranked_routes_only_recursive_same_provider_model_fallback_stays_ranked(
+        handler, monkeypatch, tmp_path):
+    calls = _install_case(handler, monkeypatch, tmp_path, dict(
+        providers=["opencode-go", "openai"],
+        catalog={
+            "opencode-go": ["deepseek-v4-flash", "gpt-4o"],
+            "openai": ["gpt-4o", "gpt-4o-mini"],
+        },
+        script=[
+            _generic_failure(),
+            _generic_failure(),
+            _content("RANKED THIRD"),
+        ],
+    ))
+    tokens = _run(
+        handler, "deepseek-v4-flash", "opencode-go",
+        fallback_routes=[
+            ("opencode-go", "gpt-4o"),
+            ("openai", "gpt-4o-mini"),
+        ],
+        _allow_ladder_sweep=False,
+        _ranked_routes_only=True,
+    )
+    assert tokens == ["RANKED THIRD"], tokens
+    assert calls == [
+        ("opencode-go", "deepseek-v4-flash"),
+        ("opencode-go", "gpt-4o"),
+        ("openai", "gpt-4o-mini"),
+    ], calls
+
+
+def test_ranked_routes_only_recursive_other_provider_model_fallback_stays_ranked(
+        handler, monkeypatch, tmp_path):
+    calls = _install_case(handler, monkeypatch, tmp_path, dict(
+        providers=["opencode-go", "openai"],
+        catalog={
+            "opencode-go": ["deepseek-v4-flash", "gpt-4o"],
+            "openai": ["gpt-4o", "gpt-4o-mini"],
+        },
+        script=[
+            _generic_failure(),
+            _generic_failure(),
+            _content("RANKED THIRD"),
+        ],
+    ))
+    tokens = _run(
+        handler, "deepseek-v4-flash", "opencode-go",
+        fallback_routes=[
+            ("openai", "gpt-4o"),
+            ("openai", "gpt-4o-mini"),
+        ],
+        _allow_ladder_sweep=False,
+        _ranked_routes_only=True,
+    )
+    assert tokens == ["RANKED THIRD"], tokens
+    assert calls == [
+        ("opencode-go", "deepseek-v4-flash"),
+        ("openai", "gpt-4o"),
+        ("openai", "gpt-4o-mini"),
+    ], calls
+
+
+def test_ranked_routes_only_quota_free_primary_skips_unranked_paid_sibling(
+        handler, monkeypatch, tmp_path):
+    calls = _install_case(handler, monkeypatch, tmp_path, dict(
+        providers=["opencode-go", "openai"],
+        catalog={
+            "opencode-go": ["deepseek-v4-flash-free", "deepseek-v4-flash"],
+            "openai": ["gpt-4o"],
+        },
+        script=[_quota_failure(), _content("EXPLICIT FALLBACK")],
+    ))
+    tokens = _run(
+        handler, "deepseek-v4-flash-free", "opencode-go",
+        fallback_routes=[("openai", "gpt-4o")],
+        _allow_ladder_sweep=False,
+        _ranked_routes_only=True,
+    )
+    assert tokens == ["EXPLICIT FALLBACK"], tokens
+    assert calls == [
+        ("opencode-go", "deepseek-v4-flash-free"),
+        ("openai", "gpt-4o"),
+    ], calls
+
+
+def test_ranked_routes_only_quota_free_primary_never_retries_paid_sibling(
+        handler, monkeypatch, tmp_path):
+    calls = _install_case(handler, monkeypatch, tmp_path, dict(
+        providers=["opencode-go", "openai"],
+        catalog={
+            "opencode-go": ["deepseek-v4-flash-free", "deepseek-v4-flash"],
+            "openai": ["gpt-4o"],
+        },
+        script=[_quota_failure(), _content("PAID SIBLING")],
+    ))
+    tokens = _run(
+        handler, "deepseek-v4-flash-free", "opencode-go",
+        _allow_ladder_sweep=False,
+        _ranked_routes_only=True,
+    )
+    assert tokens == [ERROR_TOKEN]
+    assert calls == [
+        ("opencode-go", "deepseek-v4-flash-free"),
+    ], calls
+
+
+def test_ranked_routes_only_missing_primary_uses_only_next_ranked_provider(
+        handler, monkeypatch, tmp_path):
+    calls = _install_case(handler, monkeypatch, tmp_path, dict(
+        providers=["openai", "anthropic"],
+        catalog={
+            "openai": ["gpt-4o"],
+            "anthropic": ["gpt-4o"],
+        },
+        script=[_content("NEXT RANKED")],
+    ))
+    tokens = _run(
+        handler, "gpt-4o", "opencode-go",
+        fallback_routes=[("openai", "gpt-4o")],
+        _allow_ladder_sweep=False,
+        _ranked_routes_only=True,
+    )
+    assert tokens == ["NEXT RANKED"], tokens
+    assert calls == [
+        ("openai", "gpt-4o"),
+    ], calls
+
+
+def test_unflagged_same_model_provider_fallback_control(
+        handler, monkeypatch, tmp_path):
+    calls = _install_case(handler, monkeypatch, tmp_path, dict(
+        providers=["opencode-go", "openai"],
+        catalog={
+            "opencode-go": ["gpt-4o"],
+            "openai": ["gpt-4o"],
+        },
+        script=[_generic_failure(), _content("CONTROL FALLBACK")],
+    ))
+    tokens = _run(
+        handler, "gpt-4o", "opencode-go",
+        _allow_ladder_sweep=False,
+    )
+    assert tokens == ["CONTROL FALLBACK"], tokens
+    assert calls == [
+        ("opencode-go", "gpt-4o"),
+        ("openai", "gpt-4o"),
+    ], calls

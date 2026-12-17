@@ -763,3 +763,60 @@ def test_classify_text_verifies_provider_echoed_model_identity(
     # The real capture was restored on this instance only; the class hook and
     # the module patches remain the fixture's/monkeypatch's responsibility.
     assert "_capture_echoed_model" not in handler.__dict__
+
+
+def test_profiled_no_candidates_disables_local_and_catalog_fallbacks(monkeypatch):
+    """An explicitly profiled request with no ranked candidates must not fall
+    back to the unranked local route or sweep the served catalog."""
+    import core.llm.model_route_registry as registry
+
+    monkeypatch.setattr(
+        registry, "get_provider_model_catalog",
+        lambda: SimpleNamespace(served=lambda _provider: ["swept-model"]))
+    client = _RaisingClient()
+    handler = _handler({"p": client}, ranked=[])
+    handler._local_only_active = lambda: True
+    ranking_kwargs = []
+
+    async def _ranked(*args, **kwargs):
+        ranking_kwargs.append(kwargs)
+        return []
+
+    handler.get_ranked_providers = _ranked
+
+    result = asyncio.run(handler.generate_response(
+        "synthesize this",
+        max_tokens=2000,
+        capability_profile="chat_reply"))
+
+    assert isinstance(result, str)
+    assert client.completions.calls == 0
+    assert ranking_kwargs
+    assert ranking_kwargs[0].get("capability_profile") == "chat_reply"
+
+
+def test_unprofiled_request_does_not_pass_capability_profile(monkeypatch):
+    """An unprofiled request must not send a capability_profile kwarg when
+    ranking providers."""
+    import core.llm.model_route_registry as registry
+
+    monkeypatch.setattr(
+        registry, "get_provider_model_catalog",
+        lambda: SimpleNamespace(served=lambda _provider: []))
+    client = _RaisingClient()
+    handler = _handler({"p": client}, ranked=[])
+    ranking_kwargs = []
+
+    async def _ranked(*args, **kwargs):
+        ranking_kwargs.append(kwargs)
+        return []
+
+    handler.get_ranked_providers = _ranked
+
+    result = asyncio.run(_service(handler).generate_completion(
+        messages=[{"role": "user", "content": "synthesize this"}],
+        max_tokens=2000))
+
+    assert result["success"] is False
+    assert ranking_kwargs
+    assert "capability_profile" not in ranking_kwargs[0]

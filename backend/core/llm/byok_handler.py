@@ -7908,7 +7908,11 @@ class BYOKHandler:
                             _interactive_structured_max_seconds(),
                             interactive_structured_wait(),
                         )
-                        if (is_interactive_chat() and not _lat_gate_relaxed)
+                        if (is_interactive_chat() and not _lat_gate_relaxed
+                            and (_capability is None
+                                 or "structured" in
+                                 _capability.required_capabilities
+                                 or requires_structured))
                         else 0.0)
                     _lat_key = f"{provider_id}/{model_id}"
                     if _lat_max and _MODEL_STRUCTURED_LATENCY.get(
@@ -8674,6 +8678,7 @@ class BYOKHandler:
         # budget with automatic SDK retries disabled for that call.
         caller_deadline: Optional[float] = None,
         disable_reasoning: bool = False,
+        capability_profile: Optional[str] = None,
     ) -> str:
         """
         Generate a response using cost-optimized provider routing.
@@ -8906,6 +8911,7 @@ class BYOKHandler:
                 # lossy image-description pass or hard-pinned GPT-4o, which a
                 # BYOK user without an OpenAI key cannot call.
                 required_capability=("vision" if requires_vision else None),
+                **({"capability_profile": capability_profile} if capability_profile is not None else {}),
             )
 
             # --- LKGP (Last-Known-Good-Path) sticky boost ---
@@ -9041,7 +9047,7 @@ class BYOKHandler:
                             "options. Defaulting to GPT-4o.")
                         options = [("openai", "gpt-4o")]
             
-            if not options and self._local_only_active():
+            if not options and self._local_only_active() and capability_profile is None:
                 # MIRROR THE STREAMING PATH'S ABSOLUTE FALLBACK (2026-10-27):
                 # stream_completion gets its route from get_optimal_provider,
                 # which walks the same configured providers after an empty
@@ -9762,7 +9768,7 @@ class BYOKHandler:
                     # gateways serve the same model families from one key; a
                     # budget error on one tier shouldn't kill the request when
                     # another tier works.
-                    if provider_id in {"opencode-go", "opencode", "zen", "openrouter"} and _is_insufficient_balance_error(attempt_err):
+                    if provider_id in {"opencode-go", "opencode", "zen", "openrouter"} and _is_insufficient_balance_error(attempt_err) and capability_profile is None:
                         if provider_id in {"opencode-go", "opencode", "zen"}:
                             fallback_chain = _opencode_free_tier_fallbacks(model)
                         else:
@@ -10080,6 +10086,7 @@ class BYOKHandler:
                         provider_id == "opencode-go"
                         and _is_opencode_free_model(model)
                         and _is_insufficient_balance_error(attempt_err)
+                        and capability_profile is None
                     ):
                         paid_model = _opencode_paid_fallback_model(model)
                         if paid_model and paid_model != model:
@@ -10239,7 +10246,7 @@ class BYOKHandler:
                     p for p, _ in options
                 } | set(failed_providers)
                 _sweep: List[tuple] = []
-                for p in self.clients.keys():
+                for p in (() if capability_profile is not None else self.clients.keys()):
                     if p in _attempted or self._provider_cooldown_active(p):
                         continue
                     _catalog_obj = get_provider_model_catalog()
@@ -14640,6 +14647,7 @@ class BYOKHandler:
         explicit_route: Optional[bool] = None,
         _allow_ladder_sweep: bool = True,  # sweep recursion guard (internal)
         _request_state: Optional["_StreamRequestState"] = None,
+        _ranked_routes_only: bool = False,
     ) -> AsyncGenerator[str, None]:
         """
         Stream LLM responses token-by-token with optional governance tracking.
@@ -14691,8 +14699,13 @@ class BYOKHandler:
 
         # Get provider fallback order
         provider_order = self._get_provider_fallback_order(provider_id)
+        if _ranked_routes_only:
+            provider_order = [
+                _provider for _provider in provider_order
+                if _provider == provider_id
+            ]
 
-        if not provider_order:
+        if not provider_order and not (_ranked_routes_only and fallback_routes):
             raise ValueError(f"No available providers for streaming. Requested: {provider_id}")
 
         primary_provider = provider_order[0] if provider_order else None
@@ -15397,6 +15410,7 @@ class BYOKHandler:
                     and attempt_provider_id == "opencode-go"
                     and _is_opencode_free_model(model)
                     and _is_insufficient_balance_error(e)
+                    and not _ranked_routes_only
                 ):
                     paid_model = _opencode_paid_fallback_model(model)
                     if paid_model and paid_model != model:
@@ -15582,7 +15596,7 @@ class BYOKHandler:
             return
 
         _next_routes = list(fallback_routes or [])
-        if not _next_routes and fallback_models:
+        if not _next_routes and fallback_models and not _ranked_routes_only:
             # Legacy shape: names only. The provider that serves them is not
             # recoverable, so route each name through the ranker's own
             # reconciliation rather than assuming the original provider.
@@ -15620,6 +15634,14 @@ class BYOKHandler:
                 fallback_routes=_next_routes[1:],
                 _allow_ladder_sweep=_allow_ladder_sweep,
                 _request_state=state,
+                **(
+                    {
+                        "estimated_tokens": estimated_tokens,
+                        "_ranked_routes_only": True,
+                    }
+                    if _ranked_routes_only
+                    else {}
+                ),
             ):
                 yield _fb_tok
             return
@@ -15650,7 +15672,7 @@ class BYOKHandler:
                 _catalog = get_provider_model_catalog()
                 _sweep: List[tuple] = []
                 # One sweep per request, not one per recursive frame.
-                _sweep_allowed = _allow_ladder_sweep and not state.sweep_consumed
+                _sweep_allowed = _allow_ladder_sweep and not state.sweep_consumed and not _ranked_routes_only
                 if _sweep_allowed:
                     state.sweep_consumed = True
                 for p in (self.clients.keys() if _sweep_allowed else ()):

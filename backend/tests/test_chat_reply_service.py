@@ -62,6 +62,7 @@ def test_default_stream_completion_does_not_forward_ladder_sweep_override(extra_
     assert call["model"] == "explicit-model"
     assert call["provider_id"] == "explicit-provider"
     assert "_allow_ladder_sweep" not in call
+    assert "_ranked_routes_only" not in call
 
 
 def test_ranked_routes_only_forwards_allow_ladder_sweep_false():
@@ -74,6 +75,7 @@ def test_ranked_routes_only_forwards_allow_ladder_sweep_false():
     assert call["model"] == "explicit-model"
     assert call["provider_id"] == "explicit-provider"
     assert call["_allow_ladder_sweep"] is False
+    assert call["_ranked_routes_only"] is True
 
 
 def test_chat_reply_capability_profile_contract():
