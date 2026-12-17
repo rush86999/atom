@@ -619,6 +619,9 @@ def _user_grounded_edit_instruction(message: str) -> str:
     if not (_ARTIFACT_TARGET_RE.search(scrubbed)
             or _HEADER_FIELD_TARGET_RE.search(scrubbed)):
         return ""
+    if re.fullmatch(r"(?:please )?tighten (?:the|this|my) draft[.!]?",
+                    t, flags=re.IGNORECASE):
+        return t
     for m in _EDIT_VERB_RE.finditer(scrubbed):
         if _GOVERNED_VERB_RE.search(scrubbed[:m.start()]):
             continue
