@@ -30,6 +30,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from tests.test_oracle_mini_app_host_mutations import host
+from core.models import Tenant, Workspace, TokenUsage
+
 from core.llm.byok_handler import (
     BYOKHandler,
     NoProvidersConfiguredError,
@@ -435,7 +438,7 @@ def _run_generate(handler, *, task_type="chat"):
 
 class TestNonStreamingAbsoluteFallback:
     def test_registered_local_route_below_floor_is_dispatchable(
-            self, monkeypatch):
+            self, monkeypatch, host):
         """Non-streaming calls must use the same absolute fallback as the
         stream leg.
 
@@ -448,6 +451,12 @@ class TestNonStreamingAbsoluteFallback:
         ever reaching the healthy route. The stream leg worked because
         get_optimal_provider already carries this absolute fallback.
         """
+        with host.Session() as db:
+            db.add(Tenant(id="tenant-f5", name="Fixture", subdomain="f5-scratch"))
+            db.add(Workspace(
+                id="ws-f5", name="Fixture", tenant_id="tenant-f5"))
+            db.commit()
+
         handler, provider_key, client = _registered_route_handler(monkeypatch)
 
         out = _run_generate(handler)
@@ -457,6 +466,29 @@ class TestNonStreamingAbsoluteFallback:
             f"non-streaming fallback; got {out!r}")
         assert handler._last_used_provider == provider_key
         client.chat.completions.create.assert_called_once()
+        with host.Session() as db:
+            rows = db.query(TokenUsage).filter(
+                TokenUsage.tenant_id == "tenant-f5",
+                TokenUsage.workspace_id == "ws-f5",
+                TokenUsage.model_name == LOCAL_MODEL,
+            ).all()
+        assert len(rows) == 1
+
+    def test_registered_local_route_below_floor_without_seeded_tenant_is_refused(
+            self, monkeypatch, host):
+        """Without the seeded tenant/workspace, admission must refuse before
+        dispatching and settle no usage rows."""
+        handler, provider_key, client = _registered_route_handler(monkeypatch)
+
+        out = _run_generate(handler)
+
+        assert "budget/pricing" in out
+        client.chat.completions.create.assert_not_called()
+        with host.Session() as db:
+            rows = db.query(TokenUsage).filter(
+                TokenUsage.tenant_id == "tenant-f5",
+            ).all()
+        assert rows == []
 
     def test_policy_denied_local_route_is_not_used(self, monkeypatch):
         from core.llm.provider_policy import ProviderPolicy
