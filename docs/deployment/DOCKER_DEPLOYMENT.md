@@ -14,6 +14,30 @@ trying the sample quote from a source checkout.
 | Application data | SQLite and LanceDB in `atom-personal-data` | PostgreSQL in `postgres_data` |
 | Scheduler job store | `scheduler_data` | `scheduler_data` |
 
+## Choose the backend PyTorch build
+
+On Linux x86-64 and ARM64, the three Compose configurations default to
+the [PyTorch CPU build](https://pytorch.org/get-started/locally/). This
+keeps GPU libraries out of a typical backend installation. It does not
+change how Atom picks a chat model or how a separate Ollama server uses
+its hardware.
+
+The build needs access to `https://download.pytorch.org/whl/cpu` for the
+PyTorch wheel. Other dependencies use the usual package index. If you
+need the previous package selection, set `ATOM_TORCH_BUILD=default` in
+your Compose environment and rebuild the backend with your usual Compose
+file. For example, for Personal Edition run
+
+```bash
+ATOM_TORCH_BUILD=default docker compose -f docker-compose-personal.yml build atom-backend
+```
+
+Keep that setting for future rebuilds. GPU use also requires a compatible
+host and device access inside the container. Direct builds of
+`backend/Dockerfile` retain the previous selection unless you supply
+`--build-arg ATOM_TORCH_BUILD=cpu`. Other architectures use the normal
+package index.
+
 ## Start the Personal configuration
 
 Run from the repository root with Docker and the Compose plugin installed.

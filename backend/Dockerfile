@@ -26,10 +26,30 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # This layer is cached unless requirements.txt changes
 COPY requirements.txt requirements-testing.txt requirements-docling.txt* ./
 
+# CPU-only torch preinstall (Linux x86_64/aarch64); default/other arches use the regular install
+ARG ATOM_TORCH_BUILD=default
+
 # Use BuildKit cache mount for pip cache
 # --mount=type=cache caches pip downloads across builds
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --no-cache-dir --upgrade pip && \
+    set -eu; \
+    pip install --no-cache-dir --upgrade pip; \
+    case "$ATOM_TORCH_BUILD" in \
+        default) ;; \
+        cpu) \
+            case "$(uname -s)/$(uname -m)" in \
+                Linux/x86_64|Linux/aarch64) \
+                    torch_req="$(awk '/^torch>=/ { n++; line=$0 } END { if (n != 1) exit 1; print line }' requirements.txt)" || { \
+                        echo "ERROR: expected exactly one torch>= line in requirements.txt" >&2; exit 1; \
+                    }; \
+                    python -m pip install --no-cache-dir --only-binary=:all: --no-deps \
+                        --index-url https://download.pytorch.org/whl/cpu "$torch_req" || { \
+                        echo "ERROR: failed to download CPU torch" >&2; exit 1; \
+                    } ;; \
+                *) ;; \
+            esac ;; \
+        *) echo "ERROR: invalid ATOM_TORCH_BUILD='$ATOM_TORCH_BUILD' (expected default or cpu)" >&2; exit 1 ;; \
+    esac; \
     pip install --no-cache-dir -r requirements.txt
 
 # Optional: Test dependencies (separate layer)

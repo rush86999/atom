@@ -10,6 +10,8 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        ATOM_TORCH_BUILD: ${ATOM_TORCH_BUILD:-cpu}
     container_name: atom-personal-backend
     ports:
       - "8001:8000"                       # host:container
