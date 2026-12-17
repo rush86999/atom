@@ -182,7 +182,9 @@ class TestCoreDatabaseImportWithMissingAsyncDependency:
         backend = os.path.dirname(os.path.dirname(
             os.path.abspath(__import__("core.database").__file__)))
         code = (
-            "import json, core.database as d\n"
+            "import json, sys\n"
+            "sys.modules['asyncpg'] = None\n"
+            "import core.database as d\n"
             "print(json.dumps({\n"
             "  'url': d.DATABASE_URL,\n"
             "  'sync_driver': d.engine.dialect.driver,\n"
@@ -211,8 +213,6 @@ class TestCoreDatabaseImportWithMissingAsyncDependency:
             self, tmp_path):
         import importlib.util
 
-        assert importlib.util.find_spec("asyncpg") is None, (
-            "this control assumes the cached Python has no asyncpg")
         payload = self._run(
             tmp_path,
             "postgresql+psycopg2://atom:pa%40ss@[::1]:5432/atom_probe"
@@ -337,3 +337,20 @@ class TestSchedulerStoreConsumer:
             "postgresql+asyncpg://u:p@host/jobs")
         assert resolve_scheduler_job_store_url("redis://host/0") == (
             "redis://host/0")
+
+@pytest.mark.parametrize("driver", ["postgresql", "postgresql+psycopg2", "postgresql+asyncpg"])
+@pytest.mark.parametrize("mode", ["require", "verify-full"])
+def test_asyncpg_tls_mode_reaches_driver(driver, mode):
+    from sqlalchemy.dialects.postgresql.asyncpg import PGDialect_asyncpg
+    from sqlalchemy.engine import make_url
+
+    url = _asyncpg_url()(f"{driver}://u:p%40ss@[::1]:5432/db?sslmode={mode}")
+    _, kwargs = PGDialect_asyncpg().create_connect_args(make_url(url))
+    assert kwargs["ssl"] == mode
+    assert "sslmode" not in kwargs
+    assert kwargs["password"] == "p@ss"
+
+
+def test_asyncpg_conflicting_tls_parameters_are_rejected():
+    with pytest.raises(ValueError, match="must not specify both"):
+        _asyncpg_url()("postgresql://u:p@host/db?ssl=disable&%73slmode=require")

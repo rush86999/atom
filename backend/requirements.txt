@@ -20,6 +20,7 @@ responses>=0.23.0,<1.0.0
 sqlalchemy>=2.0.0,<3.0.0
 alembic>=1.14.0,<2.0.0
 psycopg2-binary>=2.9.0,<3.0.0
+asyncpg>=0.30.0,<1.0.0
 aiosqlite>=0.19.0,<1.0.0
 # Pin the last line with a cp311 macOS x86_64 wheel. The open-ended bound
 # resolved lancedb 0.41.0, which has no wheel for this platform and tried to
