@@ -30,6 +30,9 @@ def make_handler(user_id=None, byok_manager=None, db_session=None):
         h = BYOKHandler(workspace_id="ws-1", tenant_id="t-1", user_id=user_id,
                         db_session=db_session)
     h.rate_tracker = Mock()
+    h.rate_tracker.get_headroom.return_value = 1.0
+    h.rate_tracker.get_model_headroom.return_value = 1.0
+    h.rate_tracker.get_max_context.return_value = None
     h.health_monitor = Mock()
     h.health_monitor.health_scores = {}
     h.health_monitor.record_call = Mock()
@@ -448,6 +451,41 @@ class TestBPC:
             options = h.get_ranked_providers(
                 QueryComplexity.ADVANCED, is_managed_service=False, requires_tools=True)
         assert options == [("deepseek", "deepseek-r2")]
+
+    def test_static_fallback_benched_unmanaged(self):
+        h = make_handler()
+        h.clients = {"deepseek": Mock()}
+        h._fabrication_benched = Mock(return_value=True)
+        with patch("core.llm.byok_handler.get_pricing_fetcher_initialized_sync",
+                   side_effect=RuntimeError("pricing down")):
+            options = h.get_ranked_providers(
+                QueryComplexity.MODERATE, is_managed_service=False)
+        assert options == []
+        assert h._fabrication_benched.called
+
+    def test_static_fallback_benched_managed(self):
+        h = make_handler()
+        h.clients = {"deepseek": Mock()}
+        h._fabrication_benched = Mock(return_value=True)
+        with patch("core.llm.byok_handler.get_pricing_fetcher_initialized_sync",
+                   side_effect=RuntimeError("pricing down")):
+            options = h.get_ranked_providers(
+                QueryComplexity.MODERATE, is_managed_service=True)
+        assert options == []
+        assert h._fabrication_benched.called
+
+    def test_static_fallback_downgrade_checks_final_id(self):
+        h = make_handler()
+        h.clients = {"deepseek": Mock()}
+        h.pricing_fetcher.get_model_capabilities = Mock(return_value={"supports_tools": False})
+        h._fabrication_benched = Mock(
+            side_effect=lambda provider_id, model: (provider_id, model) == ("deepseek", "deepseek-r2"))
+        with patch("core.llm.byok_handler.get_pricing_fetcher_initialized_sync",
+                   side_effect=RuntimeError("pricing down")):
+            options = h.get_ranked_providers(
+                QueryComplexity.ADVANCED, is_managed_service=False, requires_tools=True)
+        assert options == []
+        h._fabrication_benched.assert_called_once_with("deepseek", "deepseek-r2")
 
     def test_static_fallback_fetcher_error_allowed(self):
         h = make_handler()
@@ -1089,19 +1127,35 @@ class TestChatCompletion:
     @pytest.mark.asyncio
     async def test_budget_exceeded_blocked(self):
         h = make_handler()
-        with patch("core.llm.byok_handler.llm_usage_tracker",
-                   Mock(is_budget_exceeded=Mock(return_value=True))):
-            with pytest.raises(GatewayBlockedError):
-                await h.chat_completion([], "m", "openai")
+        fake_client = Mock()
+        fake_client.chat.completions.create = AsyncMock()
+        h.async_clients = {"openai": fake_client}
+        tracker = Mock(is_budget_exceeded=Mock(return_value=True))
+        with patch("core.llm.byok_handler.llm_usage_tracker", tracker):
+            with pytest.raises(GatewayBlockedError) as exc_info:
+                await h.chat_completion(
+                    [{"role": "user", "content": "Hello"}], "m", "openai"
+                )
+        assert exc_info.value.reason == "budget_exceeded"
+        tracker.is_budget_exceeded.assert_called_once_with(h.workspace_id)
+        fake_client.chat.completions.create.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_budget_tracker_error_fail_closed(self):
         h = make_handler()
+        fake_client = Mock()
+        fake_client.chat.completions.create = AsyncMock()
+        h.async_clients = {"openai": fake_client}
         tracker = Mock()
         tracker.is_budget_exceeded = Mock(side_effect=RuntimeError("db down"))
         with patch("core.llm.byok_handler.llm_usage_tracker", tracker):
-            with pytest.raises(GatewayBlockedError):
-                await h.chat_completion([], "m", "openai")
+            with pytest.raises(GatewayBlockedError) as exc_info:
+                await h.chat_completion(
+                    [{"role": "user", "content": "Hello"}], "m", "openai"
+                )
+        assert exc_info.value.reason == "budget_check_failed"
+        tracker.is_budget_exceeded.assert_called_once_with(h.workspace_id)
+        fake_client.chat.completions.create.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_trial_check_error_advisory(self):
