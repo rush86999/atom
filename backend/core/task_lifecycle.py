@@ -959,9 +959,10 @@ def _normalize_question(question: Dict[str, Any],
                         *, operation: Any = None) -> Dict[str, Any]:
     """Validate and bound one unresolved-question entry. Never guesses:
     an unknown kind or empty question text is rejected, an executable
-    kind without a next action is rejected (persisting a question the
-    system cannot act on or surface is noise, not state), and a business
-    decision always names the owner as its settler."""
+    kind without a next action falls back to its next retrieval hint or
+    a generic retry instruction so the missing prerequisite stays
+    visible instead of failing the request, and a business decision
+    always names the owner as its settler."""
     kind = str(question.get("kind") or "")
     if kind not in UNRESOLVED_KINDS:
         raise TaskLifecycleError(f"unknown unresolved kind '{kind}'")
@@ -973,9 +974,9 @@ def _normalize_question(question: Dict[str, Any],
             "verification", "missing_evidence", "external_research"
     ) and not next_action.strip():
         # Preserve an actionable obligation instead of failing the whole
-        # request when an adapter supplied a retrieval hint but omitted the
-        # executable action. The hint is the action; only a completely
-        # actionless question is noise.
+        # request when an adapter omitted the executable action. Prefer an
+        # explicit retrieval hint; if neither is supplied, persist a generic
+        # retry instruction so the missing prerequisite remains visible.
         next_action = _bounded_text(
             question.get("next_retrieval"), 400
         ) or "Resolve the named missing evidence and retry the step."

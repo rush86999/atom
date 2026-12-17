@@ -162,12 +162,29 @@ class TestUnresolvedQuestions:
         assert add_unresolved_questions(lifecycle, run_id, [question]) == []
         assert len(open_unresolved_questions(lifecycle.get_task(run_id))) == 1
 
-    def test_executable_kinds_require_a_next_action(self, lifecycle):
-        created = lifecycle.create_task("conv-kind", "verify records")
-        with pytest.raises(TaskLifecycleError):
-            add_unresolved_questions(lifecycle, created["run_id"], [{
+    @pytest.mark.parametrize(
+        ("question", "expected_next_action"),
+        [
+            ({
                 "item": "M-9", "kind": "verification",
-                "question": "is the source current"}])
+                "question": "is the source current",
+                "next_retrieval": "fetch the current source register",
+            }, "fetch the current source register"),
+            ({
+                "item": "M-9", "kind": "verification",
+                "question": "is the source current",
+            }, "Resolve the named missing evidence and retry the step."),
+        ],
+        ids=["retrieval_hint", "default_retry"],
+    )
+    def test_executable_kinds_derive_next_action(
+            self, lifecycle, question, expected_next_action):
+        created = lifecycle.create_task("conv-kind", "verify records")
+        add_unresolved_questions(lifecycle, created["run_id"], [question])
+        persisted = open_unresolved_questions(
+            lifecycle.get_task(created["run_id"])
+        )
+        assert persisted[0]["next_action"] == expected_next_action
 
     def test_unknown_kind_rejected(self):
         with pytest.raises(TaskLifecycleError):
