@@ -16,7 +16,7 @@
  *      GET /api/v1/projects
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { rest } from 'msw';
 import { server } from '@/tests/mocks/server';
@@ -75,6 +75,15 @@ const tasks = [
 
 const projectScope = { actor_id: 'project-owner', tenant_id: 'project-tenant', workspace_id: 'project-workspace' };
 const projectProof = (body: any) => ({ success: true, operation_id: body.operation_id, audit_id: body.operation_id, verification: { status: 'verified', effect: 'committed', audit_id: body.operation_id } });
+const changeReceipt = (overrides: Record<string, unknown> = {}) => ({
+  audit_id: 'audit-1',
+  operation_id: 'operation-1',
+  action: 'task_update',
+  recorded_at: '2026-08-03T14:05:00.000Z',
+  target_id: 't-1',
+  target_type: 'task',
+  ...overrides,
+});
 
 const projects = [
   {
@@ -554,6 +563,270 @@ describe('TaskManagement', () => {
     await waitFor(()=>expect(postedBodies).toHaveLength(1));
     expect(postedBodies[0].operation_id).not.toBe(refused.operation_id);
     await screen.findAllByText('Fresh chosen task');expect(screen.getAllByText('Peer winner').length).toBeGreaterThan(0);
+  });
+
+  it('loads and renders change history only after it is expanded', async () => {
+    const requests: string[] = [];
+    const receipts = [
+      changeReceipt({
+        audit_id: 'audit-task-create',
+        operation_id: 'operation-task-create',
+        action: 'task_create',
+        recorded_at: '2026-08-05T10:15:00.000Z',
+        target_id: 't-1',
+        target_type: 'task',
+      }),
+      changeReceipt({
+        audit_id: 'audit-project-update',
+        operation_id: 'operation-project-update',
+        action: 'project_update',
+        recorded_at: '2026-08-04T09:10:00.000Z',
+        target_id: 'p-1',
+        target_type: 'project',
+      }),
+      changeReceipt({
+        audit_id: 'audit-task-delete',
+        operation_id: 'operation-task-delete',
+        action: 'task_delete',
+        recorded_at: '2026-08-03T08:05:00.000Z',
+        target_id: 'missing-task',
+        target_type: 'task',
+      }),
+    ];
+    server.use(
+      rest.get('*/api/audit/task-project-receipts', (req, res, ctx) => {
+        requests.push(req.url.search);
+        return res(ctx.json({ items: receipts, has_more: false }));
+      })
+    );
+
+    render(<TaskManagementWrapper />);
+    await screen.findByText('Task Management');
+    expect(requests).toEqual([]);
+
+    const toggle = screen.getByRole('button', { name: 'Change history' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('list', { name: 'Change history entries' })).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(await screen.findByText('Loading change history...')).toBeInTheDocument();
+
+    const list = await screen.findByRole('list', { name: 'Change history entries' });
+    expect(requests).toEqual(['?limit=20&offset=0']);
+    expect(screen.getByText(/current names, not names captured at save time/)).toBeInTheDocument();
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+
+    expect(within(rows[0]).getByText('Task created')).toBeInTheDocument();
+    expect(within(rows[0]).queryByText('task_create')).not.toBeInTheDocument();
+    expect(within(rows[0]).getByText('Write launch post')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('(current name)')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('t-1')).toHaveClass('break-all');
+    expect(within(rows[0]).getByText('audit-task-create')).toHaveClass('break-all');
+    expect(within(rows[0]).getByText('operation-task-create')).toBeInTheDocument();
+    const firstTime = rows[0].querySelector('time');
+    expect(firstTime).toHaveAttribute('dateTime', '2026-08-05T10:15:00.000Z');
+    expect(firstTime?.textContent).not.toBe('');
+
+    expect(within(rows[1]).getByText('Project updated')).toBeInTheDocument();
+    expect(within(rows[1]).queryByText('project_update')).not.toBeInTheDocument();
+    expect(within(rows[1]).getByText('Website Launch')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('(current name)')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('p-1')).toHaveClass('break-all');
+    expect(within(rows[1]).getByText('audit-project-update')).toHaveClass('break-all');
+
+    expect(within(rows[2]).getByText('Task deleted')).toBeInTheDocument();
+    expect(within(rows[2]).queryByText('task_delete')).not.toBeInTheDocument();
+    expect(within(rows[2]).getByText('missing-task')).toHaveClass('break-all');
+    expect(within(rows[2]).getByText('audit-task-delete')).toHaveClass('break-all');
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByRole('button', { name: 'Load older' })).not.toBeInTheDocument();
+    expect(screen.queryByText('No change history recorded yet.')).not.toBeInTheDocument();
+  });
+
+  it('refreshes change history from page zero to show newly saved receipts', async () => {
+    const requests: string[] = [];
+    const initialReceipt = changeReceipt({
+      audit_id: 'audit-initial',
+      operation_id: 'op-initial',
+      action: 'task_update',
+      target_id: 't-1',
+    });
+    const freshReceipt = changeReceipt({
+      audit_id: 'audit-fresh',
+      operation_id: 'op-fresh',
+      action: 'task_create',
+      target_id: 't-2',
+    });
+    let receipts = [initialReceipt];
+    server.use(
+      rest.get('*/api/audit/task-project-receipts', (req, res, ctx) => {
+        requests.push(req.url.search);
+        return res(ctx.json({ items: receipts, has_more: false }));
+      })
+    );
+
+    render(<TaskManagementWrapper />);
+    await screen.findByText('Task Management');
+    fireEvent.click(screen.getByRole('button', { name: 'Change history' }));
+
+    const initialList = await screen.findByRole('list', { name: 'Change history entries' });
+    expect(within(initialList).getByText('audit-initial')).toBeInTheDocument();
+    expect(requests).toEqual(['?limit=20&offset=0']);
+
+    receipts = [freshReceipt, initialReceipt];
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('list', { name: 'Change history entries' })).getByText('audit-fresh')
+      ).toBeInTheDocument();
+    });
+    expect(requests).toEqual(['?limit=20&offset=0', '?limit=20&offset=0']);
+    const refreshedRows = within(screen.getByRole('list', { name: 'Change history entries' })).getAllByRole('listitem');
+    expect(refreshedRows).toHaveLength(2);
+    expect(within(refreshedRows[0]).getByText('audit-fresh')).toBeInTheDocument();
+    expect(within(refreshedRows[0]).getByText('Task created')).toBeInTheDocument();
+    expect(within(refreshedRows[1]).getByText('audit-initial')).toBeInTheDocument();
+  });
+
+  it('loads older change history pages and appends them in order', async () => {
+    const requests: string[] = [];
+    const firstPage = [
+      changeReceipt({ audit_id: 'audit-21', operation_id: 'op-21', target_id: 't-2' }),
+    ];
+    const olderPage = [
+      changeReceipt({
+        audit_id: 'audit-1',
+        operation_id: 'op-1',
+        action: 'project_create',
+        target_id: 'p-1',
+        target_type: 'project',
+      }),
+    ];
+    server.use(
+      rest.get('*/api/audit/task-project-receipts', (req, res, ctx) => {
+        requests.push(req.url.search);
+        const offset = req.url.searchParams.get('offset');
+        return res(ctx.json({
+          items: offset === '0' ? firstPage : olderPage,
+          has_more: offset === '0',
+        }));
+      })
+    );
+
+    render(<TaskManagementWrapper />);
+    await screen.findByText('Task Management');
+    fireEvent.click(screen.getByRole('button', { name: 'Change history' }));
+
+    const firstList = await screen.findByRole('list', { name: 'Change history entries' });
+    expect(within(firstList).getByText('audit-21')).toBeInTheDocument();
+    expect(within(firstList).queryByText('audit-1')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load older' }));
+    await waitFor(() => {
+      expect(within(screen.getByRole('list', { name: 'Change history entries' })).getByText('audit-1')).toBeInTheDocument();
+    });
+
+    expect(requests).toEqual(['?limit=20&offset=0', '?limit=20&offset=20']);
+    const rows = within(screen.getByRole('list', { name: 'Change history entries' })).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText('audit-21')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('audit-1')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Website Launch')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load older' })).not.toBeInTheDocument();
+  });
+
+  it('keeps loaded history when an older page fails and retries that page', async () => {
+    const offsets: string[] = [];
+    let olderAttempts = 0;
+    server.use(
+      rest.get('*/api/audit/task-project-receipts', (req, res, ctx) => {
+        const offset = req.url.searchParams.get('offset') || '0';
+        offsets.push(offset);
+        if (offset === '0') {
+          return res(ctx.json({
+            items: [changeReceipt({ audit_id: 'audit-first', operation_id: 'op-first' })],
+            has_more: true,
+          }));
+        }
+        olderAttempts += 1;
+        if (olderAttempts === 1) return res(ctx.status(500));
+        return res(ctx.json({
+          items: [changeReceipt({ audit_id: 'audit-older', operation_id: 'op-older', target_id: 't-2' })],
+          has_more: false,
+        }));
+      })
+    );
+
+    render(<TaskManagementWrapper />);
+    await screen.findByText('Task Management');
+    fireEvent.click(screen.getByRole('button', { name: 'Change history' }));
+    expect(await screen.findByText('audit-first')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load older' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Unable to load older changes.');
+    expect(screen.getByText('audit-first')).toBeInTheDocument();
+    expect(screen.queryByText('audit-older')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load older' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('audit-older')).toBeInTheDocument();
+    expect(screen.getByText('audit-first')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(offsets).toEqual(['0', '20', '20']);
+  });
+
+  it('shows an honest empty state when change history has no receipts', async () => {
+    let requests = 0;
+    server.use(
+      rest.get('*/api/audit/task-project-receipts', (_req, res, ctx) => {
+        requests += 1;
+        return res(ctx.json({ items: [], has_more: false }));
+      })
+    );
+
+    render(<TaskManagementWrapper />);
+    await screen.findByText('Task Management');
+    fireEvent.click(screen.getByRole('button', { name: 'Change history' }));
+
+    expect(await screen.findByText('No change history recorded yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Change history entries' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load older' })).not.toBeInTheDocument();
+    expect(requests).toBe(1);
+  });
+
+  it('shows change history errors honestly and retries without duplicating entries', async () => {
+    let requests = 0;
+    server.use(
+      rest.get('*/api/audit/task-project-receipts', (_req, res, ctx) => {
+        requests += 1;
+        if (requests === 1) return res(ctx.status(500), ctx.json({ detail: 'audit unavailable' }));
+        return res(ctx.json({
+          items: [changeReceipt({ audit_id: 'audit-retry', operation_id: 'op-retry' })],
+          has_more: false,
+        }));
+      })
+    );
+
+    render(<TaskManagementWrapper />);
+    await screen.findByText('Task Management');
+    fireEvent.click(screen.getByRole('button', { name: 'Change history' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Unable to load change history.');
+    expect(screen.queryByText('No change history recorded yet.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Change history entries' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    const list = await screen.findByRole('list', { name: 'Change history entries' });
+    expect(within(list).getByText('audit-retry')).toBeInTheDocument();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(requests).toBe(2);
   });
 
 });

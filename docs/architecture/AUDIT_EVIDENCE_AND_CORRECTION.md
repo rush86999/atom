@@ -213,3 +213,19 @@ Not performed here (root/independent review must do it):
 Audit Trail records correction requests and links to a review destination when
 the recorded event establishes that link. Distinct-reviewer coverage across
 correction workflows remains an acceptance item.
+
+## 8. Task and project change history
+
+Open **Change history** on the Tasks page to review saved operations. It
+shows the recorded action and time, the target ID, and the receipt ID. A
+record name, when shown, is the current name. Use **Refresh** after a save and
+**Load older** to browse earlier receipts.
+
+The reader lists committed task creates, edits and deletes alongside project
+creates and edits. A member sees their own receipts in their current scope.
+A workspace supervisor can review receipts in that same tenant and workspace.
+Personal accounts see their own receipts.
+
+`GET /api/audit/task-project-receipts` reads the durable write receipts from the
+existing audit store. The agent execution timeline continues to show agent
+runs and their events.

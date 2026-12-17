@@ -20,6 +20,7 @@ Endpoints (prefix /api/audit):
 - GET /events                 — filterable event feed
 - GET /executions             — list audited runs (from execution_start events)
 - GET /executions/{id}        — full replayable timeline for one run
+- GET /task-project-receipts  — bounded task/project decision receipts
 - GET /summary                — aggregate stats for dashboard headers
 
 Evidence honesty: audit ``llm_call`` rows record the router-requested label,
@@ -42,6 +43,7 @@ from sqlalchemy.orm import Session
 
 from core.audit_access import (
     AUDIT_EVENT_TYPES,
+    MAX_TASK_PROJECT_RECEIPTS,
     AuditAccessDenied,
     audit_row_condition,
     authoritative_actor,
@@ -50,6 +52,7 @@ from core.audit_access import (
     execution_workspace_visible,
     parse_metadata,
     read_scope_payload,
+    read_task_project_receipts,
     recorded_correction_targets,
     resolve_audit_scope,
     row_execution_id,
@@ -566,6 +569,21 @@ def list_events(
         "offset": offset,
         "read_scope": read_scope_payload(scope),
     }
+
+
+# --------------------------------------------------------------------------- #
+# Task/project decision receipts
+# --------------------------------------------------------------------------- #
+@router.get("/task-project-receipts")
+def list_task_project_receipts(
+    limit: int = Query(20, ge=1, le=MAX_TASK_PROJECT_RECEIPTS),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Bounded historical task/project receipts inside the caller's scope."""
+    scope = _read_scope_or_raise(db, current_user)
+    return read_task_project_receipts(db, scope, limit=limit, offset=offset)
 
 
 # --------------------------------------------------------------------------- #

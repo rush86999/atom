@@ -6,6 +6,38 @@ import { beginProjectIntent, finishProjectIntent, readProjectIntent, runProjectI
 import { beginTaskIntent, readTaskIntent, runTaskIntent, cancelTaskIntent, finishTaskIntent, taskQuote, TaskIntent } from '@/lib/task-write-intent';
 import { useToast } from "@/components/ui/use-toast";
 
+const CHANGE_HISTORY_PAGE_SIZE = 20;
+
+type ChangeHistoryItem = {
+  audit_id: string;
+  operation_id?: string;
+  action: string;
+  recorded_at: string;
+  target_id: string;
+  target_type: 'task' | 'project';
+};
+
+const CHANGE_ACTION_LABELS: Record<string, string> = {
+  task_create: 'Task created',
+  task_update: 'Task updated',
+  task_delete: 'Task deleted',
+  project_create: 'Project created',
+  project_update: 'Project updated',
+};
+
+const isChangeHistoryItem = (value: unknown): value is ChangeHistoryItem => {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.audit_id === 'string' && item.audit_id.length > 0 &&
+    (item.operation_id === undefined || typeof item.operation_id === 'string') &&
+    typeof item.action === 'string' && item.action.length > 0 &&
+    typeof item.recorded_at === 'string' && !Number.isNaN(Date.parse(item.recorded_at)) &&
+    typeof item.target_id === 'string' && item.target_id.length > 0 &&
+    (item.target_type === 'task' || item.target_type === 'project')
+  );
+};
+
 const TaskManagementWrapper: React.FC = () => {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -24,6 +56,17 @@ const TaskManagementWrapper: React.FC = () => {
   const [taskWriteBusy, setTaskWriteBusy] = useState(false);
   const taskWriteInFlight = useRef(false);
   const taskRecoveryInFlight = useRef(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyItems, setHistoryItems] = useState<ChangeHistoryItem[]>([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyStarted, setHistoryStarted] = useState(false);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyNextOffset, setHistoryNextOffset] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyErrorOffset, setHistoryErrorOffset] = useState(0);
+  const historyRequestInFlight = useRef(false);
+  const historyMounted = useRef(true);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -100,6 +143,11 @@ const TaskManagementWrapper: React.FC = () => {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    historyMounted.current = true;
+    return () => { historyMounted.current = false; };
+  }, []);
 
   if (loading) {
     return (
@@ -225,6 +273,72 @@ const TaskManagementWrapper: React.FC = () => {
     } finally { setRecoveringProject(false); }
   };
 
+  const loadHistoryPage = async (offset: number) => {
+    if (historyRequestInFlight.current) return;
+    historyRequestInFlight.current = true;
+    setHistoryStarted(true);
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || '';
+      const response = await authFetch(
+        `${apiBase}/api/audit/task-project-receipts?limit=${CHANGE_HISTORY_PAGE_SIZE}&offset=${offset}`
+      );
+      if (!response.ok) throw new Error('Change history request failed');
+      const payload = await response.json();
+      if (
+        !payload ||
+        typeof payload !== 'object' ||
+        !Array.isArray(payload.items) ||
+        !payload.items.every(isChangeHistoryItem) ||
+        typeof payload.has_more !== 'boolean' ||
+        (payload.has_more && payload.items.length === 0)
+      ) {
+        throw new Error('Invalid change history response');
+      }
+      if (!historyMounted.current) return;
+      const page = payload.items as ChangeHistoryItem[];
+      setHistoryItems(previous => {
+        if (offset === 0) return page;
+        const seen = new Set(previous.map(item => `${item.audit_id}\u0000${item.operation_id || ''}`));
+        return [
+          ...previous,
+          ...page.filter(item => !seen.has(`${item.audit_id}\u0000${item.operation_id || ''}`)),
+        ];
+      });
+      setHistoryHasMore(payload.has_more);
+      setHistoryNextOffset(offset + CHANGE_HISTORY_PAGE_SIZE);
+      setHistoryLoaded(true);
+    } catch {
+      if (!historyMounted.current) return;
+      setHistoryErrorOffset(offset);
+      setHistoryError(offset === 0 ? 'Unable to load change history.' : 'Unable to load older changes.');
+    } finally {
+      historyRequestInFlight.current = false;
+      if (historyMounted.current) setHistoryLoading(false);
+    }
+  };
+
+  const toggleHistory = () => {
+    if (historyOpen) {
+      setHistoryOpen(false);
+      return;
+    }
+    setHistoryOpen(true);
+    if (!historyStarted && !historyRequestInFlight.current) void loadHistoryPage(0);
+  };
+
+  const historyTargetName = (item: ChangeHistoryItem): string | null => {
+    if (item.target_type === 'task') {
+      const task = tasks.find(candidate => candidate.id === item.target_id);
+      if (task?.title) return task.title;
+    } else {
+      const project = projects.find(candidate => candidate.id === item.target_id);
+      if (project?.name) return project.name;
+    }
+    return null;
+  };
+
   return (
     <>
     {(pendingProject || projectRecoveryError) && (
@@ -246,6 +360,105 @@ const TaskManagementWrapper: React.FC = () => {
         <button type="button" disabled={recoveringTask || taskWriteBusy} onClick={() => void discardTask()}>Discard pending task request</button>
       </div>}
     </div>}
+    <section aria-label="Change history" className="mx-4 my-4 rounded border">
+      <button
+        type="button"
+        aria-expanded={historyOpen}
+        onClick={toggleHistory}
+        className="flex w-full items-center justify-between p-3 text-left text-sm font-medium"
+      >
+        <span>Change history</span>
+        <span aria-hidden="true">{historyOpen ? '▾' : '▸'}</span>
+      </button>
+      {historyOpen && (
+        <div className="border-t p-3 text-sm">
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              Task and project names are resolved from current records, so they are current names, not names captured at save time.
+            </p>
+            <button
+              type="button"
+              className="shrink-0 underline disabled:opacity-50"
+              disabled={historyLoading}
+              onClick={() => void loadHistoryPage(0)}
+            >
+              Refresh
+            </button>
+          </div>
+          {historyLoading && historyItems.length === 0 && (
+            <p role="status">Loading change history...</p>
+          )}
+          {historyError && (
+            <div role="alert" className="space-y-2">
+              <p>{historyError}</p>
+              <button
+                type="button"
+                className="underline disabled:opacity-50"
+                disabled={historyLoading}
+                onClick={() => void loadHistoryPage(historyErrorOffset)}
+              >
+                Try again
+              </button>
+            </div>
+          )}
+          {historyLoaded && historyItems.length === 0 && !historyError && !historyLoading && (
+            <p>No change history recorded yet.</p>
+          )}
+          {historyItems.length > 0 && (
+            <ul aria-label="Change history entries" className="space-y-3">
+              {historyItems.map(item => {
+                const targetName = historyTargetName(item);
+                return (
+                  <li key={item.audit_id} className="rounded border p-2">
+                    <div className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="font-medium">
+                        {CHANGE_ACTION_LABELS[item.action] || item.action}
+                      </span>
+                      <time className="text-xs text-muted-foreground" dateTime={item.recorded_at}>
+                        {new Date(item.recorded_at).toLocaleString()}
+                      </time>
+                    </div>
+                    <p className="mt-1">
+                      <span className="capitalize">{item.target_type}</span>
+                      {targetName ? (
+                        <>
+                          {': '}
+                          <span>{targetName}</span>{' '}
+                          <span className="text-xs text-muted-foreground">(current name)</span>
+                        </>
+                      ) : (
+                        <span className="text-xs text-muted-foreground"> (not in current records)</span>
+                      )}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Target ID: <span className="font-mono break-all">{item.target_id}</span>
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Receipt ID: <span className="font-mono break-all">{item.audit_id}</span>
+                    </p>
+                    {item.operation_id && item.operation_id !== item.audit_id && (
+                      <p className="text-xs text-muted-foreground">
+                        Operation ID: <span className="font-mono break-all">{item.operation_id}</span>
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {historyLoaded && historyHasMore && !historyError && (
+            <button
+              type="button"
+              className="mt-3 underline disabled:opacity-50"
+              disabled={historyLoading}
+              onClick={() => void loadHistoryPage(historyNextOffset)}
+            >
+              {historyLoading ? 'Loading...' : 'Load older'}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
     <TaskManagement
       showNavigation={true}
       compactView={false}

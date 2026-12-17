@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -1526,3 +1526,346 @@ def test_evidence_limits_are_explicit(audit_app):
     assert limits["signed"] is False
     assert limits["hash_chain"] is False
     assert "not tamper-evident" in limits["note"]
+
+
+# --------------------------------------------------------------------------- #
+# F4: task/project decision receipts
+# --------------------------------------------------------------------------- #
+def _receipt(
+    *,
+    row_id: str,
+    action: str,
+    user_id: str | None,
+    workspace_id: str | None = "ws-1",
+    tenant_id: str | None = "t-1",
+    target_id: str = "task-1",
+    target_type: str = "task",
+    timestamp: datetime | None = None,
+    resource: str | None = None,
+    event_type: str = "update",
+    success: bool = True,
+    metadata_overrides: dict | None = None,
+) -> AuditLog:
+    resource_value = (
+        resource if resource is not None else f"{target_type}:{target_id}"
+    )
+    meta = {
+        "schema": "atom-agent-decision-1",
+        "actor_id": user_id,
+        "operation_id": row_id,
+        "action": action,
+        "target_id": target_id,
+        "resource": resource_value,
+        "tenant_id": tenant_id,
+        "target_tenant_id": tenant_id,
+    }
+    if metadata_overrides:
+        meta.update(metadata_overrides)
+    return AuditLog(
+        id=row_id,
+        event_type=event_type,
+        security_level="low",
+        threat_level="none",
+        timestamp=timestamp or datetime.now(timezone.utc),
+        user_id=user_id,
+        workspace_id=workspace_id,
+        tenant_id=tenant_id,
+        resource=resource_value,
+        action=action,
+        description=f"receipt {action}",
+        metadata_json=json.dumps(meta),
+        success=success,
+    )
+
+
+def test_task_project_receipts_project_only_valid_rows_without_metadata(audit_app):
+    session = audit_app.session
+    now = datetime.now(timezone.utc)
+    session.add_all([
+        _receipt(
+            row_id="op-task-create", action="task_create", user_id="member",
+            target_id="task-1", target_type="task", timestamp=now,
+            metadata_overrides={"secret_note": "RAW-RECEIPT-SECRET"},
+        ),
+        _receipt(
+            row_id="op-project-update", action="project_update",
+            user_id="member", target_id="proj-1", target_type="project",
+            timestamp=now + timedelta(seconds=1),
+        ),
+        _receipt(
+            row_id="op-project-create", action="project_create",
+            user_id="member", target_id="proj-2", target_type="project",
+            timestamp=now + timedelta(seconds=2),
+        ),
+        _receipt(
+            row_id="op-task-delete", action="task_delete", user_id="member",
+            target_id="task-2", target_type="task",
+            timestamp=now + timedelta(seconds=3),
+        ),
+        _receipt(
+            row_id="op-not-update", action="task_update", user_id="member",
+            target_id="task-3", event_type="agent_action",
+            timestamp=now + timedelta(seconds=4),
+        ),
+    ])
+    session.commit()
+
+    resp = audit_app.client.get(
+        "/api/audit/task-project-receipts", headers=_headers(session, "member"))
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert set(body) == {"items", "has_more"}
+    assert body["has_more"] is False
+    assert [item["operation_id"] for item in body["items"]] == [
+        "op-task-delete", "op-project-create", "op-project-update",
+        "op-task-create",
+    ]
+    expected = [
+        ("op-task-delete", "task_delete", "task-2", "task",
+         now + timedelta(seconds=3)),
+        ("op-project-create", "project_create", "proj-2", "project",
+         now + timedelta(seconds=2)),
+        ("op-project-update", "project_update", "proj-1", "project",
+         now + timedelta(seconds=1)),
+        ("op-task-create", "task_create", "task-1", "task", now),
+    ]
+    for item, (
+        row_id, action, target_id, target_type, expected_timestamp
+    ) in zip(body["items"], expected):
+        assert set(item) == {
+            "audit_id", "operation_id", "action", "recorded_at",
+            "target_id", "target_type",
+        }
+        assert item["audit_id"] == item["operation_id"] == row_id
+        assert item["action"] == action
+        assert item["target_id"] == target_id
+        assert item["target_type"] == target_type
+        recorded_at = datetime.fromisoformat(item["recorded_at"])
+        assert recorded_at.tzinfo is not None
+        assert recorded_at.utcoffset() == timedelta(0)
+        assert recorded_at == expected_timestamp
+    assert "RAW-RECEIPT-SECRET" not in resp.text
+    assert "secret_note" not in resp.text
+    assert "metadata" not in body["items"][0]
+
+    from core.audit_access import _task_project_receipt_item
+
+    naive_item = _task_project_receipt_item(_receipt(
+        row_id="op-naive-timestamp", action="task_create", user_id="member",
+        target_id="task-naive",
+        timestamp=datetime(2026, 1, 1, 12, 0),
+    ))
+    assert naive_item["recorded_at"] == "2026-01-01T12:00:00+00:00"
+
+    aware_timestamp = datetime(
+        2026, 1, 1, 12, 0, tzinfo=timezone(timedelta(hours=2)))
+    aware_item = _task_project_receipt_item(_receipt(
+        row_id="op-aware-timestamp", action="task_update", user_id="member",
+        target_id="task-aware", timestamp=aware_timestamp,
+    ))
+    assert aware_item["recorded_at"] == aware_timestamp.isoformat()
+
+
+def test_task_project_receipts_require_raw_metadata_to_match_the_row(audit_app):
+    session = audit_app.session
+    base = datetime.now(timezone.utc)
+    session.add(_receipt(
+        row_id="op-valid", action="task_update", user_id="member",
+        target_id="task-valid", timestamp=base,
+    ))
+    bad_specs = [
+        ("op-bad-schema", "task_create", "task", {}, {"schema": "atom-other"}),
+        ("op-bad-actor", "task_create", "task", {}, {"actor_id": "lead"}),
+        ("op-bad-operation", "task_update", "task", {}, {
+            "operation_id": "op-other"}),
+        ("op-bad-action", "task_update", "task", {}, {
+            "action": "task_delete"}),
+        ("op-bad-target", "task_delete", "task", {}, {
+            "target_id": "task-other"}),
+        ("op-bad-resource-metadata", "project_update", "project", {}, {
+            "resource": "project:other"}),
+        ("op-bad-resource-row", "task_create", "task", {
+            "resource": "project:task-row"}, {}),
+        ("op-bad-tenant-metadata", "task_create", "task", {}, {
+            "tenant_id": "t-other"}),
+        ("op-bad-target-tenant-metadata", "task_create", "task", {}, {
+            "target_tenant_id": "t-other"}),
+        ("op-wrong-type-action", "task_create", "project", {}, {}),
+        ("op-failed", "task_delete", "task", {"success": False}, {}),
+        ("op-wrong-event", "project_create", "project", {
+            "event_type": "llm_call"}, {}),
+    ]
+    for index, (
+        row_id, action, target_type, row_overrides, meta_overrides
+    ) in enumerate(bad_specs):
+        session.add(_receipt(
+            row_id=row_id, action=action, user_id="member",
+            target_id=f"{target_type}-{index}", target_type=target_type,
+            timestamp=base + timedelta(seconds=index + 1),
+            metadata_overrides=meta_overrides, **row_overrides,
+        ))
+    session.commit()
+
+    resp = audit_app.client.get(
+        "/api/audit/task-project-receipts", headers=_headers(session, "member"))
+    assert resp.status_code == 200, resp.text
+    assert [item["operation_id"] for item in resp.json()["items"]] == [
+        "op-valid"]
+    assert resp.json()["has_more"] is False
+
+
+def test_task_project_receipts_enforce_tenant_workspace_owner_and_personal_actor(
+    audit_app,
+):
+    session = audit_app.session
+    now = datetime.now(timezone.utc)
+    session.add(User(
+        id="personal-lead", email="personal-lead@test.local", first_name="P",
+        last_name="L", hashed_password="h", role=UserRole.TEAM_LEAD.value,
+        status=UserStatus.ACTIVE.value, workspace_id=None, tenant_id=None,
+    ))
+    session.add_all([
+        _receipt(
+            row_id="op-member-ws1", action="task_create", user_id="member",
+            workspace_id="ws-1", tenant_id="t-1", target_id="t1",
+            timestamp=now + timedelta(seconds=1),
+        ),
+        _receipt(
+            row_id="op-member2-ws1", action="task_update", user_id="member2",
+            workspace_id="ws-1", tenant_id="t-1", target_id="t2",
+            timestamp=now + timedelta(seconds=2),
+        ),
+        _receipt(
+            row_id="op-member-wrong-tenant", action="task_update",
+            user_id="member", workspace_id="ws-1", tenant_id="t-2",
+            target_id="t3", timestamp=now + timedelta(seconds=3),
+        ),
+        _receipt(
+            row_id="op-member-wrong-workspace", action="task_update",
+            user_id="member", workspace_id="ws-2", tenant_id="t-1",
+            target_id="t4", timestamp=now + timedelta(seconds=4),
+        ),
+        _receipt(
+            row_id="op-foreign", action="project_create", user_id="foreign",
+            workspace_id="ws-2", tenant_id="t-2", target_type="project",
+            target_id="p1", timestamp=now + timedelta(seconds=5),
+        ),
+        _receipt(
+            row_id="op-personal", action="project_update", user_id="personal",
+            workspace_id="default", tenant_id="default",
+            target_type="project", target_id="p2",
+            timestamp=now + timedelta(seconds=6),
+        ),
+        _receipt(
+            row_id="op-personal-lead", action="task_delete",
+            user_id="personal-lead", workspace_id="default",
+            tenant_id="default", target_id="t5",
+            timestamp=now + timedelta(seconds=7),
+        ),
+    ])
+    session.commit()
+
+    def receipt_ids(user_id: str) -> set:
+        resp = audit_app.client.get(
+            "/api/audit/task-project-receipts",
+            headers=_headers(session, user_id),
+        )
+        assert resp.status_code == 200, resp.text
+        return {item["operation_id"] for item in resp.json()["items"]}
+
+    assert receipt_ids("member") == {"op-member-ws1"}
+    assert receipt_ids("lead") == {"op-member-ws1", "op-member2-ws1"}
+    assert receipt_ids("foreign") == {"op-foreign"}
+    assert receipt_ids("personal") == {"op-personal"}
+    assert receipt_ids("personal-lead") == {"op-personal-lead"}
+
+
+def test_task_project_receipts_paginate_deterministically_and_skip_invalid(
+    audit_app,
+):
+    session = audit_app.session
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for second, row_id in (
+        (1, "op-1"), (2, "op-2"), (2, "op-3"), (3, "op-4"),
+    ):
+        session.add(_receipt(
+            row_id=row_id, action="task_update", user_id="member",
+            target_id=f"task-{row_id}",
+            timestamp=base + timedelta(seconds=second),
+        ))
+    session.add(_receipt(
+        row_id="op-invalid", action="task_create", user_id="member",
+        target_id="task-bad", timestamp=base + timedelta(seconds=4),
+        metadata_overrides={"schema": "wrong"},
+    ))
+    session.commit()
+    headers = _headers(session, "member")
+
+    def page(limit: int, offset: int):
+        resp = audit_app.client.get(
+            "/api/audit/task-project-receipts",
+            params={"limit": limit, "offset": offset}, headers=headers,
+        )
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    first = page(2, 0)
+    assert [item["operation_id"] for item in first["items"]] == [
+        "op-4", "op-3"]
+    assert first["has_more"] is True
+    assert page(2, 0) == first
+    second = page(2, 2)
+    assert [item["operation_id"] for item in second["items"]] == [
+        "op-2", "op-1"]
+    assert second["has_more"] is False
+    third = page(2, 3)
+    assert [item["operation_id"] for item in third["items"]] == ["op-1"]
+    assert third["has_more"] is False
+    assert page(2, 4) == {"items": [], "has_more": False}
+
+    for params in (
+        {"limit": 0}, {"limit": 101}, {"offset": -1},
+    ):
+        invalid = audit_app.client.get(
+            "/api/audit/task-project-receipts", params=params,
+            headers=headers,
+        )
+        assert invalid.status_code == 422, (params, invalid.text)
+
+
+def test_task_project_receipts_preserve_agent_feeds_and_fresh_authority(
+    audit_app,
+):
+    session = audit_app.session
+    headers = _headers(session, "member")
+    before_events = audit_app.client.get(
+        "/api/audit/events", headers=headers).json()
+    before_summary = audit_app.client.get(
+        "/api/audit/summary", headers=headers).json()
+    session.add(_receipt(
+        row_id="op-feed-check", action="task_create", user_id="member",
+        target_id="task-feed", timestamp=datetime.now(timezone.utc),
+    ))
+    session.commit()
+    after_events = audit_app.client.get(
+        "/api/audit/events", headers=headers).json()
+    after_summary = audit_app.client.get(
+        "/api/audit/summary", headers=headers).json()
+    assert {item["id"] for item in after_events["items"]} == {
+        item["id"] for item in before_events["items"]}
+    assert "op-feed-check" not in {
+        item["id"] for item in after_events["items"]}
+    assert before_summary["total_events"] == 3
+    assert after_summary["total_events"] == 3
+
+    stale = SimpleNamespace(
+        id="gone", role=UserRole.MEMBER.value,
+        workspace_id="ws-1", tenant_id="t-1",
+    )
+    audit_app.app.dependency_overrides[get_current_user] = lambda: stale
+    try:
+        denied = audit_app.client.get("/api/audit/task-project-receipts")
+        assert denied.status_code == 403
+        assert denied.json()["detail"]["code"] == "ACCOUNT_NOT_ACTIVE"
+    finally:
+        audit_app.app.dependency_overrides.pop(get_current_user, None)
