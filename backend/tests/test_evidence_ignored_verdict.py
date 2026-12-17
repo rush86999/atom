@@ -514,14 +514,38 @@ class TestGuardWiring:
         return open(co.__file__, encoding="utf-8").read()
 
     def test_the_served_route_is_captured_before_any_regeneration(self):
+        import re
+
         src = self._src()
-        stream_pos = src.index(
-            "_streamed = _strip_protocol_tags(_full, captured=_reasoning_parts)")
+        stream_match = re.search(
+            r"_streamed\s*=\s*_strip_protocol_tags\(\s*"
+            r"_full\s*,\s*captured\s*=\s*_reasoning_parts\s*\)",
+            src)
+        assert stream_match is not None, "the streamed reply capture was not found"
+        stream_pos = stream_match.end()
         route_pos = src.index("_stream_route = (", stream_pos)
-        guard_pos = src.index("_derivation_reply_ignored_the_row(\n", route_pos)
+        guard_pos = src.index("_guarded_regen(", stream_pos)
         assert route_pos < guard_pos, (
             "the handler's last-used route is overwritten by every later call, "
             "so it must be read before the guards regenerate")
+        validation_pos = src.index("_derivation_reply_ignored_the_row(", stream_pos)
+        assert route_pos < validation_pos, (
+            "the handler's last-used route must be captured before the "
+            "derivation reply is validated")
+        depth = 0
+        route_end = None
+        for idx in range(route_pos, len(src)):
+            if src[idx] == "(":
+                depth += 1
+            elif src[idx] == ")":
+                depth -= 1
+                if depth == 0:
+                    route_end = idx + 1
+                    break
+        assert route_end is not None, "the streamed route capture was not closed"
+        route_block = src[route_pos:route_end]
+        assert "_last_used_provider" in route_block
+        assert "_last_used_model" in route_block
 
     def test_the_guard_records_the_verdict_with_the_provider(self):
         src = self._src()
@@ -536,10 +560,14 @@ class TestGuardWiring:
     def test_the_retry_uses_the_selected_route_and_never_a_literal_model(self):
         src = self._src()
         block = src[src.index("_retry_route = _cross_route_retry_route("):]
-        block = block[:block.index("_fixed = _strip_protocol_tags")]
+        block = block[:block.index(
+            "if _fixed and not _derivation_reply_ignored_the_row(")]
         assert "_retry_model = _retry_route[1]" in block
         assert '"sticky_hint"' in block
         assert "model=_retry_model" in block
+        assert '_retry_kwargs["sticky_hint"] = _retry_route' in block
+        assert "**_retry_kwargs" in block
+        assert '_fixed = (_fix or {}).get("content") or ""' in block
         for literal in ('"gpt-5', "'gpt-5", '"z-ai/', '"deepseek-v4-pro"'):
             assert literal not in block, "the retry must not pin a literal model"
 

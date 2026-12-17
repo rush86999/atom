@@ -979,17 +979,48 @@ def load_feedback_evidence(
     try:
         from core.database import get_db_session
         from core.models import LLMRoutingFeedback
+        from core.sql_json import (
+            is_postgres, is_sqlite, json_field_equals)
+        from sqlalchemy import func
 
         cutoff = datetime.utcnow() - timedelta(
             days=profile.evidence_window_days)
         with get_db_session() as db:
             query = db.query(LLMRoutingFeedback).filter(
                 LLMRoutingFeedback.created_at >= cutoff)
-            if tenant_id and tenant_id != "default":
+            if tenant_id:
                 query = query.filter(
                     LLMRoutingFeedback.tenant_id == tenant_id)
+            # Filter scope before the 500-row cap so newer unrelated rows
+            # cannot push this profile's valid evidence out of the window.
+            if is_sqlite(db):
+                query = query.filter(
+                    json_field_equals(
+                        db, LLMRoutingFeedback.prompt_features,
+                        "$.capability_profile", profile.name),
+                    json_field_equals(
+                        db, LLMRoutingFeedback.prompt_features,
+                        "$.profile_version", profile.version),
+                )
+                if workspace_id:
+                    query = query.filter(json_field_equals(
+                        db, LLMRoutingFeedback.prompt_features,
+                        "$.workspace_id", workspace_id))
+            elif is_postgres(db):
+                features = LLMRoutingFeedback.prompt_features
+                query = query.filter(
+                    func.jsonb_extract_path_text(
+                        features, "capability_profile") == profile.name,
+                    func.jsonb_extract_path_text(
+                        features, "profile_version") == profile.version,
+                )
+                if workspace_id:
+                    query = query.filter(
+                        func.jsonb_extract_path_text(
+                            features, "workspace_id") == workspace_id)
             for row in query.order_by(
-                    LLMRoutingFeedback.created_at.desc()).limit(500).all():
+                    LLMRoutingFeedback.created_at.desc(),
+                    LLMRoutingFeedback.id.desc()).limit(500).all():
                 rows.append({
                     "id": row.id,
                     "routing_result_id": row.routing_result_id,
