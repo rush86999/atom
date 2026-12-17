@@ -1059,6 +1059,56 @@ class AtomMetaAgent:
             except Exception:
                 pass
             db.commit()
+            try:
+
+                from core.models import DelegationChain, ChainLink
+
+                chain_now = datetime.now(timezone.utc)
+                chains = (
+                    db.query(DelegationChain)
+                    .filter(
+                        DelegationChain.tenant_id == tenant,
+                        DelegationChain.root_agent_id == "atom_main",
+                        DelegationChain.root_execution_id == execution_id,
+                        DelegationChain.status == "active",
+                    )
+                    .with_for_update()
+                    .all()
+                )
+                for chain in chains:
+                    metadata = chain.metadata_json
+                    if not isinstance(metadata, dict):
+                        continue
+                    if metadata.get("workspace_id") != workspace:
+                        continue
+                    chain.status = "cancelled"
+                    chain.completed_at = chain_now
+                    db.query(ChainLink).filter(
+                        ChainLink.chain_id == chain.id,
+                        ChainLink.status.in_(("pending", "in_progress")),
+                    ).update(
+                        {
+                            ChainLink.status: "failed",
+                            ChainLink.completed_at: chain_now,
+                            ChainLink.error_message: (
+                                f"{reason}: cancellation; exact effects "
+                                "unknown; no automatic retry")[:500],
+                        },
+                        synchronize_session=False,
+                    )
+                db.commit()
+            except Exception:
+                try:
+                    db.rollback()
+                except Exception:
+                    pass
+                try:
+                    logger.warning(
+                        "Best-effort cancellation cleanup failed",
+                        exc_info=True,
+                    )
+                except Exception:
+                    pass
             return True
         except Exception:
             if db is not None:
