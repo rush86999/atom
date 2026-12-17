@@ -7177,6 +7177,176 @@ test("the resulting quote identifies the saved mentor guidance", async () => {
   expect(within(result).getByText(/revision-1/)).toBeVisible();
 });
 
+type GuidanceTestProofStep = {
+  step_id: string;
+  status?: string;
+  adapter?: string;
+  historical_result?: boolean;
+  formula_proof?: {
+    cell?: string;
+    formula?: string;
+    computation?: string;
+    workbook_revision?: string;
+  };
+};
+
+function guidanceDetail({
+  freightSourceId = "source-1",
+  quantitySourceId = freightSourceId,
+  freightRevision = "revision-1",
+  quantityRevision = freightRevision,
+  sourceSteps = [] as GuidanceTestProofStep[],
+  historicalTarget = false,
+}: {
+  freightSourceId?: string | null;
+  quantitySourceId?: string | null;
+  freightRevision?: string | null;
+  quantityRevision?: string | null;
+  sourceSteps?: GuidanceTestProofStep[];
+  historicalTarget?: boolean;
+} = {}) {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  const target = reviewed.assignment.steps[0];
+  target.reviewed_freight = {
+    amount: "99.00",
+    currency: "USD",
+    lesson_id: "mentor-lesson-1",
+    lesson_revision: "1",
+    source_step_id: freightSourceId,
+    resource_id: "workbook-1",
+    workbook_revision: freightRevision,
+  };
+  target.reviewed_quantity = {
+    quantity: "12",
+    unit: "cases",
+    lesson_id: "inventory-lesson-1",
+    lesson_revision: "2",
+    workbook_revision: quantityRevision,
+    source_step_id: quantitySourceId,
+    resource_id: "workbook-1",
+    output_role: "reviewed_quantity",
+  };
+  if (historicalTarget) target.historical_result = true;
+  else delete target.historical_result;
+  const defaultProof = {
+    cell: "B7",
+    formula: "=SUM(B2:B6)",
+    computation: "42",
+    workbook_revision: "revision-1",
+  };
+  reviewed.assignment.steps = [
+    target,
+    ...sourceSteps.map((step) => ({
+      status: "applied",
+      adapter: "workbook.read",
+      ...step,
+      formula_proof: { ...defaultProof, ...(step.formula_proof || {}) },
+    })),
+  ];
+  return reviewed;
+}
+
+async function renderGuidanceAudits(reviewed: ReturnType<typeof guidanceDetail>) {
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const targetStepId = reviewed.assignment.steps[0].step_id;
+  const freightAudit = within(result).getByTestId(
+    `assignment-freight-guidance-${targetStepId}`
+  );
+  const quantityAudit = within(result).getByTestId(
+    `assignment-quantity-guidance-${targetStepId}`
+  );
+  fireEvent.click(within(freightAudit).getByText(/freight guidance/i));
+  fireEvent.click(within(quantityAudit).getByText(/reviewed quantity guidance/i));
+  return {
+    freight: within(freightAudit),
+    quantity: within(quantityAudit),
+  };
+}
+
+function expectNoSourceFormulaEvidence(audit: ReturnType<typeof within>) {
+  expect(audit.queryByText("Source cell")).not.toBeInTheDocument();
+  expect(audit.queryByText("Workbook formula")).not.toBeInTheDocument();
+  expect(audit.queryByText("Calculated value")).not.toBeInTheDocument();
+  expect(audit.queryByText("=SUM(B2:B6)")).not.toBeInTheDocument();
+}
+
+test("source formula evidence appears in both mentor audits for matching synthetic sources", async () => {
+  const reviewed = guidanceDetail({
+    freightSourceId: "source-workbook",
+    quantitySourceId: "source-dataset",
+    freightRevision: "revision-1",
+    quantityRevision: "revision-2",
+    sourceSteps: [
+      { step_id: "source-workbook", adapter: "workbook.read" },
+      {
+        step_id: "source-dataset",
+        adapter: "dataset.read",
+        formula_proof: { workbook_revision: "revision-2" },
+      },
+    ],
+  });
+  const { freight, quantity } = await renderGuidanceAudits(reviewed);
+  for (const audit of [freight, quantity]) {
+    expect(audit.getByText("Source cell")).toBeVisible();
+    expect(audit.getByText("Workbook formula")).toBeVisible();
+    expect(audit.getByText("Calculated value")).toBeVisible();
+    expect(audit.getByText("B7")).toBeVisible();
+    expect(audit.getByText("=SUM(B2:B6)")).toBeVisible();
+    expect(audit.getByText("42")).toBeVisible();
+  }
+});
+
+test("source formula evidence is hidden when the workbook revision mismatches", async () => {
+  const reviewed = guidanceDetail({
+    sourceSteps: [
+      {
+        step_id: "source-1",
+        formula_proof: { workbook_revision: "revision-old" },
+      },
+    ],
+  });
+  const { freight, quantity } = await renderGuidanceAudits(reviewed);
+  expect(freight.getByText(/mentor-lesson-1/)).toBeVisible();
+  expect(quantity.getByText(/inventory-lesson-1/)).toBeVisible();
+  expectNoSourceFormulaEvidence(freight);
+  expectNoSourceFormulaEvidence(quantity);
+});
+
+test("source formula evidence is hidden for duplicate matching step ids", async () => {
+  const reviewed = guidanceDetail({
+    sourceSteps: [
+      { step_id: "source-1" },
+      { step_id: "source-1" },
+    ],
+  });
+  const { freight, quantity } = await renderGuidanceAudits(reviewed);
+  expectNoSourceFormulaEvidence(freight);
+  expectNoSourceFormulaEvidence(quantity);
+});
+
+test("source formula evidence is hidden when the source step is stale", async () => {
+  const reviewed = guidanceDetail({
+    freightSourceId: "source-missing",
+    quantitySourceId: "source-missing",
+    sourceSteps: [{ step_id: "source-old" }],
+  });
+  const { freight, quantity } = await renderGuidanceAudits(reviewed);
+  expectNoSourceFormulaEvidence(freight);
+  expectNoSourceFormulaEvidence(quantity);
+});
+
+test("historical target steps prevent source formula evidence", async () => {
+  const reviewed = guidanceDetail({
+    historicalTarget: true,
+    sourceSteps: [{ step_id: "source-1" }],
+  });
+  const { freight, quantity } = await renderGuidanceAudits(reviewed);
+  expectNoSourceFormulaEvidence(freight);
+  expectNoSourceFormulaEvidence(quantity);
+});
+
 test("inventory quantity choice launches the structured reviewed quantity path", async () => {
   const source = {
     dataset_name: "replenishment",
