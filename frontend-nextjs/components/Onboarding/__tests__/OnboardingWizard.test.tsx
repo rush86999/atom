@@ -224,6 +224,110 @@ describe('OnboardingWizard', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows idle cold start guidance and rechecks to running without saving or enabling', async () => {
+    let probeCalls = 0;
+    const probeRes = () => {
+      probeCalls += 1;
+      return {
+        ok: true,
+        json: {
+          data: {
+            model_status: 'available',
+            runtime_status: probeCalls === 1 ? 'idle' : 'running',
+          },
+        },
+      };
+    };
+    mockFetch([
+      { match: '/api/onboarding/probe-ollama', res: probeRes },
+      { match: '/api/onboarding/probe-ollama', res: probeRes },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /Enable Ollama/i })
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText(/No chat model is loaded/i)).toBeInTheDocument();
+    expect(screen.getByText(/first reply can take longer/i)).toBeInTheDocument();
+    expect(screen.getByText('Prepare a local model')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Prepare a local model'));
+    expect(screen.getByText(/On the Ollama host/i)).toBeInTheDocument();
+    expect(screen.getByText(/ollama list/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/already installed approved model/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/ollama ps/i)).toBeInTheDocument();
+    expect(screen.getByText(/for its context/i)).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Check again/i, hidden: true })
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/A chat model is loaded/i)).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(/Check a sample before starting real work/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No chat model is loaded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Prepare a local model')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Enable Ollama/i })
+    ).toBeInTheDocument();
+    expect(probeCalls).toBe(2);
+  });
+
+  it('leaves the existing UI unchanged for older responses without runtime_status', async () => {
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => ({ ok: true, json: { data: { reachable: true } } }),
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    expect(await screen.findByText('Detected')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Enable Ollama/i })
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No chat model is loaded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/A chat model is loaded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Prepare a local model')).not.toBeInTheDocument();
+  });
+
+  it('does not show cold start hints when runtime_status is unknown', async () => {
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => ({
+          ok: true,
+          json: {
+            data: { model_status: 'available', runtime_status: 'unknown' },
+          },
+        }),
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /Enable Ollama/i })
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/No chat model is loaded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/A chat model is loaded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Prepare a local model')).not.toBeInTheDocument();
+  });
+
   it('enables Ollama, toasts success, updates the user and advances to Ready', async () => {
     mockFetch([
       {
@@ -1622,6 +1726,105 @@ describe('OnboardingWizard', () => {
       expect(screen.queryByText('Sample passed')).not.toBeInTheDocument();
     }
   );
+
+  it('offers the ranked alternate after the suggested model is wrong and selects it without running or saving', async () => {
+    mockFetch([
+      { match: '/api/ai/providers/openai/keys', res: () => ({ ok: true, json: {} }) },
+      {
+        match: '/api/ai/providers/openai/test',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              ok: true,
+              status: 'ok',
+              model: null,
+              sample_models: ['gpt-4o-mini', 'gpt-4o'],
+              starter_suggestion: 'gpt-4o-mini',
+              starter_alternative: 'gpt-4o',
+            },
+          },
+        }),
+      },
+      {
+        match: '/api/ai/providers/openai/starter-check',
+        res: () => ({
+          ok: true,
+          json: {
+            success: false,
+            data: {
+              status: 'wrong_answer',
+              passed: false,
+              provider: 'openai',
+              model: 'gpt-4o-mini',
+            },
+            message: 'RAW BACKEND DETAIL',
+          },
+        }),
+      },
+    ]);
+
+    await goToReadyWithCatalogue();
+
+    const modelSelect = screen.getByLabelText(
+      /model for the sample check/i
+    ) as HTMLSelectElement;
+    expect(modelSelect.value).toBe('gpt-4o-mini');
+    const fetchMock = global.fetch as jest.Mock;
+    const starterCalls = () =>
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes('/starter-check')
+      );
+    expect(starterCalls()).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /Run one sample check/i }));
+
+    expect(await screen.findByText(/did not match the sample/i)).toBeInTheDocument();
+    expect(screen.queryByText(/RAW BACKEND DETAIL/)).not.toBeInTheDocument();
+    const selectAlternate = await screen.findByRole('button', {
+      name: 'Select gpt-4o for the next sample',
+    });
+    expect(selectAlternate).toHaveAttribute('type', 'button');
+    expect(
+      screen.getByText(/same provider, ranked for planning/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/click Run one sample check to try it/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Choose another model above, or review/i)
+    ).not.toBeInTheDocument();
+    expect(starterCalls()).toHaveLength(1);
+
+    const callsBeforeSelect = fetchMock.mock.calls.length;
+    const updatesBeforeSelect = mockOnUpdate.mock.calls.length;
+
+    fireEvent.click(selectAlternate);
+
+    expect(modelSelect.value).toBe('gpt-4o');
+    expect(screen.queryByText(/did not match the sample/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', {
+        name: /Select gpt-4o for the next sample/i,
+      })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/same provider, ranked for planning/i)
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Run one sample check/i })
+    ).toBeEnabled();
+    // Selecting the alternate only changes the model selection.
+    expect(fetchMock.mock.calls).toHaveLength(callsBeforeSelect);
+    expect(starterCalls()).toHaveLength(1);
+    expect(mockOnUpdate.mock.calls).toHaveLength(updatesBeforeSelect);
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes('/api/onboarding/update')
+      )
+    ).toBe(false);
+  });
 
   it('offers manual recovery after a failed local starter check without switching providers', async () => {
     await goToReadyWithOllama();

@@ -40,8 +40,11 @@ def _stream_llm(tokens, fallback=None):
     handler.analyze_query_complexity.return_value = QueryComplexity.SIMPLE
     handler.get_optimal_provider = AsyncMock(
         return_value=("ollama", "llama3.1:8b"))
+    handler.get_ranked_providers = AsyncMock(
+        return_value=[("ollama", "llama3.1:8b")])
     handler.get_fallback_routes.return_value = []
     llm.handler = handler
+    llm._get_handler = MagicMock(return_value=handler)
 
     async def fake_stream(**kwargs):
         for tok in tokens:

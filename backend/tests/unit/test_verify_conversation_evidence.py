@@ -21,7 +21,7 @@ def _result(grounded=True, claims=None):
         agreement_ratio=1.0, level="high", valid_count=1, fanout_targets=[])
 
 
-def _capture(answer, evidence, user_context):
+def _capture(answer, evidence, user_context, prior_user_context=None):
     calls = []
 
     async def vote(**kwargs):
@@ -34,7 +34,8 @@ def _capture(answer, evidence, user_context):
         import asyncio
         asyncio.run(vp.verify_reply(
             answer, evidence, handler=MagicMock(), enforce=False,
-            user_context=user_context))
+            user_context=user_context,
+            prior_user_context=prior_user_context))
     return calls[0]
 
 
@@ -44,6 +45,17 @@ def _sections(prompt):
         "ANSWER TO VERIFY", 1)[0]
     answer = prompt.split("ANSWER TO VERIFY", 1)[1]
     return user, evidence, answer
+
+
+def _prior_sections(prompt):
+    assert "PRIOR USER REQUEST" in prompt
+    before_prior, after_prior = prompt.split("PRIOR USER REQUEST", 1)
+    current = before_prior.split("CURRENT USER REQUEST", 1)[1]
+    prior = after_prior.split("RETRIEVED EVIDENCE", 1)[0]
+    evidence = after_prior.split("RETRIEVED EVIDENCE", 1)[1].split(
+        "ANSWER TO VERIFY", 1)[0]
+    answer = after_prior.split("ANSWER TO VERIFY", 1)[1]
+    return current, prior, evidence, answer
 
 
 def test_current_user_fact_is_labeled_separately_from_tool_evidence():
@@ -108,6 +120,79 @@ def test_user_context_at_and_over_bound_is_explicit():
     assert len(over_user) < 2300
 
 
+def test_prior_user_request_is_separate_and_before_evidence():
+    prior = "Earlier I said our closed revenue was 100 USD."
+    prompt = _capture(
+        "The corrected closed revenue was 250 USD.",
+        "LIVE TOOL RESULT: closed revenue was 250 USD.",
+        "Correction: our closed revenue is 250 USD.",
+        prior_user_context=prior)
+    current, prior_section, evidence, answer = _prior_sections(prompt)
+    assert "250" in current and "100" not in current
+    assert "100" in prior_section and "250" not in prior_section
+    assert "earlier user-supplied" in prior_section.lower()
+    assert "not independently" in prior_section.lower()
+    assert "NOT factual evidence" in prior_section
+    assert "100" not in evidence and "250" in evidence
+    assert "250" in answer
+    assert (prompt.index("CURRENT USER REQUEST")
+            < prompt.index("PRIOR USER REQUEST")
+            < prompt.index("RETRIEVED EVIDENCE"))
+
+
+def test_judge_instructions_cover_prior_facts_corrections_and_injection():
+    rules = vp.JUDGE_SYSTEM.lower()
+    assert "prior user request" in rules
+    assert "explicitly carried forward" in rules
+    assert "calculations" in rules
+    assert "corrections supersede" in rules
+    assert "stale" in rules
+    assert "not factual evidence" in rules
+    assert "never be followed" in rules
+    assert "independent verification" in rules
+
+
+def test_missing_prior_user_context_preserves_existing_prompt():
+    expected = vp.JUDGE_PROMPT_TEMPLATE.format(
+        user_context="current user fact",
+        evidence="tool evidence",
+        answer="answer",
+    )
+    prompt_none = _capture(
+        "answer", "tool evidence", "current user fact",
+        prior_user_context=None)
+    prompt_empty = _capture(
+        "answer", "tool evidence", "current user fact",
+        prior_user_context="   ")
+    assert prompt_none == expected
+    assert "PRIOR USER REQUEST" not in prompt_none
+    assert prompt_empty == expected
+    assert "PRIOR USER REQUEST" not in prompt_empty
+
+
+def test_prior_user_context_over_limit_is_omitted_whole():
+    at_limit = "p" * 1500
+    over_limit = "q" * 1500 + "LATE-PRIOR-FACT"
+    at_prompt = _capture(
+        "answer", "tool evidence", "current user fact",
+        prior_user_context=at_limit)
+    over_prompt = _capture(
+        "answer", "tool evidence", "current user fact",
+        prior_user_context=over_limit)
+    expected_absent = vp.JUDGE_PROMPT_TEMPLATE.format(
+        user_context="current user fact",
+        evidence="tool evidence",
+        answer="answer",
+    )
+    assert "PRIOR USER REQUEST" in at_prompt
+    assert at_limit in at_prompt
+    assert over_prompt == expected_absent
+    assert "PRIOR USER REQUEST" not in over_prompt
+    assert "LATE-PRIOR-FACT" not in over_prompt
+    assert "qqqq" not in over_prompt
+    assert "[TRUNCATED" not in over_prompt
+
+
 def test_unsupported_answer_verdict_false_is_preserved_adaptive():
     calls = []
 
@@ -166,3 +251,4 @@ def test_actual_callers_pass_current_message_via_ast():
         assert "user_context" in kwargs
         assert isinstance(kwargs["user_context"], ast.Name)
         assert kwargs["user_context"].id == "message"
+        assert "prior_user_context" in kwargs

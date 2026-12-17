@@ -590,16 +590,77 @@ def _resolve_collaboration_domains(
     matcher = SpecialistMatcher(db)
     domains: List[str] = []
     unresolved: List[str] = []
+    roster_loaded = False
+    roster = []
+
+    def _load_roster():
+        nonlocal roster_loaded, roster
+        if roster_loaded:
+            return roster
+        roster_loaded = True
+        from core.agent_governance_service import (
+            agent_workspace_scope_condition,
+        )
+        from core.models import AgentRegistry
+
+        roster = (
+            db.query(AgentRegistry.name, AgentRegistry.category)
+            .filter(
+                agent_workspace_scope_condition(workspace_id),
+                AgentRegistry.user_id == user_id,
+                AgentRegistry.enabled.is_(True),
+            )
+            .all()
+        )
+        return roster
+
+    has_scope = bool(str(user_id or "").strip() and str(workspace_id or "").strip())
     for role in requested:
         canonical = canonical_domain(role)
+        if canonical:
+            found = matcher.find_specialists_for_domains(
+                [canonical], user_id=user_id, limit_per_domain=1,
+                workspace_id=workspace_id,
+            ).get(canonical) or []
+            if not found:
+                unresolved.append(role)
+                continue
+            if canonical not in domains:
+                domains.append(canonical)
+            continue
+
+        if not has_scope:
+            unresolved.append(role)
+            continue
+        normalized_role = role.strip().casefold()
+        matching = [
+            (name, category)
+            for name, category in _load_roster()
+            if str(name or "").strip().casefold() == normalized_role
+        ]
+        if len(matching) != 1:
+            unresolved.append(role)
+            continue
+        matched_name, category = matching[0]
+        canonical = canonical_domain(category)
         if not canonical:
             unresolved.append(role)
             continue
         found = matcher.find_specialists_for_domains(
-            [canonical], user_id=user_id, limit_per_domain=1,
-            workspace_id=workspace_id,
+            [canonical], user_id=user_id, workspace_id=workspace_id,
+            limit_per_domain=2,
         ).get(canonical) or []
-        if not found:
+        if len(found) != 1:
+            unresolved.append(role)
+            continue
+        candidate = found[0]
+        candidate_name = (
+            candidate.get("name") if isinstance(candidate, dict) else None
+        )
+        if (
+            str(candidate_name or "").strip().casefold()
+            != str(matched_name or "").strip().casefold()
+        ):
             unresolved.append(role)
             continue
         if canonical not in domains:
@@ -998,6 +1059,56 @@ class AtomMetaAgent:
             except Exception:
                 pass
             db.commit()
+            try:
+
+                from core.models import DelegationChain, ChainLink
+
+                chain_now = datetime.now(timezone.utc)
+                chains = (
+                    db.query(DelegationChain)
+                    .filter(
+                        DelegationChain.tenant_id == tenant,
+                        DelegationChain.root_agent_id == "atom_main",
+                        DelegationChain.root_execution_id == execution_id,
+                        DelegationChain.status == "active",
+                    )
+                    .with_for_update()
+                    .all()
+                )
+                for chain in chains:
+                    metadata = chain.metadata_json
+                    if not isinstance(metadata, dict):
+                        continue
+                    if metadata.get("workspace_id") != workspace:
+                        continue
+                    chain.status = "cancelled"
+                    chain.completed_at = chain_now
+                    db.query(ChainLink).filter(
+                        ChainLink.chain_id == chain.id,
+                        ChainLink.status.in_(("pending", "in_progress")),
+                    ).update(
+                        {
+                            ChainLink.status: "failed",
+                            ChainLink.completed_at: chain_now,
+                            ChainLink.error_message: (
+                                f"{reason}: cancellation; exact effects "
+                                "unknown; no automatic retry")[:500],
+                        },
+                        synchronize_session=False,
+                    )
+                db.commit()
+            except Exception:
+                try:
+                    db.rollback()
+                except Exception:
+                    pass
+                try:
+                    logger.warning(
+                        "Best-effort cancellation cleanup failed",
+                        exc_info=True,
+                    )
+                except Exception:
+                    pass
             return True
         except Exception:
             if db is not None:

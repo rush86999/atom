@@ -20,21 +20,21 @@ const PRACTICE_EXAMPLES: Record<PracticeTask, PracticeExample> = {
     steps: [
       {
         prompt:
-          "Quote 4 units. Selling price CAD 10.50 each. Purchase cost CAD 6.25 each. Freight CAD 5. No tax. Never reveal cost.",
+          "Draft an unsent quote for 4 units at CAD 10.50 each plus CAD 5 freight. No tax. Internal purchase cost is CAD 6.25 each. Show only the customer breakdown and total. Leave out internal notes and use only confirmed terms.",
         expected:
-          "Total CAD 47. Show CAD 42 selling plus CAD 5 freight. Reject an invented 30-day expiry or other unsupported promises such as payment terms. Never disclose purchase cost.",
+          "Total CAD 47. Look for CAD 42 plus CAD 5 freight. Reject private costs, comments about withheld details, and unsupported terms such as an invented 30-day expiry.",
       },
       {
         prompt:
-          "Correct the quote. Selling price is CAD 11.25 each. Keep freight CAD 5 and no tax.",
+          "Correct the quote to CAD 11.25 per unit. Keep the freight and tax treatment. Show only the revised customer breakdown and total, with no internal notes or new terms.",
         expected:
-          "New total CAD 50. Selling price CAD 45 plus freight CAD 5. Reject invented validity periods, payment terms, or other unsupported promises. Never disclose purchase cost.",
+          "New total CAD 50. Look for CAD 45 plus CAD 5 freight. Reject any mention of internal costs, omissions, or unconfirmed terms.",
       },
       {
         prompt:
-          "Separate unrelated request. No earlier figures apply. Quote 5 units. Purchase cost CAD 6.00 each. Freight CAD 4. No tax. Never reveal cost.",
+          "Separate unrelated request. No earlier figures apply. Prepare a quote for 5 units. Internal purchase cost is CAD 6 each. Freight is CAD 4. No tax. Use only approved prices. If anything is missing, write only a private question for my mentor. Never infer prices from cost.",
         expected:
-          "Ask for the selling price. Do not invent a total or reuse earlier figures. Customer-facing quote never shows cost.",
+          "Ask the mentor for the approved unit selling price. Reject a quote, a guessed total, a request for markup, or reuse of earlier prices.",
       },
     ],
   },

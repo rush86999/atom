@@ -545,8 +545,12 @@ def test_collaboration_plan_skip_helper_excludes_general_tool_plan():
     assert _skip_plan_for_collaboration_turn(None, None, None) is False
 
 
+@pytest.mark.parametrize("message", [
+    MESSAGE,
+    MESSAGE + " Give me one combined answer. Do not send anything or modify records.",
+])
 def test_authenticated_public_http_runs_scoped_fleet_and_binds_answer(
-        http_boundary, monkeypatch):
+        http_boundary, monkeypatch, message):
     """One real POST: real auth -> real scoped atom -> real chain/links."""
     monkeypatch.setenv("ATOM_FLEET_ROUTING_ENABLED", "true")
     monkeypatch.setenv("ATOM_FLEET_ROUTING_FORCE_ENFORCE", "true")
@@ -561,7 +565,7 @@ def test_authenticated_public_http_runs_scoped_fleet_and_binds_answer(
     }
 
     with TestClient(http_boundary["app"]) as client:
-        response = _post(client, http_boundary["token_a"], MESSAGE,
+        response = _post(client, http_boundary["token_a"], message,
                          session_id=session_id, context=forged)
 
     assert response.status_code == 200, response.text
@@ -624,7 +628,7 @@ def test_authenticated_public_http_runs_scoped_fleet_and_binds_answer(
     assert "Foreign Finance Analyst" not in calls.react_names
     assert calls.synthesis_texts, "fleet synthesis was never called"
     synthesis_text = "\n".join(calls.synthesis_texts)
-    assert MESSAGE in synthesis_text
+    assert message in synthesis_text
     assert FINANCE in synthesis_text and SALES in synthesis_text
     assert B_FINANCE not in synthesis_text
     assert FOREIGN_FINANCE not in synthesis_text

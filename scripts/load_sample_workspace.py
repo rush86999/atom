@@ -116,8 +116,8 @@ def _unwrap(body):
     return body
 
 
-def request(session, method, url, **kwargs):
-    response = session.request(method, url, timeout=120, **kwargs)
+def request(session, method, url, *, timeout=120, **kwargs):
+    response = session.request(method, url, timeout=timeout, **kwargs)
     try:
         body = response.json()
     except ValueError:
@@ -369,8 +369,15 @@ def main() -> int:
     material = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     payload["idempotency_key"] = (
         f"sample-workspace-v1:{hashlib.sha256(material.encode()).hexdigest()}")
-    status, started = request(
-        session, "POST", f"{base}/api/assignments", json=payload)
+    try:
+        status, started = request(
+            session, "POST", f"{base}/api/assignments", json=payload,
+            timeout=(120, 180))
+    except requests.exceptions.ReadTimeout:
+        raise SystemExit(
+            "The assignment may still be running. Rerun make sample with the "
+            "same input to check its status."
+        ) from None
     if status not in (200, 201):
         raise SystemExit(
             f"REFUSED: assignment start returned {status}: {started}")
