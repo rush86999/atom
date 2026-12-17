@@ -113,6 +113,22 @@ consumers — `core/harness_evolution_service.py` already mines
 `lib/agent-trace-api.ts` (`fetchSessionTrace`, `submitStepFeedback`), which
 uses the authenticated `apiClient` (unlike the older bare-`fetch` pattern).
 
+### Report a problem on a saved step
+
+Choose **Report a problem** on a saved execution step. Atom sends a
+correction request through `POST /api/reasoning/feedback` and links it to
+the execution and step. Applying the correction, verifying the result
+and reviewing agent readiness happen separately.
+
+- **Recorded and linked** confirms the audit link to the saved step.
+- **Already recorded** refers to the existing request for that step.
+- **Feedback saved, audit link unavailable** means the feedback was stored
+  and the link still needs attention.
+- **Refused or unavailable** identifies why the panel could not record
+  the request. A live-only step needs a saved execution. For an unsupported
+  step, use the reason shown in the panel. If the audit service is unavailable,
+  check the history before trying again.
+
 ---
 
 ## 4. Auto-Show / Auto-Hide UX
