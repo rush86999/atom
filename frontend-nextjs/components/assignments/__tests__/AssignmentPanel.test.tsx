@@ -3424,7 +3424,19 @@ test.each([
     await waitFor(() => expect(start).toBeEnabled());
     fireEvent.click(start);
 
-    await screen.findByText("No records were read.");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveFocus();
+    expect(alert).toHaveTextContent("No records were read.");
+    expect(screen.getByText("No records were read.").tagName).toBe("P");
+    expect(alert).toHaveTextContent(
+      "Your draft stays here. Return after choosing a model.",
+    );
+    const settingsLink = screen.getByRole("link", {
+      name: "Open AI Settings (new tab)",
+    });
+    expect(settingsLink).toHaveAttribute("href", "/settings/ai");
+    expect(settingsLink).toHaveAttribute("target", "_blank");
+    expect(settingsLink).toHaveAttribute("rel", "noopener noreferrer");
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(2));
     const submit = (apiClient.post as jest.Mock).mock.calls[0];
     const discard = (apiClient.post as jest.Mock).mock.calls[1];
@@ -3439,6 +3451,17 @@ test.each([
       "An original task submission needs confirmation"))
       .not.toBeInTheDocument();
     expect(start).toBeEnabled();
+
+    fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+      target: { value: "Review the connected records after choosing a model" },
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByRole("link", { name: "Open AI Settings (new tab)" }),
+    ).not.toBeInTheDocument();
+    expect(apiClient.post).toHaveBeenCalledTimes(2);
   }
 );
 
@@ -3489,6 +3512,9 @@ test("employee objective connected-read 422 keeps pending when discard fails", a
   expect(screen.getByText(
     "An original task submission needs confirmation")).toBeInTheDocument();
   expect(start).toBeDisabled();
+  expect(
+    screen.queryByRole("link", { name: "Open AI Settings (new tab)" }),
+  ).not.toBeInTheDocument();
 });
 
 test("employee objective connected-read 422 keeps pending when discard finds a task", async () => {
@@ -3512,6 +3538,9 @@ test("employee objective connected-read 422 keeps pending when discard finds a t
   expect(screen.getByText(
     "An original task submission needs confirmation")).toBeInTheDocument();
   expect(start).toBeDisabled();
+  expect(
+    screen.queryByRole("link", { name: "Open AI Settings (new tab)" }),
+  ).not.toBeInTheDocument();
 });
 
 test("answers an open prerequisite with the selected authorized source", async () => {

@@ -3528,20 +3528,57 @@ async def _prepare_employee_objective(body, current_user, db):
             context, llm_service=llm, provider_model=provider_model,
             deadline_seconds=float(os.getenv(
                 "ATOM_EMPLOYEE_ADVANCE_DEADLINE_SECONDS", "240")))
+    question_proposal = proposal_result.get("proposal")
+    question_clarification = (
+        question_proposal.get("clarification")
+        if isinstance(question_proposal, dict)
+        else None)
+    question_text = (
+        question_clarification.get("question")
+        if isinstance(question_clarification, dict)
+        else None)
+    missing_field_question_only = (
+        proposal_result.get("missing_field_question") is True
+        and isinstance(question_proposal, dict)
+        and question_proposal.get("proposal_kind") == "clarification"
+        and not question_proposal.get("evidence_reads")
+        and llm is not None
+        and isinstance(question_text, str)
+        and bool(question_text.strip())
+    )
     if (body.use_model and has_explicit_connected_read
             and not body.sources and not body.source_scope
             and not resolved_sources
+            and not (initial_wait_allowed and missing_field_question_only)
             and proposal_result.get("source") == "deterministic"
             and (llm is None or proposal_result.get(
                 "technical_fallback", False))):
+        routing = proposal_result.get("routing")
+        routing_error = (
+            routing.get("error") if isinstance(routing, dict) else None
+        )
+        routing_error_code = (
+            routing_error.get("code")
+            if isinstance(routing_error, dict)
+            else None
+        )
+        if (isinstance(routing_error_code, str)
+                and routing_error_code == "no_suitable_configured_model"):
+            message = (
+                "Selected connected read could not be planned. "
+                "No records were read. No configured model meets the "
+                "requirements for selecting records. In AI Settings, enable "
+                "a suitable model approved for this data, then retry.")
+        else:
+            message = (
+                "Selected connected read could not be planned. "
+                "No records were read. Check model availability in AI "
+                "Settings and retry.")
         raise HTTPException(
             status_code=422,
             detail={
                 "error": "connected_read_planning_unavailable",
-                "message": (
-                    "Selected connected read could not be planned. "
-                    "No records were read. Check model availability in AI "
-                    "Settings and retry."),
+                "message": message,
             },
         )
     checked = validate_employee_proposal(
