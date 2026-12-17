@@ -358,6 +358,50 @@ export function guidanceFor(run: GoalRun): RunGuidance {
     };
 }
 
+import type { PolicyReview } from "@/lib/goal-run-api";
+
+function policyReviewDisplay(review: PolicyReview) {
+  const reason =
+    typeof review.reason === "string" ? review.reason.trim() : "";
+
+  const ruleNames = Array.from(
+    new Set(
+      (Array.isArray(review.rule_names) ? review.rule_names : [])
+        .filter((name): name is string => typeof name === "string")
+        .map((name) => name.trim())
+        .filter(Boolean),
+    ),
+  );
+
+  return { reason, ruleNames };
+}
+
+function PolicyReviewNotice({ review }: { review: PolicyReview }) {
+  // Deliberately reads only public display fields; never touches
+  // rule_bindings or fingerprint.
+  const { reason, ruleNames } = policyReviewDisplay(review);
+
+  return (
+    <div
+      className="rounded-md border bg-muted/40 px-3 py-2 text-sm break-words"
+      data-testid="policy-review"
+    >
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        Supervision rule
+      </p>
+      <p className="mt-1" data-testid="policy-review-reason">
+        {reason || "A supervision rule requires human review."}
+      </p>
+      {ruleNames.length > 0 && (
+        <ul className="mt-1 list-disc pl-4 text-xs text-muted-foreground"
+            aria-label="Matched rules" data-testid="policy-review-rules">
+          {ruleNames.map((name) => <li key={name}>{name}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 const MODES: SupervisionMode[] = ["training", "shadow", "autonomous"];
 
 const UTILITY_METRICS: Array<{ value: UtilityMetric; label: string }> = [
@@ -799,6 +843,9 @@ export default function GoalRunDetailPage() {
                     </CardHeader>
                     <CardContent className="space-y-3">
                         <p className="text-sm">{pending.rationale}</p>
+                        {pending.policy_review && (
+                            <PolicyReviewNotice review={pending.policy_review} />
+                        )}
                         {pendingParameterUpdates && (
                             <ParameterUpdatesPreview
                                 parameters={run.parameters || {}}
@@ -1335,6 +1382,9 @@ export default function GoalRunDetailPage() {
                                         {typeof d.confidence === "number" ? ` · ${Math.round(d.confidence * 100)}%` : ""}
                                     </p>
                                     {d.rationale && <p data-testid="decision-rationale">{d.rationale}</p>}
+                                    {d.policy_review && (
+                                        <PolicyReviewNotice review={d.policy_review} />
+                                    )}
                                     {d.reviewer && (
                                         <p className="text-xs text-muted-foreground break-words"
                                            data-testid="decision-reviewer">

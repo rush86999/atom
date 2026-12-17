@@ -444,11 +444,13 @@ describe("GoalRun detail — coaching", () => {
       decision: "ADVANCE", rationale: "reviewed A",
       decision_id: "dec-a", decision_generation: 1,
       decision_binding: "bind-a",
+      policy_review: { rule_names: ["Finance review v1"], reason: "Finance rule matched" },
     } as any;
     const pendingB = {
       decision: "REPLAN", rationale: "newer B",
       decision_id: "dec-b", decision_generation: 2,
       decision_binding: "bind-b",
+      policy_review: { rule_names: ["Finance review v2"], reason: "Updated Finance rule matched" },
     } as any;
     getGoalRun
       .mockResolvedValueOnce(run({ status: "active", pending_decision: pendingA }))
@@ -460,6 +462,8 @@ describe("GoalRun detail — coaching", () => {
     await waitFor(() => screen.getByTestId("guidance-input"));
     expect(screen.getByTestId("pending-decision").textContent).toContain("reviewed A");
 
+    expect(within(screen.getByTestId("pending-decision")).getByText("Finance review v1")).toBeVisible();
+
     fireEvent.click(screen.getByRole("button", { name: /^approve/i }));
 
     await waitFor(() => expect(resumeGoalRun).toHaveBeenCalledWith(
@@ -468,6 +472,8 @@ describe("GoalRun detail — coaching", () => {
     ));
     await waitFor(() => expect(screen.getByTestId("pending-decision").textContent)
       .toContain("newer B"));
+    expect(within(screen.getByTestId("pending-decision")).getByText("Finance review v2")).toBeVisible();
+    expect(screen.queryByText("Finance review v1")).not.toBeInTheDocument();
     expect(screen.getByText(/pending decision changed after it was reviewed/i))
       .toBeInTheDocument();
   });

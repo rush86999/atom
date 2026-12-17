@@ -105,7 +105,13 @@ export interface GoalRunStep {
   done?: boolean;
 }
 
+export interface PolicyReview {
+  reason?: string | null;
+  rule_names?: string[];
+}
+
 export interface DecisionEntry {
+  policy_review?: PolicyReview;
   ts: string;
   kind: string; // decision | wake | held_for_approval | override | approved | wake | goal_achieved | run_done | cancelled | checkpoint_created
   decision?: string;

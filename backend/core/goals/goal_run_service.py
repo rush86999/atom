@@ -1115,6 +1115,18 @@ class GoalRunService:
                     "held": True, "reason": decision.get("hold_reason"),
                     "run": self.get_run(run_id)}
 
+        # Never-autonomous review is decided from persisted goal/target-step
+        # material. Model-supplied policy fields are discarded.
+        policy_review = self._policy_review_for_decision(run_id, decision)
+        decision = {k: v for k, v in decision.items()
+                    if k != "policy_review"}
+        if policy_review is not None:
+            decision = {**decision, "policy_review": policy_review}
+        policy_hold = (
+            policy_review is not None
+            and run["supervision_mode"] != "training"
+            and decision.get("decision") != "ASK_HUMAN")
+
         # 4. Persist the decision + rationale. A decision that will be held
         # (every training-mode decision, and ASK_HUMAN) leaves run.parameters
         # untouched until the supervisor approves it: the proposal stays on
@@ -1126,7 +1138,8 @@ class GoalRunService:
         # the merge now, exactly as before.
         will_hold = (
             run["supervision_mode"] == "training"
-            or decision.get("decision") == "ASK_HUMAN")
+            or decision.get("decision") == "ASK_HUMAN"
+            or policy_hold)
         late_hold = decision.get("decision") in ("WAIT", "REPLAN", "DONE")
         parameter_updates = decision.get("parameter_updates") or {}
         self.append_decision(run_id, {
@@ -1140,9 +1153,17 @@ class GoalRunService:
             "event": (event or {}).get("event"),
             "model": decision.get("model"),
             "confidence": decision.get("confidence"),
+            **({"policy_review": policy_review}
+               if policy_review is not None else {}),
         })
         if parameter_updates and not will_hold and not late_hold:
             run = self.patch_parameters(run_id, parameter_updates)
+
+        if policy_hold:
+            return self._hold_for_approval(
+                run_id, decision,
+                reason=(policy_review.get("reason")
+                        or "never-autonomous policy requires review"))
 
         # 5. Training mode: every decision is an automatic HITL checkpoint
         # before execution (§3.7B). ASK_HUMAN always checkpoints.
@@ -1236,10 +1257,14 @@ class GoalRunService:
     async def execute_decision(self, run_id: str, decision: Dict[str, Any],
                                executors=None, *,
                                wake_data: Optional[Dict[str, Any]] = None,
+                               _cas_reviewed_policy: Optional[
+                                   Dict[str, Any]] = None,
                                ) -> Dict[str, Any]:
         """Execute a persisted decision. Exposed separately so resume()
         (HITL approval) replays the exact held decision. ``wake_data`` is
-        transient turn input and is never persisted."""
+        transient turn input and is never persisted. ``_cas_reviewed_policy``
+        is internal: only resume passes the fresh review it validated before
+        winning the pending-decision CAS; ``{}`` means validated no-match."""
         from core.goals.goal_run_executors import GoalRunExecutors
         executors = executors or GoalRunExecutors(self)
         run = self.get_run(run_id)
@@ -1261,6 +1286,19 @@ class GoalRunService:
                 },
                 "run": run,
             }
+        # Dispatch guard: re-evaluate before any executor. Neither
+        # human_approved nor decision["policy_review"] is accepted as proof.
+        if (decision.get("decision") in self._POLICY_REVIEW_ACTIONS):
+            fresh_review = self._policy_review_for_decision(
+                run_id, decision)
+            if fresh_review is not None and not self._policy_review_matches(
+                    _cas_reviewed_policy, fresh_review):
+                held = {**decision, "policy_review": fresh_review}
+                return self._hold_for_approval(
+                    run_id, held,
+                    reason=(fresh_review.get("reason")
+                            or "never-autonomous policy requires review"))
+
         kind = decision.get("decision")
         if kind == "WAIT":
             # Same boundary for a replayed/held decision and for a router
@@ -1288,9 +1326,11 @@ class GoalRunService:
                 replayed = {**original, "human_approved": True}
                 if wake_data is None:
                     return await self.execute_decision(
-                        run_id, replayed, executors=executors)
+                        run_id, replayed, executors=executors,
+                        _cas_reviewed_policy=_cas_reviewed_policy)
                 return await self.execute_decision(
                     run_id, replayed, executors=executors,
+                    _cas_reviewed_policy=_cas_reviewed_policy,
                     wake_data=wake_data)
             # A genuine router ASK_HUMAN carries no concrete action to run.
             return {"advanced": True, "decision": "ASK_HUMAN",
@@ -1384,6 +1424,167 @@ class GoalRunService:
             self._count_step(run_id, kind)
         return {"advanced": True, "decision": kind, "result": result,
                 "run": self.get_run(run_id)}
+
+    _POLICY_REVIEW_ACTIONS = frozenset(
+        {"ADVANCE", "REVISE_CURRENT", "BRANCH_NEW_CANVAS"})
+
+    def _policy_review_for_decision(self, run_id, decision):
+        from core.models import GoalObjective
+        from core.goals.goal_run_ownership import is_assignment_owned
+        from core.goals.goal_run_executors import GoalRunExecutors
+        from core.task_classification import build_task_profile
+        from core.autonomy_policy import NEVER_OUTCOME_REVIEW, evaluate_never_autonomous, task_admission_fingerprint
+        def field(obj, key):
+            return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+        def kind_of(value):
+            if not isinstance(value, str):
+                value = field(value, "decision") or field(value, "action") or field(value, "kind")
+            return getattr(value, "value", value)
+        target, kind, seen = decision, None, set()
+        kind = kind_of(target)
+        while kind == "ASK_HUMAN":
+            if id(target) in seen:
+                return None
+            seen.add(id(target))
+            target = field(target, "original_decision")
+            if target is None:
+                return None
+            kind = kind_of(target)
+        if kind not in ("ADVANCE", "REVISE_CURRENT", "BRANCH_NEW_CANVAS"):
+            return None
+        with self._sessions()() as session:
+            row = self._load(session, run_id)
+            if row is None:
+                return None
+            run = self._to_dict(row)
+            if not run or is_assignment_owned(run):
+                return None
+            owner = run.get("created_by")
+            goal_id, workspace_id, tenant_id = run.get("goal_id"), run.get("workspace_id"), run.get("tenant_id")
+            if owner is None or None in (goal_id, workspace_id, tenant_id):
+                return None
+            goal = session.query(GoalObjective).filter(
+                GoalObjective.id == goal_id,
+                GoalObjective.workspace_id == workspace_id,
+                GoalObjective.tenant_id == tenant_id,
+            ).first()
+            if goal is None:
+                return None
+            step = GoalRunExecutors._current_step(run, target)
+            objective = "\n".join(p for p in (goal.title, goal.description) if p)
+            profile = build_task_profile(objective, steps=[step] if step else [], user_id=owner)
+            material = {"title": goal.title, "description": goal.description, "step": step}
+            fingerprint = task_admission_fingerprint(material, profile)
+            result = evaluate_never_autonomous(
+                session, owner, profile, tenant_id=tenant_id,
+                workspace_id=workspace_id, action_complexity=None,
+            )
+            if result is None:
+                return None
+            outcome = field(result, "outcome")
+            outcome = getattr(outcome, "value", outcome)
+            if outcome != NEVER_OUTCOME_REVIEW:
+                return None
+            matcher = field(result, "matcher") or result
+            return {
+                "rule_bindings": field(matcher, "rule_bindings"),
+                "rule_names": field(matcher, "rule_names"),
+                "reason": field(matcher, "reason"),
+                "fingerprint": fingerprint,
+                "outcome": NEVER_OUTCOME_REVIEW,
+            }
+
+    @staticmethod
+    def _policy_review_matches(reviewed, current):
+        if current is None:
+            return reviewed is None
+        if reviewed is None or reviewed.get("fingerprint") != current.get("fingerprint"):
+            return False
+        from core.autonomy_policy import decision_covers
+        return decision_covers(reviewed, current)
+
+    def _refresh_policy_review(self, run_id, pending, current_policy) -> Dict[str, Any]:
+        from sqlalchemy import select, update
+        from core.goals.goal_run_binding import install_pending_decision, validate_pending_decision
+        from core.models import GoalRun, HITLAction, HITLActionStatus
+
+        old_id, old_binding = pending["decision_id"], pending["decision_binding"]
+        with self._sessions()() as session:
+            row = self._load(session, run_id)
+            run = self._to_dict(row) if row else {}
+            current = run.get("pending_decision") or {}
+            valid, _ = validate_pending_decision(
+                run, current, expected_decision_id=old_id,
+                expected_decision_binding=old_binding)
+            if not valid:
+                return {
+                    "resumed": False, "stale_review": True,
+                    "reason": "stale_decision_review",
+                    "current_decision_id": current.get("decision_id"),
+                }
+            workspace_id, tenant_id, agent_id = row.workspace_id, row.tenant_id, row.agent_id
+            previous_revision = int(run.get("material_revision") or 0)
+            previous_generation = int(run.get("human_interventions") or 0)
+
+            run["material_revision"] = previous_revision + 1
+            decision = dict(pending)
+            if current_policy is None:
+                decision.pop("policy_review", None)
+            else:
+                decision["policy_review"] = current_policy
+            decision = install_pending_decision(run, decision)
+            new_id = decision["decision_id"]
+            new_generation = decision["decision_generation"]
+
+            conditions = (
+                HITLAction.workspace_id == workspace_id, HITLAction.tenant_id == tenant_id,
+                HITLAction.agent_id == agent_id, HITLAction.action_type == "goal_run_decision",
+                HITLAction.platform == "in_app",
+            )
+
+            def actions(*extra):
+                return session.scalars(select(HITLAction).where(*conditions, *extra)).all()
+
+            def decision_for(action):
+                params = action.params or {}
+                return (params.get("decision") or {}) if params.get("run_id") == run_id else {}
+
+            result = session.execute(update(GoalRun).where(
+                GoalRun.id == run_id, GoalRun.workspace_id == workspace_id,
+                GoalRun.tenant_id == tenant_id, GoalRun.status == "paused_hitl",
+                GoalRun.human_interventions == previous_generation, GoalRun.material_revision == previous_revision,
+            ).values(pending_decision=decision, human_interventions=new_generation,
+                     material_revision=previous_revision + 1).execution_options(synchronize_session=False))
+            if result.rowcount != 1:
+                session.rollback()
+                latest = self._load(session, run_id)
+                current = (latest.pending_decision or {}) if latest else {}
+                return {
+                    "resumed": False, "stale_review": True,
+                    "reason": "stale_decision_review",
+                    "current_decision_id": current.get("decision_id"),
+                }
+
+            session.add(HITLAction(
+                workspace_id=workspace_id, tenant_id=tenant_id, agent_id=agent_id,
+                action_type="goal_run_decision", platform="in_app",
+                params={"run_id": run_id, "decision": decision},
+                status=HITLActionStatus.PENDING.value, reason="Policy review refreshed", context_snapshot={"goal_id": run.get("goal_id"), "cursor": run.get("cursor"),
+                                  "decision_id": new_id, "decision_generation": new_generation},
+            ))
+            old_row = next(
+                (action for action in actions(HITLAction.status == HITLActionStatus.PENDING.value)
+                 if decision_for(action).get("decision_id") == old_id), None)
+            if old_row is not None:
+                session.execute(update(HITLAction).where(
+                    HITLAction.id == old_row.id, *conditions,
+                    HITLAction.status == HITLActionStatus.PENDING.value,
+                ).values(
+                    status=HITLActionStatus.EXPIRED.value,
+                ).execution_options(synchronize_session=False))
+            session.commit()
+            return {"resumed": False, "stale_review": True,
+                    "reason": "policy_review_changed", "current_decision_id": new_id}
 
     # ------------------------------------------------------------- HITL
 
@@ -1505,6 +1706,15 @@ class GoalRunService:
                 "run": run,
             }
 
+        policy_review = None
+        if approved:
+            policy_review = self._policy_review_for_decision(run_id, pending)
+            if pending.get("policy_review") is not None or policy_review is not None:
+                if not self._policy_review_matches(
+                        pending.get("policy_review"), policy_review):
+                    return self._refresh_policy_review(
+                        run_id, pending, policy_review)
+
         # Claim the exact pending-decision generation with one conditional
         # UPDATE. Two supervisors (or a retried request) can both read the
         # same pending decision; only the first may clear it, record an
@@ -1605,8 +1815,12 @@ class GoalRunService:
                     "run": self.get_run(run_id)}
         # human_approved lets a guardrail-forced hold replay its original
         # decision without the guardrail re-raising (the human approved it).
-        executed = await self.execute_decision(
-            run_id, {**pending, "human_approved": True})
+        approval = {**pending, "human_approved": True}
+        if policy_review is None:
+            executed = await self.execute_decision(run_id, approval)
+        else:
+            executed = await self.execute_decision(
+                run_id, approval, _cas_reviewed_policy=policy_review)
         return {"resumed": True, "approved": True, **executed}
 
     # -------------------------------------------------------- guardrails
