@@ -65,6 +65,8 @@ A supervisor can add a **Review note** and choose **Record review** on an eligib
 
 Expand **Read history** to see the original failed attempt. When both totals use the same currency and Atom can verify the amounts, the entry shows the bill total, order total, difference and unlinked line amount. **Unreconciled** describes that attempt, even after a later recheck succeeds. If figures are missing, compare the original records directly.
 
+For an unlinked line with source arithmetic, expand **Verify records** in that attempt to compare the bill, purchase order and receipt IDs with the original records. Check the recorded versions before relying on the amounts. **Version unavailable** means the attempt has no version for that record. Older attempts may have no saved references. Opening this list reads the saved attempt and does not fetch current Zoho data.
+
 Check the billing status on each [Zoho Inventory receipt](https://www.zoho.com/inventory/api/v1/purchasereceives/). A receipt can be fully received and only partly billed. For a whole-order comparison, Atom leaves partial billing for review even when the quantities add up.
 
 - **Billed** — Check that the receipt links to the bill you selected.
