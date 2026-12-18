@@ -7361,6 +7361,57 @@ _LATER_DRAFTING_COMMAND_RE = re.compile(
     r"(?:draft|write|compose|prepare|produce|create|generate)\b",
     re.IGNORECASE,
 )
+_DRAFT_REQUEST_RE = re.compile(
+    r"\b(?:draft|write|compose|prepare|produce|create|generate)\b",
+    re.IGNORECASE,
+)
+_NON_REVIEW_ASSESSMENT_RE = re.compile(
+    r"\b(?:assess|evaluate|classify|decide|determine|recommend|"
+    r"score|rank|triage)\b",
+    re.IGNORECASE,
+)
+_STATUS_REVIEW_RE = re.compile(
+    r"\b(?:need|needs|needed|needing|require|requires|required|requiring|"
+    r"pending|await|awaits|awaiting|for|under|subject\s+to|"
+    r"in\s+need\s+of)\s+"
+    r"(?:(?:a|an|the|some|any|further|additional|second|independent|"
+    r"careful|detailed|thorough|quick|brief|final|human|manual|"
+    r"managerial|legal|peer|prompt|timely)\s+){0,3}review\b"
+    r"|\breview\s+(?:is|are|was|were|remains?|looks?|seems?)\s+"
+    r"(?:still\s+)?(?:pending|required|needed|outstanding|necessary|"
+    r"optional|complete|completed|scheduled|underway)\b",
+    re.IGNORECASE,
+)
+_DELEGATED_REVIEW_RE = re.compile(
+    r"\b(?:ask|asks|asked|asking|request|requests|requested|requesting|"
+    r"seek|seeks|seeking|call|calls|calling|called|invite|invites|"
+    r"invited|inviting)\b"
+    r"(?:\s+[\w'’-]+){0,4}\s+for\s+(?:(?:a|an|the|some)\s+)?review\b"
+    r"|\b(?:request|requests|requested|requesting|seek|seeks|seeking|"
+    r"invite|invites|invited|inviting)\s+(?:(?:a|an|the|some)\s+)?"
+    r"review\b"
+    r"|\b(?:ask|asks|asked|asking|request|requests|requested|requesting|"
+    r"invite|invites|invited|inviting)\b(?:\s+[\w'’-]+){1,4}\s+to\s+"
+    r"review\b",
+    re.IGNORECASE,
+)
+
+
+def _draft_only_review_mentions(normalized: str) -> bool:
+    """Whether review appears only as a status or a delegated ask in a draft.
+
+    A drafting request can state that items need review and tell the drafted
+    text to request review without asking Atom to assess those items. Direct
+    assessment verbs, or a remaining request-shaped "review", keep the task a
+    review.
+    """
+    if _NON_REVIEW_ASSESSMENT_RE.search(normalized):
+        return False
+    if not _DRAFT_REQUEST_RE.search(normalized):
+        return False
+    residual = _STATUS_REVIEW_RE.sub(" ", normalized)
+    residual = _DELEGATED_REVIEW_RE.sub(" ", residual)
+    return not re.search(r"\breview\b", residual)
 
 
 def _assessment_request(text: str) -> bool:
@@ -7391,6 +7442,8 @@ def _assessment_request(text: str) -> bool:
                 and _LATER_DRAFTING_COMMAND_RE.search(later_text)):
             start, end = heading.span("review")
             return bool(re.search(pattern, normalized[:start] + normalized[end:]))
+    if _draft_only_review_mentions(normalized):
+        return False
     return True
 
 
