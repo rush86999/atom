@@ -444,13 +444,31 @@ def main() -> int:
             server.base + f"/api/assignments/{missing_run}/advance",
             json={"use_model": True, "deadline_seconds": 300}).json()
         report["scenarios"]["missing_invoice_recovery"] = recovered
+        supplied_round = _round(
+            {"rounds": supplied.get("continuation_rounds")},
+            "invoice_reconciliation")
         recovered_round = _round(recovered, "invoice_reconciliation")
+        adopted_round = next(
+            (item for item in (supplied_round, recovered_round)
+             if item and item.get("adoption_status") == "applied"),
+            recovered_round or supplied_round)
         _check(checks, "missing invoice recovery adopted",
-               bool(recovered_round) and recovered_round.get(
-                   "adoption_status") == "applied", recovered_round)
+               bool(adopted_round) and adopted_round.get(
+                   "adoption_status") == "applied", adopted_round)
         _check(checks, "missing invoice recovered value",
                str(_value(recovered, "invoice.reconcile")) == "270.00",
                _value(recovered, "invoice.reconcile"))
+        _check(checks, "missing invoice recovery completed",
+               _assignment(recovered).get("status") == "completed",
+               _assignment(recovered).get("status"))
+        reconciled_steps = [
+            step for step in _steps(recovered)
+            if step.get("adapter") == "invoice.reconcile"
+            and step.get("status") == "applied"
+        ]
+        _check(checks, "missing invoice reconciliation not duplicated",
+               len(reconciled_steps) == 1,
+               [step.get("step_id") for step in reconciled_steps])
 
         report["checks"] = checks
         report["ok"] = all(item["ok"] for item in checks)

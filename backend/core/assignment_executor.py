@@ -3898,6 +3898,12 @@ class AssignmentExecutor:
                 await self._record_applied_source_gap(
                     run_id, record, assignment, source_step, source_gap)
                 continue
+            if any(step.get("adapter") == "assignment.wait"
+                   and step.get("status") == "waiting"
+                   for step in assignment.get("steps") or []):
+                updated = self.lifecycle._retire_superseded_waits(run_id)
+                if updated is not None:
+                    continue
             task_authorization = str(
                 (record.get("task_revision") or {}).get("authorization")
                 or "read_only")

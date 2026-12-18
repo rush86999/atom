@@ -394,3 +394,186 @@ def business_requirement_views(
             "next_action": next_action,
         })
     return views
+
+
+def _exact_wait_text(value: Any) -> str:
+    return value if isinstance(value, str) and value.strip() else ""
+
+
+def _wait_reference_ids(step: Mapping[str, Any]) -> List[str]:
+    references: List[str] = []
+    for field in ("requires", "depends_on"):
+        raw = step.get(field)
+        if not isinstance(raw, (list, tuple)):
+            continue
+        for item in raw:
+            if isinstance(item, str) and item:
+                references.append(item)
+            elif isinstance(item, Mapping):
+                for key in ("step_id", "operation_id", "id"):
+                    value = item.get(key)
+                    if isinstance(value, str) and value:
+                        references.append(value)
+    return references
+
+
+def _wait_block_values(
+    step: Mapping[str, Any], waiting: Mapping[str, Any],
+) -> List[str]:
+    values: List[str] = []
+    inputs = step.get("inputs")
+    inputs = inputs if isinstance(inputs, Mapping) else {}
+    for source, keys in (
+        (waiting, ("blocks", "blocks_operation", "blocks_requirement",
+                   "blocks_requirement_id")),
+        (inputs, ("blocks_operation", "blocks_requirement",
+                  "blocks_requirement_id", "blocks")),
+    ):
+        for key in keys:
+            text = _exact_wait_text(source.get(key))
+            if text and text not in values:
+                values.append(text)
+    return values
+
+
+def retirable_wait_proofs(
+    assignment: Mapping[str, Any],
+    operations: Sequence[Mapping[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Waiting typed facts whose blocked business result is already proven.
+
+    The proof is recomputed from the supplied durable snapshot only: applied
+    verified receipts with a non-empty subject identity must satisfy exactly
+    one matching requirement, and no other step may depend on the wait. A wait
+    with an open gap, an accepted response, a non-waiting operation or missing
+    compiler binding is never eligible. This function is pure; the caller
+    retires the wait step and its recorded operation atomically under CAS.
+    """
+    steps = [
+        step for step in assignment.get("steps") or []
+        if isinstance(step, Mapping)
+    ]
+    operations_by_id: Dict[str, List[Mapping[str, Any]]] = {}
+    for operation in operations or []:
+        if not isinstance(operation, Mapping):
+            continue
+        operation_id = _exact_wait_text(operation.get("operation_id"))
+        if operation_id:
+            operations_by_id.setdefault(operation_id, []).append(operation)
+    requirements = [
+        requirement for requirement in
+        assignment.get("business_requirements") or []
+        if isinstance(requirement, Mapping)
+    ]
+    results = [
+        result for result in business_results_from_assignment(assignment)
+        if result.get("verified") is True and result.get("subject_identity")
+        and (result.get("verification") or {}).get("status") in (
+            "verified", "confirmed", "applied")
+    ]
+    proofs: List[Dict[str, Any]] = []
+    for step in steps:
+        if (str(step.get("adapter") or "") != "assignment.wait"
+                or str(step.get("status") or "") != "waiting"
+                or step.get("required") is False):
+            continue
+        step_id = _exact_wait_text(step.get("step_id"))
+        if not step_id:
+            continue
+        if step.get("gap_ids") or step.get("external_response"):
+            continue
+        pointer_ids = [
+            value for value in (
+                _exact_wait_text(step.get("operation_id")),
+                _exact_wait_text(step.get("wait_operation_id")),
+            ) if value
+        ]
+        if not pointer_ids or len(set(pointer_ids)) != 1:
+            continue
+        operation_id = pointer_ids[0]
+        operation_matches = operations_by_id.get(operation_id) or []
+        if len(operation_matches) != 1:
+            continue
+        operation = operation_matches[0]
+        if (str(operation.get("status") or "") != "waiting"
+                or str(operation.get("step_id") or "") != step_id
+                or str(operation.get("assignment_id") or "")
+                != str(assignment.get("assignment_id") or "")
+                or operation.get("adapter") not in (None, "assignment.wait")):
+            continue
+        waiting = operation.get("waiting")
+        if not isinstance(waiting, Mapping):
+            continue
+        if waiting.get("typed_binding") is not True or waiting != step.get("waiting"):
+            continue
+        if waiting.get("event") != "external_fact":
+            continue
+        correlation = _exact_wait_text(waiting.get("correlation_id"))
+        if not correlation:
+            continue
+        waiting_blocks = [
+            value for value in (
+                _exact_wait_text(waiting.get("blocks")),
+                _exact_wait_text(waiting.get("blocks_operation")),
+                _exact_wait_text(waiting.get("blocks_requirement")),
+                _exact_wait_text(waiting.get("blocks_requirement_id")),
+            ) if value
+        ]
+        if not waiting_blocks:
+            continue
+        block_values = _wait_block_values(step, waiting)
+        references = {step_id, operation_id}
+        if any(
+            references & set(_wait_reference_ids(other))
+            for other in steps
+            if _exact_wait_text(other.get("step_id")) != step_id
+        ):
+            continue
+        matching = []
+        for requirement in requirements:
+            operation_name = _exact_wait_text(requirement.get("operation"))
+            requirement_id = _exact_wait_text(
+                requirement.get("requirement_id"))
+            if (not operation_name or not requirement_id
+                    or not requirement.get("subject_identity")
+                    or (step.get("inputs") or {}).get("blocks_operation") != operation_name
+                    or _exact_wait_text(requirement.get("correlation_id"))
+                    != correlation):
+                continue
+            if not all(
+                value in (operation_name, requirement_id, requirement.get("label"))
+                for value in block_values
+            ):
+                continue
+            matching.append(requirement)
+        if len(matching) != 1:
+            continue
+        requirement = matching[0]
+        matching_results = [
+            result for result in results
+            if requirement_satisfied(requirement, [result])
+        ]
+        if len(matching_results) != 1:
+            continue
+        receipt = matching_results[0]
+        receipt_operations = operations_by_id.get(receipt.get("operation_id")) or []
+        if len(receipt_operations) != 1:
+            continue
+        receipt_operation = receipt_operations[0]
+        if (receipt_operation.get("status") != "applied"
+                or receipt_operation.get("assignment_id") != assignment.get("assignment_id")
+                or receipt_operation.get("step_id") != receipt.get("step_id")
+                or receipt_operation.get("adapter") != receipt.get("adapter")):
+            continue
+        proofs.append({
+            "step_id": step_id,
+            "operation_id": operation_id,
+            "requirement_id": str(
+                requirement.get("requirement_id") or ""),
+            "receipt_step_id": str(receipt.get("step_id") or ""),
+            "receipt_operation_id": str(receipt.get("operation_id") or ""),
+            "correlation_id": correlation,
+            "blocked_operation": str(requirement.get("operation") or ""),
+            "blocks": sorted(set(block_values)),
+        })
+    return proofs
