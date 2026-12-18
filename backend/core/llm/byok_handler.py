@@ -11975,8 +11975,12 @@ class BYOKHandler:
                     _pin_journal["authority"] = _pin_authority_provenance
                 record_capability_decision(_pin_journal)
                 if not _pin_decision["eligible"]:
+                    # Eligibility refusal: publish the existing typed
+                    # no_suitable_configured_model code so the strict-pin
+                    # wrapper can retain this reason (separate from a
+                    # transport/provider failure) without reading prose.
                     set_routing_error(
-                        "pin_failed",
+                        "no_suitable_configured_model",
                         "the qualification pin does not meet the workload "
                         "capability contract")
                     raise NoSuitableConfiguredModelError(

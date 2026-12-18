@@ -1,5 +1,7 @@
 import {
     parseProviderCheckResponse,
+    parseStarterCheckResponse,
+    STARTER_CHECK_COPY,
     starterRecoveryModel,
     type StarterCheckResult,
 } from "../provider-checks";
@@ -127,6 +129,62 @@ describe("parseProviderCheckResponse starter alternatives", () => {
         expect(configured).not.toHaveProperty("starterSuggestion");
         expect(configured).not.toHaveProperty("starterAlternative");
         expect(configured.models).toEqual(["model-a", "model-c"]);
+    });
+});
+
+describe("parseStarterCheckResponse capability eligibility refusal", () => {
+    it("maps not_eligible to a distinct actionable result and copy", () => {
+        const result = parseStarterCheckResponse(
+            false,
+            "openai",
+            "model-a",
+            {
+                success: false,
+                data: {
+                    status: "not_eligible",
+                    passed: false,
+                    provider: "openai",
+                    model: "model-a",
+                },
+                message: "internal eligibility detail",
+            }
+        );
+
+        expect(result).toEqual({
+            kind: "not_eligible",
+            provider: "openai",
+            model: "model-a",
+        });
+        expect(STARTER_CHECK_COPY.not_eligible).not.toEqual(
+            STARTER_CHECK_COPY.unavailable
+        );
+        expect(STARTER_CHECK_COPY.not_eligible.description).toContain(
+            "different model"
+        );
+        expect(STARTER_CHECK_COPY.not_eligible.description).not.toContain(
+            "internal eligibility detail"
+        );
+    });
+
+    it("does not infer eligibility from unavailable or message prose", () => {
+        const result = parseStarterCheckResponse(
+            false,
+            "openai",
+            "model-a",
+            {
+                success: false,
+                data: {
+                    status: "unavailable",
+                    passed: false,
+                    provider: "openai",
+                    model: "model-a",
+                },
+                message: "workload capability contract",
+            }
+        );
+
+        expect(result.kind).toBe("unavailable");
+        expect(result.kind).not.toBe("not_eligible");
     });
 });
 

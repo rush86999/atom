@@ -1975,6 +1975,11 @@ _STARTER_STATUS_TIMEOUT = "timeout"
 # model on the same provider may succeed, so the UI must not claim the
 # provider is unreachable.
 _STARTER_STATUS_MALFORMED_RESPONSE = "malformed_response"
+# The exact pinned model was refused before inference because it does not
+# meet the workload capability contract (an eligibility refusal, not a
+# connection/provider problem). Distinct fixed public outcome so onboarding
+# can direct the owner to choose another model.
+_STARTER_STATUS_NOT_ELIGIBLE = "not_eligible"
 
 # The explicit starter check must answer promptly even if the provider is
 # still warming up. This bounds only this request; it does not promise that
@@ -2027,6 +2032,28 @@ def _starter_malformed_response(
         error = provenance.get("error")
         if isinstance(error, dict) and error.get(
                 "code") == "malformed_structured_output":
+            return True
+    return False
+
+
+def _starter_not_eligible(
+    failure_capture: Any, provenance: Any
+) -> bool:
+    """Whether THIS call proved a workload capability eligibility refusal.
+
+    Only the handler's existing typed no_suitable_configured_model signal
+    counts (in the caller-owned failure capture or call-local routing
+    attribution). Prose/message text is never inspected, and an ordinary
+    transport or availability failure cannot produce this code. No provider
+    content is read or returned.
+    """
+    if isinstance(failure_capture, dict) and failure_capture.get(
+            "kind") == "no_suitable_configured_model":
+        return True
+    if isinstance(provenance, dict):
+        error = provenance.get("error")
+        if isinstance(error, dict) and error.get(
+                "code") == "no_suitable_configured_model":
             return True
     return False
 
@@ -2169,6 +2196,18 @@ async def starter_model_check(
                     "The provider answered, but the selected model returned "
                     "malformed structured output for the fixed sample. "
                     "Choose a different model and try again."
+                ),
+            )
+        if _starter_not_eligible(failure_capture, capture):
+            return _starter_check_response(
+                status=_STARTER_STATUS_NOT_ELIGIBLE,
+                provider_id=provider_id,
+                model=model,
+                passed=False,
+                message=(
+                    "The selected model does not meet the eligibility "
+                    "requirements for this sample; no inference request was "
+                    "sent. Choose a different model and try again."
                 ),
             )
         return _starter_check_response(
