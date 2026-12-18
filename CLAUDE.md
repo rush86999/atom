@@ -557,21 +557,20 @@ curl http://localhost:8000/health/live    # /health/ready, /health/metrics
 
 # Cognitive tiers / GraphRAG / Intent + Fleet
 python -c "from core.llm.cognitive_tier_system import CognitiveClassifier; print(CognitiveClassifier().classify('hello'))"
-curl -X POST "/api/v1/graph/search/local" -d '{"query": "Project Alpha", "depth": 2}'
-curl -X POST "/api/v1/agent/route" -d '{"request": "Analyze sales data"}'
 
 # Playwright / DB / Git / Logs
 playwright install chromium
-alembic upgrade head
 git status
 tail -f logs/atom.log
 
 # E2E / Personal Edition
-cd backend/tests/e2e_ui && ./scripts/start-e2e-env.sh && pytest backend/tests/e2e_ui/ -v -n 4
+./scripts/start-e2e-env.sh && pytest backend/tests/e2e_ui/ -v -n 4
 # docker compose -f docker-compose-personal.yml up -d
 # docker compose -f docker-compose-personal.yml logs -f
 # docker compose -f docker-compose-personal.yml down
 ```
+
+For PostgreSQL setup and migration — including the separate empty-database and existing-database paths and multiple heads — see the [Deployment Runbook](docs/deployment/DEPLOYMENT_RUNBOOK.md).
 
 ```javascript
 // Canvas state (browser console)
