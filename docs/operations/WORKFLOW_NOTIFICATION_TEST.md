@@ -28,7 +28,9 @@ An `unavailable` email channel means deployment opt-in is off. For `not_configur
 
 ## Verify saved preferences after restart
 
-For workflows saved in the database, Atom stores alert preferences alongside the workflow configuration. The test and background notifier read those saved preferences. Workflows without a database record can still use process-local settings. Those preferences do not survive restart.
+For workflows saved in the database, Atom stores alert preferences alongside the workflow configuration. The test and background notifier read those saved preferences. For workflows saved only in the catalogue, Atom stores preferences separately for each user and workspace. A scheduled run uses the identity recorded when the run was created. Configure alerts with the account that schedules the work. A colleague sharing the same workflow can choose different recipients.
+
+To verify a shared catalogue workflow, save different preferences with two accounts. Restart Atom and read the settings with each account. For a delivery check, use a one-time schedule with a local test inbox. Confirm the inbox receives one message for the scheduling account and none for the other account. Restart again and check for duplicates.
 
 The full app mounts the settings API at `/api/notification-settings/api/notifications/{workflow_id}`. Use the workflow owner’s account. Read the current settings with GET before replacing them with PUT. Include the complete set of intended preferences, since omitted fields take their defaults. Pause alerts have their own `notify_on_pause` option.
 

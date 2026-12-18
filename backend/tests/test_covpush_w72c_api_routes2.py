@@ -866,6 +866,109 @@ class TestNotificationSettingsRoutes:
             resp = client.get("/api/notifications/wf-1")
         assert resp.status_code == 404
 
+    def test_get_settings_file_only_visible_workflow(self, client):
+        session = MagicMock()
+        session_cls = MagicMock()
+        session_cls.return_value = session
+        user = MagicMock()
+        session.query.side_effect = [
+            _chain(first_return=None),
+            _chain(first_return=user),
+        ]
+        settings = MagicMock()
+        settings.to_dict.return_value = {"enabled": True, "slack_channel": "#ops"}
+        with patch("core.database.SessionLocal", session_cls), \
+                patch("core.models.Workflow", MagicMock()), \
+                patch("core.models.User", MagicMock()), \
+                patch("core.workflow_endpoints._find_visible_workflow",
+                      return_value=True) as find_visible, \
+                patch("core.workflow_endpoints._caller_scope",
+                      return_value="scope") as caller_scope, \
+                patch("core.workflow_notifier.catalog_notification_settings",
+                      return_value=settings) as catalog:
+            resp = client.get("/api/notifications/wf-1")
+        assert resp.status_code == 200
+        assert resp.json()["data"]["slack_channel"] == "#ops"
+        find_visible.assert_called_once()
+        caller_scope.assert_called()
+        catalog.assert_called_once_with(user, "wf-1", settings=None)
+        session.commit.assert_not_called()
+        session.close.assert_called()
+
+    def test_get_settings_file_only_invisible_workflow(self, client):
+        session = MagicMock()
+        session_cls = MagicMock()
+        session_cls.return_value = session
+        session.query.return_value = _chain(first_return=None)
+        with patch("core.database.SessionLocal", session_cls), \
+                patch("core.models.Workflow", MagicMock()), \
+                patch("core.models.User", MagicMock()), \
+                patch("core.workflow_endpoints._find_visible_workflow",
+                      return_value=None), \
+                patch("core.workflow_notifier.catalog_notification_settings") as catalog:
+            resp = client.get("/api/notifications/wf-1")
+        assert resp.status_code == 404
+        catalog.assert_not_called()
+        session.close.assert_called()
+
+    def test_get_settings_file_only_scope_mismatch(self, client):
+        session = MagicMock()
+        session_cls = MagicMock()
+        session_cls.return_value = session
+        user = MagicMock()
+        session.query.side_effect = [
+            _chain(first_return=None),
+            _chain(first_return=user),
+        ]
+
+        def _scope(obj):
+            return "db-scope" if obj is user else "caller-scope"
+
+        with patch("core.database.SessionLocal", session_cls), \
+                patch("core.models.Workflow", MagicMock()), \
+                patch("core.models.User", MagicMock()), \
+                patch("core.workflow_endpoints._find_visible_workflow",
+                      return_value=True), \
+                patch("core.workflow_endpoints._caller_scope",
+                      side_effect=_scope), \
+                patch("core.workflow_notifier.catalog_notification_settings") as catalog:
+            resp = client.get("/api/notifications/wf-1")
+        assert resp.status_code == 404
+        catalog.assert_not_called()
+        session.commit.assert_not_called()
+        session.close.assert_called()
+
+    def test_update_settings_file_only_visible_workflow(self, client):
+        session = MagicMock()
+        session_cls = MagicMock()
+        session_cls.return_value = session
+        user = MagicMock()
+        session.query.side_effect = [
+            _chain(first_return=None),
+            _chain(first_return=user),
+        ]
+        result = MagicMock()
+        result.to_dict.return_value = {"enabled": True}
+        with patch("core.database.SessionLocal", session_cls), \
+                patch("core.models.Workflow", MagicMock()), \
+                patch("core.models.User", MagicMock()), \
+                patch("core.workflow_endpoints._find_visible_workflow",
+                      return_value=True), \
+                patch("core.workflow_endpoints._caller_scope",
+                      return_value="scope"), \
+                patch("core.workflow_notifier.catalog_notification_settings",
+                      return_value=result) as catalog:
+            resp = client.put(
+                "/api/notifications/wf-1", json={"enabled": True}
+            )
+        assert resp.status_code == 200
+        assert catalog.call_count == 1
+        args, kwargs = catalog.call_args
+        assert args == (user, "wf-1")
+        assert kwargs["settings"] is not None
+        session.commit.assert_called_once()
+        session.close.assert_called()
+
     def test_update_settings_success(self, client):
         session = MagicMock()
         session_cls = MagicMock()
