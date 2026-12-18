@@ -356,6 +356,8 @@ ATOM_SKILL_INJECTION_ENABLED=true        # prompt-time skill auto-injection (C)
 ATOM_TOOL_CACHE_ENABLED=true             # read-only tool-result memoization (H)
 ATOM_TOOL_CACHE_TTL=30                   # cache TTL seconds (H)
 
+```
+
 ## Tool Planner Routing & Evidence Stack (Sep 13–15 2026)
 
 `core/chat_tool_planner.py` + `integrations/chat_orchestrator.py`: the
@@ -373,6 +375,7 @@ Deterministic extractors gate; the LLM decides; deterministic floors
 correct when evidence contradicts the choice. Full design, invariants and
 test batteries: `docs/architecture/TOOL_PLANNER_ROUTING.md`.
 
+```bash
 # Chat turn latency budget (R90, Sep 10 2026) — MUST stay below the chat
 # surface's client timeout (frontend-nextjs hooks/chat/useChatInterface.ts
 # sends timeout: 120000). Bounds the ENTIRE reply leg (stream attempt +
