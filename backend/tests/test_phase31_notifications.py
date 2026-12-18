@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import unittest
@@ -8,11 +9,12 @@ sys.path.append(os.getcwd())
 from core.workflow_notifier import (
     NotificationSettings,
     WorkflowNotifier,
+    catalog_notification_settings,
     get_notification_settings,
     set_notification_settings,
 )
-from core.models import Workflow
-from tests.test_oracle_mini_app_host_mutations import host, TENANT, USER
+from core.models import User, Workflow, WorkflowExecution
+from tests.test_oracle_mini_app_host_mutations import host, TENANT, USER, WORKSPACE
 
 
 def test_workflow_settings_persist(host):
@@ -37,6 +39,105 @@ def test_workflow_settings_persist(host):
         settings = get_notification_settings("wf-alert")
         assert settings.enabled is False
         assert settings.notify_on_pause is False
+
+
+def test_catalog_notification_settings_persist_and_isolate(host):
+    with host.Session() as db:
+        user = db.query(User).filter(User.id == USER).first()
+        assert user is not None
+        user.notification_preferences = {
+            "sibling": {"keep": True},
+            "workflow_alerts": {"existing": {"enabled": False}},
+        }
+        db.commit()
+
+    with host.Session() as db:
+        user = db.query(User).filter(User.id == USER).first()
+        assert user is not None
+        saved = catalog_notification_settings(
+            user,
+            "wf-catalog",
+            settings=NotificationSettings(enabled=False, notify_on_pause=False),
+        )
+        assert saved.enabled is False
+        assert saved.notify_on_pause is False
+        db.commit()
+
+    with host.Session() as db:
+        user = db.query(User).filter(User.id == USER).first()
+        assert user is not None
+        key = json.dumps([
+            str(user.tenant_id or "default"),
+            str(user.workspace_id or "default"),
+            "wf-catalog",
+        ])
+        assert user.notification_preferences["sibling"] == {"keep": True}
+        assert user.notification_preferences["workflow_alerts"]["existing"] == {
+            "enabled": False
+        }
+        stored = user.notification_preferences["workflow_alerts"][key]
+        assert stored["enabled"] is False
+        assert stored["notify_on_pause"] is False
+        loaded = catalog_notification_settings(user, "wf-catalog")
+        assert loaded.enabled is False
+        assert loaded.notify_on_pause is False
+        defaulted = catalog_notification_settings(user, "wf-other")
+        assert defaulted.to_dict() == NotificationSettings().to_dict()
+
+
+def test_catalog_notification_settings_execution_mismatch(host):
+    workflow_id = "wf-catalog-exec"
+    execution_id = "exec-catalog"
+    with host.Session() as db:
+        user = db.query(User).filter(User.id == USER).first()
+        assert user is not None
+        saved = catalog_notification_settings(
+            user,
+            workflow_id,
+            settings=NotificationSettings(enabled=True, notify_on_pause=False),
+        )
+        assert saved.enabled is True
+        assert saved.notify_on_pause is False
+        db.add(
+            WorkflowExecution(
+                execution_id=execution_id,
+                workflow_id=workflow_id,
+                tenant_id=TENANT,
+                user_id=USER,
+                owner_id=USER,
+                input_data=json.dumps({
+                    "_atom_execution_scope": {
+                        "tenant_id": TENANT,
+                        "user_id": USER,
+                        "workspace_id": WORKSPACE,
+                    }
+                }),
+            )
+        )
+        db.commit()
+
+    settings = get_notification_settings(workflow_id, execution_id=execution_id)
+    assert settings.enabled is True
+    assert settings.notify_on_pause is False
+
+    with host.Session() as db:
+        execution = (
+            db.query(WorkflowExecution)
+            .filter(WorkflowExecution.execution_id == execution_id)
+            .first()
+        )
+        assert execution is not None
+        execution.input_data = json.dumps({
+            "_atom_execution_scope": {
+                "tenant_id": TENANT,
+                "user_id": USER,
+                "workspace_id": f"{WORKSPACE}-mismatch",
+            }
+        })
+        db.commit()
+
+    settings = get_notification_settings(workflow_id, execution_id=execution_id)
+    assert settings.enabled is False
 
 
 def test_workflow_settings_malformed_enabled_disables(host):

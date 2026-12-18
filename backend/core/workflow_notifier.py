@@ -94,7 +94,65 @@ def _write_workflow_settings(workflow, settings: NotificationSettings):
     config["workflow_notification_settings"] = settings.to_dict()
     workflow.configuration = config
 
-def get_notification_settings(workflow_id: str, *, workflow=None) -> NotificationSettings:
+def catalog_notification_settings(
+    user,
+    workflow_id: str,
+    *,
+    settings: Optional[NotificationSettings] = None,
+) -> NotificationSettings:
+    """Read or save user-scoped catalog notification settings."""
+    import json
+    from types import SimpleNamespace
+
+    key = json.dumps([
+        str(user.tenant_id or "default"),
+        str(user.workspace_id or "default"),
+        str(workflow_id),
+    ])
+    prefs = user.notification_preferences
+    if prefs is None:
+        prefs = {}
+    elif not isinstance(prefs, dict):
+        raise TypeError("notification_preferences")
+    alerts = prefs.get("workflow_alerts")
+
+    if settings is not None:
+        payload = settings.to_dict()
+        validated = _read_workflow_settings(
+            SimpleNamespace(
+                configuration={"workflow_notification_settings": payload}
+            )
+        )
+        if alerts is None:
+            alerts = {}
+        elif not isinstance(alerts, dict):
+            raise TypeError("workflow_alerts")
+        new_prefs = dict(prefs)
+        new_alerts = dict(alerts)
+        new_alerts[key] = payload
+        new_prefs["workflow_alerts"] = new_alerts
+        user.notification_preferences = new_prefs
+        return validated
+
+    if alerts is None:
+        return NotificationSettings()
+    if not isinstance(alerts, dict):
+        raise TypeError("workflow_alerts")
+    if key not in alerts:
+        return NotificationSettings()
+    return _read_workflow_settings(
+        SimpleNamespace(
+            configuration={"workflow_notification_settings": alerts[key]}
+        )
+    )
+
+
+def get_notification_settings(
+    workflow_id: str,
+    *,
+    workflow=None,
+    execution_id: Optional[str] = None,
+) -> NotificationSettings:
     """Get notification settings for a workflow, or default if not set"""
     try:
         if workflow is not None:
@@ -105,6 +163,60 @@ def get_notification_settings(workflow_id: str, *, workflow=None) -> Notificatio
             workflow = db.query(Workflow).filter(Workflow.id == workflow_id).first()
             if workflow is not None:
                 return _read_workflow_settings(workflow)
+            if execution_id is not None:
+                from core.models import WorkflowExecution
+
+                execution = (
+                    db.query(WorkflowExecution)
+                    .filter(
+                        WorkflowExecution.execution_id == execution_id,
+                        WorkflowExecution.workflow_id == workflow_id,
+                    )
+                    .first()
+                )
+                if execution is not None:
+                    import json
+                    from core.models import User
+                    from core.execution_state_manager import frozen_execution_identity
+
+                    identity = frozen_execution_identity(
+                        json.loads(execution.input_data)
+                    )
+                    tenant_id = identity.get("tenant_id")
+                    workspace_id = identity.get("workspace_id")
+                    user_id = identity.get("user_id")
+
+                    if (
+                        tenant_id is None
+                        or not str(tenant_id).strip()
+                        or workspace_id is None
+                        or not str(workspace_id).strip()
+                        or user_id is None
+                        or not str(user_id).strip()
+                    ):
+                        return NotificationSettings(enabled=False)
+
+                    tenant_key = str(tenant_id or "default")
+                    workspace_key = str(workspace_id or "default")
+                    user_key = str(user_id)
+                    row_tenant = getattr(execution, "tenant_id", None)
+                    row_user = getattr(execution, "user_id", None)
+                    row_owner = getattr(execution, "owner_id", None)
+                    if str(row_tenant or "default") != tenant_key:
+                        return NotificationSettings(enabled=False)
+                    if str(row_user) != user_key:
+                        return NotificationSettings(enabled=False)
+                    if str(row_owner) != user_key:
+                        return NotificationSettings(enabled=False)
+
+                    user = db.query(User).filter(User.id == user_id).first()
+                    if user is None:
+                        return NotificationSettings(enabled=False)
+                    if str(user.tenant_id or "default") != tenant_key:
+                        return NotificationSettings(enabled=False)
+                    if str(user.workspace_id or "default") != workspace_key:
+                        return NotificationSettings(enabled=False)
+                    return catalog_notification_settings(user, workflow_id)
     except Exception as exc:
         logger.error(
             "Failed to get notification settings for workflow %s: %s",
@@ -171,7 +283,7 @@ class WorkflowNotifier:
         settings: Optional[NotificationSettings] = None
     ) -> Dict[str, str]:
         """Send notification when a workflow completes successfully"""
-        settings = settings or get_notification_settings(workflow_id)
+        settings = settings or get_notification_settings(workflow_id, execution_id=execution_id)
         notification_results: Dict[str, str] = {}
 
         if not settings.enabled or not settings.notify_on_success:
@@ -219,7 +331,7 @@ class WorkflowNotifier:
         settings: Optional[NotificationSettings] = None
     ):
         """Send notification when a workflow fails"""
-        settings = settings or get_notification_settings(workflow_id)
+        settings = settings or get_notification_settings(workflow_id, execution_id=execution_id)
         
         if not settings.enabled or not settings.notify_on_failure:
             logger.info(f"Failure notifications disabled for workflow {workflow_id}")
@@ -272,7 +384,7 @@ class WorkflowNotifier:
         Fired for missing-input pauses and for trust-policy/governance denials
         where an agent is not autonomous enough to proceed unreviewed.
         """
-        settings = settings or get_notification_settings(workflow_id)
+        settings = settings or get_notification_settings(workflow_id, execution_id=execution_id)
 
         if not settings.enabled or not settings.notify_on_pause:
             logger.info(f"Pause notifications disabled for workflow {workflow_id}")

@@ -55,6 +55,30 @@ def _workflow_settings(workflow_id: str, current_user: User, settings=None):
         if is_write and dialect == "postgresql":
             query = query.with_for_update()
         _wf = query.first()
+        if _wf is None:
+            from core.workflow_endpoints import _find_visible_workflow, _caller_scope
+
+            caller_user_id = getattr(current_user, "id", None)
+            if not caller_user_id or not _find_visible_workflow(
+                workflow_id, current_user
+            ):
+                raise router.not_found_error("Workflow", workflow_id)
+            from core.models import User as _User
+
+            user_query = _db.query(_User).filter(_User.id == caller_user_id)
+            if is_write and dialect == "postgresql":
+                user_query = user_query.with_for_update()
+            _user = user_query.first()
+            if _user is None or _caller_scope(_user) != _caller_scope(current_user):
+                raise router.not_found_error("Workflow", workflow_id)
+            from core.workflow_notifier import catalog_notification_settings
+
+            result = catalog_notification_settings(
+                _user, workflow_id, settings=settings
+            )
+            if is_write:
+                _db.commit()
+            return result
         user_tenant = getattr(current_user, "tenant_id", None)
         user_id = getattr(current_user, "id", None)
         owner_mismatch = (
