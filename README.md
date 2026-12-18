@@ -27,10 +27,13 @@ without a generative AI model, API key or connected account. Atom saves the
 sample spreadsheet and assignment in your workspace. Nothing is emailed.
 
 You’ll need Git, Make, Python **3.11–3.13** (3.11 recommended), Node.js **20.9+**,
-and npm. Setup downloads dependencies. After setup, the sample quote can
-complete offline with an empty embedding cache. For that setup, start Atom with
-`HF_HUB_OFFLINE=1 make dev`. Document vector search needs local embedding files,
-which Atom may download when network access is available.
+and npm. On Intel macOS use Python 3.11 or 3.12: torch Intel wheels end at 2.4.1
+and do not cover CPython 3.13. On Apple Silicon, Python 3.13 requires a native
+arm64 interpreter, not x86_64 under Rosetta. Setup downloads dependencies. After
+setup, the sample quote can complete offline with an empty embedding cache. For
+that setup, start Atom with `HF_HUB_OFFLINE=1 make dev`. Document vector search
+needs local embedding files, which Atom may download when network access is
+available.
 
 ~~~bash
 git clone https://github.com/rush86999/atom.git

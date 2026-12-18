@@ -56,8 +56,22 @@ elif [ -n "${PYTHON:-}" ] && command -v "$PYTHON" >/dev/null 2>&1; then
 else
     PY_BIN="python3"
 fi
+# Intel macOS has no torch wheel for CPython 3.13: torch's macOS x86_64 wheels
+# end at 2.4.1 and cover CPython through 3.12. Ask the selected interpreter for
+# its own architecture (platform.machine()) so an x86_64 Python running under
+# Rosetta on Apple Silicon is also rejected; native arm64 3.13 stays supported.
 PY_VERSION=$("$PY_BIN" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
 if "$PY_BIN" -c 'import sys; assert (3,11) <= sys.version_info[:2] <= (3,13)' 2>/dev/null; then
+    PY_PLATFORM=$("$PY_BIN" -c 'import platform, sys; print(sys.platform, platform.machine().lower())')
+    if [ "$PY_PLATFORM" = "darwin x86_64" ] && [ "$PY_VERSION" = "3.13" ]; then
+        echo "❌ Python 3.13 on Darwin x86_64 is not supported (found $PY_VERSION via $PY_BIN)."
+        echo "   torch 2.x Intel macOS wheels end at 2.4.1 and cover CPython only through 3.12."
+        echo "   Use Python 3.11 or 3.12. Create the venv and re-run:"
+        echo "     python3.12 -m venv backend/venv && bash scripts/quickstart.sh"
+        echo "   (or select one explicitly: PYTHON=python3.12 bash scripts/quickstart.sh)"
+        echo "   On Apple Silicon, use a native arm64 Python 3.13 (not Rosetta)."
+        exit 1
+    fi
     echo "✅ Python $PY_VERSION ($PY_BIN)"
     if [ "$CHECK_PYTHON_ONLY" -eq 1 ]; then
         exit 0

@@ -69,12 +69,17 @@ command -v python3.11
 PYTHON=python3.11 bash scripts/quickstart.sh --check-python
 ```
 
-The current repository guard accepts Python 3.11–3.13. With an available named interpreter, check mode selects it and exits before
-dependency, virtual-environment or configuration work. Read the printed
-interpreter: if the requested executable is unavailable, current selection can
-fall back to an existing environment/system interpreter. An actual setup uses an existing `backend/venv` first, so
-verify that environment too or use a fresh checkout; do not assume the check
-silently replaces it.
+The current repository guard accepts Python 3.11–3.13, except Python 3.13 on
+Darwin x86_64 (including an x86_64 interpreter running under Rosetta on Apple
+Silicon): torch Intel macOS wheels end at 2.4.1 and cover CPython only through
+3.12. Use Python 3.11 or 3.12 there, or a native arm64 interpreter for Python
+3.13 on Apple Silicon. The guard reads the interpreter's architecture via
+`platform.machine()`. With an available named interpreter, check mode selects
+it and exits before dependency, virtual-environment or configuration work. Read
+the printed interpreter: if the requested executable is unavailable, current
+selection can fall back to an existing environment/system interpreter. An
+actual setup uses an existing `backend/venv` first, so verify that environment
+too or use a fresh checkout; do not assume the check silently replaces it.
 
 For the actual setup:
 

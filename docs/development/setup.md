@@ -6,6 +6,9 @@
 
 ### Prerequisites
 - **Python 3.11–3.13** (3.11 recommended, Python 3.14 unsupported)
+  - **Intel macOS (Darwin x86_64):** use Python 3.11 or 3.12. torch Intel
+    wheels end at 2.4.1 and do not cover CPython 3.13. On Apple Silicon, Python
+    3.13 requires a native arm64 interpreter, not Rosetta.
 - **Node.js 20.9 or newer**
 - **npm, Git, Make** available on your command line
 
@@ -20,8 +23,10 @@ PYTHON=python3.11 make setup
 ```
 
 Use `PYTHON=python3.12` or `PYTHON=python3.13` if that is your installed
-supported interpreter. Setup creates `backend/venv`, installs backend and
-frontend dependencies, and generates local environment files when missing.
+supported interpreter (Intel macOS and x86_64 Python under Rosetta support only
+3.11 or 3.12; native Apple Silicon also supports 3.13). Setup creates
+`backend/venv`, installs backend and frontend dependencies, and generates local
+environment files when missing.
 
 #### Option 1: Makefile (Recommended)
 
