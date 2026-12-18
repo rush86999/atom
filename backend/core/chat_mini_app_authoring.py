@@ -451,8 +451,8 @@ async def _author_logic(llm_service: Any, app_id: str, name: str, kind: Optional
 
 async def _resolve_app(user_id: str, message: str, canvas_id: Optional[str]) -> Optional[Dict[str, Any]]:
     """Find the app a publish/install/status ask refers to: explicit app_id in
-    the message, else the app whose blueprint hosts this canvas, else the
-    user's most recent app."""
+    the message, else the app bound to the selected canvas (an owned blueprint
+    or an installed instance), else the user's most recent app."""
     import re as _re
 
     from tools.mini_app_tool import mini_app_list
@@ -470,6 +470,33 @@ async def _resolve_app(user_id: str, message: str, canvas_id: Optional[str]) -> 
         for a in apps:
             if a.get("blueprint_canvas_id") == canvas_id:
                 return a
+        # An installed instance canvas carries its app binding in mini_app_id.
+        # Resolve it through the same canvas-authority gate as the public
+        # tools, and never fall back to another app when that target is
+        # unavailable (missing, deleted, unauthorized, or unlisted).
+        from core.canvas_authority import (
+            CanvasAuthorityError,
+            require_active_actor,
+            require_canvas_active,
+            require_canvas_read,
+        )
+        from core.database import get_db_session
+        from core.models import Canvas
+
+        with get_db_session() as db:
+            canvas = db.query(Canvas).filter(Canvas.id == canvas_id).first()
+            if canvas is not None and canvas.mini_app_id:
+                try:
+                    actor = require_active_actor(db, str(user_id))
+                    require_canvas_read(db, canvas_id, actor)
+                    require_canvas_active(db, canvas_id)
+                except CanvasAuthorityError:
+                    return None
+                bound_app_id = str(canvas.mini_app_id)
+                for a in apps:
+                    if str(a.get("id", "")) == bound_app_id:
+                        return a
+                return None
     return apps[0]
 
 

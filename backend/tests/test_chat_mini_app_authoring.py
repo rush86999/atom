@@ -684,3 +684,123 @@ async def test_starter_draft_retains_owner_acceptance_cases(patched_db, monkeypa
         draft = db.query(MiniApp).filter_by(created_by=user_id).one()
         assert draft.status == "draft"
         assert draft.manifest["tests"] == cases
+
+
+async def _make_published_instance(user_id, name, kind):
+    from tools.mini_app_tool import (
+        mini_app_install, mini_app_publish, mini_app_scaffold,
+    )
+
+    ctx = {"user_id": user_id}
+    scaffold = await mini_app_scaffold(
+        {
+            "name": name,
+            "declared_scopes": ["canvas_render", "canvas_get_state"],
+            "dependencies": [],
+            "spec": {"canvas_type": kind},
+        },
+        ctx,
+    )
+    assert scaffold["success"], scaffold
+    published = await mini_app_publish({"app_id": scaffold["app_id"]}, ctx)
+    assert published["success"], published
+    installed = await mini_app_install({"app_id": scaffold["app_id"]}, ctx)
+    assert installed["success"], installed
+    return scaffold["app_id"], scaffold["canvas_id"], installed["canvas_id"]
+
+
+class TestInstalledCanvasBinding:
+    @pytest.mark.asyncio
+    async def test_status_uses_selected_installed_app(self, patched_db, monkeypatch):
+        def _no_runtime(*a, **k):
+            raise RuntimeError("Firecracker not provisioned (test)")
+
+        monkeypatch.setattr("core.mini_app_runtime.get_miniapp_runtime", _no_runtime)
+        user = _uid()
+        _seed_actor(user)
+        alpha_id, alpha_bp, alpha_instance = await _make_published_instance(
+            user, "Inventory Alpha", "inventory",
+        )
+        _beta_id, _beta_bp, beta_instance = await _make_published_instance(
+            user, "Training Beta", "training",
+        )
+
+        for expected_name, instance in (
+            ("Inventory Alpha", alpha_instance),
+            ("Training Beta", beta_instance),
+        ):
+            res = await try_handle(
+                "Show the status of this mini-app.", [], user, None,
+                {"canvas_id": instance},
+            )
+            assert res is not None and res["success"] is True
+            assert f"App '{expected_name}'" in res["message"]
+
+        # Explicit app-ID selection still wins over the active canvas.
+        res = await try_handle(
+            f"Show the status of mini-app {alpha_id}", [], user, None,
+            {"canvas_id": beta_instance},
+        )
+        assert res is not None and "App 'Inventory Alpha'" in res["message"]
+
+        # An owned blueprint canvas still resolves to its own app.
+        res = await try_handle(
+            "Show the status of this mini-app.", [], user, None,
+            {"canvas_id": alpha_bp},
+        )
+        assert res is not None and "App 'Inventory Alpha'" in res["message"]
+
+        # Unanchored top-level chat keeps the most-recent-app fallback.
+        from tools.mini_app_tool import mini_app_list
+
+        listing = await mini_app_list({}, {"user_id": user})
+        expected_recent = listing["apps"][0]["name"]
+        res = await try_handle(
+            "Show the status of this mini-app.", [], user, None, None,
+        )
+        assert res is not None and f"App '{expected_recent}'" in res["message"]
+
+    @pytest.mark.asyncio
+    async def test_unavailable_installed_target_does_not_fallback(
+        self, patched_db, monkeypatch,
+    ):
+        def _no_runtime(*a, **k):
+            raise RuntimeError("Firecracker not provisioned (test)")
+
+        monkeypatch.setattr("core.mini_app_runtime.get_miniapp_runtime", _no_runtime)
+        owner = _uid()
+        _seed_actor(owner)
+        other = _uid("other")
+        _seed_actor(other)
+        _alpha_id, _alpha_bp, alpha_instance = await _make_published_instance(
+            owner, "Inventory Alpha", "inventory",
+        )
+        await _make_published_instance(owner, "Training Beta", "training")
+        _other_id, _other_bp, other_instance = await _make_published_instance(
+            other, "Private Other", "generic",
+        )
+
+        # A canvas the caller cannot read is unavailable, not a cue to pick
+        # one of the caller's own apps.
+        res = await try_handle(
+            "Show the status of this mini-app.", [], owner, None,
+            {"canvas_id": other_instance},
+        )
+        assert res is not None and "No mini-app found" in res["message"]
+        assert "Inventory Alpha" not in res["message"]
+        assert "Training Beta" not in res["message"]
+
+        # A readable instance whose bound app is not available also refuses.
+        from core.database import get_db_session
+        from core.models import Canvas
+
+        with get_db_session() as db:
+            canvas = db.query(Canvas).filter(Canvas.id == alpha_instance).first()
+            canvas.mini_app_id = "missing-app"
+            db.commit()
+        res = await try_handle(
+            "Show the status of this mini-app.", [], owner, None,
+            {"canvas_id": alpha_instance},
+        )
+        assert res is not None and "No mini-app found" in res["message"]
+        assert "Training Beta" not in res["message"]
