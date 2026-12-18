@@ -335,21 +335,19 @@ rq info --url redis://localhost:6379/0
 
 #### 2. Jobs Failing
 
-**Symptoms**: Jobs move to failed queue
+**Symptoms**: Workers log a job error or the job is listed in the failed registry.
 
-**Diagnosis**:
+From the backend directory, use the same Redis URL as the worker to check queue
+and worker status. Check the configured worker log for the job error.
+
 ```bash
-# View failed jobs
-rq failed --url redis://localhost:6379/0
-
-# View specific failed job
-rq failed --url redis://localhost:6379/0 --job-id <job_id>
+rq info --url "${REDIS_URL:?Set REDIS_URL to the worker connection}"
+tail -n 100 "${LOG_FILE:-logs/rq-worker.log}"
 ```
 
-**Solutions**:
-- Check error message in failed job details
-- Fix code issue and restart worker
-- Requeue job: `rq requeue --url redis://localhost:6379/0 --job-id <job_id>`
+For the failed job and its exception, see RQ's
+[FailedJobRegistry reference](https://python-rq.org/docs/exceptions/#default-failedjobregistry).
+Resolve the cause before retrying the job.
 
 #### 3. Memory Issues
 
