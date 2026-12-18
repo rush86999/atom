@@ -5,11 +5,12 @@
 # and local-only branches, because worlds storage can be drive-hosted while
 # the memory store is still local (they are configured independently).
 #
-# The real logic lives in `core/world_storage_guard.py` — the same preflight
-# every world launcher runs before it creates anything. This wrapper only
-# presents it, so the diagnostic and the guard can never disagree about what
-# "correct" means. Expects: REPO, DRIVE, WORLDS, GUARD_PY, ok(), bad(), warn(),
-# and FAIL (mutated by bad()).
+# The real logic lives in `core/world_storage_guard.py` — the same read-only
+# preflight every world launcher runs before it creates anything. This wrapper
+# only presents that preflight, so the diagnostic and the guard can never
+# disagree about what "correct" means. It does not exercise launcher
+# registration or the launch interlock. Expects: REPO, DRIVE, WORLDS, GUARD_PY,
+# ok(), bad(), warn(), and FAIL (mutated by bad()).
 
 # shellcheck shell=bash
 
@@ -28,9 +29,11 @@ else
     # backend/ regardless (AGENTS.md: never CWD-relative).
     guard() { (cd "$REPO/backend" && "$GUARD_PY" -m core.world_storage_guard "$@"); }
 
-    # 1. Preflight: interlock, volume identity, root shape. This is the same
-    #    call a launcher makes, so passing here means a launcher would start.
-    if CFG_OUT="$(guard check 2>&1)"; then
+    # 1. Read-only preflight: volume identity, root shape, disabled-config and
+    #    bypass semantics. This runs the launcher's own preflight without the
+    #    launcher registry lock, so it works on a read-only host; passing here
+    #    means the preflight passes, not that the launch interlock is free.
+    if CFG_OUT="$(guard check --read-only 2>&1)"; then
         echo "$CFG_OUT" | sed -n '1,6p' | sed 's/^/        /'
         ok "worlds storage preflight passed"
     else

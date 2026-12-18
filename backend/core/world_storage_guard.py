@@ -930,7 +930,12 @@ def _main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Worlds storage guard utilities.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("check", help="Run the preflight and report.")
+    p_check = sub.add_parser("check", help="Run the preflight and report.")
+    p_check.add_argument(
+        "--read-only",
+        action="store_true",
+        help="Run only the side-effect-free preflight (no launcher registry lock).",
+    )
 
     p_lock = sub.add_parser("lock", help="Acquire the maintenance interlock.")
     p_lock.add_argument("--reason", required=True)
@@ -954,6 +959,22 @@ def _main(argv: Optional[List[str]] = None) -> int:
     args = ap.parse_args(argv)
 
     if args.cmd == "check":
+        if args.read_only:
+            # Diagnostic path for read-only hosts: preflight() acquires no
+            # launcher registry lock and registers nothing.
+            try:
+                report = preflight()
+            except WorldStorageError as exc:
+                print(
+                    f"\n{_BANNER}\nWORLDS STORAGE PREFLIGHT FAILED\n{_BANNER}\n{exc}\n"
+                )
+                return 1
+            print(report.summary())
+            if not report.ok:
+                print(f"\n{_BANNER}\nWORLDS STORAGE PREFLIGHT FAILED\n{_BANNER}\n")
+                return 1
+            return 0
+
         # Clean message + non-zero exit. A launcher-facing diagnostic that
         # ends in a traceback trains people to skip reading it, and this is
         # the message an operator reads mid-window.
