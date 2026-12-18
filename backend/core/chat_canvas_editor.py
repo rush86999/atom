@@ -4319,6 +4319,7 @@ def _build_edit_plan_prompt(
     user_identity: Optional[Dict[str, Any]],
     playbooks: Optional[List[Dict[str, Any]]],
     compact: bool = False,
+    prompt_suffix: str = "",
 ) -> tuple[str, List[Dict[str, Any]]]:
     """The edit-plan prompt, EXPLICITLY assembled (verifier work order
     W1): returns the prompt plus a section manifest — section name,
@@ -4375,6 +4376,26 @@ def _build_edit_plan_prompt(
     }
 
     instructions = _COMPACT_EDITOR_SYSTEM if compact else _EDITOR_SYSTEM
+
+    # Fixed rendered segments are assembled ONCE and charged EXACTLY —
+    # including the task prefix, user message, separators and framing.
+    # Only the optional sections in `rendered` may be trimmed or omitted.
+    request_section = (
+        # TASK SIGNAL FIRST (live 2026-09-23): front-load the user's
+        # message so the model reads "this is an edit for X" before the
+        # editing rules.
+        "USER REQUEST (analyze this against the current canvas below and "
+        "produce a CanvasEditPlan):\n"
+        f"{message}\n\n"
+    )
+    instructions_section = f"{instructions}\n\n"
+    app_rendered = f"{app_section}\n"
+    fixed_prefix = request_section + instructions_section
+    fixed_suffix = app_rendered + content_section + history_section
+    if prompt_suffix:
+        fixed_suffix += "\n\n" + prompt_suffix
+    core_size = len(fixed_prefix) + len(fixed_suffix)
+
     manifest: List[Dict[str, Any]] = [
         {"section": "instructions", "size": len(instructions),
          "included": True, "truncated": False, "compact": compact},
@@ -4386,14 +4407,10 @@ def _build_edit_plan_prompt(
          "included": True, "truncated": False},
     ]
 
-    # Core (instructions + app + canvas + history) is charged up front;
-    # every other section — identity and playbooks included — is charged
-    # in the priority loop below, exactly once.
-    budget = _MAX_EDIT_PROMPT_CHARS - len(
-        instructions + app_section + content_section + history_section
-    )
+    core_overflow = max(0, core_size - _MAX_EDIT_PROMPT_CHARS)
+    budget = _MAX_EDIT_PROMPT_CHARS - core_size
     included: Dict[str, str] = {}
-    trimmed_any = False
+    trim_marker = "\n…(trimmed to fit the model's context budget)\n\n"
     for name, section in rendered.items():
         size = len(section)
         if not section:
@@ -4407,43 +4424,45 @@ def _build_edit_plan_prompt(
             manifest.append({"section": name, "size": size,
                              "included": True, "truncated": False})
         elif budget > 800:  # keep only when a usable head fits
-            # Reserve the marker's own length so the kept head + marker
-            # still land inside the budget.
-            head = max(0, budget - 60)
-            included[name] = (
-                section[:head]
-                + "\n…(trimmed to fit the model's context budget)\n\n"
-            )
-            trimmed_any = True
-            budget = 0
+            # Reserve the marker's EXACT rendered length so the kept head
+            # plus marker lands inside the remaining budget.
+            head = max(0, budget - len(trim_marker))
+            partial = section[:head] + trim_marker
+            included[name] = partial
+            budget -= len(partial)
             manifest.append({"section": name, "size": size,
                              "included": True, "truncated": True})
         else:
-            trimmed_any = True
             manifest.append({"section": name, "size": size,
                              "included": False, "truncated": False,
                              "omitted_for_budget": True})
 
+    if core_overflow:
+        # Core cannot fit without cutting the user request, canvas body,
+        # instructions, app context or history. Never truncate those;
+        # surface the unavoidable overrun explicitly in the manifest.
+        manifest.append({
+            "section": "core",
+            "size": core_size,
+            "included": True,
+            "truncated": False,
+            "core_overflow": core_overflow,
+            "budget": _MAX_EDIT_PROMPT_CHARS,
+        })
+
     prompt = (
-        # TASK SIGNAL FIRST (live 2026-09-23): front-load the user's
-        # message so the model reads "this is an edit for X" before the
-        # editing rules.
-        f"USER REQUEST (analyze this against the current canvas below and "
-        f"produce a CanvasEditPlan):\n{message}\n\n"
-        f"{instructions}\n\n"
-        f"{included.get('scope', '')}"
-        f"{included.get('fresh', '')}"
-        f"{included.get('findings', '')}"
-        f"{included.get('corrections', '')}"
-        f"{included.get('versions', '')}"
-        f"{included.get('lessons', '')}"
-        f"{included.get('cross', '')}"
-        f"{included.get('origin', '')}"
-        f"{included.get('identity', '')}"
-        f"{included.get('playbooks', '')}"
-        f"{app_section}\n"
-        f"{content_section}"
-        f"{history_section}"
+        fixed_prefix
+        + included.get('scope', '')
+        + included.get('fresh', '')
+        + included.get('findings', '')
+        + included.get('corrections', '')
+        + included.get('versions', '')
+        + included.get('lessons', '')
+        + included.get('cross', '')
+        + included.get('origin', '')
+        + included.get('identity', '')
+        + included.get('playbooks', '')
+        + fixed_suffix
     )
     return prompt, manifest
 
@@ -4547,6 +4566,31 @@ async def plan_canvas_edit(
         versions_len=len(list(versions or [])),
         lessons_len=len(list(lessons or [])),
         prompt=prompt, manifest=prompt_manifest)
+
+    def _rebuild_plan_prompt(prompt_suffix: str) -> str:
+        rebuilt, _ = _build_edit_plan_prompt(
+            message=message,
+            history=history,
+            canvas=canvas,
+            fresh_data=fresh_data,
+            corrections=corrections,
+            versions=versions,
+            job_findings=job_findings,
+            lessons=lessons,
+            similar_corrections=similar_corrections,
+            correction_patterns=correction_patterns,
+            provenance=provenance,
+            user_identity=user_identity,
+            playbooks=playbooks,
+            compact=(
+                _small_edit_shape(
+                    message,
+                    len(str(canvas.get("content") or "")) + len(message or "")
+                    + 4000)
+                if compact is None else compact),
+            prompt_suffix=prompt_suffix,
+        )
+        return rebuilt
 
     # Request-owned diagnostic: the wrapper clears and fills this mapping for
     # THIS call, so an overlapping planning call cannot supply the failure
@@ -4697,9 +4741,10 @@ async def plan_canvas_edit(
         _log_plan_stage(execution_id, "canvas_edit_plan", "repair",
                         attempts=2, contract="violation",
                         detail=f"attempt 1 invalid: {violation}")
+        repair_prompt = _rebuild_plan_prompt(_INCONSISTENT_PLAN_SUFFIX)
         replan = await _plan_structured(
             llm_service,
-            prompt=f"{prompt}\n\n{_INCONSISTENT_PLAN_SUFFIX}",
+            prompt=repair_prompt,
             response_model=CanvasEditPlan,
             system_instruction="You return only the requested JSON object.",
             workspace_id=workspace_id,
@@ -4805,9 +4850,10 @@ async def plan_canvas_edit(
         logger.info(
             f"canvas edit: {reask_reason} — falling back to a replace-mode re-ask"
         )
+        replace_prompt = _rebuild_plan_prompt(_REPLACE_FALLBACK_SUFFIX)
         replan = await _plan_structured(
             llm_service,
-            prompt=f"{prompt}\n\n{_REPLACE_FALLBACK_SUFFIX}",
+            prompt=replace_prompt,
             response_model=CanvasEditPlan,
             system_instruction="You return only the requested JSON object.",
             workspace_id=workspace_id,
@@ -4815,8 +4861,7 @@ async def plan_canvas_edit(
         )
         _capture_plan_debug(
             "edit_plan_result", eid=execution_id, attempt=2,
-            reask_reason=reask_reason, prompt_chars=len(
-                f"{prompt}\n\n{_REPLACE_FALLBACK_SUFFIX}"),
+            reask_reason=reask_reason, prompt_chars=len(replace_prompt),
             plan=(replan.model_dump()
                   if replan is not None and hasattr(replan, "model_dump")
                   else repr(replan)))
@@ -4858,7 +4903,7 @@ async def plan_canvas_edit(
         # ranked like any other call. The empty dict keeps the helper's
         # optional ``provider_model`` contract intact.
         raw_plan = await _raw_json_replace_plan(
-            llm_service, f"{prompt}\n\n{_REPLACE_FALLBACK_SUFFIX}", {}
+            llm_service, replace_prompt, {}
         )
         _capture_plan_debug(
             "edit_plan_result", eid=execution_id, attempt=3, kind="raw_json",
