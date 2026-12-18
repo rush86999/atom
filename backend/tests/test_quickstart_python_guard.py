@@ -27,8 +27,14 @@ SUPPORTED = ("3.11", "3.12", "3.13")
 UNSUPPORTED = ("3.10", "3.14")
 
 
-def _fake_python(tmp_path: Path, version: str) -> Path:
-    """An executable that answers quickstart's two -c probes."""
+def _fake_python(tmp_path: Path, version: str, *, system: str = "linux",
+                 machine: str = "x86_64") -> Path:
+    """An executable that answers quickstart's three -c probes.
+
+    ``system`` models ``sys.platform`` and ``machine`` models
+    ``platform.machine()`` for the selected interpreter (for example, an
+    x86_64 interpreter under Rosetta reports ``darwin x86_64``).
+    """
     script = tmp_path / "fake-python"
     script.write_text(
         "#!/usr/bin/env bash\n"
@@ -45,6 +51,10 @@ def _fake_python(tmp_path: Path, version: str) -> Path:
         "      3.11|3.12|3.13) exit 0 ;;\n"
         "      *) exit 1 ;;\n"
         "    esac\n"
+        "    ;;\n"
+        "  *platform.machine*)\n"
+        f'    echo "{system} {machine}"\n'
+        "    exit 0\n"
         "    ;;\n"
         "  *)\n"
         '    echo "unexpected -c payload" >&2\n'
@@ -70,8 +80,10 @@ def _run_guard(fake_python: Path) -> subprocess.CompletedProcess:
 
 
 @pytest.mark.parametrize("version", SUPPORTED)
-def test_quickstart_accepts_supported_python(version, tmp_path):
-    result = _run_guard(_fake_python(tmp_path, version))
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_quickstart_accepts_supported_python_on_linux(version, machine, tmp_path):
+    result = _run_guard(
+        _fake_python(tmp_path, version, system="linux", machine=machine))
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     assert f"✅ Python {version}" in output
@@ -80,15 +92,62 @@ def test_quickstart_accepts_supported_python(version, tmp_path):
 
 
 @pytest.mark.parametrize("version", UNSUPPORTED)
+@pytest.mark.parametrize("system,machine", [
+    ("linux", "x86_64"),
+    ("darwin", "arm64"),
+    ("darwin", "x86_64"),
+])
 def test_quickstart_rejects_unsupported_python_with_actionable_message(
-        version, tmp_path):
-    result = _run_guard(_fake_python(tmp_path, version))
+        version, system, machine, tmp_path):
+    result = _run_guard(
+        _fake_python(tmp_path, version, system=system, machine=machine))
     output = result.stdout + result.stderr
     assert result.returncode == 1, output
     assert "❌ Python 3.11–3.13 required" in output
     assert f"found {version}" in output
     assert "torch<3 publishes no wheels for 3.14." in output
     assert "python3.11 -m venv backend/venv" in output
+    assert "📦 Setting up backend" not in output
+
+
+@pytest.mark.parametrize("version", SUPPORTED)
+def test_quickstart_accepts_supported_python_on_native_macos_arm(
+        version, tmp_path):
+    result = _run_guard(
+        _fake_python(tmp_path, version, system="darwin", machine="arm64"))
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert f"✅ Python {version}" in output
+    assert "📦 Setting up backend" not in output
+
+
+@pytest.mark.parametrize("version", ("3.11", "3.12"))
+def test_quickstart_accepts_intel_or_rosetta_macos_python(version, tmp_path):
+    result = _run_guard(
+        _fake_python(tmp_path, version, system="darwin", machine="x86_64"))
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert f"✅ Python {version}" in output
+    assert "📦 Setting up backend" not in output
+
+
+def test_quickstart_rejects_macos_x86_64_python_313_with_actionable_message(
+        tmp_path):
+    fake_python = _fake_python(
+        tmp_path, "3.13", system="darwin", machine="x86_64")
+    result = _run_guard(fake_python)
+    output = result.stdout + result.stderr
+    assert result.returncode == 1, output
+    assert "❌ Python 3.13 on Darwin x86_64 is not supported" in output
+    assert f"found 3.13 via {fake_python}" in output
+    assert (
+        "torch 2.x Intel macOS wheels end at 2.4.1 and cover CPython only "
+        "through 3.12." in output
+    )
+    assert "Use Python 3.11 or 3.12." in output
+    assert "PYTHON=python3.12 make setup" in output
+    assert "On Apple Silicon, use a native arm64 Python 3.13 (not Rosetta)." in output
+    assert "✅ Python" not in output
     assert "📦 Setting up backend" not in output
 
 

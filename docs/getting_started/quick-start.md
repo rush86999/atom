@@ -8,7 +8,7 @@ live send is required. For tested scope and known limits, see the
 
 | Tool | Supported setup |
 |---|---|
-| Python | 3.11–3.13; 3.11 recommended. Python 3.14 is not supported by this dependency set. |
+| Python | 3.11 recommended. Linux supports 3.11–3.13. 3.12 also works on Intel macOS or with an x86_64 interpreter under Rosetta; 3.13 on Apple Silicon requires an arm64 interpreter. Python 3.14 is not supported. |
 | Node.js | 20.9 or newer |
 | npm, Git, Make | Available on your command line |
 
@@ -28,11 +28,12 @@ These commands use the current default branch. To reproduce the November
 2026 setup separately, follow the [historical checkout instructions](../demo/VERIFIED_WORKFLOWS.md#first-use-target--15-minutes).
 That snapshot predates the current startup checks and model setup screens.
 
-Use `PYTHON=python3.12` or `PYTHON=python3.13` if that is your installed supported
-interpreter. Setup creates `backend/venv`, installs backend/frontend dependencies
-and generates local environment files when missing. Keep the generated secret
-and encryption keys across restarts. Do not copy someone else's environment,
-keys or database.
+Use `PYTHON=python3.12` or `PYTHON=python3.13` only in the supported setups above.
+An existing `backend/venv` takes precedence over `PYTHON`; preserve and move
+aside an incompatible environment before retrying. Setup creates `backend/venv`,
+installs backend/frontend dependencies and generates local environment files
+when missing. Keep the generated secret and encryption keys across restarts. Do
+not copy someone else's environment, keys or database.
 
 ## 3. Start the app
 
@@ -229,7 +230,9 @@ records, not permission for new sends or proof that every connector works.
 ## If something fails
 
 - **Python rejected:** check `python3.11 --version`, then use the explicit
-  `PYTHON=python3.11 make setup` command.
+  `PYTHON=python3.11 make setup` command. An existing `backend/venv` takes
+  precedence over `PYTHON`; preserve and move aside an incompatible environment
+  before retrying.
 - **Cannot sign in:** wait for readiness; confirm you are using the frontend
   port and generated password from this checkout.
 - **Empty first visit:** confirm that the sample finished successfully and
