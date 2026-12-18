@@ -49,6 +49,7 @@ services:
       # --- Vector embeddings (local, fast, free) ---
       - LANCEDB_PATH=./data/lancedb
       - ENABLE_LANCEDB=true
+      - FASTEMBED_CACHE_PATH=${FASTEMBED_CACHE_PATH:-/app/backend/data/fastembed-cache}
 
       # --- AI providers (BYOK — at least one, OR set ATOM_LOCAL_ONLY=true) ---
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}

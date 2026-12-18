@@ -74,6 +74,7 @@ Edition](personal-edition.md).
    | `NEXTAUTH_URL` | Public frontend origin used for web-auth callbacks. Use the actual scheme and host, not `localhost`, for a remote deployment. |
    | `NEXT_PUBLIC_API_URL` | Public browser-facing API origin compiled into the frontend. Defaults to `http://localhost:8001` for the example. |
    | `NEXT_PUBLIC_ALLOW_LOOPBACK` | Defaults to `0`. Set to `1` only when the browser runs on the same host as the deployment. Leave `0` for a remote public origin. |
+   | `FASTEMBED_CACHE_PATH` | Defaults to `/app/backend/data/fastembed-cache` so downloaded local embedding weights are preserved across backend container replacement. A custom cache path requires a persistent writable mount at that path. |
 
    AI-provider keys are optional. Without a configured provider or local model,
    model-backed features are unavailable; the rest of the app can still run.
