@@ -956,3 +956,122 @@ def test_merge_nonzero_offset_returns_only_the_requested_window(monkeypatch):
     assert page["has_more"] is True
     assert page["next_offset"] == 5
     assert page["legacy_page_ids"] == {"l07"}
+
+def test_enrollment_cli_preserves_legacy_id_and_retries(world, monkeypatch):
+    from scripts.enroll_personal_operator import main
+    from core.models import user_workspaces
+    import sys
+
+    content = "Synthetic historical enrollment note EXAMPLE-402.\n"
+    doc_id = _legacy_row(world, document_routes._content_doc_key(content,None,None),
+                         content=content, owner_id=world.admin.id)
+    assert _upload(world,"Synthetic current notes").status_code == 200
+    monkeypatch.setenv("ATOM_DEPLOYMENT_AUDIENCE","single_user")
+    monkeypatch.setenv("ATOM_PILOT_USER_EMAIL","admin@example.com")
+    destination = storage.get_lancedb_handler("default")
+
+    def run(*args):
+        monkeypatch.setattr(sys,"argv",["enroll_personal_operator",*args])
+        outcome = main()
+        assert outcome in (0,None)
+
+    run()
+    assert destination.get_document_by_id("documents",doc_id) is None
+    with world.Session() as db:
+        before = db.get(User,world.admin.id)
+        original_hash = before.hashed_password
+        assert before.tenant_id is None and before.workspace_id is None
+        assert db.get(IngestedDocument,doc_id).tenant_id is None
+
+    run("--apply")
+    run("--apply")
+    with world.Session() as db:
+        after = db.get(User,world.admin.id)
+        assert (after.tenant_id,after.workspace_id,after.hashed_password) == ("default","default",original_hash)
+        assert db.query(user_workspaces).filter_by(user_id=after.id,workspace_id="default").count() == 1
+        assert db.get(IngestedDocument,doc_id).tenant_id == "default"
+        token = create_access_token({"sub":after.id},user=after)
+    opened = world.client.get(f"/api/documents/{doc_id}",headers=_auth(world,token))
+    assert opened.status_code == 200 and opened.json()["data"]["content"] == content
+    exported = world.client.get(f"/api/documents/{doc_id}/export?format=text",headers=_auth(world,token))
+    assert exported.status_code == 200 and exported.content == content.encode()
+    search = _rpc_search(world,"EXAMPLE-402",token)
+    assert search.status_code == 200
+    matching = [r for r in search.json()["data"]["results"] if r["id"] == doc_id]
+    assert len(matching) == 1 and matching[0]["citation_path"] == f"knowledge/documents/{doc_id}/content.lines"
+    with world.Session() as db:
+        current, = [row for row in db.query(IngestedDocument).all() if row.id != doc_id]
+        assert current.tenant_id is None
+        current_id = current.id
+    current_opened = world.client.get(f"/api/documents/{current_id}",headers=_auth(world,token))
+    assert current_opened.status_code == 200
+    assert "Synthetic current notes" in current_opened.json()["data"]["content"]
+    assert storage.get_lancedb_handler("default_shared").get_document_by_id("documents",doc_id)["text"] == content
+    print("ENROLLMENT PROBE OK dry-run, durable enrollment, repeat, open, export and citation")
+
+def test_enrollment_refuses_conflict_without_sql_or_membership_change(world, monkeypatch, capsys):
+    from scripts.enroll_personal_operator import main
+    from core.models import user_workspaces
+    import sys
+
+    doc_id = _legacy_row(world, "expected-existing-document",
+                         content="Synthetic expected source", owner_id=world.admin.id)
+    assert _upload(world,"A synthetic current document").status_code == 200
+    target = storage.get_lancedb_handler("default")
+    assert target.add_document(
+        table_name="documents",text="Conflicting synthetic destination",
+        source="upload:conflicting.txt",metadata={"doc_id":doc_id},
+        user_id=world.admin.id,workspace_id="default",doc_id=doc_id)
+    monkeypatch.setenv("ATOM_DEPLOYMENT_AUDIENCE","single_user")
+    monkeypatch.setenv("ATOM_PILOT_USER_EMAIL","admin@example.com")
+    monkeypatch.setattr(sys,"argv",["enroll_personal_operator","--apply"])
+    try:
+        outcome = main()
+    except SystemExit as exc:
+        outcome = exc.code
+    assert outcome not in (0,None)
+    assert "copy planning conflict" in capsys.readouterr().out
+    with world.Session() as db:
+        original = db.get(User,world.admin.id)
+        assert (original.tenant_id,original.workspace_id) == (None,None)
+        assert db.query(user_workspaces).filter_by(user_id=original.id).count() == 0
+        assert db.get(IngestedDocument,doc_id).tenant_id is None
+    assert target.get_document_by_id("documents",doc_id)["text"] == "Conflicting synthetic destination"
+    print("ENROLLMENT PROBE OK destination conflict preserved all original scope")
+
+def test_enrollment_without_a_legacy_table(world, monkeypatch):
+    from scripts.enroll_personal_operator import main
+    from core.models import user_workspaces
+
+    monkeypatch.setenv("ATOM_DEPLOYMENT_AUDIENCE","single_user")
+    monkeypatch.setenv("ATOM_PILOT_USER_EMAIL","admin@example.com")
+    assert main([]) == 0
+    with world.Session() as db:
+        owner = db.get(User,world.admin.id)
+        assert owner.tenant_id is None and owner.workspace_id is None
+    assert main(["--apply"]) == 0
+    assert main(["--apply"]) == 0
+    with world.Session() as db:
+        owner = db.get(User,world.admin.id)
+        assert (owner.tenant_id,owner.workspace_id) == ("default","default")
+        assert db.query(user_workspaces).filter_by(user_id=owner.id,workspace_id="default").count() == 1
+    print("ENROLLMENT PROBE OK empty legacy install, dry-run and repeat")
+
+def test_enrollment_with_only_current_documents(world, monkeypatch):
+    from scripts.enroll_personal_operator import main
+
+    assert _upload(world,"A canonical-only synthetic upload.").status_code == 200
+    monkeypatch.setenv("ATOM_DEPLOYMENT_AUDIENCE","single_user")
+    monkeypatch.setenv("ATOM_PILOT_USER_EMAIL","admin@example.com")
+    assert main([]) == 0
+    assert main(["--apply"]) == 0
+    assert main(["--apply"]) == 0
+    with world.Session() as db:
+        user = db.get(User,world.admin.id)
+        assert (user.tenant_id,user.workspace_id) == ("default","default")
+        row = db.query(IngestedDocument).one()
+        assert row.tenant_id is None
+        doc_id = row.id
+        token = create_access_token({"sub":user.id},user=user)
+    assert world.client.get(f"/api/documents/{doc_id}",headers=_auth(world,token)).status_code == 200
+    print("ENROLLMENT PROBE OK current-only workspace preserves existing document")
