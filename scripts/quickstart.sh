@@ -66,9 +66,9 @@ if "$PY_BIN" -c 'import sys; assert (3,11) <= sys.version_info[:2] <= (3,13)' 2>
     if [ "$PY_PLATFORM" = "darwin x86_64" ] && [ "$PY_VERSION" = "3.13" ]; then
         echo "❌ Python 3.13 on Darwin x86_64 is not supported (found $PY_VERSION via $PY_BIN)."
         echo "   torch 2.x Intel macOS wheels end at 2.4.1 and cover CPython only through 3.12."
-        echo "   Use Python 3.11 or 3.12. Create the venv and re-run:"
-        echo "     python3.12 -m venv backend/venv && bash scripts/quickstart.sh"
-        echo "   (or select one explicitly: PYTHON=python3.12 bash scripts/quickstart.sh)"
+        echo "   Use Python 3.11 or 3.12. If backend/venv already exists, move it to an"
+        echo "   unused backup path first, since that environment takes precedence over PYTHON."
+        echo "   Then run: PYTHON=python3.12 make setup"
         echo "   On Apple Silicon, use a native arm64 Python 3.13 (not Rosetta)."
         exit 1
     fi
