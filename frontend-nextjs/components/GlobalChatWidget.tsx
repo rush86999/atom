@@ -767,6 +767,13 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
         await handleSendMessage(originalPrompt);
     };
 
+    // Canvas detail has its own full-height co-editor chat panel, so the
+    // floating launcher is redundant and can intercept its Send button.
+    // Gate at render so hook order and widget state stay stable across routes.
+    if (router.pathname === "/canvas/[id]") {
+        return null;
+    }
+
     return (
         <div className="fixed top-1 right-16 z-50 sm:bottom-6 sm:top-auto sm:right-6">
             <Popover open={isOpen} onOpenChange={setIsOpen}>

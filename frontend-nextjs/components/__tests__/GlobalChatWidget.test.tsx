@@ -35,10 +35,11 @@ jest.mock('@/components/ui/use-toast', () => ({
 }));
 
 const mockPush = jest.fn();
+let mockRouterPathname = '/';
 jest.mock('next/router', () => ({
   useRouter: () => ({
-    route: '/',
-    pathname: '/',
+    route: mockRouterPathname,
+    pathname: mockRouterPathname,
     query: {},
     asPath: '/dashboard',
     push: mockPush,
@@ -107,6 +108,7 @@ describe('GlobalChatWidget', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockRouterPathname = '/';
     postedMessages = [];
     wsState.isConnected = false;
     wsState.lastMessage = null;
@@ -158,6 +160,22 @@ describe('GlobalChatWidget', () => {
     expect(screen.getByText(/Hi! I am your Universal ATOM Assistant/)).toBeInTheDocument();
     expect(screen.getByText(/What would you like to do/)).toBeInTheDocument();
     expect(localStorage.getItem('atom_chat_session_id')).toMatch(/^session_/);
+  });
+
+  it('omits the floating launcher on a Canvas detail page', () => {
+    mockRouterPathname = '/canvas/[id]';
+    render(<GlobalChatWidget />);
+
+    expect(screen.queryByRole('button', { name: /open atom assistant/i })).not.toBeInTheDocument();
+    expect(document.querySelector('button.rounded-full')).not.toBeInTheDocument();
+  });
+
+  it('keeps the floating launcher on the canvas gallery page', () => {
+    mockRouterPathname = '/canvas';
+    render(<GlobalChatWidget />);
+
+    expect(screen.getByRole('button', { name: 'Open ATOM Assistant' })).toBeInTheDocument();
+    expect(document.querySelector('button.rounded-full')).toBeInTheDocument();
   });
 
   it('sends a message and renders the assistant reply', async () => {
@@ -532,6 +550,7 @@ describe('GlobalChatWidget (extended coverage)', () => {
   beforeEach(() => {
     errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
     warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockRouterPathname = '/';
     postedMessages = [];
     wsState.isConnected = false;
     wsState.lastMessage = null;
