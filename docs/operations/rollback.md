@@ -55,11 +55,11 @@ This document provides detailed rollback procedures for the frontend-to-backend 
 
 ```bash
 # Check error rate
-curl -s http://localhost:9090/api/v1/query?query=rate(api_errors_total[5m]) | jq '.data.result[0].value[1]'
+curl --globoff -s 'http://localhost:9090/api/v1/query?query=rate(api_errors_total[5m])' | jq '.data.result[0].value[1]'
 # If > 0.01 (1%), initiate rollback
 
 # Check API latency
-curl -s http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,api_request_latency_seconds) | jq '.data.result[0].value[1]'
+curl -s 'http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,api_request_latency_seconds)' | jq '.data.result[0].value[1]'
 # If > 2, initiate rollback
 
 # Check database pool
@@ -119,7 +119,7 @@ curl -X POST https://atom.com/api/auth/register \
 # Expected: 200 OK (via direct DB)
 
 # 4. Check error rate decreases
-curl -s http://localhost:9090/api/v1/query?query=rate(api_errors_total[5m])
+curl --globoff -s 'http://localhost:9090/api/v1/query?query=rate(api_errors_total[5m])'
 # Should decrease to baseline
 ```
 
@@ -341,7 +341,7 @@ curl -X POST https://atom.com/api/auth/login \
 
 ```bash
 # 1. Check API latency
-curl -s http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,api_request_latency_seconds)
+curl -s 'http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,api_request_latency_seconds)'
 
 # 2. Check slow queries
 psql -U postgres -c "SELECT query, mean_exec_time FROM pg_stat_statements ORDER BY mean_exec_time DESC LIMIT 10;"
@@ -455,11 +455,11 @@ curl -X POST https://atom.com/api/auth/send-verification-email \
 
 ```bash
 # Check error rate decreased
-curl -s http://localhost:9090/api/v1/query?query=rate(api_errors_total[5m])
+curl --globoff -s 'http://localhost:9090/api/v1/query?query=rate(api_errors_total[5m])'
 # Should return to baseline (< 0.1%)
 
 # Check API latency decreased
-curl -s http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,api_request_latency_seconds)
+curl -s 'http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,api_request_latency_seconds)'
 # Should return to baseline (< 500ms)
 
 # Check database pool
