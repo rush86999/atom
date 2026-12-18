@@ -365,6 +365,7 @@ describe('MyApp extended coverage', () => {
   });
 
   it('applies the dark theme from stored preferences', async () => {
+    localStorage.setItem('auth_token', 'test-token');
     server.use(
       rest.get('/api/v1/preferences', (req, res, ctx) =>
         res(ctx.status(200), ctx.json({ theme: 'dark' }))
@@ -375,6 +376,7 @@ describe('MyApp extended coverage', () => {
   });
 
   it('applies the light theme from stored preferences', async () => {
+    localStorage.setItem('auth_token', 'test-token');
     document.documentElement.classList.add('dark');
     server.use(
       rest.get('/api/v1/preferences', (req, res, ctx) =>
@@ -386,6 +388,7 @@ describe('MyApp extended coverage', () => {
   });
 
   it('falls back to the system theme when no theme preference exists', async () => {
+    localStorage.setItem('auth_token', 'test-token');
     const original = window.matchMedia;
     (window as any).matchMedia = jest.fn().mockReturnValue({ matches: true });
     await renderSettled(makeProps('/dashboard'));
@@ -394,6 +397,7 @@ describe('MyApp extended coverage', () => {
   });
 
   it('falls back to light when the system prefers light', async () => {
+    localStorage.setItem('auth_token', 'test-token');
     const original = window.matchMedia;
     (window as any).matchMedia = jest.fn().mockReturnValue({ matches: false });
     document.documentElement.classList.add('dark');
@@ -403,6 +407,7 @@ describe('MyApp extended coverage', () => {
   });
 
   it('falls back to the system theme on a non-ok preferences response', async () => {
+    localStorage.setItem('auth_token', 'test-token');
     server.use(
       rest.get('/api/v1/preferences', (req, res, ctx) => res(ctx.status(500)))
     );
@@ -414,6 +419,7 @@ describe('MyApp extended coverage', () => {
   });
 
   it('falls back to the system theme when the preferences fetch rejects', async () => {
+    localStorage.setItem('auth_token', 'test-token');
     server.use(
       rest.get('/api/v1/preferences', (req, res) => res.networkError('down'))
     );
@@ -437,6 +443,24 @@ describe('MyApp extended coverage', () => {
     await waitFor(() => {
       expect(authHeader).toBe('Bearer stored-token');
     });
+  });
+
+  it('does not mount Layout or fetch preferences before sign-in on auth pages', async () => {
+    (global as any).__mockPathname = '/auth/signin';
+    let preferenceRequests = 0;
+    server.use(
+      rest.get('/api/v1/preferences', (req, res, ctx) => {
+        preferenceRequests += 1;
+        return res(ctx.status(200), ctx.json({ theme: 'dark' }));
+      })
+    );
+
+    await renderSettled(makeProps('/auth/signin'));
+
+    expect(screen.getByTestId('page-content')).toBeInTheDocument();
+    expect(screen.queryByTestId('layout')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('global-chat-widget')).not.toBeInTheDocument();
+    expect(preferenceRequests).toBe(0);
   });
 
   it('renders standalone (no Layout/GlobalChatWidget) for auth pages', async () => {
