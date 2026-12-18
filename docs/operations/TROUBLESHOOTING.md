@@ -206,12 +206,13 @@ kubectl top pod -l app=atom
 docker stats --no-stream | grep atom
 
 # Check for OOM kills
-kubectl describe pod <pod-name> | grep -i oom
+# Set POD_NAME to the affected pod in your current namespace.
+kubectl describe pod "${POD_NAME:?Set POD_NAME to the affected pod}" | grep -i oom
 # Or
 dmesg | grep -i "out of memory"
 
 # Check application memory metrics
-curl -s http://prometheus.example.com/api/v1/query?query=atom_memory_usage_bytes | jq '.data.result[0].value[1]'
+curl -s 'http://prometheus.example.com/api/v1/query?query=atom_memory_usage_bytes' | jq '.data.result[0].value[1]'
 
 # Check for memory leaks (compare over time)
 curl -s 'http://prometheus.example.com/api/v1/query?query=atom_memory_usage_bytes[1h]' | jq '.data.result[0].values'
@@ -262,15 +263,21 @@ redis-cli DBSIZE
 
 #### Resolution
 
-**Step 1: Identify Memory-Hungry Component**
-```bash
-# Profile Python memory usage
-python -m memory_profiler backend/core/main.py
+**Step 1: Identify the component using memory**
 
-# Check object sizes in Python
+Use the pod or container memory readings above to identify the component before
+changing its limits. To inspect the shallow size of a Python object in a local
+reproduction, use:
+
+```python
 import sys
-sys.getsizeof(object)
+
+example = {"status": "ready"}
+print(sys.getsizeof(example))
 ```
+
+This measures the object itself. It excludes the objects it references and
+does not report total process memory.
 
 **Step 2: Clear Episodic Memory Cache**
 ```bash

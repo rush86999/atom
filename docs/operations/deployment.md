@@ -462,8 +462,10 @@ example:
 NEXT_PUBLIC_API_URL=https://api.example.invalid
 NEXT_PUBLIC_ALLOW_LOOPBACK=0
 NEXTAUTH_URL=https://app.example.invalid
-NEXTAUTH_SECRET=<the same configured runtime secret>
 ```
+
+Keep the existing `NEXTAUTH_SECRET` in the deployment environment when
+changing these origins.
 
 Rebuild the frontend after changing a `NEXT_PUBLIC_*` value because those values
 are compiled into the browser bundle.

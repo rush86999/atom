@@ -198,8 +198,8 @@ docker build -t test-build .
 docker ps
 docker info
 
-# Check build logs
-docker logs <container_id>
+# Inspect an existing container. Read the build output for a stalled build.
+docker logs "${CONTAINER_ID:?Set CONTAINER_ID to an existing container}"
 ```
 
 **Solutions**:

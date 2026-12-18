@@ -310,65 +310,10 @@ permission = cache.check_skill_permission(
 
 ## API Endpoints
 
-### Skill Execution
-
-```bash
-# Execute CLI skill
-POST /api/v1/skills/atom-cli/execute
-{
-  "agent_id": "agent-123",
-  "skill_name": "atom-status",
-  "parameters": {}
-}
-
-# Response
-{
-  "success": true,
-  "output": {
-    "service": "running",
-    "uptime": 3600,
-    "memory": 512
-  },
-  "execution_time": 0.045
-}
-```
-
-### Skill List
-
-```bash
-# List available CLI skills
-GET /api/v1/skills/atom-cli
-
-# Response
-{
-  "skills": [
-    {
-      "name": "atom-daemon",
-      "maturity": "AUTONOMOUS",
-      "description": "Control Atom daemon"
-    },
-    {
-      "name": "atom-status",
-      "maturity": "STUDENT",
-      "description": "Check system status"
-    }
-  ]
-}
-```
-
-### Permission Check
-
-```bash
-# Check skill permission
-GET /api/v1/skills/atom-cli/{skill_name}/permission?agent_id=agent-123
-
-# Response
-{
-  "allowed": true,
-  "maturity": "AUTONOMOUS",
-  "required_maturity": "AUTONOMOUS"
-}
-```
+The application mounts the [Skills registry router](../../backend/api/skill_routes.py)
+under `/api/skills`. The registered operations and their request schemas appear
+in the running application's OpenAPI reference. This guide's built-in CLI skill
+definitions live in [the backend skills directory](../../backend/skills/atom-cli/).
 
 ## Testing
 
@@ -376,11 +321,9 @@ GET /api/v1/skills/atom-cli/{skill_name}/permission?agent_id=agent-123
 # Run CLI skill wrapper tests
 pytest backend/tests/test_atom_cli_skill_wrapper.py -v
 
-# Run daemon control tests
-pytest backend/tests/test_cli_daemon.py -v
+# Check the bundled CLI skill definitions
+pytest backend/tests/test_atom_cli_skills.py -v
 
-# Run permission tests
-pytest backend/tests/test_cli_governance.py -v
 ```
 
 ## Best Practices
