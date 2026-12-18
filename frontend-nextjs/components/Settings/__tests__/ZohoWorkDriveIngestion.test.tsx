@@ -178,6 +178,20 @@ describe('ZohoWorkDriveIngestion', () => {
     expect(await screen.findByText('quarterly-report.pdf')).toBeInTheDocument();
   });
 
+  it('requests an explicit consent prompt when reconnecting Zoho', async () => {
+    mockGetAuthToken.mockReturnValue('test-jwt-token');
+    render(<ZohoWorkDriveIngestion />);
+    await loadFiles();
+    fireEvent.click(screen.getByRole('button', { name: /^Reconnect$/ }));
+    await waitFor(() => {
+      const connectCall = (global.fetch as jest.Mock).mock.calls
+        .find(([u]) => String(u).includes('/api/v1/auth/oauth/zoho/initiate'));
+      expect(connectCall).toBeTruthy();
+      expect(String(connectCall[0])).toBe('/api/v1/auth/oauth/zoho/initiate?format=json&prompt=consent');
+      expect(connectCall[1].headers.Authorization).toBe('Bearer test-jwt-token');
+    });
+  });
+
   it('shows the empty state and Go to Root fetches the root folder', async () => {
     // Stateful mock: the root folder holds files; opening Team Drive (d1)
     // returns an empty listing so the empty state admits the Go to Root CTA
