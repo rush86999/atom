@@ -1558,6 +1558,61 @@ class TestWorkflowNotifier:
         assert "Workflow Failed" in email_kwargs["subject"]
         assert "MyWF" in email_kwargs["body"]
 
+    async def test_notify_failure_email_excludes_raw_error_details(self):
+        n = WorkflowNotifier()
+        n._send_slack = AsyncMock()
+        n._send_email = AsyncMock()
+        s = NotificationSettings(email_enabled=True, email_recipients=["x@y.z"])
+        await n.notify_failure("wf", "MyWF", "exec-123", "RAW_ERROR_SECRET_42", s)
+        email_kwargs = n._send_email.await_args.kwargs
+        body = email_kwargs["body"]
+        assert email_kwargs["subject"] == "❌ Workflow Failed: MyWF"
+        assert "MyWF" in body
+        assert "exec-123" in body
+        assert "Atom" in body
+        assert "RAW_ERROR_SECRET_42" not in body
+
+    async def test_notify_failure_email_custom_message_override(self):
+        n = WorkflowNotifier()
+        n._send_slack = AsyncMock()
+        n._send_email = AsyncMock()
+        s = NotificationSettings(
+            email_enabled=True,
+            email_recipients=["x@y.z"],
+            custom_failure_message="Please check the run in Atom manually.",
+        )
+        await n.notify_failure("wf", "MyWF", "exec-456", "RAW_ERROR_SECRET_42", s)
+        email_kwargs = n._send_email.await_args.kwargs
+        assert email_kwargs["body"] == "Please check the run in Atom manually."
+        assert "RAW_ERROR_SECRET_42" not in email_kwargs["body"]
+
+    async def test_notify_paused_email_excludes_internal_details(self):
+        n = WorkflowNotifier()
+        n._send_slack = AsyncMock()
+        n._send_email = AsyncMock()
+        s = NotificationSettings(email_enabled=True, email_recipients=["x@y.z"])
+        await n.notify_paused(
+            "wf",
+            "MyWF",
+            "exec-789",
+            "Waiting on RAW_PAUSE_REASON",
+            step_id="step-1",
+            missing_var="RAW_MISSING_VAR",
+            hitl_action_id="RAW_APPROVAL_ID",
+            settings=s,
+        )
+        email_kwargs = n._send_email.await_args.kwargs
+        body = email_kwargs["body"]
+        assert "Workflow Paused" in email_kwargs["subject"]
+        assert "MyWF" in body
+        assert "exec-789" in body
+        assert "Atom" in body
+        assert "RAW_PAUSE_REASON" not in body
+        assert "RAW_MISSING_VAR" not in body
+        assert "RAW_APPROVAL_ID" not in body
+        assert "step-1" not in body
+        assert "Slack" not in body
+
     async def test_send_slack_no_token(self):
         n = WorkflowNotifier()
         n.slack_token = None
@@ -1664,22 +1719,371 @@ class TestWorkflowNotifier:
 
     async def test_send_email_unavailable_without_personal_details(self, caplog):
         import logging
+        import os
 
         n = WorkflowNotifier()
-        with caplog.at_level(logging.INFO):
-            result = await n._send_email(
-                ["private@example.com"], "Secret Subject", "Secret body"
-            )
+        with patch.dict(
+            os.environ,
+            {
+                "WORKFLOW_EMAIL_ENABLED": "false",
+                "WORKFLOW_EMAIL_RECIPIENTS": "private@example.com",
+            },
+            clear=True,
+        ), patch(
+            "core.email_utils.smtp_delivery_configured", return_value=True
+        ) as configured, patch(
+            "core.email_utils.validate_email", return_value=True
+        ) as validate, patch(
+            "core.email_utils.send_smtp_email", return_value=True
+        ) as send:
+            with caplog.at_level(logging.INFO):
+                result = await n._send_email(
+                    ["private@example.com"], "Secret Subject", "Secret body"
+                )
         assert result == "unavailable"
         assert "private@example.com" not in caplog.text
         assert "Secret Subject" not in caplog.text
+        assert "Secret body" not in caplog.text
+        configured.assert_not_called()
+        validate.assert_not_called()
+        send.assert_not_called()
 
-    async def test_send_email_exception(self):
+    async def test_send_email_off_without_explicit_opt_in(self):
+        import os
+
         n = WorkflowNotifier()
-        with patch("core.workflow_notifier.logger.info", side_effect=RuntimeError("log fail")):
-            result = await n._send_email(["a@b.c"], "subj", "body")
-        assert result == "unavailable"
+        for env in (
+            {"WORKFLOW_EMAIL_RECIPIENTS": "ops@example.com"},
+            {
+                "WORKFLOW_EMAIL_ENABLED": "false",
+                "WORKFLOW_EMAIL_RECIPIENTS": "ops@example.com",
+            },
+        ):
+            with patch.dict(os.environ, env, clear=True), patch(
+                "core.email_utils.smtp_delivery_configured", return_value=True
+            ) as configured, patch(
+                "core.email_utils.validate_email", return_value=True
+            ) as validate, patch(
+                "core.email_utils.send_smtp_email", return_value=True
+            ) as send:
+                result = await n._send_email(["ops@example.com"], "subj", "body")
+                assert result == "unavailable"
+                configured.assert_not_called()
+                validate.assert_not_called()
+                send.assert_not_called()
 
+    async def test_send_email_not_configured(self):
+        import os
+
+        n = WorkflowNotifier()
+        enabled_env = {
+            "WORKFLOW_EMAIL_ENABLED": "TRUE",
+            "WORKFLOW_EMAIL_RECIPIENTS": "ops@example.com",
+        }
+        cases = (
+            (enabled_env, False, ["ops@example.com"]),
+            (
+                {
+                    "WORKFLOW_EMAIL_ENABLED": "true",
+                    "WORKFLOW_EMAIL_RECIPIENTS": "  ,  ",
+                },
+                True,
+                ["ops@example.com"],
+            ),
+            ({"WORKFLOW_EMAIL_ENABLED": "true"}, True, ["ops@example.com"]),
+            (enabled_env, True, []),
+        )
+        for env, smtp_ok, recipients in cases:
+            with patch.dict(os.environ, env, clear=True), patch(
+                "core.email_utils.smtp_delivery_configured", return_value=smtp_ok
+            ), patch(
+                "core.email_utils.validate_email", return_value=True
+            ) as validate, patch(
+                "core.email_utils.send_smtp_email", return_value=True
+            ) as send:
+                result = await n._send_email(recipients, "subj", "body")
+                assert result == "not_configured"
+                validate.assert_not_called()
+                send.assert_not_called()
+
+    async def test_send_email_blocked_recipient_blocks_entire_batch(self):
+        import os
+
+        n = WorkflowNotifier()
+        env = {
+            "WORKFLOW_EMAIL_ENABLED": "true",
+            "WORKFLOW_EMAIL_RECIPIENTS": "Allowed@Example.com",
+        }
+        with patch.dict(os.environ, env, clear=True), patch(
+            "core.email_utils.smtp_delivery_configured", return_value=True
+        ), patch(
+            "core.email_utils.validate_email", return_value=True
+        ) as validate, patch(
+            "core.email_utils.send_smtp_email", return_value=True
+        ) as send:
+            result = await n._send_email(
+                ["allowed@example.com", "blocked@example.com"], "subj", "body"
+            )
+        assert result == "rejected"
+        validate.assert_called_once_with("Allowed@Example.com")
+        send.assert_not_called()
+
+    async def test_send_email_invalid_recipient_blocks_entire_batch(self):
+        import os
+
+        n = WorkflowNotifier()
+        env = {
+            "WORKFLOW_EMAIL_ENABLED": "true",
+            "WORKFLOW_EMAIL_RECIPIENTS": "first@example.com, second@example.com",
+        }
+        with patch.dict(os.environ, env, clear=True), patch(
+            "core.email_utils.smtp_delivery_configured", return_value=True
+        ), patch(
+            "core.email_utils.validate_email",
+            side_effect=[True, ValueError("invalid recipient")],
+        ), patch(
+            "core.email_utils.send_smtp_email", return_value=True
+        ) as send:
+            result = await n._send_email(
+                ["first@example.com", "second@example.com"], "subj", "body"
+            )
+        assert result == "rejected"
+        send.assert_not_called()
+
+    async def test_send_email_rejects_newline_subject(self):
+        import os
+
+        n = WorkflowNotifier()
+        env = {
+            "WORKFLOW_EMAIL_ENABLED": "true",
+            "WORKFLOW_EMAIL_RECIPIENTS": "ops@example.com",
+        }
+        with patch.dict(os.environ, env, clear=True), patch(
+            "core.email_utils.smtp_delivery_configured", return_value=True
+        ), patch(
+            "core.email_utils.validate_email", return_value=True
+        ) as validate, patch(
+            "core.email_utils.send_smtp_email", return_value=True
+        ) as send:
+            assert (
+                await n._send_email(["ops@example.com"], "bad\nsubject", "body")
+                == "rejected"
+            )
+            assert (
+                await n._send_email(["ops@example.com"], "bad\rsubject", "body")
+                == "rejected"
+            )
+        validate.assert_not_called()
+        send.assert_not_called()
+
+    async def test_send_email_deduplicates_case_insensitively_and_uses_allowlist_spelling(
+        self,
+    ):
+        import os
+
+        n = WorkflowNotifier()
+        env = {
+            "WORKFLOW_EMAIL_ENABLED": "TrUe",
+            "WORKFLOW_EMAIL_RECIPIENTS": " Ops@Example.com , Backup@Example.com ",
+        }
+        with patch.dict(os.environ, env, clear=True), patch(
+            "core.email_utils.smtp_delivery_configured", return_value=True
+        ) as configured, patch(
+            "core.email_utils.validate_email", return_value=True
+        ) as validate, patch(
+            "core.email_utils.send_smtp_email", return_value=True
+        ) as send:
+            result = await n._send_email(
+                [
+                    "ops@example.com",
+                    " OPS@example.com ",
+                    "backup@example.com",
+                    "Ops@Example.com",
+                ],
+                "Alert subject",
+                "Alert body",
+            )
+        assert result == "accepted"
+        configured.assert_called_once_with()
+        assert [call.args[0] for call in validate.call_args_list] == [
+            "Ops@Example.com",
+            "Backup@Example.com",
+        ]
+        assert [call.args for call in send.call_args_list] == [
+            ("Ops@Example.com", "Alert subject", "Alert body"),
+            ("Backup@Example.com", "Alert subject", "Alert body"),
+        ]
+        assert all(
+            call.kwargs == {"require_delivery": True}
+            for call in send.call_args_list
+        )
+
+    async def test_send_email_mixed_results_partial(self):
+        import os
+
+        n = WorkflowNotifier()
+        env = {
+            "WORKFLOW_EMAIL_ENABLED": "true",
+            "WORKFLOW_EMAIL_RECIPIENTS": "a@example.com, b@example.com",
+        }
+        with patch.dict(os.environ, env, clear=True), patch(
+            "core.email_utils.smtp_delivery_configured", return_value=True
+        ), patch(
+            "core.email_utils.validate_email", return_value=True
+        ), patch(
+            "core.email_utils.send_smtp_email", side_effect=[True, False]
+        ) as send:
+            result = await n._send_email(
+                ["a@example.com", "b@example.com"], "subj", "body"
+            )
+        assert result == "partial"
+        assert [call.args[0] for call in send.call_args_list] == [
+            "a@example.com",
+            "b@example.com",
+        ]
+
+    async def test_send_email_unconfirmed_when_none_accepted(self):
+        import os
+
+        n = WorkflowNotifier()
+        env = {
+            "WORKFLOW_EMAIL_ENABLED": "true",
+            "WORKFLOW_EMAIL_RECIPIENTS": "a@example.com, b@example.com",
+        }
+        with patch.dict(os.environ, env, clear=True), patch(
+            "core.email_utils.smtp_delivery_configured", return_value=True
+        ), patch(
+            "core.email_utils.validate_email", return_value=True
+        ), patch(
+            "core.email_utils.send_smtp_email", return_value=False
+        ) as send:
+            result = await n._send_email(
+                ["a@example.com", "b@example.com"], "subj", "body"
+            )
+        assert result == "unconfirmed"
+        assert send.call_count == 2
+
+    async def test_send_email_exception_after_acceptance_returns_partial_without_retry(
+        self, caplog
+    ):
+        import logging
+        import os
+
+        n = WorkflowNotifier()
+        env = {
+            "WORKFLOW_EMAIL_ENABLED": "true",
+            "WORKFLOW_EMAIL_RECIPIENTS": "a@example.com, b@example.com",
+        }
+        with patch.dict(os.environ, env, clear=True), patch(
+            "core.email_utils.smtp_delivery_configured", return_value=True
+        ), patch(
+            "core.email_utils.validate_email", return_value=True
+        ), patch(
+            "core.email_utils.send_smtp_email",
+            side_effect=[True, RuntimeError("smtp failure")],
+        ) as send:
+            with caplog.at_level(logging.INFO):
+                result = await n._send_email(
+                    ["a@example.com", "b@example.com"], "Secret Subject", "Secret body"
+                )
+        assert result == "partial"
+        assert send.call_count == 2
+        assert "a@example.com" not in caplog.text
+        assert "b@example.com" not in caplog.text
+        assert "Secret Subject" not in caplog.text
+        assert "Secret body" not in caplog.text
+
+    async def test_send_email_exception_continues_remaining_unique_destinations(self):
+        import os
+
+        n = WorkflowNotifier()
+        env = {
+            "WORKFLOW_EMAIL_ENABLED": "true",
+            "WORKFLOW_EMAIL_RECIPIENTS": "a@example.com, b@example.com, c@example.com",
+        }
+        with patch.dict(os.environ, env, clear=True), patch(
+            "core.email_utils.smtp_delivery_configured", return_value=True
+        ), patch(
+            "core.email_utils.validate_email", return_value=True
+        ), patch(
+            "core.email_utils.send_smtp_email",
+            side_effect=[True, RuntimeError("smtp failure"), True],
+        ) as send:
+            result = await n._send_email(
+                ["a@example.com", "b@example.com", "b@example.com", "c@example.com"],
+                "subj",
+                "body",
+            )
+        assert result == "partial"
+        assert [call.args[0] for call in send.call_args_list] == [
+            "a@example.com",
+            "b@example.com",
+            "c@example.com",
+        ]
+
+    async def test_send_email_requires_strict_true_validation(self):
+        import os
+
+        n = WorkflowNotifier()
+        env = {
+            "WORKFLOW_EMAIL_ENABLED": "true",
+            "WORKFLOW_EMAIL_RECIPIENTS": "ops@example.com",
+        }
+        for validation in ("valid", 1):
+            with patch.dict(os.environ, env, clear=True), patch(
+                "core.email_utils.smtp_delivery_configured", return_value=True
+            ), patch(
+                "core.email_utils.validate_email", return_value=validation
+            ), patch(
+                "core.email_utils.send_smtp_email", return_value=True
+            ) as send:
+                result = await n._send_email(["ops@example.com"], "subj", "body")
+                assert result == "rejected"
+                send.assert_not_called()
+
+    async def test_send_email_truthy_nonboolean_smtp_outcome_is_unconfirmed(self):
+        import os
+
+        n = WorkflowNotifier()
+        env = {
+            "WORKFLOW_EMAIL_ENABLED": "true",
+            "WORKFLOW_EMAIL_RECIPIENTS": "a@example.com, b@example.com",
+        }
+        with patch.dict(os.environ, env, clear=True), patch(
+            "core.email_utils.smtp_delivery_configured", return_value=True
+        ), patch(
+            "core.email_utils.validate_email", return_value=True
+        ), patch(
+            "core.email_utils.send_smtp_email", side_effect=["ok", 1]
+        ) as send:
+            result = await n._send_email(
+                ["a@example.com", "b@example.com"], "subj", "body"
+            )
+        assert result == "unconfirmed"
+        assert send.call_count == 2
+
+    async def test_send_email_truthy_nonboolean_smtp_outcome_after_acceptance_is_partial(
+        self,
+    ):
+        import os
+
+        n = WorkflowNotifier()
+        env = {
+            "WORKFLOW_EMAIL_ENABLED": "true",
+            "WORKFLOW_EMAIL_RECIPIENTS": "a@example.com, b@example.com",
+        }
+        with patch.dict(os.environ, env, clear=True), patch(
+            "core.email_utils.smtp_delivery_configured", return_value=True
+        ), patch(
+            "core.email_utils.validate_email", return_value=True
+        ), patch(
+            "core.email_utils.send_smtp_email", side_effect=[True, "ok"]
+        ) as send:
+            result = await n._send_email(
+                ["a@example.com", "b@example.com"], "subj", "body"
+            )
+        assert result == "partial"
+        assert send.call_count == 2
     async def test_notify_completion_disabled_returns_empty(self):
         n = WorkflowNotifier()
         n._send_slack = AsyncMock()
