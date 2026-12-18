@@ -32,8 +32,9 @@ endpoint rejects every request with 401 (the hourly pull still works).
 
 ### 1. Set the secret(s) on the backend
 
-```bash
+```dotenv
 # backend/.env — set only the apps you use
+# Replace each <random string> placeholder with your own secret value.
 WORKDRIVE_WEBHOOK_SECRET=<random string>
 GDRIVE_WEBHOOK_SECRET=<random string>
 ONEDRIVE_WEBHOOK_SECRET=<random string>
