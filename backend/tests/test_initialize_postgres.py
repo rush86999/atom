@@ -93,7 +93,10 @@ class _Metadata:
     def __init__(self, *, events, tables=None):
         self.events = events
         self.tables = (
-            {name: object() for name in cli.FTS_INDEXES}
+            {
+                name: object()
+                for name in (*cli.FTS_INDEXES, *cli.REQUIRED_MODEL_TABLES)
+            }
             if tables is None
             else tables
         )
@@ -240,6 +243,24 @@ if scripts.get_heads():
 print(alembic_path)
 """
 
+_USER_PREFERENCES_REGISTRATION_PROBE = """
+import sys
+from pathlib import Path
+
+backend = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(backend))
+
+import core.models_registration  # noqa: F401
+from core.database import Base
+
+table = Base.metadata.tables.get("user_preferences")
+if table is None:
+    raise SystemExit("core.models_registration did not register user_preferences")
+if table.name != "user_preferences":
+    raise SystemExit(f"unexpected user_preferences table: {table.name!r}")
+print(table.name)
+"""
+
 
 class InitializePostgresTests(unittest.TestCase):
     def test_success_applies_fts_validates_and_stamps_all_heads(self):
@@ -347,6 +368,41 @@ class InitializePostgresTests(unittest.TestCase):
             cli.run(adapters)
 
         self.assertFalse(initializer.called)
+
+    def test_refuses_metadata_missing_registered_user_preferences(self):
+        adapters, events, initializer, stamp, _, _ = _adapters(
+            metadata_tables={name: object() for name in cli.FTS_INDEXES}
+        )
+
+        with self.assertRaisesRegex(
+            cli.InitializationRefused, "user_preferences"
+        ):
+            cli.run(adapters)
+
+        self.assertFalse(initializer.called)
+        self.assertIsNone(stamp.heads)
+        self.assertNotIn(("metadata", "create_all"), events)
+
+    def test_models_registration_registers_user_preferences(self):
+        env = os.environ.copy()
+        env.pop("PYTHONPATH", None)
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                _USER_PREFERENCES_REGISTRATION_PROBE,
+                str(BACKEND),
+            ],
+            cwd=BACKEND,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "user_preferences")
 
     def test_propagates_managed_schema_refusal_without_stamping(self):
         adapters, _, _, stamp, _, _ = _adapters(

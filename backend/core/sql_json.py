@@ -17,10 +17,13 @@ default, so this is the common case, not an exotic one.
 ``json_field_equals`` renders the comparison so that:
 
 * SQLite evaluates ``json_extract`` ONLY for rows whose JSON is valid, and
-* PostgreSQL uses ``json_extract_path_text`` (JSONB-native; there is no
-  ``json_extract`` function there — the old code emitted SQLite-only SQL
-  that would fail at execution on PG), so the same call site stays
-  portable.
+* PostgreSQL uses ``jsonb_extract_path_text(CAST(column AS JSONB), ...)``
+  (there is no ``json_extract`` function there — the old code emitted
+  SQLite-only SQL that would fail at execution on PG). The column is cast
+  to JSONB explicitly because ``json_extract_path_text`` only accepts
+  ``json`` on PostgreSQL 15 and raises ``function
+  json_extract_path_text(jsonb, unknown) does not exist`` for a JSONB
+  column, so the same call site stays portable.
 
 The CASE wrapper is deliberate: SQLite may reorder the terms of an ``OR``/
 ``AND`` in a WHERE clause, so ``json_valid(col) = 1 AND json_extract(...) = v``
@@ -29,7 +32,7 @@ holds, which is guaranteed.
 
 Path forms accepted: the SQLite ``$.a.b`` JSON-path (and a bare ``$.key``).
 The PG branch rewrites that to the key sequence for
-``json_extract_path_text``; array-index paths (``$.items[0]``) are
+``jsonb_extract_path_text``; array-index paths (``$.items[0]``) are
 SQLite-only and raise ``NotImplementedError`` on the PG branch rather than
 silently comparing the wrong thing. Any dialect other than sqlite/
 postgresql (or an unresolvable bind, which historically emitted the
@@ -40,7 +43,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import case, func
+from sqlalchemy import case, cast, func
+from sqlalchemy.dialects.postgresql import JSONB
 
 __all__ = ["is_sqlite", "is_postgres", "json_field_equals"]
 
@@ -59,7 +63,7 @@ def is_sqlite(db: Any) -> bool:
 
 def is_postgres(db: Any) -> bool:
     """True when this session talks to PostgreSQL (JSONB — validated on
-    write, addressed with ``json_extract_path_text``)."""
+    write, addressed with ``jsonb_extract_path_text`` after a cast to JSONB)."""
     try:
         bind = db.get_bind()
     except Exception:  # noqa: BLE001
@@ -89,8 +93,9 @@ def json_field_equals(db: Any, column: Any, path: str, value: Any):
 
     * SQLite: malformed rows are skipped instead of aborting the statement
       with ``malformed JSON`` (CASE-guarded ``json_extract``).
-    * PostgreSQL: ``json_extract_path_text(column, 'a', 'b') = value``
-      (JSONB-native; no ``json_extract`` function exists there).
+    * PostgreSQL: ``jsonb_extract_path_text(CAST(column AS JSONB), 'a', 'b')
+      = value`` (no ``json_extract`` function exists there, and
+      ``json_extract_path_text`` does not accept a JSONB column on PG 15).
     * Anything else (or a path the dialect cannot express): raises
       ``NotImplementedError`` — never emits SQL that only compiles.
 
@@ -103,8 +108,8 @@ def json_field_equals(db: Any, column: Any, path: str, value: Any):
             (func.json_valid(column) == 1, extracted), else_=None
         ) == value
     if is_postgres(db):
-        return func.json_extract_path_text(
-            column, *_json_path_keys(path)) == value
+        return func.jsonb_extract_path_text(
+            cast(column, JSONB), *_json_path_keys(path)) == value
     dialect_name = None
     try:
         bind = db.get_bind()
