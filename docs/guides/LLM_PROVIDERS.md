@@ -180,6 +180,7 @@ cost or quality claim needs its own measured, authorized qualification.
 |---|---|
 | No eligible route | Credential source, supported endpoint, current discovery, profile and provider policy |
 | Authorization or quota refusal | The exact account/key's current entitlement and limits; do not keep retrying a paid call blindly |
+| **Selected model is not eligible** during the starter check | The selected model was refused before inference. Choose a different eligible chat model or continue with the [model-free sample](../getting_started/quick-start.md#create-a-document-from-the-browser). |
 | Context/capability refusal | The selected model's admitted evidence and actual input size, rather than a provider-wide maximum |
 | Unexpected served route | Actual response provenance or the request's retained evidence; a configured preference is not proof of service |
 | Interrupted stream | Retain the partial/interruption state; a second automatic generation must not duplicate visible content |
