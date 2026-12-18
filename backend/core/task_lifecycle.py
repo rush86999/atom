@@ -2350,6 +2350,94 @@ class TaskLifecycle:
                 options.update(retries=1, expected_wait_revision=expected_wait_revision)
             return self._mutate(run_id, run, **options)
 
+    def _retire_superseded_waits(
+        self, run_id: str,
+    ) -> Optional[Dict[str, Any]]:
+        """Atomically retire waits already satisfied by a verified receipt.
+
+        The proof is recomputed from the fresh CAS record. Only the wait step
+        and its recorded waiting operation move together; the requirement,
+        question ledger and receipt are left untouched.
+        """
+        from core.assignment_plan import validate_assignment
+        from core.employee_business_outcomes import retirable_wait_proofs
+
+        def compute(record):
+            current = record.get("assignment")
+            if not isinstance(current, dict):
+                return None, None, None
+            operations = list(record.get("operations") or [])
+            proofs = retirable_wait_proofs(current, operations)
+            if not proofs:
+                return None, None, None
+            updated = copy.deepcopy(current)
+            steps = {
+                str(step.get("step_id") or ""): step
+                for step in updated.get("steps") or []
+                if isinstance(step, dict)
+            }
+            op_indexes = {
+                str(operation.get("operation_id") or ""): index
+                for index, operation in enumerate(operations)
+                if isinstance(operation, dict)
+            }
+            audit = []
+            for proof in proofs:
+                step = steps.get(str(proof.get("step_id") or ""))
+                operation_index = op_indexes.get(
+                    str(proof.get("operation_id") or ""))
+                if step is None or operation_index is None:
+                    raise TaskLifecycleError(
+                        "wait proof does not match a step and operation")
+                operation = operations[operation_index]
+                operations[operation_index] = transition_operation(
+                    operation, "superseded")
+                step["required"] = False
+                step["status"] = "superseded"
+                step["updated_at"] = _utc_now_iso()
+                audit.append({
+                    "step_id": proof["step_id"],
+                    "operation_id": proof["operation_id"],
+                    "requirement_id": proof["requirement_id"],
+                    "receipt_step_id": proof["receipt_step_id"],
+                    "receipt_operation_id": proof["receipt_operation_id"],
+                    "correlation_id": proof["correlation_id"],
+                    "blocked_operation": proof["blocked_operation"],
+                    "blocks": list(proof["blocks"]),
+                    "previous_step_status": "waiting",
+                    "previous_operation_status": "waiting",
+                    "required": False,
+                    "status": "superseded",
+                })
+            validate_assignment(updated)
+            lifecycle = {
+                "task_revision": record["task_revision"],
+                "operations": operations,
+                "conversation_id": record.get("conversation_id"),
+                "assignment": updated,
+            }
+            decision = {
+                "kind": "assignment_wait_superseded",
+                "rationale": _bounded_text(
+                    "retired superseded wait(s) already satisfied by "
+                    "verified business receipt(s)", 500),
+                "assignment_id": updated.get("assignment_id"),
+                "plan_revision": updated.get("plan_revision"),
+                "retired_waits": audit,
+            }
+            if len(audit) == 1:
+                decision.update({
+                    "step_id": audit[0]["step_id"],
+                    "operation_id": audit[0]["operation_id"],
+                    "requirement_id": audit[0]["requirement_id"],
+                    "receipt_step_id": audit[0]["receipt_step_id"],
+                    "correlation_id": audit[0]["correlation_id"],
+                })
+            return copy.deepcopy(updated), lifecycle, decision
+
+        with self._lock:
+            return self._mutate(run_id, compute)
+
     # ------------------------------------------------- approval binding
 
     def request_operation_approval(

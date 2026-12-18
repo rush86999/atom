@@ -263,6 +263,54 @@ def test_model_proposal_is_captured_with_scoped_json_mode():
     assert "invented example IDs" in fake.kwargs["prompt"]
 
 
+def test_model_prompt_distinguishes_source_access_from_business_clarifications():
+    context = _context()
+
+    class PromptCapture:
+        async def generate_structured_response(self, **kwargs):
+            self.prompt = kwargs["prompt"]
+            return EmployeeWorkProposal(
+                proposal_kind="clarification",
+                reason="Eligibility changes the price",
+                clarification={
+                    "question": "Is the customer eligible for the agreement?",
+                    "concept": "discount_eligibility",
+                    "unblocks": "The final price.",
+                },
+            )
+
+    llm = PromptCapture()
+    asyncio.run(propose_employee_work(context, llm_service=llm))
+    prompt = llm.prompt
+    assert (
+        "If unread authorized evidence could answer the question or determine "
+        'what source is absent, choose proposal_kind "evidence_read" with no '
+        "clarification first"
+        in prompt
+    )
+    assert (
+        "clarification.question as a request to authorize or provide an "
+        "identifiable source"
+        in prompt
+    )
+    assert 'exact token "source_access"' in prompt
+    assert (
+        "Do not use source_access for status, approval, numeric information, "
+        "or any other business fact."
+        in prompt
+    )
+    assert (
+        "Reserve all other clarification.concept values for business decisions"
+        in prompt
+    )
+    assert (
+        'Preserve proposal_kind "evidence_and_clarification" when unread '
+        "authorized evidence must be read and a known, independent business "
+        "decision also needs clarification"
+        in prompt
+    )
+
+
 def test_invalid_model_output_falls_back_and_preserves_errors():
     context = _context()
 
