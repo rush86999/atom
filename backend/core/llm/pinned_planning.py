@@ -731,6 +731,10 @@ async def pinned_structured_call(
                 isinstance(_terminal_error, dict)
                 and _terminal_error.get("code")
                 == "malformed_structured_output")
+            _no_suitable_terminal = bool(
+                isinstance(_terminal_error, dict)
+                and _terminal_error.get("code")
+                == "no_suitable_configured_model")
             if _malformed_terminal:
                 _safe_detail = (
                     "the provider returned a successful response that was "
@@ -747,6 +751,27 @@ async def pinned_structured_call(
                     "%s strict qualification pin (%s) returned malformed "
                     "structured output on a successful wire response — "
                     "no unpinned fallback",
+                    log_label, pin_kwargs.get("provider_model"))
+            elif _no_suitable_terminal:
+                # The handler refused this pin before inference because it
+                # does not meet the workload capability contract. Retain the
+                # typed eligibility signal in this call's failure capture and
+                # routing attribution instead of flattening it to a provider
+                # failure; no prose or raw provider content is inspected.
+                _safe_detail = (
+                    "the qualification pin does not meet the workload "
+                    "capability contract")
+                failure.update(
+                    kind="no_suitable_configured_model",
+                    detail=_safe_detail,
+                    label=log_label,
+                )
+                if set_routing_error is not None:
+                    set_routing_error(
+                        "no_suitable_configured_model", _safe_detail)
+                logger.warning(
+                    "%s strict qualification pin (%s) does not meet the "
+                    "workload capability contract — no unpinned fallback",
                     log_label, pin_kwargs.get("provider_model"))
             else:
                 if set_routing_error is not None:

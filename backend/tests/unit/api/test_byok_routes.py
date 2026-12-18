@@ -1322,7 +1322,9 @@ class TestStarterModelCheck:
     @classmethod
     def _install(cls, monkeypatch, *, result, accepted=True,
                  verdict="verified", normalized=None,
-                 failure_kind=None, error_code=None):
+                 failure_kind=None, error_code=None,
+                 failure_detail="safe terminal diagnosis",
+                 error_detail="safe terminal diagnosis"):
         import sys
         from types import ModuleType
 
@@ -1348,13 +1350,13 @@ class TestStarterModelCheck:
                 if error_code:
                     capture["error"] = {
                         "code": error_code,
-                        "detail": "safe terminal diagnosis",
+                        "detail": error_detail,
                     }
             failure_capture = kwargs.get("failure_capture")
             if failure_kind and isinstance(failure_capture, dict):
                 failure_capture.update(
                     kind=failure_kind,
-                    detail="safe terminal diagnosis",
+                    detail=failure_detail,
                     label="onboarding_starter_check",
                 )
             return result
@@ -1629,6 +1631,70 @@ class TestStarterModelCheck:
         assert body["success"] is False
         assert body["data"]["status"] == "unavailable"
         assert body["data"]["passed"] is False
+
+    def test_capability_eligibility_refusal_is_not_unavailable(
+            self, client, monkeypatch):
+        routes = self._routes()
+        for typed_signal in (
+            {"failure_kind": "no_suitable_configured_model"},
+            {"error_code": "no_suitable_configured_model"},
+        ):
+            calls = self._install(
+                monkeypatch,
+                result=None,
+                accepted=False,
+                **typed_signal,
+            )
+
+            response = self._post(client)
+
+            body = response.json()
+            data = body["data"]
+            assert response.status_code == 200
+            assert body["success"] is False
+            assert data["passed"] is False
+            assert data["status"] == "not_eligible"
+            assert data["status"] != "unavailable"
+            assert data["provider"] == "openai"
+            assert data["model"] == "gpt-5.3"
+            assert "different model" in body["message"].lower()
+            assert calls["pinned_kwargs"]["call_kwargs"] == {
+                "provider_model": ("openai", "gpt-5.3")}
+            assert "expected_route" not in calls
+            assert "attribution" not in calls
+            forbidden = {
+                "prompt", "raw", "raw_response", "trace", "trace_id",
+                "transport", "capture", "provenance", "api_key",
+                "credential", "key", "served_provider", "served_model",
+                "error",
+            }
+            assert forbidden.isdisjoint(data)
+            assert "safe terminal diagnosis" not in response.text
+
+    def test_capability_wording_without_typed_signal_stays_unavailable(
+            self, client, monkeypatch):
+        routes = self._routes()
+        self._install(
+            monkeypatch,
+            result=None,
+            accepted=False,
+            failure_kind="provider_failure",
+            error_code="pin_failed",
+            failure_detail=(
+                "the qualification pin does not meet the workload "
+                "capability contract"),
+            error_detail=(
+                "the qualification pin does not meet the workload "
+                "capability contract"),
+        )
+
+        response = self._post(client)
+
+        body = response.json()
+        assert body["success"] is False
+        assert body["data"]["status"] == "unavailable"
+        assert body["data"]["passed"] is False
+        assert body["data"]["status"] != "not_eligible"
 
     def test_strict_schema_accepts_exact_json_sample(self):
         routes = self._routes()

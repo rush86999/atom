@@ -388,7 +388,8 @@ type StarterCheckKind =
     | "unavailable"
     | "refused"
     | "timeout"
-    | "malformed";
+    | "malformed"
+    | "not_eligible";
 
 export interface StarterCheckResult {
     kind: StarterCheckKind;
@@ -449,6 +450,13 @@ export const STARTER_CHECK_COPY: Record<
         className:
             "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200",
     },
+    not_eligible: {
+        title: "Selected model is not eligible",
+        description:
+            "This model does not meet the requirements for the sample, so no request was sent to it. Choose a different model, then run the sample again.",
+        className:
+            "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
+    },
 };
 
 export function starterCheckCopyForProvider(
@@ -478,6 +486,8 @@ const STARTER_FAILURE_STATUS: Record<string, StarterCheckKind> = {
     // A successful wire response whose structured sample was unusable.
     malformed_response: "malformed",
     malformed: "malformed",
+    // Refused before inference because the selected pin is not eligible.
+    not_eligible: "not_eligible",
 };
 
 // POST /api/ai/providers/{id}/starter-check returns
