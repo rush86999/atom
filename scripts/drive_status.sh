@@ -119,15 +119,50 @@ echo
 
 echo "[5] Docker Desktop data folder"
 SETTINGS="$HOME/Library/Group Containers/group.com.docker/settings-store.json"
-if [ -f "$SETTINGS" ] && grep -q "Volumes" "$SETTINGS" 2>/dev/null; then
-    if [ -d "$DRIVE/docker" ]; then
-        ok "DataFolder on drive and present"
-    else
-        bad "DataFolder set to drive but $DRIVE/docker missing"
-    fi
-else
-    ok "not drive-hosted (no action needed)"
-fi
+docker_settings_status() {
+    # Docker Desktop's settings can stall even on a read. Keep the world
+    # preflight reachable and never report an unreadable file as local.
+    python3 - "$1" <<'PYTHON'
+import os
+import signal
+import subprocess
+import sys
+
+probe = subprocess.Popen(
+    ["/bin/bash", "-c", 'if [ ! -f "$1" ]; then exit 1; fi; exec grep -q Volumes "$1"',
+     "docker-settings-probe", sys.argv[1]],
+    stdin=subprocess.DEVNULL,
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL,
+    start_new_session=True,
+)
+try:
+    sys.exit(probe.wait(timeout=3))
+except subprocess.TimeoutExpired:
+    try:
+        os.killpg(probe.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
+        probe.wait(timeout=0.25)
+    except subprocess.TimeoutExpired:
+        pass
+    sys.exit(2)
+PYTHON
+}
+
+docker_settings_status "$SETTINGS"
+case $? in
+    0)
+        if [ -d "$DRIVE/docker" ]; then
+            ok "DataFolder on drive and present"
+        else
+            bad "DataFolder set to drive but $DRIVE/docker missing"
+        fi
+        ;;
+    1) ok "not drive-hosted (no action needed)" ;;
+    *) warn "could not verify Docker Desktop storage (settings unavailable or timed out)" ;;
+esac
 echo
 
 # Worlds storage is independent of the memory store, so it is checked last
