@@ -995,6 +995,35 @@ class TestOutlookPollerWiring:
         assert ingestion_pipeline.app_configs["outlook"]["polling_interval_seconds"] == 45
 
     @pytest.mark.asyncio()
+    async def test_start_outlook_poller_automatic_ingestion_opt_out(
+        self, ingestion_pipeline, monkeypatch
+    ):
+        """Explicitly disabling automatic Outlook ingestion returns False
+        before touching streams or configuring real-time/embedding ingestion."""
+        monkeypatch.setenv("ATOM_OUTLOOK_AUTOMATIC_INGESTION", "off")
+        sentinel = object()
+        ingestion_pipeline.active_streams["other"] = sentinel
+        with patch.object(ingestion_pipeline, "configure_app") as mock_configure, patch.object(
+            ingestion_pipeline, "start_real_time_stream"
+        ) as mock_start_stream, patch.object(
+            ingestion_pipeline, "_ensure_maintenance_loop"
+        ) as mock_maintenance, patch.object(
+            ingestion_pipeline, "_real_time_ingestion", new_callable=AsyncMock
+        ) as mock_real_time:
+            started = ingestion_pipeline.start_outlook_poller(
+                polling_interval_seconds=45, user_id="user-readonly"
+            )
+
+        assert started is False
+        assert ingestion_pipeline.active_streams == {"other": sentinel}
+        assert "outlook" not in ingestion_pipeline.ingestion_configs
+        assert "outlook" not in ingestion_pipeline.app_configs
+        mock_configure.assert_not_called()
+        mock_start_stream.assert_not_called()
+        mock_maintenance.assert_not_called()
+        mock_real_time.assert_not_called()
+
+    @pytest.mark.asyncio()
     async def test_start_outlook_poller_interval_floor(self, ingestion_pipeline, monkeypatch):
         """Intervals below 15 are clamped to the 15s floor"""
         monkeypatch.setenv("ATOM_OUTLOOK_POLL_SECONDS", "10")
