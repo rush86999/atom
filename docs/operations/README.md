@@ -55,15 +55,12 @@ curl http://localhost:8001/health/metrics # Prometheus metrics
 3. **Slow API Response**: Check database query performance, enable caching
 4. **Agent Stuck**: Kill agent process, check governance state
 
-### Rollback Procedure
-```bash
-# View recent commits
-git log --oneline -n 10
+### Recovery and rollback
 
-# Rollback to previous commit
-git checkout <commit-hash>
-docker-compose -f docker-compose-personal.yml up -d --build
-```
+For current Compose deployments, follow [Data, backup and recovery gates](production-readiness.md#data-backup-and-recovery-gates).
+Identify the deployed version, data stores, backup and restore destinations
+before choosing a recovery action. Use the [deployment guide](../deployment/DOCKER_DEPLOYMENT.md)
+for profile-specific commands.
 
 ## 📊 Monitoring Setup
 
