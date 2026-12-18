@@ -186,6 +186,17 @@ function MyApp({ Component, pageProps: { session, ...pageProps } }: AppProps) {
     },
   }));
 
+  // Pages router exposes pathname during SSR and initial client hydration, so
+  // standalone/auth routes never mount the workspace Layout before mount.
+  const isStandalonePage =
+    router.pathname.startsWith("/auth") ||
+    router.pathname === "/login" ||
+    router.pathname === "/register" ||
+    router.pathname === "/forgot-password" ||
+    router.pathname === "/reset-password" ||
+    router.pathname === "/oauth/success" ||
+    router.pathname === "/oauth/error";
+
   useEffect(() => {
     // Global Theme Application
     const applyTheme = (theme: string) => {
@@ -195,7 +206,7 @@ function MyApp({ Component, pageProps: { session, ...pageProps } }: AppProps) {
         } else if (theme === 'light') {
             root.classList.remove('dark');
         } else {
-            const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? false;
             if (prefersDark) {
                 root.classList.add('dark');
             } else {
@@ -204,40 +215,36 @@ function MyApp({ Component, pageProps: { session, ...pageProps } }: AppProps) {
         }
     };
 
+    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+    if (!token) {
+        applyTheme('system');
+        return;
+    }
+
+    let cancelled = false;
     const loadTheme = async () => {
         try {
-            const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
             const headers = {
                 'Content-Type': 'application/json',
-                ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+                'Authorization': `Bearer ${token}`,
             };
             const res = await fetch(`/api/v1/preferences?user_id=${getCurrentUserId()}&workspace_id=default`, { headers });
             if (res.ok) {
                 const data = await res.json();
-                if (data && data.theme) {
+                if (!cancelled && data && data.theme) {
                     applyTheme(data.theme);
                     return;
                 }
             }
-            applyTheme('system');
+            if (!cancelled) applyTheme('system');
         } catch (e) {
-            applyTheme('system');
+            if (!cancelled) applyTheme('system');
         }
     };
 
     loadTheme();
-  }, []);
-
-  // Default to false during SSR/prerender to avoid router errors
-  const isStandalonePage = mounted ? (
-    router.pathname.startsWith("/auth") ||
-    router.pathname === "/login" ||
-    router.pathname === "/register" ||
-    router.pathname === "/forgot-password" ||
-    router.pathname === "/reset-password" ||
-    router.pathname === "/oauth/success" ||
-    router.pathname === "/oauth/error"
-  ) : false;
+    return () => { cancelled = true; };
+  }, [isStandalonePage]);
 
 
   return (
