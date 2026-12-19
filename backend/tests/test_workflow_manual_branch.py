@@ -32,6 +32,7 @@ def test_manual_topic_routing(
     completion = AsyncMock(return_value={
         "success": True, "content": json.dumps({"category": category}),
         "provider": "synthetic", "model": "classification-fixture",
+        "response_model_identity": "verified" if category else "missing",
     })
     service = type("StubClassifier", (), {"generate_completion": completion})()
     monkeypatch.setattr("core.llm_service.get_llm_service", lambda **kwargs: service)
@@ -103,6 +104,12 @@ def test_manual_topic_routing(
     assert outcomes["unmatched"] == (
         "unavailable" if "undeclared_field" in review_condition else
         "matched" if expected == "Review" else "not_matched")
+    if category:
+        assert receipt["model_outcomes"] == {
+            "classify": {"provider": "synthetic", "model": "classification-fixture"}
+        }
+    else:
+        assert "model_outcomes" not in receipt
     assert "A customer requests" not in export.text
     assert "undeclared_field" not in export.text
     from core import workflow_endpoints

@@ -724,6 +724,9 @@ class ExecutionStateManager:
                     if isinstance(edge, dict)
                 ],
             }
+            if manual_graph.get("classifier_steps"):
+                durable_context[MANUAL_GRAPH_CONTEXT_KEY]["classifier_steps"] = list(
+                    manual_graph["classifier_steps"])
 
         async with get_async_db_session() as db:
             execution = WorkflowExecution(

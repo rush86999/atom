@@ -694,6 +694,7 @@ def _manual_graph_plan(
         return None
 
     node_ids: List[str] = []
+    classifier_steps: List[str] = []
     seen_nodes = set()
     material_nodes: List[Dict[str, Any]] = []
     for node in raw_nodes:
@@ -710,6 +711,8 @@ def _manual_graph_plan(
             return None
         seen_nodes.add(node_id)
         node_ids.append(node_id)
+        if config.get("service") == "ai" and config.get("action") == "classify_text":
+            classifier_steps.append(node_id)
         material_nodes.append({
             "id": node_id,
             "type": node.get("type"),
@@ -762,6 +765,8 @@ def _manual_graph_plan(
         "nodes": node_ids,
         "edges": compact_edges,
     }
+    if classifier_steps:
+        plan["classifier_steps"] = classifier_steps
     try:
         plan_bytes = json.dumps(
             plan, sort_keys=True, default=str, separators=(",", ":"),
@@ -815,6 +820,9 @@ def _manual_graph_plan_for_state(
     if plan["nodes"] != stored.get("nodes"):
         return None
     if plan["edges"] != stored.get("edges"):
+        return None
+    if ("classifier_steps" in stored
+            and plan.get("classifier_steps", []) != stored["classifier_steps"]):
         return None
     return plan
 

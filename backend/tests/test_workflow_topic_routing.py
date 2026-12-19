@@ -61,6 +61,7 @@ def test_topic_routing_at_workflow_boundary(
     client, factory, provider, principal, _ = http_world
     completion = AsyncMock(return_value={
         "success": True, "content": response, "provider": "synthetic", "model": "classification-fixture",
+        "response_model_identity": "verified" if chosen != "review" else "missing",
     })
     service = type("StubClassifier", (), {"generate_completion": completion})()
     monkeypatch.setattr("core.llm_service.get_llm_service", lambda **kwargs: service)
@@ -147,6 +148,18 @@ def test_topic_routing_at_workflow_boundary(
     assert receipt["steps"] == [
         {"step_id": step_id, "status": "completed"} for step_id in steps]
     assert receipt["branch_decisions"] == expected_decisions
+    principal["signed_in"] = True
+    exported = client.get(f"/api/v1/workflows/workflows/executions/{execution.execution_id}/export")
+    assert exported.status_code == 200, exported.text
+    document = exported.json()
+    if chosen == "review":
+        assert "model_outcomes" not in document
+    else:
+        assert document["model_outcomes"] == {
+            "classify": {"provider": "synthetic", "model": "classification-fixture"}
+        }
+    assert '"response_model_identity"' not in exported.text
+
     completion.assert_awaited_once()
     assert completion.call_args.kwargs["tenant_id"] == "tenant"
     assert completion.call_args.kwargs["workspace_id"] == "workspace"
