@@ -354,7 +354,78 @@ class WorkspaceTableTriggerIntent(Base):
     )
 
 
+class WorkspaceTableWorkflowEffect(Base):
+    """Durable idempotency identity for one workflow-created table row.
+
+    The effect is written in the same transaction as the row, correction
+    receipt and trigger intent. Its uniqueness key binds the trusted
+    tenant/workspace/user/execution/step identity to one canonical typed
+    effect, so replaying a committed workflow step returns the original row
+    result without creating another row or receipt.
+    """
+
+    __tablename__ = "workspace_table_workflow_effects"
+
+    id = Column(String(36), primary_key=True, default=_new_id)
+    workspace_id = Column(
+        String(36),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    tenant_id = Column(
+        String(36),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    actor_user_id = Column(String(64), nullable=False, index=True)
+    execution_id = Column(String(180), nullable=False, index=True)
+    step_id = Column(String(180), nullable=False, index=True)
+    table_id = Column(
+        String(36),
+        ForeignKey("workspace_tables.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    row_id = Column(String(36), nullable=False, index=True)
+    receipt_id = Column(String(36), nullable=False, index=True)
+    action = Column(String(32), nullable=False)
+    effect_digest = Column(String(64), nullable=False)
+    effect_material_json = Column(JSONColumn, nullable=False)
+    result_json = Column(JSONColumn, nullable=False)
+    created_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        server_default=func.now(),
+        index=True,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "workspace_id",
+            "actor_user_id",
+            "execution_id",
+            "step_id",
+            name="uq_workspace_table_workflow_effect_identity",
+        ),
+        Index(
+            "ix_workspace_table_workflow_effects_scope",
+            "workspace_id",
+            "tenant_id",
+            "table_id",
+        ),
+    )
+
+    @property
+    def user_id(self) -> str:
+        return self.actor_user_id
+
+
 # Friendly aliases for callers that use the shorter receipt/intent names.
 WorkspaceTableReceipt = WorkspaceTableCorrectionReceipt
 WorkspaceTableIntent = WorkspaceTableTriggerIntent
 WorkspaceTableDeliveryIntent = WorkspaceTableTriggerIntent
+WorkspaceTableEffect = WorkspaceTableWorkflowEffect

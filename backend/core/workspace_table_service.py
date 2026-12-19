@@ -18,6 +18,8 @@ Design notes
   in this prerequisite.
 """
 
+import copy
+import hashlib
 import json
 import math
 import uuid
@@ -38,6 +40,7 @@ from core.workspace_table_models import (
     WorkspaceTableCorrectionReceipt,
     WorkspaceTableRow,
     WorkspaceTableTriggerIntent,
+    WorkspaceTableWorkflowEffect,
 )
 
 CANONICAL_COLUMN_TYPES: tuple[str, ...] = ("text", "number", "checkbox", "date")
@@ -954,6 +957,264 @@ class WorkspaceTableService:
             self.db.rollback()
             raise
         return row
+
+    @staticmethod
+    def _normalise_effect_identity(identity: Any) -> dict[str, str]:
+        if not isinstance(identity, Mapping):
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": "misconfigured_action",
+                    "message": "Durable row effect identity is required",
+                },
+            )
+
+        def _token(key: str, alias: Optional[str] = None) -> str:
+            value = identity.get(key)
+            if value is None and alias:
+                value = identity.get(alias)
+            if not isinstance(value, str) or not value.strip():
+                raise HTTPException(
+                    status_code=400,
+                    detail={
+                        "error": "misconfigured_action",
+                        "message": f"Durable row effect identity is missing '{key}'",
+                    },
+                )
+            return value.strip()
+
+        return {
+            "workspace_id": _token("workspace_id"),
+            "tenant_id": _token("tenant_id"),
+            "user_id": _token("user_id", "actor_user_id"),
+            "execution_id": _token("execution_id"),
+            "step_id": _token("step_id"),
+        }
+
+    @staticmethod
+    def _require_effect_scope_match(
+        scope: WorkspaceScope,
+        trusted: Mapping[str, str],
+    ) -> None:
+        if (
+            scope.workspace_id != trusted["workspace_id"]
+            or scope.tenant_id != trusted["tenant_id"]
+            or scope.actor_user_id != trusted["user_id"]
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "error": "stale_actor",
+                    "message": (
+                        "Workflow table action actor scope no longer matches "
+                        "the frozen execution identity"
+                    ),
+                },
+            )
+
+    @staticmethod
+    def _canonical_effect_material(
+        scope: WorkspaceScope,
+        trusted: Mapping[str, str],
+        table_id: str,
+        typed_data: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        return {
+            "action": "create_row",
+            "tenant_id": scope.tenant_id,
+            "workspace_id": scope.workspace_id,
+            "user_id": scope.actor_user_id,
+            "execution_id": trusted["execution_id"],
+            "step_id": trusted["step_id"],
+            "table_id": str(table_id),
+            "data": dict(typed_data),
+        }
+
+    @staticmethod
+    def _canonical_effect_digest(material: Mapping[str, Any]) -> str:
+        encoded = json.dumps(
+            material,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+            allow_nan=False,
+        ).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+
+    def _find_workflow_effect(
+        self,
+        scope: WorkspaceScope,
+        trusted: Mapping[str, str],
+    ) -> Optional[WorkspaceTableWorkflowEffect]:
+        return (
+            self.db.query(WorkspaceTableWorkflowEffect)
+            .filter(
+                WorkspaceTableWorkflowEffect.tenant_id == scope.tenant_id,
+                WorkspaceTableWorkflowEffect.workspace_id == scope.workspace_id,
+                WorkspaceTableWorkflowEffect.actor_user_id == trusted["user_id"],
+                WorkspaceTableWorkflowEffect.execution_id == trusted["execution_id"],
+                WorkspaceTableWorkflowEffect.step_id == trusted["step_id"],
+            )
+            .first()
+        )
+
+    @staticmethod
+    def _resolve_existing_workflow_effect(
+        effect: WorkspaceTableWorkflowEffect,
+        digest: str,
+        material: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        if (
+            str(effect.effect_digest) != digest
+            or effect.effect_material_json != material
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error": "effect_mismatch",
+                    "message": (
+                        "Workflow table action replay does not match the "
+                        "original persisted effect"
+                    ),
+                },
+            )
+        return {
+            "created": False,
+            "row": copy.deepcopy(dict(effect.result_json or {})),
+            "row_id": str(effect.row_id),
+            "effect_id": str(effect.id),
+            "effect_digest": str(effect.effect_digest),
+            "receipt_id": str(effect.receipt_id),
+        }
+
+    def create_row_with_effect(
+        self,
+        table_id: str,
+        data: Optional[Mapping[str, Any]] = None,
+        *,
+        trusted_identity: Mapping[str, Any],
+        source: str = "workflow",
+        reason: Optional[str] = None,
+        trigger_binding_id: Optional[str] = None,
+        commit: bool = True,
+    ) -> dict[str, Any]:
+        """Create a row once for one trusted workflow execution step.
+
+        The normal UI/service ``create_row`` path is unchanged. This path
+        reloads the actor scope, verifies it still matches the frozen
+        execution identity, and writes the row, receipt, trigger intent and
+        durable effect identity in the same transaction. Replaying the same
+        identity with the same canonical typed effect returns the stored
+        result without another row or receipt; changed effect material for the
+        same identity fails with a conflict.
+        """
+        trusted = self._normalise_effect_identity(trusted_identity)
+        scope = self.require_scope()
+        self._require_effect_scope_match(scope, trusted)
+        clean_source = self._normalise_source(source)
+        material: Optional[dict[str, Any]] = None
+        digest: Optional[str] = None
+
+        try:
+            table = self._get_table(table_id, scope, for_update=True)
+            columns = self._columns_for_table(table, scope)
+            clean_data = self._validate_row_data(
+                columns, {} if data is None else data
+            )
+            material = self._canonical_effect_material(
+                scope, trusted, str(table.id), clean_data
+            )
+            digest = self._canonical_effect_digest(material)
+
+            existing = self._find_workflow_effect(scope, trusted)
+            if existing is not None:
+                return self._resolve_existing_workflow_effect(
+                    existing, digest, material
+                )
+
+            now = _utcnow()
+            row = WorkspaceTableRow(
+                id=_new_id(),
+                table_id=str(table.id),
+                workspace_id=scope.workspace_id,
+                tenant_id=scope.tenant_id,
+                revision=1,
+                data_json=clean_data,
+                created_by_user_id=scope.actor_user_id,
+                updated_by_user_id=scope.actor_user_id,
+                created_at=now,
+                updated_at=now,
+            )
+            self.db.add(row)
+            self.db.flush()
+            after = _row_snapshot(row)
+
+            receipt, intent = self._append_mutation_records(
+                scope,
+                table,
+                row_id=str(row.id),
+                action="create",
+                event_type="row_created",
+                source=clean_source,
+                before=None,
+                after=after,
+                before_revision=None,
+                after_revision=int(row.revision),
+                reason=reason,
+                trigger_binding_id=trigger_binding_id,
+            )
+            effect = WorkspaceTableWorkflowEffect(
+                id=_new_id(),
+                workspace_id=scope.workspace_id,
+                tenant_id=scope.tenant_id,
+                actor_user_id=scope.actor_user_id,
+                execution_id=trusted["execution_id"],
+                step_id=trusted["step_id"],
+                table_id=str(table.id),
+                row_id=str(row.id),
+                receipt_id=str(receipt.id),
+                action="create_row",
+                effect_digest=digest,
+                effect_material_json=material,
+                result_json=after,
+                created_at=now,
+            )
+            self.db.add(effect)
+            self.db.flush()
+            if commit:
+                self.db.commit()
+            return {
+                "created": True,
+                "row": copy.deepcopy(after),
+                "row_id": str(row.id),
+                "effect_id": str(effect.id),
+                "effect_digest": digest,
+                "receipt_id": str(receipt.id),
+            }
+        except HTTPException:
+            self.db.rollback()
+            raise
+        except IntegrityError as exc:
+            self.db.rollback()
+            if digest is not None and material is not None:
+                try:
+                    existing = self._find_workflow_effect(scope, trusted)
+                except Exception:  # pragma: no cover - defensive lookup only
+                    existing = None
+                if existing is not None:
+                    return self._resolve_existing_workflow_effect(
+                        existing, digest, material
+                    )
+            raise HTTPException(
+                status_code=409,
+                detail={"error": "conflict", "message": "Row could not be written"},
+            ) from exc
+        except Exception:
+            self.db.rollback()
+            raise
+
+    create_row_with_durable_effect = create_row_with_effect
+    create_row_idempotent = create_row_with_effect
 
     def list_rows(self, table_id: str) -> list[WorkspaceTableRow]:
         scope = self.require_scope()
