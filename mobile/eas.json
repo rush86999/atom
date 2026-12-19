@@ -26,37 +26,33 @@
       "ios": {
         "autoIncrement": true,
         "buildConfiguration": "Release",
-        "bundleIdentifier": "com.atomplatform.ai.staging",
         "enterpriseProvisioning": "universal"
       },
       "android": {
         "autoIncrement": true,
-        "buildType": "apk",
-        "generateApk": true
+        "buildType": "apk"
       },
       "env": {
         "API_BASE_URL": "https://staging-api.atom-platform.com",
         "WEBSOCKET_URL": "wss://staging-api.atom-platform.com",
-        "ENVIRONMENT": "staging"
+        "ENVIRONMENT": "staging",
+        "ATOM_IOS_BUNDLE_IDENTIFIER": "com.atomplatform.ai.staging"
       }
     },
     "production": {
       "ios": {
         "autoIncrement": true,
-        "buildConfiguration": "Release",
-        "bundleIdentifier": "com.atomplatform.ai"
+        "buildConfiguration": "Release"
       },
       "android": {
         "autoIncrement": true,
-        "buildType": "apk",
-        "generateApk": true
+        "buildType": "apk"
       }
     },
     "production-testflight": {
       "ios": {
         "autoIncrement": true,
-        "buildConfiguration": "Release",
-        "bundleIdentifier": "com.atomplatform.ai"
+        "buildConfiguration": "Release"
       },
       "android": {
         "autoIncrement": false
@@ -68,31 +64,16 @@
       },
       "android": {
         "autoIncrement": true,
-        "buildType": "app-bundle",
-        "generateApk": false
+        "buildType": "app-bundle"
       }
     }
   },
   "submit": {
     "production": {
-      "ios": {
-        "appleId": "@env:APPLE_ID",
-        "ascAppId": "@env:ASC_APP_ID",
-        "appleTeamId": "@env:APPLE_TEAM_ID",
-        "password": "@env:APPLE_APP_SPECIFIC_PASSWORD",
-        "sku": "ATOM001",
-        "appleIdPassword": "@env:APPLE_APP_SPECIFIC_PASSWORD"
-      },
+      "ios": {},
       "android": {
-        "serviceAccountKeyPath": "@env:GOOGLE_PLAY_SERVICE_ACCOUNT_JSON",
-        "track": "internal",
-        "jsonKeyPath": "@env:GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"
+        "track": "internal"
       }
-    }
-  },
-  "hooks": {
-    "prebuild": {
-      "command": "npm run test"
     }
   }
 }

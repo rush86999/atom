@@ -1,123 +1,113 @@
 /**
- * React Native App Configuration for Production
+ * Dynamic Expo app configuration.
  *
- * Handles code splitting, performance optimizations, and platform-specific configs.
+ * Expo reads app.json and passes the resulting static config to this function.
+ * Build on top of that config so the app identity, plugins, and platform
+ * settings are preserved while removing references that are not valid on a
+ * clean checkout.
  */
-
-const packageName = require('./package.json').name;
 
 const DEFAULT_API_BASE_URL = 'https://api.atom-platform.com';
 const DEFAULT_WEBSOCKET_URL = 'wss://api.atom-platform.com';
+const DEFAULT_ENVIRONMENT = 'production';
+const ICON_PATH = './assets/icon.png';
+const SPLASH_BACKGROUND_COLOR = '#ffffff';
+const PLACEHOLDER_PROJECT_ID = 'your-project-id-here';
+const EXCLUDED_PLUGINS = new Set(['expo-splash-screen']);
 
-const apiBaseURL = process.env.API_BASE_URL || DEFAULT_API_BASE_URL;
-const websocketURL = process.env.WEBSOCKET_URL || DEFAULT_WEBSOCKET_URL;
-const environment = process.env.ENVIRONMENT || 'production';
+function isConfiguredValue(value) {
+  return (
+    typeof value === 'string' &&
+    value.trim().length > 0 &&
+    !value.includes(PLACEHOLDER_PROJECT_ID)
+  );
+}
 
-export default {
-  name: packageName,
-  displayName: 'Atom AI',
+function getPluginName(plugin) {
+  return Array.isArray(plugin) ? plugin[0] : plugin;
+}
 
-  // Production optimizations
-  production: {
-    // Enable Hermes for improved performance
-    hermes: true,
+export default function appConfig({ config = {} } = {}) {
+  const {
+    icon: _suppliedIcon,
+    splash: suppliedSplash = {},
+    ios: suppliedIos = {},
+    android: suppliedAndroid = {},
+    web: suppliedWeb = {},
+    plugins: suppliedPlugins = [],
+    extra: suppliedExtra = {},
+    updates: suppliedUpdates = {},
+    scheme: suppliedScheme,
+    ...remainingConfig
+  } = config;
 
-    // Code splitting
-    splitChunks: true,
+  const apiBaseURL = process.env.API_BASE_URL || DEFAULT_API_BASE_URL;
+  const websocketURL = process.env.WEBSOCKET_URL || DEFAULT_WEBSOCKET_URL;
+  const environment = process.env.ENVIRONMENT || DEFAULT_ENVIRONMENT;
 
-    // Minify code
-    minify: true,
+  const projectId = [
+    process.env.EAS_PROJECT_ID,
+    process.env.EXPO_PROJECT_ID,
+    suppliedExtra && suppliedExtra.eas && suppliedExtra.eas.projectId,
+  ].find(isConfiguredValue);
 
-    // Remove console statements
-    removeConsole: true,
+  const configuredUpdateUrl = [
+    process.env.EAS_UPDATE_URL,
+    process.env.EXPO_UPDATE_URL,
+    process.env.EXPO_UPDATES_URL,
+    suppliedUpdates && suppliedUpdates.url,
+  ].find(isConfiguredValue);
+  const updateUrl =
+    configuredUpdateUrl ||
+    (projectId ? `https://u.expo.dev/${projectId}` : undefined);
 
-    // Enable inline requires
-    inlineRequires: true,
-  },
+  const {
+    adaptiveIcon: _adaptiveIcon,
+    googleServicesFile: _googleServicesFile,
+    ...android
+  } = suppliedAndroid;
 
-  // Platform-specific configs
-  ios: {
-    bundleIdentifier: 'com.atomplatform.ai',
-    version: '1.0.0',
-    buildNumber: '1',
-    supportsTablet: true,
-  },
+  const { favicon: _favicon, ...webRest } = suppliedWeb;
+  const web = Object.keys(webRest).length > 0 ? webRest : undefined;
 
-  android: {
-    package: 'com.atomplatform.ai',
-    versionCode: 1,
-    versionName: '1.0.0',
-    permissions: [
-      'CAMERA',
-      'ACCESS_FINE_LOCATION',
-      'ACCESS_COARSE_LOCATION',
-      'ACCESS_BACKGROUND_LOCATION',
-      'RECORD_AUDIO',
-      'INTERNET',
-      'ACCESS_NETWORK_STATE',
-      'POST_NOTIFICATIONS'
-    ]
-  },
+  const { entitlements: suppliedEntitlements, ...iosRest } = suppliedIos;
+  const iosBundleIdentifier = [
+    process.env.ATOM_IOS_BUNDLE_IDENTIFIER,
+    suppliedIos.bundleIdentifier,
+  ].find((value) => typeof value === 'string' && value.trim().length > 0);
+  const remainingEntitlements =
+    suppliedEntitlements && typeof suppliedEntitlements === 'object'
+      ? Object.fromEntries(
+          Object.entries(suppliedEntitlements).filter(
+            ([key]) => key !== 'com.apple.developer.associated-domains'
+          )
+        )
+      : undefined;
+  const ios = {
+    ...iosRest,
+    ...(iosBundleIdentifier ? { bundleIdentifier: iosBundleIdentifier } : {}),
+    ...(remainingEntitlements && Object.keys(remainingEntitlements).length > 0
+      ? { entitlements: remainingEntitlements }
+      : {}),
+  };
 
-  // Deep linking
-  scheme: ['atom'],
+  const plugins = (Array.isArray(suppliedPlugins) ? suppliedPlugins : []).filter(
+    (plugin) => !EXCLUDED_PLUGINS.has(getPluginName(plugin))
+  );
 
-  // Deep linking configuration for React Navigation
-  linking: {
-    prefixes: ['atom://', 'https://atom.ai'],
-    config: {
-      // Auth screens
-      screens: {
-        Login: 'auth/login',
-        Register: 'auth/register',
-        ForgotPassword: 'auth/reset',
-        BiometricAuth: 'auth/biometric',
-
-        // Main app screens
-        Main: {
-          screens: {
-            WorkflowsTab: {
-              screens: {
-                WorkflowsList: 'workflows',
-                WorkflowDetail: 'workflow/:workflowId',
-                WorkflowTrigger: 'workflow/:workflowId/trigger',
-                ExecutionProgress: 'execution/:executionId',
-                WorkflowLogs: 'execution/:executionId/logs',
-              },
-            },
-            AnalyticsTab: 'analytics',
-            AgentsTab: {
-              screens: {
-                AgentList: 'agents',
-                AgentChat: 'agent/:agentId',
-              },
-            },
-            ChatTab: {
-              screens: {
-                ChatTab: 'chat',
-                AgentChat: 'chat/:conversationId',
-              },
-            },
-            SettingsTab: 'settings',
-          },
-        },
-
-        // Specific resource deep links
-        Canvas: 'canvas/:canvasId',
-        Workflow: 'workflow/:workflowId',
-        Agent: 'agent/:agentId',
-      },
-    },
-  },
-
-  // Expo runtime configuration. These values are exposed to the app as
-  // Constants.expoConfig.extra, which is what the shared backend origin
-  // resolver reads. Keep the existing camelCase keys for compatibility and
-  // mirror the env names so API_BASE_URL/WEBSOCKET_URL overrides land here.
-  extra: {
-    eas: {
-      projectId: 'your-project-id-here',
-    },
+  const suppliedEas =
+    suppliedExtra && suppliedExtra.eas && typeof suppliedExtra.eas === 'object'
+      ? { ...suppliedExtra.eas }
+      : {};
+  if (projectId) {
+    suppliedEas.projectId = projectId;
+  } else {
+    delete suppliedEas.projectId;
+  }
+  const { eas: _suppliedEas, ...extraRest } = suppliedExtra || {};
+  const extra = {
+    ...extraRest,
+    ...(Object.keys(suppliedEas).length > 0 ? { eas: suppliedEas } : {}),
     apiBaseURL,
     apiUrl: apiBaseURL,
     websocketURL,
@@ -129,26 +119,47 @@ export default {
     // placeholder when the app is running in development.
     apiBaseURLExplicit: Boolean(process.env.API_BASE_URL),
     websocketURLExplicit: Boolean(process.env.WEBSOCKET_URL),
-  },
+  };
 
-  // Environment variables
-  env: {
-    API_BASE_URL: apiBaseURL,
-    WEBSOCKET_URL: websocketURL,
-    ENVIRONMENT: environment,
-    SENTRY_DSN: process.env.SENTRY_DSN,
-    ANALYTICS_KEY: process.env.ANALYTICS_KEY,
-  },
+  const splash = {
+    ...(suppliedSplash && typeof suppliedSplash === 'object'
+      ? suppliedSplash
+      : {}),
+    image: ICON_PATH,
+    resizeMode:
+      (suppliedSplash && suppliedSplash.resizeMode) || 'contain',
+    backgroundColor:
+      (suppliedSplash && suppliedSplash.backgroundColor) ||
+      SPLASH_BACKGROUND_COLOR,
+  };
 
-  // Performance optimizations
-  performance: {
-    // Lazy load heavy components
-    lazyImports: {
-      '@react-navigation/native-stack': 'react-native-screens',
-      '@react-navigation/bottom-tabs': 'react-native-tab-view',
+  return {
+    ...remainingConfig,
+    icon: ICON_PATH,
+    splash,
+    scheme: suppliedScheme || 'atom',
+    ios,
+    android,
+    ...(web ? { web } : {}),
+    plugins,
+    extra,
+    // Mirror the values for existing consumers of the top-level env block.
+    env: {
+      API_BASE_URL: apiBaseURL,
+      WEBSOCKET_URL: websocketURL,
+      ENVIRONMENT: environment,
+      SENTRY_DSN: process.env.SENTRY_DSN,
+      ANALYTICS_KEY: process.env.ANALYTICS_KEY,
     },
-  },
-
-  // Asset handling
-  assets: ['./src/assets/'],
-};
+    ...(updateUrl
+      ? {
+          updates: {
+            ...(suppliedUpdates && typeof suppliedUpdates === 'object'
+              ? suppliedUpdates
+              : {}),
+            url: updateUrl,
+          },
+        }
+      : {}),
+  };
+}
