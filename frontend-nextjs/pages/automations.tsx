@@ -6,7 +6,7 @@ import {
   Play, LayoutTemplate, Database, History, Plus, Zap, Bot
 } from 'lucide-react';
 import WorkflowAutomation from '../components/WorkflowAutomation';
-import TemplateGallery from '@/components/Automations/TemplateGallery';
+import WorkflowTemplateCatalog from '@/components/Automations/WorkflowTemplateCatalog';
 import WorkflowTables from '@/components/Automations/WorkflowTables';
 import FlowVersioning from '@/components/Automations/FlowVersioning';
 import AgentWorkflowGenerator from '@/components/Automations/AgentWorkflowGenerator';
@@ -39,12 +39,6 @@ const AutomationsPage: React.FC = () => {
   const [triggerNew, setTriggerNew] = useState(0);
   const rawFlowId = router.query?.flowId;
   const queryFlowId = Array.isArray(rawFlowId) ? rawFlowId[0] : rawFlowId;
-
-  const handleUseTemplate = (template: any) => {
-    // Store template and switch to flows tab
-    sessionStorage.setItem('selectedTemplate', JSON.stringify(template));
-    setActiveTab('flows');
-  };
 
   return (
     <>
@@ -132,7 +126,10 @@ const AutomationsPage: React.FC = () => {
           )}
 
           {activeTab === 'templates' && (
-            <TemplateGallery onUseTemplate={handleUseTemplate} />
+            <WorkflowTemplateCatalog
+              heading="Automation Templates"
+              description="Discover and import pre-built automation workflows."
+            />
           )}
 
           {activeTab === 'tables' && (
