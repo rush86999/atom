@@ -18,8 +18,8 @@
     "lint": "eslint . --ext .ts,.tsx",
     "lint:fix": "eslint . --ext .ts,.tsx --fix",
     "typecheck": "tsc --noEmit",
-    "build:ios": "expo build:ios",
-    "build:android": "expo build:android"
+    "build:ios": "expo run:ios --configuration Release",
+    "build:android": "expo run:android --variant release"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",

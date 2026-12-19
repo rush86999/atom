@@ -71,6 +71,10 @@ export default function appConfig({ config = {} } = {}) {
   const web = Object.keys(webRest).length > 0 ? webRest : undefined;
 
   const { entitlements: suppliedEntitlements, ...iosRest } = suppliedIos;
+  const iosBundleIdentifier = [
+    process.env.ATOM_IOS_BUNDLE_IDENTIFIER,
+    suppliedIos.bundleIdentifier,
+  ].find((value) => typeof value === 'string' && value.trim().length > 0);
   const remainingEntitlements =
     suppliedEntitlements && typeof suppliedEntitlements === 'object'
       ? Object.fromEntries(
@@ -81,6 +85,7 @@ export default function appConfig({ config = {} } = {}) {
       : undefined;
   const ios = {
     ...iosRest,
+    ...(iosBundleIdentifier ? { bundleIdentifier: iosBundleIdentifier } : {}),
     ...(remainingEntitlements && Object.keys(remainingEntitlements).length > 0
       ? { entitlements: remainingEntitlements }
       : {}),
