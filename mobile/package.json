@@ -59,7 +59,7 @@
     "react-native": "0.83.10",
     "react-native-gesture-handler": "~2.30.0",
     "react-native-markdown-display": "^7.0.2",
-    "react-native-mmkv": "4.1.2",
+    "react-native-mmkv": "4.2.0",
     "react-native-nitro-modules": "0.37.2",
     "react-native-paper": "^5.11.3",
     "react-native-reanimated": "4.2.1",
