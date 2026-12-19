@@ -229,3 +229,27 @@ def test_multiple_references_with_a_null_leaf_remain_unavailable():
     )
     assert engine._evaluate_condition_result(
         condition, state) is ConditionOutcome.UNAVAILABLE
+
+@pytest.mark.parametrize("result,expected", [
+    ({}, ConditionOutcome.MATCHED),
+    ({"response_model_identity": None}, ConditionOutcome.MATCHED),
+    ({"response_model_identity": "missing"}, ConditionOutcome.NOT_MATCHED),
+    ({"response_model_identity": "verified"}, ConditionOutcome.NOT_MATCHED),
+    ({"response_model_identity": False}, ConditionOutcome.NOT_MATCHED),
+])
+def test_missing_field_condition_only_matches_absent_or_null_values(result, expected):
+    state = {"outputs": {"classify": {"result": result}}}
+    condition = "is_missing(${classify.result.response_model_identity})"
+    assert WorkflowEngine()._evaluate_condition_result(condition, state) is expected
+
+
+@pytest.mark.parametrize("condition", [
+    "is_missing()",
+    "is_missing(classify.result.response_model_identity)",
+    "is_missing(${classify..response_model_identity})",
+    "is_missing(${classify.result.response_model_identity}) or true",
+])
+def test_invalid_missing_field_condition_stays_unavailable(condition):
+    assert WorkflowEngine()._evaluate_condition_result(
+        condition, {"outputs": {}}
+    ) is ConditionOutcome.UNAVAILABLE
