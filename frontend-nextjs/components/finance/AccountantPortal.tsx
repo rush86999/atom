@@ -162,7 +162,7 @@ const AccountantPortal = () => {
                         <CardTitle>Accountant Exports</CardTitle>
                         <CardDescription>Download standardized reports for your CPA.</CardDescription>
                     </CardHeader>
-                    <CardContent className="flex gap-4">
+                    <CardContent className="flex flex-col gap-4 sm:flex-row">
                         <Button onClick={() => handleExport('gl')} variant="outline" className="flex-1">
                             <Download className="mr-2 h-4 w-4" /> General Ledger
                         </Button>
