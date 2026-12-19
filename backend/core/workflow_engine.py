@@ -4508,7 +4508,8 @@ class WorkflowEngine:
 
         if action == "classify_text":
             from core.llm.graduation_route import (
-                IDENTITY_CONFLICT, IDENTITY_MISSING, IDENTITY_VERIFIED)
+                IDENTITY_CONFLICT, IDENTITY_MISSING, IDENTITY_VERIFIED,
+                is_concrete_model_build)
             response_model_identity = completion.get(
                 "response_model_identity")
             if response_model_identity == IDENTITY_CONFLICT:
@@ -4554,6 +4555,12 @@ class WorkflowEngine:
             # Only the configured category (or null) and the locally computed
             # match flag cross the boundary. The raw completion and any
             # model-chosen action are discarded.
+            response_model_build = completion.get("response_model_build")
+            if not (
+                response_model_identity == IDENTITY_VERIFIED
+                and is_concrete_model_build(response_model_build)
+            ):
+                response_model_build = None
             return {
                 "action": action,
                 "status": "success",
@@ -4564,6 +4571,11 @@ class WorkflowEngine:
                     {"response_model_identity": response_model_identity}
                     if response_model_identity in (
                         IDENTITY_VERIFIED, IDENTITY_MISSING)
+                    else {}
+                ),
+                **(
+                    {"response_model_build": response_model_build}
+                    if response_model_build is not None
                     else {}
                 ),
             }

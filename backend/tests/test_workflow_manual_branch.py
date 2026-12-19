@@ -13,27 +13,36 @@ from tests.test_workflow_event_source_http import http_world
 from tests.test_workflow_event_source_registration import source_world
 
 
+_ABSENT_BUILD = object()
+
+
 @pytest.mark.parametrize(
-    "category,expected,match_condition,review_condition,expected_status,expected_steps",
+    "category,expected,match_condition,review_condition,expected_status,expected_steps,"
+    "model_build,expected_model_build",
     [
-        ("billing", "Matched", "${classify.result.result.matched}", "not ${classify.result.result.matched}", "completed", {"classify", "match"}),
-        (None, "Review", "${classify.result.result.matched}", "not ${classify.result.result.matched}", "completed", {"classify", "review"}),
-        (None, None, "${classify.result.result.matched}", "${classify.result.result.matched}", "partial", {"classify"}),
-        ("billing", "Matched", "${classify.result.result.matched}", "${classify.result.result.undeclared_field}", "partial", {"classify", "match"}),
-        ("billing", "Matched", '${classify.result.result.category} == "billing"', "not ${classify.result.result.matched}", "completed", {"classify", "match"}),
-        (None, "Review", '${classify.result.result.category} == "billing"', "not ${classify.result.result.matched}", "completed", {"classify", "review"}),
+        ("billing", "Matched", "${classify.result.result.matched}", "not ${classify.result.result.matched}", "completed", {"classify", "match"}, "gpt-4o-2024-08-06", "gpt-4o-2024-08-06"),
+        (None, "Review", "${classify.result.result.matched}", "not ${classify.result.result.matched}", "completed", {"classify", "review"}, "gpt-4o-2024-08-06", None),
+        (None, None, "${classify.result.result.matched}", "${classify.result.result.matched}", "partial", {"classify"}, "gpt-4o-2024-08-06", None),
+        ("billing", "Matched", "${classify.result.result.matched}", "${classify.result.result.undeclared_field}", "partial", {"classify", "match"}, "bad build!", None),
+        ("billing", "Matched", '${classify.result.result.category} == "billing"', "not ${classify.result.result.matched}", "completed", {"classify", "match"}, "gpt-4o-latest", None),
+        (None, "Review", '${classify.result.result.category} == "billing"', "not ${classify.result.result.matched}", "completed", {"classify", "review"}, "gpt-4o-2024-08-06", None),
+        ("billing", "Matched", "${classify.result.result.matched}", "not ${classify.result.result.matched}", "completed", {"classify", "match"}, _ABSENT_BUILD, None),
     ],
 )
 def test_manual_topic_routing(
-    http_world, monkeypatch, category, expected, match_condition, review_condition, expected_status, expected_steps
+    http_world, monkeypatch, category, expected, match_condition, review_condition,
+    expected_status, expected_steps, model_build, expected_model_build,
 ):
     client, factory, provider, _, _ = http_world
     calls_before = list(provider["calls"])
-    completion = AsyncMock(return_value={
+    completion_result = {
         "success": True, "content": json.dumps({"category": category}),
         "provider": "synthetic", "model": "classification-fixture",
         "response_model_identity": "verified" if category else "missing",
-    })
+    }
+    if model_build is not _ABSENT_BUILD:
+        completion_result["response_model_build"] = model_build
+    completion = AsyncMock(return_value=completion_result)
     service = type("StubClassifier", (), {"generate_completion": completion})()
     monkeypatch.setattr("core.llm_service.get_llm_service", lambda **kwargs: service)
     engine = WorkflowEngine()
@@ -105,9 +114,10 @@ def test_manual_topic_routing(
         "unavailable" if "undeclared_field" in review_condition else
         "matched" if expected == "Review" else "not_matched")
     if category:
-        assert receipt["model_outcomes"] == {
-            "classify": {"provider": "synthetic", "model": "classification-fixture"}
-        }
+        expected_outcome = {"provider": "synthetic", "model": "classification-fixture"}
+        if expected_model_build is not None:
+            expected_outcome["model_build"] = expected_model_build
+        assert receipt["model_outcomes"] == {"classify": expected_outcome}
     else:
         assert "model_outcomes" not in receipt
     assert "A customer requests" not in export.text

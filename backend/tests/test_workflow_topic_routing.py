@@ -9,6 +9,7 @@ from core.execution_state_manager import ExecutionStateManager
 from core.models import Notification, WorkflowExecution
 from core.workflow_endpoints import _export_event_receipt_contract
 from core.workflow_engine import ConditionOutcome, WorkflowEngine
+from core.workflow_manual_graph_receipt import project_classifier_model_outcomes
 from tests.test_workflow_event_reservation import event_db
 from tests.test_workflow_event_source_enrollment import enrollment_world
 from tests.test_workflow_event_source_http import http_world, setup_source
@@ -37,32 +38,44 @@ THREE_WAY_BRANCHES = [
 ]
 
 
-@pytest.mark.parametrize("response, expected, chosen, categories, route_branches", [
+_ABSENT_BUILD = object()
+
+
+@pytest.mark.parametrize(
+    "response, expected, chosen, categories, route_branches, model_build, expected_model_build", [
     # Existing two-way cases: boolean match, then exact-category match.
     ('{"category":"procurement"}', "Routed", "route",
-     ["procurement", "support"], MATCH_BRANCHES),
+     ["procurement", "support"], MATCH_BRANCHES,
+     "gpt-4o-2024-08-06", "gpt-4o-2024-08-06"),
     ('{"category":null}', "Review", "review",
-     ["procurement", "support"], MATCH_BRANCHES),
+     ["procurement", "support"], MATCH_BRANCHES, "gpt-4o-2024-08-06", None),
     ('{"category":"procurement"}', "Routed", "route",
-     ["procurement", "support"], CATEGORY_BRANCHES),
+     ["procurement", "support"], CATEGORY_BRANCHES, "bad build!", None),
     ('{"category":null}', "Review", "review",
-     ["procurement", "support"], CATEGORY_BRANCHES),
+     ["procurement", "support"], CATEGORY_BRANCHES, "gpt-4o-2024-08-06", None),
     # Three-way exact multiword categories; null falls through to review.
     ('{"category":"quote review"}', "Quote review", "quote",
-     ["quote review", "service request"], THREE_WAY_BRANCHES),
+     ["quote review", "service request"], THREE_WAY_BRANCHES,
+     "gpt-4o-2024-08-06", "gpt-4o-2024-08-06"),
     ('{"category":"service request"}', "Service request", "service",
-     ["quote review", "service request"], THREE_WAY_BRANCHES),
+     ["quote review", "service request"], THREE_WAY_BRANCHES, _ABSENT_BUILD, None),
     ('{"category":null}', "Review", "review",
-     ["quote review", "service request"], THREE_WAY_BRANCHES),
+     ["quote review", "service request"], THREE_WAY_BRANCHES, "gpt-4o-2024-08-06", None),
+    ('{"category":"procurement"}', "Routed", "route",
+     ["procurement", "support"], MATCH_BRANCHES, "gpt-4o-latest", None),
 ])
 def test_topic_routing_at_workflow_boundary(
     http_world, monkeypatch, response, expected, chosen, categories, route_branches,
+    model_build, expected_model_build,
 ):
     client, factory, provider, principal, _ = http_world
-    completion = AsyncMock(return_value={
+    completion_result = {
         "success": True, "content": response, "provider": "synthetic", "model": "classification-fixture",
         "response_model_identity": "verified" if chosen != "review" else "missing",
-    })
+    }
+    if model_build is not _ABSENT_BUILD:
+        completion_result["response_model_build"] = model_build
+    completion = AsyncMock(return_value=completion_result)
     service = type("StubClassifier", (), {"generate_completion": completion})()
     monkeypatch.setattr("core.llm_service.get_llm_service", lambda **kwargs: service)
     _, callback, item = setup_source(client, provider)
@@ -155,14 +168,58 @@ def test_topic_routing_at_workflow_boundary(
     if chosen == "review":
         assert "model_outcomes" not in document
     else:
-        assert document["model_outcomes"] == {
-            "classify": {"provider": "synthetic", "model": "classification-fixture"}
-        }
+        expected_outcome = {"provider": "synthetic", "model": "classification-fixture"}
+        if expected_model_build is not None:
+            expected_outcome["model_build"] = expected_model_build
+        assert document["model_outcomes"] == {"classify": expected_outcome}
     assert '"response_model_identity"' not in exported.text
 
     completion.assert_awaited_once()
     assert completion.call_args.kwargs["tenant_id"] == "tenant"
     assert completion.call_args.kwargs["workspace_id"] == "workspace"
+
+
+@pytest.mark.parametrize("result_fields, expected", [
+    ({"response_model_build": "gpt-4o-2024-08-06"},
+     {"classify": {"provider": "synthetic", "model": "classification-fixture",
+                   "model_build": "gpt-4o-2024-08-06"}}),
+    ({}, {"classify": {"provider": "synthetic", "model": "classification-fixture"}}),
+    ({"response_model_build": None},
+     {"classify": {"provider": "synthetic", "model": "classification-fixture"}}),
+    ({"response_model_build": 123},
+     {"classify": {"provider": "synthetic", "model": "classification-fixture"}}),
+    ({"response_model_build": "gpt-4o-latest"},
+     {"classify": {"provider": "synthetic", "model": "classification-fixture"}}),
+    ({"response_model_build": "bad build!"},
+     {"classify": {"provider": "synthetic", "model": "classification-fixture"}}),
+    ({"response_model_identity": "missing"}, {}),
+    ({"response_model_identity": "verified "}, {}),
+    ({"provider": "bad provider!"}, {}),
+    ({"model": "bad model!"}, {}),
+])
+def test_classifier_model_build_receipt_compatibility(result_fields, expected):
+    result = {
+        "action": "classify_text",
+        "status": "success",
+        "response_model_identity": "verified",
+        "provider": "synthetic",
+        "model": "classification-fixture",
+    }
+    result.update(result_fields)
+    steps = {
+        "classify": {
+            "status": "COMPLETED",
+            "output": {
+                "execution_method": "service_registry",
+                "service": "ai",
+                "action": "classify_text",
+                "status": "success",
+                "result": result,
+            },
+        },
+    }
+    assert project_classifier_model_outcomes(steps, ["classify"]) == expected
+
 
 _ABSENT_CATEGORY = object()
 

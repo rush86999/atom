@@ -4,6 +4,7 @@ import re
 from datetime import datetime
 
 from core.execution_state_manager import MANUAL_BRANCH_CONTEXT_KEY, MANUAL_GRAPH_CONTEXT_KEY
+from core.llm.graduation_route import is_concrete_model_build
 from core.workflow_engine import WorkflowEngine
 
 
@@ -50,7 +51,15 @@ def project_classifier_model_outcomes(steps, classifier_step_ids):
         if re.fullmatch(model_pattern, model) is None:
             continue
 
-        outcomes[step_id] = {"provider": provider, "model": model}
+        outcome = {"provider": provider, "model": model}
+        model_build = result.get("response_model_build")
+        if (
+            isinstance(model_build, str)
+            and re.fullmatch(model_pattern, model_build) is not None
+            and is_concrete_model_build(model_build)
+        ):
+            outcome["model_build"] = model_build
+        outcomes[step_id] = outcome
 
     return outcomes
 
