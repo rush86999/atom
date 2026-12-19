@@ -22,6 +22,7 @@ from enum import Enum
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
 import sqlite3
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -119,9 +120,77 @@ class WorkflowVersioningSystem:
     - Performance monitoring for version operations
     """
 
-    def __init__(self, db_path: str = "workflow_versions.db"):
-        self.db_path = db_path
+    def __init__(self, db_path: Optional[str] = None):
+        if db_path is None:
+            self.db_path = self._resolve_default_db_path()
+        else:
+            self.db_path = db_path
         self._init_database()
+
+    def _resolve_default_db_path(self) -> str:
+        if os.environ.get("ATOM_WORKFLOW_CATALOG_DIR") is None:
+            return "workflow_versions.db"
+
+        try:
+            from .workflow_catalog_path import workflow_catalog_path
+        except ImportError:
+            from core.workflow_catalog_path import workflow_catalog_path
+
+        configured_db_path = os.path.join(
+            os.path.dirname(workflow_catalog_path()), "workflow_versions.db"
+        )
+        if not os.path.exists(configured_db_path):
+            self._preflight_legacy_history(configured_db_path)
+        return configured_db_path
+
+    def _preflight_legacy_history(self, configured_db_path: str) -> None:
+        legacy_db_path = os.path.abspath("workflow_versions.db")
+        if os.path.realpath(configured_db_path) == os.path.realpath(legacy_db_path):
+            return
+        if not os.path.exists(legacy_db_path):
+            return
+
+        try:
+            has_saved_versions = self._legacy_has_saved_versions(legacy_db_path)
+        except Exception as exc:
+            raise RuntimeError(
+                f"Refusing to initialize empty workflow version storage at "
+                f"{configured_db_path!r}: legacy database at {legacy_db_path!r} "
+                f"cannot be safely read ({exc}). While the legacy database is still "
+                f"available, pre-copy it with SQLite's backup API "
+                f"(sqlite3.Connection.backup), then restart."
+            ) from exc
+
+        if has_saved_versions:
+            raise RuntimeError(
+                f"Refusing to initialize empty workflow version storage at "
+                f"{configured_db_path!r}: legacy database at {legacy_db_path!r} "
+                f"contains saved versions. While the legacy database is still "
+                f"available, pre-copy it with SQLite's backup API "
+                f"(sqlite3.Connection.backup), then restart."
+            )
+
+    @staticmethod
+    def _legacy_has_saved_versions(legacy_db_path: str) -> bool:
+        wal_path = f"{legacy_db_path}-wal"
+        if os.path.getsize(legacy_db_path) == 0 and not (
+            os.path.exists(wal_path) and os.path.getsize(wal_path) > 0
+        ):
+            return False
+
+        uri = Path(legacy_db_path).as_uri() + "?mode=ro"
+        conn = sqlite3.connect(uri, uri=True)
+        try:
+            cursor = conn.cursor()
+            try:
+                cursor.execute("SELECT 1 FROM workflow_versions LIMIT 1")
+            except sqlite3.OperationalError as exc:
+                if "no such table" in str(exc).lower():
+                    return False
+                raise
+            return cursor.fetchone() is not None
+        finally:
+            conn.close()
 
     def _init_database(self):
         """Initialize the version control database"""
