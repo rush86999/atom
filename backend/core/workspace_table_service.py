@@ -39,11 +39,28 @@ from core.workspace_table_models import (
     WorkspaceTableColumn,
     WorkspaceTableCorrectionReceipt,
     WorkspaceTableRow,
+    WorkspaceTableTriggerBinding,
     WorkspaceTableTriggerIntent,
     WorkspaceTableWorkflowEffect,
 )
 
 CANONICAL_COLUMN_TYPES: tuple[str, ...] = ("text", "number", "checkbox", "date")
+ROW_TRIGGER_EVENT_TYPES: tuple[str, ...] = (
+    "row_created",
+    "row_updated",
+    "row_deleted",
+)
+_ROW_TRIGGER_EVENT_ALIASES: dict[str, str] = {
+    "row_created": "row_created",
+    "row_updated": "row_updated",
+    "row_deleted": "row_deleted",
+    "create": "row_created",
+    "created": "row_created",
+    "update": "row_updated",
+    "updated": "row_updated",
+    "delete": "row_deleted",
+    "deleted": "row_deleted",
+}
 
 _COLUMN_TYPE_ALIASES: dict[str, str] = {
     "text": "text",
@@ -255,6 +272,104 @@ class WorkspaceTableService:
         if not cleaned:
             cleaned = "api"
         return cleaned[:64]
+
+    @staticmethod
+    def _normalise_binding_text(value: Any, field: str) -> str:
+        if not isinstance(value, str):
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error": "validation_error",
+                    "field": field,
+                    "message": "must be a string",
+                },
+            )
+        cleaned = value.strip()
+        if not cleaned:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error": "validation_error",
+                    "field": field,
+                    "message": "must not be empty",
+                },
+            )
+        if len(cleaned) > 180:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error": "validation_error",
+                    "field": field,
+                    "message": "must be at most 180 characters",
+                },
+            )
+        return cleaned
+
+    @staticmethod
+    def _normalise_trigger_event_type(value: Any) -> str:
+        if not isinstance(value, str):
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error": "validation_error",
+                    "field": "event_type",
+                    "message": "must be a string",
+                    "allowed": list(ROW_TRIGGER_EVENT_TYPES),
+                },
+            )
+        canonical = _ROW_TRIGGER_EVENT_ALIASES.get(value.strip().lower())
+        if canonical is None:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error": "validation_error",
+                    "field": "event_type",
+                    "message": f"Unknown trigger event type {value!r}",
+                    "allowed": list(ROW_TRIGGER_EVENT_TYPES),
+                },
+            )
+        return canonical
+
+    def _get_binding(
+        self,
+        table: WorkspaceTable,
+        binding_id: str,
+        scope: WorkspaceScope,
+    ) -> WorkspaceTableTriggerBinding:
+        binding = (
+            self.db.query(WorkspaceTableTriggerBinding)
+            .filter(
+                WorkspaceTableTriggerBinding.id == str(binding_id),
+                WorkspaceTableTriggerBinding.table_id == table.id,
+                WorkspaceTableTriggerBinding.workspace_id == scope.workspace_id,
+                WorkspaceTableTriggerBinding.tenant_id == scope.tenant_id,
+            )
+            .first()
+        )
+        if binding is None:
+            raise HTTPException(status_code=404, detail="Binding not found")
+        return binding
+
+    def _actual_binding_revision(
+        self,
+        table_id: str,
+        binding_id: str,
+        scope: WorkspaceScope,
+    ) -> Optional[int]:
+        try:
+            binding = (
+                self.db.query(WorkspaceTableTriggerBinding)
+                .filter(
+                    WorkspaceTableTriggerBinding.id == str(binding_id),
+                    WorkspaceTableTriggerBinding.table_id == str(table_id),
+                    WorkspaceTableTriggerBinding.workspace_id == scope.workspace_id,
+                    WorkspaceTableTriggerBinding.tenant_id == scope.tenant_id,
+                )
+                .first()
+            )
+            return int(binding.revision) if binding is not None else None
+        except Exception:  # pragma: no cover - best-effort diagnostic only
+            return None
 
     def _get_table(
         self,
@@ -525,6 +640,122 @@ class WorkspaceTableService:
             ) from exc
         return cleaned
 
+    def _active_trigger_bindings(
+        self,
+        scope: WorkspaceScope,
+        table: WorkspaceTable,
+        event_type: str,
+    ) -> list[WorkspaceTableTriggerBinding]:
+        return (
+            self.db.query(WorkspaceTableTriggerBinding)
+            .filter(
+                WorkspaceTableTriggerBinding.workspace_id == scope.workspace_id,
+                WorkspaceTableTriggerBinding.tenant_id == scope.tenant_id,
+                WorkspaceTableTriggerBinding.table_id == table.id,
+                WorkspaceTableTriggerBinding.event_type == event_type,
+                WorkspaceTableTriggerBinding.enabled.is_(True),
+            )
+            .order_by(
+                WorkspaceTableTriggerBinding.created_at.asc(),
+                WorkspaceTableTriggerBinding.id.asc(),
+            )
+            .all()
+        )
+
+    def _table_has_trigger_bindings(
+        self,
+        scope: WorkspaceScope,
+        table: WorkspaceTable,
+    ) -> bool:
+        return (
+            self.db.query(WorkspaceTableTriggerBinding.id)
+            .filter(
+                WorkspaceTableTriggerBinding.workspace_id == scope.workspace_id,
+                WorkspaceTableTriggerBinding.tenant_id == scope.tenant_id,
+                WorkspaceTableTriggerBinding.table_id == table.id,
+            )
+            .first()
+            is not None
+        )
+
+    def _binding_id_exists(self, binding_id: str) -> bool:
+        return (
+            self.db.query(WorkspaceTableTriggerBinding.id)
+            .filter(WorkspaceTableTriggerBinding.id == str(binding_id))
+            .first()
+            is not None
+        )
+
+    def _build_trigger_intent(
+        self,
+        scope: WorkspaceScope,
+        table: WorkspaceTable,
+        receipt: WorkspaceTableCorrectionReceipt,
+        *,
+        row_id: str,
+        action: str,
+        event_type: str,
+        source: str,
+        before: Optional[dict[str, Any]],
+        after: Optional[dict[str, Any]],
+        before_revision: Optional[int],
+        after_revision: Optional[int],
+        now: datetime,
+        binding: Optional[WorkspaceTableTriggerBinding] = None,
+        legacy_binding_id: Optional[str] = None,
+    ) -> WorkspaceTableTriggerIntent:
+        if binding is not None:
+            binding_id: Optional[str] = str(binding.id)
+            binding_revision: Optional[int] = int(binding.revision)
+        elif legacy_binding_id:
+            binding_id = str(legacy_binding_id)
+            binding_revision = None
+        else:
+            binding_id = None
+            binding_revision = None
+
+        status = "pending" if binding_id else "unbound"
+        payload: dict[str, Any] = {
+            "workspace_id": scope.workspace_id,
+            "tenant_id": scope.tenant_id,
+            "table_id": str(table.id),
+            "row_id": str(row_id),
+            "receipt_id": str(receipt.id),
+            "binding_id": binding_id,
+            "binding_revision": binding_revision,
+            "action": action,
+            "event_type": event_type,
+            "source": source,
+            "actor_user_id": scope.actor_user_id,
+            "before": before,
+            "after": after,
+            "before_revision": before_revision,
+            "after_revision": after_revision,
+        }
+        if binding is not None:
+            payload["workflow_id"] = str(binding.workflow_id)
+            payload["trigger_node_id"] = str(binding.trigger_node_id)
+            payload["owner_user_id"] = binding.owner_user_id
+
+        return WorkspaceTableTriggerIntent(
+            id=_new_id(),
+            workspace_id=scope.workspace_id,
+            tenant_id=scope.tenant_id,
+            table_id=str(table.id),
+            row_id=str(row_id),
+            receipt_id=str(receipt.id),
+            binding_id=binding_id,
+            binding_revision=binding_revision,
+            event_type=event_type,
+            source=source,
+            actor_user_id=scope.actor_user_id,
+            status=status,
+            idempotency_key=f"{receipt.id}:{binding_id or 'unbound'}",
+            payload_json=payload,
+            attempts=0,
+            created_at=now,
+        )
+
     def _append_mutation_records(
         self,
         scope: WorkspaceScope,
@@ -540,7 +771,7 @@ class WorkspaceTableService:
         after_revision: Optional[int],
         reason: Optional[str],
         trigger_binding_id: Optional[str],
-    ) -> tuple[WorkspaceTableCorrectionReceipt, WorkspaceTableTriggerIntent]:
+    ) -> tuple[WorkspaceTableCorrectionReceipt, list[WorkspaceTableTriggerIntent]]:
         now = _utcnow()
         receipt = WorkspaceTableCorrectionReceipt(
             id=_new_id(),
@@ -562,43 +793,60 @@ class WorkspaceTableService:
         self.db.add(receipt)
         self.db.flush()
 
-        binding = str(trigger_binding_id) if trigger_binding_id else None
-        status = "pending" if binding else "unbound"
-        intent = WorkspaceTableTriggerIntent(
-            id=_new_id(),
-            workspace_id=scope.workspace_id,
-            tenant_id=scope.tenant_id,
-            table_id=str(table.id),
-            row_id=str(row_id),
-            receipt_id=str(receipt.id),
-            binding_id=binding,
-            event_type=event_type,
-            source=source,
-            actor_user_id=scope.actor_user_id,
-            status=status,
-            idempotency_key=f"{receipt.id}:{binding or 'unbound'}",
-            payload_json={
-                "workspace_id": scope.workspace_id,
-                "tenant_id": scope.tenant_id,
-                "table_id": str(table.id),
-                "row_id": str(row_id),
-                "receipt_id": str(receipt.id),
-                "binding_id": binding,
-                "action": action,
-                "event_type": event_type,
-                "source": source,
-                "actor_user_id": scope.actor_user_id,
-                "before": before,
-                "after": after,
-                "before_revision": before_revision,
-                "after_revision": after_revision,
-            },
-            attempts=0,
-            created_at=now,
-        )
-        self.db.add(intent)
+        active_bindings = self._active_trigger_bindings(scope, table, event_type)
+        if active_bindings:
+            intents = [
+                self._build_trigger_intent(
+                    scope,
+                    table,
+                    receipt,
+                    row_id=str(row_id),
+                    action=action,
+                    event_type=event_type,
+                    source=source,
+                    before=before,
+                    after=after,
+                    before_revision=before_revision,
+                    after_revision=after_revision,
+                    now=now,
+                    binding=binding,
+                )
+                for binding in active_bindings
+            ]
+        else:
+            # Legacy callers may still pass a free-form placeholder id only
+            # while no durable bindings exist for the table. Once a binding is
+            # configured, only explicit active/matching DB bindings can select
+            # a pending delivery target; otherwise unbound evidence is kept.
+            legacy_binding_id = None
+            if (
+                trigger_binding_id
+                and not self._table_has_trigger_bindings(scope, table)
+                and not self._binding_id_exists(str(trigger_binding_id))
+            ):
+                legacy_binding_id = str(trigger_binding_id)
+            intents = [
+                self._build_trigger_intent(
+                    scope,
+                    table,
+                    receipt,
+                    row_id=str(row_id),
+                    action=action,
+                    event_type=event_type,
+                    source=source,
+                    before=before,
+                    after=after,
+                    before_revision=before_revision,
+                    after_revision=after_revision,
+                    now=now,
+                    legacy_binding_id=legacy_binding_id,
+                )
+            ]
+
+        for intent in intents:
+            self.db.add(intent)
         self.db.flush()
-        return receipt, intent
+        return receipt, intents
 
     @staticmethod
     def _parse_column_spec(
@@ -893,6 +1141,301 @@ class WorkspaceTableService:
         return self._get_column(table, column_id, scope)
 
     # ------------------------------------------------------------------ #
+    # Trigger bindings (persistence only; HTTP activation is out of scope)
+    # ------------------------------------------------------------------ #
+    def create_binding(
+        self,
+        table_id: str,
+        workflow_id: Any = None,
+        trigger_node_id: Any = None,
+        event_type: Any = None,
+        *,
+        enabled: Any = None,
+        owner_user_id: Any = None,
+        binding_id: Any = None,
+        node_id: Any = None,
+        binding: Optional[Any] = None,
+        commit: bool = True,
+    ) -> WorkspaceTableTriggerBinding:
+        """Create a disabled binding with a server-generated durable id.
+
+        Caller-supplied ``enabled``, ``owner_user_id`` and ``binding_id``
+        values are deliberately ignored: bindings start disabled, belong to
+        the authenticated actor, and ids are never chosen by callers.
+        """
+        scope = self.require_scope()
+        if (
+            isinstance(workflow_id, Mapping)
+            and trigger_node_id is None
+            and event_type is None
+            and binding is None
+        ):
+            payload = workflow_id
+            workflow_id = payload.get("workflow_id")
+            trigger_node_id = payload.get(
+                "trigger_node_id", payload.get("node_id")
+            )
+            event_type = payload.get("event_type")
+            binding = payload.get("binding")
+        if binding is not None:
+            if isinstance(binding, Mapping):
+                workflow_id = binding.get("workflow_id", workflow_id)
+                trigger_node_id = binding.get(
+                    "trigger_node_id",
+                    binding.get("node_id", trigger_node_id),
+                )
+                event_type = binding.get("event_type", event_type)
+            else:
+                workflow_id = getattr(binding, "workflow_id", workflow_id)
+                trigger_node_id = getattr(
+                    binding,
+                    "trigger_node_id",
+                    getattr(binding, "node_id", trigger_node_id),
+                )
+                event_type = getattr(binding, "event_type", event_type)
+
+        if trigger_node_id is None and node_id is not None:
+            trigger_node_id = node_id
+        clean_workflow_id = self._normalise_binding_text(workflow_id, "workflow_id")
+        clean_trigger_node_id = self._normalise_binding_text(
+            trigger_node_id, "trigger_node_id"
+        )
+        clean_event_type = self._normalise_trigger_event_type(event_type)
+
+        try:
+            table = self._get_table(table_id, scope)
+            now = _utcnow()
+            row = WorkspaceTableTriggerBinding(
+                id=_new_id(),
+                workspace_id=scope.workspace_id,
+                tenant_id=scope.tenant_id,
+                table_id=str(table.id),
+                owner_user_id=scope.actor_user_id,
+                workflow_id=clean_workflow_id,
+                trigger_node_id=clean_trigger_node_id,
+                event_type=clean_event_type,
+                enabled=False,
+                revision=1,
+                created_at=now,
+                updated_at=now,
+            )
+            self.db.add(row)
+            self.db.flush()
+            if commit:
+                self.db.commit()
+                self.db.refresh(row)
+        except HTTPException:
+            self.db.rollback()
+            raise
+        except IntegrityError as exc:
+            self.db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail={"error": "conflict", "message": "Binding could not be written"},
+            ) from exc
+        except Exception:
+            self.db.rollback()
+            raise
+        return row
+
+    def list_bindings(self, table_id: str) -> list[WorkspaceTableTriggerBinding]:
+        scope = self.require_scope()
+        table = self._get_table(table_id, scope)
+        return (
+            self.db.query(WorkspaceTableTriggerBinding)
+            .filter(
+                WorkspaceTableTriggerBinding.workspace_id == scope.workspace_id,
+                WorkspaceTableTriggerBinding.tenant_id == scope.tenant_id,
+                WorkspaceTableTriggerBinding.table_id == table.id,
+            )
+            .order_by(
+                WorkspaceTableTriggerBinding.created_at.asc(),
+                WorkspaceTableTriggerBinding.id.asc(),
+            )
+            .all()
+        )
+
+    def get_binding(
+        self,
+        table_id: str,
+        binding_id: str,
+    ) -> WorkspaceTableTriggerBinding:
+        scope = self.require_scope()
+        table = self._get_table(table_id, scope)
+        return self._get_binding(table, binding_id, scope)
+
+    def update_binding(
+        self,
+        table_id: str,
+        binding_id: str,
+        workflow_id: Any = None,
+        trigger_node_id: Any = None,
+        event_type: Any = None,
+        *,
+        enabled: Any = None,
+        expected_revision: Any = None,
+        node_id: Any = None,
+        binding: Optional[Any] = None,
+        commit: bool = True,
+    ) -> WorkspaceTableTriggerBinding:
+        scope = self.require_scope()
+        if (
+            isinstance(workflow_id, Mapping)
+            and trigger_node_id is None
+            and event_type is None
+            and binding is None
+        ):
+            payload = workflow_id
+            workflow_id = payload.get("workflow_id")
+            trigger_node_id = payload.get(
+                "trigger_node_id", payload.get("node_id")
+            )
+            event_type = payload.get("event_type")
+            if "enabled" in payload:
+                enabled = payload.get("enabled")
+            if expected_revision is None and "expected_revision" in payload:
+                expected_revision = payload.get("expected_revision")
+            binding = payload.get("binding")
+        if binding is not None:
+            if isinstance(binding, Mapping):
+                workflow_id = binding.get("workflow_id", workflow_id)
+                trigger_node_id = binding.get(
+                    "trigger_node_id",
+                    binding.get("node_id", trigger_node_id),
+                )
+                event_type = binding.get("event_type", event_type)
+                if "enabled" in binding and enabled is None:
+                    enabled = binding.get("enabled")
+            else:
+                workflow_id = getattr(binding, "workflow_id", workflow_id)
+                trigger_node_id = getattr(
+                    binding,
+                    "trigger_node_id",
+                    getattr(binding, "node_id", trigger_node_id),
+                )
+                event_type = getattr(binding, "event_type", event_type)
+                if enabled is None:
+                    enabled = getattr(binding, "enabled", None)
+
+        expected: Optional[int] = None
+        if trigger_node_id is None and node_id is not None:
+            trigger_node_id = node_id
+        if expected_revision is not None:
+            expected = self._coerce_expected_revision(expected_revision)
+        if enabled is not None and not isinstance(enabled, bool):
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error": "validation_error",
+                    "field": "enabled",
+                    "message": "must be a boolean",
+                },
+            )
+        clean_workflow_id = (
+            self._normalise_binding_text(workflow_id, "workflow_id")
+            if workflow_id is not None
+            else None
+        )
+        clean_trigger_node_id = (
+            self._normalise_binding_text(trigger_node_id, "trigger_node_id")
+            if trigger_node_id is not None
+            else None
+        )
+        clean_event_type = (
+            self._normalise_trigger_event_type(event_type)
+            if event_type is not None
+            else None
+        )
+
+        before_revision: Optional[int] = None
+        try:
+            table = self._get_table(table_id, scope)
+            row = self._get_binding(table, binding_id, scope)
+            before_revision = int(row.revision)
+            if expected is not None and before_revision != expected:
+                raise self._stale_error(expected, before_revision)
+            if clean_workflow_id is not None:
+                row.workflow_id = clean_workflow_id
+            if clean_trigger_node_id is not None:
+                row.trigger_node_id = clean_trigger_node_id
+            if clean_event_type is not None:
+                row.event_type = clean_event_type
+            if enabled is not None:
+                row.enabled = enabled
+            row.updated_at = _utcnow()
+            self.db.flush()
+            if commit:
+                self.db.commit()
+                self.db.refresh(row)
+        except HTTPException:
+            self.db.rollback()
+            raise
+        except StaleDataError as exc:
+            self.db.rollback()
+            actual = self._actual_binding_revision(table_id, binding_id, scope)
+            expected_value = expected if expected is not None else (before_revision or 1)
+            raise self._stale_error(expected_value, actual) from exc
+        except IntegrityError as exc:
+            self.db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail={"error": "conflict", "message": "Binding could not be written"},
+            ) from exc
+        except Exception:
+            self.db.rollback()
+            raise
+        return row
+
+    def set_binding_enabled(
+        self,
+        table_id: str,
+        binding_id: str,
+        enabled: Any,
+        *,
+        expected_revision: Any = None,
+        commit: bool = True,
+    ) -> WorkspaceTableTriggerBinding:
+        return self.update_binding(
+            table_id,
+            binding_id,
+            enabled=enabled,
+            expected_revision=expected_revision,
+            commit=commit,
+        )
+
+    def enable_binding(
+        self,
+        table_id: str,
+        binding_id: str,
+        *,
+        expected_revision: Any = None,
+        commit: bool = True,
+    ) -> WorkspaceTableTriggerBinding:
+        return self.set_binding_enabled(
+            table_id,
+            binding_id,
+            True,
+            expected_revision=expected_revision,
+            commit=commit,
+        )
+
+    def disable_binding(
+        self,
+        table_id: str,
+        binding_id: str,
+        *,
+        expected_revision: Any = None,
+        commit: bool = True,
+    ) -> WorkspaceTableTriggerBinding:
+        return self.set_binding_enabled(
+            table_id,
+            binding_id,
+            False,
+            expected_revision=expected_revision,
+            commit=commit,
+        )
+
+    # ------------------------------------------------------------------ #
     # Rows
     # ------------------------------------------------------------------ #
     def create_row(
@@ -1149,7 +1692,7 @@ class WorkspaceTableService:
             self.db.flush()
             after = _row_snapshot(row)
 
-            receipt, intent = self._append_mutation_records(
+            receipt, _intents = self._append_mutation_records(
                 scope,
                 table,
                 row_id=str(row.id),
@@ -1500,3 +2043,17 @@ class WorkspaceTableService:
     add_row = create_row
     patch_row = update_row
     list_history = list_receipts
+    create_trigger_binding = create_binding
+    list_trigger_bindings = list_bindings
+    get_trigger_binding = get_binding
+    update_trigger_binding = update_binding
+    set_trigger_binding_enabled = set_binding_enabled
+    enable_trigger_binding = enable_binding
+    disable_trigger_binding = disable_binding
+    create_row_trigger_binding = create_binding
+    list_row_trigger_bindings = list_bindings
+    get_row_trigger_binding = get_binding
+    update_row_trigger_binding = update_binding
+    set_row_trigger_binding_enabled = set_binding_enabled
+    enable_row_trigger_binding = enable_binding
+    disable_row_trigger_binding = disable_binding

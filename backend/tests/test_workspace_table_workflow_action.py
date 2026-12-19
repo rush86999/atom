@@ -17,6 +17,7 @@ from core.workspace_table_models import (
     WorkspaceTableColumn,
     WorkspaceTableCorrectionReceipt,
     WorkspaceTableRow,
+    WorkspaceTableTriggerBinding,
     WorkspaceTableTriggerIntent,
     WorkspaceTableWorkflowEffect,
 )
@@ -33,6 +34,7 @@ TABLES = [
     WorkspaceTableColumn.__table__,
     WorkspaceTableRow.__table__,
     WorkspaceTableCorrectionReceipt.__table__,
+    WorkspaceTableTriggerBinding.__table__,
     WorkspaceTableTriggerIntent.__table__,
     WorkspaceTableWorkflowEffect.__table__,
 ]
