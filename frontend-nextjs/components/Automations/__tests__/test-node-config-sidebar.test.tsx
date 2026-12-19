@@ -34,6 +34,7 @@ import userEvent from '@testing-library/user-event';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import NodeConfigSidebar from '../NodeConfigSidebar';
+import { apiClient } from '@/lib/api-client';
 
 jest.mock('@/components/ui/use-toast', () => {
   const mockToast = jest.fn();
@@ -1151,5 +1152,238 @@ describe('NodeConfigSidebar', () => {
       ).toBeGreaterThan(metadataCalls);
     });
     expect(fetchSpy).toHaveBeenCalledWith('/api/v1/external-integrations/gmail');
+  });
+
+  describe('native Atom Tables > Create Row', () => {
+    const workspaceTablesPayload = [
+      {
+        id: 'tbl_customers',
+        name: 'Customers',
+        description: 'Customer records',
+        columns: [
+          { id: 'col_name', name: 'Full name', column_type: 'text', required: true, position: 0 },
+          { id: 'col_age', name: 'Age', column_type: 'number', required: false, position: 1 },
+          { id: 'col_active', name: 'Active', column_type: 'checkbox', required: false, position: 2 },
+          { id: 'col_status', name: 'Status', column_type: 'select', required: false, options: ['New', 'Qualified'], position: 3 },
+          { id: 'col_joined', name: 'Joined', column_type: 'date', required: false, position: 4 },
+        ],
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-02T00:00:00Z',
+      },
+      {
+        id: 'tbl_orders',
+        name: 'Orders',
+        description: 'Order records',
+        columns: [
+          { id: 'col_total', name: 'Total', column_type: 'number', required: false, position: 0 },
+          { id: 'col_note', name: 'Note', column_type: 'text', required: false, position: 1 },
+        ],
+        created_at: '2026-01-03T00:00:00Z',
+        updated_at: '2026-01-04T00:00:00Z',
+      },
+    ];
+
+    let apiClientGetSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      apiClientGetSpy = jest.spyOn(apiClient, 'get').mockResolvedValue({ data: workspaceTablesPayload });
+    });
+
+    afterEach(() => {
+      apiClientGetSpy.mockRestore();
+    });
+
+    const workspaceNode = (config: Record<string, any> = {}, id = 'table-1') => ({
+      id,
+      type: 'action',
+      data: {
+        service: 'Atom Tables',
+        serviceId: 'workspace_table',
+        action: 'create_row',
+        label: 'Create Row',
+        config,
+      },
+    });
+
+    const renderWorkspaceNode = (selectedNode: any = workspaceNode()) => (
+      <NodeConfigSidebar
+        selectedNode={selectedNode}
+        allNodes={[selectedNode]}
+        onClose={onClose}
+        onUpdateNode={onUpdateNode}
+      />
+    );
+
+    it('loads workspace tables via apiClient with a loading state and selects by stable ID', async () => {
+      let resolveTables!: (r: any) => void;
+      apiClientGetSpy.mockImplementationOnce(
+        () => new Promise((res) => { resolveTables = res; })
+      );
+      render(renderWorkspaceNode());
+
+      expect(apiClientGetSpy).toHaveBeenCalledWith('/api/workspace-tables');
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(screen.getByText('Loading workspace tables...')).toBeInTheDocument();
+
+      act(() => {
+        resolveTables!({ data: workspaceTablesPayload });
+      });
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Workspace table')).toBeInTheDocument();
+      });
+      selectOption('Customers', 0);
+      expect(onUpdateNode).toHaveBeenLastCalledWith(
+        'table-1',
+        expect.objectContaining({
+          config: expect.objectContaining({ table_id: 'tbl_customers', data: {} }),
+        })
+      );
+      expect(screen.getByLabelText('Full name')).toBeInTheDocument();
+      expect(screen.getByLabelText('Age')).toBeInTheDocument();
+    });
+
+    it('shows an empty state when the workspace has no tables', async () => {
+      apiClientGetSpy.mockResolvedValueOnce({ data: [] });
+      render(renderWorkspaceNode());
+
+      await screen.findByText('No tables available.');
+      expect(screen.getByText(/Create a table in Atom Tables/)).toBeInTheDocument();
+    });
+
+    it('shows a failed state and retries the table listing', async () => {
+      apiClientGetSpy.mockRejectedValueOnce(Object.assign(
+        new Error('Request failed with status code 500'),
+        { response: { status: 500, data: { detail: 'Server error' } } }
+      ));
+      render(renderWorkspaceNode());
+
+      await screen.findByText('Failed to load workspace tables.');
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+      await waitFor(() => {
+        expect(screen.getByLabelText('Workspace table')).toBeInTheDocument();
+      });
+      expect(apiClientGetSpy).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText('Failed to load workspace tables.')).not.toBeInTheDocument();
+    });
+
+    it('persists typed values including false and 0 from checkbox column_type and clears stale values on table switch', async () => {
+      render(renderWorkspaceNode());
+      await waitFor(() => {
+        expect(screen.getByLabelText('Workspace table')).toBeInTheDocument();
+      });
+
+      selectOption('Customers', 0);
+      fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Ada' } });
+      fireEvent.change(screen.getByLabelText('Age'), { target: { value: '0' } });
+      const activeSwitch = screen.getByRole('switch', { name: 'Active' });
+      fireEvent.click(activeSwitch);
+      fireEvent.click(activeSwitch);
+
+      expect(onUpdateNode).toHaveBeenLastCalledWith(
+        'table-1',
+        expect.objectContaining({
+          config: expect.objectContaining({
+            table_id: 'tbl_customers',
+            data: { 'Full name': 'Ada', Age: 0, Active: false },
+          }),
+        })
+      );
+
+      selectOption('Orders', 0);
+      expect(onUpdateNode).toHaveBeenLastCalledWith(
+        'table-1',
+        expect.objectContaining({
+          config: expect.objectContaining({ table_id: 'tbl_orders', data: {} }),
+        })
+      );
+      expect(screen.getByLabelText('Total')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Age')).not.toBeInTheDocument();
+    });
+
+    it('retains stored values for the same table on reopen and honors false and 0', async () => {
+      const storedNode = workspaceNode({
+        table_id: 'tbl_customers',
+        data: { 'Full name': 'Ada', Age: 0, Active: false, Status: 'New' },
+      });
+      const { rerender } = render(renderWorkspaceNode(storedNode));
+
+      await waitFor(() => {
+        expect((screen.getByLabelText('Full name') as HTMLInputElement).value).toBe('Ada');
+      });
+      expect((screen.getByLabelText('Age') as HTMLInputElement).value).toBe('0');
+      expect(screen.getByRole('switch', { name: 'Active' })).not.toBeChecked();
+
+      rerender(renderWorkspaceNode(null as any));
+      rerender(renderWorkspaceNode(storedNode));
+      await waitFor(() => {
+        expect((screen.getByLabelText('Full name') as HTMLInputElement).value).toBe('Ada');
+      });
+      expect((screen.getByLabelText('Age') as HTMLInputElement).value).toBe('0');
+      expect(screen.getByRole('switch', { name: 'Active' })).not.toBeChecked();
+
+      fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Ada Lovelace' } });
+      expect(onUpdateNode).toHaveBeenLastCalledWith(
+        'table-1',
+        expect.objectContaining({
+          config: expect.objectContaining({
+            table_id: 'tbl_customers',
+            data: expect.objectContaining({
+              'Full name': 'Ada Lovelace',
+              Age: 0,
+              Active: false,
+            }),
+          }),
+        })
+      );
+    });
+
+    it('ignores a stale table listing response after the selected node changes', async () => {
+      let resolveFirst!: (r: any) => void;
+      let resolveSecond!: (r: any) => void;
+      apiClientGetSpy
+        .mockImplementationOnce(() => new Promise((res) => { resolveFirst = res; }))
+        .mockImplementationOnce(() => new Promise((res) => { resolveSecond = res; }));
+
+      const firstNode = workspaceNode({}, 'table-a');
+      const secondNode = workspaceNode({}, 'table-b');
+      const { rerender } = render(renderWorkspaceNode(firstNode));
+      expect(apiClientGetSpy).toHaveBeenCalledTimes(1);
+
+      rerender(renderWorkspaceNode(secondNode));
+      await waitFor(() => {
+        expect(apiClientGetSpy).toHaveBeenCalledTimes(2);
+      });
+
+      act(() => {
+        resolveSecond({
+          data: [{
+            id: 'tbl_orders',
+            name: 'Orders',
+            description: 'Order records',
+            columns: [{ id: 'col_total', name: 'Total', column_type: 'number', required: false, position: 0 }],
+            created_at: '2026-01-03T00:00:00Z',
+            updated_at: '2026-01-04T00:00:00Z',
+          }],
+        });
+      });
+      await waitFor(() => {
+        expect(screen.getByLabelText('Workspace table')).toBeInTheDocument();
+      });
+      selectOption('Orders', 0);
+      expect(screen.getByLabelText('Total')).toBeInTheDocument();
+
+      act(() => {
+        resolveFirst({ data: workspaceTablesPayload });
+      });
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total')).toBeInTheDocument();
+      });
+      expect(screen.queryByText('Customers')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument();
+    });
   });
 });

@@ -35,6 +35,7 @@ import VariablePicker from './VariablePicker';
 import ManageConnectionsModal from './ManageConnectionsModal';
 import EventSourcePicker from './EventSourcePicker';
 import { findNativePieceAction } from './PiecesSidebar';
+import { apiClient } from '@/lib/api-client';
 
 interface NodeConfigSidebarProps {
     selectedNode: any;
@@ -110,6 +111,140 @@ const applyActionPropDefaults = (
 
 const parseList = (raw: string) => raw.split(',').map((item) => item.trim());
 
+const WORKSPACE_TABLES_API = '/api/workspace-tables';
+
+type WorkspaceTableColumnType =
+    | 'text'
+    | 'number'
+    | 'date'
+    | 'boolean'
+    | 'select'
+    | 'url'
+    | 'email';
+
+interface WorkspaceTableColumn {
+    id: string;
+    name: string;
+    type: WorkspaceTableColumnType;
+    required?: boolean;
+    options?: string[];
+    position?: number;
+}
+
+interface WorkspaceTableSummary {
+    id: string;
+    name: string;
+    description?: string;
+    columns: WorkspaceTableColumn[];
+}
+
+const normalizeWorkspaceColumnType = (raw: unknown): WorkspaceTableColumnType => {
+    const type = String(raw ?? '').toLowerCase();
+    if (['text', 'number', 'date', 'boolean', 'select', 'url', 'email'].includes(type)) {
+        return type as WorkspaceTableColumnType;
+    }
+    if (type === 'str' || type === 'string' || type === 'long_text' || type === 'textarea') return 'text';
+    if (type === 'int' || type === 'integer' || type === 'float' || type === 'decimal') return 'number';
+    if (type === 'bool' || type === 'checkbox') return 'boolean';
+    return 'text';
+};
+
+const normalizeWorkspaceColumnOptions = (raw: unknown): string[] | undefined => {
+    if (!Array.isArray(raw)) return undefined;
+    return raw
+        .map((option: any) => {
+            if (option && typeof option === 'object') {
+                return String(option.value ?? option.label ?? '');
+            }
+            return String(option ?? '');
+        })
+        .filter((option) => option !== '');
+};
+
+const mapWorkspaceTableColumn = (raw: any): WorkspaceTableColumn => ({
+    id: String(raw?.id ?? raw?.name ?? ''),
+    name: String(raw?.name ?? raw?.id ?? ''),
+    type: normalizeWorkspaceColumnType(raw?.type ?? raw?.column_type),
+    required: Boolean(raw?.required),
+    options: normalizeWorkspaceColumnOptions(raw?.options),
+    position: typeof raw?.position === 'number' ? raw.position : undefined,
+});
+
+const unwrapWorkspaceTablesResponse = (response: any): any => {
+    if (response && typeof response === 'object' && !Array.isArray(response)) {
+        if ('data' in response) return response.data;
+    }
+    return response;
+};
+
+const normalizeWorkspaceTablesPayload = (payload: any): WorkspaceTableSummary[] | null => {
+    if (!Array.isArray(payload)) return null;
+
+    return payload
+        .filter((item: any) => item && typeof item === 'object' && item.id !== undefined)
+        .map((item: any) => {
+            const rawColumns = Array.isArray(item.columns) ? item.columns : [];
+            return {
+                id: String(item.id),
+                name: String(item.name ?? item.title ?? item.id),
+                description:
+                    item.description !== undefined && item.description !== null
+                        ? String(item.description)
+                        : undefined,
+                columns: rawColumns.map(mapWorkspaceTableColumn),
+            };
+        });
+};
+
+const isWorkspaceTableCreateRowAction = (
+    serviceId?: unknown,
+    serviceName?: unknown,
+    actionId?: unknown
+): boolean => {
+    const serviceKeys = [serviceId, serviceName]
+        .map((value) => String(value || '').trim().toLowerCase())
+        .filter(Boolean);
+    const actionKey = String(actionId || '').trim().toLowerCase();
+    const matchesService = serviceKeys.some((serviceKey) =>
+        serviceKey === 'workspace_table' ||
+        serviceKey === 'workspace-table' ||
+        serviceKey === 'workspacetable' ||
+        serviceKey === 'atom tables' ||
+        serviceKey === 'atom_tables' ||
+        serviceKey === 'atomtables'
+    );
+    const matchesAction =
+        actionKey === 'create_row' ||
+        actionKey === 'create-row' ||
+        actionKey === 'createrow' ||
+        actionKey === 'workspace_table.create_row' ||
+        actionKey === 'workspace-table.create_row';
+    return matchesService && matchesAction;
+};
+
+const fetchWorkspaceTablesList = async (): Promise<WorkspaceTableSummary[]> => {
+    const response = await apiClient.get(WORKSPACE_TABLES_API);
+    const payload = unwrapWorkspaceTablesResponse(response);
+    const normalized = normalizeWorkspaceTablesPayload(payload);
+    if (normalized === null) {
+        throw new Error('The server returned a malformed workspace tables response.');
+    }
+    return normalized;
+};
+
+const formatWorkspaceTablesError = (error: any): string => {
+    const status = error?.status ?? error?.response?.status;
+    if (status === 401) return 'Authentication required. Please sign in again.';
+    if (status === 403) return 'You do not have permission to view workspace tables.';
+    if (typeof status === 'number' && status >= 500) {
+        return 'The server could not load workspace tables. Please try again.';
+    }
+    if (error instanceof Error && error.message && !/^Failed to load workspace tables/.test(error.message)) {
+        return error.message;
+    }
+    return 'Check your connection and try again.';
+};
+
 const ArrayTextarea = ({ value, onChange, placeholder, displayName }: {
     value: unknown; onChange: (value: string[]) => void; placeholder?: string; displayName: string;
 }) => {
@@ -163,6 +298,9 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     const [config, setConfig] = useState<any>(() => getEditableConfig(selectedNode));
     const [activeTab, setActiveTab] = useState<'config' | 'test'>('config');
     const [dynamicOptions, setDynamicOptions] = useState<Record<string, { options: any[], loading: boolean }>>({});
+    const [workspaceTables, setWorkspaceTables] = useState<WorkspaceTableSummary[]>([]);
+    const [workspaceTablesLoading, setWorkspaceTablesLoading] = useState(false);
+    const [workspaceTablesError, setWorkspaceTablesError] = useState<string | null>(null);
     const [connections, setConnections] = useState<any[]>([]);
     const [selectedConnection, setSelectedConnection] = useState<string | null>(null);
     const [isRefreshing, setIsRefreshing] = useState(false);
@@ -172,19 +310,48 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     const fetchAllDynamicFieldsRef = useRef<(connectionId: string) => void>(() => {});
     const configuredConnectionIdRef = useRef<string | undefined>(config.connectionId);
     const metadataRequestRef = useRef(0);
+    const workspaceTablesRequestRef = useRef(0);
     const configNodeIdRef = useRef<string | null>(selectedNode?.id ?? null);
     const getActiveConfig = () =>
         configNodeIdRef.current === selectedNode?.id ? config : getEditableConfig(selectedNode);
     const { toast } = useToast();
 
+    const loadWorkspaceTables = useCallback(async () => {
+        const requestId = ++workspaceTablesRequestRef.current;
+        setWorkspaceTablesLoading(true);
+        setWorkspaceTablesError(null);
+        setWorkspaceTables([]);
+        try {
+            const tables = await fetchWorkspaceTablesList();
+            if (requestId !== workspaceTablesRequestRef.current) return;
+            setWorkspaceTables(tables);
+        } catch (error) {
+            if (requestId !== workspaceTablesRequestRef.current) return;
+            setWorkspaceTablesError(formatWorkspaceTablesError(error));
+            setWorkspaceTables([]);
+        } finally {
+            if (requestId === workspaceTablesRequestRef.current) {
+                setWorkspaceTablesLoading(false);
+            }
+        }
+    }, []);
+
     useEffect(() => {
         configuredConnectionIdRef.current = config.connectionId;
     }, [config.connectionId]);
+
+    useEffect(() => () => {
+        // A response arriving after unmount must not update table state.
+        workspaceTablesRequestRef.current += 1;
+    }, []);
 
     useEffect(() => {
         // Invalidate any metadata request from the previously selected node so
         // a late response cannot repopulate fields for the new selection.
         const requestId = ++metadataRequestRef.current;
+        // Same for the workspace table listing: switching nodes invalidates
+        // any in-flight listing from the previous selection.
+        workspaceTablesRequestRef.current += 1;
         setMetadata(null);
         setMetadataServiceId(null);
         setLoading(false);
@@ -192,19 +359,30 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
         setConnections([]);
 
         const serviceId = selectedNode?.data?.serviceId;
-        const nativeAction = findNativePieceAction(serviceId, selectedNode?.data?.action);
+        const actionId = selectedNode?.data?.action;
+        const nativeAction =
+            findNativePieceAction(serviceId, actionId) ||
+            findNativePieceAction(selectedNode?.data?.service, actionId);
         const storedConfig = getEditableConfig(selectedNode);
         const nextConfig = applyActionPropDefaults(storedConfig, nativeAction?.props);
         setConfig(nextConfig);
         configNodeIdRef.current = selectedNode?.id ?? null;
         setSelectedConnection(nextConfig.connectionId || null);
 
+        if (isWorkspaceTableCreateRowAction(serviceId, selectedNode?.data?.service, actionId)) {
+            void loadWorkspaceTables();
+        } else {
+            setWorkspaceTables([]);
+            setWorkspaceTablesLoading(false);
+            setWorkspaceTablesError(null);
+        }
+
         // Native actions with data-declared inputs do not need the bridge at
         // all. Everything else keeps the existing metadata lookup.
         if (serviceId && serviceId !== 'workflow_event' && !nativeAction?.props) {
             void fetchMetadata(serviceId, requestId);
         }
-    }, [selectedNode]);
+    }, [selectedNode, loadWorkspaceTables]);
 
     // Fetch user connections for this piece
     const fetchConnections = useCallback(async () => {
@@ -596,11 +774,244 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
         }
     };
 
+    const handleWorkspaceTableChange = (tableId: string) => {
+        if (!selectedNode) return;
+        const currentConfig = getActiveConfig();
+        if (currentConfig.table_id === tableId) return;
+        // A row shape belongs to the table it was entered for. Switching
+        // tables always starts from a clean data object for the new table.
+        const nextConfig = {
+            ...currentConfig,
+            table_id: tableId,
+            data: {},
+        };
+        setConfig(nextConfig);
+        onUpdateNode(selectedNode.id, { ...selectedNode.data, config: nextConfig });
+    };
+
+    const handleWorkspaceColumnChange = (columnName: string, value: any) => {
+        if (!selectedNode) return;
+        const currentConfig = getActiveConfig();
+        const currentData = isRecord(currentConfig.data) ? currentConfig.data : {};
+        const nextConfig = {
+            ...currentConfig,
+            data: {
+                ...currentData,
+                [columnName]: value,
+            },
+        };
+        setConfig(nextConfig);
+        onUpdateNode(selectedNode.id, { ...selectedNode.data, config: nextConfig });
+    };
+
+    const renderWorkspaceTableColumn = (column: WorkspaceTableColumn, rowData: Record<string, any>) => {
+        const columnKey = column.id || column.name;
+        const value = rowData[column.name];
+        const textValue = value === undefined || value === null ? '' : String(value);
+        const label = (
+            <Label className="text-xs font-semibold flex items-center gap-1">
+                {column.name}
+                <span className="text-[10px] font-normal text-gray-400">({column.type})</span>
+                {column.required && <span className="text-red-500">*</span>}
+            </Label>
+        );
+
+        switch (column.type) {
+            case 'boolean':
+                return (
+                    <div key={columnKey} className="flex items-center justify-between gap-3 py-1">
+                        <div className="space-y-0.5">{label}</div>
+                        <Switch
+                            aria-label={column.name}
+                            checked={value === true}
+                            onCheckedChange={(checked: boolean) => handleWorkspaceColumnChange(column.name, checked)}
+                        />
+                    </div>
+                );
+            case 'number':
+                return (
+                    <div key={columnKey} className="space-y-1.5">
+                        {label}
+                        <Input
+                            type="number"
+                            aria-label={column.name}
+                            value={textValue}
+                            onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw.trim() === '') {
+                                    handleWorkspaceColumnChange(column.name, null);
+                                    return;
+                                }
+                                const parsed = Number(raw);
+                                handleWorkspaceColumnChange(column.name, Number.isNaN(parsed) ? raw : parsed);
+                            }}
+                            placeholder={column.required ? 'Required' : 'Enter a number'}
+                            className="text-sm h-8"
+                        />
+                    </div>
+                );
+            case 'select': {
+                const options = column.options || [];
+                if (options.length > 0) {
+                    return (
+                        <div key={columnKey} className="space-y-1.5">
+                            {label}
+                            <Select
+                                value={value === undefined || value === null ? '' : String(value)}
+                                onValueChange={(nextValue: string) => handleWorkspaceColumnChange(column.name, nextValue)}
+                            >
+                                <SelectTrigger className="h-8 text-sm" aria-label={column.name}>
+                                    <SelectValue placeholder="Select a value" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {options.map((option, index) => (
+                                        <SelectItem key={`${option}-${index}`} value={option}>
+                                            {option}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    );
+                }
+                return (
+                    <div key={columnKey} className="space-y-1.5">
+                        {label}
+                        <Input
+                            aria-label={column.name}
+                            value={textValue}
+                            onChange={(e) => handleWorkspaceColumnChange(column.name, e.target.value)}
+                            placeholder={column.required ? 'Required' : `Enter ${column.name}`}
+                            className="text-sm h-8"
+                        />
+                    </div>
+                );
+            }
+            case 'date':
+            case 'email':
+            case 'url':
+            case 'text':
+            default:
+                return (
+                    <div key={columnKey} className="space-y-1.5">
+                        {label}
+                        <Input
+                            type={column.type === 'email' ? 'email' : column.type === 'url' ? 'url' : column.type === 'date' ? 'date' : 'text'}
+                            aria-label={column.name}
+                            value={textValue}
+                            onChange={(e) => handleWorkspaceColumnChange(column.name, e.target.value)}
+                            placeholder={column.required ? 'Required' : `Enter ${column.name}`}
+                            className="text-sm h-8"
+                        />
+                    </div>
+                );
+        }
+    };
+
+    const renderWorkspaceTableCreateRow = () => {
+        const activeConfig = getActiveConfig();
+        const selectedTableId = typeof activeConfig.table_id === 'string' ? activeConfig.table_id : '';
+        const rowData = isRecord(activeConfig.data) ? activeConfig.data : {};
+        const selectedTable = selectedTableId
+            ? workspaceTables.find((table) => table.id === selectedTableId)
+            : undefined;
+
+        return (
+            <div className="space-y-5" data-testid="workspace-table-create-row">
+                <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold flex items-center gap-1">
+                        Table <span className="text-red-500">*</span>
+                    </Label>
+                    {workspaceTablesLoading ? (
+                        <div role="status" className="flex items-center gap-2 rounded-md border border-gray-200 dark:border-gray-700 px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            Loading workspace tables...
+                        </div>
+                    ) : workspaceTablesError ? (
+                        <div role="alert" className="space-y-2 rounded-md border border-red-200 bg-red-50 dark:bg-red-900/10 dark:border-red-900/40 p-3 text-xs text-red-700 dark:text-red-300">
+                            <div className="flex items-start gap-2">
+                                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                                <div>
+                                    <p className="font-medium">Failed to load workspace tables.</p>
+                                    <p className="text-[11px] opacity-80">{workspaceTablesError}</p>
+                                </div>
+                            </div>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={() => void loadWorkspaceTables()}
+                            >
+                                Retry
+                            </Button>
+                        </div>
+                    ) : workspaceTables.length === 0 ? (
+                        <div role="status" className="rounded-md border border-dashed border-gray-200 dark:border-gray-700 p-3 text-xs text-gray-500 dark:text-gray-400">
+                            <p className="font-medium text-gray-600 dark:text-gray-300">No tables available.</p>
+                            <p>Create a table in Atom Tables before adding this step.</p>
+                        </div>
+                    ) : (
+                        <>
+                            <Select value={selectedTableId || ''} onValueChange={handleWorkspaceTableChange}>
+                                <SelectTrigger className="h-8 text-sm" aria-label="Workspace table">
+                                    <SelectValue placeholder="Select a table" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {workspaceTables.map((table) => (
+                                        <SelectItem key={table.id} value={table.id}>
+                                            {table.name}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            {selectedTableId && !selectedTable && (
+                                <p role="status" className="text-[10px] text-amber-700 dark:text-amber-300">
+                                    The selected table is no longer available. Choose another table.
+                                </p>
+                            )}
+                        </>
+                    )}
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400">
+                        The row is added to the table selected by its stable ID.
+                    </p>
+                </div>
+
+                {!workspaceTablesLoading && !workspaceTablesError && selectedTable && (
+                    <div className="space-y-4">
+                        <div className="flex items-center gap-2 text-[10px] font-bold text-gray-400 uppercase tracking-widest px-1">
+                            <span>{selectedTable.name} columns</span>
+                            <div className="h-[1px] flex-1 bg-gray-100 dark:bg-gray-800"></div>
+                        </div>
+                        {selectedTable.columns.length === 0 ? (
+                            <p role="status" className="text-xs text-gray-500 dark:text-gray-400">
+                                This table has no columns yet. Add columns in Atom Tables to set row values.
+                            </p>
+                        ) : (
+                            selectedTable.columns.map((column) => (
+                                <React.Fragment key={column.id || column.name}>
+                                    {renderWorkspaceTableColumn(column, rowData)}
+                                </React.Fragment>
+                            ))
+                        )}
+                    </div>
+                )}
+            </div>
+        );
+    };
+
     if (!selectedNode) return null;
 
     const selectedServiceId = selectedNode.data?.serviceId;
     const selectedActionId = selectedNode.data?.action;
-    const nativeAction = findNativePieceAction(selectedServiceId, selectedActionId);
+    const nativeAction =
+        findNativePieceAction(selectedServiceId, selectedActionId) ||
+        findNativePieceAction(selectedNode.data?.service, selectedActionId);
+    const isWorkspaceTableCreateRow = isWorkspaceTableCreateRowAction(
+        selectedServiceId,
+        selectedNode.data?.service,
+        selectedActionId
+    );
     // Only native entries that declare their own inputs drive the sidebar.
     // Static catalog entries are display metadata only; they must keep using
     // bridge metadata (with the legacy fallback copy) instead.
@@ -633,6 +1044,8 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                     <div className="p-1.5 bg-white dark:bg-gray-900 rounded border shadow-sm">
                         {metadataForSelection?.icon ? (
                             <Image src={metadataForSelection.icon} alt={metadataForSelection.name} width={20} height={20} className="w-5 h-5 object-contain" />
+                        ) : isWorkspaceTableCreateRow ? (
+                            <Database className="w-5 h-5 text-teal-600" />
                         ) : (
                             <Zap className="w-5 h-5 text-purple-600" />
                         )}
@@ -743,6 +1156,8 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
 
                         {selectedNode.data.serviceId === 'workflow_event' ? (
                             <p className="text-xs text-gray-500">Event content is available to later steps as input.event.payload. Save the workflow to apply this trigger.</p>
+                        ) : isWorkspaceTableCreateRow ? (
+                            renderWorkspaceTableCreateRow()
                         ) : actionProps ? (
                             Object.entries(actionProps).map(([key, prop]) => (
                                 <div key={key}>

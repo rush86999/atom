@@ -236,6 +236,41 @@ const PIECES: Piece[] = [
         ],
     },
     {
+        id: 'workspace_table',
+        name: 'Atom Tables',
+        icon: Database,
+        color: '#0D9488',
+        category: 'core',
+        // Native workspace table actions run inside Atom against the
+        // workspace's own tables, so there is no SaaS connection to set up.
+        requiresConnection: false,
+        triggers: [],
+        actions: [
+            {
+                id: 'create_row',
+                name: 'Create Row',
+                description: 'Add a new row to an Atom workspace table',
+                // Declared so the builder persists the canonical
+                // workspace_table.create_row service/action pair and reopens
+                // the node with its native table configuration.
+                props: {
+                    table_id: {
+                        type: 'DROPDOWN',
+                        displayName: 'Table',
+                        description: 'Workspace table to add the row to',
+                        required: true,
+                    },
+                    data: {
+                        type: 'JSON_OBJECT',
+                        displayName: 'Row data',
+                        description: 'Column values keyed by server column name',
+                        required: true,
+                    },
+                },
+            },
+        ],
+    },
+    {
         id: 'subflow',
         name: 'Sub Flows',
         icon: Zap,
@@ -746,9 +781,17 @@ export const findNativePieceAction = (
     actionId?: string
 ): PieceAction | undefined => {
     if (!serviceId || !actionId) return undefined;
-    return PIECES
-        .find((piece) => piece.id === serviceId)
-        ?.actions.find((action) => action.id === actionId);
+    const piece = findNativePiece(serviceId);
+    if (!piece) return undefined;
+    const requestedAction = actionId.trim();
+    return (
+        piece.actions.find((action) => action.id === requestedAction) ||
+        piece.actions.find(
+            (action) =>
+                `${piece.id}.${action.id}` === requestedAction ||
+                `${piece.name}.${action.id}` === requestedAction
+        )
+    );
 };
 
 interface PiecesSidebarProps {
