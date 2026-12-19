@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
-import { useRouter } from 'next/router';
 import {
   Play, LayoutTemplate, Database, History, Plus, Zap, Bot
 } from 'lucide-react';
 import WorkflowAutomation from '../components/WorkflowAutomation';
-import TemplateGallery from '@/components/Automations/TemplateGallery';
+import WorkflowTemplateCatalog from '@/components/Automations/WorkflowTemplateCatalog';
 import WorkflowTables from '@/components/Automations/WorkflowTables';
 import FlowVersioning from '@/components/Automations/FlowVersioning';
 import AgentWorkflowGenerator from '@/components/Automations/AgentWorkflowGenerator';
@@ -25,7 +24,6 @@ const TABS = [
 ];
 
 const AutomationsPage: React.FC = () => {
-  const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabType>('flows');
   // Workflow authoring (including starting a new automation or using the AI
   // agent generator) is restricted to supervisors (team_lead and above) by the
@@ -37,12 +35,6 @@ const AutomationsPage: React.FC = () => {
   );
 
   const [triggerNew, setTriggerNew] = useState(0);
-
-  const handleUseTemplate = (template: any) => {
-    // Store template and switch to flows tab
-    sessionStorage.setItem('selectedTemplate', JSON.stringify(template));
-    setActiveTab('flows');
-  };
 
   return (
     <>
@@ -130,7 +122,10 @@ const AutomationsPage: React.FC = () => {
           )}
 
           {activeTab === 'templates' && (
-            <TemplateGallery onUseTemplate={handleUseTemplate} />
+            <WorkflowTemplateCatalog
+              heading="Automation Templates"
+              description="Discover and import pre-built automation workflows."
+            />
           )}
 
           {activeTab === 'tables' && (
