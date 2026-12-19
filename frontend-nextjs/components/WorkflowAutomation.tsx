@@ -196,6 +196,7 @@ function getClassificationSummary(step: unknown): {
   model: string | null;
   provider: string | null;
   identityVerified: boolean;
+  responseModelBuild: string | null;
 } | null {
   if (!isRecord(step)) return null;
   if (step.service !== 'ai' || step.action !== 'classify_text') return null;
@@ -231,7 +232,32 @@ function getClassificationSummary(step: unknown): {
     provider !== null &&
     outerResult.response_model_identity === 'verified';
 
-  return { category, model, provider, identityVerified };
+  // Optional server-provided concrete build metadata for display only. Keep it
+  // to a short, plain provider identifier and never show it for an unverified
+  // record or as a duplicate of the route/model label.
+  const rawBuild = outerResult.response_model_build;
+  const trimmedBuild =
+    typeof rawBuild === 'string' ? rawBuild.trim() : '';
+  const boundedBuild =
+    trimmedBuild.length > 0 &&
+    trimmedBuild.length <= 128 &&
+    /^[A-Za-z0-9._:@/+~-]+$/.test(trimmedBuild)
+      ? trimmedBuild
+      : null;
+  const responseModelBuild =
+    identityVerified &&
+    boundedBuild !== null &&
+    boundedBuild !== model
+      ? boundedBuild
+      : null;
+
+  return {
+    category,
+    model,
+    provider,
+    identityVerified,
+    responseModelBuild,
+  };
 }
 
 const getStepOutcomeLabel = (
@@ -2665,11 +2691,22 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                                     {classification.category ?? 'No matching topic'}
                                   </p>
                                   {classification.identityVerified ? (
-                                    <p className="break-words">
-                                      Served by {classification.provider} / {classification.model}
-                                    </p>
+                                    <div className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-2 gap-y-1">
+                                      <p className="min-w-0 break-words">
+                                        Served by {classification.provider} / {classification.model}
+                                      </p>
+                                      {classification.responseModelBuild && (
+                                        <p
+                                          data-testid="response-model-build"
+                                          className="min-w-0 max-w-full break-all text-[11px] text-gray-600 dark:text-gray-300"
+                                        >
+                                          <span className="font-medium">Concrete build:</span>{' '}
+                                          <span>{classification.responseModelBuild}</span>
+                                        </p>
+                                      )}
+                                    </div>
                                   ) : (
-                                    <p>Model identity unverified</p>
+                                    <p className="break-words">Model identity unverified</p>
                                   )}
                                 </div>
                               )}
