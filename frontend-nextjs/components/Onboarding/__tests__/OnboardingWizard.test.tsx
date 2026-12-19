@@ -7,7 +7,7 @@
  * fetch is mocked per-test; the toast hook is mocked to record calls.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { useRouter } from 'next/router';
 import { createBrowserSample } from '@/lib/browser-sample';
@@ -492,6 +492,85 @@ describe('OnboardingWizard', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/could not be prepared/i);
     expect(screen.queryByText(/socket hang up/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Qwen2\.5 Coder 14B is loaded for spreadsheet planning/i)).not.toBeInTheDocument();
+    localStorage.removeItem('token');
+  });
+
+  it('lets the user continue without a model after local planner preparation fails', async () => {
+    localStorage.setItem('token', 'test-token');
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => ({
+          ok: true,
+          json: {
+            data: {
+              model_status: 'available',
+              runtime_status: 'idle',
+              planner_status: 'cold',
+            },
+          },
+        }),
+      },
+      {
+        match: '/api/onboarding/prepare-ollama-planner',
+        res: () => ({
+          ok: false,
+          status: 503,
+          json: { data: { planner_status: 'cold' } },
+        }),
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    await screen.findByRole('button', { name: /Prepare spreadsheet planner/i });
+    fireEvent.click(
+      screen.getByRole('button', { name: /Prepare spreadsheet planner/i })
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/could not be prepared/i);
+    // Retry remains available.
+    expect(
+      screen.getByRole('button', { name: /Prepare spreadsheet planner/i })
+    ).toBeEnabled();
+
+    const providerLink = within(alert).getByRole('link', {
+      name: /Use an approved API provider/i,
+    });
+    expect(providerLink).toHaveAttribute('href', '#api-provider');
+    const providerSection = document.getElementById('api-provider') as HTMLElement;
+    expect(providerSection).toHaveTextContent('Enter an API key');
+    expect(providerSection).toHaveTextContent(/approved for your data/i);
+    expect(providerSection).toHaveTextContent(/usage may incur provider costs/i);
+    fireEvent.click(providerLink);
+    expect(providerSection).toHaveFocus();
+
+    const modelFree = within(alert).getByRole('button', {
+      name: /Continue without a model/i,
+    });
+    fireEvent.click(modelFree);
+
+    expect(
+      screen.getByRole('heading', { name: /Workspace ready/i })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/No AI provider is saved/i)).toBeInTheDocument();
+    expect(screen.getByText('make sample')).toBeInTheDocument();
+    expect(screen.queryByText(/qualified/i)).not.toBeInTheDocument();
+
+    const calls = (global.fetch as jest.Mock).mock.calls.map(([url]) =>
+      String(url)
+    );
+    expect(
+      calls.filter((url) => url.includes('/prepare-ollama-planner'))
+    ).toHaveLength(1);
+    expect(calls.some((url) => url.includes('/keys'))).toBe(false);
+    expect(calls.some((url) => url.includes('/test'))).toBe(false);
+    expect(calls.some((url) => url.includes('/starter-check'))).toBe(false);
+    expect(calls.some((url) => url.includes('/api/onboarding/update'))).toBe(false);
+    expect(mockOnUpdate).not.toHaveBeenCalled();
+    expect(mockCreateBrowserSample).not.toHaveBeenCalled();
     localStorage.removeItem('token');
   });
 
