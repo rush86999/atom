@@ -37,6 +37,8 @@ const AutomationsPage: React.FC = () => {
   );
 
   const [triggerNew, setTriggerNew] = useState(0);
+  const rawFlowId = router.query?.flowId;
+  const queryFlowId = Array.isArray(rawFlowId) ? rawFlowId[0] : rawFlowId;
 
   const handleUseTemplate = (template: any) => {
     // Store template and switch to flows tab
@@ -138,7 +140,7 @@ const AutomationsPage: React.FC = () => {
           )}
 
           {activeTab === 'versions' && (
-            <FlowVersioning className="h-[calc(100vh-120px)]" />
+            <FlowVersioning flowId={queryFlowId || undefined} className="h-[calc(100vh-120px)]" />
           )}
         </div>
       </div>
