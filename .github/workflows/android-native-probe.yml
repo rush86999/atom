@@ -181,6 +181,14 @@ jobs:
 
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "Android sdkmanager is missing from the runner" >&2
+            exit 1
+          fi
+          if [ ! -x "$SDK_ROOT/emulator/emulator" ] && ! command -v emulator >/dev/null; then
+            echo "Installing the Android emulator SDK package"
+            timeout 600s "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install emulator < /dev/null
+          fi
           AVDMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/avdmanager"
           [ -x "$AVDMANAGER" ] || AVDMANAGER="$(command -v avdmanager || true)"
           EMULATOR="$SDK_ROOT/emulator/emulator"
