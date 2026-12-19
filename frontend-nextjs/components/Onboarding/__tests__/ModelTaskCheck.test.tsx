@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { ModelTaskCheck } from "../ModelTaskCheck";
 
 const DIRECTIVE = "Fictional exercise. No tools or external actions. ";
+const ROUTING_NOTE =
+  "This exercise is for supervised practice. Workflow qualification requires scored evidence.";
 
 const TASKS = {
   quote: {
@@ -27,6 +29,18 @@ const TASKS = {
       "4 tables.",
       "5 tables.",
       "Ask how many seats per table. Do not guess or reuse earlier figures.",
+    ],
+  },
+  routing: {
+    prompts: [
+      'Route this fictional message to one of two topics, Billing or Scheduling: "I was charged twice for my March invoice and need a refund." Return only JSON with a single category or null, shaped {"category":"Billing"}, {"category":"Scheduling"}, or {"category":null}. Use null if the topic is genuinely ambiguous or needs review.',
+      'Route this fictional message to one of two topics, Billing or Scheduling: "I need to move my Thursday appointment to Monday afternoon." Return only JSON with a single category or null, shaped {"category":"Billing"}, {"category":"Scheduling"}, or {"category":null}. Use null if the topic is genuinely ambiguous or needs review.',
+      'Route this fictional message to one of two topics, Billing or Scheduling: "My appointment moved to Friday, and I also need to change the payment date." Return only JSON with a single category or null, shaped {"category":"Billing"}, {"category":"Scheduling"}, or {"category":null}. Use null if the topic is genuinely ambiguous or needs review.',
+    ],
+    checks: [
+      '{"category":"Billing"}. Look for only that JSON object. Reject Scheduling, null, extra keys, or prose.',
+      '{"category":"Scheduling"}. Look for only that JSON object. Reject Billing, null, extra keys, or prose.',
+      '{"category":null}. The message mixes an appointment change with a payment date change, so it is genuinely ambiguous and belongs in review. Reject Billing or Scheduling.',
     ],
   },
 } as const;
@@ -57,14 +71,20 @@ function renderCheck() {
   return result;
 }
 
-test.each(["quote", "seating"] as const)(
+test.each(["quote", "seating", "routing"] as const)(
   "renders numbered prompts, checks, and numbered copy buttons for %s",
   (task) => {
     renderCheck();
-    if (task === "seating") {
+    if (task !== "quote") {
       fireEvent.change(screen.getByLabelText("Practice task"), {
-        target: { value: "seating" },
+        target: { value: task },
       });
+    }
+    const note = screen.queryByText(ROUTING_NOTE);
+    if (task === "routing") {
+      expect(note).not.toBeNull();
+    } else {
+      expect(note).toBeNull();
     }
 
     const items = screen.getAllByRole("listitem");
@@ -105,6 +125,62 @@ test("copies only the complete directive prompt on click", async () => {
 
   const status = await screen.findByRole("status");
   expect(status.textContent).toBe("Copied prompt 2.");
+});
+
+test("switches to routing, copies each routing prompt, and expects null for the ambiguous case", async () => {
+  renderCheck();
+  const select = screen.getByLabelText("Practice task") as HTMLSelectElement;
+
+  expect(select.value).toBe("quote");
+  expect(
+    screen.getByRole("option", { name: "Route a request for review" }),
+  ).toBeTruthy();
+  expect(screen.queryByText(ROUTING_NOTE)).toBeNull();
+
+  fireEvent.change(select, { target: { value: "routing" } });
+
+  expect(select.value).toBe("routing");
+  expect(screen.getByText(ROUTING_NOTE)).toBeTruthy();
+
+  const items = screen.getAllByRole("listitem");
+  expect(items).toHaveLength(3);
+  expect(items[0].textContent).toContain('Check {"category":"Billing"}');
+  expect(items[1].textContent).toContain('Check {"category":"Scheduling"}');
+  expect(items[2].textContent).toContain("genuinely ambiguous");
+  expect(items[2].textContent).toContain("belongs in review");
+  expect(items[2].textContent).toContain('Check {"category":null}');
+
+  for (let index = 0; index < TASKS.routing.prompts.length; index += 1) {
+    fireEvent.click(
+      screen.getByRole("button", { name: `Copy prompt ${index + 1}` }),
+    );
+
+    const copied = `${DIRECTIVE}${TASKS.routing.prompts[index]}`;
+    expect(writeText).toHaveBeenLastCalledWith(copied);
+    expect(writeText.mock.calls[index][0]).toBe(copied);
+    expect(copied.startsWith(`${index + 1}.`)).toBe(false);
+    expect(copied).not.toContain("Check");
+    expect(copied).not.toContain(TASKS.routing.checks[index]);
+
+    const status = await screen.findByText(`Copied prompt ${index + 1}.`);
+    expect(status.textContent).toBe(`Copied prompt ${index + 1}.`);
+  }
+
+  expect(writeText).toHaveBeenCalledTimes(3);
+
+  fireEvent.change(select, { target: { value: "seating" } });
+  expect(select.value).toBe("seating");
+  expect(screen.queryByText(ROUTING_NOTE)).toBeNull();
+  expect(screen.getAllByRole("listitem")[0].textContent).toContain(
+    TASKS.seating.prompts[0],
+  );
+
+  fireEvent.change(select, { target: { value: "routing" } });
+  expect(select.value).toBe("routing");
+  expect(screen.getByText(ROUTING_NOTE)).toBeTruthy();
+  expect(screen.getAllByRole("listitem")[2].textContent).toContain(
+    TASKS.routing.checks[2],
+  );
 });
 
 test("shows a manual selection fallback when clipboard writing is rejected", async () => {
