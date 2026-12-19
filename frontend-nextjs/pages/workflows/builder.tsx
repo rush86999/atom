@@ -277,9 +277,9 @@ export default function WorkflowBuilder() {
 
     return (
         <>
-            <div className="h-[calc(100vh-80px)] flex">
+            <div className="flex min-h-[calc(100vh-80px)] flex-col md:h-[calc(100vh-80px)] md:flex-row">
                 {/* Sidebar */}
-                <div className="w-64 bg-gray-900 border-r border-gray-800 p-4 space-y-4 overflow-y-auto">
+                <div className="order-2 w-full min-w-0 bg-gray-900 border-r border-gray-800 p-4 space-y-4 overflow-y-auto md:order-1 md:w-64 md:shrink-0">
                     <div>
                         <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-2">Workflow Builder</h2>
                         <input
@@ -331,7 +331,7 @@ export default function WorkflowBuilder() {
                 </div>
 
                 {/* Canvas */}
-                <div className="flex-1">
+                <div className="order-1 h-[45vh] min-h-[320px] w-full min-w-0 md:order-2 md:h-full md:min-h-0 md:w-auto md:flex-1">
                     <ReactFlow
                         nodes={nodes}
                         edges={edges}
@@ -342,7 +342,7 @@ export default function WorkflowBuilder() {
                         fitView
                         className="bg-gray-950"
                     >
-                        <Panel position="top-right" className="flex gap-2">
+                        <Panel position="top-right" className="flex flex-wrap justify-end gap-2">
                             <Button onClick={handleSave} className="bg-green-600 hover:bg-green-700">
                                 <Save className="w-4 h-4 mr-2" />
                                 Save
