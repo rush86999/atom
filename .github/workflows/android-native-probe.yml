@@ -1,0 +1,142 @@
+name: Android Native Build Probe
+
+on:
+  push:
+    branches:
+      - codex/android-native-build-probe
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-native-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-native-probe:
+    name: Atom Android native release compile probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CI: "1"
+      EXPO_NO_TELEMETRY: "1"
+      PINNED_COMPILE_SDK: "36"
+      PINNED_NDK_VERSION: "27.1.12297006"
+
+    steps:
+      - name: Checkout probe branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Verify default runner JDK 17
+        run: |
+          set -euo pipefail
+          java -version
+          java_major="$(java -version 2>&1 | sed -nE 's/.*version "([0-9]+).*/\1/p' | sed -n '1p')"
+          test "$java_major" = "17"
+
+      - name: Verify Atom Expo 55 and React Native 0.83.10 pins
+        working-directory: mobile
+        run: |
+          node <<'NODE'
+          const pkg = require('./package.json');
+          const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+          const expo = String(deps.expo || '');
+          const reactNative = String(deps['react-native'] || '');
+          const expoMajor = (expo.match(/\d+/) || [])[0];
+          if (expoMajor !== '55') {
+            throw new Error(`Expected Expo 55 in mobile/package.json, found "${expo}"`);
+          }
+          if (!/(^|[^0-9])0\.83\.10($|[^0-9])/.test(reactNative)) {
+            throw new Error(`Expected React Native 0.83.10 in mobile/package.json, found "${reactNative}"`);
+          }
+          console.log(`Verified Atom mobile pins: expo ${expo}, react-native ${reactNative}`);
+          NODE
+
+      - name: Install pinned Android NDK with runner sdkmanager
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          if [ -z "${SDK_ROOT:-}" ] || [ ! -d "$SDK_ROOT" ]; then
+            echo "Android SDK root is not available on this runner" >&2
+            exit 1
+          fi
+
+          NDK_DIR="$SDK_ROOT/ndk/$PINNED_NDK_VERSION"
+          if [ ! -f "$NDK_DIR/source.properties" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$SDKMANAGER" ]; then
+              SDKMANAGER="$(command -v sdkmanager)"
+            fi
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "ndk;$PINNED_NDK_VERSION" < /dev/null
+          fi
+
+          test -f "$NDK_DIR/source.properties"
+          test -f "$SDK_ROOT/platforms/android-$PINNED_COMPILE_SDK/android.jar"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using runner NDK: $NDK_DIR"
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Prebuild Android project offline
+        working-directory: mobile
+        env:
+          CI: "1"
+          EXPO_OFFLINE: "1"
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Compile Android release APK
+        working-directory: mobile/android
+        run: ./gradlew :app:assembleRelease --no-daemon --max-workers=2
+
+      - name: Verify release APK and record build proof
+        run: |
+          set -euo pipefail
+          APK="mobile/android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK" ]; then
+            echo "Expected release APK was not generated: $APK" >&2
+            find mobile/android/app/build/outputs -type f -name '*.apk' -print >&2 || true
+            exit 1
+          fi
+          test -s "$APK"
+
+
+          {
+            echo "workflow=android-native-probe.yml"
+            echo "repository=${GITHUB_REPOSITORY}"
+            echo "commit=${GITHUB_SHA}"
+            echo "ref=${GITHUB_REF}"
+            echo "run_id=${GITHUB_RUN_ID}"
+            echo "runner=${ImageOS:-unknown}/${RUNNER_ARCH}"
+            echo "node=$(node --version)"
+            echo "npm=$(npm --version)"
+            echo "java=$(java -version 2>&1 | sed -n '1p')"
+            echo "android_sdk_root=${ANDROID_SDK_ROOT}"
+            echo "expected_compile_sdk=${PINNED_COMPILE_SDK}"
+            echo "expected_ndk_version=${PINNED_NDK_VERSION}"
+            echo "ndk_home=${ANDROID_NDK_HOME}"
+            echo "apk=${APK}"
+            echo "apk_bytes=$(stat -c '%s' "$APK")"
+            echo "apk_sha256=$(sha256sum "$APK" | awk '{print $1}')"
+          } > android-build-proof.txt
+          cat android-build-proof.txt
+
+      - name: Upload release APK and build proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: atom-android-native-probe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            mobile/android/app/build/outputs/apk/release/app-release.apk
+            android-build-proof.txt
+          retention-days: 3
+          if-no-files-found: error
