@@ -20,9 +20,11 @@ from core.workspace_table_models import (
     WorkspaceTableColumn,
     WorkspaceTableCorrectionReceipt,
     WorkspaceTableRow,
+    WorkspaceTableTriggerBinding,
     WorkspaceTableTriggerIntent,
 )
 from core.workspace_table_service import WorkspaceTableService
+from core import workspace_table_trigger_activation as trigger_activation
 
 try:  # matches api.board_routes; fallback keeps imports resilient in tests
     from core.auth import get_current_user
@@ -154,6 +156,43 @@ class TriggerIntentRead(BaseModel):
     delivered_at: Any = None
 
 
+class BindingCreate(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    workflow_id: str
+    trigger_node_id: Optional[str] = None
+    node_id: Optional[str] = None
+    event_type: str
+
+
+class BindingTransition(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    expected_revision: Optional[int] = None
+
+
+class BindingStateUpdate(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool
+    expected_revision: Optional[int] = None
+
+
+class BindingRead(BaseModel):
+    id: str
+    workspace_id: str
+    tenant_id: str
+    table_id: str
+    owner_user_id: str
+    workflow_id: str
+    trigger_node_id: str
+    event_type: str
+    enabled: bool
+    revision: int
+    created_at: Any
+    updated_at: Any
+
+
 # --------------------------------------------------------------------------- #
 # Serializers / helpers
 # --------------------------------------------------------------------------- #
@@ -271,6 +310,23 @@ def _serialize_intent(intent: WorkspaceTableTriggerIntent) -> TriggerIntentRead:
         attempts=int(intent.attempts),
         created_at=intent.created_at,
         delivered_at=intent.delivered_at,
+    )
+
+
+def _serialize_binding(binding: WorkspaceTableTriggerBinding) -> BindingRead:
+    return BindingRead(
+        id=str(binding.id),
+        workspace_id=str(binding.workspace_id),
+        tenant_id=str(binding.tenant_id),
+        table_id=str(binding.table_id),
+        owner_user_id=str(binding.owner_user_id),
+        workflow_id=str(binding.workflow_id),
+        trigger_node_id=str(binding.trigger_node_id),
+        event_type=str(binding.event_type),
+        enabled=bool(binding.enabled),
+        revision=int(binding.revision),
+        created_at=binding.created_at,
+        updated_at=binding.updated_at,
     )
 
 
@@ -539,3 +595,138 @@ async def list_trigger_intents(
         _serialize_intent(intent)
         for intent in service.list_trigger_intents(table_id, row_id=row_id)
     ]
+
+
+# --------------------------------------------------------------------------- #
+# Trigger bindings (explicit activation only; no dispatch in this slice)
+# --------------------------------------------------------------------------- #
+@router.post("/{table_id}/bindings", response_model=BindingRead, status_code=201)
+async def create_trigger_binding(
+    table_id: str,
+    payload: BindingCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    service = _service(db, current_user)
+    binding = await trigger_activation.create_disabled_trigger_binding(
+        service,
+        table_id=table_id,
+        workflow_id=payload.workflow_id,
+        trigger_node_id=payload.trigger_node_id,
+        node_id=payload.node_id,
+        event_type=payload.event_type,
+        user=current_user,
+    )
+    return _serialize_binding(binding)
+
+
+@router.get("/{table_id}/bindings", response_model=list[BindingRead])
+async def list_trigger_bindings(
+    table_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    service = _service(db, current_user)
+    return [
+        _serialize_binding(binding)
+        for binding in service.list_bindings(table_id)
+    ]
+
+
+@router.get("/{table_id}/bindings/{binding_id}", response_model=BindingRead)
+async def get_trigger_binding(
+    table_id: str,
+    binding_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    service = _service(db, current_user)
+    return _serialize_binding(service.get_binding(table_id, binding_id))
+
+
+@router.post("/{table_id}/bindings/{binding_id}/enable", response_model=BindingRead)
+async def enable_trigger_binding(
+    table_id: str,
+    binding_id: str,
+    payload: Optional[BindingTransition] = Body(default=None),
+    expected_revision: Optional[int] = Query(default=None),
+    if_match: Optional[str] = Header(default=None, alias="If-Match"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    service = _service(db, current_user)
+    expected = _resolve_expected_revision(
+        payload.expected_revision if payload is not None else None,
+        expected_revision,
+        if_match,
+    )
+    binding = await trigger_activation.enable_trigger_binding(
+        service,
+        table_id=table_id,
+        binding_id=binding_id,
+        expected_revision=expected,
+        user=current_user,
+    )
+    return _serialize_binding(binding)
+
+
+@router.post("/{table_id}/bindings/{binding_id}/disable", response_model=BindingRead)
+async def disable_trigger_binding(
+    table_id: str,
+    binding_id: str,
+    payload: Optional[BindingTransition] = Body(default=None),
+    expected_revision: Optional[int] = Query(default=None),
+    if_match: Optional[str] = Header(default=None, alias="If-Match"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    service = _service(db, current_user)
+    expected = _resolve_expected_revision(
+        payload.expected_revision if payload is not None else None,
+        expected_revision,
+        if_match,
+    )
+    binding = trigger_activation.disable_trigger_binding(
+        service,
+        table_id=table_id,
+        binding_id=binding_id,
+        expected_revision=expected,
+        user=current_user,
+    )
+    return _serialize_binding(binding)
+
+
+@router.patch("/{table_id}/bindings/{binding_id}", response_model=BindingRead)
+@router.put("/{table_id}/bindings/{binding_id}", response_model=BindingRead)
+async def update_trigger_binding_state(
+    table_id: str,
+    binding_id: str,
+    payload: BindingStateUpdate,
+    expected_revision: Optional[int] = Query(default=None),
+    if_match: Optional[str] = Header(default=None, alias="If-Match"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    service = _service(db, current_user)
+    expected = _resolve_expected_revision(
+        payload.expected_revision,
+        expected_revision,
+        if_match,
+    )
+    if payload.enabled:
+        binding = await trigger_activation.enable_trigger_binding(
+            service,
+            table_id=table_id,
+            binding_id=binding_id,
+            expected_revision=expected,
+            user=current_user,
+        )
+    else:
+        binding = trigger_activation.disable_trigger_binding(
+            service,
+            table_id=table_id,
+            binding_id=binding_id,
+            expected_revision=expected,
+            user=current_user,
+        )
+    return _serialize_binding(binding)
