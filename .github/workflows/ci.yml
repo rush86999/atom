@@ -991,7 +991,7 @@ jobs:
           SECRET_KEY: "ci-test-secret-key"
           ENVIRONMENT: "development"
         run: |
-          python -m pytest tests/test_workflow_output_export.py tests/test_analytics_workflow_logs_scope.py -q --tb=short --timeout=300 --timeout-method=thread
+          python -m pytest tests/test_workflow_output_export.py tests/test_analytics_workflow_logs_scope.py tests/test_accountant_portal_ledger_export.py -q --tb=short --timeout=300 --timeout-method=thread
 
       - name: Run trigger workflow execution binding oracle controls
         env:
@@ -2359,6 +2359,8 @@ jobs:
 
       - name: Generated workflow parent-child and schedule controls
         run: npx jest tests/pages/automations-page.test.tsx components/Automations/__tests__/test-agent-workflow-generator.test.tsx tests/automations/test-workflow-scheduler.test.tsx components/Automations/__tests__/EventSourcePicker.test.tsx components/Automations/__tests__/test-node-config-sidebar.test.tsx --runInBand --no-coverage --watchman=false
+      - name: Accountant export proxy regression tests
+        run: npx jest tests/pages/api/__tests__/accounting-export.test.ts --runInBand --no-coverage --watchman=false
       - name: Native-chat learning selection and review controls
         run: npx jest tests/pages/learning.test.tsx components/learning/__tests__/ConversationLearningReview.test.tsx --runInBand --no-coverage --watchman=false
       - name: Conversation learning uncertain-change recovery controls
