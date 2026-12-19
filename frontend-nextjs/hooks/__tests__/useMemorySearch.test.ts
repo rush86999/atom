@@ -46,7 +46,7 @@ describe('useMemorySearch Hook', () => {
       });
 
       expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('query=test%20query')
+        '/api/memory/communications/search?query=test%20query&limit=20'
       );
     });
 
@@ -358,7 +358,38 @@ describe('useMemorySearch Hook', () => {
       });
 
       expect(result.current.results).toEqual([]);
+      expect(result.current.error).toBe('Error searching historical data');
       expect(result.current.isSearching).toBe(false);
+    });
+
+    test('clears stale results and sets error on failure', async () => {
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            success: true,
+            results: [{ id: 'mem-1', content: 'Test', sender: 'test', timestamp: '2026-03-04T10:00:00Z', app_type: 'slack' }],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 500,
+          json: async () => ({}),
+        });
+
+      const { result } = renderHook(() => useMemorySearch());
+
+      await act(async () => {
+        await result.current.searchMemory('test');
+      });
+      expect(result.current.results.length).toBe(1);
+
+      await act(async () => {
+        await result.current.searchMemory('failing query');
+      });
+
+      expect(result.current.results).toEqual([]);
+      expect(result.current.error).toBe('Failed to search historical data');
     });
 
     test('shows toast error on failure', async () => {
@@ -372,6 +403,7 @@ describe('useMemorySearch Hook', () => {
       });
 
       expect(toast.error).toHaveBeenCalledWith('Error searching historical data');
+      expect(result.current.error).toBe('Error searching historical data');
     });
 
     test('sets isSearching to false on error', async () => {
