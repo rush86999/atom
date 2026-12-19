@@ -188,7 +188,20 @@ export default function WorkflowBuilder() {
 
             if (res.ok) {
                 const result = await res.json();
-                toast({ title: 'Completed!', description: `Status: ${result.workflow_status}` });
+                const rawStatus = typeof result?.workflow_status === 'string' ? result.workflow_status : '';
+                const normalizedStatus = rawStatus.trim().toLowerCase();
+                const statusTitles = new Map<string, string>([
+                    ['completed', 'Completed!'],
+                    ['running', 'Running'],
+                    ['paused', 'Paused'],
+                    ['failed', 'Failed'],
+                    ['cancelled', 'Cancelled'],
+                ]);
+                const statusTitle = statusTitles.get(normalizedStatus) ?? 'Unknown Status';
+                toast({
+                    title: statusTitle,
+                    description: `Status: ${rawStatus || 'unknown'}`,
+                });
             } else {
                 throw new Error('Execution failed');
             }
