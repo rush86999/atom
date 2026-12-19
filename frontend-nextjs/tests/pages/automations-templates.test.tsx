@@ -1,16 +1,15 @@
 /**
  * TemplatesPage tests (pages/automations/templates.tsx, was 0% coverage)
  *
- * Covers: rendering TemplateGallery and the use-template handler
- * (toast, sessionStorage persistence, router push to the builder).
+ * Covers: rendering the canonical WorkflowTemplateCatalog instead of the
+ * former fake use-template action and redirect to /automations/builder.
  */
 
 import React from "react";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import TemplatesPage from "@/pages/automations/templates";
 
 const mockPush = jest.fn();
-const mockToast = jest.fn();
 
 jest.mock("next/router", () => ({
   useRouter: () => ({
@@ -19,49 +18,31 @@ jest.mock("next/router", () => ({
   }),
 }));
 
-jest.mock("@/components/ui/use-toast", () => ({
-  useToast: () => ({ toast: (...args: any[]) => mockToast(...args) }),
-}));
-
-let latestGalleryProps: any = null;
-jest.mock("@/components/Automations/TemplateGallery", () => ({
+let latestCatalogProps: any = null;
+jest.mock("@/components/Automations/WorkflowTemplateCatalog", () => ({
   __esModule: true,
   default: (props: any) => {
-    latestGalleryProps = props;
-    return <div data-testid="template-gallery">Templates</div>;
+    latestCatalogProps = props;
+    return <div data-testid="workflow-template-catalog">Workflow Templates</div>;
   },
 }));
 
 describe("TemplatesPage", () => {
-  let setItemSpy: jest.SpyInstance;
-
   beforeEach(() => {
     jest.clearAllMocks();
-    latestGalleryProps = null;
-    setItemSpy = jest.spyOn(Storage.prototype, "setItem");
+    latestCatalogProps = null;
   });
 
-  test("renders TemplateGallery", () => {
+  test("renders the canonical WorkflowTemplateCatalog", () => {
     render(<TemplatesPage />);
-    expect(screen.getByTestId("template-gallery")).toBeInTheDocument();
+    expect(screen.getByTestId("workflow-template-catalog")).toBeInTheDocument();
+    expect(latestCatalogProps.heading).toBe("Workflow Templates");
+    expect(latestCatalogProps.onUseTemplate).toBeUndefined();
+    expect(screen.queryByTestId("template-gallery")).not.toBeInTheDocument();
   });
 
-  test("use-template handler toasts, persists to session, and redirects", () => {
+  test("does not perform the former fake builder redirect", () => {
     render(<TemplatesPage />);
-
-    const template = { id: "tpl-7", name: "Lead Router" };
-    act(() => {
-      latestGalleryProps.onUseTemplate(template);
-    });
-
-    expect(mockToast).toHaveBeenCalledWith({
-      title: "Template Selected",
-      description: 'Setting up "Lead Router"...',
-    });
-    expect(setItemSpy).toHaveBeenCalledWith(
-      "selectedTemplate",
-      JSON.stringify(template)
-    );
-    expect(mockPush).toHaveBeenCalledWith("/automations/builder?template=tpl-7");
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });
