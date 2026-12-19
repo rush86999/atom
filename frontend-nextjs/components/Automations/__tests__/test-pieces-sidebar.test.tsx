@@ -322,4 +322,31 @@ describe('PiecesSidebar', () => {
       expect(screen.queryByText('Lead Qualifier')).not.toBeInTheDocument();
     });
   });
+
+  it('discovers native Atom Tables > Create Row without connector setup', async () => {
+    render(<PiecesSidebar onSelectPiece={onSelectPiece} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Atom Tables/ }));
+    expect(screen.getByText('Create Row')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Connect Atom Tables/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Create Row/ }));
+    expect(onSelectPiece).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'workspace_table',
+        name: 'Atom Tables',
+        requiresConnection: false,
+      }),
+      'action',
+      expect.objectContaining({
+        id: 'create_row',
+        name: 'Create Row',
+      })
+    );
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith('/api/integrations/loop/health');
+    });
+    expect(fetchSpy).not.toHaveBeenCalledWith('/api/integrations/workspace_table/health');
+  });
 });
