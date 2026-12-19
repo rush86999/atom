@@ -1304,6 +1304,37 @@ describe('NodeConfigSidebar', () => {
       expect(screen.queryByLabelText('Age')).not.toBeInTheDocument();
     });
 
+    it('reuses the loaded table list when the same node ID rerenders with edit-driven data', async () => {
+      const initialNode = workspaceNode();
+      const { rerender } = render(renderWorkspaceNode(initialNode));
+      await waitFor(() => {
+        expect(screen.getByLabelText('Workspace table')).toBeInTheDocument();
+      });
+      expect(apiClientGetSpy).toHaveBeenCalledTimes(1);
+
+      selectOption('Customers', 0);
+      const afterTableSelect = onUpdateNode.mock.calls[onUpdateNode.mock.calls.length - 1][1];
+      rerender(renderWorkspaceNode({ ...initialNode, data: afterTableSelect }));
+      expect(apiClientGetSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText('Full name')).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Ada' } });
+      const afterNameEdit = onUpdateNode.mock.calls[onUpdateNode.mock.calls.length - 1][1];
+      rerender(renderWorkspaceNode({ ...initialNode, data: afterNameEdit }));
+
+      expect(apiClientGetSpy).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Loading workspace tables...')).not.toBeInTheDocument();
+      expect((screen.getByLabelText('Full name') as HTMLInputElement).value).toBe('Ada');
+
+      fireEvent.change(screen.getByLabelText('Age'), { target: { value: '0' } });
+      const afterAgeEdit = onUpdateNode.mock.calls[onUpdateNode.mock.calls.length - 1][1];
+      rerender(renderWorkspaceNode({ ...initialNode, data: afterAgeEdit }));
+
+      expect(apiClientGetSpy).toHaveBeenCalledTimes(1);
+      expect((screen.getByLabelText('Full name') as HTMLInputElement).value).toBe('Ada');
+      expect((screen.getByLabelText('Age') as HTMLInputElement).value).toBe('0');
+    });
+
     it('retains stored values for the same table on reopen and honors false and 0', async () => {
       const storedNode = workspaceNode({
         table_id: 'tbl_customers',

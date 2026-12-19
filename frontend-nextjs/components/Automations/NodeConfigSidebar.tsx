@@ -336,22 +336,41 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
         }
     }, []);
 
+    const selectedNodeId = selectedNode?.id ?? null;
+    const isSelectedNodeWorkspaceTableAction = isWorkspaceTableCreateRowAction(
+        selectedNode?.data?.serviceId,
+        selectedNode?.data?.service,
+        selectedNode?.data?.action
+    );
+
     useEffect(() => {
         configuredConnectionIdRef.current = config.connectionId;
     }, [config.connectionId]);
 
-    useEffect(() => () => {
-        // A response arriving after unmount must not update table state.
+    useEffect(() => {
+        // The table listing belongs to the selected node and action, not to
+        // every edit-driven node object refresh. Keeping this keyed to the
+        // stable node ID avoids refetching and clearing typed fields while the
+        // user edits the same step.
         workspaceTablesRequestRef.current += 1;
-    }, []);
+        if (selectedNodeId && isSelectedNodeWorkspaceTableAction) {
+            void loadWorkspaceTables();
+        } else {
+            setWorkspaceTables([]);
+            setWorkspaceTablesLoading(false);
+            setWorkspaceTablesError(null);
+        }
+        return () => {
+            // Invalidate any in-flight listing when switching nodes, closing,
+            // or unmounting so a stale response cannot update this list.
+            workspaceTablesRequestRef.current += 1;
+        };
+    }, [selectedNodeId, isSelectedNodeWorkspaceTableAction, loadWorkspaceTables]);
 
     useEffect(() => {
         // Invalidate any metadata request from the previously selected node so
         // a late response cannot repopulate fields for the new selection.
         const requestId = ++metadataRequestRef.current;
-        // Same for the workspace table listing: switching nodes invalidates
-        // any in-flight listing from the previous selection.
-        workspaceTablesRequestRef.current += 1;
         setMetadata(null);
         setMetadataServiceId(null);
         setLoading(false);
@@ -369,20 +388,12 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
         configNodeIdRef.current = selectedNode?.id ?? null;
         setSelectedConnection(nextConfig.connectionId || null);
 
-        if (isWorkspaceTableCreateRowAction(serviceId, selectedNode?.data?.service, actionId)) {
-            void loadWorkspaceTables();
-        } else {
-            setWorkspaceTables([]);
-            setWorkspaceTablesLoading(false);
-            setWorkspaceTablesError(null);
-        }
-
         // Native actions with data-declared inputs do not need the bridge at
         // all. Everything else keeps the existing metadata lookup.
         if (serviceId && serviceId !== 'workflow_event' && !nativeAction?.props) {
             void fetchMetadata(serviceId, requestId);
         }
-    }, [selectedNode, loadWorkspaceTables]);
+    }, [selectedNode]);
 
     // Fetch user connections for this piece
     const fetchConnections = useCallback(async () => {
