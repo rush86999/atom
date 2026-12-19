@@ -1416,5 +1416,470 @@ describe('NodeConfigSidebar', () => {
       expect(screen.queryByText('Customers')).not.toBeInTheDocument();
       expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument();
     });
+
+    describe('When a row changes', () => {
+      let apiClientPostSpy: jest.SpyInstance;
+
+      beforeEach(() => {
+        apiClientPostSpy = jest.spyOn(apiClient, 'post').mockResolvedValue({ data: {} });
+      });
+
+      afterEach(() => {
+        apiClientPostSpy.mockRestore();
+      });
+
+      const triggerNode = (
+        config: Record<string, any> = {},
+        id = 'trigger-1',
+        extraData: Record<string, any> = {}
+      ) => ({
+        id,
+        type: 'trigger',
+        data: {
+          service: 'Atom Tables',
+          serviceId: 'workspace_table',
+          action: 'row_changed',
+          label: 'When a row changes',
+          config,
+          ...extraData,
+        },
+      });
+
+      const savedWorkflowFor = (
+        triggerConfig: Record<string, any>,
+        nodeId = 'trigger-1',
+        workflowId = 'wf-1'
+      ) => ({
+        id: workflowId,
+        nodes: [
+          {
+            id: nodeId,
+            type: 'trigger',
+            config: {
+              workspace_table_trigger: triggerConfig,
+            },
+          },
+        ],
+      });
+
+      const bindingFor = (overrides: Record<string, any> = {}) => ({
+        id: 'binding-1',
+        table_id: 'tbl_customers',
+        workflow_id: 'wf-1',
+        trigger_node_id: 'trigger-1',
+        event_type: 'row_created',
+        enabled: false,
+        revision: 1,
+        ...overrides,
+      });
+
+      it('uses the shared table loading/retry state, renders event types, and saves exact trigger config', async () => {
+        apiClientGetSpy
+          .mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 500'), {
+            response: { status: 500 },
+          }))
+          .mockResolvedValueOnce({ data: workspaceTablesPayload });
+
+        render(renderWorkspaceNode(triggerNode()));
+
+        expect(apiClientGetSpy).toHaveBeenCalledWith('/api/workspace-tables');
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(screen.getByText('Loading workspace tables...')).toBeInTheDocument();
+        await screen.findByText('Failed to load workspace tables.');
+
+        fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+        await waitFor(() => {
+          expect(screen.getByLabelText('Workspace table')).toBeInTheDocument();
+        });
+        expect(apiClientGetSpy).toHaveBeenCalledTimes(2);
+
+        openSelect(1);
+        expect(screen.getByText('Row created')).toBeInTheDocument();
+        expect(screen.getByText('Row updated')).toBeInTheDocument();
+        expect(screen.getByText('Row deleted')).toBeInTheDocument();
+        expect(screen.getByText('row_created')).toBeInTheDocument();
+        expect(screen.getByText('row_updated')).toBeInTheDocument();
+        expect(screen.getByText('row_deleted')).toBeInTheDocument();
+        fireEvent.click(screen.getByText('Row created'));
+
+        selectOption('Customers', 0);
+        expect(onUpdateNode).toHaveBeenLastCalledWith(
+          'trigger-1',
+          expect.objectContaining({
+            config: expect.objectContaining({
+              workspace_table_trigger: {
+                table_id: 'tbl_customers',
+                event_type: 'row_created',
+              },
+            }),
+          })
+        );
+
+        selectOption('row_deleted', 1);
+        const savedConfig = onUpdateNode.mock.calls[onUpdateNode.mock.calls.length - 1][1].config;
+        expect(savedConfig).toEqual({
+          workspace_table_trigger: {
+            table_id: 'tbl_customers',
+            event_type: 'row_deleted',
+          },
+        });
+        expect(savedConfig.event_subscription).toBeUndefined();
+        expect(savedConfig.parameters).toBeUndefined();
+        expect(screen.getByText(/save the workflow first/i)).toBeInTheDocument();
+      });
+
+      it('explains save first for new/unsaved triggers and rejects a changed selection before reading bindings', async () => {
+        const savedConfig = { table_id: 'tbl_customers', event_type: 'row_updated' };
+        const workflowReads: string[] = [];
+        apiClientGetSpy.mockImplementation((url: string) => {
+          if (url === '/api/workspace-tables') {
+            return Promise.resolve({ data: workspaceTablesPayload });
+          }
+          if (url === '/api/v1/workflows/workflows/wf-1') {
+            workflowReads.push(url);
+            return Promise.resolve({
+              data: savedWorkflowFor(savedConfig),
+            });
+          }
+          if (url === '/api/workspace-tables/tbl_customers/bindings') {
+            return Promise.resolve({
+              data: [bindingFor({ event_type: 'row_updated', enabled: true, revision: 2 })],
+            });
+          }
+          return Promise.reject(new Error(`unexpected GET ${url}`));
+        });
+
+        // Brand-new trigger with no saved workflow id: no readback/binding calls.
+        const view = render(renderWorkspaceNode(triggerNode({})));
+        await screen.findByLabelText('Workspace table');
+        expect(screen.getByText(/save the workflow first/i)).toBeInTheDocument();
+        expect(apiClientGetSpy).toHaveBeenCalledTimes(1);
+        expect(workflowReads).toHaveLength(0);
+
+        // Saved workflow whose saved trigger config differs from the current draft.
+        const editedTrigger = triggerNode({
+          workspace_table_trigger: { table_id: 'tbl_customers', event_type: 'row_deleted' },
+        }, 'trigger-1', { _workflowId: 'wf-1' });
+        view.rerender(renderWorkspaceNode(editedTrigger));
+        await screen.findByText(/save the workflow first/i);
+        expect(workflowReads).toHaveLength(1);
+        expect(
+          apiClientGetSpy.mock.calls.some(([url]: any) =>
+            String(url).endsWith('/bindings')
+          )
+        ).toBe(false);
+        expect(apiClientPostSpy).not.toHaveBeenCalled();
+      });
+
+      it('ignores stale binding list and transition responses after the selection changes', async () => {
+        const savedConfig = { table_id: 'tbl_customers', event_type: 'row_updated' };
+        let resolveBindings!: (r: any) => void;
+        const bindingsPromise = new Promise((res) => { resolveBindings = res; });
+        apiClientGetSpy.mockImplementation((url: string) => {
+          if (url === '/api/workspace-tables') {
+            return Promise.resolve({ data: workspaceTablesPayload });
+          }
+          if (url === '/api/v1/workflows/workflows/wf-1') {
+            return Promise.resolve({ data: savedWorkflowFor(savedConfig) });
+          }
+          if (url === '/api/workspace-tables/tbl_customers/bindings') {
+            return bindingsPromise;
+          }
+          return Promise.reject(new Error(`unexpected GET ${url}`));
+        });
+
+        const savedTrigger = triggerNode(
+          { workspace_table_trigger: savedConfig },
+          'trigger-1',
+          { _workflowId: 'wf-1' }
+        );
+        const view = render(renderWorkspaceNode(savedTrigger));
+        await waitFor(() => {
+          expect(apiClientGetSpy).toHaveBeenCalledWith(
+            '/api/workspace-tables/tbl_customers/bindings'
+          );
+        });
+        await screen.findByLabelText('Workspace table');
+        expect(screen.getByText('Checking the saved trigger...')).toBeInTheDocument();
+
+        // Changing the event invalidates the in-flight old binding list.
+        selectOption('row_deleted', 1);
+        await screen.findByText(/save the workflow first/i);
+        act(() => {
+          resolveBindings({
+            data: [bindingFor({ event_type: 'row_updated', enabled: true, revision: 5 })],
+          });
+        });
+        await waitFor(() => {
+          expect(screen.getByText(/save the workflow first/i)).toBeInTheDocument();
+        });
+        expect(screen.queryByText('Enabled')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^disable$/i })).not.toBeInTheDocument();
+
+        // A transition response that resolves after the selection changes must
+        // also be ignored instead of switching the new selection's state.
+        view.unmount();
+        let resolveEnable!: (r: any) => void;
+        const enablePromise = new Promise((res) => { resolveEnable = res; });
+        apiClientGetSpy.mockImplementation((url: string) => {
+          if (url === '/api/workspace-tables') {
+            return Promise.resolve({ data: workspaceTablesPayload });
+          }
+          if (url === '/api/v1/workflows/workflows/wf-1') {
+            return Promise.resolve({ data: savedWorkflowFor(savedConfig) });
+          }
+          if (url === '/api/workspace-tables/tbl_customers/bindings') {
+            return Promise.resolve({
+              data: [bindingFor({ event_type: 'row_updated', enabled: false, revision: 6 })],
+            });
+          }
+          return Promise.reject(new Error(`unexpected GET ${url}`));
+        });
+        apiClientPostSpy.mockImplementationOnce(() => enablePromise);
+
+        render(renderWorkspaceNode(savedTrigger));
+        await screen.findByText('Disabled');
+        await screen.findByLabelText('Workspace table');
+        fireEvent.click(screen.getByRole('button', { name: /^enable$/i }));
+        await waitFor(() => {
+          expect(apiClientPostSpy).toHaveBeenCalledWith(
+            '/api/workspace-tables/tbl_customers/bindings/binding-1/enable',
+            { expected_revision: 6 }
+          );
+        });
+
+        selectOption('row_deleted', 1);
+        await screen.findByText(/save the workflow first/i);
+        act(() => {
+          resolveEnable({
+            data: bindingFor({ event_type: 'row_updated', enabled: true, revision: 7 }),
+          });
+        });
+        await waitFor(() => {
+          expect(screen.getByText(/save the workflow first/i)).toBeInTheDocument();
+        });
+        expect(screen.queryByText('Enabled')).not.toBeInTheDocument();
+        expect(screen.queryByText('Disabled')).not.toBeInTheDocument();
+      });
+
+      it('creates a disabled binding for a saved trigger, then enables and disables with exact expected_revision payloads', async () => {
+        const savedConfig = { table_id: 'tbl_customers', event_type: 'row_created' };
+        apiClientGetSpy.mockImplementation((url: string) => {
+          if (url === '/api/workspace-tables') {
+            return Promise.resolve({ data: workspaceTablesPayload });
+          }
+          if (url === '/api/v1/workflows/workflows/wf-1') {
+            return Promise.resolve({ data: savedWorkflowFor(savedConfig) });
+          }
+          if (url === '/api/workspace-tables/tbl_customers/bindings') {
+            return Promise.resolve({ data: [] });
+          }
+          return Promise.reject(new Error(`unexpected GET ${url}`));
+        });
+
+        const created = bindingFor({ enabled: false, revision: 1 });
+        const enabled = bindingFor({ enabled: true, revision: 2 });
+        const disabled = bindingFor({ enabled: false, revision: 3 });
+        apiClientPostSpy
+          .mockResolvedValueOnce({ data: created })
+          .mockResolvedValueOnce({ data: enabled })
+          .mockResolvedValueOnce({ data: disabled });
+
+        render(
+          renderWorkspaceNode(
+            triggerNode(
+              { workspace_table_trigger: savedConfig },
+              'trigger-1',
+              { _workflowId: 'wf-1' }
+            )
+          )
+        );
+
+        await screen.findByText('Disabled');
+        expect(apiClientPostSpy).toHaveBeenCalledTimes(1);
+        expect(apiClientPostSpy).toHaveBeenNthCalledWith(
+          1,
+          '/api/workspace-tables/tbl_customers/bindings',
+          {
+            workflow_id: 'wf-1',
+            trigger_node_id: 'trigger-1',
+            event_type: 'row_created',
+          }
+        );
+        expect(screen.getByText('Binding revision 1')).toBeInTheDocument();
+        expect(apiClientPostSpy.mock.calls.some(([url]: any) => String(url).endsWith('/enable'))).toBe(false);
+
+        fireEvent.click(screen.getByRole('button', { name: /^enable$/i }));
+        await waitFor(() => {
+          expect(apiClientPostSpy).toHaveBeenCalledTimes(2);
+        });
+        expect(apiClientPostSpy).toHaveBeenNthCalledWith(
+          2,
+          '/api/workspace-tables/tbl_customers/bindings/binding-1/enable',
+          { expected_revision: 1 }
+        );
+        await screen.findByText('Enabled');
+        expect(screen.getByText('Binding revision 2')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /^disable$/i }));
+        await waitFor(() => {
+          expect(apiClientPostSpy).toHaveBeenCalledTimes(3);
+        });
+        expect(apiClientPostSpy).toHaveBeenNthCalledWith(
+          3,
+          '/api/workspace-tables/tbl_customers/bindings/binding-1/disable',
+          { expected_revision: 2 }
+        );
+        await screen.findByText('Disabled');
+        expect(screen.getByText('Binding revision 3')).toBeInTheDocument();
+        expect(apiClientPostSpy).toHaveBeenCalledTimes(3);
+      });
+
+      it('shows authoritative binding state and keeps old state truthful on stale and mismatch errors', async () => {
+        const savedConfig = { table_id: 'tbl_customers', event_type: 'row_created' };
+        apiClientGetSpy.mockImplementation((url: string) => {
+          if (url === '/api/workspace-tables') {
+            return Promise.resolve({ data: workspaceTablesPayload });
+          }
+          if (url === '/api/v1/workflows/workflows/wf-1') {
+            return Promise.resolve({ data: savedWorkflowFor(savedConfig) });
+          }
+          if (url === '/api/workspace-tables/tbl_customers/bindings') {
+            return Promise.resolve({
+              data: [
+                bindingFor({ enabled: true, revision: 4 }),
+                bindingFor({
+                  id: 'binding-other',
+                  event_type: 'row_deleted',
+                  enabled: false,
+                  revision: 9,
+                }),
+              ],
+            });
+          }
+          return Promise.reject(new Error(`unexpected GET ${url}`));
+        });
+        apiClientPostSpy
+          .mockRejectedValueOnce({
+            response: {
+              status: 409,
+              data: {
+                detail: {
+                  error: 'stale_revision',
+                  message: 'Binding revision is stale',
+                  current_revision: 5,
+                },
+              },
+            },
+          })
+          .mockRejectedValueOnce({
+            response: {
+              status: 409,
+              data: {
+                detail: {
+                  error: 'binding_mismatch',
+                  message: 'Trigger node event_type does not match the binding event_type',
+                },
+              },
+            },
+          });
+
+        render(
+          renderWorkspaceNode(
+            triggerNode(
+              { workspace_table_trigger: savedConfig },
+              'trigger-1',
+              { _workflowId: 'wf-1' }
+            )
+          )
+        );
+
+        await screen.findByText('Enabled');
+        expect(screen.getByText('Binding revision 4')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^disable$/i })).toBeInTheDocument();
+        expect(apiClientPostSpy).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: /^disable$/i }));
+        await waitFor(() => {
+          expect(screen.getByRole('alert')).toHaveTextContent('Binding revision is stale');
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent('stale_revision');
+        expect(screen.getByText('Enabled')).toBeInTheDocument();
+        expect(screen.getByText('Binding revision 4')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^disable$/i })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /^disable$/i }));
+        await waitFor(() => {
+          expect(screen.getByRole('alert')).toHaveTextContent(
+            'Trigger node event_type does not match the binding event_type'
+          );
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent('binding_mismatch');
+        expect(screen.getByText('Enabled')).toBeInTheDocument();
+        expect(screen.getByText('Binding revision 4')).toBeInTheDocument();
+        expect(apiClientPostSpy).toHaveBeenCalledTimes(2);
+        expect(apiClientPostSpy).toHaveBeenNthCalledWith(
+          1,
+          '/api/workspace-tables/tbl_customers/bindings/binding-1/disable',
+          { expected_revision: 4 }
+        );
+      });
+
+      it('reopens a saved trigger with stable binding state across same-node rerenders', async () => {
+        const savedConfig = { table_id: 'tbl_customers', event_type: 'row_updated' };
+        apiClientGetSpy.mockImplementation((url: string) => {
+          if (url === '/api/workspace-tables') {
+            return Promise.resolve({ data: workspaceTablesPayload });
+          }
+          if (url === '/api/v1/workflows/workflows/wf-1') {
+            return Promise.resolve({ data: savedWorkflowFor(savedConfig) });
+          }
+          if (url === '/api/workspace-tables/tbl_customers/bindings') {
+            return Promise.resolve({
+              data: [
+                bindingFor({
+                  event_type: 'row_updated',
+                  enabled: false,
+                  revision: 2,
+                }),
+              ],
+            });
+          }
+          return Promise.reject(new Error(`unexpected GET ${url}`));
+        });
+        const storedNode = triggerNode(
+          { workspace_table_trigger: savedConfig },
+          'trigger-1',
+          { _workflowId: 'wf-1' }
+        );
+
+        const view = render(renderWorkspaceNode(storedNode));
+        await screen.findByText('Disabled');
+        expect(screen.getByText('Binding revision 2')).toBeInTheDocument();
+        const getCallsAfterLoad = apiClientGetSpy.mock.calls.length;
+        expect(getCallsAfterLoad).toBe(3);
+
+        view.rerender(
+          renderWorkspaceNode({
+            ...storedNode,
+            data: {
+              ...storedNode.data,
+              description: 'Same saved trigger refreshed by parent',
+            },
+          })
+        );
+        await waitFor(() => {
+          expect(screen.getByText('Disabled')).toBeInTheDocument();
+        });
+        expect(apiClientGetSpy.mock.calls.length).toBe(getCallsAfterLoad);
+        expect(screen.getByText('Binding revision 2')).toBeInTheDocument();
+
+        view.rerender(renderWorkspaceNode(null as any));
+        view.rerender(renderWorkspaceNode(storedNode));
+        await screen.findByText('Disabled');
+        expect(screen.getByText('Binding revision 2')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^enable$/i })).toBeInTheDocument();
+      });
+    });
   });
 });

@@ -283,11 +283,109 @@ const BUILDER_DATA_META_KEYS = new Set([
 // `parameters`.
 const ROOT_CONFIG_META_KEYS = new Set([
   'event_subscription',
+  'workspace_table_trigger',
   'continue_on_error',
   'timeout',
   'input_schema',
   'output_schema',
 ]);
+
+const WORKSPACE_TABLE_TRIGGER_KEY = 'workspace_table_trigger';
+const WORKSPACE_TABLE_TRIGGER_ACTION_ID = 'row_changed';
+const WORKSPACE_TABLE_TRIGGER_ACTION_ALIASES = new Set([
+  'row_changed',
+  'row-changed',
+  'rowchanged',
+  'when_row_changes',
+  'when-row-changes',
+  'when_a_row_changes',
+  'workspace_table.row_changed',
+  'workspace-table.row_changed',
+]);
+
+const isWorkspaceTableTriggerNodeData = (data: any): boolean => {
+  if (!isRecord(data)) return false;
+  const nestedConfig = isRecord(data.config) ? data.config : {};
+  const serviceCandidates = [
+    data.serviceId,
+    data.service,
+    nestedConfig.serviceId,
+    nestedConfig.service,
+  ].filter((value): value is string => typeof value === 'string');
+  const actionCandidates = [data.action, nestedConfig.action].filter(
+    (value): value is string => typeof value === 'string'
+  );
+  const serviceMatches = serviceCandidates.some(
+    (service) =>
+      findNativePiece(service)?.id === 'workspace_table' ||
+      findNativePieceTrigger(service, WORKSPACE_TABLE_TRIGGER_ACTION_ID)
+  );
+  const actionMatches = actionCandidates.some((action) => {
+    const actionKey = action.trim().toLowerCase();
+    return (
+      WORKSPACE_TABLE_TRIGGER_ACTION_ALIASES.has(actionKey) ||
+      serviceCandidates.some(
+        (service) => Boolean(findNativePieceTrigger(service, action))
+      )
+    );
+  });
+  const nestedParameters = isRecord(nestedConfig.parameters)
+    ? nestedConfig.parameters
+    : {};
+  const explicitParameters = isRecord(data.parameters) ? data.parameters : {};
+  const hasTriggerConfig =
+    isRecord(nestedConfig[WORKSPACE_TABLE_TRIGGER_KEY]) ||
+    isRecord(data[WORKSPACE_TABLE_TRIGGER_KEY]) ||
+    isRecord(nestedParameters[WORKSPACE_TABLE_TRIGGER_KEY]) ||
+    isRecord(explicitParameters[WORKSPACE_TABLE_TRIGGER_KEY]);
+
+  return Boolean(
+    (serviceMatches && (actionMatches || hasTriggerConfig)) ||
+      (!data.serviceId &&
+        !data.service &&
+        !data.action &&
+        hasTriggerConfig)
+  );
+};
+
+const getWorkspaceTableTriggerPayload = (
+  data: any
+): { table_id: string; event_type: string } | null => {
+  if (!isRecord(data) || !isWorkspaceTableTriggerNodeData(data)) return null;
+  const nestedConfig = isRecord(data.config) ? data.config : {};
+  const nestedParameters = isRecord(nestedConfig.parameters)
+    ? nestedConfig.parameters
+    : {};
+  const explicitParameters = isRecord(data.parameters) ? data.parameters : {};
+  const candidates = [
+    nestedConfig[WORKSPACE_TABLE_TRIGGER_KEY],
+    data[WORKSPACE_TABLE_TRIGGER_KEY],
+    nestedParameters[WORKSPACE_TABLE_TRIGGER_KEY],
+    explicitParameters[WORKSPACE_TABLE_TRIGGER_KEY],
+  ];
+  for (const candidate of candidates) {
+    if (isRecord(candidate)) {
+      const tableId =
+        typeof candidate.table_id === 'string' ? candidate.table_id : '';
+      const eventType =
+        typeof candidate.event_type === 'string' ? candidate.event_type : '';
+      if (tableId || eventType) {
+        return { table_id: tableId, event_type: eventType };
+      }
+    }
+  }
+  if (
+    typeof data.table_id === 'string' ||
+    typeof data.event_type === 'string'
+  ) {
+    return {
+      table_id: typeof data.table_id === 'string' ? data.table_id : '',
+      event_type:
+        typeof data.event_type === 'string' ? data.event_type : '',
+    };
+  }
+  return null;
+};
 
 const mergeParameterRecords = (
   ...sources: Array<Record<string, any> | undefined>
@@ -304,13 +402,18 @@ const mergeParameterRecords = (
 
 const getBuilderNodeParameters = (data: any): Record<string, any> => {
   if (!isRecord(data)) return {};
+  const isWorkspaceTableTrigger = isWorkspaceTableTriggerNodeData(data);
 
   const flat: Record<string, any> = {};
   Object.keys(data).forEach((key) => {
     if (
       !BUILDER_DATA_META_KEYS.has(key) &&
       !ROOT_CONFIG_META_KEYS.has(key) &&
-      data[key] !== undefined
+      data[key] !== undefined &&
+      !(
+        isWorkspaceTableTrigger &&
+        (key === 'table_id' || key === 'event_type')
+      )
     ) {
       flat[key] = data[key];
     }
@@ -336,7 +439,20 @@ const getBuilderNodeParameters = (data: any): Record<string, any> => {
 
   // The nested config (edited most recently by the sidebar) wins over any
   // stale flat copies left on the node.
-  return mergeParameterRecords(flat, explicitParameters, nestedParameters, configFields);
+  const merged = mergeParameterRecords(
+    flat,
+    explicitParameters,
+    nestedParameters,
+    configFields
+  );
+  if (isWorkspaceTableTrigger) {
+    // Internal table trigger configuration belongs at the node config root,
+    // never inside action parameters.
+    delete merged[WORKSPACE_TABLE_TRIGGER_KEY];
+    delete merged.table_id;
+    delete merged.event_type;
+  }
+  return merged;
 };
 
 const getBuilderNodeService = (data: any): any =>
@@ -372,26 +488,51 @@ const getNativePieceActionWithProps = (
   return nativeAction;
 };
 
+const getNativeTriggerForNode = (service: any, trigger: any) => {
+  if (typeof service !== 'string' || typeof trigger !== 'string') {
+    return undefined;
+  }
+  return findNativePieceTrigger(service, trigger);
+};
+
 const getBuilderNodeCanonicalService = (
   data: any,
   action: any
 ): string | undefined => {
-  if (typeof action !== 'string') return undefined;
-
   const serviceId = isRecord(data) ? data.serviceId : undefined;
-  if (
-    typeof serviceId === 'string' &&
-    getNativePieceActionWithProps(serviceId, action)
-  ) {
-    return serviceId;
+  const service = getBuilderNodeService(data);
+  if (typeof action === 'string') {
+    if (
+      typeof serviceId === 'string' &&
+      getNativePieceActionWithProps(serviceId, action)
+    ) {
+      return serviceId;
+    }
+
+    if (
+      typeof serviceId === 'string' &&
+      getNativeTriggerForNode(serviceId, action)
+    ) {
+      return findNativePiece(serviceId)?.id || serviceId;
+    }
+
+    if (
+      typeof service === 'string' &&
+      getNativePieceActionWithProps(service, action)
+    ) {
+      return service;
+    }
+
+    if (
+      typeof service === 'string' &&
+      getNativeTriggerForNode(service, action)
+    ) {
+      return findNativePiece(service)?.id || service;
+    }
   }
 
-  const service = getBuilderNodeService(data);
-  if (
-    typeof service === 'string' &&
-    getNativePieceActionWithProps(service, action)
-  ) {
-    return service;
+  if (isWorkspaceTableTriggerNodeData(data)) {
+    return 'workspace_table';
   }
 
   return undefined;
@@ -406,24 +547,42 @@ const getBuilderNodeRootConfig = (data: any): Record<string, any> => {
   if (!isRecord(data)) return {};
   const nestedConfig = isRecord(data.config) ? data.config : {};
   const rootConfig: Record<string, any> = {};
+  const isWorkspaceTableTrigger = isWorkspaceTableTriggerNodeData(data);
   ROOT_CONFIG_META_KEYS.forEach((key) => {
+    if (isWorkspaceTableTrigger && key === 'event_subscription') return;
     if (nestedConfig[key] !== undefined) {
       rootConfig[key] = nestedConfig[key];
     } else if (data[key] !== undefined) {
       rootConfig[key] = data[key];
     }
   });
+  if (isWorkspaceTableTrigger) {
+    const trigger = getWorkspaceTableTriggerPayload(data);
+    if (trigger) {
+      rootConfig[WORKSPACE_TABLE_TRIGGER_KEY] = {
+        table_id: trigger.table_id,
+        event_type: trigger.event_type,
+      };
+    }
+  }
   return rootConfig;
 };
 
 const builderNodeToSavedConfig = (data: any): Record<string, any> => {
-  const action = getBuilderNodeAction(data);
+  const isWorkspaceTableTrigger = isWorkspaceTableTriggerNodeData(data);
+  const rawAction = getBuilderNodeAction(data);
+  const action =
+    rawAction !== undefined
+      ? rawAction
+      : isWorkspaceTableTrigger
+        ? WORKSPACE_TABLE_TRIGGER_ACTION_ID
+        : undefined;
   // The engine does an exact service lookup. For a declared native action with
   // props, persist the catalog's canonical service id instead of the
   // human-readable name the builder uses for display.
   const service =
     getBuilderNodeCanonicalService(data, action) ??
-    getBuilderNodeService(data);
+    (isWorkspaceTableTrigger ? 'workspace_table' : getBuilderNodeService(data));
   return {
     ...(service !== undefined ? { service } : {}),
     ...(action !== undefined ? { action } : {}),
@@ -442,17 +601,46 @@ const savedNodeToBuilderNode = (node: WorkflowNodeDefinition): any => {
     }
   });
 
-  const service = config.service ?? nestedParameters.service;
-  const action = config.action ?? nestedParameters.action;
+  let service = config.service ?? nestedParameters.service;
+  let action = config.action ?? nestedParameters.action;
+  const hasWorkspaceTableTriggerConfig =
+    isRecord(config[WORKSPACE_TABLE_TRIGGER_KEY]) ||
+    isRecord(nestedParameters[WORKSPACE_TABLE_TRIGGER_KEY]);
+  if (node.type === 'trigger' && hasWorkspaceTableTriggerConfig) {
+    if (service === undefined || service === null || service === '') {
+      service = 'workspace_table';
+    }
+    if (action === undefined || action === null || action === '') {
+      action = WORKSPACE_TABLE_TRIGGER_ACTION_ID;
+    }
+  }
   const description = node.description ?? config.description ?? '';
   // Persisted configs store the canonical service id for native actions with
-  // props. Mark the builder node with that id so its catalog-driven config UI
-  // can still resolve the action after a reopen.
-  const serviceId =
+  // props and native triggers. Mark the builder node with that id so its
+  // catalog-driven config UI can still resolve the action after a reopen.
+  let serviceId: string | undefined;
+  if (
     typeof service === 'string' &&
     getNativePieceActionWithProps(service, action)
-      ? service
-      : undefined;
+  ) {
+    serviceId = service;
+  } else if (
+    hasWorkspaceTableTriggerConfig ||
+    (typeof service === 'string' &&
+      typeof action === 'string' &&
+      getNativeTriggerForNode(service, action))
+  ) {
+    serviceId =
+      (typeof service === 'string' ? findNativePiece(service)?.id : undefined) ||
+      (typeof action === 'string' && typeof service === 'string'
+        ? findNativePieceTrigger(service, action)
+          ? findNativePiece(service)?.id
+          : undefined
+        : undefined);
+    if (!serviceId && hasWorkspaceTableTriggerConfig) {
+      serviceId = 'workspace_table';
+    }
+  }
 
   return {
     id: node.id,
@@ -620,7 +808,11 @@ interface ServiceInfo {
 }
 
 import WorkflowBuilder from "./Automations/WorkflowBuilder";
-import { findNativePieceAction } from "./Automations/PiecesSidebar";
+import {
+  findNativePiece,
+  findNativePieceAction,
+  findNativePieceTrigger,
+} from "./Automations/PiecesSidebar";
 import { extractApiErrorMessage } from "@/lib/api-error";
 import { useUserRole } from "@/lib/user-role";
 

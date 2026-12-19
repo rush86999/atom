@@ -241,10 +241,16 @@ const PIECES: Piece[] = [
         icon: Database,
         color: '#0D9488',
         category: 'core',
-        // Native workspace table actions run inside Atom against the
-        // workspace's own tables, so there is no SaaS connection to set up.
+        // Native workspace table actions and triggers run inside Atom against
+        // the workspace's own tables, so there is no SaaS connection to set up.
         requiresConnection: false,
-        triggers: [],
+        triggers: [
+            {
+                id: 'row_changed',
+                name: 'When a row changes',
+                description: 'Start when a row is created, updated, or deleted in an Atom workspace table',
+            },
+        ],
         actions: [
             {
                 id: 'create_row',
@@ -790,6 +796,24 @@ export const findNativePieceAction = (
             (action) =>
                 `${piece.id}.${action.id}` === requestedAction ||
                 `${piece.name}.${action.id}` === requestedAction
+        )
+    );
+};
+
+export const findNativePieceTrigger = (
+    serviceId?: string,
+    triggerId?: string
+): PieceTrigger | undefined => {
+    if (!serviceId || !triggerId) return undefined;
+    const piece = findNativePiece(serviceId);
+    if (!piece) return undefined;
+    const requestedTrigger = triggerId.trim();
+    return (
+        piece.triggers.find((trigger) => trigger.id === requestedTrigger) ||
+        piece.triggers.find(
+            (trigger) =>
+                `${piece.id}.${trigger.id}` === requestedTrigger ||
+                `${piece.name}.${trigger.id}` === requestedTrigger
         )
     );
 };

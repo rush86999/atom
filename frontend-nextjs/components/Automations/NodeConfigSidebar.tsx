@@ -34,7 +34,7 @@ import { Node } from 'reactflow';
 import VariablePicker from './VariablePicker';
 import ManageConnectionsModal from './ManageConnectionsModal';
 import EventSourcePicker from './EventSourcePicker';
-import { findNativePieceAction } from './PiecesSidebar';
+import { findNativePieceAction, findNativePieceTrigger } from './PiecesSidebar';
 import { apiClient } from '@/lib/api-client';
 
 interface NodeConfigSidebarProps {
@@ -112,6 +112,35 @@ const applyActionPropDefaults = (
 const parseList = (raw: string) => raw.split(',').map((item) => item.trim());
 
 const WORKSPACE_TABLES_API = '/api/workspace-tables';
+const WORKSPACE_TABLE_TRIGGER_KEY = 'workspace_table_trigger';
+const WORKSPACE_TABLE_TRIGGER_EVENT_TYPES = [
+    'row_created',
+    'row_updated',
+    'row_deleted',
+] as const;
+type WorkspaceTableTriggerEventType =
+    typeof WORKSPACE_TABLE_TRIGGER_EVENT_TYPES[number];
+const WORKSPACE_TABLE_TRIGGER_EVENT_LABELS: Record<WorkspaceTableTriggerEventType, string> = {
+    row_created: 'Row created',
+    row_updated: 'Row updated',
+    row_deleted: 'Row deleted',
+};
+const WORKSPACE_TABLE_TRIGGER_ACTION_ALIASES = new Set([
+    'row_changed',
+    'row-changed',
+    'rowchanged',
+    'when_row_changes',
+    'when-row-changes',
+    'when_a_row_changes',
+    'workspace_table.row_changed',
+    'workspace-table.row_changed',
+]);
+
+const isWorkspaceTableTriggerEventType = (
+    value: unknown
+): value is WorkspaceTableTriggerEventType =>
+    typeof value === 'string' &&
+    (WORKSPACE_TABLE_TRIGGER_EVENT_TYPES as readonly string[]).includes(value);
 
 type WorkspaceTableColumnType =
     | 'text'
@@ -196,16 +225,14 @@ const normalizeWorkspaceTablesPayload = (payload: any): WorkspaceTableSummary[] 
         });
 };
 
-const isWorkspaceTableCreateRowAction = (
+const isWorkspaceTableService = (
     serviceId?: unknown,
-    serviceName?: unknown,
-    actionId?: unknown
+    serviceName?: unknown
 ): boolean => {
     const serviceKeys = [serviceId, serviceName]
         .map((value) => String(value || '').trim().toLowerCase())
         .filter(Boolean);
-    const actionKey = String(actionId || '').trim().toLowerCase();
-    const matchesService = serviceKeys.some((serviceKey) =>
+    return serviceKeys.some((serviceKey) =>
         serviceKey === 'workspace_table' ||
         serviceKey === 'workspace-table' ||
         serviceKey === 'workspacetable' ||
@@ -213,6 +240,15 @@ const isWorkspaceTableCreateRowAction = (
         serviceKey === 'atom_tables' ||
         serviceKey === 'atomtables'
     );
+};
+
+const isWorkspaceTableCreateRowAction = (
+    serviceId?: unknown,
+    serviceName?: unknown,
+    actionId?: unknown
+): boolean => {
+    const matchesService = isWorkspaceTableService(serviceId, serviceName);
+    const actionKey = String(actionId || '').trim().toLowerCase();
     const matchesAction =
         actionKey === 'create_row' ||
         actionKey === 'create-row' ||
@@ -221,6 +257,112 @@ const isWorkspaceTableCreateRowAction = (
         actionKey === 'workspace-table.create_row';
     return matchesService && matchesAction;
 };
+
+const isWorkspaceTableTriggerAction = (actionId?: unknown): boolean => {
+    const actionKey = String(actionId || '').trim().toLowerCase();
+    if (!actionKey) return false;
+    return (
+        WORKSPACE_TABLE_TRIGGER_ACTION_ALIASES.has(actionKey) ||
+        actionKey === 'workspace_table.row_changed' ||
+        actionKey === 'workspace-table.row_changed'
+    );
+};
+
+const isWorkspaceTableTriggerNodeData = (data: any): boolean => {
+    if (!isRecord(data)) return false;
+    const serviceMatches = isWorkspaceTableService(data.serviceId, data.service);
+    if (
+        serviceMatches &&
+        (findNativePieceTrigger(data.serviceId, data.action) ||
+            findNativePieceTrigger(data.service, data.action))
+    ) {
+        return true;
+    }
+    const actionMatches = isWorkspaceTableTriggerAction(data.action);
+    const nestedConfig = isRecord(data.config) ? data.config : {};
+    const hasTriggerConfig =
+        isRecord(nestedConfig[WORKSPACE_TABLE_TRIGGER_KEY]) ||
+        isRecord(data[WORKSPACE_TABLE_TRIGGER_KEY]) ||
+        (isRecord(data.parameters) &&
+            isRecord(data.parameters[WORKSPACE_TABLE_TRIGGER_KEY]));
+    if ((serviceMatches && actionMatches) || (serviceMatches && hasTriggerConfig)) {
+        return true;
+    }
+    return Boolean(
+        hasTriggerConfig &&
+        !data.serviceId &&
+        !data.service &&
+        !data.action
+    );
+};
+
+const readWorkspaceTableTriggerConfig = (
+    source: any
+): { table_id: string; event_type: string } => {
+    if (!isRecord(source)) return { table_id: '', event_type: '' };
+    const nested = isRecord(source[WORKSPACE_TABLE_TRIGGER_KEY])
+        ? source[WORKSPACE_TABLE_TRIGGER_KEY]
+        : null;
+    const raw = nested || source;
+    return {
+        table_id: typeof raw?.table_id === 'string' ? raw.table_id : '',
+        event_type: typeof raw?.event_type === 'string' ? raw.event_type : '',
+    };
+};
+
+interface WorkspaceTableTriggerBindingSummary {
+    id: string;
+    table_id: string;
+    workflow_id: string;
+    trigger_node_id: string;
+    event_type: string;
+    enabled: boolean;
+    revision: number;
+}
+
+type TriggerActivationStatus =
+    | 'idle'
+    | 'checking'
+    | 'incomplete'
+    | 'unsaved'
+    | 'ready'
+    | 'error';
+
+interface TriggerActivationError {
+    message: string;
+    code?: string;
+}
+
+interface TriggerActivationState {
+    key: string;
+    status: TriggerActivationStatus;
+    loading: boolean;
+    binding: WorkspaceTableTriggerBindingSummary | null;
+    error: TriggerActivationError | null;
+    action: 'create' | 'enable' | 'disable' | null;
+}
+
+const EMPTY_TRIGGER_ACTIVATION_STATE: TriggerActivationState = {
+    key: '',
+    status: 'idle',
+    loading: false,
+    binding: null,
+    error: null,
+    action: null,
+};
+
+const makeWorkspaceTableTriggerSelectionKey = (
+    nodeId: string | null,
+    workflowId: string,
+    tableId: string,
+    eventType: string
+): string =>
+    JSON.stringify([
+        nodeId || '',
+        workflowId || '',
+        tableId || '',
+        eventType || '',
+    ]);
 
 const fetchWorkspaceTablesList = async (): Promise<WorkspaceTableSummary[]> => {
     const response = await apiClient.get(WORKSPACE_TABLES_API);
@@ -243,6 +385,182 @@ const formatWorkspaceTablesError = (error: any): string => {
         return error.message;
     }
     return 'Check your connection and try again.';
+};
+
+const normalizeWorkspaceTableTriggerBinding = (
+    raw: any
+): WorkspaceTableTriggerBindingSummary | null => {
+    if (!isRecord(raw) || raw.id === undefined || raw.id === null || String(raw.id) === '') {
+        return null;
+    }
+    const revision = Number(raw.revision);
+    if (!Number.isInteger(revision)) return null;
+    return {
+        id: String(raw.id),
+        table_id: raw.table_id === undefined || raw.table_id === null ? '' : String(raw.table_id),
+        workflow_id: raw.workflow_id === undefined || raw.workflow_id === null ? '' : String(raw.workflow_id),
+        trigger_node_id:
+            raw.trigger_node_id === undefined || raw.trigger_node_id === null
+                ? ''
+                : String(raw.trigger_node_id),
+        event_type: raw.event_type === undefined || raw.event_type === null ? '' : String(raw.event_type),
+        enabled: raw.enabled === true,
+        revision,
+    };
+};
+
+const triggerBindingMatchesSelection = (
+    binding: WorkspaceTableTriggerBindingSummary,
+    selection: {
+        workflowId: string;
+        nodeId: string;
+        tableId: string;
+        eventType: string;
+    }
+): boolean =>
+    binding.table_id === selection.tableId &&
+    binding.workflow_id === selection.workflowId &&
+    binding.trigger_node_id === selection.nodeId &&
+    binding.event_type === selection.eventType;
+
+const fetchSavedWorkflowDefinition = async (workflowId: string): Promise<any> => {
+    const response = await apiClient.get(
+        `/api/v1/workflows/workflows/${encodeURIComponent(workflowId)}`
+    );
+    const payload = unwrapWorkspaceTablesResponse(response);
+    return isRecord(payload) ? payload : null;
+};
+
+const savedWorkflowContainsTrigger = (
+    workflow: any,
+    selection: {
+        workflowId: string;
+        nodeId: string;
+        tableId: string;
+        eventType: string;
+    }
+): boolean => {
+    if (!isRecord(workflow)) return false;
+    if (
+        workflow.id !== undefined &&
+        workflow.id !== null &&
+        String(workflow.id) !== selection.workflowId
+    ) {
+        return false;
+    }
+    if (!Array.isArray(workflow.nodes)) return false;
+    const matchingNodes = workflow.nodes.filter(
+        (node: any) => isRecord(node) && String(node.id) === selection.nodeId
+    );
+    if (matchingNodes.length !== 1) return false;
+    const node = matchingNodes[0];
+    if (node.type !== 'trigger') return false;
+    if (!isRecord(node.config)) return false;
+    if ('event_subscription' in node.config) return false;
+    const rawTrigger = node.config[WORKSPACE_TABLE_TRIGGER_KEY];
+    if (!isRecord(rawTrigger)) return false;
+    const keys = Object.keys(rawTrigger);
+    if (
+        keys.length !== 2 ||
+        !keys.includes('table_id') ||
+        !keys.includes('event_type')
+    ) {
+        return false;
+    }
+    return (
+        rawTrigger.table_id === selection.tableId &&
+        rawTrigger.event_type === selection.eventType &&
+        isWorkspaceTableTriggerEventType(selection.eventType)
+    );
+};
+
+const fetchWorkspaceTableBindings = async (
+    tableId: string
+): Promise<WorkspaceTableTriggerBindingSummary[]> => {
+    const response = await apiClient.get(
+        `${WORKSPACE_TABLES_API}/${encodeURIComponent(tableId)}/bindings`
+    );
+    const payload = unwrapWorkspaceTablesResponse(response);
+    if (!Array.isArray(payload)) {
+        throw new Error('The server returned a malformed trigger bindings response.');
+    }
+    return payload.map((item: any) => {
+        const normalized = normalizeWorkspaceTableTriggerBinding(item);
+        if (!normalized) {
+            throw new Error('The server returned a malformed trigger binding.');
+        }
+        return normalized;
+    });
+};
+
+const createWorkspaceTableTriggerBinding = async (
+    tableId: string,
+    payload: {
+        workflow_id: string;
+        trigger_node_id: string;
+        event_type: WorkspaceTableTriggerEventType;
+    }
+): Promise<any> => {
+    const response = await apiClient.post(
+        `${WORKSPACE_TABLES_API}/${encodeURIComponent(tableId)}/bindings`,
+        payload
+    );
+    return unwrapWorkspaceTablesResponse(response);
+};
+
+const transitionWorkspaceTableTriggerBinding = async (
+    tableId: string,
+    bindingId: string,
+    transition: 'enable' | 'disable',
+    expectedRevision: number
+): Promise<any> => {
+    const response = await apiClient.post(
+        `${WORKSPACE_TABLES_API}/${encodeURIComponent(tableId)}/bindings/${encodeURIComponent(bindingId)}/${transition}`,
+        { expected_revision: expectedRevision }
+    );
+    return unwrapWorkspaceTablesResponse(response);
+};
+
+const formatTriggerActivationError = (
+    error: any,
+    fallback: string
+): TriggerActivationError => {
+    const candidates = [error?.response?.data, error?.data, error];
+    for (const candidate of candidates) {
+        if (!isRecord(candidate)) continue;
+        const detail = candidate.detail;
+        if (typeof detail === 'string' && detail.trim()) {
+            return { message: detail.trim(), code: undefined };
+        }
+        if (isRecord(detail)) {
+            const message =
+                typeof detail.message === 'string' && detail.message.trim()
+                    ? detail.message.trim()
+                    : '';
+            const code =
+                typeof detail.error === 'string' && detail.error.trim()
+                    ? detail.error.trim()
+                    : undefined;
+            if (message || code) {
+                return { message: message || code!, code: message ? code : undefined };
+            }
+        }
+        const message =
+            typeof candidate.message === 'string' && candidate.message.trim()
+                ? candidate.message.trim()
+                : '';
+        const code =
+            typeof candidate.error === 'string' && candidate.error.trim()
+                ? candidate.error.trim()
+                : undefined;
+        if (message || code) {
+            return { message: message || code!, code: message ? code : undefined };
+        }
+    }
+    if (error instanceof Error && error.message) {
+        return { message: error.message, code: undefined };
+    }
+    return { message: fallback, code: undefined };
 };
 
 const ArrayTextarea = ({ value, onChange, placeholder, displayName }: {
@@ -301,6 +619,10 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     const [workspaceTables, setWorkspaceTables] = useState<WorkspaceTableSummary[]>([]);
     const [workspaceTablesLoading, setWorkspaceTablesLoading] = useState(false);
     const [workspaceTablesError, setWorkspaceTablesError] = useState<string | null>(null);
+    const [triggerActivationState, setTriggerActivationState] = useState<TriggerActivationState>(
+        EMPTY_TRIGGER_ACTIVATION_STATE
+    );
+    const [triggerActivationReloadKey, setTriggerActivationReloadKey] = useState(0);
     const [connections, setConnections] = useState<any[]>([]);
     const [selectedConnection, setSelectedConnection] = useState<string | null>(null);
     const [isRefreshing, setIsRefreshing] = useState(false);
@@ -311,6 +633,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     const configuredConnectionIdRef = useRef<string | undefined>(config.connectionId);
     const metadataRequestRef = useRef(0);
     const workspaceTablesRequestRef = useRef(0);
+    const triggerActivationRequestRef = useRef(0);
     const configNodeIdRef = useRef<string | null>(selectedNode?.id ?? null);
     const getActiveConfig = () =>
         configNodeIdRef.current === selectedNode?.id ? config : getEditableConfig(selectedNode);
@@ -342,18 +665,51 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
         selectedNode?.data?.service,
         selectedNode?.data?.action
     );
+    const isSelectedNodeWorkspaceTableTrigger = isWorkspaceTableTriggerNodeData(
+        selectedNode?.data
+    );
+    const isSelectedNodeWorkspaceTable =
+        isSelectedNodeWorkspaceTableAction || isSelectedNodeWorkspaceTableTrigger;
+    const renderActiveConfig =
+        configNodeIdRef.current === selectedNodeId
+            ? config
+            : getEditableConfig(selectedNode);
+    const activeTriggerConfig = readWorkspaceTableTriggerConfig(renderActiveConfig);
+    const triggerTableId = activeTriggerConfig.table_id;
+    const triggerEventType = activeTriggerConfig.event_type;
+    const triggerWorkflowId = (() => {
+        const direct = selectedNode?.data?._workflowId;
+        if (typeof direct === 'string' && direct) return direct;
+        const fromNodes = Array.isArray(allNodes)
+            ? allNodes.find(
+                  (node: any) =>
+                      typeof node?.data?._workflowId === 'string' &&
+                      node.data._workflowId
+              )?.data?._workflowId
+            : undefined;
+        return typeof fromNodes === 'string' ? fromNodes : '';
+    })();
+    const triggerSelectionKey =
+        isSelectedNodeWorkspaceTableTrigger && selectedNodeId
+            ? makeWorkspaceTableTriggerSelectionKey(
+                  selectedNodeId,
+                  triggerWorkflowId,
+                  triggerTableId,
+                  triggerEventType
+              )
+            : '';
 
     useEffect(() => {
         configuredConnectionIdRef.current = config.connectionId;
     }, [config.connectionId]);
 
     useEffect(() => {
-        // The table listing belongs to the selected node and action, not to
-        // every edit-driven node object refresh. Keeping this keyed to the
+        // The table listing belongs to the selected node and action/trigger, not
+        // to every edit-driven node object refresh. Keeping this keyed to the
         // stable node ID avoids refetching and clearing typed fields while the
         // user edits the same step.
         workspaceTablesRequestRef.current += 1;
-        if (selectedNodeId && isSelectedNodeWorkspaceTableAction) {
+        if (selectedNodeId && isSelectedNodeWorkspaceTable) {
             void loadWorkspaceTables();
         } else {
             setWorkspaceTables([]);
@@ -365,7 +721,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
             // or unmounting so a stale response cannot update this list.
             workspaceTablesRequestRef.current += 1;
         };
-    }, [selectedNodeId, isSelectedNodeWorkspaceTableAction, loadWorkspaceTables]);
+    }, [selectedNodeId, isSelectedNodeWorkspaceTable, loadWorkspaceTables]);
 
     useEffect(() => {
         // Invalidate any metadata request from the previously selected node so
@@ -382,18 +738,186 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
         const nativeAction =
             findNativePieceAction(serviceId, actionId) ||
             findNativePieceAction(selectedNode?.data?.service, actionId);
+        const nativeTrigger = isWorkspaceTableTriggerNodeData(selectedNode?.data)
+            ? findNativePieceTrigger(serviceId, actionId) ||
+              findNativePieceTrigger(selectedNode?.data?.service, actionId)
+            : undefined;
         const storedConfig = getEditableConfig(selectedNode);
         const nextConfig = applyActionPropDefaults(storedConfig, nativeAction?.props);
         setConfig(nextConfig);
         configNodeIdRef.current = selectedNode?.id ?? null;
         setSelectedConnection(nextConfig.connectionId || null);
 
-        // Native actions with data-declared inputs do not need the bridge at
-        // all. Everything else keeps the existing metadata lookup.
-        if (serviceId && serviceId !== 'workflow_event' && !nativeAction?.props) {
+        // Native actions/triggers with data-declared inputs do not need the
+        // bridge at all. Everything else keeps the existing metadata lookup.
+        if (serviceId && serviceId !== 'workflow_event' && !nativeAction?.props && !nativeTrigger) {
             void fetchMetadata(serviceId, requestId);
         }
     }, [selectedNode]);
+
+    useEffect(() => {
+        if (!isSelectedNodeWorkspaceTableTrigger || !selectedNodeId) {
+            triggerActivationRequestRef.current += 1;
+            setTriggerActivationState(EMPTY_TRIGGER_ACTIVATION_STATE);
+            return;
+        }
+
+        const requestId = ++triggerActivationRequestRef.current;
+        const key = triggerSelectionKey;
+        const setForThisSelection = (
+            next: Omit<TriggerActivationState, 'key'>
+        ) => {
+            if (requestId !== triggerActivationRequestRef.current) return;
+            setTriggerActivationState({ key, ...next });
+        };
+
+        if (
+            !triggerTableId ||
+            !isWorkspaceTableTriggerEventType(triggerEventType)
+        ) {
+            setForThisSelection({
+                status: 'incomplete',
+                loading: false,
+                binding: null,
+                error: null,
+                action: null,
+            });
+            return;
+        }
+
+        if (!triggerWorkflowId) {
+            setForThisSelection({
+                status: 'unsaved',
+                loading: false,
+                binding: null,
+                error: null,
+                action: null,
+            });
+            return;
+        }
+
+        const selection = {
+            workflowId: triggerWorkflowId,
+            nodeId: selectedNodeId,
+            tableId: triggerTableId,
+            eventType: triggerEventType,
+        };
+        setForThisSelection({
+            status: 'checking',
+            loading: true,
+            binding: null,
+            error: null,
+            action: null,
+        });
+
+        (async () => {
+            try {
+                const savedWorkflow = await fetchSavedWorkflowDefinition(
+                    selection.workflowId
+                );
+                if (requestId !== triggerActivationRequestRef.current) return;
+                if (!savedWorkflowContainsTrigger(savedWorkflow, selection)) {
+                    setForThisSelection({
+                        status: 'unsaved',
+                        loading: false,
+                        binding: null,
+                        error: null,
+                        action: null,
+                    });
+                    return;
+                }
+                const bindings = await fetchWorkspaceTableBindings(
+                    selection.tableId
+                );
+                if (requestId !== triggerActivationRequestRef.current) return;
+                const matchingBinding =
+                    bindings.find((binding) =>
+                        triggerBindingMatchesSelection(binding, selection)
+                    ) || null;
+                if (matchingBinding) {
+                    setForThisSelection({
+                        status: 'ready',
+                        loading: false,
+                        binding: matchingBinding,
+                        error: null,
+                        action: null,
+                    });
+                    return;
+                }
+                // A saved, authoritative trigger with no binding yet gets one
+                // disabled binding. Enabling it always requires an explicit
+                // user transition.
+                const rawCreated = await createWorkspaceTableTriggerBinding(
+                    selection.tableId,
+                    {
+                        workflow_id: selection.workflowId,
+                        trigger_node_id: selection.nodeId,
+                        event_type: selection.eventType,
+                    }
+                );
+                if (requestId !== triggerActivationRequestRef.current) return;
+                const normalizedCreated =
+                    normalizeWorkspaceTableTriggerBinding(rawCreated);
+                if (!normalizedCreated) {
+                    throw new Error(
+                        'The server returned a malformed trigger binding response.'
+                    );
+                }
+                const authoritativeCreated = {
+                    ...normalizedCreated,
+                    table_id: normalizedCreated.table_id || selection.tableId,
+                    workflow_id:
+                        normalizedCreated.workflow_id || selection.workflowId,
+                    trigger_node_id:
+                        normalizedCreated.trigger_node_id || selection.nodeId,
+                    event_type:
+                        normalizedCreated.event_type || selection.eventType,
+                };
+                if (
+                    !triggerBindingMatchesSelection(
+                        authoritativeCreated,
+                        selection
+                    )
+                ) {
+                    throw new Error(
+                        'The server returned a trigger binding that does not match this trigger.'
+                    );
+                }
+                setForThisSelection({
+                    status: 'ready',
+                    loading: false,
+                    binding: authoritativeCreated,
+                    error: null,
+                    action: null,
+                });
+            } catch (error) {
+                setForThisSelection({
+                    status: 'error',
+                    loading: false,
+                    binding: null,
+                    error: formatTriggerActivationError(
+                        error,
+                        'Could not load trigger activation state.'
+                    ),
+                    action: null,
+                });
+            }
+        })();
+
+        return () => {
+            if (triggerActivationRequestRef.current === requestId) {
+                triggerActivationRequestRef.current += 1;
+            }
+        };
+    }, [
+        isSelectedNodeWorkspaceTableTrigger,
+        selectedNodeId,
+        triggerSelectionKey,
+        triggerTableId,
+        triggerEventType,
+        triggerWorkflowId,
+        triggerActivationReloadKey,
+    ]);
 
     // Fetch user connections for this piece
     const fetchConnections = useCallback(async () => {
@@ -919,6 +1443,335 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
         }
     };
 
+    const invalidateTriggerActivationForSelection = (
+        tableId: string,
+        eventType: string
+    ) => {
+        triggerActivationRequestRef.current += 1;
+        const key =
+            isSelectedNodeWorkspaceTableTrigger && selectedNodeId
+                ? makeWorkspaceTableTriggerSelectionKey(
+                      selectedNodeId,
+                      triggerWorkflowId,
+                      tableId,
+                      eventType
+                  )
+                : '';
+        const complete =
+            Boolean(tableId) && isWorkspaceTableTriggerEventType(eventType);
+        setTriggerActivationState({
+            key,
+            status: complete
+                ? triggerWorkflowId
+                    ? 'checking'
+                    : 'unsaved'
+                : 'incomplete',
+            loading: complete && Boolean(triggerWorkflowId),
+            binding: null,
+            error: null,
+            action: null,
+        });
+    };
+
+    const handleWorkspaceTableTriggerChange = (tableId: string) => {
+        if (!selectedNode) return;
+        const currentConfig = getActiveConfig();
+        const currentTrigger = readWorkspaceTableTriggerConfig(currentConfig);
+        if (currentTrigger.table_id === tableId) return;
+        const nextEventType = isWorkspaceTableTriggerEventType(
+            currentTrigger.event_type
+        )
+            ? currentTrigger.event_type
+            : 'row_created';
+        invalidateTriggerActivationForSelection(tableId, nextEventType);
+        const nextConfig = {
+            ...currentConfig,
+            [WORKSPACE_TABLE_TRIGGER_KEY]: {
+                table_id: tableId,
+                event_type: nextEventType,
+            },
+        };
+        delete nextConfig.table_id;
+        delete nextConfig.event_type;
+        delete nextConfig.event_subscription;
+        setConfig(nextConfig);
+        onUpdateNode(selectedNode.id, {
+            ...selectedNode.data,
+            config: nextConfig,
+        });
+    };
+
+    const handleWorkspaceTableTriggerEventChange = (eventType: string) => {
+        if (!selectedNode || !isWorkspaceTableTriggerEventType(eventType)) return;
+        const currentConfig = getActiveConfig();
+        const currentTrigger = readWorkspaceTableTriggerConfig(currentConfig);
+        if (currentTrigger.event_type === eventType) return;
+        invalidateTriggerActivationForSelection(
+            currentTrigger.table_id,
+            eventType
+        );
+        const nextConfig = {
+            ...currentConfig,
+            [WORKSPACE_TABLE_TRIGGER_KEY]: {
+                table_id: currentTrigger.table_id,
+                event_type: eventType,
+            },
+        };
+        delete nextConfig.table_id;
+        delete nextConfig.event_type;
+        delete nextConfig.event_subscription;
+        setConfig(nextConfig);
+        onUpdateNode(selectedNode.id, {
+            ...selectedNode.data,
+            config: nextConfig,
+        });
+    };
+
+    const handleCreateWorkspaceTableTriggerBinding = async () => {
+        const current =
+            triggerActivationState.key === triggerSelectionKey
+                ? triggerActivationState
+                : null;
+        if (
+            !selectedNode ||
+            !selectedNodeId ||
+            !isSelectedNodeWorkspaceTableTrigger ||
+            !current ||
+            current.status !== 'ready' ||
+            current.binding ||
+            current.action ||
+            !triggerWorkflowId ||
+            !triggerTableId ||
+            !isWorkspaceTableTriggerEventType(triggerEventType)
+        ) {
+            return;
+        }
+        const key = triggerSelectionKey;
+        const requestId = triggerActivationRequestRef.current;
+        const selection = {
+            workflowId: triggerWorkflowId,
+            nodeId: selectedNodeId,
+            tableId: triggerTableId,
+            eventType: triggerEventType,
+        };
+        setTriggerActivationState((prev) =>
+            prev.key === key ? { ...prev, action: 'create', error: null } : prev
+        );
+        try {
+            const raw = await createWorkspaceTableTriggerBinding(
+                selection.tableId,
+                {
+                    workflow_id: selection.workflowId,
+                    trigger_node_id: selection.nodeId,
+                    event_type: selection.eventType,
+                }
+            );
+            if (requestId !== triggerActivationRequestRef.current) return;
+            const normalized = normalizeWorkspaceTableTriggerBinding(raw);
+            if (!normalized) {
+                throw new Error(
+                    'The server returned a malformed trigger binding response.'
+                );
+            }
+            const authoritative = {
+                ...normalized,
+                table_id: normalized.table_id || selection.tableId,
+                workflow_id: normalized.workflow_id || selection.workflowId,
+                trigger_node_id:
+                    normalized.trigger_node_id || selection.nodeId,
+                event_type: normalized.event_type || selection.eventType,
+            };
+            if (!triggerBindingMatchesSelection(authoritative, selection)) {
+                throw new Error(
+                    'The server returned a trigger binding that does not match this trigger.'
+                );
+            }
+            setTriggerActivationState((prev) =>
+                prev.key === key
+                    ? {
+                          ...prev,
+                          status: 'ready',
+                          binding: authoritative,
+                          action: null,
+                          error: null,
+                      }
+                    : prev
+            );
+        } catch (error) {
+            if (requestId !== triggerActivationRequestRef.current) return;
+            setTriggerActivationState((prev) =>
+                prev.key === key
+                    ? {
+                          ...prev,
+                          action: null,
+                          error: formatTriggerActivationError(
+                              error,
+                              'Could not create the trigger binding.'
+                          ),
+                      }
+                    : prev
+            );
+        }
+    };
+
+    const handleToggleWorkspaceTableTriggerBinding = async () => {
+        const current =
+            triggerActivationState.key === triggerSelectionKey
+                ? triggerActivationState
+                : null;
+        if (
+            !selectedNode ||
+            !selectedNodeId ||
+            !isSelectedNodeWorkspaceTableTrigger ||
+            !current ||
+            current.status !== 'ready' ||
+            !current.binding ||
+            current.action ||
+            !triggerWorkflowId ||
+            !triggerTableId ||
+            !isWorkspaceTableTriggerEventType(triggerEventType)
+        ) {
+            return;
+        }
+        const binding = current.binding;
+        const selection = {
+            workflowId: triggerWorkflowId,
+            nodeId: selectedNodeId,
+            tableId: triggerTableId,
+            eventType: triggerEventType,
+        };
+        if (!triggerBindingMatchesSelection(binding, selection)) return;
+        const transition = binding.enabled ? 'disable' : 'enable';
+        const expectedRevision = binding.revision;
+        const key = triggerSelectionKey;
+        const requestId = triggerActivationRequestRef.current;
+        setTriggerActivationState((prev) =>
+            prev.key === key
+                ? { ...prev, action: transition, error: null }
+                : prev
+        );
+        try {
+            const raw = await transitionWorkspaceTableTriggerBinding(
+                selection.tableId,
+                binding.id,
+                transition,
+                expectedRevision
+            );
+            if (requestId !== triggerActivationRequestRef.current) return;
+            const normalized = normalizeWorkspaceTableTriggerBinding(raw);
+            if (!normalized) {
+                throw new Error(
+                    'The server returned a malformed trigger binding response.'
+                );
+            }
+            const authoritative = {
+                ...normalized,
+                table_id: normalized.table_id || binding.table_id,
+                workflow_id: normalized.workflow_id || binding.workflow_id,
+                trigger_node_id:
+                    normalized.trigger_node_id || binding.trigger_node_id,
+                event_type: normalized.event_type || binding.event_type,
+            };
+            if (
+                authoritative.id !== binding.id ||
+                !triggerBindingMatchesSelection(authoritative, selection)
+            ) {
+                throw new Error(
+                    'The server returned a trigger binding that does not match this trigger.'
+                );
+            }
+            setTriggerActivationState((prev) =>
+                prev.key === key
+                    ? {
+                          ...prev,
+                          binding: authoritative,
+                          action: null,
+                          error: null,
+                      }
+                    : prev
+            );
+        } catch (error) {
+            if (requestId !== triggerActivationRequestRef.current) return;
+            // Keep the previous binding state truthful until a transition
+            // actually succeeds.
+            setTriggerActivationState((prev) =>
+                prev.key === key
+                    ? {
+                          ...prev,
+                          action: null,
+                          error: formatTriggerActivationError(
+                              error,
+                              'Could not update the trigger binding.'
+                          ),
+                      }
+                    : prev
+            );
+        }
+    };
+
+    const renderWorkspaceTableSelector = (
+        selectedTableId: string,
+        onTableChange: (tableId: string) => void
+    ) => {
+        const selectedTable = selectedTableId
+            ? workspaceTables.find((table) => table.id === selectedTableId)
+            : undefined;
+        return (
+            <>
+                {workspaceTablesLoading ? (
+                    <div role="status" className="flex items-center gap-2 rounded-md border border-gray-200 dark:border-gray-700 px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Loading workspace tables...
+                    </div>
+                ) : workspaceTablesError ? (
+                    <div role="alert" className="space-y-2 rounded-md border border-red-200 bg-red-50 dark:bg-red-900/10 dark:border-red-900/40 p-3 text-xs text-red-700 dark:text-red-300">
+                        <div className="flex items-start gap-2">
+                            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                            <div>
+                                <p className="font-medium">Failed to load workspace tables.</p>
+                                <p className="text-[11px] opacity-80">{workspaceTablesError}</p>
+                            </div>
+                        </div>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() => void loadWorkspaceTables()}
+                        >
+                            Retry
+                        </Button>
+                    </div>
+                ) : workspaceTables.length === 0 ? (
+                    <div role="status" className="rounded-md border border-dashed border-gray-200 dark:border-gray-700 p-3 text-xs text-gray-500 dark:text-gray-400">
+                        <p className="font-medium text-gray-600 dark:text-gray-300">No tables available.</p>
+                        <p>Create a table in Atom Tables before adding this step.</p>
+                    </div>
+                ) : (
+                    <>
+                        <Select value={selectedTableId || ''} onValueChange={onTableChange}>
+                            <SelectTrigger className="h-8 text-sm" aria-label="Workspace table">
+                                <SelectValue placeholder="Select a table" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {workspaceTables.map((table) => (
+                                    <SelectItem key={table.id} value={table.id}>
+                                        {table.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                        {selectedTableId && !selectedTable && (
+                            <p role="status" className="text-[10px] text-amber-700 dark:text-amber-300">
+                                The selected table is no longer available. Choose another table.
+                            </p>
+                        )}
+                    </>
+                )}
+            </>
+        );
+    };
+
     const renderWorkspaceTableCreateRow = () => {
         const activeConfig = getActiveConfig();
         const selectedTableId = typeof activeConfig.table_id === 'string' ? activeConfig.table_id : '';
@@ -933,56 +1786,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                     <Label className="text-xs font-semibold flex items-center gap-1">
                         Table <span className="text-red-500">*</span>
                     </Label>
-                    {workspaceTablesLoading ? (
-                        <div role="status" className="flex items-center gap-2 rounded-md border border-gray-200 dark:border-gray-700 px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            Loading workspace tables...
-                        </div>
-                    ) : workspaceTablesError ? (
-                        <div role="alert" className="space-y-2 rounded-md border border-red-200 bg-red-50 dark:bg-red-900/10 dark:border-red-900/40 p-3 text-xs text-red-700 dark:text-red-300">
-                            <div className="flex items-start gap-2">
-                                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                                <div>
-                                    <p className="font-medium">Failed to load workspace tables.</p>
-                                    <p className="text-[11px] opacity-80">{workspaceTablesError}</p>
-                                </div>
-                            </div>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="h-7 text-xs"
-                                onClick={() => void loadWorkspaceTables()}
-                            >
-                                Retry
-                            </Button>
-                        </div>
-                    ) : workspaceTables.length === 0 ? (
-                        <div role="status" className="rounded-md border border-dashed border-gray-200 dark:border-gray-700 p-3 text-xs text-gray-500 dark:text-gray-400">
-                            <p className="font-medium text-gray-600 dark:text-gray-300">No tables available.</p>
-                            <p>Create a table in Atom Tables before adding this step.</p>
-                        </div>
-                    ) : (
-                        <>
-                            <Select value={selectedTableId || ''} onValueChange={handleWorkspaceTableChange}>
-                                <SelectTrigger className="h-8 text-sm" aria-label="Workspace table">
-                                    <SelectValue placeholder="Select a table" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {workspaceTables.map((table) => (
-                                        <SelectItem key={table.id} value={table.id}>
-                                            {table.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            {selectedTableId && !selectedTable && (
-                                <p role="status" className="text-[10px] text-amber-700 dark:text-amber-300">
-                                    The selected table is no longer available. Choose another table.
-                                </p>
-                            )}
-                        </>
-                    )}
+                    {renderWorkspaceTableSelector(selectedTableId, handleWorkspaceTableChange)}
                     <p className="text-[10px] text-gray-500 dark:text-gray-400">
                         The row is added to the table selected by its stable ID.
                     </p>
@@ -1011,6 +1815,193 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
         );
     };
 
+    const renderTriggerActivationError = (
+        error: TriggerActivationError
+    ) => (
+        <div role="alert" className="space-y-2 rounded-md border border-red-200 bg-red-50 dark:bg-red-900/10 dark:border-red-900/40 p-3 text-xs text-red-700 dark:text-red-300">
+            <div className="flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                <div>
+                    <p className="font-medium">{error.message}</p>
+                    {error.code && !error.message.includes(error.code) && (
+                        <p className="text-[11px] opacity-80 font-mono">{error.code}</p>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+
+    const renderWorkspaceTableTrigger = () => {
+        const activeConfig = getActiveConfig();
+        const triggerConfig = readWorkspaceTableTriggerConfig(activeConfig);
+        const selectedTableId = triggerConfig.table_id;
+        const selectedEventType = isWorkspaceTableTriggerEventType(
+            triggerConfig.event_type
+        )
+            ? triggerConfig.event_type
+            : 'row_created';
+        const complete =
+            Boolean(selectedTableId) &&
+            isWorkspaceTableTriggerEventType(triggerConfig.event_type);
+        const activation: TriggerActivationState =
+            triggerActivationState.key === triggerSelectionKey
+                ? triggerActivationState
+                : {
+                      key: triggerSelectionKey,
+                      status: complete
+                          ? triggerWorkflowId
+                              ? 'checking'
+                              : 'unsaved'
+                          : 'incomplete',
+                      loading: complete && Boolean(triggerWorkflowId),
+                      binding: null,
+                      error: null,
+                      action: null,
+                  };
+
+        return (
+            <div className="space-y-5" data-testid="workspace-table-trigger">
+                <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold flex items-center gap-1">
+                        Table <span className="text-red-500">*</span>
+                    </Label>
+                    {renderWorkspaceTableSelector(
+                        selectedTableId,
+                        handleWorkspaceTableTriggerChange
+                    )}
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400">
+                        The trigger watches the table selected by its stable ID.
+                    </p>
+                </div>
+
+                <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold flex items-center gap-1">
+                        Event type <span className="text-red-500">*</span>
+                    </Label>
+                    <Select
+                        value={selectedEventType}
+                        onValueChange={handleWorkspaceTableTriggerEventChange}
+                    >
+                        <SelectTrigger className="h-8 text-sm" aria-label="Event type">
+                            <SelectValue placeholder="Select an event type" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {WORKSPACE_TABLE_TRIGGER_EVENT_TYPES.map((eventType) => (
+                                <SelectItem key={eventType} value={eventType}>
+                                    <span className="flex items-center justify-between gap-3">
+                                        <span>{WORKSPACE_TABLE_TRIGGER_EVENT_LABELS[eventType]}</span>
+                                        <span className="text-[10px] font-mono text-gray-400">{eventType}</span>
+                                    </span>
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400">
+                        Choose which row change this trigger watches.
+                    </p>
+                </div>
+
+                <div
+                    className="space-y-3 rounded-md border border-gray-200 dark:border-gray-700 p-3"
+                    data-testid="workspace-table-trigger-activation"
+                >
+                    <div className="flex items-center justify-between gap-3">
+                        <Label className="text-xs font-semibold">Trigger activation</Label>
+                        {activation.status === 'ready' && activation.binding && (
+                            <Badge
+                                variant="outline"
+                                data-testid="workspace-table-trigger-binding-state"
+                            >
+                                {activation.binding.enabled ? 'Enabled' : 'Disabled'}
+                            </Badge>
+                        )}
+                    </div>
+
+                    {activation.status === 'incomplete' && (
+                        <p role="status" className="text-[11px] text-gray-500 dark:text-gray-400">
+                            Select a table and event type, then save the workflow first before enabling this trigger.
+                        </p>
+                    )}
+
+                    {activation.status === 'unsaved' && (
+                        <p role="status" className="text-[11px] text-gray-500 dark:text-gray-400">
+                            Save the workflow first. Trigger activation is available only for a saved trigger read back from the saved workflow.
+                        </p>
+                    )}
+
+                    {activation.status === 'checking' && (
+                        <div role="status" className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            Checking the saved trigger...
+                        </div>
+                    )}
+
+                    {activation.status === 'error' && activation.error && (
+                        <>
+                            {renderTriggerActivationError(activation.error)}
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={() => setTriggerActivationReloadKey((key) => key + 1)}
+                            >
+                                Retry
+                            </Button>
+                        </>
+                    )}
+
+                    {activation.status === 'ready' && activation.binding && (
+                        <div className="space-y-2">
+                            <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                                Binding revision {activation.binding.revision}
+                            </p>
+                            <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                                Activation only updates the saved trigger binding. It does not run the workflow in this browser.
+                            </p>
+                            <Button
+                                type="button"
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={() => void handleToggleWorkspaceTableTriggerBinding()}
+                                disabled={Boolean(activation.action)}
+                            >
+                                {activation.action === 'enable' || activation.action === 'disable' ? (
+                                    <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                                ) : null}
+                                {activation.binding.enabled ? 'Disable' : 'Enable'}
+                            </Button>
+                        </div>
+                    )}
+
+                    {activation.status === 'ready' && !activation.binding && (
+                        <div className="space-y-2">
+                            <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                                No trigger binding exists for this saved trigger. Create a binding, then enable it explicitly.
+                            </p>
+                            <Button
+                                type="button"
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={() => void handleCreateWorkspaceTableTriggerBinding()}
+                                disabled={Boolean(activation.action)}
+                            >
+                                {activation.action === 'create' ? (
+                                    <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                                ) : null}
+                                Create binding
+                            </Button>
+                        </div>
+                    )}
+
+                    {activation.status === 'ready' && activation.error && (
+                        renderTriggerActivationError(activation.error)
+                    )}
+                </div>
+            </div>
+        );
+    };
+
     if (!selectedNode) return null;
 
     const selectedServiceId = selectedNode.data?.serviceId;
@@ -1018,6 +2009,13 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     const nativeAction =
         findNativePieceAction(selectedServiceId, selectedActionId) ||
         findNativePieceAction(selectedNode.data?.service, selectedActionId);
+    const isWorkspaceTableTrigger = isWorkspaceTableTriggerNodeData(
+        selectedNode.data
+    );
+    const nativeTrigger = isWorkspaceTableTrigger
+        ? findNativePieceTrigger(selectedServiceId, selectedActionId) ||
+          findNativePieceTrigger(selectedNode.data?.service, selectedActionId)
+        : undefined;
     const isWorkspaceTableCreateRow = isWorkspaceTableCreateRowAction(
         selectedServiceId,
         selectedNode.data?.service,
@@ -1040,8 +2038,12 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
     // bridge. Bridge-provided actions keep their existing metadata behavior.
     const actionProps = nativeActionWithProps?.props || bridgeAction?.props;
     const actionDisplayName =
-        nativeActionWithProps?.name || bridgeAction?.displayName || selectedNode.data.label;
+        nativeTrigger?.name ||
+        nativeActionWithProps?.name ||
+        bridgeAction?.displayName ||
+        selectedNode.data.label;
     const actionDescription =
+        nativeTrigger?.description ||
         nativeActionWithProps?.description ||
         bridgeAction?.description ||
         selectedNode.data.description ||
@@ -1055,7 +2057,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                     <div className="p-1.5 bg-white dark:bg-gray-900 rounded border shadow-sm">
                         {metadataForSelection?.icon ? (
                             <Image src={metadataForSelection.icon} alt={metadataForSelection.name} width={20} height={20} className="w-5 h-5 object-contain" />
-                        ) : isWorkspaceTableCreateRow ? (
+                        ) : isWorkspaceTableCreateRow || isWorkspaceTableTrigger ? (
                             <Database className="w-5 h-5 text-teal-600" />
                         ) : (
                             <Zap className="w-5 h-5 text-purple-600" />
@@ -1074,7 +2076,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
             {/* Sidebar Content */}
             <ScrollArea className="flex-1">
                 <div className="p-5 space-y-6">
-                    {selectedNode.type === 'trigger' && (selectedNode.data.serviceId === 'workflow_event' || config.event_subscription) && (
+                    {selectedNode.type === 'trigger' && !isWorkspaceTableTrigger && (selectedNode.data.serviceId === 'workflow_event' || config.event_subscription) && (
                         <EventSourcePicker key={selectedNode.id} binding={config.event_subscription}
                             onChange={(binding) => handleInputChange('event_subscription', binding)} />
                     )}
@@ -1169,6 +2171,8 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                             <p className="text-xs text-gray-500">Event content is available to later steps as input.event.payload. Save the workflow to apply this trigger.</p>
                         ) : isWorkspaceTableCreateRow ? (
                             renderWorkspaceTableCreateRow()
+                        ) : isWorkspaceTableTrigger ? (
+                            renderWorkspaceTableTrigger()
                         ) : actionProps ? (
                             Object.entries(actionProps).map(([key, prop]) => (
                                 <div key={key}>
