@@ -5,11 +5,15 @@ The key/value and session-context mutations are durable and tenant/user/agent
 scoped. They use the existing ``TenantSetting`` store and ``AuditLog`` ledger;
 no process-global dictionaries are shared across callers.
 """
+from collections.abc import Mapping
 from datetime import datetime
 import logging
-from typing import Any, Dict, Optional
+import os
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
+from urllib.parse import unquote, urlparse
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -24,6 +28,11 @@ from core.memory_write_service import (
     search_memory as _search_memory,
     store_memory as _store_memory,
     update_context as _update_context,
+)
+from core.personal_scope import (
+    DocumentScopeResolutionError,
+    DocumentScopeUnavailable,
+    resolve_document_workspace_id,
 )
 
 logger = logging.getLogger(__name__)
@@ -193,6 +202,199 @@ async def search_memory(
         data=results,
         metadata={"query": q, "count": len(results)},
     )
+
+
+_COMMUNICATION_RESULT_FIELDS = (
+    "id", "content", "sender", "timestamp", "app_type", "subject")
+_COMMUNICATION_QUERY_MAX_LENGTH = 500
+_COMMUNICATION_TABLE_NAME = "atom_communications"
+_COMMUNICATION_TABLE_DIRECTORY = f"{_COMMUNICATION_TABLE_NAME}.lance"
+_DEFAULT_COMMUNICATION_LANCEDB_ROOT = (
+    Path(__file__).resolve().parents[1] / "data" / "atom_memory"
+)
+_COMMUNICATION_DEPENDENCY_UNSET = object()
+# Overridable seam for the separately authored search service module.
+# It is imported lazily when unset so missing dependencies fail closed.
+search_dashboard_communications: Any = _COMMUNICATION_DEPENDENCY_UNSET
+
+
+def _communication_search_service() -> Any:
+    if search_dashboard_communications is not _COMMUNICATION_DEPENDENCY_UNSET:
+        return search_dashboard_communications
+    from core.dashboard_communication_search import (
+        search_dashboard_communications as service,
+    )
+    return service
+
+
+def _configured_communication_lancedb_root() -> Path:
+    configured = os.environ.get("LANCEDB_URI_BASE")
+    if configured is None or not configured.strip():
+        return _DEFAULT_COMMUNICATION_LANCEDB_ROOT
+    configured = configured.strip()
+    if configured.startswith("file://"):
+        parsed = urlparse(configured)
+        if parsed.netloc not in ("", "localhost"):
+            raise ValueError("Unsupported communication store base URI")
+        return Path(unquote(parsed.path))
+    return Path(configured)
+
+
+def _existing_communication_workspace_path(workspace_id: str) -> Optional[Path]:
+    """Return the exact existing workspace path, without creating anything."""
+    if not isinstance(workspace_id, str) or not workspace_id:
+        return None
+    if workspace_id in (".", "..") or "\x00" in workspace_id:
+        return None
+    if "/" in workspace_id or "\\" in workspace_id:
+        return None
+
+    try:
+        root_path = _configured_communication_lancedb_root().expanduser()
+        resolved_root = root_path.resolve(strict=False)
+        workspace_path = root_path / workspace_id
+        resolved_workspace = workspace_path.resolve(strict=False)
+        if resolved_workspace == resolved_root:
+            return None
+        if not resolved_workspace.is_relative_to(resolved_root):
+            return None
+        if (
+            resolved_workspace.parent != resolved_root
+            or resolved_workspace.name != workspace_id
+        ):
+            return None
+        resolved_table = (
+            workspace_path / _COMMUNICATION_TABLE_DIRECTORY
+        ).resolve(strict=True)
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+    if resolved_table.parent != resolved_workspace:
+        return None
+    if resolved_table.name != _COMMUNICATION_TABLE_DIRECTORY:
+        return None
+    if not resolved_table.is_dir():
+        return None
+    return workspace_path
+
+
+def _open_cold_communication_table(workspace_id: str) -> Any:
+    """Open an already-published workspace table without creating storage."""
+    workspace_path = _existing_communication_workspace_path(workspace_id)
+    if workspace_path is None:
+        raise FileNotFoundError(
+            "No existing communication table for the requested workspace.")
+    import lancedb
+
+    return lancedb.connect(str(workspace_path)).open_table(
+        _COMMUNICATION_TABLE_NAME)
+
+
+def _resolve_communication_scope(current_user: User) -> Tuple[str, str]:
+    try:
+        workspace_id = resolve_document_workspace_id(current_user)
+    except DocumentScopeUnavailable as exc:
+        logger.warning(
+            "Communication search refused: no eligible scope; error_class=%s",
+            type(exc).__name__)
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "This account has no document workspace binding, so "
+                "communication search was refused."),
+        ) from exc
+    except DocumentScopeResolutionError as exc:
+        logger.warning(
+            "Communication search refused: scope resolution failed; "
+            "error_class=%s", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "The document workspace binding could not be resolved, so "
+                "communication search was refused."),
+        ) from exc
+    if not workspace_id:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "This account has no document workspace binding, so "
+                "communication search was refused."),
+        )
+    owner_user_id = str(getattr(current_user, "id", "") or "").strip()
+    if not owner_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "This account has no owner identity, so communication search "
+                "was refused."),
+        )
+    return str(workspace_id), owner_user_id
+
+
+def _project_communication_record(record: Any) -> Dict[str, Any]:
+    if isinstance(record, Mapping):
+        return {
+            field: record.get(field) for field in _COMMUNICATION_RESULT_FIELDS}
+    return {
+        field: getattr(record, field, None)
+        for field in _COMMUNICATION_RESULT_FIELDS
+    }
+
+
+@router.get("/communications/search")
+def search_communications(
+    query: str = Query(
+        ..., min_length=1, max_length=_COMMUNICATION_QUERY_MAX_LENGTH),
+    limit: int = Query(20, ge=1, le=100),
+    tag: Optional[str] = Query(None),
+    app_id: Optional[str] = Query(None),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Search the signed-in user's communications in their own workspace."""
+    workspace_id, owner_user_id = _resolve_communication_scope(current_user)
+
+    try:
+        service = _communication_search_service()
+        if not callable(service):
+            raise TypeError("communication search dependency unavailable")
+    except Exception:
+        logger.error("Communication search dependencies unavailable")
+        raise HTTPException(
+            status_code=503, detail="Communication search is unavailable.")
+
+    try:
+        table = _open_cold_communication_table(workspace_id)
+    except Exception:
+        logger.error(
+            "Communication search store unavailable: no existing table")
+        raise HTTPException(
+            status_code=503,
+            detail="Communication search store is unavailable.",
+        )
+    if table is None:
+        logger.error(
+            "Communication search store unavailable: no connections table")
+        raise HTTPException(
+            status_code=503,
+            detail="Communication search store is unavailable.",
+        )
+
+    try:
+        records = service(
+            table,
+            owner_user_id=owner_user_id,
+            query=query,
+            limit=limit,
+            app_type=app_id,
+            tag=tag,
+        )
+        results = [_project_communication_record(record) for record in records]
+    except Exception:
+        logger.error("Communication search failed")
+        raise HTTPException(
+            status_code=500, detail="Communication search failed.")
+
+    return {"success": True, "results": results}
 
 
 @router.get(
