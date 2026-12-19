@@ -1,5 +1,4 @@
-import { useState, useCallback } from 'react';
-import { toast } from 'sonner';
+import { useMemorySearch } from './useMemorySearch';
 
 export interface SearchResult {
     id: string;
@@ -10,40 +9,13 @@ export interface SearchResult {
 }
 
 export function useCommunicationSearch() {
-    const [results, setResults] = useState<SearchResult[]>([]);
-    const [isSearching, setIsSearching] = useState(false);
-
-    const searchMessages = useCallback(async (query: string) => {
-        if (!query.trim()) {
-            setResults([]);
-            return;
-        }
-
-        setIsSearching(true);
-        try {
-            const res = await fetch(`/api/atom/communication/memory/search?query=${encodeURIComponent(query)}&limit=20`);
-            if (res.ok) {
-                const data = await res.json();
-                if (data.success && data.results) {
-                    setResults(data.results);
-                } else {
-                    setResults([]);
-                }
-            } else {
-                console.error("Search failed");
-                toast.error("Failed to search messages");
-            }
-        } catch (error) {
-            console.error("Search error:", error);
-            toast.error("Error searching messages");
-        } finally {
-            setIsSearching(false);
-        }
-    }, []);
+    const { results, isSearching, error, searchMemory, clearSearch } = useMemorySearch();
 
     return {
-        results,
+        results: results as SearchResult[],
         isSearching,
-        searchMessages
+        error,
+        searchMessages: searchMemory,
+        clearSearch,
     };
 }
