@@ -16,7 +16,7 @@ jobs:
   android-native-probe:
     name: Atom Android native release compile probe
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 50
     env:
       CI: "1"
       EXPO_NO_TELEMETRY: "1"
@@ -140,3 +140,286 @@ jobs:
             android-build-proof.txt
           retention-days: 3
           if-no-files-found: error
+
+      - name: Launch release APK on headless Android emulator
+        timeout-minutes: 20
+        env:
+          EMULATOR_API: "36"
+          EMULATOR_IMAGE: "system-images;android-36;google_apis;x86_64"
+          RECEIPTS_DIR: "android-emulator-receipts"
+          LOGIN_TEXT_PATTERN: "Welcome Back"
+        run: |
+          set -euo pipefail
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT" ]; then
+            echo "Android SDK root is not available on this runner" >&2
+            exit 1
+          fi
+
+          export ANDROID_SDK_ROOT="$SDK_ROOT"
+          export ANDROID_HOME="$SDK_ROOT"
+          export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/emulator:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+
+          APK="mobile/android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+
+          mkdir -p "$RECEIPTS_DIR"
+          RECEIPTS_DIR="$(cd "$RECEIPTS_DIR" && pwd)"
+          AVD_HOME="${RUNNER_TEMP:-/tmp}/atom-android-avd"
+          mkdir -p "$AVD_HOME"
+          export ANDROID_AVD_HOME="$AVD_HOME"
+
+          AVD_NAME="atom_probe_api${EMULATOR_API}"
+          ADB_SERIAL="emulator-5554"
+          EMULATOR_LOG="$RECEIPTS_DIR/emulator-startup.log"
+          UI_XML="$RECEIPTS_DIR/ui-hierarchy.xml"
+          UI_TEXT="$RECEIPTS_DIR/ui-visible-text.txt"
+          PACKAGE=""
+          LAUNCH_ACTIVITY=""
+          EMULATOR_PID=""
+
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager || true)"
+          AVDMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/avdmanager"
+          [ -x "$AVDMANAGER" ] || AVDMANAGER="$(command -v avdmanager || true)"
+          EMULATOR="$SDK_ROOT/emulator/emulator"
+          [ -x "$EMULATOR" ] || EMULATOR="$(command -v emulator || true)"
+          ADB="$SDK_ROOT/platform-tools/adb"
+          [ -x "$ADB" ] || ADB="$(command -v adb || true)"
+
+          capture_screen() {
+            local out="$1" tmp
+            tmp="${out}.tmp"
+            timeout 30s "$ADB" -s "$ADB_SERIAL" exec-out screencap -p > "$tmp" 2>/dev/null || true
+            if [ -s "$tmp" ] && [ "$(head -c 8 "$tmp" | od -An -tx1 | tr -d ' \n')" = "89504e470d0a1a0a" ]; then
+              mv "$tmp" "$out"
+              return 0
+            fi
+            rm -f "$tmp"
+            return 1
+          }
+
+          extract_visible_text() {
+            local xml="$1" out="$2"
+            if [ -s "$xml" ]; then
+              grep -oE '(text|content-desc)="[^"]+"' "$xml" \
+                | sed -E 's/^(text|content-desc)="//; s/"$//' \
+                | sed '/^[[:space:]]*$/d' \
+                | sort -u > "$out" || true
+            else
+              : > "$out"
+            fi
+          }
+
+          dump_ui() {
+            local max_wait="${1:-20}"
+            rm -f "$UI_XML"
+            timeout "${max_wait}s" "$ADB" -s "$ADB_SERIAL" shell uiautomator dump /sdcard/atom-window.xml >/dev/null 2>&1 || return 1
+            timeout "${max_wait}s" "$ADB" -s "$ADB_SERIAL" exec-out cat /sdcard/atom-window.xml > "$UI_XML" 2>/dev/null || return 1
+            grep -q '<hierarchy' "$UI_XML" 2>/dev/null
+          }
+
+          capture_diagnostics() {
+            local rc=$?
+            set +e
+            trap - EXIT
+            mkdir -p "$RECEIPTS_DIR"
+            if [ -n "${ADB:-}" ] && [ -x "$ADB" ] && timeout 10s "$ADB" -s "$ADB_SERIAL" get-state >/dev/null 2>&1; then
+              capture_screen "$RECEIPTS_DIR/emulator-screen.png" || true
+              if dump_ui 20; then
+                extract_visible_text "$UI_XML" "$UI_TEXT"
+              fi
+              timeout 20s "$ADB" -s "$ADB_SERIAL" shell dumpsys activity activities 2>/dev/null \
+                | tr -d '\r' \
+                | grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' \
+                | tail -n 40 > "$RECEIPTS_DIR/activity-resumed-final.txt" || true
+              timeout 20s "$ADB" -s "$ADB_SERIAL" shell dumpsys window windows 2>/dev/null \
+                | tr -d '\r' \
+                | grep -E 'mCurrentFocus|mFocusedApp' \
+                | tail -n 20 > "$RECEIPTS_DIR/window-focus-filtered.txt" || true
+              timeout 20s "$ADB" -s "$ADB_SERIAL" shell getprop 2>/dev/null \
+                | tr -d '\r' \
+                | grep -E '^\[(ro\.build\.(version\.release|version\.sdk|product\.model)|sys\.boot_completed)\]' \
+                | sort > "$RECEIPTS_DIR/device-properties.txt" || true
+              local log_filter='AndroidRuntime|FATAL EXCEPTION|ActivityTaskManager|ActivityManager|PackageManager|WindowManager|ReactNativeJS|ReactNative|Expo|chromium|System\.err'
+              if [ -n "${PACKAGE:-}" ]; then
+                log_filter="${log_filter}|$(printf '%s' "$PACKAGE" | sed 's/\./\\./g')"
+              fi
+              timeout 30s "$ADB" -s "$ADB_SERIAL" logcat -d -v threadtime 2>/dev/null \
+                | tr -d '\r' \
+                | grep -Ei "$log_filter" \
+                | tail -n 2000 > "$RECEIPTS_DIR/logcat-filtered.txt" || true
+            fi
+            if [ -s "${EMULATOR_LOG:-}" ]; then
+              grep -Ei 'error|fatal|panic|warning|kvm|accel|boot|crash|failed' "$EMULATOR_LOG" \
+                | tail -n 500 > "$RECEIPTS_DIR/emulator-startup-filtered.log" || true
+            fi
+            {
+              echo "workflow=android-native-probe.yml"
+              echo "stage=android-emulator-launch"
+              echo "exit_code=${rc}"
+              echo "result=$([ "$rc" -eq 0 ] && echo success || echo failure)"
+              echo "timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+              echo "package=${PACKAGE:-unknown}"
+              echo "activity=${LAUNCH_ACTIVITY:-unknown}"
+              echo "emulator_image=${EMULATOR_IMAGE}"
+              echo "emulator_api=${EMULATOR_API}"
+              echo "login_text_pattern=${LOGIN_TEXT_PATTERN}"
+              echo "apk=${APK}"
+              echo "apk_sha256=$(sha256sum "$APK" | awk '{print $1}')"
+              echo "adb_install_proof=adb-install.txt"
+              echo "activity_launch_proof=am-start.txt"
+              echo "resumed_package_proof=activity-resumed.txt"
+              echo "ui_hierarchy_proof=ui-hierarchy.xml"
+              echo "visible_text_proof=ui-visible-text.txt"
+              echo "screenshot=emulator-screen.png"
+              echo "filtered_logcat=logcat-filtered.txt"
+              echo "timeouts=sdkmanager:600s avdmanager:60s emulator-boot:300s adb-install:120s adb-shell:30s ui-dump:20s"
+            } > "$RECEIPTS_DIR/emulator-proof.txt"
+            if [ -n "${EMULATOR_PID:-}" ] && kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              timeout 15s "$ADB" -s "$ADB_SERIAL" emu kill >/dev/null 2>&1 || true
+              sleep 2
+              kill "$EMULATOR_PID" 2>/dev/null || true
+              wait "$EMULATOR_PID" 2>/dev/null || true
+            fi
+            exit "$rc"
+          }
+          trap capture_diagnostics EXIT
+
+          for tool in "$SDKMANAGER" "$AVDMANAGER" "$EMULATOR" "$ADB"; do
+            if [ -z "$tool" ] || [ ! -x "$tool" ]; then
+              echo "Required installed Android SDK tool is missing" >&2
+              exit 1
+            fi
+          done
+
+          if [ -e /dev/kvm ] && [ ! -r /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm || true
+          fi
+
+          if [ ! -d "$SDK_ROOT/system-images/android-${EMULATOR_API}/google_apis/x86_64" ]; then
+            echo "Installing one Google APIs x86_64 system image: $EMULATOR_IMAGE"
+            timeout 600s "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "$EMULATOR_IMAGE" < /dev/null
+          fi
+          test -d "$SDK_ROOT/system-images/android-${EMULATOR_API}/google_apis/x86_64"
+
+          echo "Creating AVD $AVD_NAME"
+          printf 'no\n' | timeout 60s "$AVDMANAGER" create avd --force -n "$AVD_NAME" -k "$EMULATOR_IMAGE" > "$RECEIPTS_DIR/avd-create.txt" 2>&1
+
+          echo "Starting headless emulator $ADB_SERIAL"
+          "$EMULATOR" -avd "$AVD_NAME" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel auto > "$EMULATOR_LOG" 2>&1 &
+          EMULATOR_PID=$!
+
+          BOOTED=0
+          BOOT_DEADLINE=$((SECONDS + 300))
+          while (( SECONDS < BOOT_DEADLINE )); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "Emulator process exited before completing boot" >&2
+              exit 1
+            fi
+            if timeout 10s "$ADB" -s "$ADB_SERIAL" get-state 2>/dev/null | grep -qx device; then
+              if [ "$(timeout 10s "$ADB" -s "$ADB_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = "1" ]; then
+                BOOTED=1
+                break
+              fi
+            fi
+            sleep 5
+          done
+          if [ "$BOOTED" != "1" ]; then
+            echo "Timed out waiting for emulator boot" >&2
+            exit 1
+          fi
+
+          timeout 20s "$ADB" -s "$ADB_SERIAL" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+          timeout 15s "$ADB" -s "$ADB_SERIAL" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
+          timeout 15s "$ADB" -s "$ADB_SERIAL" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
+          timeout 15s "$ADB" -s "$ADB_SERIAL" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
+
+          BUILD_TOOLS_DIR="$(ls -1d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)"
+          AAPT="$BUILD_TOOLS_DIR/aapt2"
+          [ -x "$AAPT" ] || AAPT="$BUILD_TOOLS_DIR/aapt"
+          [ -x "$AAPT" ] || AAPT="$(command -v aapt2 || command -v aapt || true)"
+          if [ -z "$AAPT" ] || [ ! -x "$AAPT" ]; then
+            echo "Android build-tools aapt/aapt2 is not available" >&2
+            exit 1
+          fi
+          BADGING="$(timeout 30s "$AAPT" dump badging "$APK")"
+          PACKAGE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
+          LAUNCH_ACTIVITY="$(printf '%s\n' "$BADGING" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -n 1)"
+          if [ -z "$PACKAGE" ]; then
+            echo "Could not determine package name from release APK badging" >&2
+            exit 1
+          fi
+
+          INSTALL_OUT="$(timeout 120s "$ADB" -s "$ADB_SERIAL" install -r "$APK" 2>&1 | tr -d '\r')"
+          printf '%s\n' "$INSTALL_OUT" > "$RECEIPTS_DIR/adb-install.txt"
+          printf '%s\n' "$INSTALL_OUT"
+          printf '%s\n' "$INSTALL_OUT" | grep -qx 'Success' || { echo "adb install did not report Success" >&2; exit 1; }
+
+          if [ -z "$LAUNCH_ACTIVITY" ]; then
+            LAUNCH_ACTIVITY="$(timeout 30s "$ADB" -s "$ADB_SERIAL" shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$PACKAGE" 2>/dev/null | tr -d '\r' | tail -n 1 | cut -d/ -f2- || true)"
+          fi
+          if [ -z "$LAUNCH_ACTIVITY" ]; then
+            echo "Could not determine launchable main activity for $PACKAGE" >&2
+            exit 1
+          fi
+
+          AM_OUT="$(timeout 60s "$ADB" -s "$ADB_SERIAL" shell am start -W -S -n "$PACKAGE/$LAUNCH_ACTIVITY" 2>&1 | tr -d '\r')"
+          printf '%s\n' "$AM_OUT" > "$RECEIPTS_DIR/am-start.txt"
+          printf '%s\n' "$AM_OUT"
+          printf '%s\n' "$AM_OUT" | grep -q 'Status: ok' || { echo "Main activity launch did not report Status: ok" >&2; exit 1; }
+
+          RESUMED_OK=0
+          RESUMED_LINES=""
+          for _ in $(seq 1 15); do
+            RESUMED_LINES="$(timeout 20s "$ADB" -s "$ADB_SERIAL" shell dumpsys activity activities 2>/dev/null | tr -d '\r' | grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' || true)"
+            if printf '%s\n' "$RESUMED_LINES" | grep -Fq "$PACKAGE/"; then
+              RESUMED_OK=1
+              break
+            fi
+            sleep 2
+          done
+          printf '%s\n' "$RESUMED_LINES" > "$RECEIPTS_DIR/activity-resumed.txt"
+          if [ "$RESUMED_OK" != "1" ]; then
+            echo "Expected resumed package $PACKAGE was not observed" >&2
+            exit 1
+          fi
+
+          LOGIN_OK=0
+          UI_DEADLINE=$((SECONDS + 90))
+          while (( SECONDS < UI_DEADLINE )); do
+            if dump_ui 20; then
+              extract_visible_text "$UI_XML" "$UI_TEXT"
+              if grep -Fxq "$LOGIN_TEXT_PATTERN" "$UI_TEXT" && grep -Fxq "Sign in to continue to Atom AI" "$UI_TEXT"; then
+                LOGIN_OK=1
+                break
+              fi
+            fi
+            sleep 2
+          done
+          if [ "$LOGIN_OK" != "1" ]; then
+            {
+              echo "strict_limitation=uiautomator_visible_text_did_not_match_intended_login_text"
+              echo "login_text_pattern=${LOGIN_TEXT_PATTERN}"
+              echo "observed_ui_visible_text=${UI_TEXT}"
+              echo "note=No credentials were entered and no authentication or external endpoint was exercised."
+            } > "$RECEIPTS_DIR/verification-limitations.txt"
+            echo "Login screen verification failed: UI hierarchy visible text did not match /$LOGIN_TEXT_PATTERN/" >&2
+            exit 1
+          fi
+
+          if ! capture_screen "$RECEIPTS_DIR/emulator-screen.png"; then
+            echo "Failed to capture a valid PNG screenshot from the emulator" >&2
+            exit 1
+          fi
+          echo "Emulator verification succeeded for $PACKAGE/$LAUNCH_ACTIVITY"
+
+      - name: Upload emulator launch receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atom-android-emulator-receipts-${{ github.run_id }}-${{ github.run_attempt }}
+          path: android-emulator-receipts/
+          retention-days: 3
+          if-no-files-found: warn
