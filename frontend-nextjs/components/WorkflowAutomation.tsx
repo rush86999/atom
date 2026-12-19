@@ -191,6 +191,49 @@ const getConnectorOutcomeFlags = (
   return flags;
 };
 
+function getClassificationSummary(step: unknown): {
+  category: string | null;
+  model: string | null;
+  provider: string | null;
+  identityVerified: boolean;
+} | null {
+  if (!isRecord(step)) return null;
+  if (step.service !== 'ai' || step.action !== 'classify_text') return null;
+
+  const outerResult = step.result;
+  if (!isRecord(outerResult)) return null;
+  if (
+    outerResult.action !== 'classify_text' ||
+    outerResult.status !== 'success'
+  ) {
+    return null;
+  }
+
+  const inner = outerResult.result;
+  if (!isRecord(inner)) return null;
+
+  const { category, matched } = inner;
+  if (category !== null && (typeof category !== 'string' || !category.trim())) return null;
+  if (typeof matched !== 'boolean' || matched !== (category !== null)) {
+    return null;
+  }
+
+  const normalizeOptionalText = (value: unknown): string | null => {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  };
+
+  const model = normalizeOptionalText(outerResult.model);
+  const provider = normalizeOptionalText(outerResult.provider);
+  const identityVerified =
+    model !== null &&
+    provider !== null &&
+    outerResult.response_model_identity === 'verified';
+
+  return { category, model, provider, identityVerified };
+}
+
 const getStepOutcomeLabel = (
   stepOutput: any
 ): { title: string; description: string; uncertain: boolean } | null => {
@@ -2611,10 +2654,25 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                       {Object.entries(activeExecution.results).map(
                         ([stepId, result]) => {
                           const outcomeLabel = getStepOutcomeLabel(result);
+                          const classification = getClassificationSummary(result);
                           return (
                           <AccordionItem key={stepId} value={stepId}>
                             <AccordionTrigger>Step: {stepId}</AccordionTrigger>
                             <AccordionContent>
+                              {classification && (
+                                <div className="mb-3 rounded-md border px-3 py-2 text-xs">
+                                  <p className="font-semibold">
+                                    {classification.category ?? 'No matching topic'}
+                                  </p>
+                                  {classification.identityVerified ? (
+                                    <p className="break-words">
+                                      Served by {classification.provider} / {classification.model}
+                                    </p>
+                                  ) : (
+                                    <p>Model identity unverified</p>
+                                  )}
+                                </div>
+                              )}
                               {outcomeLabel && (
                                 <div
                                   data-testid="step-outcome-label"

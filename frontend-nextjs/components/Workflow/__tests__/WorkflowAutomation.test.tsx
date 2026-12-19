@@ -3433,6 +3433,49 @@ describe('WorkflowAutomation', () => {
     });
   });
 
+  test('shows verified classification identity and preserves unknown identity', async () => {
+    const result = {
+      action: 'classify_text',
+      status: 'success',
+      provider: 'opencode-go',
+      model: 'deepseek-v4.1-flash',
+      response_model_identity: 'verified',
+      result: { category: 'quote review', matched: true },
+    };
+    server.use(rest.get('/api/v1/workflow-ui/executions', (_req, res, ctx) =>
+      res(ctx.json({ success: true, executions: [{
+        execution_id: 'classifier-e1',
+        workflow_id: 'w1',
+        status: 'completed',
+        start_time: '2024-01-01T00:00:00Z',
+        current_step: 3,
+        total_steps: 3,
+        results: {
+          verified: { service: 'ai', action: 'classify_text', result },
+          legacy: { service: 'ai', action: 'classify_text', result: {
+            ...result, response_model_identity: undefined,
+            result: { category: null, matched: false },
+          } },
+          unrelated: { service: 'other', action: 'classify_text', result },
+        },
+      }] }))
+    ));
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+    await screen.findByText('completed');
+    fireEvent.click(screen.getByRole('button', { name: 'View execution details' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /step: verified/i }));
+    expect(await within(dialog).findByText('Served by opencode-go / deepseek-v4.1-flash')).toBeInTheDocument();
+    expect(within(dialog).getByText('quote review')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: /step: legacy/i }));
+    expect(await within(dialog).findByText('No matching topic')).toBeInTheDocument();
+    expect(within(dialog).getByText('Model identity unverified')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: /step: unrelated/i }));
+    expect(within(dialog).getAllByText('Served by opencode-go / deepseek-v4.1-flash')).toHaveLength(1);
+  });
+
   test('shows plain-language connector outcomes in step results and lets uncertainty win', async () => {
     server.use(
       rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) =>
