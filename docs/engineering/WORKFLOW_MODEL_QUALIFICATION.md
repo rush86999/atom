@@ -11,10 +11,10 @@ Use the execution ID from the paused review and the authorized provider’s conc
 ```bash
 cd backend
 python -m core.workflow_qualification_campaign_command \
-  --execution-id <paused-execution-id> \
-  --provider <provider-id> --model <model-id> \
-  --expected-build <concrete-served-build> \
-  --dataset <local-json-file> --campaign-id <stable-campaign-id>
+  --execution-id '<paused-execution-id>' \
+  --provider '<provider-id>' --model '<model-id>' \
+  --expected-build '<concrete-served-build>' \
+  --dataset '<local-json-file>' --campaign-id '<stable-campaign-id>'
 ```
 
 Append `--execute` when the preview matches the intended run. The command makes at most one attempt per case, uses the same classifier prompt as the workflow, and checks that the saved target, profile, and provider policy still match. It leaves the workflow paused. After evidence is issued, the original reviewer can select **Check again** in Approvals.
