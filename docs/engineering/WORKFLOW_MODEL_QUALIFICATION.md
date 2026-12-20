@@ -23,6 +23,6 @@ The campaign ID enables exact replay without another set of model calls. An inte
 
 ## Run a generated classifier
 
-A generated design can use a single qualified text classifier on its own or after a single scheduled trigger. Review and deploy the design before running it. Supply input as a JSON object with a non-empty `message` string. Scheduled runs use the message supplied with the schedule. Generation and deployment do not start a run. Connected event triggers require a separate workflow binding.
+A generated design can use a single qualified text classifier on its own or after one scheduled or connected event trigger. Review and deploy the design before running it. Supply input as a JSON object with a non-empty `message` string. Scheduled runs use the message supplied with the schedule. Generation and deployment do not start a run. Open a deployed event design and select a connection and its matching event. Enter one source text field and select **Enable event**. Only future matching events are admitted. **Disable event** stops new event runs. You can still run the deployed workflow manually.
 
 A generated run pauses for evidence and appears in Approvals like a classifier saved in Workflow Builder. Preview the campaign using that execution ID. If the deployment changes while a reviewer is waiting, use the new deployment and its current qualification evidence.

@@ -525,6 +525,46 @@ describe('AgentWorkflowGenerator', () => {
     },
   );
 
+  it('activates and disables a generated event only on explicit clicks', async () => {
+    fetchSpy.mockResolvedValueOnce(jsonResponse(governanceAgents));
+    fetchSpy.mockResolvedValueOnce(jsonResponse(generatedWorkflow));
+    fetchSpy.mockResolvedValueOnce(jsonResponse({
+      status: 'deployed', workflow_id: 'wf-42', definition_digest: 'digest-42',
+      input_fields: ['message'],
+      event_setup: { event_type: 'message.created', revision: 'revision-1' },
+    }));
+    fetchSpy.mockResolvedValueOnce(jsonResponse({ callback_configured: true, sources: [{
+      connection_id: 'fictional-connection', name: 'Fictional source', source: 'outlook',
+      events: [{ key: 'message.created', label: 'New message' }], registration: null,
+    }] }));
+    fetchSpy.mockResolvedValueOnce(jsonResponse({ workflow_id: 'wf-42', enabled: true, revision: 'revision-2' }));
+    fetchSpy.mockResolvedValueOnce(jsonResponse({ workflow_id: 'wf-42', enabled: false, revision: 'revision-3' }));
+    render(<AgentWorkflowGenerator />);
+    await generateWorkflow('eng');
+
+    fireEvent.click(screen.getByRole('button', { name: /deploy workflow/i }));
+    const option = await screen.findByRole('option', { name: 'Fictional source' });
+    fireEvent.change(option.closest('select')!, { target: { value: 'fictional-connection' } });
+    fireEvent.change(screen.getByRole('combobox', { name: /^event$/i }), { target: { value: 'message.created' } });
+    fireEvent.change(screen.getByLabelText('Text field to classify'), { target: { value: 'subject' } });
+
+    const endpoint = '/api/v1/workflows/workflows/wf-42/generated-event-binding';
+    expect(fetchSpy.mock.calls.some(([url]) => url === endpoint)).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Enable event' }));
+    const disable = await screen.findByRole('button', { name: 'Disable event' });
+    fireEvent.change(screen.getByLabelText('Text field to classify'), { target: { value: 'draft_only' } });
+    fireEvent.click(disable);
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Disable event' })).not.toBeInTheDocument());
+    const bodies = fetchSpy.mock.calls.filter(([url]) => url === endpoint).map(([, options]) => JSON.parse(options.body));
+    expect(bodies).toEqual([
+      { expected_revision: 'revision-1', definition_digest: 'digest-42', connection_id: 'fictional-connection',
+        source: 'outlook', event_type: 'message.created', enabled: true, text_field: 'subject' },
+      { expected_revision: 'revision-2', definition_digest: 'digest-42', connection_id: 'fictional-connection',
+        source: 'outlook', event_type: 'message.created', enabled: false, text_field: 'subject' },
+    ]);
+  });
+
   it('saves a server-confirmed deployment without claiming active or run', async () => {
     const onDeployWorkflow = jest.fn();
     fetchSpy.mockResolvedValueOnce(jsonResponse(governanceAgents));

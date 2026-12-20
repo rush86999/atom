@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
+import GeneratedEventPanel, { type EventRequestBinding } from "./GeneratedEventPanel";
 import { Badge } from "@/components/ui/badge"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -181,6 +182,13 @@ const mapBackendWorkflowToUI = (backendWf: any): Workflow => {
 
 type JsonObject = Record<string, unknown>;
 
+type GeneratedEventSetup = {
+    workflow: Workflow;
+    revision: string;
+    eventType: string;
+    binding?: EventRequestBinding;
+};
+
 const isJsonObject = (value: unknown): value is JsonObject =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -190,6 +198,20 @@ const isQualifiedManualRunResult = (data: unknown): boolean => {
         && Array.isArray(data.input_fields)
         && data.input_fields.length === 1
         && data.input_fields[0] === 'message';
+};
+
+const readEventSetup = (data: JsonObject, workflow: Workflow): GeneratedEventSetup | null => {
+    const setup = data.event_setup;
+    if (!isJsonObject(setup) || typeof setup.event_type !== 'string' || !setup.event_type
+        || typeof setup.revision !== 'string' || !setup.revision) return null;
+    const raw = setup.binding;
+    const binding = isJsonObject(raw) && typeof raw.connection_id === 'string'
+        && typeof raw.source === 'string' && raw.event_type === setup.event_type
+        && typeof raw.text_field === 'string' && typeof raw.enabled === 'boolean'
+        ? { connection_id: raw.connection_id, source: raw.source, event_type: setup.event_type,
+            enabled: raw.enabled, textField: raw.text_field }
+        : undefined;
+    return { workflow, revision: setup.revision, eventType: setup.event_type, binding };
 };
 
 const getApiErrorMessage = (data: unknown): string | null => {
@@ -219,6 +241,7 @@ const AgentWorkflowGenerator: React.FC<AgentWorkflowGeneratorProps> = ({ onDeplo
     const [isGenerating, setIsGenerating] = useState(false);
     const [isDeploying, setIsDeploying] = useState(false);
     const [manualRunTarget, setManualRunTarget] = useState<Workflow | null>(null);
+    const [eventSetup, setEventSetup] = useState<GeneratedEventSetup | null>(null);
     const [runDraft, setRunDraft] = useState('');
     const [runReceipt, setRunReceipt] = useState<ManualRunReceipt | null>(null);
     const [isRunning, setIsRunning] = useState(false);
@@ -238,6 +261,7 @@ const AgentWorkflowGenerator: React.FC<AgentWorkflowGeneratorProps> = ({ onDeplo
     useEffect(() => {
         currentWorkflowRef.current = generatedWorkflow;
         setManualRunTarget(null);
+        setEventSetup(null);
         resetManualRun();
     }, [generatedWorkflow, resetManualRun]);
 
@@ -436,6 +460,7 @@ const AgentWorkflowGenerator: React.FC<AgentWorkflowGeneratorProps> = ({ onDeplo
         setIsDeploying(true);
         if (currentWorkflowRef.current === generatedWorkflow) {
             setManualRunTarget(null);
+            setEventSetup(null);
             resetManualRun();
         }
         try {
@@ -476,13 +501,10 @@ const AgentWorkflowGenerator: React.FC<AgentWorkflowGeneratorProps> = ({ onDeplo
 
             if (data.status === 'deployed' || data.status === 'already_deployed') {
                 if (currentWorkflowRef.current === generatedWorkflow) {
-                    setManualRunTarget(
-                        isQualifiedManualRunResult(data)
-                            && data.workflow_id === generatedWorkflow.id
-                            && data.definition_digest === generatedWorkflow.definitionDigest
-                            ? generatedWorkflow
-                            : null
-                    );
+                    const matches = data.workflow_id === generatedWorkflow.id
+                        && data.definition_digest === generatedWorkflow.definitionDigest;
+                    setManualRunTarget(matches && isQualifiedManualRunResult(data) ? generatedWorkflow : null);
+                    setEventSetup(matches ? readEventSetup(data, generatedWorkflow) : null);
                 }
                 const message = data.status === 'already_deployed'
                     ? `"${workflowName}" is already saved in My Workflows and can be run manually. No new run or schedule was started.`
@@ -523,6 +545,37 @@ const AgentWorkflowGenerator: React.FC<AgentWorkflowGeneratorProps> = ({ onDeplo
         } finally {
             setIsDeploying(false);
         }
+    };
+
+    const handleEventBinding = async (binding: EventRequestBinding) => {
+        if (!eventSetup || currentWorkflowRef.current !== eventSetup.workflow) {
+            throw new Error('Open the current workflow before changing its event source.');
+        }
+        const workflow = eventSetup.workflow;
+        const response = await fetch(
+            `/api/v1/workflows/workflows/${encodeURIComponent(workflow.id)}/generated-event-binding`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    expected_revision: eventSetup.revision,
+                    definition_digest: workflow.definitionDigest,
+                    connection_id: binding.connection_id,
+                    source: binding.source,
+                    event_type: binding.event_type,
+                    enabled: binding.enabled,
+                    text_field: binding.textField,
+                }),
+            },
+        );
+        const data: unknown = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(getApiErrorMessage(data) || 'Event setup could not be confirmed.');
+        if (!isJsonObject(data) || data.workflow_id !== workflow.id || data.enabled !== binding.enabled
+            || typeof data.revision !== 'string' || !data.revision) {
+            throw new Error('Event setup could not be confirmed. Reload the workflow before retrying.');
+        }
+        const revision = data.revision;
+        setEventSetup(current => current === eventSetup ? { ...current, revision, binding } : current);
     };
 
     const handleRunWorkflow = async () => {
@@ -859,6 +912,13 @@ const AgentWorkflowGenerator: React.FC<AgentWorkflowGeneratorProps> = ({ onDeplo
                                                     actions; approval may be required.
                                                 </p>
 
+                                                {eventSetup?.workflow === generatedWorkflow && eventSetup && (
+                                                    <GeneratedEventPanel
+                                                        expectedEventType={eventSetup.eventType}
+                                                        currentBinding={eventSetup.binding}
+                                                        onRequest={handleEventBinding}
+                                                    />
+                                                )}
                                                 {canRunManually && (
                                                     <div className="mt-4 space-y-2 border-t pt-4">
                                                         <Label htmlFor={runInputId}>Message to classify</Label>
