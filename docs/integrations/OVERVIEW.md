@@ -2,15 +2,13 @@
 
 ## 🎯 ATOM Integration Ecosystem
 
-ATOM provides one of the most comprehensive integration ecosystems available, with **44+ services** across multiple categories. The platform's enhanced workflow automation system enables seamless coordination between these services through AI-powered intelligence.
+This historical inventory records connectors described during earlier development. Check the relevant provider guide and your Atom deployment for current availability. See [verified workflows](../demo/VERIFIED_WORKFLOWS.md) for tested scenarios.
 
 ## 📊 Integration Status
 
 ### Overall Statistics
-- **Total Integrations**: 44 services
-- **Active Services**: 25/44 (76% operational)
-- **Enhanced Features**: AI-powered workflow automation
-- **Production Ready**: Enterprise-grade implementation
+
+The original inventory listed 44 services. The checkmarks below reflect the original snapshot.
 
 ### Service Categories
 
@@ -79,7 +77,7 @@ ATOM provides one of the most comprehensive integration ecosystems available, wi
 ### Quick Setup Process
 
 1. **Choose Your Services**
-   - Select from 25+ actively operational services
+   - Confirm current availability of the services you intend to use
    - Consider your workflow requirements
    - Start with 2-3 core services
 
