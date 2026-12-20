@@ -261,6 +261,33 @@ if table.name != "user_preferences":
 print(table.name)
 """
 
+_WORKSPACE_TABLES_REGISTRATION_PROBE = """
+import sys
+from pathlib import Path
+
+backend = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(backend))
+
+import core.models_registration  # noqa: F401
+from core.database import Base
+
+expected = (
+    "workspace_tables",
+    "workspace_table_columns",
+    "workspace_table_rows",
+    "workspace_table_correction_receipts",
+    "workspace_table_trigger_intents",
+    "workspace_table_bindings",
+    "workspace_table_workflow_effects",
+)
+missing = [name for name in expected if name not in Base.metadata.tables]
+if missing:
+    raise SystemExit(
+        "core.models_registration did not register: " + ", ".join(missing)
+    )
+print(",".join(expected))
+"""
+
 
 class InitializePostgresTests(unittest.TestCase):
     def test_success_applies_fts_validates_and_stamps_all_heads(self):
@@ -383,6 +410,34 @@ class InitializePostgresTests(unittest.TestCase):
         self.assertIsNone(stamp.heads)
         self.assertNotIn(("metadata", "create_all"), events)
 
+    def test_refuses_metadata_missing_any_workspace_table(self):
+        workspace_tables = (
+            "workspace_tables",
+            "workspace_table_columns",
+            "workspace_table_rows",
+            "workspace_table_correction_receipts",
+            "workspace_table_trigger_intents",
+            "workspace_table_bindings",
+            "workspace_table_workflow_effects",
+        )
+        all_tables = (*cli.FTS_INDEXES, *cli.REQUIRED_MODEL_TABLES)
+        for missing in workspace_tables:
+            with self.subTest(missing=missing):
+                adapters, events, initializer, stamp, _, _ = _adapters(
+                    metadata_tables={
+                        name: object() for name in all_tables if name != missing
+                    }
+                )
+
+                with self.assertRaisesRegex(
+                    cli.InitializationRefused, missing
+                ):
+                    cli.run(adapters)
+
+                self.assertFalse(initializer.called)
+                self.assertIsNone(stamp.heads)
+                self.assertNotIn(("metadata", "create_all"), events)
+
     def test_models_registration_registers_user_preferences(self):
         env = os.environ.copy()
         env.pop("PYTHONPATH", None)
@@ -403,6 +458,40 @@ class InitializePostgresTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "user_preferences")
+
+    def test_models_registration_registers_workspace_tables_in_clean_subprocess(self):
+        env = os.environ.copy()
+        env.pop("PYTHONPATH", None)
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                _WORKSPACE_TABLES_REGISTRATION_PROBE,
+                str(BACKEND),
+            ],
+            cwd=BACKEND,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.strip(),
+            ",".join(
+                (
+                    "workspace_tables",
+                    "workspace_table_columns",
+                    "workspace_table_rows",
+                    "workspace_table_correction_receipts",
+                    "workspace_table_trigger_intents",
+                    "workspace_table_bindings",
+                    "workspace_table_workflow_effects",
+                )
+            ),
+        )
 
     def test_propagates_managed_schema_refusal_without_stamping(self):
         adapters, _, _, stamp, _, _ = _adapters(
