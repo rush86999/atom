@@ -46,8 +46,8 @@ const SUMMARY = {
     },
   ],
   performance_metrics: {
-    google_ads: { calls: 12 },
-    meta_ads: { calls: 6 },
+    google_ads: { leads: 12 },
+    meta_ads: { leads: 6 },
   },
 };
 
@@ -71,7 +71,7 @@ describe("MarketingDashboard", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Analyzing your marketing data for actionable insights...",
+        "Loading recorded marketing data...",
       ),
     ).toBeInTheDocument();
   });
@@ -95,28 +95,32 @@ describe("MarketingDashboard", () => {
     expect(screen.getByText("Visited pricing 3x")).toBeInTheDocument();
     expect(screen.getByText("Globex")).toBeInTheDocument();
     expect(screen.getByText("google ads")).toBeInTheDocument();
-    expect(screen.getByText("12 calls")).toBeInTheDocument();
+    expect(screen.getByText("12 leads")).toBeInTheDocument();
     expect(screen.getByText("meta ads")).toBeInTheDocument();
-    expect(screen.getByText("6 calls")).toBeInTheDocument();
+    expect(screen.getByText("6 leads")).toBeInTheDocument();
     expect(
       screen.queryByText("No high-intent leads detected yet."),
     ).not.toBeInTheDocument();
   });
 
-  it("falls back to the default intelligence summary when the API fails", async () => {
+  it("shows an error state instead of a fabricated summary when the API fails", async () => {
     mockFetch.mockImplementation(() => Promise.resolve(errResponse(500)));
     render(<MarketingDashboard />);
 
     await waitFor(() => {
-      expect(
-        screen.getByText(
-          "AI Marketing Engine Active. Connect ad channels to stream real-time ROI analytics.",
-        ),
-      ).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Could not load marketing data: Marketing summary returned 500",
+      );
     });
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
     expect(
-      screen.getByText("No high-intent leads detected yet."),
-    ).toBeInTheDocument();
+      screen.queryByText(
+        "AI Marketing Engine Active. Connect ad channels to stream real-time ROI analytics.",
+      ),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("No high-intent leads detected yet."),
+    ).not.toBeInTheDocument();
   });
 
   it("shows an empty state when the summary has no leads", async () => {
