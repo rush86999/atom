@@ -72,6 +72,72 @@ describe("ZohoIntegrationDetail", () => {
       );
     });
   });
+
+  it("shows a retryable alert on failed initiation and clears it on retry", async () => {
+    let resolveFirst!: (value: any) => void;
+    let resolveRetry!: (value: any) => void;
+    let initiateCalls = 0;
+
+    (global as any).fetch = jest.fn((input: any) => {
+      const url = String(input);
+      if (url.includes("/oauth/tokens")) {
+        return Promise.resolve({ ok: true, json: async () => ({ integrations: [] }) });
+      }
+      if (url.includes("sync-status")) {
+        return Promise.resolve({ ok: true, json: async () => ({ found: false }) });
+      }
+      if (url.includes("/initiate")) {
+        initiateCalls += 1;
+        return new Promise((resolve) => {
+          if (initiateCalls === 1) resolveFirst = resolve;
+          else resolveRetry = resolve;
+        });
+      }
+      return Promise.resolve({ ok: false, json: async () => ({}) });
+    });
+
+    render(<ZohoIntegrationDetail {...baseProps} />);
+    const ctrl = screen.getByTestId("zoho-connect-link");
+    fireEvent.click(ctrl);
+
+    await waitFor(() => {
+      expect(ctrl).toBeDisabled();
+      expect(ctrl).toHaveTextContent(/opening consent/i);
+    });
+
+    resolveFirst({
+      ok: false,
+      status: 503,
+      json: async () => ({ detail: "provider response body must stay hidden" }),
+      text: async () => "provider response body must stay hidden",
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/could not start the zoho connection/i);
+    expect(alert).toHaveTextContent(/try again/i);
+    expect(alert.textContent).not.toContain("provider response body");
+    expect(ctrl).not.toBeDisabled();
+    expect(ctrl).toHaveTextContent("Connect Zoho Books");
+
+    fireEvent.click(ctrl);
+
+    await waitFor(() => {
+      expect(ctrl).toBeDisabled();
+      expect(ctrl).toHaveTextContent(/opening consent/i);
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    resolveRetry({
+      ok: true,
+      json: async () => ({ url: "https://accounts.zoho.com/oauth2/v2/auth?state=retry" }),
+    });
+
+    await waitFor(() => {
+      expect(initiateCalls).toBe(2);
+      expect(ctrl).not.toBeDisabled();
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });
 
 describe("Zoho suite pages", () => {
