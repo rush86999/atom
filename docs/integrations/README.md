@@ -2,10 +2,18 @@
 
 Integration guides for connecting Atom with external platforms and services.
 
+## Connect and verify an integration
+
+1. **Connect the intended account** in Atom.
+2. **Check a read-only action** against that account before enabling broader access. For an example, see [Connect Outlook for read-only lookup](PRODUCTIVITY/MICROSOFT_365.md#connect-outlook-for-read-only-lookup).
+3. **Use the integration in a reviewed workflow**, after reviewing its steps and scope. For existing verified workflow evidence, see [Verified Workflows](../demo/VERIFIED_WORKFLOWS.md).
+
+Available actions depend on the provider and your deployment.
+
 ## 📚 Quick Navigation
 
-**Start Here**: [Integrations Overview](OVERVIEW.md) - Complete integration documentation
-**New**: [Third-Party App Integrations](THIRD_PARTY_INTEGRATIONS.md) - **Complete guide: 50+ native services, OAuth, governance, webhooks, Activepieces fallback, custom integration**
+[Integrations Overview](OVERVIEW.md) contains the historical connector inventory.
+[Third-Party App Integrations](THIRD_PARTY_INTEGRATIONS.md) covers OAuth, governance, webhooks, Activepieces fallback, and custom integrations.
 
 ### Core Integrations
 - **[Overview](OVERVIEW.md)** - Integration architecture and patterns
@@ -25,7 +33,7 @@ Integration guides for connecting Atom with external platforms and services.
 
 ## 🔧 Quick Links
 
-**Supported Platforms (50+ Native + 1000+ Activepieces)**:
+**Platform categories referenced in these guides**:
 - **CRM**: Salesforce, HubSpot, Zoho CRM, Pipedrive
 - **Communication**: Slack, Teams, Discord, Google Chat, Telegram, WhatsApp, Zoom
 - **Project Management**: Asana, Jira, Linear, Trello, Monday, GitLab, GitHub

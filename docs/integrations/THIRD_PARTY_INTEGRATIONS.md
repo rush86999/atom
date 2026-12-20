@@ -1,9 +1,10 @@
-# Third-Party App Integrations — Complete Guide
+# Third-Party App Integrations
 
-> **Status**: 44+ native integrations + Activepieces catalog fallback  
 > **Architecture**: `UniversalIntegrationService` + `IntegrationRegistry` + MCP tool exposure  
 > **Governance**: Maturity-gated, capability-bound, sandbox-enforced (P9 default-on)  
 > **Last Updated**: August 2026
+
+The inventory and examples describe connector implementations. Check which actions your deployment exposes, then try a read-only action before adding the connector to a reviewed workflow. See [verified workflows](../demo/VERIFIED_WORKFLOWS.md) for tested scenarios.
 
 ---
 

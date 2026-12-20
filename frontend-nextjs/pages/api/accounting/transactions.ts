@@ -1,14 +1,13 @@
 
 import { NextApiRequest, NextApiResponse } from 'next';
-
-const BACKEND_URL = process.env.PYTHON_API_SERVICE_BASE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+import { resolveAccountingBackend } from '../../../lib/accounting-backend';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     const authHeader = req.headers.authorization;
 
     if (req.method === 'GET') {
         try {
-            const response = await fetch(`${BACKEND_URL}/api/ai-accounting/review-queue`, {
+            const response = await fetch(`${resolveAccountingBackend()}/api/ai-accounting/review-queue`, {
                 headers: {
                     ...(authHeader ? { 'Authorization': authHeader } : {}),
                     'Content-Type': 'application/json',
@@ -31,7 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'POST') {
         try {
             const body = req.body;
-            const response = await fetch(`${BACKEND_URL}/api/ai-accounting/transactions`, {
+            const response = await fetch(`${resolveAccountingBackend()}/api/ai-accounting/transactions`, {
                 method: 'POST',
                 headers: {
                     ...(authHeader ? { 'Authorization': authHeader } : {}),
