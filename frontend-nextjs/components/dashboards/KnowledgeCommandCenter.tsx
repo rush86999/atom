@@ -28,7 +28,8 @@ export const KnowledgeCommandCenter: React.FC = () => {
 
     // Unified Search
     const [showSearchResults, setShowSearchResults] = useState(false);
-    const { results: searchResults, isSearching, searchMemory, clearSearch } = useMemorySearch({ tag: 'knowledge' });
+    const { results: searchResults, isSearching, error, searchError: searchErrorMessage, searchMemory, clearSearch } = useMemorySearch({ tag: 'knowledge' });
+    const searchError = error ?? searchErrorMessage;
 
     const [activeType, setActiveType] = useState<string>('all');
     const [activePlatform, setActivePlatform] = useState<string>('all');
@@ -246,6 +247,11 @@ export const KnowledgeCommandCenter: React.FC = () => {
                     </div>
                     {isSearching ? (
                         <div className="flex items-center gap-2 text-muted-foreground"><Clock className="w-4 h-4 animate-spin" /> Searching global intelligence...</div>
+                    ) : searchError ? (
+                        <div role="alert" aria-live="assertive" className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500 dark:text-red-400">
+                            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>{searchError}</span>
+                        </div>
                     ) : searchResults.length > 0 ? (
                         <div className="grid grid-cols-1 gap-4">
                             {searchResults.map((result) => (

@@ -40,8 +40,10 @@ jest.mock('next-auth/react', () => ({
 }));
 
 const searchSpy = jest.fn();
+const clearSearchSpy = jest.fn();
 let searchResults: any[] = [];
 let isSearching = false;
+let searchError: string | null = null;
 
 jest.mock('@/hooks/useLiveCommunication', () => ({
   useLiveCommunication: () => ({ messages: [], isLoading: false, activeProviders: {} }),
@@ -51,7 +53,9 @@ jest.mock('@/hooks/useCommunicationSearch', () => ({
   useCommunicationSearch: () => ({
     results: searchResults,
     isSearching,
+    error: searchError,
     searchMessages: searchSpy,
+    clearSearch: clearSearchSpy,
   }),
 }));
 
@@ -111,6 +115,7 @@ describe('CommunicationCommandCenter', () => {
     jest.clearAllMocks();
     searchResults = [];
     isSearching = false;
+    searchError = null;
     composeOpen = null;
     server.resetHandlers();
     server.use(
@@ -120,7 +125,7 @@ describe('CommunicationCommandCenter', () => {
       rest.get('/api/atom/communication/memory/apps', (req, res, ctx) =>
         res(ctx.status(200), ctx.json(appsPayload))
       ),
-      rest.get('/api/atom/communication/memory/search', (req, res, ctx) =>
+      rest.get('/api/memory/communications/search', (req, res, ctx) =>
         res(ctx.status(200), ctx.json({ success: true, results: [] }))
       )
     );
@@ -248,9 +253,40 @@ describe('CommunicationCommandCenter', () => {
     });
 
     expect(await screen.findByText('No results found in memory.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('clears the search query with the X button', async () => {
+  it('shows an explicit search failure instead of the empty state when the API fails', async () => {
+    searchError = 'Failed to search historical data';
+    render(<CommunicationCommandCenter />);
+    await screen.findByText('Communication Command Center');
+
+    fireEvent.change(screen.getByPlaceholderText('Search memory...'), {
+      target: { value: 'zzz' },
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to search historical data'
+    );
+    expect(screen.queryByText('No results found in memory.')).not.toBeInTheDocument();
+  });
+
+  it('shows the shared network failure message instead of the empty state', async () => {
+    searchError = 'Error searching historical data';
+    render(<CommunicationCommandCenter />);
+    await screen.findByText('Communication Command Center');
+
+    fireEvent.change(screen.getByPlaceholderText('Search memory...'), {
+      target: { value: 'zzz' },
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Error searching historical data'
+    );
+    expect(screen.queryByText('No results found in memory.')).not.toBeInTheDocument();
+  });
+
+  it('clears the search query and pending search with the X button', async () => {
     render(<CommunicationCommandCenter />);
     await screen.findByText('Communication Command Center');
 
@@ -259,8 +295,29 @@ describe('CommunicationCommandCenter', () => {
     expect(await screen.findByText('No results found in memory.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '' }).closest('button')!);
+    expect(clearSearchSpy).toHaveBeenCalledTimes(1);
+    expect(input).toHaveValue('');
     await waitFor(() => {
       expect(screen.queryByText('No results found in memory.')).not.toBeInTheDocument();
+    });
+  });
+
+  it('resets pending search and input when Clear Search is clicked', async () => {
+    searchError = 'Failed to search historical data';
+    render(<CommunicationCommandCenter />);
+    await screen.findByText('Communication Command Center');
+
+    const input = screen.getByPlaceholderText('Search memory...');
+    fireEvent.change(input, { target: { value: 'zzz' } });
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Search' }));
+
+    expect(clearSearchSpy).toHaveBeenCalledTimes(1);
+    expect(input).toHaveValue('');
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Search Results for/i)).not.toBeInTheDocument();
     });
   });
 
