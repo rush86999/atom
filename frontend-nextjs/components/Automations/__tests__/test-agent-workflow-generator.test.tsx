@@ -488,6 +488,43 @@ describe('AgentWorkflowGenerator', () => {
     });
   };
 
+  it.each(['deployed', 'already_deployed'])(
+    'runs a confirmed classifier only after explicit input and click (%s)',
+    async (status) => {
+      fetchSpy.mockResolvedValueOnce(jsonResponse(governanceAgents));
+      fetchSpy.mockResolvedValueOnce(jsonResponse(generatedWorkflow));
+      fetchSpy.mockResolvedValueOnce(jsonResponse({
+        status,
+        workflow_id: 'wf-42',
+        definition_digest: 'digest-42',
+        input_fields: ['message'],
+      }));
+      fetchSpy.mockResolvedValueOnce(jsonResponse({
+        execution_id: 'fictional-execution',
+        workflow_id: 'wf-42',
+        status: 'running',
+      }));
+      render(<AgentWorkflowGenerator />);
+      await generateWorkflow('eng');
+      expect(screen.queryByRole('button', { name: /^run workflow$/i })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /deploy workflow/i }));
+      const run = await screen.findByRole('button', { name: /^run workflow$/i });
+      expect(run).toBeDisabled();
+      const execute = '/api/v1/workflows/workflows/wf-42/execute';
+      expect(fetchSpy.mock.calls.some(([url]) => url === execute)).toBe(false);
+
+      fireEvent.change(screen.getByLabelText('Message to classify'), {
+        target: { value: 'Fictional request\nExact input' },
+      });
+      fireEvent.click(run);
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(execute, expect.objectContaining({
+        method: 'POST', body: JSON.stringify({ message: 'Fictional request\nExact input' }),
+      })));
+      expect(await screen.findByText(/fictional-execution/)).toBeInTheDocument();
+    },
+  );
+
   it('saves a server-confirmed deployment without claiming active or run', async () => {
     const onDeployWorkflow = jest.fn();
     fetchSpy.mockResolvedValueOnce(jsonResponse(governanceAgents));

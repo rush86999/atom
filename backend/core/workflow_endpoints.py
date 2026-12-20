@@ -2071,7 +2071,7 @@ async def deploy_generated_workflow(
     records exactly one durable HITL row and does not write the catalog.
     """
     from core.workflow_blueprint_service import (
-        load_blueprint, register_compiled_workflow,
+        load_blueprint, project_qualified_classifier_graph, register_compiled_workflow,
     )
 
     scope = _caller_scope(user)
@@ -2108,6 +2108,15 @@ async def deploy_generated_workflow(
             "message": "the blueprint is reviewable but not executable",
             "blockers": blockers,
         })
+
+    try:
+        classifier_graph = project_qualified_classifier_graph(view)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={
+            "error": "malformed_generated_entry",
+            "message": "The generated classifier definition is malformed.",
+        }) from exc
+    input_contract = {"input_fields": ["message"]} if classifier_graph is not None else {}
 
     provenance = view.get("provenance") or {}
     recorded_agent = str(
@@ -2179,6 +2188,7 @@ async def deploy_generated_workflow(
             })
         return {
             "status": "already_deployed",
+            **input_contract,
             "workflow_id": workflow_id,
             "definition_digest": stored_digest,
             "execution_mode": view.get("execution_mode") or "one_off",
@@ -2376,6 +2386,7 @@ async def deploy_generated_workflow(
             })
         return {
             "status": "already_deployed",
+            **input_contract,
             "workflow_id": workflow_id,
             "definition_digest": stored_digest,
             "execution_mode": view.get("execution_mode") or "one_off",
@@ -2462,6 +2473,7 @@ async def deploy_generated_workflow(
 
     return {
         "status": "deployed",
+        **input_contract,
         "workflow_id": workflow_id,
         "definition_digest": stored_digest,
         "execution_mode": view.get("execution_mode") or "one_off",
@@ -2897,6 +2909,7 @@ async def execute_with_conductor(
 async def _execute_generated_workflow(
     workflow: Dict[str, Any], *, workflow_id: str,
     input_data: Optional[Dict[str, Any]], user: User, db: Session,
+    background_tasks: BackgroundTasks,
 ) -> "ExecutionResult":
     """Run one generated design through the canonical compiled engine.
 
@@ -2907,7 +2920,7 @@ async def _execute_generated_workflow(
     compiled definition remain mandatory.
     """
     from core.workflow_blueprint_service import (
-        load_blueprint, register_compiled_workflow,
+        load_blueprint, project_qualified_classifier_graph, register_compiled_workflow,
     )
 
     scope = _caller_scope(user)
@@ -2944,6 +2957,30 @@ async def _execute_generated_workflow(
 
     # Same critical-action gate, now over the canonical compiled steps.
     await require_workflow_executor(user, list(view.get("steps") or []))
+
+    try:
+        graph = project_qualified_classifier_graph(view)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={
+            "error": "malformed_generated_entry",
+            "message": "The generated classifier definition is malformed.",
+        }) from exc
+    if graph is not None:
+        message = (input_data or {}).get("message")
+        if not isinstance(message, str) or not message.strip():
+            raise HTTPException(status_code=422, detail={
+                "error": "message_required",
+                "message": "Enter a non-empty message to classify.",
+            })
+        from core.workflow_engine import get_workflow_engine
+
+        execution_id = await get_workflow_engine().start_workflow(
+            graph, input_data, background_tasks, scope=scope)
+        return ExecutionResult(
+            execution_id=execution_id, workflow_id=workflow_id, status="running",
+            started_at=datetime.now().isoformat(), completed_at=None,
+            results=[], errors=[],
+        )
 
     registered = register_compiled_workflow(_compiled_from_view(view))
     if not registered:
@@ -3012,7 +3049,7 @@ async def execute_workflow(
     if _is_canonical_generated_workflow(workflow):
         return await _execute_generated_workflow(
             workflow, workflow_id=workflow_id, input_data=input_data,
-            user=user, db=db)
+            user=user, db=db, background_tasks=background_tasks)
 
     # R81: reject cyclic graphs at execution time (read-path linearization
     # falls back to insertion order, so cycles used to execute anyway).
@@ -4233,7 +4270,7 @@ async def schedule_workflow(
     if not workflow:
         raise HTTPException(status_code=404, detail="Workflow not found")
     if _is_canonical_generated_workflow(workflow):
-        from core.workflow_blueprint_service import load_blueprint
+        from core.workflow_blueprint_service import load_blueprint, project_qualified_classifier_graph
         scope = _caller_scope(user)
         view = load_blueprint(
             db, workflow_id=workflow_id,
@@ -4249,6 +4286,21 @@ async def schedule_workflow(
                 "message": "re-deploy the changed design before scheduling",
             })
         await require_workflow_executor(user, list(view.get("steps") or []))
+        try:
+            graph = project_qualified_classifier_graph(view)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail={
+                "error": "malformed_generated_entry",
+                "message": "The generated classifier definition is malformed.",
+            }) from exc
+        if graph is not None:
+            input_data = schedule_config.get("input_data")
+            message = input_data.get("message") if isinstance(input_data, dict) else None
+            if not isinstance(message, str) or not message.strip():
+                raise HTTPException(status_code=422, detail={
+                    "error": "message_required",
+                    "message": "Enter a non-empty message for this scheduled classifier.",
+                })
     else:
         # Node-based definitions: resolve nodes → steps before gating.
         await require_workflow_executor(user, _resolve_workflow_steps(workflow))

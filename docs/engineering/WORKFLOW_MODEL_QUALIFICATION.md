@@ -20,3 +20,9 @@ python -m core.workflow_qualification_campaign_command \
 Append `--execute` when the preview matches the intended run. The command makes at most one attempt per case, uses the same classifier prompt as the workflow, and checks that the saved target, profile, and provider policy still match. It leaves the workflow paused. After evidence is issued, the original reviewer can select **Check again** in Approvals.
 
 The campaign ID enables exact replay without another set of model calls. An interrupted campaign can remain reserved for operator investigation. Successful passing evidence from this command expires after one day. Use synthetic cases or material that the provider is authorized to receive.
+
+## Run a generated classifier
+
+A generated design can use a single qualified text classifier on its own or after a single scheduled trigger. Review and deploy the design before running it. Supply input as a JSON object with a non-empty `message` string. Scheduled runs use the message supplied with the schedule. Generation and deployment do not start a run. Connected event triggers require a separate workflow binding.
+
+A generated run pauses for evidence and appears in Approvals like a classifier saved in Workflow Builder. Preview the campaign using that execution ID. If the deployment changes while a reviewer is waiting, use the new deployment and its current qualification evidence.

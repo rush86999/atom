@@ -20,6 +20,7 @@ import Head from "next/head";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
 import {
   Select,
@@ -85,6 +86,7 @@ const formatNextRun = (value: string): string => {
 const SchedulePage: React.FC = () => {
   const { toast } = useToast();
   const [workflowId, setWorkflowId] = useState("");
+  const [message, setMessage] = useState("");
   const [triggerType, setTriggerType] = useState<TriggerType>("interval");
   const [intervalMinutes, setIntervalMinutes] = useState("30");
   const [cronExpr, setCronExpr] = useState("*/5 * * * *");
@@ -151,12 +153,19 @@ const SchedulePage: React.FC = () => {
           body: JSON.stringify({
             trigger_type: triggerType,
             trigger_config,
+            ...(message.trim() ? { input_data: { message } } : {}),
           }),
         }
       );
       if (!res.ok) {
-        const detail = await res.json().catch(() => ({}));
-        throw new Error(detail?.detail || `HTTP ${res.status}`);
+        const payload = await res.json().catch(() => ({}));
+        const detail = payload?.detail;
+        const description = typeof detail === "string" ? detail : detail?.message;
+        throw new Error(
+          typeof description === "string" && description.trim()
+            ? description
+            : `HTTP ${res.status}`
+        );
       }
       const data = await res.json();
       toast({
@@ -262,6 +271,20 @@ const SchedulePage: React.FC = () => {
               </p>
             </div>
           )}
+
+          <div className="space-y-2">
+            <Label htmlFor="classifier-message">Message to classify</Label>
+            <Textarea
+              id="classifier-message"
+              rows={3}
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              aria-describedby="classifier-message-help"
+            />
+            <p id="classifier-message-help" className="text-xs text-muted-foreground">
+              Required for text classifiers. This message is saved with the schedule.
+            </p>
+          </div>
 
           <div className="flex justify-end">
             <Button type="submit" disabled={submitting}>

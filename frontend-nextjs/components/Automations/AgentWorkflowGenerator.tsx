@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useId, useRef } from 'react';
 import {
     Sparkles, Zap, MessageSquare, Play, Copy, Edit2,
     CheckCircle, Clock, User, Bot, ArrowRight, RefreshCw,
@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -58,6 +60,12 @@ interface Workflow {
     requiresApproval: boolean;
     definitionDigest?: string;
     executionMode?: string;
+}
+
+interface ManualRunReceipt {
+    workflow: Workflow;
+    executionId: string;
+    status: string;
 }
 
 const MATURITY_CONFIG: Record<AgentMaturityLevel, { label: string; icon: any; color: string }> = {
@@ -171,6 +179,30 @@ const mapBackendWorkflowToUI = (backendWf: any): Workflow => {
     };
 };
 
+type JsonObject = Record<string, unknown>;
+
+const isJsonObject = (value: unknown): value is JsonObject =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isQualifiedManualRunResult = (data: unknown): boolean => {
+    if (!isJsonObject(data)) return false;
+    return (data.status === 'deployed' || data.status === 'already_deployed')
+        && Array.isArray(data.input_fields)
+        && data.input_fields.length === 1
+        && data.input_fields[0] === 'message';
+};
+
+const getApiErrorMessage = (data: unknown): string | null => {
+    if (!isJsonObject(data)) return null;
+    const { detail, message } = data;
+    if (isJsonObject(detail) && typeof detail.message === 'string' && detail.message.trim()) {
+        return detail.message;
+    }
+    if (typeof detail === 'string' && detail.trim()) return detail;
+    if (typeof message === 'string' && message.trim()) return message;
+    return null;
+};
+
 interface AgentWorkflowGeneratorProps {
     onDeployWorkflow?: (workflow: Workflow, result?: any) => void;
     onWorkflowGenerated?: (workflow: Workflow) => void;
@@ -186,6 +218,33 @@ const AgentWorkflowGenerator: React.FC<AgentWorkflowGeneratorProps> = ({ onDeplo
     const [generatedWorkflow, setGeneratedWorkflow] = useState<Workflow | null>(null);
     const [isGenerating, setIsGenerating] = useState(false);
     const [isDeploying, setIsDeploying] = useState(false);
+    const [manualRunTarget, setManualRunTarget] = useState<Workflow | null>(null);
+    const [runDraft, setRunDraft] = useState('');
+    const [runReceipt, setRunReceipt] = useState<ManualRunReceipt | null>(null);
+    const [isRunning, setIsRunning] = useState(false);
+    const currentWorkflowRef = useRef<Workflow | null>(generatedWorkflow);
+    const runInFlightRef = useRef(false);
+    const runRequestRef = useRef(0);
+    const runInputId = useId();
+
+    const resetManualRun = useCallback(() => {
+        runRequestRef.current += 1;
+        runInFlightRef.current = false;
+        setIsRunning(false);
+        setRunDraft('');
+        setRunReceipt(null);
+    }, []);
+
+    useEffect(() => {
+        currentWorkflowRef.current = generatedWorkflow;
+        setManualRunTarget(null);
+        resetManualRun();
+    }, [generatedWorkflow, resetManualRun]);
+
+    const canRunManually = generatedWorkflow !== null && manualRunTarget === generatedWorkflow;
+    const visibleRunReceipt = canRunManually && runReceipt?.workflow === generatedWorkflow
+        ? runReceipt
+        : null;
 
     // Governance State
     const [loadingGovernance, setLoadingGovernance] = useState(false);
@@ -375,6 +434,10 @@ const AgentWorkflowGenerator: React.FC<AgentWorkflowGeneratorProps> = ({ onDeplo
         }
 
         setIsDeploying(true);
+        if (currentWorkflowRef.current === generatedWorkflow) {
+            setManualRunTarget(null);
+            resetManualRun();
+        }
         try {
             // The server owns authority, scope, digest and approval binding.
             // This call saves the design; it never runs or schedules it.
@@ -412,6 +475,15 @@ const AgentWorkflowGenerator: React.FC<AgentWorkflowGeneratorProps> = ({ onDeplo
             }
 
             if (data.status === 'deployed' || data.status === 'already_deployed') {
+                if (currentWorkflowRef.current === generatedWorkflow) {
+                    setManualRunTarget(
+                        isQualifiedManualRunResult(data)
+                            && data.workflow_id === generatedWorkflow.id
+                            && data.definition_digest === generatedWorkflow.definitionDigest
+                            ? generatedWorkflow
+                            : null
+                    );
+                }
                 const message = data.status === 'already_deployed'
                     ? `"${workflowName}" is already saved in My Workflows and can be run manually. No new run or schedule was started.`
                     : `Saved "${workflowName}" to My Workflows. It is manually runnable now; it is not active, and no run or schedule was started.`;
@@ -450,6 +522,76 @@ const AgentWorkflowGenerator: React.FC<AgentWorkflowGeneratorProps> = ({ onDeplo
             });
         } finally {
             setIsDeploying(false);
+        }
+    };
+
+    const handleRunWorkflow = async () => {
+        if (runInFlightRef.current) return;
+
+        const workflow = generatedWorkflow;
+        const message = runDraft;
+        if (!workflow || manualRunTarget !== workflow || !message.trim()) return;
+
+        runInFlightRef.current = true;
+        setIsRunning(true);
+        setRunReceipt(null);
+        const requestId = ++runRequestRef.current;
+
+        const isCurrentRequest = () =>
+            runRequestRef.current === requestId && currentWorkflowRef.current === workflow;
+
+        try {
+            const response = await fetch(
+                `/api/v1/workflows/workflows/${encodeURIComponent(workflow.id)}/execute`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message }),
+                }
+            );
+            const data: unknown = await response.json().catch(() => null);
+            if (!isCurrentRequest()) return;
+
+            if (!response.ok) {
+                toast({
+                    title: 'Run not confirmed',
+                    description: getApiErrorMessage(data) ?? `The server returned HTTP ${response.status}.`,
+                    variant: 'destructive',
+                });
+                return;
+            }
+
+            const executionId = isJsonObject(data) && typeof data.execution_id === 'string'
+                ? data.execution_id.trim()
+                : '';
+            const status = isJsonObject(data) && typeof data.status === 'string'
+                ? data.status.trim()
+                : '';
+            if (!executionId || !status) {
+                toast({
+                    title: 'Run not confirmed',
+                    description: !executionId
+                        ? 'The server returned no durable execution ID, so the run cannot be confirmed.'
+                        : 'The server returned no execution status, so the run cannot be confirmed.',
+                    variant: 'destructive',
+                });
+                return;
+            }
+
+            setRunDraft('');
+            setRunReceipt({ workflow, executionId, status });
+        } catch {
+            if (!isCurrentRequest()) return;
+            toast({
+                title: 'Run not confirmed',
+                description: 'The server could not be reached, so the run cannot be confirmed.',
+                variant: 'destructive',
+            });
+        } finally {
+            if (runRequestRef.current === requestId) {
+                runInFlightRef.current = false;
+                setIsRunning(false);
+            }
         }
     };
 
@@ -716,6 +858,48 @@ const AgentWorkflowGenerator: React.FC<AgentWorkflowGeneratorProps> = ({ onDeplo
                                                     Deploy saves the design to My Workflows. Running and scheduling are separate
                                                     actions; approval may be required.
                                                 </p>
+
+                                                {canRunManually && (
+                                                    <div className="mt-4 space-y-2 border-t pt-4">
+                                                        <Label htmlFor={runInputId}>Message to classify</Label>
+                                                        <Textarea
+                                                            id={runInputId}
+                                                            value={runDraft}
+                                                            onChange={(e) => setRunDraft(e.target.value)}
+                                                            rows={3}
+                                                            disabled={isRunning}
+                                                        />
+                                                        <Button
+                                                            onClick={handleRunWorkflow}
+                                                            disabled={isRunning || !runDraft.trim()}
+                                                            className="w-full"
+                                                        >
+                                                            {isRunning ? (
+                                                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                                            ) : (
+                                                                <Play className="w-4 h-4 mr-2" />
+                                                            )}
+                                                            Run workflow
+                                                        </Button>
+                                                        {visibleRunReceipt && (
+                                                            <div
+                                                                role="status"
+                                                                className="rounded-md border bg-muted p-3 text-xs text-foreground"
+                                                            >
+                                                                <div className="font-semibold">Run receipt</div>
+                                                                <div className="mt-1 break-all">
+                                                                    Execution ID: <code>{visibleRunReceipt.executionId}</code>
+                                                                </div>
+                                                                <div>Status: {visibleRunReceipt.status}</div>
+                                                                {visibleRunReceipt.status.toLowerCase() === 'running' && (
+                                                                    <p className="mt-1 text-muted-foreground">
+                                                                        Run started. If it needs model evidence, it will appear in Approvals.
+                                                                    </p>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
                                             </CardContent>
                                         </Card>
                                     )}

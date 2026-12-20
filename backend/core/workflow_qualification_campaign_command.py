@@ -1,7 +1,6 @@
 """Preview or explicitly run a qualification campaign for a paused execution."""
 import argparse
 import asyncio
-from copy import deepcopy
 import json
 from pathlib import Path
 import sys
@@ -50,9 +49,13 @@ async def _prepare(execution_id):
             rows = [row for row in load_workflows_strict() if (row.get("id") or row.get("workflow_id")) == workflow_id]
         except WorkflowStoreUnreadable:
             return None
-        if len(rows) != 1 or rows[0].get("_template_catalog") or _workflow_revision(rows[0]) != digest:
+        if len(rows) != 1 or rows[0].get("_template_catalog"):
             return None
-        workflow = deepcopy(rows[0])
+        from core.workflow_qualification_recheck_service import resolve_qualification_catalog_graph
+
+        workflow = resolve_qualification_catalog_graph(rows[0], identity)
+        if workflow is None or _workflow_revision(workflow) != digest:
+            return None
     steps = [step for step in _resolve_workflow_steps(workflow) if step.get("id") == step_id]
     if len(steps) != 1:
         return None

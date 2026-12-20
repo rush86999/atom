@@ -155,6 +155,44 @@ describe("SchedulePage", () => {
     );
   });
 
+  it("saves the exact classifier message as schedule input", async () => {
+    render(<SchedulePage />);
+    await screen.findByText("Daily report");
+    fireEvent.change(screen.getByLabelText(/workflow id/i), { target: { value: "wf_classifier" } });
+    fireEvent.change(screen.getByLabelText("Message to classify"), {
+      target: { value: "Fictional billing request\nFollow-up context" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /schedule workflow/i }));
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledWith(
+      `${API_BASE}/api/v1/workflows/workflows/wf_classifier/schedule`,
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          trigger_type: "interval",
+          trigger_config: { minutes: 30 },
+          input_data: { message: "Fictional billing request\nFollow-up context" },
+        }),
+      })
+    ));
+  });
+
+  it("shows a typed scheduling error as user-facing text", async () => {
+    const description = "Enter a non-empty message for this scheduled classifier.";
+    mockFetch.mockImplementation((url: string) => Promise.resolve(
+      url.includes("/scheduler/jobs")
+        ? okResponse(JOBS)
+        : errResponse(422, { detail: { error: "message_required", message: description } })
+    ));
+    render(<SchedulePage />);
+    await screen.findByText("Daily report");
+    fireEvent.change(screen.getByLabelText(/workflow id/i), { target: { value: "wf_classifier" } });
+    fireEvent.click(screen.getByRole("button", { name: /schedule workflow/i }));
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Scheduling failed", description, variant: "error" })
+    ));
+  });
+
   it("clamps the interval minutes to at least 1", async () => {
     render(<SchedulePage />);
     await waitFor(() => expect(screen.getByText("Daily report")).toBeInTheDocument());

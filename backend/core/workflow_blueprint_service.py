@@ -184,6 +184,84 @@ def load_blueprint(
     return _public_view(workflow, configuration)
 
 
+def _has_typed_classifier(compiled: Dict[str, Any]) -> bool:
+    return any(
+        isinstance(step, dict) and step.get("step_type") == "ai_classify_text"
+        for step in compiled.get("steps") or []
+    )
+
+
+def project_qualified_classifier_graph(view: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Map a digest-verified canonical plan to the existing runner's graph."""
+    if not _has_typed_classifier(view):
+        return None
+
+    from core.workflow_engine import _validate_classify_text_categories
+
+    steps = view["steps"]
+    if not isinstance(steps, list) or not all(isinstance(step, dict) for step in steps):
+        raise ValueError("qualified classifier steps must be objects")
+    if not isinstance(view.get("workflow_id"), str) or not view["workflow_id"]:
+        raise ValueError("qualified classifier requires a workflow ID")
+    classifier = steps[-1]
+    step_id = classifier.get("step_id")
+    if (
+        classifier.get("step_type") != "ai_classify_text"
+        or not isinstance(step_id, str)
+        or not step_id
+        or classifier.get("next_steps") != []
+    ):
+        raise ValueError("typed classifier must be the final step")
+
+    if view.get("execution_mode") == "recurring_automation":
+        trigger = steps[0]
+        schedule = (trigger.get("parameters") or {}).get("schedule")
+        if (
+            len(steps) != 2
+            or trigger.get("step_type") != "trigger"
+            or trigger.get("step_id") != view.get("start_step")
+            or trigger.get("next_steps") != [step_id]
+            or not isinstance(schedule, str)
+            or not schedule.strip()
+        ):
+            raise ValueError("recurring classifier requires one preceding schedule")
+    elif (
+        view.get("execution_mode") != "one_off"
+        or len(steps) != 1
+        or view.get("start_step") != step_id
+    ):
+        raise ValueError("one-off classifier requires one start step")
+
+    params = classifier.get("parameters")
+    if not isinstance(params, dict) or set(params) != {
+        "service", "action", "require_qualified_model", "categories",
+    }:
+        raise ValueError("malformed typed classifier parameters")
+    if (
+        params["service"] != "ai" or params["action"] != "classify_text"
+        or params["require_qualified_model"] is not True
+        or not isinstance(params["categories"], list)
+    ):
+        raise ValueError("malformed classifier action contract")
+    categories, error = _validate_classify_text_categories(params["categories"])
+    if error:
+        raise ValueError("invalid classifier categories")
+
+    return {
+        "id": view["workflow_id"],
+        "name": view.get("architecture_name") or "Generated classifier",
+        "canonical_definition_digest": view.get("definition_digest"),
+        "nodes": [{
+            "id": step_id, "type": "action", "title": classifier.get("description") or step_id,
+            "config": {
+                "service": "ai", "action": "classify_text", "require_qualified_model": True,
+                "parameters": {"text": "${input.message}", "categories": categories},
+            },
+        }],
+        "connections": [],
+    }
+
+
 def register_compiled_workflow(compiled: Dict[str, Any]) -> bool:
     """Register a manual-execution definition without activating triggers.
 
@@ -191,6 +269,8 @@ def register_compiled_workflow(compiled: Dict[str, Any]) -> bool:
     orchestrator entry intentionally carries no triggers, so generating a
     recurring blueprint cannot activate it.
     """
+    if _has_typed_classifier(compiled):
+        return False
     if not compiled.get("execution_ready", True):
         logger.info(
             "workflow blueprint %s is a reviewable design but is not "

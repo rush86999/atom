@@ -222,6 +222,29 @@ def _step_type(node_type: str) -> str:
     return "business_agent_execution"
 
 
+def _qualified_classifier_config(node: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize only the typed classifier configuration; runtime owns text."""
+    from core.workflow_engine import _validate_classify_text_categories
+
+    metadata = node["metadata"]
+    if node.get("capability_required") or set(metadata) != {
+        "require_qualified_model", "categories",
+    }:
+        raise BlueprintValidationError(
+            "workflow_qualification_unsupported",
+            f"node {node['id']!r} may provide only classifier categories and qualification.")
+    categories = metadata["categories"]
+    normalized, error = _validate_classify_text_categories(categories)
+    if not isinstance(categories, list) or error:
+        raise BlueprintValidationError(
+            "workflow_classifier_categories_invalid",
+            error or "classifier categories must be a list")
+    return {
+        "service": "ai", "action": "classify_text",
+        "require_qualified_model": True, "categories": normalized,
+    }
+
+
 def _approval_node(
     node: Dict[str, Any], *, workflow_id: str = "",
 ) -> Dict[str, Any]:
@@ -283,19 +306,24 @@ def compile_blueprint(
 
     nodes = [node.model_dump() for node in draft.nodes]
     # Reference and authority validation happens before any registration.
+    classifier_configs: Dict[str, Dict[str, Any]] = {}
     for node in nodes:
         qualification = node["metadata"].get("require_qualified_model", False)
         if not isinstance(qualification, bool):
             raise BlueprintValidationError(
                 "workflow_qualification_invalid",
                 f"node {node['id']!r} must set require_qualified_model to a boolean")
-        if qualification:
-            raise BlueprintValidationError(
-                "workflow_qualification_unsupported",
-                f"node {node['id']!r} requires a qualified model. Generated "
-                "workflows cannot run with this requirement. Use the workflow "
-                "builder to configure a qualified classification step.")
         action = node.get("action") or {}
+        if qualification:
+            if node["type"] != "agent" or action != {
+                "kind": "compute", "service": "ai", "action": "classify_text",
+            }:
+                raise BlueprintValidationError(
+                    "workflow_qualification_unsupported",
+                    f"node {node['id']!r} requires a qualified model but does "
+                    "not declare a supported classifier action.")
+            classifier_configs[node["id"]] = _qualified_classifier_config(node)
+            continue
         kind = str(action.get("kind") or "").strip().lower()
         service = str(action.get("service") or "").strip().lower()
         action_name = str(action.get("action") or "").strip().lower()
@@ -353,6 +381,21 @@ def compile_blueprint(
             "workflow_trigger_start",
             "the trigger node must be the workflow start node")
 
+    if classifier_configs:
+        expected_nodes = 2 if mode == "recurring_automation" else 1
+        if len(classifier_configs) != 1 or len(nodes) != expected_nodes or draft.required_integrations:
+            raise BlueprintValidationError(
+                "workflow_qualification_unsupported",
+                "A generated qualified classifier can only run alone or after "
+                "one recurring trigger, without additional integrations.")
+        if mode == "recurring_automation":
+            schedule = triggers[0]["metadata"].get("schedule")
+            if not isinstance(schedule, str) or not schedule.strip():
+                raise BlueprintValidationError(
+                    "workflow_qualification_unsupported",
+                    "Select a schedule for the generated qualified classifier. "
+                    "Connected event triggers require an explicit workflow binding.")
+
     # A trigger is a design-time start marker. Any model-supplied action on it
     # is not an executable effect and must not create a spurious HITL gate.
     for node in nodes:
@@ -398,6 +441,14 @@ def compile_blueprint(
 
     steps: List[Dict[str, Any]] = []
     for node in compiled_nodes:
+        if node["id"] in classifier_configs:
+            steps.append({
+                "step_id": node["id"], "step_type": "ai_classify_text",
+                "description": node["name"],
+                "parameters": classifier_configs[node["id"]],
+                "next_steps": list(adjacency.get(node["id"]) or []),
+            })
+            continue
         safe_metadata = {
             key: value for key, value in (node.get("metadata") or {}).items()
             if str(key) in ALLOWED_METADATA_KEYS

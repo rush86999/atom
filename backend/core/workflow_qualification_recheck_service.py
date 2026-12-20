@@ -18,6 +18,37 @@ from core.workflow_qualification_recheck_entry import read_approved_recheck
 from core.workflow_qualification_stored_selection import select_workflow_evidence
 
 
+def resolve_qualification_catalog_graph(row, scope):
+    """Reload canonical generated SQL material for both review and campaigns."""
+    from core.workflow_blueprint_service import load_blueprint, project_qualified_classifier_graph
+    from core.workflow_endpoints import _is_canonical_generated_workflow, _recompute_definition_digest
+
+    if not _is_canonical_generated_workflow(row):
+        return deepcopy(row)
+    deployment = row["deployment"]
+    workflow_id = row.get("id") or row.get("workflow_id")
+    if (
+        deployment.get("canonical_workflow_id") != workflow_id
+        or deployment.get("tenant_id") != scope["tenant_id"]
+        or deployment.get("workspace_id") != scope["workspace_id"]
+    ):
+        return None
+    with get_db_session() as db:
+        view = load_blueprint(
+            db, workflow_id=workflow_id, tenant_id=scope["tenant_id"],
+            workspace_id=scope["workspace_id"],
+        )
+    if not view or view.get("execution_ready") is not True:
+        return None
+    digest = view.get("definition_digest")
+    if not digest or digest != deployment.get("definition_digest") or digest != _recompute_definition_digest(view):
+        return None
+    try:
+        return project_qualified_classifier_graph(view)
+    except ValueError:
+        return None
+
+
 async def request_workflow_recheck(approval_id, reviewer_id):
     from core.workflow_endpoints import (
         WorkflowStoreUnreadable, _resolve_workflow_steps, _workflow_revision, load_workflows_strict,
@@ -58,10 +89,12 @@ async def request_workflow_recheck(approval_id, reviewer_id):
                 return None
             if len(rows) != 1 or rows[0].get("_template_catalog"):
                 return None
-            digest = _workflow_revision(rows[0])
+            workflow = resolve_qualification_catalog_graph(rows[0], state["scope"])
+            if workflow is None:
+                return None
+            digest = _workflow_revision(workflow)
             if digest != state["definition_digest"]:
                 return None
-            workflow = deepcopy(rows[0])
             workflow.setdefault("id", state["workflow_id"])
             normalized = workflow
         steps = [step for step in _resolve_workflow_steps(normalized) if step.get("id") == state["step_id"]]
