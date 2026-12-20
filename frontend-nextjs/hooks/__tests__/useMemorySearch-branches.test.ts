@@ -1,12 +1,15 @@
 /**
  * useMemorySearch Branch Coverage Tests (wave 119)
  *
- * Closes the remaining gaps in useMemorySearch.ts:
- * - `res.ok` false branch (toast "Failed to search historical data")
- * - `data.success`/`data.results` falsy branch (clears results)
+ * Covers the communications search contract:
+ * - only a valid `{ success: true, results: [...] }` reply succeeds; a valid
+ *   empty results array is the only path to the empty state
+ * - non-ok HTTP responses and malformed 2xx replies set an independent error
+ *   state and clear stale results
  * - stale-response guard: out-of-order fetch must not overwrite newer results
  *   (requestIdRef token, BUG-040), including the finally-block isSearching
  *   guard
+ * - clearSearch invalidates in-flight requests and resets state
  */
 
 import { renderHook, act } from '@testing-library/react';
@@ -27,7 +30,46 @@ describe('useMemorySearch - Branch Coverage', () => {
     jest.clearAllMocks();
   });
 
-  test('clears results when response has success but no results', async () => {
+  test('uses the communications search endpoint with query, tag, app_id and limit', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ success: true, results: [] }),
+    });
+
+    const { result } = renderHook(() =>
+      useMemorySearch({ tag: 'finance', appId: 'app-123', limit: 30 })
+    );
+
+    await act(async () => {
+      await result.current.searchMemory('test query');
+    });
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      '/api/memory/communications/search?query=test%20query&limit=30&tag=finance&app_id=app-123'
+    );
+  });
+
+  test('valid successful empty reply produces empty results without an error', async () => {
+    const { toast } = require('sonner');
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ success: true, results: [] }),
+    });
+
+    const { result } = renderHook(() => useMemorySearch());
+
+    await act(async () => {
+      await result.current.searchMemory('test');
+    });
+
+    expect(result.current.results).toEqual([]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.isSearching).toBe(false);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  test('success without a results array is an error, not an empty state', async () => {
+    const { toast } = require('sonner');
     mockFetch.mockResolvedValueOnce({
       ok: true,
       json: async () => ({ success: true }),
@@ -40,32 +82,62 @@ describe('useMemorySearch - Branch Coverage', () => {
     });
 
     expect(result.current.results).toEqual([]);
+    expect(result.current.error).toBe('Failed to search historical data');
+    expect(result.current.isSearching).toBe(false);
+    expect(toast.error).toHaveBeenCalledWith('Failed to search historical data');
   });
 
-  test('clears results when response success is false', async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ success: false, results: [{ id: 'x' }] }),
-    });
+  test('success:false clears stale results and sets an error', async () => {
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          results: [{ id: 'stale-result' }],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ success: false, results: [{ id: 'x' }] }),
+      });
 
     const { result } = renderHook(() => useMemorySearch());
+
+    await act(async () => {
+      await result.current.searchMemory('first');
+    });
+    expect(result.current.results).toEqual([{ id: 'stale-result' }]);
 
     await act(async () => {
       await result.current.searchMemory('test');
     });
 
     expect(result.current.results).toEqual([]);
+    expect(result.current.error).toBe('Failed to search historical data');
   });
 
-  test('shows "failed" toast on non-ok HTTP response', async () => {
+  test('shows "failed" toast and error state on non-ok HTTP response', async () => {
     const { toast } = require('sonner');
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 500,
-      json: async () => ({}),
-    });
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          results: [{ id: 'stale-result' }],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: async () => ({}),
+      });
 
     const { result } = renderHook(() => useMemorySearch());
+
+    await act(async () => {
+      await result.current.searchMemory('first');
+    });
+    expect(result.current.results).toEqual([{ id: 'stale-result' }]);
 
     await act(async () => {
       await result.current.searchMemory('test');
@@ -73,6 +145,7 @@ describe('useMemorySearch - Branch Coverage', () => {
 
     expect(toast.error).toHaveBeenCalledWith('Failed to search historical data');
     expect(result.current.results).toEqual([]);
+    expect(result.current.error).toBe('Failed to search historical data');
     expect(result.current.isSearching).toBe(false);
   });
 
@@ -161,7 +234,7 @@ describe('useMemorySearch - Branch Coverage', () => {
     expect(result.current.isSearching).toBe(false);
   });
 
-  test('stale request failure does not clear newer results or toast', async () => {
+  test('stale request failure does not clear newer results, toast, or set error', async () => {
     const { toast } = require('sonner');
     let rejectFirst: (v: any) => void;
     const firstResponse = new Promise<any>((_, rej) => {
@@ -194,6 +267,7 @@ describe('useMemorySearch - Branch Coverage', () => {
     });
 
     expect(result.current.results).toEqual([{ id: 'fresh-result' }]);
+    expect(result.current.error).toBeNull();
     expect(toast.error).not.toHaveBeenCalledWith(
       'Error searching historical data'
     );
@@ -236,6 +310,101 @@ describe('useMemorySearch - Branch Coverage', () => {
     });
 
     expect(result.current.results).toEqual([{ id: 'second' }]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.isSearching).toBe(false);
+  });
+
+  test('clearSearch invalidates a pending success so it cannot populate results', async () => {
+    const { toast } = require('sonner');
+    let resolvePending: (v: any) => void;
+    const pendingResponse = new Promise<any>(res => {
+      resolvePending = res;
+    });
+    mockFetch.mockReturnValueOnce(pendingResponse);
+
+    const { result } = renderHook(() => useMemorySearch());
+
+    let pendingSearch: Promise<void>;
+    await act(async () => {
+      pendingSearch = result.current.searchMemory('pending');
+    });
+    expect(result.current.isSearching).toBe(true);
+
+    act(() => {
+      result.current.clearSearch();
+    });
+
+    expect(result.current.results).toEqual([]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.isSearching).toBe(false);
+
+    await act(async () => {
+      resolvePending!({
+        ok: true,
+        json: async () => ({
+          success: true,
+          results: [{ id: 'late-result' }],
+        }),
+      });
+      await pendingSearch;
+    });
+
+    expect(result.current.results).toEqual([]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.isSearching).toBe(false);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  test('clearSearch invalidates a pending failure so it cannot set an error', async () => {
+    const { toast } = require('sonner');
+    let rejectPending: (v: any) => void;
+    const pendingResponse = new Promise<any>((_, rej) => {
+      rejectPending = rej;
+    });
+    mockFetch.mockReturnValueOnce(pendingResponse);
+
+    const { result } = renderHook(() => useMemorySearch());
+
+    let pendingSearch: Promise<void>;
+    await act(async () => {
+      pendingSearch = result.current.searchMemory('pending');
+    });
+
+    act(() => {
+      result.current.clearSearch();
+    });
+
+    await act(async () => {
+      rejectPending!(new Error('late network error'));
+      await pendingSearch;
+    });
+
+    expect(result.current.results).toEqual([]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.isSearching).toBe(false);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  test('clearSearch resets an existing error state', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => ({ detail: 'Unauthorized' }),
+    });
+
+    const { result } = renderHook(() => useMemorySearch());
+
+    await act(async () => {
+      await result.current.searchMemory('test');
+    });
+    expect(result.current.error).toBe('Failed to search historical data');
+
+    act(() => {
+      result.current.clearSearch();
+    });
+
+    expect(result.current.results).toEqual([]);
+    expect(result.current.error).toBeNull();
     expect(result.current.isSearching).toBe(false);
   });
 });

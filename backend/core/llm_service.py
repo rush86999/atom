@@ -988,7 +988,16 @@ class LLMService:
             IDENTITY_CONFLICT,
             IDENTITY_MISSING,
             IDENTITY_VERIFIED,
+            is_concrete_model_build,
         )
+
+        response_model_build = outcome_sink.get("response_model_build")
+        if not (
+            outcome_written
+            and outcome_sink.get("response_model_identity") == IDENTITY_VERIFIED
+            and is_concrete_model_build(response_model_build)
+        ):
+            response_model_build = None
 
         return {
             "success": True,
@@ -1015,6 +1024,14 @@ class LLMService:
                         IDENTITY_CONFLICT,
                     )
                 )
+                else {}
+            ),
+            # Optional concrete build echo from the same accepted transport,
+            # exposed only for a verified, written outcome. Missing, conflict
+            # and alias identities leave the key absent.
+            **(
+                {"response_model_build": response_model_build}
+                if response_model_build is not None
                 else {}
             ),
             # Provider-native stop reason for THIS call ("stop", "length",

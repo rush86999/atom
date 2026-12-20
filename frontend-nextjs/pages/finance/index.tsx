@@ -123,14 +123,14 @@ const FinancePage = () => {
     };
     return (
         <div className="space-y-6">
-            <div className="flex justify-between items-center">
-                <div>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
                     <h1 className="text-3xl font-bold tracking-tight">Finance</h1>
                     <p className="text-muted-foreground">
                         Manage your finances, track expenses, and handle invoices.
                     </p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                     <Button variant="outline" onClick={handleExportCSV} disabled={isExporting}>
                         {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
                         Export
@@ -202,7 +202,7 @@ const FinancePage = () => {
             </div>
 
             <Tabs defaultValue="overview" className="space-y-4">
-                <TabsList>
+                <TabsList className="inline-flex h-auto max-w-full flex-wrap justify-start gap-y-1">
                     <TabsTrigger value="overview">Overview</TabsTrigger>
                     <TabsTrigger value="transactions">Transactions</TabsTrigger>
                     <TabsTrigger value="budget">Budgeting</TabsTrigger>

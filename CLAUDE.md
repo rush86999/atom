@@ -356,6 +356,8 @@ ATOM_SKILL_INJECTION_ENABLED=true        # prompt-time skill auto-injection (C)
 ATOM_TOOL_CACHE_ENABLED=true             # read-only tool-result memoization (H)
 ATOM_TOOL_CACHE_TTL=30                   # cache TTL seconds (H)
 
+```
+
 ## Tool Planner Routing & Evidence Stack (Sep 13–15 2026)
 
 `core/chat_tool_planner.py` + `integrations/chat_orchestrator.py`: the
@@ -373,6 +375,7 @@ Deterministic extractors gate; the LLM decides; deterministic floors
 correct when evidence contradicts the choice. Full design, invariants and
 test batteries: `docs/architecture/TOOL_PLANNER_ROUTING.md`.
 
+```bash
 # Chat turn latency budget (R90, Sep 10 2026) — MUST stay below the chat
 # surface's client timeout (frontend-nextjs hooks/chat/useChatInterface.ts
 # sends timeout: 120000). Bounds the ENTIRE reply leg (stream attempt +
@@ -549,26 +552,33 @@ curl -X POST http://localhost:8000/api/auth/login -H "Content-Type: application/
   -d '{"username":"admin@example.com","password":"<from-file>"}'
 
 # Daemon / Health
-atom-os daemon | status | stop | execute <command>
+atom-os status
+# atom-os daemon
+# atom-os stop
+# atom-os execute --help
 curl http://localhost:8000/health/live    # /health/ready, /health/metrics
-
-# Canvas state (browser console)
-window.atom.canvas.getState('canvas-id') / window.atom.canvas.getAllStates()
 
 # Cognitive tiers / GraphRAG / Intent + Fleet
 python -c "from core.llm.cognitive_tier_system import CognitiveClassifier; print(CognitiveClassifier().classify('hello'))"
-curl -X POST "/api/v1/graph/search/local" -d '{"query": "Project Alpha", "depth": 2}'
-curl -X POST "/api/v1/agent/route" -d '{"request": "Analyze sales data"}'
 
 # Playwright / DB / Git / Logs
 playwright install chromium
-alembic upgrade head
-git status | add . | commit -m "feat: ..." | push origin main
+git status
 tail -f logs/atom.log
 
 # E2E / Personal Edition
-cd backend/tests/e2e_ui && ./scripts/start-e2e-env.sh && pytest backend/tests/e2e_ui/ -v -n 4
-docker-compose -f docker-compose-personal.yml up -d | logs -f | down
+./scripts/start-e2e-env.sh && pytest backend/tests/e2e_ui/ -v -n 4
+# docker compose -f docker-compose-personal.yml up -d
+# docker compose -f docker-compose-personal.yml logs -f
+# docker compose -f docker-compose-personal.yml down
+```
+
+For PostgreSQL setup and migration — including the separate empty-database and existing-database paths and multiple heads — see the [Deployment Runbook](docs/deployment/DEPLOYMENT_RUNBOOK.md).
+
+```javascript
+// Canvas state (browser console)
+window.atom.canvas.getState('canvas-id')
+window.atom.canvas.getAllStates()
 ```
 
 ---

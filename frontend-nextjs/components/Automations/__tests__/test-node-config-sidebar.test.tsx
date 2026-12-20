@@ -34,6 +34,7 @@ import userEvent from '@testing-library/user-event';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import NodeConfigSidebar from '../NodeConfigSidebar';
+import { apiClient } from '@/lib/api-client';
 
 jest.mock('@/components/ui/use-toast', () => {
   const mockToast = jest.fn();
@@ -1186,5 +1187,734 @@ describe('NodeConfigSidebar', () => {
       ).toBeGreaterThan(metadataCalls);
     });
     expect(fetchSpy).toHaveBeenCalledWith('/api/v1/external-integrations/gmail');
+  });
+
+  describe('native Atom Tables > Create Row', () => {
+    const workspaceTablesPayload = [
+      {
+        id: 'tbl_customers',
+        name: 'Customers',
+        description: 'Customer records',
+        columns: [
+          { id: 'col_name', name: 'Full name', column_type: 'text', required: true, position: 0 },
+          { id: 'col_age', name: 'Age', column_type: 'number', required: false, position: 1 },
+          { id: 'col_active', name: 'Active', column_type: 'checkbox', required: false, position: 2 },
+          { id: 'col_status', name: 'Status', column_type: 'select', required: false, options: ['New', 'Qualified'], position: 3 },
+          { id: 'col_joined', name: 'Joined', column_type: 'date', required: false, position: 4 },
+        ],
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-02T00:00:00Z',
+      },
+      {
+        id: 'tbl_orders',
+        name: 'Orders',
+        description: 'Order records',
+        columns: [
+          { id: 'col_total', name: 'Total', column_type: 'number', required: false, position: 0 },
+          { id: 'col_note', name: 'Note', column_type: 'text', required: false, position: 1 },
+        ],
+        created_at: '2026-01-03T00:00:00Z',
+        updated_at: '2026-01-04T00:00:00Z',
+      },
+    ];
+
+    let apiClientGetSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      apiClientGetSpy = jest.spyOn(apiClient, 'get').mockResolvedValue({ data: workspaceTablesPayload });
+    });
+
+    afterEach(() => {
+      apiClientGetSpy.mockRestore();
+    });
+
+    const workspaceNode = (config: Record<string, any> = {}, id = 'table-1') => ({
+      id,
+      type: 'action',
+      data: {
+        service: 'Atom Tables',
+        serviceId: 'workspace_table',
+        action: 'create_row',
+        label: 'Create Row',
+        config,
+      },
+    });
+
+    const renderWorkspaceNode = (selectedNode: any = workspaceNode()) => (
+      <NodeConfigSidebar
+        selectedNode={selectedNode}
+        allNodes={[selectedNode]}
+        onClose={onClose}
+        onUpdateNode={onUpdateNode}
+      />
+    );
+
+    it('loads workspace tables via apiClient with a loading state and selects by stable ID', async () => {
+      let resolveTables!: (r: any) => void;
+      apiClientGetSpy.mockImplementationOnce(
+        () => new Promise((res) => { resolveTables = res; })
+      );
+      render(renderWorkspaceNode());
+
+      expect(apiClientGetSpy).toHaveBeenCalledWith('/api/workspace-tables');
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(screen.getByText('Loading workspace tables...')).toBeInTheDocument();
+
+      act(() => {
+        resolveTables!({ data: workspaceTablesPayload });
+      });
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Workspace table')).toBeInTheDocument();
+      });
+      selectOption('Customers', 0);
+      expect(onUpdateNode).toHaveBeenLastCalledWith(
+        'table-1',
+        expect.objectContaining({
+          config: expect.objectContaining({ table_id: 'tbl_customers', data: {} }),
+        })
+      );
+      expect(screen.getByLabelText('Full name')).toBeInTheDocument();
+      expect(screen.getByLabelText('Age')).toBeInTheDocument();
+    });
+
+    it('shows an empty state when the workspace has no tables', async () => {
+      apiClientGetSpy.mockResolvedValueOnce({ data: [] });
+      render(renderWorkspaceNode());
+
+      await screen.findByText('No tables available.');
+      expect(screen.getByText(/Create a table in Atom Tables/)).toBeInTheDocument();
+    });
+
+    it('shows a failed state and retries the table listing', async () => {
+      apiClientGetSpy.mockRejectedValueOnce(Object.assign(
+        new Error('Request failed with status code 500'),
+        { response: { status: 500, data: { detail: 'Server error' } } }
+      ));
+      render(renderWorkspaceNode());
+
+      await screen.findByText('Failed to load workspace tables.');
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+      await waitFor(() => {
+        expect(screen.getByLabelText('Workspace table')).toBeInTheDocument();
+      });
+      expect(apiClientGetSpy).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText('Failed to load workspace tables.')).not.toBeInTheDocument();
+    });
+
+    it('persists typed values including false and 0 from checkbox column_type and clears stale values on table switch', async () => {
+      render(renderWorkspaceNode());
+      await waitFor(() => {
+        expect(screen.getByLabelText('Workspace table')).toBeInTheDocument();
+      });
+
+      selectOption('Customers', 0);
+      fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Ada' } });
+      fireEvent.change(screen.getByLabelText('Age'), { target: { value: '0' } });
+      const activeSwitch = screen.getByRole('switch', { name: 'Active' });
+      fireEvent.click(activeSwitch);
+      fireEvent.click(activeSwitch);
+
+      expect(onUpdateNode).toHaveBeenLastCalledWith(
+        'table-1',
+        expect.objectContaining({
+          config: expect.objectContaining({
+            table_id: 'tbl_customers',
+            data: { 'Full name': 'Ada', Age: 0, Active: false },
+          }),
+        })
+      );
+
+      selectOption('Orders', 0);
+      expect(onUpdateNode).toHaveBeenLastCalledWith(
+        'table-1',
+        expect.objectContaining({
+          config: expect.objectContaining({ table_id: 'tbl_orders', data: {} }),
+        })
+      );
+      expect(screen.getByLabelText('Total')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Age')).not.toBeInTheDocument();
+    });
+
+    it('reuses the loaded table list when the same node ID rerenders with edit-driven data', async () => {
+      const initialNode = workspaceNode();
+      const { rerender } = render(renderWorkspaceNode(initialNode));
+      await waitFor(() => {
+        expect(screen.getByLabelText('Workspace table')).toBeInTheDocument();
+      });
+      expect(apiClientGetSpy).toHaveBeenCalledTimes(1);
+
+      selectOption('Customers', 0);
+      const afterTableSelect = onUpdateNode.mock.calls[onUpdateNode.mock.calls.length - 1][1];
+      rerender(renderWorkspaceNode({ ...initialNode, data: afterTableSelect }));
+      expect(apiClientGetSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText('Full name')).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Ada' } });
+      const afterNameEdit = onUpdateNode.mock.calls[onUpdateNode.mock.calls.length - 1][1];
+      rerender(renderWorkspaceNode({ ...initialNode, data: afterNameEdit }));
+
+      expect(apiClientGetSpy).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Loading workspace tables...')).not.toBeInTheDocument();
+      expect((screen.getByLabelText('Full name') as HTMLInputElement).value).toBe('Ada');
+
+      fireEvent.change(screen.getByLabelText('Age'), { target: { value: '0' } });
+      const afterAgeEdit = onUpdateNode.mock.calls[onUpdateNode.mock.calls.length - 1][1];
+      rerender(renderWorkspaceNode({ ...initialNode, data: afterAgeEdit }));
+
+      expect(apiClientGetSpy).toHaveBeenCalledTimes(1);
+      expect((screen.getByLabelText('Full name') as HTMLInputElement).value).toBe('Ada');
+      expect((screen.getByLabelText('Age') as HTMLInputElement).value).toBe('0');
+    });
+
+    it('retains stored values for the same table on reopen and honors false and 0', async () => {
+      const storedNode = workspaceNode({
+        table_id: 'tbl_customers',
+        data: { 'Full name': 'Ada', Age: 0, Active: false, Status: 'New' },
+      });
+      const { rerender } = render(renderWorkspaceNode(storedNode));
+
+      await waitFor(() => {
+        expect((screen.getByLabelText('Full name') as HTMLInputElement).value).toBe('Ada');
+      });
+      expect((screen.getByLabelText('Age') as HTMLInputElement).value).toBe('0');
+      expect(screen.getByRole('switch', { name: 'Active' })).not.toBeChecked();
+
+      rerender(renderWorkspaceNode(null as any));
+      rerender(renderWorkspaceNode(storedNode));
+      await waitFor(() => {
+        expect((screen.getByLabelText('Full name') as HTMLInputElement).value).toBe('Ada');
+      });
+      expect((screen.getByLabelText('Age') as HTMLInputElement).value).toBe('0');
+      expect(screen.getByRole('switch', { name: 'Active' })).not.toBeChecked();
+
+      fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Ada Lovelace' } });
+      expect(onUpdateNode).toHaveBeenLastCalledWith(
+        'table-1',
+        expect.objectContaining({
+          config: expect.objectContaining({
+            table_id: 'tbl_customers',
+            data: expect.objectContaining({
+              'Full name': 'Ada Lovelace',
+              Age: 0,
+              Active: false,
+            }),
+          }),
+        })
+      );
+    });
+
+    it('ignores a stale table listing response after the selected node changes', async () => {
+      let resolveFirst!: (r: any) => void;
+      let resolveSecond!: (r: any) => void;
+      apiClientGetSpy
+        .mockImplementationOnce(() => new Promise((res) => { resolveFirst = res; }))
+        .mockImplementationOnce(() => new Promise((res) => { resolveSecond = res; }));
+
+      const firstNode = workspaceNode({}, 'table-a');
+      const secondNode = workspaceNode({}, 'table-b');
+      const { rerender } = render(renderWorkspaceNode(firstNode));
+      expect(apiClientGetSpy).toHaveBeenCalledTimes(1);
+
+      rerender(renderWorkspaceNode(secondNode));
+      await waitFor(() => {
+        expect(apiClientGetSpy).toHaveBeenCalledTimes(2);
+      });
+
+      act(() => {
+        resolveSecond({
+          data: [{
+            id: 'tbl_orders',
+            name: 'Orders',
+            description: 'Order records',
+            columns: [{ id: 'col_total', name: 'Total', column_type: 'number', required: false, position: 0 }],
+            created_at: '2026-01-03T00:00:00Z',
+            updated_at: '2026-01-04T00:00:00Z',
+          }],
+        });
+      });
+      await waitFor(() => {
+        expect(screen.getByLabelText('Workspace table')).toBeInTheDocument();
+      });
+      selectOption('Orders', 0);
+      expect(screen.getByLabelText('Total')).toBeInTheDocument();
+
+      act(() => {
+        resolveFirst({ data: workspaceTablesPayload });
+      });
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total')).toBeInTheDocument();
+      });
+      expect(screen.queryByText('Customers')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument();
+    });
+
+    describe('When a row changes', () => {
+      let apiClientPostSpy: jest.SpyInstance;
+
+      beforeEach(() => {
+        apiClientPostSpy = jest.spyOn(apiClient, 'post').mockResolvedValue({ data: {} });
+      });
+
+      afterEach(() => {
+        apiClientPostSpy.mockRestore();
+      });
+
+      const triggerNode = (
+        config: Record<string, any> = {},
+        id = 'trigger-1',
+        extraData: Record<string, any> = {}
+      ) => ({
+        id,
+        type: 'trigger',
+        data: {
+          service: 'Atom Tables',
+          serviceId: 'workspace_table',
+          action: 'row_changed',
+          label: 'When a row changes',
+          config,
+          ...extraData,
+        },
+      });
+
+      const savedWorkflowFor = (
+        triggerConfig: Record<string, any>,
+        nodeId = 'trigger-1',
+        workflowId = 'wf-1'
+      ) => ({
+        id: workflowId,
+        nodes: [
+          {
+            id: nodeId,
+            type: 'trigger',
+            config: {
+              workspace_table_trigger: triggerConfig,
+            },
+          },
+        ],
+      });
+
+      const bindingFor = (overrides: Record<string, any> = {}) => ({
+        id: 'binding-1',
+        table_id: 'tbl_customers',
+        workflow_id: 'wf-1',
+        trigger_node_id: 'trigger-1',
+        event_type: 'row_created',
+        enabled: false,
+        revision: 1,
+        ...overrides,
+      });
+
+      it('uses the shared table loading/retry state, renders event types, and saves exact trigger config', async () => {
+        apiClientGetSpy
+          .mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 500'), {
+            response: { status: 500 },
+          }))
+          .mockResolvedValueOnce({ data: workspaceTablesPayload });
+
+        render(renderWorkspaceNode(triggerNode()));
+
+        expect(apiClientGetSpy).toHaveBeenCalledWith('/api/workspace-tables');
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(screen.getByText('Loading workspace tables...')).toBeInTheDocument();
+        await screen.findByText('Failed to load workspace tables.');
+
+        fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+        await waitFor(() => {
+          expect(screen.getByLabelText('Workspace table')).toBeInTheDocument();
+        });
+        expect(apiClientGetSpy).toHaveBeenCalledTimes(2);
+
+        openSelect(1);
+        expect(screen.getByText('Row created')).toBeInTheDocument();
+        expect(screen.getByText('Row updated')).toBeInTheDocument();
+        expect(screen.getByText('Row deleted')).toBeInTheDocument();
+        expect(screen.getByText('row_created')).toBeInTheDocument();
+        expect(screen.getByText('row_updated')).toBeInTheDocument();
+        expect(screen.getByText('row_deleted')).toBeInTheDocument();
+        fireEvent.click(screen.getByText('Row created'));
+
+        selectOption('Customers', 0);
+        expect(onUpdateNode).toHaveBeenLastCalledWith(
+          'trigger-1',
+          expect.objectContaining({
+            config: expect.objectContaining({
+              workspace_table_trigger: {
+                table_id: 'tbl_customers',
+                event_type: 'row_created',
+              },
+            }),
+          })
+        );
+
+        selectOption('row_deleted', 1);
+        const savedConfig = onUpdateNode.mock.calls[onUpdateNode.mock.calls.length - 1][1].config;
+        expect(savedConfig).toEqual({
+          workspace_table_trigger: {
+            table_id: 'tbl_customers',
+            event_type: 'row_deleted',
+          },
+        });
+        expect(savedConfig.event_subscription).toBeUndefined();
+        expect(savedConfig.parameters).toBeUndefined();
+        expect(screen.getByText(/save the workflow first/i)).toBeInTheDocument();
+      });
+
+      it('explains save first for new/unsaved triggers and rejects a changed selection before reading bindings', async () => {
+        const savedConfig = { table_id: 'tbl_customers', event_type: 'row_updated' };
+        const workflowReads: string[] = [];
+        apiClientGetSpy.mockImplementation((url: string) => {
+          if (url === '/api/workspace-tables') {
+            return Promise.resolve({ data: workspaceTablesPayload });
+          }
+          if (url === '/api/v1/workflows/workflows/wf-1') {
+            workflowReads.push(url);
+            return Promise.resolve({
+              data: savedWorkflowFor(savedConfig),
+            });
+          }
+          if (url === '/api/workspace-tables/tbl_customers/bindings') {
+            return Promise.resolve({
+              data: [bindingFor({ event_type: 'row_updated', enabled: true, revision: 2 })],
+            });
+          }
+          return Promise.reject(new Error(`unexpected GET ${url}`));
+        });
+
+        // Brand-new trigger with no saved workflow id: no readback/binding calls.
+        const view = render(renderWorkspaceNode(triggerNode({})));
+        await screen.findByLabelText('Workspace table');
+        expect(screen.getByText(/save the workflow first/i)).toBeInTheDocument();
+        expect(apiClientGetSpy).toHaveBeenCalledTimes(1);
+        expect(workflowReads).toHaveLength(0);
+
+        // Saved workflow whose saved trigger config differs from the current draft.
+        const editedTrigger = triggerNode({
+          workspace_table_trigger: { table_id: 'tbl_customers', event_type: 'row_deleted' },
+        }, 'trigger-1', { _workflowId: 'wf-1' });
+        view.rerender(renderWorkspaceNode(editedTrigger));
+        await screen.findByText(/save the workflow first/i);
+        expect(workflowReads).toHaveLength(1);
+        expect(
+          apiClientGetSpy.mock.calls.some(([url]: any) =>
+            String(url).endsWith('/bindings')
+          )
+        ).toBe(false);
+        expect(apiClientPostSpy).not.toHaveBeenCalled();
+      });
+
+      it('ignores stale binding list and transition responses after the selection changes', async () => {
+        const savedConfig = { table_id: 'tbl_customers', event_type: 'row_updated' };
+        let resolveBindings!: (r: any) => void;
+        const bindingsPromise = new Promise((res) => { resolveBindings = res; });
+        apiClientGetSpy.mockImplementation((url: string) => {
+          if (url === '/api/workspace-tables') {
+            return Promise.resolve({ data: workspaceTablesPayload });
+          }
+          if (url === '/api/v1/workflows/workflows/wf-1') {
+            return Promise.resolve({ data: savedWorkflowFor(savedConfig) });
+          }
+          if (url === '/api/workspace-tables/tbl_customers/bindings') {
+            return bindingsPromise;
+          }
+          return Promise.reject(new Error(`unexpected GET ${url}`));
+        });
+
+        const savedTrigger = triggerNode(
+          { workspace_table_trigger: savedConfig },
+          'trigger-1',
+          { _workflowId: 'wf-1' }
+        );
+        const view = render(renderWorkspaceNode(savedTrigger));
+        await waitFor(() => {
+          expect(apiClientGetSpy).toHaveBeenCalledWith(
+            '/api/workspace-tables/tbl_customers/bindings'
+          );
+        });
+        await screen.findByLabelText('Workspace table');
+        expect(screen.getByText('Checking the saved trigger...')).toBeInTheDocument();
+
+        // Changing the event invalidates the in-flight old binding list.
+        selectOption('row_deleted', 1);
+        await screen.findByText(/save the workflow first/i);
+        act(() => {
+          resolveBindings({
+            data: [bindingFor({ event_type: 'row_updated', enabled: true, revision: 5 })],
+          });
+        });
+        await waitFor(() => {
+          expect(screen.getByText(/save the workflow first/i)).toBeInTheDocument();
+        });
+        expect(screen.queryByText('Enabled')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^disable$/i })).not.toBeInTheDocument();
+
+        // A transition response that resolves after the selection changes must
+        // also be ignored instead of switching the new selection's state.
+        view.unmount();
+        let resolveEnable!: (r: any) => void;
+        const enablePromise = new Promise((res) => { resolveEnable = res; });
+        apiClientGetSpy.mockImplementation((url: string) => {
+          if (url === '/api/workspace-tables') {
+            return Promise.resolve({ data: workspaceTablesPayload });
+          }
+          if (url === '/api/v1/workflows/workflows/wf-1') {
+            return Promise.resolve({ data: savedWorkflowFor(savedConfig) });
+          }
+          if (url === '/api/workspace-tables/tbl_customers/bindings') {
+            return Promise.resolve({
+              data: [bindingFor({ event_type: 'row_updated', enabled: false, revision: 6 })],
+            });
+          }
+          return Promise.reject(new Error(`unexpected GET ${url}`));
+        });
+        apiClientPostSpy.mockImplementationOnce(() => enablePromise);
+
+        render(renderWorkspaceNode(savedTrigger));
+        await screen.findByText('Disabled');
+        await screen.findByLabelText('Workspace table');
+        fireEvent.click(screen.getByRole('button', { name: /^enable$/i }));
+        await waitFor(() => {
+          expect(apiClientPostSpy).toHaveBeenCalledWith(
+            '/api/workspace-tables/tbl_customers/bindings/binding-1/enable',
+            { expected_revision: 6 }
+          );
+        });
+
+        selectOption('row_deleted', 1);
+        await screen.findByText(/save the workflow first/i);
+        act(() => {
+          resolveEnable({
+            data: bindingFor({ event_type: 'row_updated', enabled: true, revision: 7 }),
+          });
+        });
+        await waitFor(() => {
+          expect(screen.getByText(/save the workflow first/i)).toBeInTheDocument();
+        });
+        expect(screen.queryByText('Enabled')).not.toBeInTheDocument();
+        expect(screen.queryByText('Disabled')).not.toBeInTheDocument();
+      });
+
+      it('creates a disabled binding for a saved trigger, then enables and disables with exact expected_revision payloads', async () => {
+        const savedConfig = { table_id: 'tbl_customers', event_type: 'row_created' };
+        apiClientGetSpy.mockImplementation((url: string) => {
+          if (url === '/api/workspace-tables') {
+            return Promise.resolve({ data: workspaceTablesPayload });
+          }
+          if (url === '/api/v1/workflows/workflows/wf-1') {
+            return Promise.resolve({ data: savedWorkflowFor(savedConfig) });
+          }
+          if (url === '/api/workspace-tables/tbl_customers/bindings') {
+            return Promise.resolve({ data: [] });
+          }
+          return Promise.reject(new Error(`unexpected GET ${url}`));
+        });
+
+        const created = bindingFor({ enabled: false, revision: 1 });
+        const enabled = bindingFor({ enabled: true, revision: 2 });
+        const disabled = bindingFor({ enabled: false, revision: 3 });
+        apiClientPostSpy
+          .mockResolvedValueOnce({ data: created })
+          .mockResolvedValueOnce({ data: enabled })
+          .mockResolvedValueOnce({ data: disabled });
+
+        render(
+          renderWorkspaceNode(
+            triggerNode(
+              { workspace_table_trigger: savedConfig },
+              'trigger-1',
+              { _workflowId: 'wf-1' }
+            )
+          )
+        );
+
+        await screen.findByText('Disabled');
+        expect(apiClientPostSpy).toHaveBeenCalledTimes(1);
+        expect(apiClientPostSpy).toHaveBeenNthCalledWith(
+          1,
+          '/api/workspace-tables/tbl_customers/bindings',
+          {
+            workflow_id: 'wf-1',
+            trigger_node_id: 'trigger-1',
+            event_type: 'row_created',
+          }
+        );
+        expect(screen.getByText('Binding revision 1')).toBeInTheDocument();
+        expect(apiClientPostSpy.mock.calls.some(([url]: any) => String(url).endsWith('/enable'))).toBe(false);
+
+        fireEvent.click(screen.getByRole('button', { name: /^enable$/i }));
+        await waitFor(() => {
+          expect(apiClientPostSpy).toHaveBeenCalledTimes(2);
+        });
+        expect(apiClientPostSpy).toHaveBeenNthCalledWith(
+          2,
+          '/api/workspace-tables/tbl_customers/bindings/binding-1/enable',
+          { expected_revision: 1 }
+        );
+        await screen.findByText('Enabled');
+        expect(screen.getByText('Binding revision 2')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /^disable$/i }));
+        await waitFor(() => {
+          expect(apiClientPostSpy).toHaveBeenCalledTimes(3);
+        });
+        expect(apiClientPostSpy).toHaveBeenNthCalledWith(
+          3,
+          '/api/workspace-tables/tbl_customers/bindings/binding-1/disable',
+          { expected_revision: 2 }
+        );
+        await screen.findByText('Disabled');
+        expect(screen.getByText('Binding revision 3')).toBeInTheDocument();
+        expect(apiClientPostSpy).toHaveBeenCalledTimes(3);
+      });
+
+      it('shows authoritative binding state and keeps old state truthful on stale and mismatch errors', async () => {
+        const savedConfig = { table_id: 'tbl_customers', event_type: 'row_created' };
+        apiClientGetSpy.mockImplementation((url: string) => {
+          if (url === '/api/workspace-tables') {
+            return Promise.resolve({ data: workspaceTablesPayload });
+          }
+          if (url === '/api/v1/workflows/workflows/wf-1') {
+            return Promise.resolve({ data: savedWorkflowFor(savedConfig) });
+          }
+          if (url === '/api/workspace-tables/tbl_customers/bindings') {
+            return Promise.resolve({
+              data: [
+                bindingFor({ enabled: true, revision: 4 }),
+                bindingFor({
+                  id: 'binding-other',
+                  event_type: 'row_deleted',
+                  enabled: false,
+                  revision: 9,
+                }),
+              ],
+            });
+          }
+          return Promise.reject(new Error(`unexpected GET ${url}`));
+        });
+        apiClientPostSpy
+          .mockRejectedValueOnce({
+            response: {
+              status: 409,
+              data: {
+                detail: {
+                  error: 'stale_revision',
+                  message: 'Binding revision is stale',
+                  current_revision: 5,
+                },
+              },
+            },
+          })
+          .mockRejectedValueOnce({
+            response: {
+              status: 409,
+              data: {
+                detail: {
+                  error: 'binding_mismatch',
+                  message: 'Trigger node event_type does not match the binding event_type',
+                },
+              },
+            },
+          });
+
+        render(
+          renderWorkspaceNode(
+            triggerNode(
+              { workspace_table_trigger: savedConfig },
+              'trigger-1',
+              { _workflowId: 'wf-1' }
+            )
+          )
+        );
+
+        await screen.findByText('Enabled');
+        expect(screen.getByText('Binding revision 4')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^disable$/i })).toBeInTheDocument();
+        expect(apiClientPostSpy).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: /^disable$/i }));
+        await waitFor(() => {
+          expect(screen.getByRole('alert')).toHaveTextContent('Binding revision is stale');
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent('stale_revision');
+        expect(screen.getByText('Enabled')).toBeInTheDocument();
+        expect(screen.getByText('Binding revision 4')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^disable$/i })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /^disable$/i }));
+        await waitFor(() => {
+          expect(screen.getByRole('alert')).toHaveTextContent(
+            'Trigger node event_type does not match the binding event_type'
+          );
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent('binding_mismatch');
+        expect(screen.getByText('Enabled')).toBeInTheDocument();
+        expect(screen.getByText('Binding revision 4')).toBeInTheDocument();
+        expect(apiClientPostSpy).toHaveBeenCalledTimes(2);
+        expect(apiClientPostSpy).toHaveBeenNthCalledWith(
+          1,
+          '/api/workspace-tables/tbl_customers/bindings/binding-1/disable',
+          { expected_revision: 4 }
+        );
+      });
+
+      it('reopens a saved trigger with stable binding state across same-node rerenders', async () => {
+        const savedConfig = { table_id: 'tbl_customers', event_type: 'row_updated' };
+        apiClientGetSpy.mockImplementation((url: string) => {
+          if (url === '/api/workspace-tables') {
+            return Promise.resolve({ data: workspaceTablesPayload });
+          }
+          if (url === '/api/v1/workflows/workflows/wf-1') {
+            return Promise.resolve({ data: savedWorkflowFor(savedConfig) });
+          }
+          if (url === '/api/workspace-tables/tbl_customers/bindings') {
+            return Promise.resolve({
+              data: [
+                bindingFor({
+                  event_type: 'row_updated',
+                  enabled: false,
+                  revision: 2,
+                }),
+              ],
+            });
+          }
+          return Promise.reject(new Error(`unexpected GET ${url}`));
+        });
+        const storedNode = triggerNode(
+          { workspace_table_trigger: savedConfig },
+          'trigger-1',
+          { _workflowId: 'wf-1' }
+        );
+
+        const view = render(renderWorkspaceNode(storedNode));
+        await screen.findByText('Disabled');
+        expect(screen.getByText('Binding revision 2')).toBeInTheDocument();
+        const getCallsAfterLoad = apiClientGetSpy.mock.calls.length;
+        expect(getCallsAfterLoad).toBe(3);
+
+        view.rerender(
+          renderWorkspaceNode({
+            ...storedNode,
+            data: {
+              ...storedNode.data,
+              description: 'Same saved trigger refreshed by parent',
+            },
+          })
+        );
+        await waitFor(() => {
+          expect(screen.getByText('Disabled')).toBeInTheDocument();
+        });
+        expect(apiClientGetSpy.mock.calls.length).toBe(getCallsAfterLoad);
+        expect(screen.getByText('Binding revision 2')).toBeInTheDocument();
+
+        view.rerender(renderWorkspaceNode(null as any));
+        view.rerender(renderWorkspaceNode(storedNode));
+        await screen.findByText('Disabled');
+        expect(screen.getByText('Binding revision 2')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^enable$/i })).toBeInTheDocument();
+      });
+    });
   });
 });

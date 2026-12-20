@@ -497,6 +497,13 @@ def _as_aware_utc(value: Optional[datetime]) -> Optional[datetime]:
 # worker can still be in flight after ``wait_for`` stops awaiting it.
 _TEXT_MODEL_SERVICES = frozenset({"main_agent", "ai"})
 
+# Durable Automation Tables row writes are single-effect steps: a refused or
+# failed write must fail and must never fall back to another service write.
+_WORKSPACE_TABLE_WORKFLOW_SERVICES = frozenset({
+    "workspace_table",
+    "workspace_tables",
+})
+
 # Actions whose connector method is a single provider submission that cannot
 # be repeated safely. ``outlook.forward_email`` is the registered one-shot
 # side-effecting action: its adapter sends exactly one Graph request and owns
@@ -706,6 +713,7 @@ def _manual_graph_plan(
         return None
 
     node_ids: List[str] = []
+    classifier_steps: List[str] = []
     seen_nodes = set()
     material_nodes: List[Dict[str, Any]] = []
     for node in raw_nodes:
@@ -722,6 +730,8 @@ def _manual_graph_plan(
             return None
         seen_nodes.add(node_id)
         node_ids.append(node_id)
+        if config.get("service") == "ai" and config.get("action") == "classify_text":
+            classifier_steps.append(node_id)
         material_nodes.append({
             "id": node_id,
             "type": node.get("type"),
@@ -774,6 +784,8 @@ def _manual_graph_plan(
         "nodes": node_ids,
         "edges": compact_edges,
     }
+    if classifier_steps:
+        plan["classifier_steps"] = classifier_steps
     try:
         plan_bytes = json.dumps(
             plan, sort_keys=True, default=str, separators=(",", ":"),
@@ -827,6 +839,9 @@ def _manual_graph_plan_for_state(
     if plan["nodes"] != stored.get("nodes"):
         return None
     if plan["edges"] != stored.get("edges"):
+        return None
+    if ("classifier_steps" in stored
+            and plan.get("classifier_steps", []) != stored["classifier_steps"]):
         return None
     return plan
 
@@ -891,6 +906,8 @@ class WorkflowEngine:
         "email_automation": "_execute_email_automation_action",
         "goal_management": "_execute_goal_management_action",
         "workflow_notification": "_execute_workflow_notification_action",
+        "workspace_table": "_execute_workspace_table_action",
+        "workspace_tables": "_execute_workspace_table_action",
     }
 
     @classmethod
@@ -3223,6 +3240,18 @@ class WorkflowEngine:
             return ConditionOutcome.MATCHED  # No condition means always execute
 
         try:
+            condition_text = condition.strip()
+            if condition_text.startswith("is_missing"):
+                match = re.fullmatch(
+                    r"is_missing\(\$\{([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\}\)",
+                    condition_text,
+                )
+                if match is None:
+                    return ConditionOutcome.UNAVAILABLE
+                if self._get_value_from_path(match.group(1), state) is None:
+                    return ConditionOutcome.MATCHED
+                return ConditionOutcome.NOT_MATCHED
+
             # First, replace all variable references with their values
             # We'll build a new expression with values substituted
             expr = condition
@@ -3840,6 +3869,11 @@ class WorkflowEngine:
         fallback_service = step.get("fallback_service")
         if bound_access_token is not None:
             fallback_service = None
+        if (service in _WORKSPACE_TABLE_WORKFLOW_SERVICES
+                or fallback_service in _WORKSPACE_TABLE_WORKFLOW_SERVICES):
+            # A durable write refusal is final: never reroute it to another
+            # writer, and never turn another failure into a workspace write.
+            fallback_service = None
         # Get timeout if specified
         timeout = step.get("timeout")
 
@@ -3896,7 +3930,7 @@ class WorkflowEngine:
                     {"step": step}
                     if service in (
                         "mcp", "main_agent", "ai", "goal_management",
-                        "workflow_notification")
+                        "workflow_notification", *_WORKSPACE_TABLE_WORKFLOW_SERVICES)
                     else {})
                 if bound_access_token is not None:
                     # Ephemeral, invocation-local credential. It is passed
@@ -3981,7 +4015,7 @@ class WorkflowEngine:
                     {"step": step}
                     if fallback_service in (
                         "mcp", "main_agent", "ai", "goal_management",
-                        "workflow_notification")
+                        "workflow_notification", *_WORKSPACE_TABLE_WORKFLOW_SERVICES)
                     else {})
                 if timeout is not None and timeout > 0:
                     if fallback_service in _TEXT_MODEL_SERVICES:
@@ -4723,7 +4757,8 @@ class WorkflowEngine:
 
         if action == "classify_text":
             from core.llm.graduation_route import (
-                IDENTITY_CONFLICT, IDENTITY_MISSING, IDENTITY_VERIFIED)
+                IDENTITY_CONFLICT, IDENTITY_MISSING, IDENTITY_VERIFIED,
+                is_concrete_model_build)
             response_model_identity = completion.get(
                 "response_model_identity")
             if response_model_identity == IDENTITY_CONFLICT:
@@ -4769,6 +4804,12 @@ class WorkflowEngine:
             # Only the configured category (or null) and the locally computed
             # match flag cross the boundary. The raw completion and any
             # model-chosen action are discarded.
+            response_model_build = completion.get("response_model_build")
+            if not (
+                response_model_identity == IDENTITY_VERIFIED
+                and is_concrete_model_build(response_model_build)
+            ):
+                response_model_build = None
             return {
                 "action": action,
                 "status": "success",
@@ -4779,6 +4820,11 @@ class WorkflowEngine:
                     {"response_model_identity": response_model_identity}
                     if response_model_identity in (
                         IDENTITY_VERIFIED, IDENTITY_MISSING)
+                    else {}
+                ),
+                **(
+                    {"response_model_build": response_model_build}
+                    if response_model_build is not None
                     else {}
                 ),
             }
@@ -5980,6 +6026,20 @@ Return your response in a clear, structured format."""
             
         else:
             raise ValueError(f"Unknown goal_management action: {action}")
+
+    async def _execute_workspace_table_action(
+        self,
+        action: str,
+        params: Dict[str, Any],
+        connection_id: Optional[str] = None,
+        step: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Dispatch the durable Automation Tables row-create workflow action."""
+        from core.workspace_table_workflow_action import (
+            execute_workspace_table_action,
+        )
+
+        return execute_workspace_table_action(action, params, step=step)
 
     async def _execute_workflow_notification_action(
         self,

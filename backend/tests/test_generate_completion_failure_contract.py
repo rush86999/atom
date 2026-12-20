@@ -672,23 +672,31 @@ def test_concurrent_calls_preserve_call_owned_status_identity_and_stop():
 
 
 @pytest.mark.parametrize(
-    ("echoed_model", "expected_identity"),
+    ("echoed_model", "expected_identity", "expected_build"),
     [
-        ("m", "verified"),
-        ("totally-unrelated-model", None),
-        (None, "missing"),
+        ("m-2026-03", "verified", "m-2026-03"),
+        ("m", "verified", None),
+        ("totally-unrelated-model", None, None),
+        (None, "missing", None),
     ],
-    ids=["matching-echo", "conflicting-echo", "absent-echo"],
+    ids=[
+        "concrete-build-echo",
+        "alias-echo",
+        "conflicting-echo",
+        "absent-echo",
+    ],
 )
 def test_classify_text_verifies_provider_echoed_model_identity(
-        monkeypatch, echoed_model, expected_identity):
+        monkeypatch, echoed_model, expected_identity, expected_build):
     """classify_text trusts a provider echo only when it agrees with routing.
 
     The real BYOK capture is restored over ``_handler``'s no-op stub so the
     provider's ``response.model`` reaches the facade's model provenance. A
     matching echo is verified, a missing echo is reported as missing, and an
     explicit conflicting echo must block the classification before any parsed
-    category (or the echoed identifier) can cross the workflow boundary.
+    category (or the echoed identifier) can cross the workflow boundary. Only
+    a verified concrete build echo is exposed as ``response_model_build``;
+    route-label/alias, missing and conflicting echoes omit the optional key.
     """
     import core.database
     import core.llm_service as llm_service_module
@@ -750,6 +758,7 @@ def test_classify_text_verifies_provider_echoed_model_identity(
         assert "result" not in result
         assert "category" not in result
         assert "response_model_identity" not in result
+        assert "response_model_build" not in result
         assert "billing" not in repr(result)
         assert "totally-unrelated-model" not in repr(result)
     else:
@@ -757,12 +766,150 @@ def test_classify_text_verifies_provider_echoed_model_identity(
         assert result.get("action") == "classify_text"
         assert result.get("result") == {"category": "billing", "matched": True}
         assert result.get("response_model_identity") == expected_identity
+        if expected_build is None:
+            assert "response_model_build" not in result
+        else:
+            assert result.get("response_model_build") == expected_build
         assert "error" not in result
         assert "failure_reason" not in result
 
     # The real capture was restored on this instance only; the class hook and
     # the module patches remain the fixture's/monkeypatch's responsibility.
     assert "_capture_echoed_model" not in handler.__dict__
+
+
+def test_accepted_text_return_propagates_only_concrete_build_and_clears_reused_sink(
+        monkeypatch):
+    """The handler writes the build only for a verified concrete echo.
+
+    Reusing the same outcome sink must not retain a previous call's optional
+    build: the existing sink contract clears the mapping on every write.
+    """
+    import core.llm.model_provenance as provenance
+
+    monkeypatch.setattr(
+        provenance,
+        "accepted_transport_call",
+        lambda: {
+            "served_route": {"provider": "p", "model": "m"},
+            "accepted": True,
+            "response_identity": {"provider": "p", "model": "m-2026-03"},
+        },
+    )
+    sink = {
+        "response_model_identity": "verified",
+        "response_model_build": "stale-2024-01",
+    }
+
+    assert bh._accepted_text_return(sink, "answer", "p", "m") == "answer"
+    assert sink["success"] is True
+    assert sink["response_model_identity"] == "verified"
+    assert sink["response_model_build"] == "m-2026-03"
+
+    # A subsequent accepted call with no transport echo reuses the sink and
+    # must drop the previous optional build key.
+    monkeypatch.setattr(provenance, "accepted_transport_call", lambda: None)
+    assert bh._accepted_text_return(sink, "answer", "p", "m") == "answer"
+    assert "response_model_build" not in sink
+
+
+@pytest.mark.parametrize(
+    ("identity", "build", "expected_build"),
+    [
+        ("verified", "m-2026-03", "m-2026-03"),
+        ("verified", "m", None),
+        ("verified", None, None),
+        ("missing", "m-2026-03", None),
+        ("conflict", "m-2026-03", None),
+        (None, "m-2026-03", None),
+    ],
+    ids=[
+        "verified-concrete-build",
+        "verified-alias-build",
+        "verified-no-build",
+        "missing-identity",
+        "conflict-identity",
+        "no-identity-key",
+    ],
+)
+def test_generate_completion_exposes_response_model_build_only_on_verified_outcome(
+        identity, build, expected_build):
+    """The facade passes the optional build only for verified written outcomes."""
+    class Producer:
+        workspace_id = WORKSPACE
+        _last_used_model = "legacy-model"
+        _last_used_provider = "legacy-provider"
+        _last_finish_reason = None
+        _last_feedback_decision_id = None
+        _last_reasoning = None
+
+        async def generate_response(self, *, outcome_sink, finish_reason_sink,
+                                    **kwargs):
+            outcome_sink.update({
+                "success": True,
+                "reason": None,
+                "message": None,
+                "provider": "p",
+                "model": "m",
+                "diagnostics": {},
+            })
+            if identity is not None:
+                outcome_sink["response_model_identity"] = identity
+            if build is not None:
+                outcome_sink["response_model_build"] = build
+            finish_reason_sink["finish_reason"] = "stop"
+            return "answer"
+
+    result = asyncio.run(_service(Producer()).generate_completion(
+        messages=[{"role": "user", "content": "hi"}]))
+
+    assert result["success"] is True
+    if expected_build is None:
+        assert "response_model_build" not in result
+    else:
+        assert result["response_model_build"] == expected_build
+
+
+def test_classify_text_withholds_response_model_build_without_verified_identity(
+        monkeypatch):
+    """The workflow boundary re-checks the verified identity before exposing it."""
+    import core.database
+    import core.llm_service as llm_service_module
+    from core.workflow_engine import AI_EXECUTION_SCOPE_KEY, WorkflowEngine
+
+    class _CompletionService:
+        async def generate_completion(self, **kwargs):
+            return {
+                "success": True,
+                "content": '{"category": "billing"}',
+                "provider": "p",
+                "model": "m",
+                "response_model_identity": "missing",
+                "response_model_build": "m-2026-03",
+            }
+
+    monkeypatch.setattr(
+        llm_service_module, "get_llm_service",
+        lambda *args, **kwargs: _CompletionService())
+    monkeypatch.setattr(core.database, "get_db_session", _no_db)
+
+    engine = object.__new__(WorkflowEngine)
+    step = {AI_EXECUTION_SCOPE_KEY: {
+        "workspace_id": WORKSPACE,
+        "tenant_id": TENANT,
+    }}
+    params = {
+        "text": "I was charged twice for the same order.",
+        "categories": ["billing", "support"],
+    }
+
+    result = asyncio.run(WorkflowEngine._execute_ai_action(
+        engine, "classify_text", params, step=step))
+
+    assert result["status"] == "success"
+    assert result["result"] == {"category": "billing", "matched": True}
+    assert result["response_model_identity"] == "missing"
+    assert "response_model_build" not in result
 
 
 def test_profiled_no_candidates_disables_local_and_catalog_fallbacks(monkeypatch):

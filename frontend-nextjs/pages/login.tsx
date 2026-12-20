@@ -125,22 +125,22 @@ export default function LoginPage() {
     };
 
     return (
-        <div className="min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50 dark:from-gray-900 dark:via-purple-900/20 dark:to-gray-900 flex items-center justify-center p-4">
+        <div className="min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50 dark:from-background dark:via-background dark:to-background flex items-center justify-center p-4">
             <div className="max-w-md w-full">
-                <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8">
+                <div className="bg-card text-card-foreground border border-transparent dark:border-slate-700 rounded-2xl shadow-2xl dark:shadow-black/40 p-8">
                     {/* Header */}
                     <div className="text-center mb-8">
-                        <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+                        <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent dark:bg-none dark:bg-clip-border dark:text-foreground">
                             ATOM Platform
                         </h1>
-                        <p className="text-gray-600 dark:text-gray-400 mt-2">
+                        <p className="text-gray-600 dark:text-muted-foreground mt-2">
                             {isLogin ? 'Welcome back!' : 'Create your account'}
                         </p>
                     </div>
 
                     {/* Error Message */}
                     {error && (
-                        <div data-testid="login-error-message" className="mb-4 p-3 bg-red-100 dark:bg-red-900/20 border border-red-400 dark:border-red-800 rounded-lg text-red-700 dark:text-red-400 text-sm">
+                        <div data-testid="login-error-message" className="mb-4 p-3 bg-red-100 dark:bg-destructive/20 border border-red-400 dark:border-destructive/60 rounded-lg text-red-700 dark:text-red-200 text-sm">
                             {error}
                         </div>
                     )}
@@ -150,7 +150,7 @@ export default function LoginPage() {
                         {!isLogin && (
                             <>
                                 <div>
-                                    <label htmlFor="first_name" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                                    <label htmlFor="first_name" className="block text-sm font-medium text-gray-700 dark:text-foreground mb-1">
                                         First Name
                                     </label>
                                 <input
@@ -160,12 +160,12 @@ export default function LoginPage() {
                                     data-testid="login-first-name-input"
                                     value={formData.first_name}
                                         onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
-                                        className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                                        className="w-full px-4 py-2 border border-gray-300 dark:border-slate-500 rounded-lg bg-white dark:bg-background text-gray-900 dark:text-foreground placeholder:text-gray-400 dark:placeholder:text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 dark:hover:border-slate-400 dark:focus:border-primary-400 dark:focus:ring-primary-400"
                                         placeholder="John"
                                     />
                                 </div>
                                 <div>
-                                    <label htmlFor="last_name" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                                    <label htmlFor="last_name" className="block text-sm font-medium text-gray-700 dark:text-foreground mb-1">
                                         Last Name
                                     </label>
                                 <input
@@ -175,7 +175,7 @@ export default function LoginPage() {
                                     data-testid="login-last-name-input"
                                     value={formData.last_name}
                                         onChange={(e) => setFormData({ ...formData, last_name: e.target.value })}
-                                        className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                                        className="w-full px-4 py-2 border border-gray-300 dark:border-slate-500 rounded-lg bg-white dark:bg-background text-gray-900 dark:text-foreground placeholder:text-gray-400 dark:placeholder:text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 dark:hover:border-slate-400 dark:focus:border-primary-400 dark:focus:ring-primary-400"
                                         placeholder="Doe"
                                     />
                                 </div>
@@ -183,11 +183,11 @@ export default function LoginPage() {
                         )}
 
                         <div>
-                            <label htmlFor="email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                            <label htmlFor="email" className="block text-sm font-medium text-gray-700 dark:text-foreground mb-1">
                                 Email
                             </label>
                             <div className="relative">
-                                <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
+                                <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-muted-foreground/80" />
                                 <input
                                     id="email"
                                     type="email"
@@ -195,7 +195,7 @@ export default function LoginPage() {
                                     data-testid="login-email-input"
                                     value={formData.email}
                                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                                    className="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                                    className="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-slate-500 rounded-lg bg-white dark:bg-background text-gray-900 dark:text-foreground placeholder:text-gray-400 dark:placeholder:text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 dark:hover:border-slate-400 dark:focus:border-primary-400 dark:focus:ring-primary-400"
                                     placeholder="you@example.com"
                                 />
                             </div>
@@ -203,20 +203,20 @@ export default function LoginPage() {
 
                         <div>
                             <div className="flex items-center justify-between mb-1">
-                                <label htmlFor="password" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                                <label htmlFor="password" className="block text-sm font-medium text-gray-700 dark:text-foreground">
                                     Password
                                 </label>
                                 {isLogin && (
                                     <Link
                                         href="/auth/forgot-password"
-                                        className="text-sm text-blue-600 dark:text-blue-400 hover:underline"
+                                        className="text-sm text-blue-600 dark:text-primary-400 hover:underline"
                                     >
                                         Forgot password?
                                     </Link>
                                 )}
                             </div>
                             <div className="relative">
-                                <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
+                                <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-muted-foreground/80" />
                                 <input
                                     id="password"
                                     type={showPassword ? 'text' : 'password'}
@@ -224,20 +224,20 @@ export default function LoginPage() {
                                     data-testid="login-password-input"
                                     value={formData.password}
                                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                                    className="w-full pl-10 pr-12 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                                    className="w-full pl-10 pr-12 py-2 border border-gray-300 dark:border-slate-500 rounded-lg bg-white dark:bg-background text-gray-900 dark:text-foreground placeholder:text-gray-400 dark:placeholder:text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 dark:hover:border-slate-400 dark:focus:border-primary-400 dark:focus:ring-primary-400"
                                     placeholder="••••••••"
                                 />
                                 <button
                                     type="button"
                                     onClick={() => setShowPassword(!showPassword)}
                                     aria-label={showPassword ? "Hide password" : "Show password"}
-                                    className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-300"
+                                    className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:text-muted-foreground/80 dark:hover:text-foreground"
                                 >
                                     {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                                 </button>
                             </div>
                             {!isLogin && (
-                                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                <p className="mt-1 text-xs text-gray-500 dark:text-muted-foreground/80">
                                     {formData.password.length === 0
                                         ? 'Must be at least 8 characters'
                                         : formData.password.length < 8
@@ -251,7 +251,7 @@ export default function LoginPage() {
 
                         {isLogin && isTwoFactorRequired && (
                             <div>
-                                <label htmlFor="totp_code" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                                <label htmlFor="totp_code" className="block text-sm font-medium text-gray-700 dark:text-foreground mb-1">
                                     Security Code
                                 </label>
                                 <input
@@ -262,10 +262,10 @@ export default function LoginPage() {
                                     data-testid="login-totp-input"
                                     value={totpCode}
                                     onChange={(e) => setTotpCode(e.target.value)}
-                                    className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                                    className="w-full px-4 py-2 border border-gray-300 dark:border-slate-500 rounded-lg bg-white dark:bg-background text-gray-900 dark:text-foreground placeholder:text-gray-400 dark:placeholder:text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 dark:hover:border-slate-400 dark:focus:border-primary-400 dark:focus:ring-primary-400"
                                     placeholder="Enter 6-digit code"
                                 />
-                                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                <p className="mt-1 text-xs text-gray-500 dark:text-muted-foreground/80">
                                     Enter the code from your authenticator app.
                                 </p>
                             </div>
@@ -273,11 +273,11 @@ export default function LoginPage() {
 
                         {!isLogin && (
                             <div>
-                                <label htmlFor="confirm_password" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                                <label htmlFor="confirm_password" className="block text-sm font-medium text-gray-700 dark:text-foreground mb-1">
                                     Confirm Password
                                 </label>
                                 <div className="relative">
-                                    <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
+                                    <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-muted-foreground/80" />
                                     <input
                                         id="confirm_password"
                                         type={showPassword ? 'text' : 'password'}
@@ -285,7 +285,7 @@ export default function LoginPage() {
                                         data-testid="login-confirm-password-input"
                                         value={confirmPassword}
                                         onChange={(e) => setConfirmPassword(e.target.value)}
-                                        className="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                                        className="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-slate-500 rounded-lg bg-white dark:bg-background text-gray-900 dark:text-foreground placeholder:text-gray-400 dark:placeholder:text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 dark:hover:border-slate-400 dark:focus:border-primary-400 dark:focus:ring-primary-400"
                                         placeholder="••••••••"
                                     />
                                 </div>
@@ -296,7 +296,7 @@ export default function LoginPage() {
                             type="submit"
                             disabled={loading}
                             data-testid="login-submit-button"
-                            className="w-full py-3 bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600 text-white font-semibold rounded-lg transition-all transform hover:scale-[1.02] disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="w-full py-3 bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600 dark:bg-none dark:bg-primary-500 dark:hover:bg-primary-400 text-white dark:text-slate-950 font-semibold rounded-lg transition-all transform hover:scale-[1.02] disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             {loading ? 'Processing...' : isLogin ? 'Sign In' : 'Create Account'}
                         </button>
@@ -307,14 +307,14 @@ export default function LoginPage() {
                         <div className="mt-4">
                             <div className="relative my-4">
                                 <div className="absolute inset-0 flex items-center">
-                                    <span className="w-full border-t border-gray-200 dark:border-gray-700" />
+                                    <span className="w-full border-t border-gray-200 dark:border-slate-700" />
                                 </div>
                                 <div className="relative flex justify-center text-sm">
-                                    <span className="bg-white dark:bg-gray-800 px-2 text-gray-500 dark:text-gray-400">or</span>
+                                    <span className="bg-white dark:bg-card px-2 text-gray-500 dark:text-muted-foreground">or</span>
                                 </div>
                             </div>
                             {ssoError && (
-                                <div data-testid="sso-error-message" className="mb-3 p-3 bg-yellow-100 dark:bg-yellow-900/20 border border-yellow-400 dark:border-yellow-800 rounded-lg text-yellow-700 dark:text-yellow-400 text-sm">
+                                <div data-testid="sso-error-message" className="mb-3 p-3 bg-yellow-100 dark:bg-amber-500/10 border border-yellow-400 dark:border-amber-500/40 rounded-lg text-yellow-700 dark:text-amber-200 text-sm">
                                     {ssoError}
                                 </div>
                             )}
@@ -323,7 +323,7 @@ export default function LoginPage() {
                                 onClick={handleSSO}
                                 disabled={ssoLoading}
                                 data-testid="login-sso-button"
-                                className="w-full py-3 bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600 text-white font-semibold rounded-lg transition-all transform hover:scale-[1.02] disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="w-full py-3 bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600 dark:border dark:border-slate-500 dark:bg-none dark:bg-transparent dark:text-foreground dark:hover:border-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-foreground text-white font-semibold rounded-lg transition-all transform hover:scale-[1.02] disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 {ssoLoading ? 'Redirecting...' : 'Sign in with SSO (OIDC)'}
                             </button>
@@ -341,7 +341,7 @@ export default function LoginPage() {
                                 setError('');
                                 setConfirmPassword('');
                             }}
-                            className="text-sm text-blue-600 dark:text-blue-400 hover:underline"
+                            className="text-sm text-blue-600 dark:text-primary-400 hover:underline"
                         >
                             {isLogin ? "Don't have an account? Sign up" : 'Already have an account? Sign in'}
                         </button>

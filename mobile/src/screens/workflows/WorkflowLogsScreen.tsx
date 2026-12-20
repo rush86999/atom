@@ -76,25 +76,25 @@ export const WorkflowLogsScreen: React.FC = () => {
   });
 
   // Get log level color
-  const getLogLevelColor = (level: string): string => {
+  const getLogLevelColor = (level: string | null | undefined): string => {
     const colors: Record<string, string> = {
       info: '#2196F3',
       warning: '#FF9800',
       error: '#f44336',
       debug: '#757575',
     };
-    return colors[level] || '#757575';
+    return (level && colors[level]) || '#757575';
   };
 
   // Get log level icon
-  const getLogLevelIcon = (level: string): string => {
+  const getLogLevelIcon = (level: string | null | undefined): string => {
     const icons: Record<string, string> = {
       info: 'information-circle',
       warning: 'warning',
       error: 'alert-circle',
       debug: 'bug',
     };
-    return icons[level] || 'ellipse';
+    return (level && icons[level]) || 'ellipse';
   };
 
   // Render log item
@@ -108,7 +108,7 @@ export const WorkflowLogsScreen: React.FC = () => {
             color={getLogLevelColor(item.level)}
           />
           <Text style={[styles.logLevelText, { color: getLogLevelColor(item.level) }]}>
-            {item.level.toUpperCase()}
+            {item.level ? item.level.toUpperCase() : 'UNKNOWN'}
           </Text>
         </View>
         <Text style={styles.logTimestamp}>
@@ -116,7 +116,7 @@ export const WorkflowLogsScreen: React.FC = () => {
         </Text>
       </View>
 
-      <Text style={styles.logMessage}>{item.message}</Text>
+      <Text style={styles.logMessage}>{item.message || 'No message'}</Text>
 
       {item.step_id && (
         <Text style={styles.logStepId}>Step: {item.step_id}</Text>

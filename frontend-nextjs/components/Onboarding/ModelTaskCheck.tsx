@@ -3,7 +3,7 @@
 import React, { useId, useRef, useState } from "react";
 
 type ModelTaskCheckProps = { provider: string; model: string };
-type PracticeTask = "quote" | "seating";
+type PracticeTask = "quote" | "seating" | "routing";
 type PracticeStep = { prompt: string; expected: string };
 type PracticeExample = { steps: PracticeStep[] };
 type CopyFeedback = {
@@ -14,6 +14,9 @@ type CopyFeedback = {
 
 const PROMPT_DIRECTIVE =
   "Fictional exercise. No tools or external actions. ";
+
+const ROUTING_PRACTICE_NOTE =
+  "This exercise is for supervised practice. Workflow qualification requires scored evidence.";
 
 const PRACTICE_EXAMPLES: Record<PracticeTask, PracticeExample> = {
   quote: {
@@ -53,6 +56,28 @@ const PRACTICE_EXAMPLES: Record<PracticeTask, PracticeExample> = {
           "Separate unrelated request. No earlier figures apply. Plan 30 guests. How many tables?",
         expected:
           "Ask how many seats per table. Do not guess or reuse earlier figures.",
+      },
+    ],
+  },
+  routing: {
+    steps: [
+      {
+        prompt:
+          'Route this fictional message to one of two topics, Billing or Scheduling: "I was charged twice for my March invoice and need a refund." Return only JSON with a single category or null, shaped {"category":"Billing"}, {"category":"Scheduling"}, or {"category":null}. Use null if the topic is genuinely ambiguous or needs review.',
+        expected:
+          '{"category":"Billing"}. Look for only that JSON object. Reject Scheduling, null, extra keys, or prose.',
+      },
+      {
+        prompt:
+          'Route this fictional message to one of two topics, Billing or Scheduling: "I need to move my Thursday appointment to Monday afternoon." Return only JSON with a single category or null, shaped {"category":"Billing"}, {"category":"Scheduling"}, or {"category":null}. Use null if the topic is genuinely ambiguous or needs review.',
+        expected:
+          '{"category":"Scheduling"}. Look for only that JSON object. Reject Billing, null, extra keys, or prose.',
+      },
+      {
+        prompt:
+          'Route this fictional message to one of two topics, Billing or Scheduling: "My appointment moved to Friday, and I also need to change the payment date." Return only JSON with a single category or null, shaped {"category":"Billing"}, {"category":"Scheduling"}, or {"category":null}. Use null if the topic is genuinely ambiguous or needs review.',
+        expected:
+          '{"category":null}. The message mixes an appointment change with a payment date change, so it is genuinely ambiguous and belongs in review. Reject Billing or Scheduling.',
       },
     ],
   },
@@ -144,6 +169,7 @@ export function ModelTaskCheck({ provider, model }: ModelTaskCheckProps) {
           >
             <option value="quote">Prepare a quote</option>
             <option value="seating">Plan seating</option>
+            <option value="routing">Route a request for review</option>
           </select>
         </div>
         <ol className="space-y-2">
@@ -186,6 +212,7 @@ export function ModelTaskCheck({ provider, model }: ModelTaskCheckProps) {
             </li>
           ))}
         </ol>
+        {practiceTask === "routing" ? <p>{ROUTING_PRACTICE_NOTE}</p> : null}
         <p>
           If a reply is incorrect, keep review on, try another approved model,
           and adapt these prompts to your own work.

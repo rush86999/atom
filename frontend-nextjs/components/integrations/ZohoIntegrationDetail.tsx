@@ -86,7 +86,7 @@ const ZohoIntegrationDetail: React.FC<ZohoAppDetailProps> = ({
   // appears in a URL.
   const handleConnect = async () => {
     try {
-      const resp = await authFetch("/api/v1/auth/oauth/zoho/initiate?format=json");
+      const resp = await authFetch("/api/v1/auth/oauth/zoho/initiate?format=json&prompt=consent");
       if (!resp.ok) throw new Error(`Initiate failed (${resp.status})`);
       const data = await resp.json();
       if (!data?.url) throw new Error("No auth URL returned");

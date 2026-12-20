@@ -217,6 +217,26 @@ class TestGmailAPIIntegration:
             assert msg["attachments"][0]["filename"] == "document.pdf"
 
 
+def _outlook_graph_responder(head_payload, backfill_payload, calls):
+    """Return an AsyncClient.get side effect for the Outlook poller's head
+    (gt) and backfill (ge) Graph reads, recording (auth, kind, params)."""
+    def fake_graph_get(url, *args, **kwargs):
+        params = kwargs.get("params") or {}
+        headers = kwargs.get("headers") or {}
+        assert params.get("$orderBy") == "receivedDateTime desc"
+        filter_expr = params.get("$filter", "")
+        if filter_expr.startswith("receivedDateTime gt "):
+            kind, payload = "head", head_payload
+        elif filter_expr.startswith("receivedDateTime ge "):
+            kind, payload = "backfill", backfill_payload
+        else:
+            raise AssertionError(f"unexpected Outlook Graph query: {params}")
+        calls.append((headers.get("Authorization"), kind, params))
+        return Mock(status_code=200, json=lambda: payload)
+
+    return fake_graph_get
+
+
 class TestOutlookAPIIntegration:
     """Test suite for Outlook API integration"""
 
@@ -240,12 +260,53 @@ class TestOutlookAPIIntegration:
             messages = await ingestion_pipeline._fetch_outlook_messages(None)
 
             assert messages == []
-            mock_token.assert_awaited_once()
+            # The recent head read and the backfill read resolve the owner's
+            # token independently; neither may proceed without it.
+            assert [c.kwargs["user_id"] for c in mock_token.await_args_list] == [
+                "user-test",
+                "user-test",
+            ]
 
     @pytest.mark.asyncio()
     async def test_fetch_outlook_messages_success(self, ingestion_pipeline, outlook_config):
         """Test successful Outlook message fetching"""
         ingestion_pipeline.configure_app(CommunicationAppType.OUTLOOK, outlook_config)
+
+        head_payload = {
+            "value": [
+                {
+                    "id": "AAMkADY3NjI5OWUzLWJjZDAtNDVkMS1h",
+                    "receivedDateTime": "2024-02-01T12:00:00Z",
+                    "from": {
+                        "emailAddress": {
+                            "name": "Bob Johnson",
+                            "address": "bob@example.com"
+                        }
+                    },
+                    "toRecipients": [
+                        {
+                            "emailAddress": {
+                                "address": "me@example.com"
+                            }
+                        }
+                    ],
+                    "subject": "Meeting Tomorrow",
+                    "body": {
+                        "contentType": "Text",
+                        "content": "Let's meet tomorrow at 2pm"
+                    },
+                    "importance": "Normal",
+                    "isRead": False,
+                    "conversationId": "conv_123"
+                }
+            ],
+            "@odata.nextLink": None,
+        }
+        backfill_payload = {"value": [], "@odata.nextLink": None}
+        graph_queries = []
+        fake_graph_get = _outlook_graph_responder(
+            head_payload, backfill_payload, graph_queries
+        )
 
         # Hermetic owner list: the real _outlook_token_owners queries the DB,
         # which made this test pass only on machines with a live token row.
@@ -259,41 +320,7 @@ class TestOutlookAPIIntegration:
             with patch('httpx.AsyncClient') as mock_client_class:
                 mock_client = AsyncMock()
                 mock_client_class.return_value.__aenter__.return_value = mock_client
-
-                mock_client.get = AsyncMock(
-                    return_value=Mock(
-                        status_code=200,
-                        json=lambda: {
-                            "value": [
-                                {
-                                    "id": "AAMkADY3NjI5OWUzLWJjZDAtNDVkMS1h",
-                                    "receivedDateTime": "2024-02-01T12:00:00Z",
-                                    "from": {
-                                        "emailAddress": {
-                                            "name": "Bob Johnson",
-                                            "address": "bob@example.com"
-                                        }
-                                    },
-                                    "toRecipients": [
-                                        {
-                                            "emailAddress": {
-                                                "address": "me@example.com"
-                                            }
-                                        }
-                                    ],
-                                    "subject": "Meeting Tomorrow",
-                                    "body": {
-                                        "contentType": "Text",
-                                        "content": "Let's meet tomorrow at 2pm"
-                                    },
-                                    "importance": "Normal",
-                                    "isRead": False,
-                                    "conversationId": "conv_123"
-                                }
-                            ]
-                        }
-                    )
-                )
+                mock_client.get = AsyncMock(side_effect=fake_graph_get)
 
                 messages = await ingestion_pipeline._fetch_outlook_messages(None)
 
@@ -305,6 +332,16 @@ class TestOutlookAPIIntegration:
                 assert messages[0]["content"] == "Let's meet tomorrow at 2pm"
                 assert messages[0]["status"] == "unread"
                 assert messages[0]["priority"] == "normal"
+                # Both per-owner reads ran: recent head (gt) + backfill (ge).
+                assert len(graph_queries) == 2
+                assert {auth for auth, _, _ in graph_queries} == {
+                    "Bearer test_outlook_token"
+                }
+                filters = [
+                    params.get("$filter", "") for _, _, params in graph_queries
+                ]
+                assert sum(f.startswith("receivedDateTime gt ") for f in filters) == 1
+                assert sum(f.startswith("receivedDateTime ge ") for f in filters) == 1
 
     @pytest.mark.asyncio()
     async def test_fetch_outlook_messages_uses_configured_user_token(
@@ -351,28 +388,39 @@ class TestOutlookAPIIntegration:
         the most recent connect (Greptile P1 — a later connection must not
         stop polling earlier users)."""
         ingestion_pipeline.app_configs["outlook"] = {"user_id": "fallback-user"}
+        tokens = {"user-a": "token-a", "user-b": "token-b"}
+        head_payload = {"value": [], "@odata.nextLink": None}
+        backfill_payload = {"value": [], "@odata.nextLink": None}
+        graph_calls = []
+
         with patch.object(
             ingestion_pipeline, "_outlook_token_owners", return_value=["user-a", "user-b"]
         ), patch(
             'integrations.outlook_service.outlook_service._get_access_token',
             new_callable=AsyncMock,
-            side_effect=["token-a", "token-b"],
+            side_effect=lambda *args, **kwargs: tokens[kwargs["user_id"]],
         ) as mock_token, patch('httpx.AsyncClient') as mock_client_class:
             mock_client = AsyncMock()
             mock_client_class.return_value.__aenter__.return_value = mock_client
             mock_client.get = AsyncMock(
-                return_value=Mock(
-                    status_code=200,
-                    json=lambda: {"value": [], "@odata.nextLink": None},
+                side_effect=_outlook_graph_responder(
+                    head_payload, backfill_payload, graph_calls
                 )
             )
 
             messages = await ingestion_pipeline._fetch_outlook_messages(None)
 
         assert messages == []
-        # Both owners' tokens were resolved (user-a AND user-b).
+        # Both owners' tokens were resolved (user-a AND user-b) for both the
+        # recent head read and the backfill read.
         awaited_users = [c.kwargs["user_id"] for c in mock_token.await_args_list]
-        assert awaited_users == ["user-a", "user-b"]
+        assert awaited_users == ["user-a", "user-a", "user-b", "user-b"]
+        assert [(auth, kind) for auth, kind, _ in graph_calls] == [
+            ("Bearer token-a", "head"),
+            ("Bearer token-a", "backfill"),
+            ("Bearer token-b", "head"),
+            ("Bearer token-b", "backfill"),
+        ]
         # Per-user cursors advanced, so each mailbox resumes independently.
         assert "last_fetch_outlook_user-a" in ingestion_pipeline.fetch_timestamps
         assert "last_fetch_outlook_user-b" in ingestion_pipeline.fetch_timestamps
@@ -650,6 +698,22 @@ class TestOutlookAPIIntegration:
         it came from — knowledge extraction and communication intelligence
         scope their learning via metadata["user_id"]."""
         ingestion_pipeline.app_configs["outlook"] = {"user_id": "user-owner"}
+        owned_message = {
+            "id": "owned-1",
+            "receivedDateTime": "2024-02-01T12:00:00Z",
+            "from": {
+                "emailAddress": {"name": "B", "address": "b@x.com"}
+            },
+            "subject": "s",
+            "body": {"contentType": "Text", "content": "c"},
+        }
+        head_payload = {"value": [owned_message], "@odata.nextLink": None}
+        backfill_payload = {"value": [owned_message], "@odata.nextLink": None}
+        graph_calls = []
+        fake_graph_get = _outlook_graph_responder(
+            head_payload, backfill_payload, graph_calls
+        )
+
         with patch.object(
             ingestion_pipeline, "_outlook_token_owners", return_value=["user-owner"]
         ), patch(
@@ -659,30 +723,30 @@ class TestOutlookAPIIntegration:
         ), patch('httpx.AsyncClient') as mock_client_class:
             mock_client = AsyncMock()
             mock_client_class.return_value.__aenter__.return_value = mock_client
-            mock_client.get = AsyncMock(
-                return_value=Mock(
-                    status_code=200,
-                    json=lambda: {
-                        "value": [
-                            {
-                                "id": "owned-1",
-                                "receivedDateTime": "2024-02-01T12:00:00Z",
-                                "from": {
-                                    "emailAddress": {"name": "B", "address": "b@x.com"}
-                                },
-                                "subject": "s",
-                                "body": {"contentType": "Text", "content": "c"},
-                            }
-                        ],
-                        "@odata.nextLink": None,
-                    },
-                )
-            )
+            mock_client.get = AsyncMock(side_effect=fake_graph_get)
 
             messages = await ingestion_pipeline._fetch_outlook_messages(None)
 
-        assert len(messages) == 1
+        # Both per-owner reads returned the same message, and each copy still
+        # carries the mailbox owner.
+        assert len(messages) == 2
         assert messages[0]["metadata"]["user_id"] == "user-owner"
+        assert {m["metadata"]["user_id"] for m in messages} == {"user-owner"}
+        assert len(graph_calls) == 2
+        filters = [params.get("$filter", "") for _, _, params in graph_calls]
+        assert sum(f.startswith("receivedDateTime gt ") for f in filters) == 1
+        assert sum(f.startswith("receivedDateTime ge ") for f in filters) == 1
+
+        # The overlap is handled downstream at the existing seen-id boundary,
+        # keyed by mailbox owner + message id.
+        from integrations.atom_communication_ingestion_pipeline import (
+            _message_owner_stamp,
+        )
+        ingestion_pipeline._ensure_seen_ids_loaded()
+        ingestion_pipeline._seen_message_ids.setdefault("outlook", {})[
+            messages[0]["id"]
+        ] = _message_owner_stamp(messages[0])
+        assert ingestion_pipeline._dedup_messages("outlook", messages) == []
 
     def test_email_normalizer_hoists_owner_user_id(self, ingestion_pipeline):
         """The email normalizer must hoist metadata.user_id to the TOP level
@@ -770,6 +834,45 @@ class TestOutlookAPIIntegration:
     @pytest.mark.asyncio()
     async def test_fetch_outlook_messages_with_attachments(self, ingestion_pipeline):
         """Test Outlook messages with attachments"""
+        head_payload = {
+            "value": [
+                {
+                    "id": "msg_456",
+                    "receivedDateTime": "2024-02-01T13:00:00Z",
+                    "from": {
+                        "emailAddress": {
+                            "name": "Charlie",
+                            "address": "charlie@example.com"
+                        }
+                    },
+                    "toRecipients": [
+                        {"emailAddress": {"address": "me@example.com"}}
+                    ],
+                    "subject": "Document Attached",
+                    "body": {
+                        "contentType": "HTML",
+                        "content": "<p>Please review attached</p>"
+                    },
+                    "importance": "High",
+                    "attachments": [
+                        {
+                            "id": "att_1",
+                            "name": "report.xlsx",
+                            "size": 2048,
+                            "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "isInline": False
+                        }
+                    ]
+                }
+            ],
+            "@odata.nextLink": None,
+        }
+        backfill_payload = {"value": [], "@odata.nextLink": None}
+        graph_queries = []
+        fake_graph_get = _outlook_graph_responder(
+            head_payload, backfill_payload, graph_queries
+        )
+
         with patch.object(
             ingestion_pipeline, "_outlook_token_owners", return_value=["user-test"]
         ), patch(
@@ -780,44 +883,7 @@ class TestOutlookAPIIntegration:
             with patch('httpx.AsyncClient') as mock_client_class:
                 mock_client = AsyncMock()
                 mock_client_class.return_value.__aenter__.return_value = mock_client
-
-                mock_client.get = AsyncMock(
-                    return_value=Mock(
-                        status_code=200,
-                        json=lambda: {
-                            "value": [
-                                {
-                                    "id": "msg_456",
-                                    "receivedDateTime": "2024-02-01T13:00:00Z",
-                                    "from": {
-                                        "emailAddress": {
-                                            "name": "Charlie",
-                                            "address": "charlie@example.com"
-                                        }
-                                    },
-                                    "toRecipients": [
-                                        {"emailAddress": {"address": "me@example.com"}}
-                                    ],
-                                    "subject": "Document Attached",
-                                    "body": {
-                                        "contentType": "HTML",
-                                        "content": "<p>Please review attached</p>"
-                                    },
-                                    "importance": "High",
-                                    "attachments": [
-                                        {
-                                            "id": "att_1",
-                                            "name": "report.xlsx",
-                                            "size": 2048,
-                                            "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                            "isInline": False
-                                        }
-                                    ]
-                                }
-                            ]
-                        }
-                    )
-                )
+                mock_client.get = AsyncMock(side_effect=fake_graph_get)
 
                 messages = await ingestion_pipeline._fetch_outlook_messages(None)
 
@@ -825,6 +891,15 @@ class TestOutlookAPIIntegration:
                 assert len(messages[0]["attachments"]) == 1
                 assert messages[0]["attachments"][0]["name"] == "report.xlsx"
                 assert messages[0]["priority"] == "high"  # Importance: High
+                assert len(graph_queries) == 2
+                assert {auth for auth, _, _ in graph_queries} == {
+                    "Bearer test_token"
+                }
+                filters = [
+                    params.get("$filter", "") for _, _, params in graph_queries
+                ]
+                assert sum(f.startswith("receivedDateTime gt ") for f in filters) == 1
+                assert sum(f.startswith("receivedDateTime ge ") for f in filters) == 1
 
     @pytest.mark.asyncio()
     async def test_fetch_outlook_rate_limiting(self, ingestion_pipeline):
@@ -993,6 +1068,35 @@ class TestOutlookPollerWiring:
         with patch.object(ingestion_pipeline, '_real_time_ingestion', new_callable=AsyncMock):
             assert ingestion_pipeline.start_outlook_poller() is True
         assert ingestion_pipeline.app_configs["outlook"]["polling_interval_seconds"] == 45
+
+    @pytest.mark.asyncio()
+    async def test_start_outlook_poller_automatic_ingestion_opt_out(
+        self, ingestion_pipeline, monkeypatch
+    ):
+        """Explicitly disabling automatic Outlook ingestion returns False
+        before touching streams or configuring real-time/embedding ingestion."""
+        monkeypatch.setenv("ATOM_OUTLOOK_AUTOMATIC_INGESTION", "off")
+        sentinel = object()
+        ingestion_pipeline.active_streams["other"] = sentinel
+        with patch.object(ingestion_pipeline, "configure_app") as mock_configure, patch.object(
+            ingestion_pipeline, "start_real_time_stream"
+        ) as mock_start_stream, patch.object(
+            ingestion_pipeline, "_ensure_maintenance_loop"
+        ) as mock_maintenance, patch.object(
+            ingestion_pipeline, "_real_time_ingestion", new_callable=AsyncMock
+        ) as mock_real_time:
+            started = ingestion_pipeline.start_outlook_poller(
+                polling_interval_seconds=45, user_id="user-readonly"
+            )
+
+        assert started is False
+        assert ingestion_pipeline.active_streams == {"other": sentinel}
+        assert "outlook" not in ingestion_pipeline.ingestion_configs
+        assert "outlook" not in ingestion_pipeline.app_configs
+        mock_configure.assert_not_called()
+        mock_start_stream.assert_not_called()
+        mock_maintenance.assert_not_called()
+        mock_real_time.assert_not_called()
 
     @pytest.mark.asyncio()
     async def test_start_outlook_poller_interval_floor(self, ingestion_pipeline, monkeypatch):

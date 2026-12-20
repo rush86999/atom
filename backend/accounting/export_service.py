@@ -3,6 +3,7 @@ import io
 import json
 import logging
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any, Dict, List
 from accounting.models import Account, EntryType, JournalEntry, Transaction
 from sqlalchemy import func
@@ -94,12 +95,16 @@ class AccountExporter:
             debits = self.db.query(func.sum(JournalEntry.amount)).filter(
                 JournalEntry.account_id == acc.id,
                 JournalEntry.type == EntryType.DEBIT
-            ).scalar() or 0.0
+            ).scalar()
+            if debits is None:
+                debits = Decimal("0")
             
             credits = self.db.query(func.sum(JournalEntry.amount)).filter(
                 JournalEntry.account_id == acc.id,
                 JournalEntry.type == EntryType.CREDIT
-            ).scalar() or 0.0
+            ).scalar()
+            if credits is None:
+                credits = Decimal("0")
             
             balance = debits - credits
             

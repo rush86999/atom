@@ -289,6 +289,62 @@ async def export_trial_balance(current_user: User = Depends(get_current_user)):
         message="Trial balance exported successfully"
     )
 
+
+def _resolve_ledger_export_workspace(current_user: User) -> str:
+    """Resolve the signed-in account's ledger workspace, failing closed."""
+    from fastapi import HTTPException, status
+    from core.personal_scope import (
+        DocumentScopeResolutionError,
+        DocumentScopeUnavailable,
+        resolve_document_workspace_id,
+    )
+
+    try:
+        return resolve_document_workspace_id(current_user)
+    except DocumentScopeUnavailable as exc:
+        logger.warning("Accounting ledger export denied: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No workspace is bound to this account",
+        ) from exc
+    except DocumentScopeResolutionError as exc:
+        logger.error("Accounting ledger export workspace lookup failed: %s", exc)
+        raise router.internal_error("Internal error") from exc
+
+
+@router.get("/export/ledger/gl")
+async def export_ledger_gl(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Export the signed-in account's persistent ledger as General Ledger CSV."""
+    from fastapi import Response
+    from accounting.export_service import AccountExporter
+
+    workspace_id = _resolve_ledger_export_workspace(current_user)
+    csv_content = AccountExporter(db).export_general_ledger_csv(workspace_id)
+    return Response(
+        content=csv_content,
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=general_ledger.csv"},
+    )
+
+
+@router.get("/export/ledger/trial-balance")
+async def export_ledger_trial_balance(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Export the signed-in account's persistent ledger as Trial Balance JSON."""
+    from accounting.export_service import AccountExporter
+
+    workspace_id = _resolve_ledger_export_workspace(current_user)
+    data = AccountExporter(db).export_trial_balance_json(workspace_id)
+    return router.success_response(
+        data=data,
+        message="Trial balance exported successfully",
+    )
+
 # ==================== FORECASTING & SCENARIO ====================
 
 @router.get("/forecast")

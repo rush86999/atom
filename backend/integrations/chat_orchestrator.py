@@ -35812,10 +35812,16 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
     def _fallback_intent_analysis(self, message: str) -> Dict[str, Any]:
         """Fallback intent analysis when NLP is unavailable"""
         message_lower = message.lower()
+        no_action = ChatOrchestrator._is_no_action_instruction(message)
 
         # Simple keyword-based intent detection
         if any(word in message_lower for word in ["find", "search", "look for", "where is"]):
             intent = ChatIntent.SEARCH_REQUEST
+        elif no_action:
+            # An explicit no-action request is a wholly textual turn. Do not
+            # let negative wording such as "do not send anything" match the
+            # mutation keywords below; keep direct fallback callers gated too.
+            intent = ChatIntent.AGENT_REQUEST
         elif any(word in message_lower for word in [
             "task", "todo", "reminder", "due", "follow-up", "follow up",
         ]):

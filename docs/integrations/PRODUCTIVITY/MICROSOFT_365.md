@@ -1,5 +1,19 @@
 # Microsoft 365 Integration Complete
 
+
+## Connect Outlook for read-only lookup
+
+Use a dedicated Microsoft Entra web app with delegated `Mail.Read` and `User.Read` permissions. Register the exact callback URL used by the deployment. A private development or pilot instance can use a localhost callback reached through a local tunnel.
+
+Set these variables in the backend environment before starting the service:
+
+```dotenv
+MICROSOFT_OAUTH_SCOPES="https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/User.Read offline_access"
+ATOM_OUTLOOK_AUTOMATIC_INGESTION=off
+```
+
+The first setting requests the listed permissions. The second keeps automatic mailbox and attachment indexing off when a user connects or the app restarts. Connect the intended account in Atom, then verify an explicitly selected message. Enable automatic ingestion only for a mailbox the operator has approved for indexing. [Microsoft redirect URI documentation](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url)
+
 ## 🎉 Microsoft 365 Integration Successfully Implemented
 
 **Completion Date**: 2025-11-07  

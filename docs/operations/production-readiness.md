@@ -74,6 +74,7 @@ Edition](personal-edition.md).
    | `NEXTAUTH_URL` | Public frontend origin used for web-auth callbacks. Use the actual scheme and host, not `localhost`, for a remote deployment. |
    | `NEXT_PUBLIC_API_URL` | Public browser-facing API origin compiled into the frontend. Defaults to `http://localhost:8001` for the example. |
    | `NEXT_PUBLIC_ALLOW_LOOPBACK` | Defaults to `0`. Set to `1` only when the browser runs on the same host as the deployment. Leave `0` for a remote public origin. |
+   | `FASTEMBED_CACHE_PATH` | Defaults to `/app/backend/data/fastembed-cache` so downloaded local embedding weights are preserved across backend container replacement. A custom cache path requires a persistent writable mount at that path. |
 
    AI-provider keys are optional. Without a configured provider or local model,
    model-backed features are unavailable; the rest of the app can still run.
@@ -261,6 +262,43 @@ installation before relying on it.
 Off-site copies, retention policy, encryption at rest, restore time and
 acceptable data loss must be defined and measured for the actual deployment.
 The isolated records do not qualify those objectives.
+
+### Enroll an existing single-user Personal operator
+
+An older bootstrap account may open documents and connect integrations before it
+has a stored workspace membership. Enroll it before using workflows that deliver
+in-app notifications. This command is for an existing deployment configured with
+`ATOM_DEPLOYMENT_AUDIENCE=single_user` and `ATOM_PILOT_USER_EMAIL` set to its
+bootstrap account. Use the same Compose files, environment and data mounts as the
+running deployment.
+
+1. Stop application writers, including any separate worker processes. Keep the
+   database available. Capture a consistent, restorable checkpoint of the
+   database and application data before running the command.
+2. From the backend runtime with those settings and mounts, run the dry-run.
+
+   ```bash
+   python -m scripts.enroll_personal_operator
+   ```
+
+3. If the report shows the expected document counts, apply the enrollment.
+
+   ```bash
+   python -m scripts.enroll_personal_operator --apply
+   ```
+
+4. Restart the app and sign in as the same operator. Reopen a known document and
+   a prior workflow receipt. Run one in-app notification workflow and verify the
+   notification in Atom.
+
+The dry-run reports counts and leaves records unchanged. The command retains the
+old indexed documents, preserves their IDs and embeddings, and commits the SQL
+changes and membership together. An interrupted run can be retried with the same
+configuration. If the command refuses a source or destination, keep the
+checkpoint and resolve the reported conflict before retrying. If historical
+documents need copying, the canonical document table must already be available
+with a compatible schema. Incomplete historical workflow scope requires a
+separate migration.
 
 ### Restore a scheduled workflow
 

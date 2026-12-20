@@ -37,6 +37,11 @@ FTS_INDEXES: dict[str, str] = {
     "knowledge_documents": "ix_knowledge_documents_search",
 }
 
+# Canonical registered model tables required beyond the FTS base tables.
+# Fresh initialization must refuse rather than stamp heads for a schema that
+# silently omitted an application table such as user_preferences.
+REQUIRED_MODEL_TABLES: tuple[str, ...] = ("user_preferences",)
+
 # PostgreSQL branches of 20260624_reasoning_fts and 20260808_documents_fts.
 FTS_STATEMENTS: tuple[str, ...] = (
     "ALTER TABLE agent_reasoning_steps "
@@ -241,13 +246,19 @@ def resolve_heads(scripts: Any) -> list[str]:
 
 
 def validate_metadata(metadata: Any) -> None:
-    """Require the FTS base tables to be present in normal model metadata."""
+    """Require FTS base tables and registered model tables in normal metadata."""
 
     names = {name.rsplit(".", 1)[-1] for name in metadata.tables}
     missing = sorted(set(FTS_INDEXES) - names)
     if missing:
         raise InitializationRefused(
             "model metadata is missing FTS tables: " + ", ".join(missing)
+        )
+    missing_models = sorted(set(REQUIRED_MODEL_TABLES) - names)
+    if missing_models:
+        raise InitializationRefused(
+            "model metadata is missing required model tables: "
+            + ", ".join(missing_models)
         )
 
 
