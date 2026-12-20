@@ -106,3 +106,11 @@ async def test_wrong_served_build_or_revoked_profile_does_not_issue_material():
     classify = AsyncMock(side_effect=[reply("Billing"), reply("Scheduling"), reply(None)])
     assert evidence(await run(classify, current={**registered(), "contract_version": "changed"})) is None
     assert classify.await_count == 3
+
+
+async def test_campaign_cannot_certify_labels_that_runtime_would_reject():
+    classify = AsyncMock(side_effect=[reply("billing"), reply("Scheduling"), reply(None)])
+    record = evidence(await run(classify))
+    assert record is not None
+    assert record["passed"] is False
+    assert record["accuracy"] == 2 / 3

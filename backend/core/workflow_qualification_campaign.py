@@ -66,7 +66,7 @@ async def run_workflow_classifier_campaign(
         observed = decoded["category"]
         if observed is not None and not isinstance(observed, str): return _bad("classifier_content_invalid")
         expected = item["category"]
-        correct = _norm(observed) == _norm(expected)
+        correct = observed == expected
         results.append({"id": item["id"], "correct": correct})
         if correct: correct_count += 1
         elif expected is None: ambiguous_ok = False
