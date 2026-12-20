@@ -1,15 +1,15 @@
 # Deployment Documentation
 
-Production deployment, monitoring, and operations guides.
+Use Docker Compose for Personal or Standard self-hosting. Use the production reference to review qualification and recovery requirements.
 
 ## 📚 Quick Navigation
 
 ### Deployment Guides
-- **[Deployment Guide](DEPLOYMENT_GUIDE.md)** - Complete deployment instructions
-- **[Cloud Deployment](CLOUD_DEPLOYMENT.md)** - AWS, GCP, Azure deployment
-- **[Docker Deployment](DOCKER_DEPLOYMENT.md)** - Container deployment
-- **[Production Deployment](PRODUCTION_DEPLOYMENT.md)** - Production setup
-- **[Production Deployment Summary](../archive/implementation/PRODUCTION_DEPLOYMENT_SUMMARY.md)** - Deployment overview
+- **[Historical deployment guide](DEPLOYMENT_GUIDE.md)** - Staging and canary design examples
+- **[Docker Compose](DOCKER_DEPLOYMENT.md)** - Personal and Standard setup
+- **[Cloud Deployment](CLOUD_DEPLOYMENT.md)** - Example cloud deployment files
+- **[Production deployment](PRODUCTION_DEPLOYMENT.md)** - Qualification evidence and historical examples
+- **[Production deployment summary](../archive/implementation/PRODUCTION_DEPLOYMENT_SUMMARY.md)** - Archived implementation record
 
 ### CI/CD
 - **[CI/CD Runbook](CI_CD_RUNBOOK.md)** - CI/CD pipeline operations
@@ -24,11 +24,8 @@ Production deployment, monitoring, and operations guides.
 ### Docker Deployment
 See [Start the Personal configuration](DOCKER_DEPLOYMENT.md#start-the-personal-configuration) for the Personal Compose startup commands. After startup, complete its browser sign-in check: sign in with a test account, open Settings, and reload to confirm Settings remains open under the same account.
 
-### Cloud Deployment
-- **DigitalOcean**: [1-Click Deploy](https://cloud.digitalocean.com/apps/new?repo=https://github.com/rush86999/atom/tree/main&config=deploy/digitalocean/app.yaml)
-- **AWS**: See Cloud Deployment guide
-- **GCP**: See Cloud Deployment guide
-- **Azure**: See Cloud Deployment guide
+### Cloud Deployment Examples
+Cloud configuration files in this repository are examples; adapt them to your environment. See [Cloud Deployment](CLOUD_DEPLOYMENT.md) and the [DigitalOcean App Platform spec example](../../deploy/digitalocean/app.yaml).
 
 ## 📊 Monitoring
 
