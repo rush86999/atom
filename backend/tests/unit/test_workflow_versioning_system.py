@@ -14,15 +14,12 @@ Tests the WorkflowVersioningSystem including:
 import asyncio
 import json
 import os
+import sqlite3
 import tempfile
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 import pytest
 from typing import Dict, Any
-
-# Import the module to test
-import sys
-sys.path.insert(0, '/Users/rushiparikh/projects/atom/backend')
 
 from core.workflow_versioning_system import (
     VersionType,
@@ -142,6 +139,207 @@ class TestVersioningInit:
         assert ChangeType.EXECUTION == "execution"
         assert ChangeType.METADATA == "metadata"
         assert ChangeType.DEPENDENCY == "dependency"
+
+
+# ==================== Test Configured Storage ====================
+
+class TestConfiguredStorage:
+    """Tests for configured default storage and legacy storage preflight"""
+
+    @pytest.mark.asyncio
+    async def test_saved_revision_persists_in_fresh_working_directory(self, tmp_path, monkeypatch):
+        catalog_dir = tmp_path / "catalog"
+        catalog_dir.mkdir()
+        workdir = tmp_path / "fresh"
+        workdir.mkdir()
+        monkeypatch.setenv("ATOM_WORKFLOW_CATALOG_DIR", str(catalog_dir))
+        monkeypatch.chdir(workdir)
+
+        system = WorkflowVersioningSystem()
+        manager = WorkflowVersionManager()
+        expected_db = catalog_dir / "workflow_versions.db"
+
+        assert system.db_path == str(expected_db)
+        assert manager.versioning_system.db_path == str(expected_db)
+        assert expected_db.exists()
+        assert not (workdir / "workflow_versions.db").exists()
+
+        result = await manager.create_workflow_version(
+            workflow_id="persisted_wf",
+            workflow_data={"name": "Persisted", "steps": [{"id": "s1"}]},
+            user_id="test_user",
+            change_description="Saved in configured storage",
+            version_type="major",
+        )
+
+        reopened = WorkflowVersioningSystem()
+        saved = await reopened.get_version("persisted_wf", result["version"])
+        assert saved is not None
+        assert saved.workflow_data == {"name": "Persisted", "steps": [{"id": "s1"}]}
+        assert not (workdir / "workflow_versions.db").exists()
+
+    @pytest.mark.asyncio
+    async def test_explicit_db_path_remains_compatible(self, tmp_path, monkeypatch):
+        catalog_dir = tmp_path / "catalog"
+        catalog_dir.mkdir()
+        workdir = tmp_path / "fresh"
+        workdir.mkdir()
+        explicit_db = tmp_path / "explicit.db"
+        monkeypatch.setenv("ATOM_WORKFLOW_CATALOG_DIR", str(catalog_dir))
+        monkeypatch.chdir(workdir)
+
+        system = WorkflowVersioningSystem(db_path=str(explicit_db))
+        assert system.db_path == str(explicit_db)
+        assert explicit_db.exists()
+        assert not (catalog_dir / "workflow_versions.db").exists()
+        assert not (workdir / "workflow_versions.db").exists()
+
+        await system.create_version(
+            workflow_id="explicit_wf",
+            workflow_data={"name": "Explicit", "steps": []},
+            version_type=VersionType.MAJOR,
+            created_by="test_user",
+            commit_message="Explicit path revision",
+        )
+
+        reopened = WorkflowVersioningSystem(db_path=str(explicit_db))
+        assert await reopened.get_version("explicit_wf", "1.0.0") is not None
+
+    def test_no_catalog_configuration_keeps_cwd_default(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("ATOM_WORKFLOW_CATALOG_DIR", raising=False)
+        monkeypatch.chdir(tmp_path)
+
+        system = WorkflowVersioningSystem()
+
+        assert system.db_path == "workflow_versions.db"
+        assert (tmp_path / "workflow_versions.db").exists()
+
+    def test_invalid_catalog_configuration_is_rejected(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("ATOM_WORKFLOW_CATALOG_DIR", "relative/catalog")
+        monkeypatch.chdir(tmp_path)
+
+        with pytest.raises(ValueError, match="non-empty absolute directory path"):
+            WorkflowVersioningSystem()
+        assert not (tmp_path / "workflow_versions.db").exists()
+
+    @pytest.mark.asyncio
+    async def test_refuses_empty_destination_when_legacy_history_exists(self, tmp_path, monkeypatch):
+        catalog_dir = tmp_path / "catalog"
+        catalog_dir.mkdir()
+        workdir = tmp_path / "workdir"
+        workdir.mkdir()
+        legacy_path = workdir / "workflow_versions.db"
+        legacy = WorkflowVersioningSystem(db_path=str(legacy_path))
+        await legacy.create_version(
+            workflow_id="legacy_wf",
+            workflow_data={"name": "Legacy", "steps": []},
+            version_type=VersionType.MAJOR,
+            created_by="test_user",
+            commit_message="Legacy revision",
+        )
+        legacy_before = legacy_path.read_bytes()
+
+        monkeypatch.setenv("ATOM_WORKFLOW_CATALOG_DIR", str(catalog_dir))
+        monkeypatch.chdir(workdir)
+
+        with pytest.raises(RuntimeError, match="backup API"):
+            WorkflowVersioningSystem()
+
+        assert not (catalog_dir / "workflow_versions.db").exists()
+        assert legacy_path.read_bytes() == legacy_before
+
+    def test_refuses_when_legacy_wal_contains_saved_versions(self, tmp_path, monkeypatch):
+        catalog_dir = tmp_path / "catalog"
+        catalog_dir.mkdir()
+        workdir = tmp_path / "workdir"
+        workdir.mkdir()
+        legacy_path = workdir / "workflow_versions.db"
+
+        writer = sqlite3.connect(str(legacy_path))
+        try:
+            writer.execute("PRAGMA journal_mode=WAL")
+            writer.execute("PRAGMA wal_autocheckpoint=0")
+            writer.execute("""
+                CREATE TABLE workflow_versions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    workflow_id TEXT NOT NULL,
+                    version TEXT NOT NULL
+                )
+            """)
+            writer.execute(
+                "INSERT INTO workflow_versions (workflow_id, version) VALUES (?, ?)",
+                ("legacy_wf", "1.0.0"),
+            )
+            writer.commit()
+            wal_path = workdir / "workflow_versions.db-wal"
+            assert wal_path.exists() and wal_path.stat().st_size > 0
+            main_before = legacy_path.read_bytes()
+            wal_before = wal_path.read_bytes()
+
+            monkeypatch.setenv("ATOM_WORKFLOW_CATALOG_DIR", str(catalog_dir))
+            monkeypatch.chdir(workdir)
+
+            with pytest.raises(RuntimeError, match="backup API"):
+                WorkflowVersioningSystem()
+
+            assert not (catalog_dir / "workflow_versions.db").exists()
+            assert legacy_path.read_bytes() == main_before
+            assert wal_path.read_bytes() == wal_before
+        finally:
+            writer.close()
+
+    def test_empty_legacy_store_does_not_block_fresh_destination(self, tmp_path, monkeypatch):
+        catalog_dir = tmp_path / "catalog"
+        catalog_dir.mkdir()
+        workdir = tmp_path / "workdir"
+        workdir.mkdir()
+        legacy_path = workdir / "workflow_versions.db"
+        WorkflowVersioningSystem(db_path=str(legacy_path))
+
+        monkeypatch.setenv("ATOM_WORKFLOW_CATALOG_DIR", str(catalog_dir))
+        monkeypatch.chdir(workdir)
+
+        system = WorkflowVersioningSystem()
+
+        assert system.db_path == str(catalog_dir / "workflow_versions.db")
+        assert (catalog_dir / "workflow_versions.db").exists()
+
+    @pytest.mark.asyncio
+    async def test_existing_configured_database_remains_authoritative(self, tmp_path, monkeypatch):
+        catalog_dir = tmp_path / "catalog"
+        catalog_dir.mkdir()
+        workdir = tmp_path / "workdir"
+        workdir.mkdir()
+        destination = catalog_dir / "workflow_versions.db"
+        configured = WorkflowVersioningSystem(db_path=str(destination))
+        await configured.create_version(
+            workflow_id="configured_wf",
+            workflow_data={"name": "Configured", "steps": []},
+            version_type=VersionType.MAJOR,
+            created_by="test_user",
+            commit_message="Configured revision",
+        )
+        destination_before = destination.read_bytes()
+
+        legacy_path = workdir / "workflow_versions.db"
+        legacy = WorkflowVersioningSystem(db_path=str(legacy_path))
+        await legacy.create_version(
+            workflow_id="legacy_wf",
+            workflow_data={"name": "Legacy", "steps": []},
+            version_type=VersionType.MAJOR,
+            created_by="test_user",
+            commit_message="Legacy revision",
+        )
+
+        monkeypatch.setenv("ATOM_WORKFLOW_CATALOG_DIR", str(catalog_dir))
+        monkeypatch.chdir(workdir)
+
+        system = WorkflowVersioningSystem()
+
+        assert system.db_path == str(destination)
+        assert await system.get_version("configured_wf", "1.0.0") is not None
+        assert await system.get_version("legacy_wf", "1.0.0") is None
+        assert destination.read_bytes() == destination_before
 
 
 # ==================== Test Version Creation ====================
