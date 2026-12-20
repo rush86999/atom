@@ -4,7 +4,64 @@ import re
 from datetime import datetime
 
 from core.execution_state_manager import MANUAL_BRANCH_CONTEXT_KEY, MANUAL_GRAPH_CONTEXT_KEY
+from core.llm.graduation_route import is_concrete_model_build
 from core.workflow_engine import WorkflowEngine
+
+
+def project_classifier_model_outcomes(steps, classifier_step_ids):
+    outcomes = {}
+    if not isinstance(steps, dict) or classifier_step_ids is None:
+        return outcomes
+
+    provider_pattern = r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}"
+    model_pattern = r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}"
+
+    for step_id in classifier_step_ids:
+        step = steps.get(step_id)
+        if not isinstance(step, dict) or step.get("status") != "COMPLETED":
+            continue
+
+        output = step.get("output")
+        if not isinstance(output, dict):
+            continue
+
+        if (
+            output.get("execution_method") != "service_registry"
+            or output.get("service") != "ai"
+            or output.get("action") != "classify_text"
+            or output.get("status") != "success"
+        ):
+            continue
+
+        result = output.get("result")
+        if not isinstance(result, dict):
+            continue
+        if result.get("action") != "classify_text" or result.get("status") != "success":
+            continue
+
+        if result.get("response_model_identity") != "verified":
+            continue
+
+        provider = result.get("provider")
+        model = result.get("model")
+        if not isinstance(provider, str) or not isinstance(model, str):
+            continue
+        if re.fullmatch(provider_pattern, provider) is None:
+            continue
+        if re.fullmatch(model_pattern, model) is None:
+            continue
+
+        outcome = {"provider": provider, "model": model}
+        model_build = result.get("response_model_build")
+        if (
+            isinstance(model_build, str)
+            and re.fullmatch(model_pattern, model_build) is not None
+            and is_concrete_model_build(model_build)
+        ):
+            outcome["model_build"] = model_build
+        outcomes[step_id] = outcome
+
+    return outcomes
 
 
 def project_manual_graph_receipt(row, context, steps):
@@ -35,6 +92,13 @@ def project_manual_graph_receipt(row, context, steps):
             or len(set(nodes)) != len(nodes)):
         return None
     node_set = set(nodes)
+    classifier_steps = graph.get("classifier_steps", [])
+    if (not isinstance(classifier_steps, list)
+            or len(classifier_steps) > len(nodes)
+            or any(not isinstance(step_id, str) or step_id not in node_set
+                   for step_id in classifier_steps)
+            or len(set(classifier_steps)) != len(classifier_steps)):
+        return None
 
     edges = graph.get("edges")
     if not isinstance(edges, list) or len(edges) > 2000:
@@ -106,7 +170,7 @@ def project_manual_graph_receipt(row, context, steps):
         ):
             return None
 
-    return {
+    document = {
         "schema": "atom.workflow.graph-run-receipt.v1",
         "execution": {
             "execution_id": row.execution_id,
@@ -126,3 +190,6 @@ def project_manual_graph_receipt(row, context, steps):
              "outcome": outcome}
             for ordinal, edge, outcome in decisions],
     }
+    if model_outcomes := project_classifier_model_outcomes(steps, classifier_steps):
+        document["model_outcomes"] = model_outcomes
+    return document

@@ -694,6 +694,7 @@ def _manual_graph_plan(
         return None
 
     node_ids: List[str] = []
+    classifier_steps: List[str] = []
     seen_nodes = set()
     material_nodes: List[Dict[str, Any]] = []
     for node in raw_nodes:
@@ -710,6 +711,8 @@ def _manual_graph_plan(
             return None
         seen_nodes.add(node_id)
         node_ids.append(node_id)
+        if config.get("service") == "ai" and config.get("action") == "classify_text":
+            classifier_steps.append(node_id)
         material_nodes.append({
             "id": node_id,
             "type": node.get("type"),
@@ -762,6 +765,8 @@ def _manual_graph_plan(
         "nodes": node_ids,
         "edges": compact_edges,
     }
+    if classifier_steps:
+        plan["classifier_steps"] = classifier_steps
     try:
         plan_bytes = json.dumps(
             plan, sort_keys=True, default=str, separators=(",", ":"),
@@ -815,6 +820,9 @@ def _manual_graph_plan_for_state(
     if plan["nodes"] != stored.get("nodes"):
         return None
     if plan["edges"] != stored.get("edges"):
+        return None
+    if ("classifier_steps" in stored
+            and plan.get("classifier_steps", []) != stored["classifier_steps"]):
         return None
     return plan
 
@@ -4500,7 +4508,8 @@ class WorkflowEngine:
 
         if action == "classify_text":
             from core.llm.graduation_route import (
-                IDENTITY_CONFLICT, IDENTITY_MISSING, IDENTITY_VERIFIED)
+                IDENTITY_CONFLICT, IDENTITY_MISSING, IDENTITY_VERIFIED,
+                is_concrete_model_build)
             response_model_identity = completion.get(
                 "response_model_identity")
             if response_model_identity == IDENTITY_CONFLICT:
@@ -4546,6 +4555,12 @@ class WorkflowEngine:
             # Only the configured category (or null) and the locally computed
             # match flag cross the boundary. The raw completion and any
             # model-chosen action are discarded.
+            response_model_build = completion.get("response_model_build")
+            if not (
+                response_model_identity == IDENTITY_VERIFIED
+                and is_concrete_model_build(response_model_build)
+            ):
+                response_model_build = None
             return {
                 "action": action,
                 "status": "success",
@@ -4556,6 +4571,11 @@ class WorkflowEngine:
                     {"response_model_identity": response_model_identity}
                     if response_model_identity in (
                         IDENTITY_VERIFIED, IDENTITY_MISSING)
+                    else {}
+                ),
+                **(
+                    {"response_model_build": response_model_build}
+                    if response_model_build is not None
                     else {}
                 ),
             }

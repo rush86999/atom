@@ -4027,11 +4027,19 @@ def _export_event_receipt_contract(row: Any) -> Dict[str, Any]:
             "the frozen workflow snapshot is not digestible",
         )
 
+    from core.workflow_manual_graph_receipt import project_classifier_model_outcomes
+
+    classifier_steps = [
+        step_id for step_id, node in node_by_id.items()
+        if isinstance(config := node.get("config"), dict)
+        and config.get("service") == "ai" and config.get("action") == "classify_text"
+    ]
     return {
         "snapshot_digest": snapshot_digest,
         "triggered_root": root_id,
         "steps": steps,
         "provider_outcomes": _event_provider_outcomes(raw_steps, node_by_id),
+        "model_outcomes": project_classifier_model_outcomes(raw_steps, classifier_steps),
         "branch_decisions": _event_branch_decisions(
             context, connections, node_by_id, raw_steps, root_id),
     }
@@ -4128,6 +4136,8 @@ async def export_execution_result(
         }
         if event_contract["provider_outcomes"]:
             document["provider_outcomes"] = event_contract["provider_outcomes"]
+        if event_contract["model_outcomes"]:
+            document["model_outcomes"] = event_contract["model_outcomes"]
         if event_contract["branch_decisions"]:
             document["branch_decisions"] = event_contract["branch_decisions"]
         return _export_attachment(

@@ -128,6 +128,15 @@ def _is_concrete_build(value: Any) -> bool:
     return normalize_model_family(text) != without_alias_tags
 
 
+def is_concrete_model_build(value: Any) -> bool:
+    """Public predicate: whether ``value`` is concrete build proof.
+
+    Callable route labels and aliases (``gpt-5.4``, ``gpt-5.4-latest``) are
+    explicitly not concrete builds, even when they are valid routed names.
+    """
+    return _is_concrete_build(value)
+
+
 # --- Durable evidence loader ---
 
 
