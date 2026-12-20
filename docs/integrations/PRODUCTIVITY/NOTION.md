@@ -1,5 +1,7 @@
 # ATOM Notion Integration - COMPLETE IMPLEMENTATION
 
+> This page records an earlier implementation snapshot. In Atom, open **Integrations** to check which actions your deployment supports. See [Connect and verify an integration](../README.md) for the current evaluation steps.
+
 ## 🎉 SUCCESS: NOTION INTEGRATION IS FULLY FUNCTIONAL
 
 ### ✅ IMPLEMENTATION STATUS: COMPLETE
