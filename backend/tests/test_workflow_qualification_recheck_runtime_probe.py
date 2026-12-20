@@ -117,12 +117,14 @@ async def test_joined_recheck_model_dispatch(public_world, revocation):
             from core.workflow_qualification_recheck_completion import complete_recheck_step
 
             before_completion = await manager.get_execution_state(run_id)
-            output = {
+            from core.workflow_engine import WorkflowEngine, _service_success
+
+            output = _service_success("ai", "classify_text", {
                 "action": "classify_text", "status": "success",
                 "result": {"category": "Billing", "matched": True},
                 "provider": "openai", "model": "gpt-4o",
                 "response_model_identity": "verified", "response_model_build": checkpoint,
-            }
+            })
 
             async def complete(value):
                 async with get_async_db_session() as db:
@@ -131,10 +133,11 @@ async def test_joined_recheck_model_dispatch(public_world, revocation):
                         step_id="classifier", output=value, now=datetime.now(timezone.utc),
                     )
 
-            assert not await complete({**output, "response_model_build": "different-build"})
+            assert not await complete({
+                **output, "result": {**output["result"], "response_model_build": "different-build"},
+            })
+            assert not await complete({**output, "service": "unrelated"})
             assert await manager.get_execution_state(run_id) == before_completion
-            from core.workflow_engine import WorkflowEngine
-
             engine = WorkflowEngine()
             engine.state_manager = manager
             await engine._complete_dispatched_step(run_id, "classifier", output, before_completion)

@@ -37,6 +37,19 @@ def _nonempty_str(value):
 
 def _valid_output(output, marker):
     if not _exact(output, (
+        "status", "service", "action", "result", "timestamp", "execution_method",
+    )):
+        return False
+    if (
+        output["status"] != "success"
+        or output["service"] != "ai"
+        or output["action"] != "classify_text"
+        or output["execution_method"] != "service_registry"
+        or not _nonempty_str(output["timestamp"])
+    ):
+        return False
+    output = output["result"]
+    if not _exact(output, (
         "action", "status", "result", "provider", "model",
         "response_model_build", "response_model_identity",
     )):

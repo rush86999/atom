@@ -284,6 +284,17 @@ def compile_blueprint(
     nodes = [node.model_dump() for node in draft.nodes]
     # Reference and authority validation happens before any registration.
     for node in nodes:
+        qualification = node["metadata"].get("require_qualified_model", False)
+        if not isinstance(qualification, bool):
+            raise BlueprintValidationError(
+                "workflow_qualification_invalid",
+                f"node {node['id']!r} must set require_qualified_model to a boolean")
+        if qualification:
+            raise BlueprintValidationError(
+                "workflow_qualification_unsupported",
+                f"node {node['id']!r} requires a qualified model. Generated "
+                "workflows cannot run with this requirement. Use the workflow "
+                "builder to configure a qualified classification step.")
         action = node.get("action") or {}
         kind = str(action.get("kind") or "").strip().lower()
         service = str(action.get("service") or "").strip().lower()

@@ -171,6 +171,17 @@ def _stable_operation_id(prefix: str, execution_id: str, step_id: str) -> str:
     return operation_id
 
 
+def _service_success(service: str, action: str, result: Any) -> Dict[str, Any]:
+    return {
+        "status": "success",
+        "service": service,
+        "action": action,
+        "result": result,
+        "timestamp": datetime.now().isoformat(),
+        "execution_method": "service_registry",
+    }
+
+
 def _ai_failure(
     action: str,
     error: str,
@@ -3589,8 +3600,9 @@ class WorkflowEngine:
                     and step.get("service") == "ai"
                     and step.get("action") == "classify_text"
                     and step.get("type") != "trigger"):
-                return await self._execute_qualified_workflow_classifier(
+                result = await self._execute_qualified_workflow_classifier(
                     step, params, state)
+                return _service_success("ai", "classify_text", result)
             binding = await self._event_connector_action_binding(step, state)
             if binding is None:
                 return await self._execute_step(step, params)
@@ -3951,14 +3963,7 @@ class WorkflowEngine:
                     raise Exception(
                         f"Step {step['id']} failed: {result.get('error', 'Step execution failed')}"
                     )
-                return {
-                    "status": "success",
-                    "service": service,
-                    "action": action,
-                    "result": result,
-                    "timestamp": datetime.now().isoformat(),
-                    "execution_method": "service_registry"
-                }
+                return _service_success(service, action, result)
             except UncertainEffectError:
                 # Never fall back after an effect may already have happened.
                 raise
