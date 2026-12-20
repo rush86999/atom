@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any, Dict, List
+from core.models import Workspace
 from ecommerce.models import EcommerceOrder
 from marketing.models import AdSpendEntry, AttributionEvent, MarketingChannel
 from sales.models import Deal, Lead
@@ -83,6 +84,22 @@ class MarketingIntelligenceService:
         """
         Records a marketing touchpoint for a lead.
         """
+        workspace = self.db.query(Workspace).filter(Workspace.id == workspace_id).first()
+        if not workspace or not workspace.tenant_id:
+            raise ValueError(f"Workspace '{workspace_id}' was not found or has no tenant context")
+
+        tenant_id = workspace.tenant_id
+        lead = self.db.query(Lead).filter(
+            Lead.id == lead_id,
+            Lead.workspace_id == workspace_id
+        ).first()
+        if not lead:
+            raise ValueError(f"Lead '{lead_id}' does not belong to workspace '{workspace_id}'")
+
+        lead_tenant_id = getattr(lead, "tenant_id", None)
+        if lead_tenant_id is not None and lead_tenant_id != tenant_id:
+            raise ValueError(f"Lead '{lead_id}' is outside the workspace tenant scope")
+
         # Find or create channel
         channel = self.db.query(MarketingChannel).filter(
             MarketingChannel.workspace_id == workspace_id,
@@ -92,6 +109,7 @@ class MarketingIntelligenceService:
         if not channel:
             channel = MarketingChannel(
                 workspace_id=workspace_id,
+                tenant_id=tenant_id,
                 name=channel_name,
                 type="direct" # Default
             )
@@ -100,12 +118,14 @@ class MarketingIntelligenceService:
 
         # Find touchpoint order
         existing_touches = self.db.query(AttributionEvent).filter(
+            AttributionEvent.workspace_id == workspace_id,
             AttributionEvent.lead_id == lead_id,
             AttributionEvent.event_type == "touchpoint"
         ).count()
 
         event = AttributionEvent(
             workspace_id=workspace_id,
+            tenant_id=tenant_id,
             lead_id=lead_id,
             channel_id=channel.id,
             event_type="touchpoint",

@@ -6734,6 +6734,7 @@ class MarketingChannel(Base):
     __tablename__ = "marketing_channels"
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    workspace_id = Column(String, ForeignKey("workspaces.id"), nullable=True, index=True)
     tenant_id = Column(String, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
     name = Column(String, nullable=False)
     type = Column(SQLEnum(ChannelType, values_callable=lambda obj: [e.value for e in obj]), nullable=False)
@@ -6744,9 +6745,9 @@ class MarketingChannel(Base):
 
 class AdSpendEntry(Base):
     __tablename__ = "marketing_ad_spend"
-    __table_args__ = {'extend_existing': True}
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    workspace_id = Column(String, ForeignKey("workspaces.id"), nullable=True, index=True)
     tenant_id = Column(String, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
     channel_id = Column(String, ForeignKey("marketing_channels.id"), nullable=False)
     
@@ -6764,6 +6765,7 @@ class AttributionEvent(Base):
     __tablename__ = "marketing_attribution_events"
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    workspace_id = Column(String, ForeignKey("workspaces.id"), nullable=True, index=True)
     tenant_id = Column(String, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
     lead_id = Column(String, ForeignKey("sales_leads.id"), nullable=False)
     channel_id = Column(String, ForeignKey("marketing_channels.id"), nullable=True)
