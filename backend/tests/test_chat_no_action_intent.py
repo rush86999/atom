@@ -25,6 +25,8 @@ def _orch_with_nlp(nlp_result=None):
         "Keep the same threshold and the other count unchanged. Give both "
         "codes, counts and updated decisions in two short lines. Do not "
         "take any action.",
+        "Write an internal update. Do not use tools, send anything, or "
+        "modify records.",
     ],
 )
 async def test_no_action_instruction_skips_nlp(message):
@@ -34,6 +36,40 @@ async def test_no_action_instruction_skips_nlp(message):
 
     nlp.parse_command.assert_not_awaited()
     assert result == orch._fallback_intent_analysis(message)
+    assert result["primary_intent"] == chat.ChatIntent.AGENT_REQUEST
+    assert result["command_type"] == "agent"
+
+
+def test_fallback_direct_call_keeps_no_action_textual():
+    message = (
+        "Write an internal update. Do not use tools, send anything, or "
+        "modify records."
+    )
+    result = chat.ChatOrchestrator()._fallback_intent_analysis(message)
+
+    assert result["primary_intent"] == chat.ChatIntent.AGENT_REQUEST
+    assert result["command_type"] == "agent"
+
+
+def test_fallback_positive_send_remains_message_send():
+    result = chat.ChatOrchestrator()._fallback_intent_analysis(
+        "Send the internal update to the team."
+    )
+
+    assert result["primary_intent"] == chat.ChatIntent.MESSAGE_SEND
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Find the latest sales report.",
+        "Do not take any action. Find the latest sales report.",
+    ],
+)
+def test_fallback_search_read_intent_is_preserved(message):
+    result = chat.ChatOrchestrator()._fallback_intent_analysis(message)
+
+    assert result["primary_intent"] == chat.ChatIntent.SEARCH_REQUEST
 
 
 @pytest.mark.asyncio

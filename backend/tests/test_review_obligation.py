@@ -244,3 +244,44 @@ def test_plain_review_requests_stay_reviews():
         "Draft a review of supplier performance",
     ):
         assert review_requested(None, message) is True
+
+
+def test_draft_requesting_review_of_remaining_items_is_not_a_review():
+    for message in (
+        "Write a two-sentence internal update. Marigold accepted 13 of 15 "
+        "items, and the other two need review. State both counts and clearly "
+        "ask for review. Do not use tools or send anything.",
+        "Draft a short update. Two of the items require further review. "
+        "Request a review.",
+        "Compose an update noting the two pending items, and ask the "
+        "recipient to review them.",
+        "Prepare an internal update. The remaining items are pending review, "
+        "and the review is required. Ask for review.",
+    ):
+        assert review_requested(None, message) is False
+
+
+def test_direct_assessment_with_drafting_stays_a_review():
+    for message in (
+        "Review the supplied evidence, then draft a two-sentence update.",
+        "Assess the supplied evidence and draft a two-sentence update.",
+        "Write a two-sentence update after you review the supplied evidence.",
+        "Draft an update. Two items need review; review them against the "
+        "supplied policy.",
+    ):
+        assert review_requested(None, message) is True
+
+
+def test_pending_accepted_review_stays_review_on_draft_only_turn():
+    task = {
+        "status": "pending",
+        "original_message": (
+            "Review the supplied evidence, then draft a two-sentence update."
+        ),
+    }
+
+    assert review_requested(
+        task,
+        "Write a two-sentence update. Two items need review. "
+        "Clearly ask for review.",
+    ) is True
