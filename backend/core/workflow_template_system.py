@@ -12,9 +12,11 @@ from typing import Any, Dict, List, Optional, Union
 import uuid
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from core.workflow_catalog_path import workflow_template_storage_dir
 from core.workflow_template_storage import (
     _atomic_replace,
     _read_payload,
+    _safe_template_id,
     _template_bytes,
     _template_lock,
     _template_path,
@@ -251,22 +253,256 @@ def normalize_template_execution_definition(template: Any) -> Dict[str, Any]:
     }
 
 
+_DEFAULT_TEMPLATE_DIR = object()
+
+
 class WorkflowTemplateManager:
     """Manages workflow templates, marketplace, and template operations"""
 
-    def __init__(self, template_dir: str = "workflow_templates"):
+    def __init__(self, template_dir: Any = _DEFAULT_TEMPLATE_DIR):
+        configured_default = False
+        if template_dir is _DEFAULT_TEMPLATE_DIR:
+            configured_dir = workflow_template_storage_dir()
+            if configured_dir is None:
+                template_dir = "workflow_templates"
+            else:
+                template_dir = configured_dir
+                configured_default = True
+
+        self._configured_storage = configured_default
         self.template_dir = Path(template_dir)
         self.template_dir.mkdir(parents=True, exist_ok=True)
 
         self.templates: Dict[str, WorkflowTemplate] = {}
         self.marketplace = TemplateMarketplace()
         self.template_files: Dict[str, Path] = {}
+        self._configured_conflicts: Dict[str, List[Path]] = {}
+
+        if self._configured_storage:
+            self._seed_bundled_templates()
 
         # Load existing templates
         self.load_templates()
         self.load_built_in_templates()
 
         logger.info(f"Template manager initialized with {len(self.templates)} templates")
+
+    def _bundled_template_dir(self) -> Path:
+        return Path(__file__).resolve().parent.parent / "workflow_templates"
+
+    def _configured_marker_path(self, template_id: str) -> Optional[Path]:
+        safe_id = _safe_template_id(template_id)
+        if safe_id is None:
+            return None
+        return self.template_dir / f".{safe_id}.initialized"
+
+    def _configured_template_claims(self, template_id: str) -> List[tuple]:
+        """Inspect configured destination read-only for files claiming an ID."""
+        if not self.template_dir.exists():
+            return []
+        claims: List[tuple] = []
+        for path in sorted(self.template_dir.glob("*.json")):
+            payload = _read_payload(path)
+            claimed_id = (
+                payload.get("template_id") if isinstance(payload, dict) else None
+            )
+            if path.stem == template_id or claimed_id == template_id:
+                canonical = (
+                    path.stem == template_id
+                    and isinstance(claimed_id, str)
+                    and claimed_id == template_id
+                    and _safe_template_id(claimed_id) == template_id
+                )
+                claims.append((path, payload, canonical))
+        return claims
+
+    def _configured_claim_conflict(
+        self, template_id: str, claims: List[tuple]
+    ) -> List[Path]:
+        if not claims:
+            return []
+        if len(claims) != 1:
+            return [entry[0] for entry in claims]
+        path, payload, canonical = claims[0]
+        if not canonical or not isinstance(payload, dict):
+            return [path]
+        try:
+            WorkflowTemplate(**payload)
+        except Exception:  # noqa: BLE001 — invalid canonical is not loadable
+            return [path]
+        return []
+
+    def _configured_conflict_paths(self, template_id: str) -> List[Path]:
+        return self._configured_claim_conflict(
+            template_id, self._configured_template_claims(template_id))
+
+    def _report_configured_conflict(
+        self, template_id: str, paths: List[Path], reason: str,
+    ) -> None:
+        expected = _template_path(self.template_dir, template_id)
+        expected_name = (
+            expected.name if expected is not None else f"{template_id}.json")
+        locations = ", ".join(str(path) for path in paths) or "<unknown>"
+        logger.error(
+            "Configured workflow template storage conflict: template_id=%s "
+            "has ambiguous or noncanonical file(s) at %s (%s). The input "
+            "files were preserved byte-for-byte and this record is withheld "
+            "from execution and readback. Operator: preserve the exact "
+            "audited copy, normalize it to the canonical filename %s before "
+            "replacing anything, then restart.",
+            template_id, locations, reason, expected_name,
+        )
+
+    def _seed_bundled_templates(self) -> None:
+        source_dir = self._bundled_template_dir()
+        if not source_dir.is_dir():
+            return
+        candidates: Dict[str, List[tuple]] = {}
+        for source in sorted(source_dir.glob("*.json")):
+            payload = _read_payload(source)
+            if not isinstance(payload, dict):
+                logger.error(
+                    "Bundled workflow template fixture is unreadable and was "
+                    "skipped: %s", source)
+                continue
+            raw_id = payload.get("template_id")
+            template_id = (
+                _safe_template_id(raw_id) if isinstance(raw_id, str) else None
+            )
+            if template_id is None or template_id != raw_id:
+                logger.error(
+                    "Bundled workflow template fixture has an invalid "
+                    "template_id and was skipped: %s", source)
+                continue
+            try:
+                WorkflowTemplate(**payload)
+            except Exception as exc:  # noqa: BLE001 — invalid fixture not seeded
+                logger.error(
+                    "Bundled workflow template fixture failed validation and "
+                    "was skipped: %s (%s)", source, type(exc).__name__)
+                continue
+            candidates.setdefault(template_id, []).append((source, payload))
+
+        for template_id in sorted(candidates):
+            entries = candidates[template_id]
+            if len(entries) != 1:
+                logger.error(
+                    "Bundled workflow template fixtures contain conflicting "
+                    "records for template_id=%s at %s; preserved and skipped "
+                    "seeding", template_id,
+                    ", ".join(str(entry[0]) for entry in entries))
+                continue
+            self._seed_bundled_template(template_id, entries[0][0])
+
+    def _seed_bundled_template(self, template_id: str, source: Path) -> None:
+        target = _template_path(self.template_dir, template_id)
+        marker = self._configured_marker_path(template_id)
+        if target is None or marker is None:
+            return
+        try:
+            with _template_lock(self.template_dir, template_id):
+                claims = self._configured_template_claims(template_id)
+                conflicts = self._configured_claim_conflict(
+                    template_id, claims)
+                if conflicts:
+                    self._report_configured_conflict(
+                        template_id, conflicts,
+                        "target or migrated alias conflicts with bundled fixture")
+                    return
+                if marker.exists():
+                    return
+                if target.exists():
+                    payload = _read_payload(target)
+                    if (not isinstance(payload, dict)
+                            or str(payload.get("template_id") or "")
+                            != template_id):
+                        self._report_configured_conflict(
+                            template_id, [target],
+                            "existing target is not a readable canonical record")
+                        return
+                    # Existing edits win: only mark the ID as initialized.
+                else:
+                    _atomic_replace(target, source.read_bytes())
+                    written = _read_payload(target)
+                    if (not isinstance(written, dict)
+                            or str(written.get("template_id") or "")
+                            != template_id):
+                        logger.error(
+                            "Bundled workflow template seed could not be "
+                            "confirmed for template_id=%s at %s; marker not "
+                            "written", template_id, target)
+                        return
+                _atomic_replace(
+                    marker,
+                    _template_bytes({
+                        "template_id": template_id,
+                        "initialized": True,
+                    }),
+                )
+        except Exception as exc:  # noqa: BLE001 — seeding must not corrupt
+            logger.error(
+                "Failed to seed bundled workflow template template_id=%s "
+                "from %s error_class=%s", template_id, source,
+                type(exc).__name__)
+
+    def _configured_load_templates(self) -> None:
+        groups: Dict[str, List[tuple]] = {}
+        conflicts: Dict[str, List[Path]] = {}
+        if not self.template_dir.exists():
+            self._configured_conflicts = conflicts
+            return
+        for path in sorted(self.template_dir.glob("*.json")):
+            payload = _read_payload(path)
+            if not isinstance(payload, dict):
+                logger.error(
+                    "Configured workflow template file is unreadable or "
+                    "noncanonical and was preserved byte-for-byte (withheld): "
+                    "%s. Operator: preserve the exact audited copy and "
+                    "normalize it to its canonical template_id filename "
+                    "before replacement.", path)
+                continue
+            raw_id = payload.get("template_id")
+            template_id = (
+                _safe_template_id(raw_id) if isinstance(raw_id, str) else None
+            )
+            if template_id is None or template_id != raw_id:
+                logger.error(
+                    "Configured workflow template file has an invalid "
+                    "template_id and was preserved byte-for-byte (withheld): "
+                    "%s. Operator: preserve the exact audited copy and "
+                    "normalize it before replacement.", path)
+                continue
+            groups.setdefault(template_id, []).append(
+                (path, payload, path.stem == template_id))
+
+        for template_id in sorted(groups):
+            entries = groups[template_id]
+            conflict_paths = self._configured_claim_conflict(
+                template_id, entries)
+            if conflict_paths:
+                conflicts[template_id] = conflict_paths
+                reason = (
+                    "multiple canonical/alias files claim the same "
+                    "template_id" if len(entries) > 1
+                    else "noncanonical imported filename"
+                )
+                self._report_configured_conflict(
+                    template_id, conflict_paths, reason)
+                continue
+            path, payload, _ = entries[0]
+            try:
+                template = WorkflowTemplate(**payload)
+            except Exception as exc:  # noqa: BLE001 — invalid record not loaded
+                logger.error(
+                    "Failed to load configured workflow template %s from %s; "
+                    "file preserved byte-for-byte: %s",
+                    template_id, path, type(exc).__name__)
+                continue
+            self.templates[template.template_id] = template
+            self.marketplace.templates[template.template_id] = template
+            self.template_files[template.template_id] = path
+            self._update_indexes(template)
+        self._configured_conflicts = conflicts
 
     def create_template(self, template_data: Dict[str, Any]) -> WorkflowTemplate:
         """Create a new workflow template"""
@@ -277,15 +513,31 @@ class WorkflowTemplateManager:
             # Calculate estimated duration
             template.calculate_estimated_duration()
 
-            # Store template
-            self.templates[template.template_id] = template
-            self.marketplace.templates[template.template_id] = template
+            if self._configured_storage:
+                template_id = str(template.template_id)
+                conflicts = self._configured_conflict_paths(template_id)
+                if conflicts:
+                    self._report_configured_conflict(
+                        template_id, conflicts,
+                        "configured create refused a conflicting record")
+                    raise ValueError(
+                        "Configured workflow template storage conflict for "
+                        f"{template_id}")
+                # Persist before publishing anything to memory or indexes.
+                self._save_template(template)
+                self.templates[template_id] = template
+                self.marketplace.templates[template_id] = template
+                self._update_indexes(template)
+            else:
+                # Store template
+                self.templates[template.template_id] = template
+                self.marketplace.templates[template.template_id] = template
 
-            # Update category and tag indexes
-            self._update_indexes(template)
+                # Update category and tag indexes
+                self._update_indexes(template)
 
-            # Save to file
-            self._save_template(template)
+                # Save to file
+                self._save_template(template)
 
             logger.info(f"Created template: {template.name} ({template.template_id})")
             return template
@@ -298,20 +550,8 @@ class WorkflowTemplateManager:
         """Get template by ID"""
         return self.templates.get(template_id)
 
-    def update_template(self, template_id: str, updates: Dict[str, Any]) -> WorkflowTemplate:
-        """Update an existing workflow template.
-
-        Steps given as plain dicts are converted to ``TemplateStep`` objects
-        (accepting the ``id`` alias for ``step_id``) so downstream consumers
-        (``create_workflow_from_template``, duration calc) never see raw
-        dicts. Tag/category indexes are refreshed and stale entries removed.
-        """
-        if template_id not in self.templates:
-            raise ValueError(f"Template {template_id} not found")
-
-        template = self.templates[template_id]
-
-        # Update fields
+    @staticmethod
+    def _assign_template_updates(template: WorkflowTemplate, updates: Dict[str, Any]):
         for field, value in updates.items():
             if hasattr(template, field) and value is not None and field not in ['template_id', 'created_at']:
                 if field == "steps":
@@ -329,18 +569,69 @@ class WorkflowTemplateManager:
                 else:
                     setattr(template, field, value)
 
-        # Recalculate dependencies
-        template.calculate_estimated_duration()
-        template.updated_at = datetime.now()
+    @staticmethod
+    def _replace_template_contents(target: WorkflowTemplate, source: WorkflowTemplate):
+        for field_name in type(target).model_fields:
+            setattr(target, field_name, getattr(source, field_name))
 
-        # Re-index (removes stale category/tag entries, adds new ones)
+    def update_template(self, template_id: str, updates: Dict[str, Any]) -> WorkflowTemplate:
+        """Update an existing workflow template.
+
+        Steps given as plain dicts are converted to ``TemplateStep`` objects
+        (accepting the ``id`` alias for ``step_id``) so downstream consumers
+        (``create_workflow_from_template``, duration calc) never see raw
+        dicts. Tag/category indexes are refreshed and stale entries removed.
+        """
+        if template_id not in self.templates:
+            raise ValueError(f"Template {template_id} not found")
+
+        template = self.templates[template_id]
+
+        if not self._configured_storage:
+            # Update fields
+            self._assign_template_updates(template, updates)
+
+            # Recalculate dependencies
+            template.calculate_estimated_duration()
+            template.updated_at = datetime.now()
+
+            # Re-index (removes stale category/tag entries, adds new ones)
+            self._update_indexes(template, remove=True)
+            self._update_indexes(template)
+
+            # Save updates
+            self.templates[template_id] = template
+            self.marketplace.templates[template_id] = template
+            self._save_template(template)
+
+            logger.info(f"Updated template: {template.name}")
+            return template
+
+        conflicts = self._configured_conflict_paths(template_id)
+        if conflicts:
+            self._report_configured_conflict(
+                template_id, conflicts,
+                "configured update refused a conflicting record")
+            raise ValueError(
+                "Configured workflow template storage conflict for "
+                f"{template_id}")
+
+        candidate = template.model_copy(deep=True)
+        try:
+            self._assign_template_updates(candidate, updates)
+            candidate.calculate_estimated_duration()
+            candidate.updated_at = datetime.now()
+            # Persist before publishing memory or index changes.
+            self._save_template(candidate)
+        except Exception as e:
+            logger.error(f"Failed to update template {template_id}: {e}")
+            raise
+
         self._update_indexes(template, remove=True)
+        self._replace_template_contents(template, candidate)
         self._update_indexes(template)
-
-        # Save updates
         self.templates[template_id] = template
         self.marketplace.templates[template_id] = template
-        self._save_template(template)
 
         logger.info(f"Updated template: {template.name}")
         return template
@@ -469,12 +760,27 @@ class WorkflowTemplateManager:
         if path is None:
             return
 
+        if self._configured_storage:
+            conflicts = self._configured_conflict_paths(template_id)
+            if conflicts:
+                self._report_configured_conflict(
+                    template_id, conflicts,
+                    "configured usage write refused a conflicting record")
+                return
+
         original_usage_count = template.usage_count
         original_updated_at = template.updated_at
 
         try:
             directory.mkdir(parents=True, exist_ok=True)
             with _template_lock(directory, template_id):
+                if self._configured_storage:
+                    conflicts = self._configured_conflict_paths(template_id)
+                    if conflicts:
+                        self._report_configured_conflict(
+                            template_id, conflicts,
+                            "configured usage write refused a conflicting record")
+                        return
                 if not path.exists() and template_id in self.template_files:
                     # Bundled templates can use a filename different from their ID.
                     path = self.template_files[template_id]
@@ -520,6 +826,36 @@ class WorkflowTemplateManager:
 
         template = self.templates[template_id]
 
+        if self._configured_storage:
+            conflicts = self._configured_conflict_paths(template_id)
+            if conflicts:
+                self._report_configured_conflict(
+                    template_id, conflicts,
+                    "configured delete refused a conflicting record")
+                return False
+            template_file = self.template_files.get(template_id)
+            try:
+                with _template_lock(Path(self.template_dir), template_id):
+                    conflicts = self._configured_conflict_paths(template_id)
+                    if conflicts:
+                        self._report_configured_conflict(
+                            template_id, conflicts,
+                            "configured delete refused a conflicting record")
+                        return False
+                    if template_file and template_file.exists():
+                        template_file.unlink()
+            except Exception as e:
+                logger.error(f"Failed to delete template {template_id}: {e}")
+                raise
+            # Remove from memory and indexes only after file removal succeeds.
+            del self.templates[template_id]
+            if template_id in self.marketplace.templates:
+                del self.marketplace.templates[template_id]
+            self._update_indexes(template, remove=True)
+            self.template_files.pop(template_id, None)
+            logger.info(f"Deleted template: {template.name}")
+            return True
+
         # Remove from memory
         del self.templates[template_id]
         if template_id in self.marketplace.templates:
@@ -549,6 +885,29 @@ class WorkflowTemplateManager:
             raise ValueError("Rating must be between 1.0 and 5.0")
 
         template = self.templates[template_id]
+        if self._configured_storage:
+            conflicts = self._configured_conflict_paths(template_id)
+            if conflicts:
+                self._report_configured_conflict(
+                    template_id, conflicts,
+                    "configured rating write refused a conflicting record")
+                raise ValueError(
+                    "Configured workflow template storage conflict for "
+                    f"{template_id}")
+            candidate = template.model_copy(deep=True)
+            try:
+                candidate.update_rating(rating)
+                # Persist before publishing the metadata change in memory.
+                self._save_template(candidate)
+            except Exception as e:
+                logger.error(f"Failed to rate template {template_id}: {e}")
+                raise
+            self._replace_template_contents(template, candidate)
+            self.templates[template_id] = template
+            self.marketplace.templates[template_id] = template
+            logger.info(f"Rated template {template.name}: {rating}")
+            return True
+
         template.update_rating(rating)
         self._save_template(template)
 
@@ -765,15 +1124,38 @@ class WorkflowTemplateManager:
 
     def _save_template(self, template: WorkflowTemplate):
         """Save template to file"""
-        filename = self.template_dir / f"{template.template_id}.json"
+        if not self._configured_storage:
+            filename = self.template_dir / f"{template.template_id}.json"
 
-        with open(filename, 'w') as f:
-            json.dump(template.dict(), f, indent=2, default=str)
+            with open(filename, 'w') as f:
+                json.dump(template.dict(), f, indent=2, default=str)
 
-        self.template_files[template.template_id] = filename
+            self.template_files[template.template_id] = filename
+            return
+
+        template_id = str(template.template_id)
+        safe_id = _safe_template_id(template_id)
+        path = _template_path(self.template_dir, safe_id) if safe_id else None
+        if safe_id is None or safe_id != template_id or path is None:
+            raise ValueError(f"Invalid workflow template id: {template_id!r}")
+        self.template_dir.mkdir(parents=True, exist_ok=True)
+        with _template_lock(self.template_dir, template_id):
+            conflicts = self._configured_conflict_paths(template_id)
+            if conflicts:
+                self._report_configured_conflict(
+                    template_id, conflicts,
+                    "configured save refused to overwrite a conflicting record")
+                raise ValueError(
+                    "Configured workflow template storage conflict for "
+                    f"{template_id}")
+            _atomic_replace(path, _template_bytes(template.dict()))
+        self.template_files[template_id] = path
 
     def load_templates(self):
         """Load templates from files"""
+        if self._configured_storage:
+            self._configured_load_templates()
+            return
         if not self.template_dir.exists():
             return
 
