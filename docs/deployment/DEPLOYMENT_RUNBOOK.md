@@ -37,7 +37,7 @@ This runbook provides comprehensive procedures for deploying Atom to production 
 
 - [ ] Migration script created: `alembic revision -m "description"`
 - [ ] Migration reviewed for backward compatibility
-- [ ] Rollback script tested: `alembic downgrade -1`
+- [ ] Database recovery rehearsed against an isolated copy of the release checkpoint
 - [ ] Database backup created: `pg_dump atom > backup_$(date +%Y%m%d).sql`
 
 ### 3. Configuration
@@ -393,26 +393,18 @@ curl -s http://atom.example.com/health/ready | jq '.status == "healthy"'
 - T+5 min: Health checks passing
 - T+10 min: Metrics return to baseline
 
-#### Step 5: Database Rollback (If Needed)
+#### Step 5: Database Recovery (If Needed)
 
-```bash
-# Check current migration version
-alembic current
+Record the affected database revisions with `alembic current` and compare
+them with the intended release. Atom has parallel migration heads. Rehearse
+the exact recovery path against a restored copy before changing a production
+database.
 
-# Rollback one migration
-alembic downgrade -1
-
-# Rollback to specific version
-alembic downgrade <revision_id>
-
-# Verify rollback
-alembic current
-
-# Check data integrity
-# Run data validation queries for your schema
-```
-
-**Warning:** Database rollbacks may cause data loss if migration included destructive changes. Only rollback if absolutely necessary.
+For Compose deployments, use the [recovery procedure](DOCKER_DEPLOYMENT.md#inspect-restored-schedules-before-they-run)
+to restore the database and matching application storage from the same
+checkpoint. Keep schedules paused while checking the restored records,
+artifacts, and pending runs. Document the measured recovery time and data
+loss before resuming operation.
 
 #### Step 6: Post-Mortem
 
