@@ -23,8 +23,8 @@ type SyncInfo = { found: boolean; last_synced?: string | null; auto_sync_enabled
 /**
  * Shared detail page for every Zoho suite app (Books, Inventory, CRM,
  * WorkDrive, Projects, Mail). One Server-based Zoho app consent connects the
- * whole suite — the Connect button opens the platform's unified
- * `GET /api/v1/auth/oauth/zoho/initiate` flow (same as the pilot doc).
+ * services configured for that app — the Connect button opens the platform's
+ * unified `GET /api/v1/auth/oauth/zoho/initiate` flow (same as the pilot doc).
  */
 const ZohoIntegrationDetail: React.FC<ZohoAppDetailProps> = ({
   appName,
@@ -37,6 +37,8 @@ const ZohoIntegrationDetail: React.FC<ZohoAppDetailProps> = ({
   const [tokenInfo, setTokenInfo] = useState<TokenInfo | null>(null);
   const [syncInfo, setSyncInfo] = useState<SyncInfo | null>(null);
   const [checked, setChecked] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -85,14 +87,19 @@ const ZohoIntegrationDetail: React.FC<ZohoAppDetailProps> = ({
   // (format=json), then navigate to the returned URL; the app JWT never
   // appears in a URL.
   const handleConnect = async () => {
+    if (pending) return;
+    setConnectError(null);
+    setPending(true);
     try {
       const resp = await authFetch("/api/v1/auth/oauth/zoho/initiate?format=json&prompt=consent");
-      if (!resp.ok) throw new Error(`Initiate failed (${resp.status})`);
+      if (!resp.ok) throw new Error("Initiate failed");
       const data = await resp.json();
       if (!data?.url) throw new Error("No auth URL returned");
       window.location.href = data.url;
-    } catch (err) {
-      console.error("Zoho connect error:", err);
+    } catch {
+      setConnectError("Could not start the Zoho connection. Please try again.");
+    } finally {
+      setPending(false);
     }
   };
 
@@ -138,7 +145,7 @@ const ZohoIntegrationDetail: React.FC<ZohoAppDetailProps> = ({
 
       <div className="mb-6">
         <span className="text-xs uppercase tracking-wide text-gray-500">
-          Connected in this grant
+          Services covered by this integration
         </span>
         <div className="mt-2 flex flex-wrap gap-2">
           {coveredServices.map((s) => (
@@ -210,23 +217,38 @@ const ZohoIntegrationDetail: React.FC<ZohoAppDetailProps> = ({
         </div>
       )}
 
+      {connectError && (
+        <div
+          role="alert"
+          data-testid="zoho-connect-error"
+          className="mb-4 p-3 rounded-md border border-red-200 bg-red-50 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-900/20 dark:text-red-200"
+        >
+          {connectError}
+        </div>
+      )}
+
       <button
         type="button"
         onClick={handleConnect}
+        disabled={pending}
+        aria-busy={pending}
         data-testid="zoho-connect-link"
         className={cn(
-          "cursor-pointer",
+          "cursor-pointer disabled:cursor-not-allowed disabled:opacity-60",
           connected
             ? "inline-block border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 font-medium px-4 py-2 rounded-md"
             : "inline-block bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 py-2 rounded-md",
         )}
       >
-        {connected ? `Reconnect ${appName}` : `Connect ${appName}`}
+        {pending
+          ? "Opening consent..."
+          : connected || expired
+            ? `Reconnect ${appName}`
+            : `Connect ${appName}`}
       </button>
       <p className="text-xs text-gray-500 dark:text-gray-400 mt-3">
-        One consent flow connects the entire Zoho suite (Books, Inventory,
-        CRM, WorkDrive) with a single Zoho app grant. You must be signed in
-        to the platform to start the flow.
+        One consent flow connects the services configured for this app. You must
+        be signed in to the platform to start the flow.
       </p>
     </div>
   );
