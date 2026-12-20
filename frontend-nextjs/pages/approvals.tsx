@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { getAuthToken, getCurrentUserId } from "@/lib/identity";
 import { SelfDirectedPathwayCard } from "@/components/Agents/SelfDirectedPathwayCard";
+import { WorkflowQualificationReview } from "@/components/Automations/WorkflowQualificationReview";
 import {
     type ActionProposal,
     type ActionProposalApprovalResult,
@@ -408,6 +409,7 @@ type RecentDecision = {
   reviewed_at?: string | null;
   created_at?: string | null;
   has_parameter_history?: boolean;
+  recheck_pending?: boolean;
 };
 
 type DecisionHistoryRevision = {
@@ -621,7 +623,30 @@ function ParameterHistoryDetail({
  * fetched until the supervisor opens the section; each row's history is a
  * second on-demand read. Reloading the page reads the same durable rows.
  */
-function DecisionHistoryPanel() {
+function recheckNotice(recheck?: { status?: string }): string {
+  switch (recheck?.status) {
+    case "pending_evidence":
+      return "Recheck is waiting for model evidence.";
+    case "pending_definition":
+      return "Recheck is waiting for the workflow definition.";
+    case "activated":
+      return "Recheck started.";
+    case "activation_interrupted":
+      return "Recheck was interrupted while starting.";
+    case "stale":
+      return "This recheck can no longer continue.";
+    default:
+      return "Recheck requested. The run remains paused.";
+  }
+}
+
+function DecisionHistoryPanel({
+  canRecheck, busy, onRecheck,
+}: {
+  canRecheck: boolean;
+  busy: Record<string, boolean>;
+  onRecheck: (id: string) => Promise<void>;
+}) {
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [recentState, setRecentState] = useState<HistoryLoadState>("idle");
@@ -762,6 +787,25 @@ function DecisionHistoryPanel() {
                       {expanded[decision.id] ? "Hide parameter history" : "Show parameter history"}
                     </button>
                   </div>
+                  {decision.action_type === "workflow_qualification_review" &&
+                    decision.recheck_pending === true && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                        <span>Recheck requested. The run is paused.</span>
+                        {canRecheck && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busy[decision.id])}
+                            className="rounded-lg border px-3 py-1.5 disabled:opacity-50"
+                            onClick={async () => {
+                              await onRecheck(decision.id);
+                              await loadRecent();
+                            }}
+                          >
+                            Check again
+                          </button>
+                        )}
+                      </div>
+                    )}
                   {expanded[decision.id] && (
                     <ParameterHistoryDetail
                       state={historyState[decision.id]}
@@ -808,6 +852,74 @@ export default function ApprovalsPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [qualificationBusy, setQualificationBusy] = useState<Record<string, boolean>>({});
+  const qualificationBusyRef = useRef<Record<string, boolean>>({});
+
+  const qualificationLabels = (action: PendingAction) => {
+    const params: Record<string, unknown> = action.params ?? {};
+    const direct = action as unknown as Record<string, unknown>;
+    const text = (keys: string[]) => {
+      for (const source of [params, direct]) {
+        for (const key of keys) {
+          const value = source[key];
+          if (typeof value === "string" && value.trim()) return value.trim();
+        }
+      }
+      return undefined;
+    };
+    // Display labels only; never fall back to workflow_id/step_id.
+    return {
+      reasonCode: text(["reason_code", "reasonCode"]),
+      workflowLabel: text(["workflow_label", "workflow_name", "workflowLabel"]),
+      stepLabel: text(["step_label", "step_name", "stepLabel"]),
+    };
+  };
+
+  const decideQualification = async (id: string, decision: "recheck" | "stop") => {
+    if (!canDecide || qualificationBusyRef.current[id]) return;
+    qualificationBusyRef.current[id] = true;
+    setQualificationBusy((prev) => ({ ...prev, [id]: true }));
+    setNotice(null);
+    try {
+      const res = await fetch(`${API}/api/agents/approvals/${id}/qualification-decision`, {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ decision }),
+      });
+      if (!res.ok) {
+        let message = `Decision failed (${res.status})`;
+        try {
+          const body = await res.json();
+          const detail = body?.detail;
+          if (detail && typeof detail === "object" && detail.message) {
+            message = detail.message;
+          }
+        } catch {
+          /* keep the status fallback */
+        }
+        setError(message);
+        // Same stale-review refresh as decide(): load() clears error first.
+        if (res.status === 409) {
+          await load();
+          setError(message);
+        }
+        return;
+      }
+      const body: { recheck?: { status?: string } } | null =
+        await res.json().catch((): null => null);
+      setNotice(decision === "recheck" ? recheckNotice(body?.recheck) : "Run stopped.");
+      load();
+    } catch (e) {
+      setError(`Decision failed: ${String(e)}`);
+    } finally {
+      delete qualificationBusyRef.current[id];
+      setQualificationBusy((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
+  };
   const [editingAction, setEditingAction] = useState<string | null>(null);
   const [editedParams, setEditedParams] = useState<Record<string, string>>({});
   const [sessionCanvases, setSessionCanvases] = useState<Record<string, SessionCanvas[]>>({});
@@ -1256,7 +1368,23 @@ export default function ApprovalsPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {actions.map((a) => (
+            {actions.map((a) => {
+              if (a.action_type === "workflow_qualification_review") {
+                const labels = qualificationLabels(a);
+                return (
+                  <div key={a.id} data-testid={`approval-action-${a.id}`}>
+                    <WorkflowQualificationReview
+                      reasonCode={labels.reasonCode}
+                      workflowLabel={labels.workflowLabel}
+                      stepLabel={labels.stepLabel}
+                      canDecide={canDecide}
+                      pending={Boolean(qualificationBusy[a.id])}
+                      onDecision={(decision) => decideQualification(a.id, decision)}
+                    />
+                  </div>
+                );
+              }
+              return (
               <div
                 key={a.id}
                 data-testid={`approval-action-${a.id}`}
@@ -1376,11 +1504,16 @@ export default function ApprovalsPage() {
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
-        <DecisionHistoryPanel />
+        <DecisionHistoryPanel
+          canRecheck={canDecide}
+          busy={qualificationBusy}
+          onRecheck={(id) => decideQualification(id, "recheck")}
+        />
 
         <div className="mt-10">
           <h2 className="text-lg font-semibold">Active Training Sessions</h2>

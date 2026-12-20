@@ -52,6 +52,7 @@ from core.token_storage import token_storage
 from core.websockets import get_connection_manager
 from core.service_factory import ServiceFactory
 from core.workflow_notifier import notifier
+from core.workflow_qualification_preference import project_qualified_model_preference
 from core.marketplace_usage_tracker import MarketplaceUsageTracker
 import threading
 
@@ -168,6 +169,17 @@ def _stable_operation_id(prefix: str, execution_id: str, step_id: str) -> str:
             + hashlib.sha256(operation_id.encode("utf-8")).hexdigest()
         )
     return operation_id
+
+
+def _service_success(service: str, action: str, result: Any) -> Dict[str, Any]:
+    return {
+        "status": "success",
+        "service": service,
+        "action": action,
+        "result": result,
+        "timestamp": datetime.now().isoformat(),
+        "execution_method": "service_registry",
+    }
 
 
 def _ai_failure(
@@ -1211,7 +1223,32 @@ class WorkflowEngine:
         manual graph execute route after its authorizations. Event, compiled,
         scheduled and legacy resume paths never pass it. When the graph is
         valid and bounded, the compact receipt is written with the new row.
+
+        For scoped runs, the canonical definition digest is frozen from the
+        exact input workflow before the local steps/id normalization below
+        mutates it, using the same read-path canonicalization as the saved
+        catalog revision. It never comes from caller input or revision fields.
         """
+        # Resolve trusted caller scope before normalization so the scoped
+        # definition binding can be frozen from the exact saved input workflow.
+        scope_values = scope if isinstance(scope, dict) else {}
+        trusted_scope = normalize_execution_identity({
+            "workspace_id": scope_values.get("workspace_id"),
+            "tenant_id": scope_values.get("tenant_id"),
+            "user_id": scope_values.get("user_id"),
+        })
+
+        # Invariant: compute over the input workflow before start normalization
+        # adds/rewrites ``steps`` or ``id`` below. ``_workflow_revision``
+        # canonicalizes a private copy with the same read enrichment as the
+        # saved catalog row, so it matches that row's published revision and
+        # ignores supplied revision fields. Unscoped legacy runs keep the
+        # historical two-argument create_execution call and persist no binding.
+        definition_digest = None
+        if trusted_scope:
+            from core.workflow_endpoints import _workflow_revision
+            definition_digest = _workflow_revision(workflow)
+
         # Convert graph to steps if needed
         if not workflow.get("steps") and "nodes" in workflow:
             workflow["steps"] = self._convert_nodes_to_steps(workflow)
@@ -1222,12 +1259,6 @@ class WorkflowEngine:
         if "id" not in workflow and workflow.get("workflow_id"):
             workflow["id"] = workflow["workflow_id"]
 
-        scope_values = scope if isinstance(scope, dict) else {}
-        trusted_scope = normalize_execution_identity({
-            "workspace_id": scope_values.get("workspace_id"),
-            "tenant_id": scope_values.get("tenant_id"),
-            "user_id": scope_values.get("user_id"),
-        })
         input_data = strip_execution_scope(input_data)
         manual_graph = (
             _manual_graph_plan(workflow) if manual_branch_proof else None)
@@ -1238,6 +1269,7 @@ class WorkflowEngine:
         create_kwargs: Dict[str, Any] = {}
         if trusted_scope:
             create_kwargs["identity"] = trusted_scope
+            create_kwargs["definition_digest"] = definition_digest
         if manual_graph is not None:
             create_kwargs["manual_graph"] = manual_graph
         execution_id = await self.state_manager.create_execution(
@@ -1324,6 +1356,8 @@ class WorkflowEngine:
                 "output_schema": config.get("output_schema", {})
             }
             
+            project_qualified_model_preference(step, node)
+
             # Map specific node types/configs to step fields if needed
             if node.get("type") == "trigger":
                 step["type"] = "trigger"
@@ -1631,6 +1665,7 @@ class WorkflowEngine:
                         "workflow_id": workflow.get("id", "unknown"),
                         "connection_id": config.get("connectionId"),
                     }
+                    project_qualified_model_preference(step, node)
                     if "event_subscription" in config:
                         step["event_subscription"] = copy.deepcopy(config["event_subscription"])
                     _attach_step_identity_context(
@@ -1692,7 +1727,7 @@ class WorkflowEngine:
                                                      result_data.get("execution_id") or "")
 
                             async with state_lock:
-                                await self.state_manager.update_step_status(execution_id, step_id, "COMPLETED", output=output)
+                                await self._complete_dispatched_step(execution_id, step_id, output, current_state)
                                 await ws_manager.notify_workflow_status(user_id, execution_id, "STEP_COMPLETED", {"step_id": step_id})
                                 step_status[step_id] = "COMPLETED"
                                 current_state = _with_event_resume_inputs(
@@ -1724,6 +1759,14 @@ class WorkflowEngine:
                             step_status[step_id] = "PAUSED"
                             return (step_id, False, None, e)
 
+                        except QualificationDispatchRefused as e:
+                            return (step_id, False, None, e)
+
+                        except QualificationReviewPending as e:
+                            # The pause transaction already stored both statuses and the review item.
+                            step_status[step_id] = "PAUSED"
+                            return (step_id, False, None, e)
+
                         except Exception as e:
                             logger.error(f"Step {step_id} failed: {e}")
 
@@ -1735,6 +1778,20 @@ class WorkflowEngine:
                 # Execute all ready steps concurrently
                 tasks = [execute_single_step(step_id) for step_id in ready_steps]
                 results = await asyncio.gather(*tasks, return_exceptions=True)
+
+                for result in results:
+                    if isinstance(result, QualificationReviewPending):
+                        return
+                    if isinstance(result, tuple) and isinstance(result[3], QualificationReviewPending):
+                        return
+
+                for result in results:
+                    if isinstance(result, tuple) and isinstance(result[3], QualificationDispatchRefused):
+                        await self.state_manager.update_step_status(
+                            execution_id, result[0], "FAILED", error=str(result[3]))
+                        await self.state_manager.update_execution_status(
+                            execution_id, "FAILED", error=str(result[3]))
+                        return
 
                 # Process results
                 has_failure = False
@@ -1955,6 +2012,10 @@ class WorkflowEngine:
 
         if state["status"] != "PAUSED":
             logger.warning(f"Cannot resume execution {execution_id} in state {state['status']}")
+            return False
+
+        if (state.get("context") or {}).get("_atom_qualification_review") is not None:
+            logger.warning("Cannot resume execution %s during qualification review", execution_id)
             return False
 
         uncertain_step_id = _paused_uncertain_step_id(state)
@@ -2863,7 +2924,7 @@ class WorkflowEngine:
                         error_msg = output.get("error", "Step execution failed")
                         raise Exception(f"Step {step_id} failed: {error_msg}")
                     self._validate_output_schema(step, output)
-                    await self.state_manager.update_step_status(execution_id, step_id, "COMPLETED", output=output)
+                    await self._complete_dispatched_step(execution_id, step_id, output, state)
                     await ws_manager.notify_workflow_status(user_id, execution_id, "STEP_COMPLETED", {"step_id": step_id})
 
                     # --- START SAAS TIME TRAVEL SNAPSHOT ---
@@ -2928,6 +2989,15 @@ class WorkflowEngine:
                         "STEP_COMPLETED", workflow.get("id", "unknown"), execution_id, step_id,
                     )
 
+                except QualificationDispatchRefused as e:
+                    await self.state_manager.update_step_status(
+                        execution_id, step_id, "FAILED", error=str(e))
+                    await self.state_manager.update_execution_status(
+                        execution_id, "FAILED", error=str(e))
+                    return
+                except QualificationReviewPending:
+                    # Do not overwrite the committed pause or notify generic channels.
+                    return
                 except UncertainEffectError as e:
                     # The effect may already have happened. Stop the run at a
                     # visible noncompleted boundary instead of retrying,
@@ -3555,6 +3625,13 @@ class WorkflowEngine:
     async def _execute_dispatched_step(self, step, params, state):
         """Registered event triggers consume durable admission, never a connector call."""
         if "event_subscription" not in step:
+            if (step.get("require_qualified_model") is True
+                    and step.get("service") == "ai"
+                    and step.get("action") == "classify_text"
+                    and step.get("type") != "trigger"):
+                result = await self._execute_qualified_workflow_classifier(
+                    step, params, state)
+                return _service_success("ai", "classify_text", result)
             binding = await self._event_connector_action_binding(step, state)
             if binding is None:
                 return await self._execute_step(step, params)
@@ -3593,6 +3670,159 @@ class WorkflowEngine:
             raise ValueError("Registered event payload differs from admitted material")
         return {"status": "success", "result": copy.deepcopy(event),
                 "execution_method": "durable_event_admission"}
+
+    async def _complete_dispatched_step(self, execution_id, step_id, output, dispatch_state):
+        marker = (dispatch_state.get("context") or {}).get("_atom_qualification_active_recheck")
+        if isinstance(marker, dict) and marker.get("step_id") == step_id:
+            from core.database import get_async_db_session
+            from core.workflow_qualification_recheck_completion import complete_recheck_step
+
+            current = await self.state_manager.get_execution_state(execution_id)
+            if not current:
+                raise QualificationDispatchRefused()
+            async with get_async_db_session() as db:
+                committed = await complete_recheck_step(
+                    db, execution_id=execution_id, expected_version=current["version"],
+                    step_id=step_id, output=output, now=datetime.now(timezone.utc),
+                )
+            if not committed:
+                raise QualificationDispatchRefused()
+            return
+        await self.state_manager.update_step_status(execution_id, step_id, "COMPLETED", output=output)
+
+    async def _evaluate_workflow_classifier_qualification(self, binding, messages, categories):
+        from core.database import get_db_session
+        from core.llm_service import get_llm_service
+        from core.notification_service import NotificationService
+        from core.workflow_qualification_evidence_loader import load_workflow_candidate
+        from core.workflow_qualification_evidence_validator import evaluate_campaign_candidate
+        from core.workflow_qualification_profile import resolve_workflow_qualification_profile
+        from core.workflow_qualification_runtime_assembly import run_workflow_qualification
+        from core.workflow_qualification_strict_adapter import qualified_classifier_response
+
+        async def classify_once(**kwargs):
+            with get_db_session() as db:
+                service = get_llm_service(
+                    workspace_id=binding["workspace_id"],
+                    tenant_id=binding["tenant_id"],
+                    db=db,
+                )
+                return await qualified_classifier_response(service, **kwargs)
+
+        async def notify_after_commit(_binding, review_id, _reason):
+            await NotificationService().send_workflow_notification(
+                user_id=binding["user_id"], workspace_id=binding["workspace_id"],
+                tenant_id=binding["tenant_id"], operation_id=review_id,
+                title="Workflow paused for model review",
+                message="Review the paused workflow before it can continue.",
+            )
+
+        return await run_workflow_qualification(
+            binding=binding,
+            messages=messages,
+            categories=categories,
+            resolve_profile=resolve_workflow_qualification_profile,
+            read_state=self.state_manager.get_execution_state,
+            load_candidate=load_workflow_candidate,
+            evaluate_candidate=evaluate_campaign_candidate,
+            classify_once=classify_once,
+            notify_after_commit=notify_after_commit,
+        )
+
+    async def _execute_qualified_workflow_classifier(self, step, params, state):
+        def value(source, name):
+            getter = getattr(source, "get", None)
+            if callable(getter):
+                return getter(name)
+            return getattr(source, name, None)
+
+        execution_id = value(state, "execution_id")
+        if not execution_id:
+            raise QualificationDispatchRefused()
+
+        durable_state = await self.state_manager.get_execution_state(execution_id)
+        if value(durable_state, "status") != "RUNNING":
+            raise QualificationDispatchRefused()
+        state = durable_state
+
+        messages, categories, error = _classify_text_request(params)
+        if error:
+            raise QualificationDispatchRefused()
+
+        scope = frozen_execution_identity(value(state, "input_data"))
+        definition_binding = value(
+            value(state, "context"), "_atom_definition_binding")
+
+        workflow_id = value(state, "workflow_id")
+        scope_execution_id = value(definition_binding, "execution_id")
+        definition_digest = value(definition_binding, "definition_digest")
+        step_id = value(step, "id")
+
+        if (not all(scope.get(key) for key in ("tenant_id", "workspace_id", "user_id"))
+                or not step_id
+                or not workflow_id
+                or not scope_execution_id
+                or not definition_digest
+                or scope_execution_id != execution_id
+                or value(definition_binding, "workflow_id") != workflow_id
+                or value(definition_binding, "execution_id")
+                    != scope_execution_id
+                or value(definition_binding, "definition_digest")
+                    != definition_digest):
+            raise QualificationDispatchRefused()
+
+        binding = {
+            **scope,
+            "workflow_id": workflow_id,
+            "execution_id": scope_execution_id,
+            "definition_digest": definition_digest,
+            "classifier_step_id": step_id,
+        }
+        timeout = step.get("timeout")
+        if isinstance(timeout, (int, float)) and not isinstance(timeout, bool) and timeout > 0:
+            binding["caller_deadline"] = time.monotonic() + timeout
+        result = await self._evaluate_workflow_classifier_qualification(
+            binding, messages, categories)
+
+        outcome = value(result, "outcome")
+        outcome_markers = (
+            outcome,
+            value(outcome, "value"),
+            value(outcome, "name"),
+        )
+        if "PAUSED" in outcome_markers:
+            raise QualificationReviewPending(
+                step_id,
+                value(result, "reason"),
+                value(result, "review_id"),
+            )
+        if "REFUSED" in outcome_markers:
+            raise QualificationDispatchRefused()
+        if "COMPLETED" not in outcome_markers:
+            raise QualificationDispatchRefused()
+
+        category = value(result, "category")
+        if category is not None and category not in categories:
+            raise QualificationDispatchRefused()
+
+        provider = value(result, "provider")
+        model = value(result, "model")
+        response_model_build = value(result, "response_model_build")
+        if not provider or not model or not response_model_build:
+            raise QualificationDispatchRefused()
+
+        return {
+            "action": "classify_text",
+            "status": "success",
+            "result": {
+                "category": category,
+                "matched": category is not None,
+            },
+            "provider": provider,
+            "model": model,
+            "response_model_identity": "verified",
+            "response_model_build": response_model_build,
+        }
 
     async def _execute_step(
         self,
@@ -3767,14 +3997,7 @@ class WorkflowEngine:
                     raise Exception(
                         f"Step {step['id']} failed: {result.get('error', 'Step execution failed')}"
                     )
-                return {
-                    "status": "success",
-                    "service": service,
-                    "action": action,
-                    "result": result,
-                    "timestamp": datetime.now().isoformat(),
-                    "execution_method": "service_registry"
-                }
+                return _service_success(service, action, result)
             except UncertainEffectError:
                 # Never fall back after an effect may already have happened.
                 raise
@@ -6105,6 +6328,25 @@ class UncertainEffectError(RuntimeError):
         super().__init__(message)
         self.step_id = step_id
         self.evidence = dict(evidence) if isinstance(evidence, dict) else {}
+
+
+class QualificationDispatchRefused(RuntimeError):
+    """Qualified dispatch could not proceed and dependent steps must stop."""
+
+    def __init__(self):
+        super().__init__("Workflow model qualification could not be verified")
+
+
+class QualificationReviewPending(RuntimeError):
+    """A qualified classifier durably paused execution for review."""
+
+    retryable = False
+
+    def __init__(self, step_id: str, reason: str, review_id: str):
+        super().__init__(reason)
+        self.step_id = step_id
+        self.reason = reason
+        self.review_id = review_id
 
 
 class StepTimeoutError(Exception):

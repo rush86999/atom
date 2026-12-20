@@ -519,3 +519,65 @@ def test_compile_rejects_duplicate_ids_and_unknown_action():
     ])
     with pytest.raises(Exception):
         WorkflowBlueprintDraft.model_validate(unknown)
+
+
+@pytest.mark.parametrize("mode", ["one_off", "recurring_automation"])
+def test_generated_blueprint_refuses_unsupported_classifier_before_registration(mode):
+    classifier = {
+        "id": "classify", "type": "agent", "name": "Classify fictional request",
+        "action": {"kind": "compute", "service": "ai", "action": "classify_text"},
+    }
+    nodes = [classifier]
+    if mode == "recurring_automation":
+        classifier["dependencies"] = ["schedule"]
+        nodes.insert(0, {
+            "id": "schedule", "type": "trigger", "name": "Fictional schedule",
+            "metadata": {"schedule": "0 8 * * 1"},
+        })
+    with pytest.raises(BlueprintValidationError) as exc:
+        compile_blueprint(_draft(mode=mode, nodes=nodes))
+    assert exc.value.code == "workflow_action_reference_unknown"
+
+
+@pytest.mark.parametrize("mode", ["one_off", "recurring_automation"])
+@pytest.mark.parametrize("flag,expected", [
+    (True, "workflow_qualification_unsupported"),
+    ("true", "workflow_qualification_invalid"),
+])
+def test_blueprint_never_silently_discards_requested_qualification(mode, flag, expected):
+    nodes = [
+        {"id": "triage", "type": "agent", "name": "Triage fictional request",
+         "action": {"kind": "compute"}, "metadata": {"require_qualified_model": flag}},
+    ]
+    if mode == "recurring_automation":
+        nodes[0]["dependencies"] = ["schedule"]
+        nodes.insert(0, {
+            "id": "schedule", "type": "trigger", "name": "Fictional schedule",
+            "metadata": {"schedule": "0 8 * * 1"},
+        })
+    with pytest.raises(BlueprintValidationError) as exc:
+        compile_blueprint(_draft(mode=mode, nodes=nodes))
+    assert exc.value.code == expected
+
+
+@pytest.mark.parametrize("mode", ["one_off", "recurring_automation"])
+def test_generate_route_explains_unavailable_qualification_before_persistence(
+        orch_env, monkeypatch, mode):
+    draft = _inventory_draft() if mode == "recurring_automation" else _draft()
+    classifier = next(node for node in draft["nodes"] if node["type"] == "agent")
+    classifier["metadata"] = {"require_qualified_model": True}
+    state = {"calls": [], "draft": draft, "mode": mode}
+    _configure_model(monkeypatch, state)
+    client = _client(orch_env["db"], orch_env["user"])
+    before = orch_env["db"].query(Workflow).count()
+    response = client.post(
+        "/api/v1/workflows/generate-from-agent",
+        json={"prompt": "Create a fictional workflow requiring a qualified model"},
+    )
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert detail["error"] == "workflow_qualification_unsupported"
+    assert "qualified model" in detail["message"].lower()
+    assert len(state["calls"]) == 1
+    assert orch_env["db"].query(Workflow).count() == before
+    assert orch_env["fake"].registered == []

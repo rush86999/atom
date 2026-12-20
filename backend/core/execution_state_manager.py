@@ -55,6 +55,13 @@ EVENT_RESUME_INPUTS_CONTEXT_KEY = "_atom_event_resume_inputs"
 MANUAL_GRAPH_CONTEXT_KEY = "_atom_manual_graph"
 MANUAL_BRANCH_CONTEXT_KEY = "_atom_manual_branch_decisions"
 
+# Reserved execution-context receipt binding an ordinary manual/scheduled run
+# to the canonical saved workflow definition it started from. The durable
+# writer stamps only {execution_id, workflow_id, definition_digest} from an
+# explicit non-empty server-supplied digest; caller input_data never creates
+# or changes it, and it coexists with the manual-graph and event receipts.
+DEFINITION_BINDING_CONTEXT_KEY = "_atom_definition_binding"
+
 _SCOPE_KEYS = ("tenant_id", "workspace_id", "user_id")
 
 _TERMINAL_EXECUTION_STATUSES = (
@@ -657,6 +664,7 @@ class ExecutionStateManager:
         *,
         identity: Optional[Dict[str, Any]] = None,
         manual_graph: Optional[Dict[str, Any]] = None,
+        definition_digest: Optional[str] = None,
     ) -> str:
         """Initialize a new execution state.
 
@@ -666,6 +674,13 @@ class ExecutionStateManager:
         ``input_data`` is untrusted and stripped, so a direct caller cannot
         stamp a receipt by crafting job input. The normalized trusted scope is
         kept in the persisted inputs for the engine (and every later resume).
+
+        ``definition_digest`` is the canonical workflow definition digest
+        computed server-side by ``WorkflowEngine.start_workflow`` from the
+        exact saved definition being executed. Only an explicit non-empty
+        string is persisted, under its own compact context key with this
+        row's execution and workflow ids; ``input_data`` never supplies or
+        alters it.
 
         ``manual_graph`` is the already-validated compact plan built by the
         engine for the normal manual graph POST only. When present it is
@@ -685,6 +700,7 @@ class ExecutionStateManager:
         durable_inputs = dict(input_data) if isinstance(input_data, dict) else {}
         durable_inputs.pop(EXECUTION_SCOPE_KEY, None)
         durable_inputs.pop(INVOICE_INTENT_KEY, None)
+        durable_inputs.pop(DEFINITION_BINDING_CONTEXT_KEY, None)
         trusted = normalize_execution_identity(identity)
         if trusted:
             durable_inputs[EXECUTION_SCOPE_KEY] = trusted
@@ -702,6 +718,16 @@ class ExecutionStateManager:
             receipt = {"user_id": None, "owner_id": None, "tenant_id": None}
 
         durable_context: Dict[str, Any] = {}
+        digest = (
+            definition_digest.strip()
+            if isinstance(definition_digest, str) else ""
+        )
+        if digest:
+            durable_context[DEFINITION_BINDING_CONTEXT_KEY] = {
+                "execution_id": execution_id,
+                "workflow_id": workflow_id,
+                "definition_digest": digest,
+            }
         if (isinstance(manual_graph, dict)
                 and manual_graph.get("definition_digest")):
             # Copy only the compact receipt fields. Nothing else from a plan
@@ -928,6 +954,14 @@ class ExecutionStateManager:
         durable_inputs[EXECUTION_SCOPE_KEY] = trusted
 
         durable_context = {EVENT_ADMISSION_KEY: durable_admission}
+        if durable_admission.get("workflow_snapshot") is not None:
+            from core.workflow_endpoints import _workflow_revision
+            from core.workflow_qualification_event_binding import bind_event_definition
+
+            durable_context = bind_event_definition(
+                durable_context, execution_id=execution_id, workflow_id=workflow_id,
+                revision=_workflow_revision,
+            )
 
         actor_user_id = trusted["user_id"]
         tenant_id = trusted["tenant_id"]
@@ -1058,6 +1092,7 @@ class ExecutionStateManager:
         error: Optional[str] = None,
         *,
         context_patch: Optional[Dict[str, Any]] = None,
+        expected_version: Optional[int] = None,
     ) -> bool:
         """Update the overall execution status and report whether it matched.
 
@@ -1091,6 +1126,14 @@ class ExecutionStateManager:
             "COMPLETED", "PARTIAL", "FAILED", "CANCELLED",
         }
         now = datetime.now(timezone.utc)
+
+        if expected_version is not None and (
+            context_patch is None
+            or isinstance(expected_version, bool)
+            or not isinstance(expected_version, int)
+            or expected_version < 0
+        ):
+            return False
 
         values = {
             "status": status,
@@ -1128,6 +1171,11 @@ class ExecutionStateManager:
                     if row is None:
                         return False
                     stored_context, observed_version = row
+                    if (
+                        expected_version is not None
+                        and observed_version != expected_version
+                    ):
+                        return False
                     if isinstance(stored_context, dict):
                         merged_context = dict(stored_context)
                     elif isinstance(stored_context, str):
@@ -1160,6 +1208,8 @@ class ExecutionStateManager:
                     rowcount = getattr(result, "rowcount", 0)
                     if rowcount and rowcount > 0:
                         return True
+                    if expected_version is not None:
+                        return False
                 return False
 
             statement = update(WorkflowExecution).where(
@@ -1449,6 +1499,7 @@ class ExecutionStateManager:
         incoming = dict(new_inputs)
         incoming.pop(EXECUTION_SCOPE_KEY, None)
         incoming.pop(INVOICE_INTENT_KEY, None)
+        incoming.pop(DEFINITION_BINDING_CONTEXT_KEY, None)
         if state["context"].get(_INVOICE_LAUNCH_CONTEXT_KEY) == {
             "schema": _INVOICE_LAUNCH_SCHEMA,
             "execution_id": execution_id,

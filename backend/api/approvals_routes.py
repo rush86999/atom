@@ -18,15 +18,15 @@ per-action ``required_role`` enforced inside the service).
 """
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 
 from fastapi import Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from core.auth import get_current_user, User
 from core.base_routes import BaseAPIRouter
-from core.database import get_db
+from core.database import get_async_db_session, get_db
 from core.intervention_service import (
     get_decision_history,
     intervention_service,
@@ -34,6 +34,8 @@ from core.intervention_service import (
 )
 from core.models import HITLAction, HITLActionStatus, UserRole
 from core.security.rbac import user_meets_role
+
+import core.workflow_qualification_disposition
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +46,40 @@ class ApprovalDecision(BaseModel):
     decision: str  # "approved" | "rejected"
     modified_params: Optional[Dict[str, Any]] = None
     reason: Optional[str] = None
+
+
+class QualificationDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["stop", "recheck"]
+
+
+@router.post("/{approval_id}/qualification-decision")
+async def qualification_decision(
+    approval_id: str,
+    body: QualificationDecisionRequest,
+    current_user: User = Depends(get_current_user),
+):
+    async with get_async_db_session() as db:
+        outcome = await core.workflow_qualification_disposition.record_disposition(
+            db,
+            review_id=approval_id,
+            reviewer_id=str(current_user.id),
+            decision=body.decision,
+        )
+
+    # The session exits here: commit on success, rollback on error.
+    if outcome is None:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": "This qualification review is no longer available."},
+        )
+    response = {"success": True, "receipt": outcome}
+    if body.decision == "recheck":
+        from core.workflow_qualification_recheck_service import request_workflow_recheck
+
+        response["recheck"] = await request_workflow_recheck(approval_id, str(current_user.id))
+    return response
 
 
 _ASSIGNMENT_BINDING_KEYS = (
@@ -132,7 +168,19 @@ async def list_recent_approval_decisions(
                 },
             },
         )
-    return result.get("decisions", [])
+    decisions = result.get("decisions", [])
+    reviewer_id = str(current_user.id)
+    from core.workflow_qualification_recheck_entry import read_approved_recheck
+
+    for row in decisions:
+        if (
+            row["action_type"] == "workflow_qualification_review"
+            and row["status"] == "approved"
+            and row["reviewed_by"] == reviewer_id
+            and await read_approved_recheck(row["id"], reviewer_id) is not None
+        ):
+            row["recheck_pending"] = True
+    return decisions
 
 
 @router.get("/{approval_id}/history")

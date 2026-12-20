@@ -351,6 +351,7 @@ const BUILDER_DATA_META_KEYS = new Set([
 // so they must survive a builder round-trip without being folded into
 // `parameters`.
 const ROOT_CONFIG_META_KEYS = new Set([
+  'require_qualified_model',
   'event_subscription',
   'workspace_table_trigger',
   'continue_on_error',
@@ -521,6 +522,7 @@ const getBuilderNodeParameters = (data: any): Record<string, any> => {
     delete merged.table_id;
     delete merged.event_type;
   }
+  delete merged.require_qualified_model;
   return merged;
 };
 
@@ -662,7 +664,8 @@ const builderNodeToSavedConfig = (data: any): Record<string, any> => {
 
 const savedNodeToBuilderNode = (node: WorkflowNodeDefinition): any => {
   const config = isRecord(node.config) ? node.config : {};
-  const nestedParameters = isRecord(config.parameters) ? config.parameters : {};
+  const nestedParameters = isRecord(config.parameters) ? { ...config.parameters } : {};
+  delete nestedParameters.require_qualified_model;
   const flatParameters: Record<string, any> = {};
   Object.keys(config).forEach((key) => {
     if (key !== 'parameters' && key !== 'service' && key !== 'action' && key !== 'description') {

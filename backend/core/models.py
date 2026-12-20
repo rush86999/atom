@@ -794,6 +794,44 @@ class WorkflowExecution(Base):
     owner = relationship("User", foreign_keys=[owner_id])
     team = relationship("Team")
 
+
+class WorkflowModelQualificationEvidence(Base):
+    """Immutable campaign evidence for a qualified workflow model."""
+    __tablename__ = "workflow_model_qualification_evidence"
+    __table_args__ = (
+        Index(
+            "ix_workflow_model_qualification_evidence_lookup",
+            "tenant_id",
+            "workspace_id",
+            "workflow_id",
+            "classifier_step_id",
+        ),
+    )
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id = Column(
+        String, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    workspace_id = Column(
+        String, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    workflow_id = Column(String, nullable=False)
+    definition_digest = Column(String, nullable=False)
+    classifier_step_id = Column(String, nullable=False)
+    task_scope_digest = Column(String, nullable=False)
+    benchmark_dataset_digest = Column(String, nullable=False)
+    rubric_version = Column(String, nullable=False)
+    contract_version = Column(String, nullable=False)
+    served_provider = Column(String, nullable=False)
+    served_route = Column(String, nullable=False)
+    served_model = Column(String, nullable=False)
+    served_model_build = Column(String, nullable=False)
+    observed_at = Column(DateTime(timezone=True), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    accuracy = Column(Float, nullable=False)
+    passed = Column(Boolean, nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class ChatProcess(Base):
     __tablename__ = "chat_processes"
 

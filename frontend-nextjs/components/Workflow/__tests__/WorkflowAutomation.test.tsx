@@ -1201,6 +1201,7 @@ describe('WorkflowAutomation', () => {
           config: {
             service: 'ai',
             action: 'classify_text',
+          require_qualified_model: true,
             parameters: {
               text: textTemplate,
               categories: ['billing', 'support'],
@@ -1278,6 +1279,7 @@ describe('WorkflowAutomation', () => {
           service: 'ai',
           serviceId: 'ai',
           action: 'classify_text',
+          require_qualified_model: true,
           text: textTemplate,
           categories: ['billing', 'support'],
         })
@@ -1317,6 +1319,7 @@ describe('WorkflowAutomation', () => {
       expect.objectContaining({
         service: 'ai',
         action: 'classify_text',
+        require_qualified_model: true,
         parameters: {
           text: textTemplate,
           categories: ['billing', 'support'],

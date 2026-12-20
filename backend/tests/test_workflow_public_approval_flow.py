@@ -718,6 +718,166 @@ async def test_schedule_freezes_caller_scope_and_discards_client_scope(
     }
 
 
+async def test_definition_binding_freezes_canonical_digest_for_manual_and_scheduled_runs(
+        public_world, tmp_path):
+    """Ordinary public manual and scheduled runs freeze the saved digest.
+
+    The server computes the digest from the saved workflow, ignores caller
+    input and scheduled job-arg spoofs, and keeps the opaque context receipt
+    unchanged when the workflow is later edited or state updates run.
+    """
+    from ai.workflow_scheduler import WorkflowScheduler
+    from core.execution_state_manager import DEFINITION_BINDING_CONTEXT_KEY
+    from core.workflow_engine import freeze_execution_scope
+
+    state_manager = ExecutionStateManager()
+    expected_digest = workflow_endpoints._workflow_revision(
+        public_world["workflow"])
+    spoof = {
+        "execution_id": "spoofed-execution",
+        "workflow_id": public_world["workflow_id"],
+        "definition_digest": "0" * 64,
+    }
+    scheduler = WorkflowScheduler(
+        db_url=f"sqlite:///{tmp_path / 'definition-binding.db'}")
+    scheduler.reschedule_system_pipelines = lambda: None
+    scheduler.start()
+    try:
+        frozen_inputs = freeze_execution_scope(
+            {
+                "definition_digest": "spoofed-job-digest",
+                DEFINITION_BINDING_CONTEXT_KEY: dict(spoof),
+            },
+            workspace_id=public_world["workspace_id"],
+            tenant_id=public_world["tenant_id"],
+            user_id=public_world["user"].id,
+        )
+        scheduler.schedule_workflow(
+            public_world["workflow_id"], "date",
+            {"run_date": datetime.now(timezone.utc) + timedelta(seconds=0.2)},
+            frozen_inputs, authorized=False,
+        )
+
+        with patch.object(WorkflowEngine, "_notify_workflow_paused",
+                          new=lambda *a, **k: None):
+            scheduled_id = await _wait_execution_for_workflow(
+                public_world["workflow_id"])
+            await _wait_status(state_manager, scheduled_id, "PAUSED")
+
+            transport = httpx.ASGITransport(app=_app(public_world))
+            async with httpx.AsyncClient(
+                    transport=transport, base_url="http://test") as client:
+                response = await client.post(
+                    f"/workflows/{public_world['workflow_id']}/execute",
+                    json={
+                        "revision": "spoofed-revision",
+                        "definition_digest": "spoofed-input-digest",
+                        DEFINITION_BINDING_CONTEXT_KEY: dict(spoof),
+                    },
+                )
+            assert response.status_code == 200, response.text
+            manual_id = response.json()["execution_id"]
+            await _wait_status(state_manager, manual_id, "PAUSED")
+
+        expected_bindings = {}
+        for execution_id in (manual_id, scheduled_id):
+            state = await state_manager.get_execution_state(execution_id)
+            expected = {
+                "execution_id": execution_id,
+                "workflow_id": public_world["workflow_id"],
+                "definition_digest": expected_digest,
+            }
+            assert state["context"][DEFINITION_BINDING_CONTEXT_KEY] == expected
+            assert DEFINITION_BINDING_CONTEXT_KEY not in state["input_data"]
+            expected_bindings[execution_id] = expected
+
+        # Existing state updates retain or merge around the opaque receipt.
+        assert await state_manager.update_execution_status(
+            scheduled_id, "PAUSED", context_patch={"binding_probe": True})
+        await state_manager.update_execution_inputs(
+            manual_id, {"post_start_input": True})
+
+        # Editing the saved workflow after start changes its current revision
+        # but cannot rewrite either frozen durable binding.
+        public_world["workflow"]["steps"][0]["parameters"] = {
+            "record": "edited-after-start"}
+        public_world["workflow"]["name"] = "Edited after start"
+        assert workflow_endpoints._workflow_revision(
+            public_world["workflow"]) != expected_digest
+
+        fresh_manager = ExecutionStateManager()
+        for execution_id, binding in expected_bindings.items():
+            reloaded = await fresh_manager.get_execution_state(execution_id)
+            assert reloaded["context"][
+                DEFINITION_BINDING_CONTEXT_KEY] == binding
+        patched = await fresh_manager.get_execution_state(scheduled_id)
+        assert patched["context"]["binding_probe"] is True
+        updated = await fresh_manager.get_execution_state(manual_id)
+        assert updated["input_data"]["post_start_input"] is True
+    finally:
+        scheduler.shutdown()
+
+
+async def test_definition_binding_requires_server_digest_and_preserves_legacy(
+        public_world):
+    """Only an explicit server digest stamps the receipt; input spoofs do not.
+
+    A direct create_execution with no digest keeps the legacy empty context,
+    and an unscoped legacy start_workflow still calls a two-argument writer.
+    """
+    from core.execution_state_manager import DEFINITION_BINDING_CONTEXT_KEY
+
+    state_manager = ExecutionStateManager()
+    digest = workflow_endpoints._workflow_revision(public_world["workflow"])
+    spoof = {
+        "execution_id": "spoofed-execution",
+        "workflow_id": public_world["workflow_id"],
+        "definition_digest": "0" * 64,
+    }
+
+    unbound_id = await state_manager.create_execution(
+        public_world["workflow_id"],
+        {DEFINITION_BINDING_CONTEXT_KEY: dict(spoof)},
+    )
+    unbound = await state_manager.get_execution_state(unbound_id)
+    assert unbound["context"] == {}
+    assert DEFINITION_BINDING_CONTEXT_KEY not in unbound["input_data"]
+
+    bound_id = await state_manager.create_execution(
+        public_world["workflow_id"],
+        {DEFINITION_BINDING_CONTEXT_KEY: dict(spoof)},
+        definition_digest=digest,
+    )
+    bound = await state_manager.get_execution_state(bound_id)
+    assert bound["context"] == {
+        DEFINITION_BINDING_CONTEXT_KEY: {
+            "execution_id": bound_id,
+            "workflow_id": public_world["workflow_id"],
+            "definition_digest": digest,
+        },
+    }
+    assert DEFINITION_BINDING_CONTEXT_KEY not in bound["input_data"]
+
+    class _LegacyWriter:
+        async def create_execution(self, workflow_id, input_data):
+            assert workflow_id == public_world["workflow_id"]
+            assert input_data == {}
+            return "legacy-unscoped-execution"
+
+    engine = WorkflowEngine()
+    engine.state_manager = _LegacyWriter()
+
+    class _NoopBackgroundTasks:
+        def add_task(self, *args, **kwargs):
+            return None
+
+    execution_id = await engine.start_workflow(
+        public_world["workflow"], {},
+        background_tasks=_NoopBackgroundTasks(),
+    )
+    assert execution_id == "legacy-unscoped-execution"
+
+
 async def test_cron_schedule_post_list_delete_round_trip(
         public_world, tmp_path):
     """A far-future five-field cron round-trips through the real scheduler."""

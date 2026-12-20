@@ -400,6 +400,41 @@ describe('NodeConfigSidebar', () => {
     );
   });
 
+  it('saves qualification as classifier configuration without changing the inputs', () => {
+    const classifier = {
+      id: 'qualified-ai', type: 'action',
+      data: {
+        service: 'Atom AI', serviceId: 'ai', action: 'classify_text', label: 'Classify Text',
+        config: { text: 'Synthetic billing question', categories: ['Billing', 'Scheduling'] },
+      },
+    };
+    const other = {
+      ...classifier, id: 'ordinary-ai',
+      data: { ...classifier.data, action: 'summarize_text' },
+    };
+    const view = (selectedNode: typeof classifier) => (
+      <NodeConfigSidebar
+        selectedNode={selectedNode} allNodes={[classifier, other]}
+        onClose={onClose} onUpdateNode={onUpdateNode}
+      />
+    );
+    const { rerender } = render(view(classifier));
+    const setting = screen.getByRole('checkbox', { name: 'Require a qualified model' });
+    expect(setting).not.toBeChecked();
+    expect(onUpdateNode).not.toHaveBeenCalled();
+    fireEvent.click(setting);
+    expect(onUpdateNode).toHaveBeenLastCalledWith('qualified-ai', expect.objectContaining({
+      config: { ...classifier.data.config, require_qualified_model: true },
+    }));
+    expect(setting).toBeChecked();
+    fireEvent.click(setting);
+    expect(onUpdateNode).toHaveBeenLastCalledWith('qualified-ai', expect.objectContaining({
+      config: { ...classifier.data.config, require_qualified_model: false },
+    }));
+    rerender(view(other));
+    expect(screen.queryByRole('checkbox', { name: 'Require a qualified model' })).not.toBeInTheDocument();
+  });
+
   it('renders every supported prop type', async () => {
     fetchSpy.mockResolvedValue(jsonResponse(metadata));
     render(
