@@ -454,7 +454,7 @@ async def upload_office_file(
         )
         # Stamp provenance on the bound snapshot (artifact identity travels
         # with the canvas, not only in this response).
-        from core.models import Canvas
+        from core.models import Canvas, CanvasAudit
         row = db.query(Canvas).filter(Canvas.id == bound["id"]).first()
         if row is not None:
             meta = dict(row.content or {})
@@ -466,6 +466,25 @@ async def upload_office_file(
                 "uploaded_by": str(current_user.id),
             }
             row.content = meta
+            # The audit trail is the durable read surface for /api/canvas/{id}.
+            # Append a content-bearing version here (same shape as the parallel
+            # canvas data-upload route) so the bound canvas reopens as the
+            # uploaded Office artifact instead of its pre-upload blank document.
+            audit_details: Dict[str, Any] = dict(meta)
+            audit_details.update({
+                "source": "office_upload",
+                "file_name": file_name,
+                "title": row.name or title or file_name,
+                "content": meta,
+            })
+            db.add(CanvasAudit(
+                canvas_id=bound["id"],
+                tenant_id=row.tenant_id or "default",
+                canvas_type=bound["canvas_type"],
+                action_type="data_loaded",
+                user_id=str(current_user.id),
+                details_json=audit_details,
+            ))
             db.commit()
             result["canvas"] = {
                 "canvas_id": bound["id"],

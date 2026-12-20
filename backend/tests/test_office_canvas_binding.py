@@ -281,3 +281,65 @@ def test_broadcast_file_update_refuses_deleted_canvas(
     assert actions == ["delete"], (
         f"an update row was written over the tombstone — canvas revived: {actions}"
     )
+
+
+# ── 5. direct Office upload appends a content-bearing audit version ──────
+
+def test_direct_office_upload_appends_content_audit_for_blank_canvas(
+    test_db, office_root, xlsx_file
+):
+    """Uploading an Office file directly onto a blank Markdown canvas must
+    leave the canvas readable as the bound Office artifact, not the old blank
+    Markdown snapshot (the audit trail is the durable read surface)."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from api.office_routes import upload_office_file
+    from core.models import Canvas, CanvasAudit
+    from tools.canvas_crud_tool import visible_canvas_material
+
+    cid = "canvas_blank_for_upload"
+    blank_content = {"content": ""}
+    test_db.add(Canvas(
+        id=cid, tenant_id="default", created_by="u1", name="Untitled canvas",
+        canvas_type="markdown", content=blank_content, status="active",
+    ))
+    test_db.add(CanvasAudit(
+        canvas_id=cid, tenant_id="default", canvas_type="markdown",
+        action_type="create", user_id="u1",
+        details_json={
+            "source": "blank_canvas",
+            "title": "Untitled canvas",
+            "content": blank_content,
+        },
+    ))
+    test_db.commit()
+
+    payload = xlsx_file.read_bytes()
+
+    class _Upload:
+        filename = "quote.xlsx"
+
+        async def read(self):
+            return payload
+
+    user = SimpleNamespace(id="u1", workspace_id="default", tenant_id="default")
+    result = asyncio.run(upload_office_file(
+        file=_Upload(), canvas_id=cid, title="Quote",
+        db=test_db, current_user=user,
+    ))
+
+    assert result["success"] is True
+    assert result["canvas"]["canvas_type"] == "sheets"
+    assert result["canvas"]["content"]["source_identity"]["uploaded_by"] == "u1"
+
+    material = visible_canvas_material(test_db, cid)
+    assert material["success"] is True
+    assert material["canvas_type"] == "sheets"
+    assert material["action_type"] == "data_loaded"
+    content = material["content"]
+    assert content["office_file"] == result["file_path"]
+    assert content["format"] == "xlsx"
+    assert content["sheets"]
+    assert content["source_identity"]["uploaded_by"] == "u1"
+    assert content["source_identity"]["sha256"] == result["sha256"]
