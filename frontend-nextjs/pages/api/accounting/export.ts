@@ -1,6 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next';
-
-const BACKEND_URL = process.env.PYTHON_API_SERVICE_BASE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+import { resolveAccountingBackend } from '../../../lib/accounting-backend';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (req.method !== 'GET') {
@@ -16,7 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     try {
         const endpoint = type === 'gl' ? '/api/ai-accounting/export/ledger/gl' : '/api/ai-accounting/export/ledger/trial-balance';
-        const url = `${BACKEND_URL}${endpoint}`;
+        const url = `${resolveAccountingBackend()}${endpoint}`;
 
         const response = await fetch(url, {
             headers: {

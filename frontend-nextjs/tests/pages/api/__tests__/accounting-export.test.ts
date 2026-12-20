@@ -31,17 +31,23 @@ const jsonResponse = (body: any, status = 200) => ({
   blob: async () => ({ arrayBuffer: async () => new ArrayBuffer(0) }),
 });
 
+const clearBackendEnv = () => {
+  delete process.env.BACKEND_URL;
+  delete process.env.PYTHON_API_SERVICE_BASE_URL;
+  delete process.env.NEXT_PUBLIC_API_URL;
+};
+
 describe("pages/api/accounting/export", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.spyOn(console, "error").mockImplementation(() => {});
     (global as any).fetch = mockFetch;
-    delete process.env.NEXT_PUBLIC_API_URL;
+    clearBackendEnv();
     mockFetch.mockResolvedValue(csvResponse());
   });
 
   afterEach(() => {
-    delete process.env.NEXT_PUBLIC_API_URL;
+    clearBackendEnv();
   });
 
   const invoke = async (
@@ -92,6 +98,31 @@ describe("pages/api/accounting/export", () => {
     expect(mockFetch).toHaveBeenCalledWith(
       "http://127.0.0.1:8000/api/ai-accounting/export/ledger/gl",
       { headers: { Authorization: "Bearer tok" } },
+    );
+  });
+
+  it("prefers runtime BACKEND_URL over baked public accounting aliases", async () => {
+    process.env.BACKEND_URL = "http://atom-backend:8000/";
+    process.env.PYTHON_API_SERVICE_BASE_URL = "http://localhost:18001";
+    process.env.NEXT_PUBLIC_API_URL = "http://localhost:18001";
+
+    const res = await invoke({ type: "gl" });
+
+    expect(res._getStatusCode()).toBe(200);
+    expect(mockFetch.mock.calls[0][0]).toBe(
+      "http://atom-backend:8000/api/ai-accounting/export/ledger/gl",
+    );
+  });
+
+  it("keeps the non-Compose alias fallback when BACKEND_URL is unset", async () => {
+    process.env.PYTHON_API_SERVICE_BASE_URL = "http://legacy-backend:9000/";
+    process.env.NEXT_PUBLIC_API_URL = "http://localhost:18001";
+
+    const res = await invoke({ type: "gl" });
+
+    expect(res._getStatusCode()).toBe(200);
+    expect(mockFetch.mock.calls[0][0]).toBe(
+      "http://legacy-backend:9000/api/ai-accounting/export/ledger/gl",
     );
   });
 

@@ -1,6 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-
-const BACKEND_URL = process.env.PYTHON_API_SERVICE_BASE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+import { resolveAccountingBackend } from '../../../lib/accounting-backend';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (req.method !== 'POST') {
@@ -11,7 +10,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     try {
         // BUG FIX: was `as str` (invalid TypeScript type, TS2304) — changed to `as string`.
-        const url = `${BACKEND_URL}/api/ai-accounting/scenario?workspace_id=${workspace_id}&scenario_description=${encodeURIComponent(scenario_description as string)}`;
+        const url = `${resolveAccountingBackend()}/api/ai-accounting/scenario?workspace_id=${workspace_id}&scenario_description=${encodeURIComponent(scenario_description as string)}`;
 
         const response = await fetch(url, {
             method: 'POST',
