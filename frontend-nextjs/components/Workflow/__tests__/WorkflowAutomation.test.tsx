@@ -3433,6 +3433,89 @@ describe('WorkflowAutomation', () => {
     });
   });
 
+  test('shows verified classification identity and preserves unknown identity', async () => {
+    const concreteBuild = 'deepseek-v4.1-flash-20260101';
+    const result = {
+      action: 'classify_text',
+      status: 'success',
+      provider: 'opencode-go',
+      model: 'deepseek-v4.1-flash',
+      response_model_identity: 'verified',
+      response_model_build: `  ${concreteBuild}  `,
+      result: { category: 'quote review', matched: true },
+    };
+    server.use(rest.get('/api/v1/workflow-ui/executions', (_req, res, ctx) =>
+      res(ctx.json({ success: true, executions: [{
+        execution_id: 'classifier-e1',
+        workflow_id: 'w1',
+        status: 'completed',
+        start_time: '2024-01-01T00:00:00Z',
+        current_step: 5,
+        total_steps: 5,
+        results: {
+          verified: { service: 'ai', action: 'classify_text', result },
+          legacy: { service: 'ai', action: 'classify_text', result: {
+            ...result, response_model_identity: undefined,
+            result: { category: null, matched: false },
+          } },
+          unrelated: { service: 'other', action: 'classify_text', result },
+          verified_without_build: {
+            service: 'ai',
+            action: 'classify_text',
+            result: {
+              ...result,
+              response_model_build: undefined,
+              result: { category: 'missing build', matched: true },
+            },
+          },
+          verified_same_as_model: {
+            service: 'ai',
+            action: 'classify_text',
+            result: {
+              ...result,
+              response_model_build: 'deepseek-v4.1-flash',
+              result: { category: 'same as route label', matched: true },
+            },
+          },
+        },
+      }] }))
+    ));
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+    await screen.findByText('completed');
+    fireEvent.click(screen.getByRole('button', { name: 'View execution details' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /step: verified\b/i }));
+    expect(await within(dialog).findByText('Served by opencode-go / deepseek-v4.1-flash')).toBeInTheDocument();
+    expect(within(dialog).getByText('quote review')).toBeInTheDocument();
+    expect(
+      within(dialog).getByTestId('response-model-build').textContent
+    ).toBe(`Concrete build: ${concreteBuild}`);
+    expect(within(dialog).getByText(concreteBuild)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: /step: legacy/i }));
+    expect(await within(dialog).findByText('No matching topic')).toBeInTheDocument();
+    expect(within(dialog).getByText('Model identity unverified')).toBeInTheDocument();
+    expect(within(dialog).getAllByTestId('response-model-build')).toHaveLength(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: /step: unrelated/i }));
+    expect(within(dialog).getAllByText('Served by opencode-go / deepseek-v4.1-flash')).toHaveLength(1);
+    expect(within(dialog).getAllByTestId('response-model-build')).toHaveLength(1);
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: /step: verified_without_build/i })
+    );
+    expect(await within(dialog).findByText('missing build')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Served by opencode-go / deepseek-v4.1-flash')).toHaveLength(2);
+    expect(within(dialog).getAllByTestId('response-model-build')).toHaveLength(1);
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: /step: verified_same_as_model/i })
+    );
+    expect(
+      await within(dialog).findByText('same as route label')
+    ).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Served by opencode-go / deepseek-v4.1-flash')).toHaveLength(3);
+    expect(within(dialog).getAllByTestId('response-model-build')).toHaveLength(1);
+  });
+
   test('shows plain-language connector outcomes in step results and lets uncertainty win', async () => {
     server.use(
       rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) =>
