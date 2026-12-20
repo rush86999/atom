@@ -44,11 +44,12 @@ async def test_canonical_qualified_workflow_runs_to_a_review(public_world, monke
                   "tenant_id": scope["tenant_id"], "workspace_id": scope["workspace_id"]}
     catalog = workflow_endpoints._project_blueprint_to_catalog(view, deployment=deployment)
     monkeypatch.setattr(workflow_endpoints, "load_workflows_strict", lambda: [catalog])
-    monkeypatch.setattr(workflow_endpoints, "load_workflows", lambda: [catalog])
     provider = AsyncMock(side_effect=AssertionError("no qualification means no model dispatch"))
     monkeypatch.setattr(workflow_qualification_strict_adapter, "qualified_classifier_response", provider)
     inputs = {"message": "Fictional billing request"}
     evidence_id = "generated-recheck-fixture-" + view["workflow_id"]
+    previous_loader = workflow_endpoints.load_workflows
+    workflow_endpoints.load_workflows = lambda: [catalog]
     try:
         if source == "manual":
             async with httpx.AsyncClient(
@@ -137,6 +138,7 @@ async def test_canonical_qualified_workflow_runs_to_a_review(public_world, monke
             assert "_atom_qualification_active_recheck" not in done["context"]
             qualified.assert_awaited_once()
     finally:
+        workflow_endpoints.load_workflows = previous_loader
         _clean_reviews(public_world)
         with get_db_session() as db:
             db.query(WorkflowModelQualificationEvidence).filter_by(id=evidence_id).delete()

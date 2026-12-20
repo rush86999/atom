@@ -568,7 +568,7 @@ const AgentWorkflowGenerator: React.FC<AgentWorkflowGeneratorProps> = ({ onDeplo
                 }),
             },
         );
-        const data: unknown = await response.json().catch(() => null);
+        const data: unknown = await response.json().catch((): null => null);
         if (!response.ok) throw new Error(getApiErrorMessage(data) || 'Event setup could not be confirmed.');
         if (!isJsonObject(data) || data.workflow_id !== workflow.id || data.enabled !== binding.enabled
             || typeof data.revision !== 'string' || !data.revision) {
@@ -602,7 +602,7 @@ const AgentWorkflowGenerator: React.FC<AgentWorkflowGeneratorProps> = ({ onDeplo
                     body: JSON.stringify({ message }),
                 }
             );
-            const data: unknown = await response.json().catch(() => null);
+            const data: unknown = await response.json().catch((): null => null);
             if (!isCurrentRequest()) return;
 
             if (!response.ok) {
