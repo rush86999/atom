@@ -259,6 +259,23 @@ def mutate_workflows(mutator):
         return value
 
 
+# Internal Tables event workflows are server-owned catalog rows. A node opts
+# into that ownership only through the exact trigger config object below; the
+# marker is persisted separately from the external event-binding version so
+# existing event triggers and ordinary legacy graphs keep their behavior.
+WORKSPACE_TABLE_TRIGGER_CONFIG_KEY = "workspace_table_trigger"
+WORKSPACE_TABLE_BINDING_MARKER = "workspace_table_binding_version"
+_WORKSPACE_TABLE_SCOPE_FIELDS = ("created_by", "tenant_id", "workspace_id")
+_WORKSPACE_TABLE_ROW_EVENT_TYPES = frozenset({
+    "row_created",
+    "row_updated",
+    "row_deleted",
+    "row.created",
+    "row.updated",
+    "row.deleted",
+})
+
+
 class WorkflowNode(BaseModel):
     id: str
     type: str
@@ -289,6 +306,10 @@ class WorkflowDefinition(BaseModel):
     workspace_id: Optional[str] = None
     created_by: Optional[str] = None
     event_binding_version: Optional[int] = None
+    # Server-owned marker for internal Tables event workflows. Public
+    # create/update inputs cannot set or clear it; it is accepted as Any here
+    # only so caller-supplied values can be stripped instead of validated.
+    workspace_table_binding_version: Optional[Any] = None
     # Server-owned cutoffs; editor-supplied activation cannot authorize backfill.
     event_activation: Optional[Dict[str, Any]] = None
     enabled: bool
@@ -708,6 +729,74 @@ def _validate_workflow_dag(workflow: Dict[str, Any]) -> None:
         raise HTTPException(status_code=400, detail=str(e))
 
 
+def _workspace_table_triggers(material: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Validate and return explicitly authored internal Tables trigger nodes.
+
+    Only a trigger node whose config carries the exact
+    ``workspace_table_trigger`` object with a concrete server ``table_id`` and
+    a supported row ``event_type`` qualifies. A malformed declaration is
+    refused instead of being silently downgraded to a legacy graph.
+    """
+    triggers: List[Dict[str, str]] = []
+    nodes = material.get("nodes") if isinstance(material, dict) else None
+    if not isinstance(nodes, list):
+        return triggers
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        config = node.get("config")
+        if (not isinstance(config, dict)
+                or WORKSPACE_TABLE_TRIGGER_CONFIG_KEY not in config):
+            continue
+        node_id = node.get("id")
+        trigger = config.get(WORKSPACE_TABLE_TRIGGER_CONFIG_KEY)
+        if (node.get("type") != "trigger"
+                or not isinstance(node_id, str) or not node_id.strip()
+                or not isinstance(trigger, dict)):
+            raise HTTPException(
+                status_code=400, detail="Invalid workspace table trigger")
+        table_id = trigger.get("table_id")
+        event_type = trigger.get("event_type")
+        if (not isinstance(table_id, str)
+                or not table_id
+                or table_id != table_id.strip()
+                or "*" in table_id or "?" in table_id
+                or not isinstance(event_type, str)
+                or event_type not in _WORKSPACE_TABLE_ROW_EVENT_TYPES):
+            raise HTTPException(
+                status_code=400, detail="Invalid workspace table trigger")
+        triggers.append({
+            "node_id": node_id,
+            "table_id": table_id,
+            "event_type": event_type,
+        })
+    return triggers
+
+
+def _workspace_table_claim_conflict() -> HTTPException:
+    return HTTPException(status_code=409, detail={
+        "error": "workspace_table_trigger_claim_conflict",
+        "message": "A workspace table trigger can only be authored on a newly "
+                   "saved workflow; an existing unscoped workflow cannot be "
+                   "claimed.",
+        "possible_effect": False,
+    })
+
+
+def _preserve_workspace_table_authority(
+    material: Dict[str, Any], baseline: Dict[str, Any],
+) -> None:
+    """Copy server-owned table identity from an already-scoped row."""
+    if not baseline.get(WORKSPACE_TABLE_BINDING_MARKER):
+        return
+    for field in _WORKSPACE_TABLE_SCOPE_FIELDS + (
+            WORKSPACE_TABLE_BINDING_MARKER,):
+        if field in baseline:
+            material[field] = copy.deepcopy(baseline[field])
+        else:
+            material.pop(field, None)
+
+
 # ---------------------------------------------------------------------------
 # Generated-blueprint handoff helpers
 # ---------------------------------------------------------------------------
@@ -727,9 +816,11 @@ def _is_visible_to_user(workflow: Dict[str, Any], user: User) -> bool:
     A row with server-owned deployment metadata is only visible inside its
     recorded tenant/workspace. A row without that metadata is a legacy row:
     it stays visible (A7), and its global catalog limitation is not certified
-    or silently rewritten.
+    or silently rewritten. Rows carrying the dedicated internal Tables
+    binding marker use exact actor/tenant/workspace scope whenever it is set.
     """
-    if workflow.get("event_binding_version") == 1:
+    if (workflow.get("event_binding_version") == 1
+            or workflow.get(WORKSPACE_TABLE_BINDING_MARKER)):
         scope = _caller_scope(user)
         if (workflow.get("created_by") != scope["user_id"]
                 or workflow.get("tenant_id") != scope["tenant_id"]
@@ -1678,8 +1769,13 @@ async def create_workflow(workflow: WorkflowDefinition, user: User = Depends(req
     # GET-only derived hint; never trust a caller-supplied value even if a
     # request model config ever admits extra fields.
     workflow_dict.pop("can_edit", None)
-    for identity_field in ("tenant_id", "workspace_id", "created_by", "event_binding_version", "event_activation"):
+    for identity_field in (
+            "tenant_id", "workspace_id", "created_by",
+            "event_binding_version", "event_activation",
+            WORKSPACE_TABLE_BINDING_MARKER):
         workflow_dict.pop(identity_field, None)
+    table_triggers = _workspace_table_triggers(workflow_dict)
+    has_table_trigger = bool(table_triggers)
     subscriptions_provided = ("event_subscriptions" in workflow.model_fields_set
                               and workflow.event_subscriptions is not None)
     subscriptions = _reconcile_graph_event_subscriptions(
@@ -1711,10 +1807,20 @@ async def create_workflow(workflow: WorkflowDefinition, user: User = Depends(req
                 raise HTTPException(status_code=404, detail="Workflow not found")
             if subscriptions_provided or prior.get("event_binding_version") == 1:
                 raise HTTPException(status_code=409, detail="Use the revision-bound workflow save to change event workflows")
+            if (has_table_trigger
+                    and not prior.get(WORKSPACE_TABLE_BINDING_MARKER)):
+                raise _workspace_table_claim_conflict()
             if not subscriptions_provided:
-                for field in ("event_subscriptions", "tenant_id", "workspace_id", "created_by", "event_binding_version"):
+                for field in (
+                        "event_subscriptions", "tenant_id", "workspace_id",
+                        "created_by", "event_binding_version",
+                        WORKSPACE_TABLE_BINDING_MARKER):
                     if field in prior:
                         workflow_dict[field] = copy.deepcopy(prior[field])
+            # A scoped internal Tables row keeps its server-owned authority
+            # on every same-ID edit, including edits that remove or change
+            # the trigger or attempt to spoof owner fields.
+            _preserve_workspace_table_authority(workflow_dict, prior)
             if isinstance(prior.get("deployment"), dict):
                 workflow_dict["deployment"] = prior["deployment"]
             # A retained same-ID legacy write replaces the editor material but
@@ -1727,6 +1833,14 @@ async def create_workflow(workflow: WorkflowDefinition, user: User = Depends(req
                     prior["corrections"])
             workflows[existing_index] = workflow_dict
         else:
+            if has_table_trigger:
+                scope = _caller_scope(user)
+                workflow_dict.update(
+                    created_by=scope["user_id"],
+                    tenant_id=scope["tenant_id"],
+                    workspace_id=scope["workspace_id"],
+                )
+                workflow_dict[WORKSPACE_TABLE_BINDING_MARKER] = 1
             workflows.append(workflow_dict)
         if workflow_dict.get("event_binding_version") == 1:
             from core.workflow_event_activation import bind_activation
@@ -2556,10 +2670,19 @@ async def save_structured_workflow(
     for field in _EDITOR_OWNED_FIELDS:
         if field in provided:
             modified[field] = copy.deepcopy(provided[field])
+    table_triggers = _workspace_table_triggers(modified)
+    baseline_table_scoped = bool(baseline.get(WORKSPACE_TABLE_BINDING_MARKER))
+    if table_triggers and not baseline_table_scoped:
+        # A legacy row cannot be turned into a scoped Tables workflow by a
+        # revision-bound save; only a newly authored graph gets that identity.
+        raise _workspace_table_claim_conflict()
     subscriptions = _reconcile_graph_event_subscriptions(
         modified, provided.get("event_subscriptions"), baseline)
     if subscriptions is not None:
         _bind_event_subscriptions(modified, subscriptions, user, db)
+    # Preserve the original server-owned identity when an existing Tables row
+    # is edited, even if the trigger was removed or changed in the graph.
+    _preserve_workspace_table_authority(modified, baseline)
     # A graph save clears the cached/derived step projection unless the caller
     # changed steps too, so GET re-linearizes the new nodes instead of
     # returning a stale step list. Step-based rows also carry ``nodes: []`` in
@@ -3082,6 +3205,10 @@ def _commit_workflow_edit(
             return False, {"status": "stale"}
         if _is_canonical_generated_workflow(current):
             return False, {"status": "canonical"}
+        if current.get(WORKSPACE_TABLE_BINDING_MARKER):
+            _preserve_workspace_table_authority(modified, current)
+        elif _workspace_table_triggers(modified):
+            return False, {"status": "claim_conflict"}
         modified.pop("can_edit", None)
         rows[index] = modified
         return True, {"status": "committed"}
@@ -3105,6 +3232,9 @@ def _edit_refusal(response: WorkflowEditResponse, status: str) -> WorkflowEditRe
         "canonical": (
             "Generated workflows keep their canonical design; this editor "
             "does not change execution. Nothing was overwritten."),
+        "claim_conflict": (
+            "A workspace table trigger cannot be added to an existing "
+            "unscoped workflow; nothing was overwritten."),
         "unreadable": (
             "The workflow catalog is unreadable; nothing was overwritten."),
         "locked": (
@@ -3259,6 +3389,8 @@ async def edit_workflow_natural_language(
     workflow = next((w for w in workflows if w.get('id') == workflow_id or w.get('workflow_id') == workflow_id), None)
     if not workflow:
         raise HTTPException(status_code=404, detail="Workflow not found")
+    if not _is_visible_to_user(workflow, user):
+        raise HTTPException(status_code=404, detail="Workflow not found")
     if _is_canonical_generated_workflow(workflow):
         return _edit_refusal(WorkflowEditResponse(
             success=False, message="", modified_workflow=None, changes=[]),
@@ -3270,6 +3402,11 @@ async def edit_workflow_natural_language(
     changes = []
 
     def commit_or_refuse(modified_workflow, message, change_list=None):
+        table_triggers = _workspace_table_triggers(modified_workflow)
+        if (table_triggers
+                and not baseline.get(WORKSPACE_TABLE_BINDING_MARKER)):
+            raise _workspace_table_claim_conflict()
+        _preserve_workspace_table_authority(modified_workflow, baseline)
         commit = _commit_workflow_edit(
             workflow_id, baseline, modified_workflow)
         if commit.get("status") != "committed":
@@ -3354,6 +3491,8 @@ async def edit_workflow_natural_language(
                     change_list=result.changes)
             return result
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error editing workflow with AI: {e}")
         # Fallback to rule-based parsing on error
@@ -3365,6 +3504,8 @@ async def edit_workflow_natural_language(
                     result.modified_workflow, result.message,
                     change_list=result.changes)
             return result
+        except HTTPException:
+            raise
         except Exception as fallback_error:
             logger.error(f"Fallback parsing also failed: {fallback_error}")
             return WorkflowEditResponse(

@@ -485,6 +485,13 @@ def _as_aware_utc(value: Optional[datetime]) -> Optional[datetime]:
 # worker can still be in flight after ``wait_for`` stops awaiting it.
 _TEXT_MODEL_SERVICES = frozenset({"main_agent", "ai"})
 
+# Durable Automation Tables row writes are single-effect steps: a refused or
+# failed write must fail and must never fall back to another service write.
+_WORKSPACE_TABLE_WORKFLOW_SERVICES = frozenset({
+    "workspace_table",
+    "workspace_tables",
+})
+
 # Actions whose connector method is a single provider submission that cannot
 # be repeated safely. ``outlook.forward_email`` is the registered one-shot
 # side-effecting action: its adapter sends exactly one Graph request and owns
@@ -887,6 +894,8 @@ class WorkflowEngine:
         "email_automation": "_execute_email_automation_action",
         "goal_management": "_execute_goal_management_action",
         "workflow_notification": "_execute_workflow_notification_action",
+        "workspace_table": "_execute_workspace_table_action",
+        "workspace_tables": "_execute_workspace_table_action",
     }
 
     @classmethod
@@ -3630,6 +3639,11 @@ class WorkflowEngine:
         fallback_service = step.get("fallback_service")
         if bound_access_token is not None:
             fallback_service = None
+        if (service in _WORKSPACE_TABLE_WORKFLOW_SERVICES
+                or fallback_service in _WORKSPACE_TABLE_WORKFLOW_SERVICES):
+            # A durable write refusal is final: never reroute it to another
+            # writer, and never turn another failure into a workspace write.
+            fallback_service = None
         # Get timeout if specified
         timeout = step.get("timeout")
 
@@ -3686,7 +3700,7 @@ class WorkflowEngine:
                     {"step": step}
                     if service in (
                         "mcp", "main_agent", "ai", "goal_management",
-                        "workflow_notification")
+                        "workflow_notification", *_WORKSPACE_TABLE_WORKFLOW_SERVICES)
                     else {})
                 if bound_access_token is not None:
                     # Ephemeral, invocation-local credential. It is passed
@@ -3778,7 +3792,7 @@ class WorkflowEngine:
                     {"step": step}
                     if fallback_service in (
                         "mcp", "main_agent", "ai", "goal_management",
-                        "workflow_notification")
+                        "workflow_notification", *_WORKSPACE_TABLE_WORKFLOW_SERVICES)
                     else {})
                 if timeout is not None and timeout > 0:
                     if fallback_service in _TEXT_MODEL_SERVICES:
@@ -5789,6 +5803,20 @@ Return your response in a clear, structured format."""
             
         else:
             raise ValueError(f"Unknown goal_management action: {action}")
+
+    async def _execute_workspace_table_action(
+        self,
+        action: str,
+        params: Dict[str, Any],
+        connection_id: Optional[str] = None,
+        step: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Dispatch the durable Automation Tables row-create workflow action."""
+        from core.workspace_table_workflow_action import (
+            execute_workspace_table_action,
+        )
+
+        return execute_workspace_table_action(action, params, step=step)
 
     async def _execute_workflow_notification_action(
         self,

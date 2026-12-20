@@ -4260,4 +4260,179 @@ describe('WorkflowAutomation', () => {
     ).toBeInTheDocument();
     expect(screen.queryByTestId('workflow-builder')).not.toBeInTheDocument();
   });
+
+  test('serializes a native Atom Tables trigger as exact root workspace_table_trigger config', async () => {
+    let savedPayload: any = null;
+    server.use(
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        savedPayload = req.body;
+        return res(
+          ctx.status(200),
+          ctx.json({
+            id: 'table-trigger-wf',
+            name: savedPayload.name,
+            nodes: savedPayload.nodes,
+            connections: savedPayload.connections,
+            triggers: savedPayload.triggers,
+            enabled: savedPayload.enabled,
+          })
+        );
+      })
+    );
+    mockRouter.query.draft = JSON.stringify({
+      nodes: [
+        {
+          id: 'table-trigger-1',
+          type: 'trigger',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'When a row changes',
+            service: 'Atom Tables',
+            serviceId: 'workspace_table',
+            action: 'row_changed',
+            config: {
+              workspace_table_trigger: {
+                table_id: 'tbl_customers',
+                event_type: 'row_updated',
+              },
+            },
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    render(<WorkflowAutomation />);
+    await screen.findByTestId('workflow-builder');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(savedPayload).not.toBeNull());
+    const triggerNode = savedPayload.nodes[0];
+    expect(triggerNode.type).toBe('trigger');
+    expect(triggerNode.config).toEqual(
+      expect.objectContaining({
+        service: 'workspace_table',
+        action: 'row_changed',
+        workspace_table_trigger: {
+          table_id: 'tbl_customers',
+          event_type: 'row_updated',
+        },
+        parameters: {},
+      })
+    );
+    expect(triggerNode.config.event_subscription).toBeUndefined();
+    expect(triggerNode.config.parameters.workspace_table_trigger).toBeUndefined();
+    expect(triggerNode.config.parameters.table_id).toBeUndefined();
+    expect(triggerNode.config.parameters.event_type).toBeUndefined();
+    expect(savedPayload.event_subscriptions).toBeUndefined();
+    expect(savedPayload.triggers).toEqual([]);
+  });
+
+  test('reopens and re-saves a saved workspace table trigger definition intact', async () => {
+    const triggerBindingConfig = {
+      table_id: 'tbl_orders',
+      event_type: 'row_deleted',
+    };
+    const detailWorkflow = {
+      id: 'saved-table-trigger-wf',
+      name: 'Saved Table Trigger',
+      description: 'Watches deleted rows',
+      version: '1.0',
+      revision: 2,
+      nodes: [
+        {
+          id: 'table-trigger-saved',
+          type: 'trigger',
+          title: 'When a row changes',
+          description: 'Start on row deletion',
+          position: { x: 10, y: 20 },
+          config: {
+            service: 'workspace_table',
+            action: 'row_changed',
+            workspace_table_trigger: triggerBindingConfig,
+            parameters: {},
+          },
+          connections: [],
+        },
+      ],
+      connections: [],
+      triggers: [],
+      enabled: false,
+    };
+    const puts: any[] = [];
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(ctx.status(200), ctx.json([detailWorkflow]))
+      ),
+      rest.get('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) =>
+        res(ctx.status(200), ctx.json(detailWorkflow))
+      ),
+      rest.put('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) => {
+        puts.push({ id: req.params.workflow_id, body: req.body });
+        return res(
+          ctx.status(200),
+          ctx.json({
+            ...detailWorkflow,
+            ...req.body,
+            id: 'saved-table-trigger-wf',
+            revision: 2 + puts.length,
+          })
+        );
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+    await screen.findByText('Saved Table Trigger');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit workflow' }));
+    await screen.findByTestId('workflow-builder');
+
+    await waitFor(() => {
+      const initialData = JSON.parse(
+        screen.getByTestId('builder-initial-data').textContent || 'null'
+      );
+      expect(initialData.nodes[0].data).toEqual(
+        expect.objectContaining({
+          label: 'When a row changes',
+          service: 'workspace_table',
+          serviceId: 'workspace_table',
+          action: 'row_changed',
+          workspace_table_trigger: triggerBindingConfig,
+        })
+      );
+    });
+
+    fireEvent.change(screen.getByLabelText('Save reason'), {
+      target: { value: 'Keep table trigger intact' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].id).toBe('saved-table-trigger-wf');
+    expect(puts[0].body.revision).toBe(2);
+    expect(puts[0].body.nodes[0].type).toBe('trigger');
+    expect(puts[0].body.nodes[0].config).toEqual(
+      expect.objectContaining({
+        service: 'workspace_table',
+        action: 'row_changed',
+        workspace_table_trigger: triggerBindingConfig,
+        parameters: {},
+      })
+    );
+    expect(puts[0].body.nodes[0].config.event_subscription).toBeUndefined();
+    expect(
+      puts[0].body.nodes[0].config.parameters.workspace_table_trigger
+    ).toBeUndefined();
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled()
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1].body.revision).toBe(3);
+    expect(puts[1].body.nodes[0].config.workspace_table_trigger).toEqual(
+      triggerBindingConfig
+    );
+    expect(puts[1].body.nodes[0].config.event_subscription).toBeUndefined();
+  });
 });
