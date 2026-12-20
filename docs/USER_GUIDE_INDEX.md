@@ -1,41 +1,12 @@
 # Atom User Guide Index
 
-## First useful result
+## Get started
 
-Follow [Quick Start](getting_started/quick-start.md) to run `make sample`:
-**232990.00** and a downloadable DOCX under Assignments, without a provider key.
-Try [a filtered report or a quote with a separate reply draft](getting_started/reviewed-totals.md).
-Then use [Verified Workflows](demo/VERIFIED_WORKFLOWS.md) for teaching, mapping,
-correction and restart/resume. Read the [tested limits](acceptance/VERIFIER_ACCEPTANCE_2026-11-01.md)
-before relying on a particular automation or connector.
+1. [Run Atom locally and finish your first job](getting_started/quick-start.md). Start with the fictional sample quote, review the source calculation, and download the Word document. The sample needs no model key or connected account.
+2. [Choose a model for real work](getting_started/quick-start.md#add-models-and-connections-after-the-sample). Follow setup guidance for your provider and verify the model on the kind of work you plan to run.
+3. [Deploy with Docker Compose](operations/personal-edition.md). Use the deployment guide for the supported single-owner profile and its prerequisites.
 
-**Navigation updated:** November 1, 2026
-
-Welcome to the Atom User Guide! This comprehensive guide helps you get started with Atom and master its features.
-
----
-
-## 🚀 Getting Started
-
-### New to Atom? Start Here
-
-1. **[Quick Start Guide](getting_started/quick-start.md)** - Run the sample locally (15-minute cold-install target)
-   - One-time setup
-   - Database configuration
-   - Environment setup
-   - First user creation
-
-2. **[User Guide](guides/USER_GUIDE.md)** - Complete feature overview
-   - Core features explanation
-   - Daily workflow guidance
-   - Tips and best practices
-
-3. **[Installation Guide](getting_started/INSTALLATION.md)** - Detailed installation instructions
-   - Docker setup
-   - Native installation
-   - Platform-specific requirements
-
----
+The feature guides below cover additional capabilities. Availability depends on your deployment and connected accounts.
 
 ## 📚 Core Features
 
