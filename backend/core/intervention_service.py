@@ -1162,6 +1162,11 @@ class InterventionService:
             if not action:
                 return {"success": False, "message": "Action not found"}
 
+            if str(action.action_type or "") == "workflow_qualification_review":
+                return _refusal(
+                    "Workflow qualification reviews require an explicit stop or recheck decision.",
+                    "QUALIFICATION_DECISION_REQUIRED", 409, action.id)
+
             if action.status != HITLActionStatus.PENDING.value:
                 return _refusal(
                     f"Action is {action.status}, cannot approve.",
@@ -1327,6 +1332,11 @@ class InterventionService:
             action = db.query(HITLAction).filter(HITLAction.id == action_id).first()
             if not action:
                 return {"success": False, "message": "Action not found"}
+
+            if str(action.action_type or "") == "workflow_qualification_review":
+                return _refusal(
+                    "Workflow qualification reviews require an explicit stop or recheck decision.",
+                    "QUALIFICATION_DECISION_REQUIRED", 409, action.id)
 
             if action.status != HITLActionStatus.PENDING.value:
                 return _refusal(

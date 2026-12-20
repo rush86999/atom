@@ -134,6 +134,44 @@ describe("ApprovalsPage", () => {
     global.fetch = mockFetch as any;
   });
 
+
+  it("uses only the explicit qualification route for review decisions", async () => {
+    const baseline = mockFetch.getMockImplementation()!;
+    const qualification = {
+      id: "fictional-qualification",
+      action_type: "workflow_qualification_review",
+      reason: "evidence_expired",
+      params: {
+        reason_code: "evidence_expired",
+        step_id: "fictional-technical-step-id",
+        review_execution_id: "fictional-technical-run-id",
+      },
+    };
+    mockFetch.mockImplementation((url: unknown, options?: RequestInit) => {
+      if (String(url).includes(ALL)) return Promise.resolve(okJson([qualification, pendingActions]));
+      if (String(url).endsWith("/fictional-qualification/qualification-decision")) {
+        return Promise.resolve(okJson({ success: true, status: "recheck_requested" }));
+      }
+      return baseline(url, options);
+    });
+    render(<ApprovalsPage />);
+    const card = await screen.findByTestId("approval-action-fictional-qualification");
+    expect(within(card).getByText(/qualification evidence has expired/i)).toBeVisible();
+    expect(within(card).queryByText(/fictional-technical-run-id/)).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Modify" })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    const ordinary = await screen.findByTestId("approval-action-act-1");
+    expect(within(ordinary).getByRole("button", { name: "Modify" })).toBeVisible();
+    fireEvent.click(within(card).getByRole("button", { name: "Recheck qualification" }));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/agents/approvals/fictional-qualification/qualification-decision"),
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ decision: "recheck" }) })
+    ));
+    expect(mockFetch.mock.calls.some(([url]) =>
+      String(url).endsWith("/api/agents/approvals/fictional-qualification")
+    )).toBe(false);
+  });
+
   it("loads and renders the HITL action queue with the auth token", async () => {
     render(<ApprovalsPage />);
     await waitFor(() => expect(screen.getByText("send_message")).toBeInTheDocument());
@@ -1132,4 +1170,46 @@ describe("Decision history readback", () => {
     expect(mockFetch.mock.calls.some((call: any[]) =>
       String(call[0]).includes("/api/agents/approvals/recent?limit=20"))).toBe(true);
   });
+});
+
+it("lets a reviewer check a paused recheck again from recent history", async () => {
+  mockUseActionProposals.mockReturnValue(actionQueryState());
+  localStorage.setItem("auth_token", "tok");
+  global.fetch = mockFetch as typeof fetch;
+  const baseline = mockFetch.getMockImplementation()!;
+  const action = {
+    id: "synthetic-recheck",
+    action_type: "workflow_qualification_review",
+    status: "approved",
+    recheck_pending: true,
+  };
+  let continued = false;
+  mockFetch.mockImplementation((url: unknown, options?: RequestInit) => {
+    if (String(url).includes("/approvals/recent?")) {
+      return Promise.resolve(okJson([
+        { ...action, recheck_pending: !continued },
+        { ...action, id: "ordinary-history", action_type: "ordinary" },
+      ]));
+    }
+    if (String(url).endsWith("/synthetic-recheck/qualification-decision")) {
+      continued = true;
+      return Promise.resolve(okJson({ success: true, recheck: { status: "activated" } }));
+    }
+    return baseline(url, options);
+  });
+  render(<ApprovalsPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Show decision history" }));
+  const row = await screen.findByTestId("decision-history-row-synthetic-recheck");
+  expect(within(row).getByText("Recheck requested. The run is paused.")).toBeVisible();
+  const ordinary = screen.getByTestId("decision-history-row-ordinary-history");
+  expect(within(ordinary).queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
+  fireEvent.click(within(row).getByRole("button", { name: "Check again" }));
+  expect(await screen.findByText("Recheck started.")).toBeVisible();
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument(),
+  );
+  expect(mockFetch).toHaveBeenCalledWith(
+    expect.stringContaining("/synthetic-recheck/qualification-decision"),
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ decision: "recheck" }) }),
+  );
 });

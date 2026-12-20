@@ -9,6 +9,11 @@ import re
 import tempfile
 import threading
 from typing import Any, Dict, List, Optional
+
+from core.workflow_qualification_preference import (
+    project_qualified_model_preference,
+    validate_workflow_qualified_model_preferences,
+)
 import uuid
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Response
 from pydantic import BaseModel
@@ -401,7 +406,7 @@ def _linearize_nodes(workflow: Dict[str, Any]) -> List[Dict[str, Any]]:
     for i, node_id in enumerate(sorted_ids):
         node = nodes[node_id]
         config = node.get("config", {}) or {}
-        steps.append({
+        step = {
             "id": node_id,
             "type": "trigger" if node.get("type") == "trigger" else "action",
             "name": node.get("title", node_id),
@@ -409,7 +414,8 @@ def _linearize_nodes(workflow: Dict[str, Any]) -> List[Dict[str, Any]]:
             "service": config.get("service", "default"),
             "action": config.get("action", "default"),
             "parameters": config.get("parameters", {}),
-        })
+        }
+        steps.append(project_qualified_model_preference(step, node))
     return steps
 
 
@@ -590,6 +596,10 @@ def _validate_required_action_inputs(workflow: Dict[str, Any]) -> None:
     for known actions, so the error names every required field without
     exposing parameter values.
     """
+    try:
+        validate_workflow_qualified_model_preferences(workflow)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     steps = _resolve_workflow_steps(copy.deepcopy(workflow))
     if not isinstance(steps, list):
         return

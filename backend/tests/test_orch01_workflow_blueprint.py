@@ -519,3 +519,22 @@ def test_compile_rejects_duplicate_ids_and_unknown_action():
     ])
     with pytest.raises(Exception):
         WorkflowBlueprintDraft.model_validate(unknown)
+
+
+@pytest.mark.parametrize("mode", ["one_off", "recurring_automation"])
+def test_generated_blueprint_refuses_unsupported_classifier_before_registration(mode):
+    classifier = {
+        "id": "classify", "type": "agent", "name": "Classify fictional request",
+        "action": {"kind": "compute", "service": "ai", "action": "classify_text"},
+        "metadata": {"require_qualified_model": True},
+    }
+    nodes = [classifier]
+    if mode == "recurring_automation":
+        classifier["dependencies"] = ["schedule"]
+        nodes.insert(0, {
+            "id": "schedule", "type": "trigger", "name": "Fictional schedule",
+            "metadata": {"schedule": "0 8 * * 1"},
+        })
+    with pytest.raises(BlueprintValidationError) as exc:
+        compile_blueprint(_draft(mode=mode, nodes=nodes))
+    assert exc.value.code == "workflow_action_reference_unknown"

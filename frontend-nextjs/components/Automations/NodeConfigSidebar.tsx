@@ -79,7 +79,7 @@ const getEditableConfig = (node: any): Record<string, any> => {
         ? nestedConfig.parameters
         : {};
 
-    return {
+    const editable = {
         ...flatFields,
         ...explicitParameters,
         ...nestedParameters,
@@ -89,6 +89,13 @@ const getEditableConfig = (node: any): Record<string, any> => {
             Object.entries(nestedConfig).filter(([key]) => key !== 'parameters')
         ),
     };
+    const qualification = nestedConfig.require_qualified_model ?? flatFields.require_qualified_model;
+    if (typeof qualification === 'boolean') {
+        editable.require_qualified_model = qualification;
+    } else {
+        delete editable.require_qualified_model;
+    }
+    return editable;
 };
 
 // Catalog inputs may declare a suggested starting value. Apply those only when
@@ -626,7 +633,7 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
         "Configure the parameters for this step.";
 
     return (
-        <div className="w-96 border-l bg-white dark:bg-gray-900 flex flex-col h-full shadow-2xl relative z-50 animate-in slide-in-from-right duration-300">
+        <div className="w-96 min-w-0 max-w-full border-l bg-white dark:bg-gray-900 flex flex-col h-full shadow-2xl relative z-50 animate-in slide-in-from-right duration-300">
             {/* Header */}
             <div className="p-4 border-b flex items-center justify-between bg-gray-50 dark:bg-gray-800/50">
                 <div className="flex items-center gap-2">
@@ -654,6 +661,27 @@ const NodeConfigSidebar: React.FC<NodeConfigSidebarProps> = ({
                         <EventSourcePicker key={selectedNode.id} binding={config.event_subscription}
                             onChange={(binding) => handleInputChange('event_subscription', binding)} />
                     )}
+                    {selectedNode.type === 'action' &&
+                        selectedNode.data.serviceId === 'ai' &&
+                        selectedNode.data.action === 'classify_text' && (
+                            <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+                                <label className="flex items-start gap-3">
+                                    <input
+                                        type="checkbox"
+                                        checked={getActiveConfig().require_qualified_model === true}
+                                        onChange={(event) =>
+                                            handleInputChange('require_qualified_model', event.target.checked)
+                                        }
+                                        aria-describedby="qualified-model-description"
+                                        className="mt-0.5 h-4 w-4 shrink-0 accent-purple-600"
+                                    />
+                                    <span className="text-sm font-medium">Require a qualified model</span>
+                                </label>
+                                <p id="qualified-model-description" className="mt-1 pl-7 text-xs text-gray-600 dark:text-gray-300">
+                                    If matching model evidence is unavailable, the workflow pauses for review.
+                                </p>
+                            </div>
+                        )}
                     {/* Connection Selection */}
                     {metadataForSelection?.auth && (
                         <div className="space-y-3 p-4 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-100 dark:border-gray-800">

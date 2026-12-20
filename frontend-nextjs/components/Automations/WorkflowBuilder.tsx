@@ -86,6 +86,8 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
     // Optimization State
     const [isOptimizationOpen, setIsOptimizationOpen] = useState(false);
     const [isOptimizing, setIsOptimizing] = useState(false);
+    const suggestionsPanelId = React.useId();
+    const [suggestionsOpen, setSuggestionsOpen] = useState(false);
     const [optimizationSuggestions, setOptimizationSuggestions] = useState<IOptimizationSuggestion[]>([]);
 
     const handleOptimize = async () => {
@@ -750,7 +752,7 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
     const [isProcessing, setIsProcessing] = useState(false);
 
     return (
-        <div className="h-[700px] w-full border rounded-lg bg-white dark:bg-gray-900 shadow-sm flex flex-col overflow-hidden">
+        <div className="min-h-[700px] w-full border rounded-lg sm:h-[700px] sm:min-h-0 bg-white dark:bg-gray-900 shadow-sm flex flex-col overflow-hidden">
             {/* AI Copilot Header - Promoted Position */}
             {canAuthor && (
                 <div className="bg-gradient-to-r from-purple-50 via-blue-50 to-purple-50 border-b p-4">
@@ -784,12 +786,14 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
             )}
 
             {/* Toolbar */}
-            <div className="p-3 border-b flex justify-between items-center bg-gray-50 dark:bg-gray-800">
+            <div className="p-3 border-b flex flex-wrap justify-between items-center gap-2 bg-gray-50 dark:bg-gray-800 sm:flex-nowrap">
                 <div className="flex items-center gap-2">
                     {canAuthor && (
                         <Button
                             size="sm"
                             variant="ghost"
+                            aria-label={showSidebar ? 'Hide pieces' : 'Show pieces'}
+                            aria-expanded={showSidebar}
                             onClick={() => setShowSidebar(!showSidebar)}
                             className="text-gray-600 dark:text-gray-400"
                         >
@@ -973,13 +977,13 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
             )}
 
             {/* Main Content Area */}
-            <div className="flex-1 flex min-h-0">
+            <div className="flex min-h-80 min-w-0 flex-1 sm:min-h-0">
                 {/* Pieces Sidebar */}
                 {canAuthor && showSidebar && (
                     <PiecesSidebar onSelectPiece={handlePieceSelect} className="w-72 flex-shrink-0" />
                 )}
                 {/* Flow Canvas */}
-                <div className="flex-1 min-h-0 relative">
+                <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
                     <ReactFlowProvider>
                         <ReactFlow
                             nodes={nodes}
@@ -1036,7 +1040,7 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
 
                 {/* Node Configuration Sidebar */}
                 {canAuthor && selectedNodeId && (
-                    <div className="absolute top-0 right-0 h-full z-20 pointer-events-auto">
+                    <div className="absolute top-0 right-0 h-full max-w-full z-20 pointer-events-auto">
                         <NodeConfigSidebar
                             selectedNode={nodes.find(n => n.id === selectedNodeId)}
                             allNodes={nodes}
@@ -1061,12 +1065,26 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
 
                 {/* Smart Suggestions Panel */}
                 {canAuthor && nodes.length > 0 && (
-                    <div className="absolute bottom-4 right-4 w-72 z-10 pointer-events-auto">
-                        <SmartSuggestions
-                            nodes={nodes}
-                            edges={edges}
-                            onSuggestionClick={handleSuggestionClick}
-                        />
+                    <div className="pointer-events-none absolute bottom-4 right-4 z-10 flex w-72 max-w-[calc(100%_-_2rem)] flex-col-reverse items-end gap-2">
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="pointer-events-auto sm:hidden"
+                            aria-expanded={suggestionsOpen}
+                            aria-controls={suggestionsPanelId}
+                            onClick={() => setSuggestionsOpen((open) => !open)}
+                        >
+                            Suggestions
+                        </Button>
+                        <div id={suggestionsPanelId}
+                            className={`${suggestionsOpen ? 'block' : 'hidden'} pointer-events-auto max-h-[50dvh] w-full overflow-y-auto sm:block sm:max-h-none sm:overflow-visible`}>
+                            <SmartSuggestions
+                                nodes={nodes}
+                                edges={edges}
+                                onSuggestionClick={handleSuggestionClick}
+                            />
+                        </div>
                     </div>
                 )}
             </div>

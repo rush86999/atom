@@ -127,6 +127,13 @@ def test_real_reserved_graph_consumes_trigger_and_dispatches_only_selected_actio
             'workflow', state['input_data'], execution_id='evt_one',
             identity={'user_id': 'owner', 'tenant_id': 'tenant', 'workspace_id': 'workspace'}, admission=receipt)
         assert created
+        from core.workflow_endpoints import _workflow_revision
+
+        assert reserved["context"]["_atom_definition_binding"] == {
+            "execution_id": "evt_one",
+            "workflow_id": "workflow",
+            "definition_digest": _workflow_revision(before),
+        }
         engine = WorkflowEngine()
         engine.state_manager = manager
         engine._publish_orchestration_event = Mock()
@@ -145,3 +152,28 @@ def test_real_reserved_graph_consumes_trigger_and_dispatches_only_selected_actio
         asyncio.run(asyncio.wait_for(scenario(), timeout=20))
     finally:
         sync_engine.dispose()
+
+
+@pytest.mark.parametrize("tamper", ["admission", "snapshot", "binding"])
+def test_event_recheck_rejects_mismatched_frozen_snapshot(tamper):
+    from core.workflow_endpoints import _workflow_revision
+    from core.workflow_qualification_event_binding import bind_event_definition, event_recheck_snapshot
+
+    _, state = admitted()
+    scope = {"execution_id": state["execution_id"], "workflow_id": state["workflow_id"]}
+    original = copy.deepcopy(state)
+    state["context"] = bind_event_definition(state["context"], **scope, revision=_workflow_revision)
+    assert "_atom_definition_binding" not in original["context"]
+    digest = state["context"]["_atom_definition_binding"]["definition_digest"]
+    args = {**scope, "required_digest": digest, "revision": _workflow_revision}
+    snapshot = event_recheck_snapshot(state, **args)
+    assert snapshot == original["context"]["_atom_event_admission"]["workflow_snapshot"]
+    snapshot["name"] = "Mutated returned copy"
+    assert "name" not in state["context"]["_atom_event_admission"]["workflow_snapshot"]
+    if tamper == "admission":
+        state["context"]["_atom_event_admission"]["workflow_id"] = "foreign-workflow"
+    elif tamper == "snapshot":
+        state["context"]["_atom_event_admission"]["workflow_snapshot"]["name"] = "Changed definition"
+    else:
+        state["context"]["_atom_definition_binding"]["definition_digest"] = "b" * 64
+    assert event_recheck_snapshot(state, **args) is None

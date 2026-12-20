@@ -282,6 +282,7 @@ const BUILDER_DATA_META_KEYS = new Set([
 // so they must survive a builder round-trip without being folded into
 // `parameters`.
 const ROOT_CONFIG_META_KEYS = new Set([
+  'require_qualified_model',
   'event_subscription',
   'continue_on_error',
   'timeout',
@@ -336,7 +337,9 @@ const getBuilderNodeParameters = (data: any): Record<string, any> => {
 
   // The nested config (edited most recently by the sidebar) wins over any
   // stale flat copies left on the node.
-  return mergeParameterRecords(flat, explicitParameters, nestedParameters, configFields);
+  const parameters = mergeParameterRecords(flat, explicitParameters, nestedParameters, configFields);
+  delete parameters.require_qualified_model;
+  return parameters;
 };
 
 const getBuilderNodeService = (data: any): any =>
@@ -434,7 +437,8 @@ const builderNodeToSavedConfig = (data: any): Record<string, any> => {
 
 const savedNodeToBuilderNode = (node: WorkflowNodeDefinition): any => {
   const config = isRecord(node.config) ? node.config : {};
-  const nestedParameters = isRecord(config.parameters) ? config.parameters : {};
+  const nestedParameters = isRecord(config.parameters) ? { ...config.parameters } : {};
+  delete nestedParameters.require_qualified_model;
   const flatParameters: Record<string, any> = {};
   Object.keys(config).forEach((key) => {
     if (key !== 'parameters' && key !== 'service' && key !== 'action' && key !== 'description') {
