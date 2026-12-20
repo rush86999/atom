@@ -2084,6 +2084,13 @@ class CommunicationIngestionPipeline:
         OAuth callback's store) via outlook_service, not the deprecated
         file-based token_storage.
 
+        Automatic mail/attachment indexing on provider connect and restart is
+        controlled by ATOM_OUTLOOK_AUTOMATIC_INGESTION. Set it to 0, false, no,
+        or off to opt out: this method then returns False before touching
+        active_streams or configuring embedding/real-time ingestion, while
+        direct Graph reads and explicit user workflow selection remain
+        available. Default (unset or any other value): existing behavior.
+
         Args:
             polling_interval_seconds: How often to poll Microsoft Graph for new
                 mail. Defaults to ATOM_OUTLOOK_POLL_SECONDS (real-time tuning
@@ -2094,8 +2101,16 @@ class CommunicationIngestionPipeline:
                 (no cross-user fallback) and polling would never fetch mail.
 
         Returns:
-            True if the stream is running (or was already running).
+            True if the stream is running (or was already running); False when
+            automatic ingestion is explicitly disabled or startup fails.
         """
+        automatic = os.getenv("ATOM_OUTLOOK_AUTOMATIC_INGESTION", "").strip().lower()
+        if automatic in {"0", "false", "no", "off"}:
+            logger.info(
+                "Outlook automatic ingestion disabled "
+                "(ATOM_OUTLOOK_AUTOMATIC_INGESTION=%s)", automatic
+            )
+            return False
         if polling_interval_seconds is None:
             try:
                 polling_interval_seconds = int(os.getenv("ATOM_OUTLOOK_POLL_SECONDS", "60"))
