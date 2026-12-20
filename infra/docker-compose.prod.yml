@@ -84,6 +84,7 @@ services:
       # PostgreSQL, so there is no SQLite database path to anchor fallback
       # files that resolve against ATOM_DATA_DIR.
       - ATOM_DATA_DIR=/app/backend/data
+      - FASTEMBED_CACHE_PATH=${FASTEMBED_CACHE_PATH:-/app/backend/data/fastembed-cache}
       - LOG_LEVEL=INFO
       # Optional public HTTPS base for workflow event delivery.
       - ATOM_PUBLIC_WEBHOOK_BASE_URL=${ATOM_PUBLIC_WEBHOOK_BASE_URL:-}
