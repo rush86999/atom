@@ -11,7 +11,41 @@ from datetime import datetime
 import pytest
 
 from core.canvas_docs_service import DocumentationCanvasService, DocumentComment, DocumentVersion
-from core.models import CanvasAudit
+from core.models import Canvas, CanvasAudit, User
+
+
+def _make_user(user_id="u1"):
+    user = User(id=user_id)
+    for attr in ("tenant_id", "workspace_id"):
+        if hasattr(user, attr) and getattr(user, attr) is None:
+            setattr(user, attr, "default")
+    return user
+
+
+def _mock_db(canvas=None, user=None, audit=None, audits=None, audit_error=None):
+    """Build a mock session that dispatches queries by model."""
+    db = Mock()
+
+    def query(model):
+        result = Mock()
+        if model is Canvas:
+            result.filter.return_value.first.return_value = canvas
+        elif model is User:
+            result.filter.return_value.first.return_value = user
+        elif model is CanvasAudit:
+            ordered = result.filter.return_value.order_by.return_value
+            if audit_error is not None:
+                ordered.first.side_effect = audit_error
+                ordered.all.side_effect = audit_error
+            else:
+                ordered.first.return_value = audit
+                ordered.all.return_value = audits if audits is not None else []
+        else:
+            raise AssertionError(f"Unexpected query model: {model}")
+        return result
+
+    db.query.side_effect = query
+    return db
 
 
 def _make_audit(comments):
@@ -38,8 +72,7 @@ class TestResolveCommentMissing:
     and writes a misleading audit row."""
 
     def _service(self, audit):
-        db = Mock()
-        db.query.return_value.filter.return_value.order_by.return_value.first.return_value = audit
+        db = _mock_db(audit=audit)
         return DocumentationCanvasService(db), db
 
     def test_missing_comment_reports_failure(self):
@@ -64,10 +97,11 @@ class TestResolveCommentMissing:
 def _doc_service(audits=None, first_audit=None):
     """Build a service whose latest-audit query returns first_audit and
     whose all-audits query returns the audits list."""
-    db = Mock()
-    db.query.return_value.filter.return_value.order_by.return_value.first.return_value = first_audit
-    if audits is not None:
-        db.query.return_value.filter.return_value.order_by.return_value.all.return_value = audits
+    db = _mock_db(
+        user=_make_user(),
+        audit=first_audit,
+        audits=audits,
+    )
     return DocumentationCanvasService(db), db
 
 
@@ -93,7 +127,7 @@ class TestCreateDocumentCanvas:
         assert result["canvas_id"] == "doc-9"
 
     def test_create_error_rolls_back(self):
-        db = Mock()
+        db = _mock_db(user=_make_user())
         db.add.side_effect = RuntimeError("boom")
         service = DocumentationCanvasService(db)
         result = service.create_document_canvas(user_id="u1", title="T", content="c")
@@ -147,8 +181,7 @@ class TestUpdateDocumentContent:
         assert "not found" in result["error"]
 
     def test_update_error_rolls_back(self):
-        db = Mock()
-        db.query.return_value.filter.return_value.order_by.return_value.first.side_effect = RuntimeError("boom")
+        db = _mock_db(audit_error=RuntimeError("boom"))
         service = DocumentationCanvasService(db)
         result = service.update_document_content("doc-1", "u1", "new")
         assert result["success"] is False
@@ -177,8 +210,7 @@ class TestUpdateTransactional:
     def test_transactional_inner_error_returns_failure(self):
         # update_document_content swallows DB errors into a failure dict;
         # the transactional wrapper surfaces it without raising.
-        db = Mock()
-        db.query.return_value.filter.return_value.order_by.return_value.first.side_effect = RuntimeError("inner")
+        db = _mock_db(audit_error=RuntimeError("inner"))
         service = DocumentationCanvasService(db)
         result = service.update_document_content_transactional("doc-1", "u1", "x")
         assert result["success"] is False
@@ -219,8 +251,7 @@ class TestAddComment:
         assert "not enabled" in result["error"]
 
     def test_add_comment_error_rolls_back(self):
-        db = Mock()
-        db.query.return_value.filter.return_value.order_by.return_value.first.side_effect = RuntimeError("boom")
+        db = _mock_db(audit_error=RuntimeError("boom"))
         service = DocumentationCanvasService(db)
         result = service.add_comment("doc-1", "u1", "hi")
         assert result["success"] is False
@@ -257,8 +288,7 @@ class TestResolveComment:
         assert result["success"] is False
 
     def test_resolve_error_rolls_back(self):
-        db = Mock()
-        db.query.return_value.filter.return_value.order_by.return_value.first.side_effect = RuntimeError("boom")
+        db = _mock_db(audit_error=RuntimeError("boom"))
         service = DocumentationCanvasService(db)
         result = service.resolve_comment("doc-1", "c-1", "u1")
         assert result["success"] is False
@@ -292,8 +322,7 @@ class TestGetDocumentVersions:
         assert result["success"] is False
 
     def test_versions_error(self):
-        db = Mock()
-        db.query.return_value.filter.return_value.order_by.return_value.all.side_effect = RuntimeError("boom")
+        db = _mock_db(audit_error=RuntimeError("boom"))
         service = DocumentationCanvasService(db)
         result = service.get_document_versions("doc-1")
         assert result["success"] is False
@@ -336,8 +365,7 @@ class TestRestoreVersion:
         assert result["success"] is False
 
     def test_restore_error_rolls_back(self):
-        db = Mock()
-        db.query.return_value.filter.return_value.order_by.return_value.first.side_effect = RuntimeError("boom")
+        db = _mock_db(audit_error=RuntimeError("boom"))
         service = DocumentationCanvasService(db)
         result = service.restore_version("doc-1", "v-1", "u1")
         assert result["success"] is False
@@ -377,8 +405,7 @@ class TestTableOfContents:
         assert result["success"] is False
 
     def test_toc_error(self):
-        db = Mock()
-        db.query.return_value.filter.return_value.order_by.return_value.first.side_effect = RuntimeError("boom")
+        db = _mock_db(audit_error=RuntimeError("boom"))
         service = DocumentationCanvasService(db)
         result = service.get_table_of_contents("doc-1")
         assert result["success"] is False
