@@ -4889,43 +4889,43 @@ export function AssignmentPanel({
             return (
               <div
                 key={s.step_id}
-                className="mb-2 min-w-0 space-y-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+                className="mb-2 min-w-0 space-y-3 rounded border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 text-sm text-amber-900 dark:text-amber-100"
                 data-testid={isCurrentBill ? "assignment-supplier-review-focus" : undefined}
               >
-                <h3 className="break-words text-base font-semibold text-amber-900">{reviewHeading}</h3>
-                <p className="break-words text-sm text-amber-800">
+                <h3 className="break-words text-base font-semibold text-amber-900 dark:text-amber-100">{reviewHeading}</h3>
+                <p className="break-words text-sm text-amber-800 dark:text-amber-200">
                   {isCurrentBill ? BILL_ITEM_UNLINKED_SUMMARY : message}
                 </p>
                 {billArithmetic ? (
-                  <dl className="min-w-0 space-y-1 border-t border-amber-200 pt-2 text-sm">
+                  <dl className="min-w-0 space-y-1 border-t border-amber-200 dark:border-amber-800 pt-2 text-sm">
                     <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-medium text-amber-900">Unresolved line amount</dt>
-                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.lineAmount}</dd>
+                      <dt className="font-medium text-amber-900 dark:text-amber-100">Unresolved line amount</dt>
+                      <dd className="break-words text-amber-800 dark:text-amber-200">{billArithmetic.currency} {billArithmetic.lineAmount}</dd>
                     </div>
                     <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-medium text-amber-900">Bill total</dt>
-                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.bill}</dd>
+                      <dt className="font-medium text-amber-900 dark:text-amber-100">Bill total</dt>
+                      <dd className="break-words text-amber-800 dark:text-amber-200">{billArithmetic.currency} {billArithmetic.bill}</dd>
                     </div>
                     <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-medium text-amber-900">Purchase order total</dt>
-                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.purchaseOrder}</dd>
+                      <dt className="font-medium text-amber-900 dark:text-amber-100">Purchase order total</dt>
+                      <dd className="break-words text-amber-800 dark:text-amber-200">{billArithmetic.currency} {billArithmetic.purchaseOrder}</dd>
                     </div>
                     <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-medium text-amber-900">Difference</dt>
-                      <dd className="break-words text-amber-800">{billArithmetic.currency} {billArithmetic.difference}</dd>
+                      <dt className="font-medium text-amber-900 dark:text-amber-100">Difference</dt>
+                      <dd className="break-words text-amber-800 dark:text-amber-200">{billArithmetic.currency} {billArithmetic.difference}</dd>
                     </div>
                   </dl>
                 ) : null}
                 {billSources && billSources.length > 0 ? (
-                  <div className="min-w-0 space-y-1 border-t border-amber-200 pt-2">
-                    <p className="text-sm font-medium text-amber-900">Source records</p>
+                  <div className="min-w-0 space-y-1 border-t border-amber-200 dark:border-amber-800 pt-2">
+                    <p className="text-sm font-medium text-amber-900 dark:text-amber-100">Source records</p>
                     <ul className="min-w-0 space-y-1">
                       {billSources.map((source, index) => (
                         <li
                           key={`${source.kind}:${source.resource_id}:${index}`}
-                          className="break-words text-sm text-amber-800"
+                          className="break-words text-sm text-amber-800 dark:text-amber-200"
                         >
-                          <span className="font-medium text-amber-900">{sourceLabel(source)}</span>{" "}
+                          <span className="font-medium text-amber-900 dark:text-amber-100">{sourceLabel(source)}</span>{" "}
                           <span>{source.resource_id}</span>
                         </li>
                       ))}
@@ -4934,8 +4934,8 @@ export function AssignmentPanel({
                 ) : null}
                 {isCurrentBill ? (
                   <details className="min-w-0 text-sm">
-                    <summary className="cursor-pointer font-medium text-amber-900">Details</summary>
-                    <p className="mt-1 break-words text-sm text-amber-800 [overflow-wrap:anywhere]">
+                    <summary className="cursor-pointer font-medium text-amber-900 dark:text-amber-100">Details</summary>
+                    <p className="mt-1 break-words text-sm text-amber-800 dark:text-amber-200 [overflow-wrap:anywhere]">
                       {cleanedMessage}
                     </p>
                     {billSources && billSources.length > 0 ? (
@@ -4944,7 +4944,7 @@ export function AssignmentPanel({
                           <li
                             key={`${source.kind}:${source.resource_id}:${index}`}
                             aria-label={`${sourceLabel(source)} version`}
-                            className="break-words text-sm text-amber-800"
+                            className="break-words text-sm text-amber-800 dark:text-amber-200"
                           >
                             {source.version ? `Version ${source.version}` : "Version unavailable"}
                           </li>
@@ -4955,33 +4955,33 @@ export function AssignmentPanel({
                 ) : null}
                 {existingReview ? (
                   <p
-                    className="break-words text-sm text-amber-800"
+                    className="break-words text-sm text-amber-800 dark:text-amber-200"
                     data-testid={`assignment-review-recorded-${s.step_id}`}
                   >
                     Review recorded for this failed read. The failed read is kept unchanged; see Read history.
                   </p>
                 ) : null}
                 {rechecksRemaining === 0 ? (
-                  <section className="min-w-0 space-y-1 rounded border border-amber-200 bg-amber-100/60 p-2">
-                    <h4 className="text-sm font-semibold text-amber-900">Recheck</h4>
-                    <p className="break-words text-sm text-amber-800" role="status">
+                  <section className="min-w-0 space-y-1 rounded border border-amber-200 dark:border-amber-800 bg-amber-100/60 dark:bg-slate-900/60 p-2">
+                    <h4 className="text-sm font-semibold text-amber-900 dark:text-amber-100">Recheck</h4>
+                    <p className="break-words text-sm text-amber-800 dark:text-amber-200" role="status">
                       Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.
                     </p>
                   </section>
                 ) : (
                   <section
-                    className="min-w-0 space-y-2 rounded border border-amber-200 bg-amber-100/60 p-2"
+                    className="min-w-0 space-y-2 rounded border border-amber-200 dark:border-amber-800 bg-amber-100/60 dark:bg-slate-900/60 p-2"
                     aria-label="Recheck records"
                   >
-                    <h4 className="text-sm font-semibold text-amber-900">Recheck</h4>
+                    <h4 className="text-sm font-semibold text-amber-900 dark:text-amber-100">Recheck</h4>
                     {rechecksRemaining === 1 && (
-                      <p className="break-words text-sm font-medium text-amber-800" role="status">
+                      <p className="break-words text-sm font-medium text-amber-800 dark:text-amber-200" role="status">
                         One recheck left.
                       </p>
                     )}
-                    <p className="break-words text-sm text-amber-800">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
+                    <p className="break-words text-sm text-amber-800 dark:text-amber-200">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
                     <div className="min-w-0 space-y-1">
-                      <label className="block text-sm font-medium text-amber-900" htmlFor={`correction-note-${s.step_id}`}>
+                      <label className="block text-sm font-medium text-amber-900 dark:text-amber-100" htmlFor={`correction-note-${s.step_id}`}>
                         Correction note (optional)
                       </label>
                       <textarea
@@ -4990,7 +4990,7 @@ export function AssignmentPanel({
                         ref={correctionNoteRef}
                         maxLength={300}
                         rows={2}
-                        className="w-full min-w-0 rounded border border-amber-300 bg-white p-1 text-sm text-amber-900"
+                        className="w-full min-w-0 rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-950 p-1 text-sm text-amber-900 dark:text-amber-100 dark:placeholder:text-amber-300/60 dark:focus:border-amber-400 dark:focus:ring-2 dark:focus:ring-amber-400/40 dark:focus:outline-none"
                         placeholder="What changed? Do not include sensitive details."
                       />
                       <Button
@@ -5014,19 +5014,19 @@ export function AssignmentPanel({
                 )}
                 {!existingReview ? (
                   <section
-                    className="min-w-0 space-y-2 rounded border border-amber-200 bg-white/70 p-2"
+                    className="min-w-0 space-y-2 rounded border border-amber-200 dark:border-amber-800 bg-white/70 dark:bg-slate-900/60 p-2"
                     data-testid={`assignment-record-review-${s.step_id}`}
                   >
-                    <h4 className="break-words text-sm font-semibold text-amber-900">
+                    <h4 className="break-words text-sm font-semibold text-amber-900 dark:text-amber-100">
                       {isCurrentBill ? "Reviewer decision" : "Record review"}
                     </h4>
-                    <p className="break-words text-sm text-amber-800">
+                    <p className="break-words text-sm text-amber-800 dark:text-amber-200">
                       {isCurrentBill
                         ? "Recording this decision saves the reviewer note. It does not change Zoho or resolve the line; the failed read stays unchanged."
                         : "Accept this failed read in the review record. This records only the review; the failed read stays unchanged."}
                     </p>
                     <label
-                      className="block text-sm font-medium text-amber-900"
+                      className="block text-sm font-medium text-amber-900 dark:text-amber-100"
                       htmlFor={`review-note-${s.step_id}`}
                     >
                       Review note (required)
@@ -5045,12 +5045,12 @@ export function AssignmentPanel({
                       required
                       aria-required="true"
                       rows={2}
-                      className="w-full min-w-0 rounded border border-amber-300 bg-white p-1 text-sm text-amber-900"
+                      className="w-full min-w-0 rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-950 p-1 text-sm text-amber-900 dark:text-amber-100 dark:placeholder:text-amber-300/60 dark:focus:border-amber-400 dark:focus:ring-2 dark:focus:ring-amber-400/40 dark:focus:outline-none"
                       placeholder="Why is this failed read accepted? Up to 300 characters. Do not include sensitive details."
                       data-testid={`assignment-review-note-${s.step_id}`}
                     />
                     <p
-                      className="break-words text-sm text-amber-800"
+                      className="break-words text-sm text-amber-800 dark:text-amber-200"
                       data-testid={`assignment-review-note-count-${s.step_id}`}
                     >
                       {reviewNote.length}/300 characters
