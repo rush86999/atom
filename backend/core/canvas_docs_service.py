@@ -4,7 +4,7 @@ Documentation Canvas Service
 Backend service for documentation canvas with rich editing,
 version history, comments, and table of contents.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 import logging
 from typing import Any, Dict, List, Optional
 import uuid
@@ -12,7 +12,8 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from core.canvas_type_registry import canvas_type_registry
-from core.models import CanvasAudit, User
+from core.models import Canvas, CanvasAudit, User
+from core.personal_scope import resolve_tenant_id, resolve_workspace_id
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,31 @@ class DocumentationCanvasService:
         """
         try:
             canvas_id = canvas_id or str(uuid.uuid4())
+            canvas = self.db.query(Canvas).filter(Canvas.id == canvas_id).first()
+            if canvas is not None:
+                if str(canvas.created_by) != str(user_id):
+                    return {"success": False, "error": "Canvas not found"}
+                tenant_id = canvas.tenant_id
+            else:
+                user = self.db.query(User).filter(User.id == user_id).first()
+                if user is None:
+                    return {"success": False, "error": "User not found"}
+                tenant_id = resolve_tenant_id(user)
+                workspace_id = resolve_workspace_id(user)
+                canvas = Canvas(
+                    id=canvas_id,
+                    tenant_id=tenant_id,
+                    workspace_id=workspace_id,
+                    created_by=str(user_id),
+                    name=title,
+                    canvas_type="docs",
+                    content={"content": content},
+                    status="active",
+                    last_edited_by=str(user_id),
+                    last_edited_at=datetime.now(timezone.utc),
+                )
+                self.db.add(canvas)
+                self.db.flush()
 
             # Create initial version
             initial_version = DocumentVersion(
@@ -91,7 +117,7 @@ class DocumentationCanvasService:
             # Create canvas audit entry
             audit = CanvasAudit(
                 id=str(uuid.uuid4()),
-                tenant_id="default",
+                tenant_id=tenant_id,
                 agent_id=agent_id,
                 user_id=user_id,
                 canvas_id=canvas_id,
