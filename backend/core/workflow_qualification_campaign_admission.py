@@ -7,12 +7,13 @@ from datetime import datetime
 from types import MappingProxyType
 from typing import Any, Final, Literal
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.models import AgentExecution
+from core.sql_json import json_field_equals
 
 CAMPAIGN_TRIGGER: Final = "workflow_qualification_campaign"
 RUNNING: Final = "running"
@@ -118,15 +119,12 @@ def _metadata_is_exact(value: object, identity: Mapping[str, str]) -> bool:
     )
 
 
-def _metadata_guards(dialect: str, identity: Mapping[str, str]) -> list[Any]:
+def _metadata_guards(db: AsyncSession, identity: Mapping[str, str]) -> list[Any]:
     """SQL predicates binding the guarded update to the exact stored identity."""
-    if dialect == "sqlite":
-        return [
-            func.json_extract(AgentExecution.metadata_json, f"$.{field}") == identity[field]
-            for field in IDENTITY_FIELDS
-        ]
     return [
-        AgentExecution.metadata_json.op("->>")(field) == identity[field]
+        json_field_equals(
+            db, AgentExecution.metadata_json, f"$.{field}", identity[field],
+        )
         for field in IDENTITY_FIELDS
     ]
 
@@ -232,7 +230,7 @@ async def finalize_campaign(
             AgentExecution.workspace_id == ident["workspace_id"],
             AgentExecution.triggered_by == CAMPAIGN_TRIGGER,
             AgentExecution.status == RUNNING,
-            *_metadata_guards(dialect, ident),
+            *_metadata_guards(db, ident),
         )
         .values(
             status=outcome,
