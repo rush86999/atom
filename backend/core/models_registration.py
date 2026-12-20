@@ -23,6 +23,10 @@ import core.user_preference_service  # noqa: F401
 # Imported here so the shared Base.metadata sees canvas_grade_runs before the
 # application's startup create_all / metadata consumers run.
 import core.canvas_grade_runs  # noqa: F401
+# Durable workspace Automation Tables models (tables, columns, rows, receipts,
+# trigger intents/bindings, workflow effects) must share the same Base in every
+# environment, including fresh PostgreSQL initialization and tests.
+import core.workspace_table_models  # noqa: F401
 
 # 3. Optional model modules - only import in production (NOT during tests)
 # This prevents recursion during test initialization

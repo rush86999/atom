@@ -39,8 +39,18 @@ FTS_INDEXES: dict[str, str] = {
 
 # Canonical registered model tables required beyond the FTS base tables.
 # Fresh initialization must refuse rather than stamp heads for a schema that
-# silently omitted an application table such as user_preferences.
-REQUIRED_MODEL_TABLES: tuple[str, ...] = ("user_preferences",)
+# silently omitted an application table such as user_preferences or the
+# workspace Automation Tables models.
+REQUIRED_MODEL_TABLES: tuple[str, ...] = (
+    "user_preferences",
+    "workspace_tables",
+    "workspace_table_columns",
+    "workspace_table_rows",
+    "workspace_table_correction_receipts",
+    "workspace_table_trigger_intents",
+    "workspace_table_bindings",
+    "workspace_table_workflow_effects",
+)
 
 # PostgreSQL branches of 20260624_reasoning_fts and 20260808_documents_fts.
 FTS_STATEMENTS: tuple[str, ...] = (
