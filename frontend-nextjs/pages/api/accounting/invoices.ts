@@ -1,7 +1,6 @@
 
 import { NextApiRequest, NextApiResponse } from 'next';
-
-const BACKEND_URL = process.env.PYTHON_API_SERVICE_BASE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+import { resolveAccountingBackend } from '../../../lib/accounting-backend';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     const authHeader = req.headers.authorization;
@@ -10,7 +9,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     try {
         if (req.method === 'GET') {
             if (action === 'download') {
-                const response = await fetch(`${BACKEND_URL}/api/apar/${type}/${invoice_id}/download`, {
+                const response = await fetch(`${resolveAccountingBackend()}/api/apar/${type}/${invoice_id}/download`, {
                     headers: {
                         ...(authHeader ? { 'Authorization': authHeader } : {}),
                     },
@@ -31,7 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             }
 
             // Default: fetch all invoices
-            const response = await fetch(`${BACKEND_URL}/api/apar/all`, {
+            const response = await fetch(`${resolveAccountingBackend()}/api/apar/all`, {
                 headers: {
                     ...(authHeader ? { 'Authorization': authHeader } : {}),
                     'Content-Type': 'application/json',
@@ -51,7 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             const body = req.body || {};
 
             if (action === 'generate') {
-                const response = await fetch(`${BACKEND_URL}/api/apar/ar/generate`, {
+                const response = await fetch(`${resolveAccountingBackend()}/api/apar/ar/generate`, {
                     method: 'POST',
                     headers: {
                         ...(authHeader ? { 'Authorization': authHeader } : {}),
@@ -70,7 +69,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             }
 
             if (action === 'send' && invoice_id) {
-                const response = await fetch(`${BACKEND_URL}/api/apar/ar/${invoice_id}/send`, {
+                const response = await fetch(`${resolveAccountingBackend()}/api/apar/ar/${invoice_id}/send`, {
                     method: 'POST',
                     headers: {
                         ...(authHeader ? { 'Authorization': authHeader } : {}),

@@ -1,6 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next';
-
-const BACKEND_URL = process.env.PYTHON_API_SERVICE_BASE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+import { resolveAccountingBackend } from '../../../lib/accounting-backend';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     const authHeader = req.headers.authorization;
@@ -13,7 +12,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'PUT') {
         try {
             const body = req.body;
-            const response = await fetch(`${BACKEND_URL}/api/ai-accounting/transactions/${id}`, {
+            const response = await fetch(`${resolveAccountingBackend()}/api/ai-accounting/transactions/${id}`, {
                 method: 'PUT',
                 headers: {
                     ...(authHeader ? { 'Authorization': authHeader } : {}),
@@ -37,7 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (req.method === 'DELETE') {
         try {
-            const response = await fetch(`${BACKEND_URL}/api/ai-accounting/transactions/${id}`, {
+            const response = await fetch(`${resolveAccountingBackend()}/api/ai-accounting/transactions/${id}`, {
                 method: 'DELETE',
                 headers: {
                     ...(authHeader ? { 'Authorization': authHeader } : {}),

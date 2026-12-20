@@ -1,7 +1,6 @@
 
 import { NextApiRequest, NextApiResponse } from 'next';
-
-const BACKEND_URL = process.env.PYTHON_API_SERVICE_BASE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+import { resolveAccountingBackend } from '../../../lib/accounting-backend';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     const authHeader = req.headers.authorization;
@@ -18,7 +17,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 return res.status(400).json({ error: 'Invalid action or missing ID' });
             }
 
-            const response = await fetch(`${BACKEND_URL}${endpoint}`, {
+            const response = await fetch(`${resolveAccountingBackend()}${endpoint}`, {
                 method: 'POST',
                 headers: {
                     ...(authHeader ? { 'Authorization': authHeader } : {}),
