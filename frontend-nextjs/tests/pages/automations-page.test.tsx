@@ -2,8 +2,8 @@
  * AutomationsPage tests (pages/automations.tsx, was 0% coverage)
  *
  * Covers: header + tab navigation, per-tab child panels, the
- * New Automation trigger counter, template selection (sessionStorage +
- * tab switch), agent generator callbacks (generated/deployed), and the
+ * New Automation trigger counter, canonical workflow catalog rendering in
+ * Templates, agent generator callbacks (generated/deployed), and the
  * schedule link.
  */
 
@@ -20,12 +20,12 @@ jest.mock("@/components/WorkflowAutomation", () => ({
   },
 }));
 
-let latestGalleryProps: any = null;
-jest.mock("@/components/Automations/TemplateGallery", () => ({
+let latestCatalogProps: any = null;
+jest.mock("@/components/Automations/WorkflowTemplateCatalog", () => ({
   __esModule: true,
   default: (props: any) => {
-    latestGalleryProps = props;
-    return <div data-testid="template-gallery">Templates</div>;
+    latestCatalogProps = props;
+    return <div data-testid="workflow-template-catalog">Workflow Templates</div>;
   },
 }));
 
@@ -62,9 +62,27 @@ jest.mock("@/lib/user-role", () => ({
   useUserRole: (...args: any[]) => mockUseUserRole(...args),
 }));
 
+let mockRouterQuery: Record<string, any> = {};
+jest.mock("next/router", () => ({
+  __esModule: true,
+  useRouter: () => ({
+    query: mockRouterQuery,
+    pathname: "/automations",
+    route: "/automations",
+    asPath: "/automations",
+    isReady: true,
+    push: jest.fn(),
+    replace: jest.fn(),
+    prefetch: jest.fn().mockResolvedValue(undefined),
+    back: jest.fn(),
+    forward: jest.fn(),
+    reload: jest.fn(),
+    events: { on: jest.fn(), off: jest.fn(), emit: jest.fn() },
+  }),
+}));
+
 describe("AutomationsPage", () => {
   let consoleLogSpy: jest.SpyInstance;
-  let setItemSpy: jest.SpyInstance;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -77,12 +95,12 @@ describe("AutomationsPage", () => {
       loading: false,
     });
     latestWorkflowProps = null;
-    latestGalleryProps = null;
+    latestCatalogProps = null;
     latestTablesProps = null;
     latestVersioningProps = null;
     latestGeneratorProps = null;
+    mockRouterQuery = {};
     consoleLogSpy = jest.spyOn(console, "log").mockImplementation(() => {});
-    setItemSpy = jest.spyOn(Storage.prototype, "setItem");
   });
 
   afterEach(() => {
@@ -113,7 +131,7 @@ describe("AutomationsPage", () => {
     expect(screen.queryByTestId("workflow-automation")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Templates/ }));
-    expect(screen.getByTestId("template-gallery")).toBeInTheDocument();
+    expect(screen.getByTestId("workflow-template-catalog")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Tables/ }));
     expect(screen.getByTestId("workflow-tables")).toBeInTheDocument();
@@ -121,7 +139,23 @@ describe("AutomationsPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Versions/ }));
     expect(screen.getByTestId("flow-versioning")).toBeInTheDocument();
+    expect(screen.queryByTestId("workflow-template-catalog")).not.toBeInTheDocument();
     expect(latestVersioningProps.className).toBe("h-[calc(100vh-120px)]");
+    expect(latestVersioningProps.flowId).toBeUndefined();
+  });
+
+  test("passes the flowId deep-link query parameter to Versions while keeping Templates", () => {
+    mockRouterQuery = { flowId: "flow-123" };
+    render(<AutomationsPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Templates/ }));
+    expect(screen.getByTestId("workflow-template-catalog")).toBeInTheDocument();
+    expect(latestCatalogProps.heading).toBe("Automation Templates");
+
+    fireEvent.click(screen.getByRole("button", { name: /Versions/ }));
+    expect(screen.getByTestId("flow-versioning")).toBeInTheDocument();
+    expect(screen.queryByTestId("workflow-template-catalog")).not.toBeInTheDocument();
+    expect(latestVersioningProps.flowId).toBe("flow-123");
   });
 
   test("members can schedule and read tabs but cannot author new automations or use AI agents", () => {
@@ -158,21 +192,15 @@ describe("AutomationsPage", () => {
     expect(latestWorkflowProps.triggerNew).toBe(1);
   });
 
-  test("using a template stores it and switches back to the flows tab", () => {
+  test("templates tab renders the canonical catalog without the former fake action", () => {
     render(<AutomationsPage />);
     fireEvent.click(screen.getByRole("button", { name: /Templates/ }));
 
-    const template = { id: "tpl-1", name: "Lead Router" };
-    act(() => {
-      latestGalleryProps.onUseTemplate(template);
-    });
-
-    expect(setItemSpy).toHaveBeenCalledWith(
-      "selectedTemplate",
-      JSON.stringify(template)
-    );
-    expect(screen.getByTestId("workflow-automation")).toBeInTheDocument();
+    expect(screen.getByTestId("workflow-template-catalog")).toBeInTheDocument();
     expect(screen.queryByTestId("template-gallery")).not.toBeInTheDocument();
+    expect(latestCatalogProps.heading).toBe("Automation Templates");
+    expect(latestCatalogProps.onUseTemplate).toBeUndefined();
+    expect(screen.queryByTestId("workflow-automation")).not.toBeInTheDocument();
   });
 
   test("agent generator logs generated workflows", () => {
