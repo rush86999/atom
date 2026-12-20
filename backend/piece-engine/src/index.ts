@@ -139,6 +139,41 @@ const loadPiece = async (pieceName: string): Promise<Piece | null> => {
             pieces[pieceName] = piece;
             return piece;
         }
+
+        const isPieceExport = (value: any): value is Piece =>
+            value !== null &&
+            typeof value === 'object' &&
+            !Array.isArray(value) &&
+            typeof value.displayName === 'string' &&
+            value.displayName.length > 0 &&
+            typeof value.actions === 'function' &&
+            typeof value.triggers === 'function';
+
+        const namedPieces = new Set<Piece>();
+        const collectNamedPieces = (namespace: any, skipDefault: boolean) => {
+            if (!namespace || typeof namespace !== 'object') return;
+            for (const key of Object.keys(namespace)) {
+                if (key === '__esModule' || (skipDefault && key === 'default')) continue;
+                const candidate = namespace[key];
+                if (isPieceExport(candidate)) namedPieces.add(candidate);
+            }
+        };
+
+        collectNamedPieces(module, true);
+        if (module.default && typeof module.default === 'object' && !Array.isArray(module.default)) {
+            collectNamedPieces(module.default, false);
+        }
+
+        if (namedPieces.size === 1) {
+            const namedPiece = namedPieces.values().next().value as Piece;
+            pieces[pieceName] = namedPiece;
+            return namedPiece;
+        }
+        if (namedPieces.size > 1) {
+            console.warn(`Module ${pieceName} exports multiple distinct Piece objects; refusing to guess.`);
+            return null;
+        }
+
         console.warn(`Module ${pieceName} loaded but no Piece export found.`);
         return null;
     } catch (e: any) {
