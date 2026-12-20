@@ -2781,6 +2781,8 @@ export function AssignmentPanel({
       )
     : [];
 
+  const ComposerContainer = linkedRunId ? "details" : "div";
+
   return (
     <div className={`space-y-3 text-xs ${className}`} data-testid="assignment-panel">
       {pendingLaunch && (
@@ -2830,6 +2832,10 @@ export function AssignmentPanel({
         </div>
       ) : null}
 
+      <ComposerContainer className={linkedRunId ? "space-y-2" : undefined}>
+        {linkedRunId ? (
+          <summary className="cursor-pointer font-medium">Start a new assignment</summary>
+        ) : null}
       <div className="space-y-1.5 rounded border bg-slate-50 p-2" data-testid="assignment-start">
         <div className="flex items-center justify-between gap-2">
           <p className="font-medium">Start durable work</p>
@@ -4165,6 +4171,7 @@ export function AssignmentPanel({
           <Play className="h-3 w-3" /> Start assignment
         </Button>
       </div>
+      </ComposerContainer>
 
       {summaries.length === 0 ? (
         <p className="text-muted-foreground">No durable assignments yet.</p>
