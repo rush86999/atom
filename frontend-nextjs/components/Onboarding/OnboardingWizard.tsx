@@ -66,6 +66,11 @@ const API_KEY_PROVIDERS = [
 const FIRST_USE_GUIDE_URL =
     "https://github.com/rush86999/atom#try-atom-locally";
 
+const API_PROVIDER_SECTION_ID = "api-provider";
+
+const OLLAMA_PLANNER_PREP_ERROR =
+    "The local spreadsheet planner could not be prepared. Try again, continue without a model, or use an approved API provider.";
+
 interface SavedProvider {
     id: string;
     label: string;
@@ -222,6 +227,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         setActiveStep(3);
     };
 
+    const focusApiProviderSection = () => {
+        const section = document.getElementById(API_PROVIDER_SECTION_ID);
+        section?.focus();
+        section?.scrollIntoView?.({ block: "nearest" });
+    };
+
     const handleNext = async () => {
         if (sampleBusy) return;
         if (activeStep === steps.length - 1) {
@@ -355,15 +366,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 setOllamaPlannerStatus("ready");
                 setOllamaPlannerError(null);
             } else {
-                setOllamaPlannerError(
-                    "The spreadsheet planner could not be prepared right now. Check again to refresh the local status, then try again."
-                );
+                setOllamaPlannerError(OLLAMA_PLANNER_PREP_ERROR);
             }
         } catch {
             if (ollamaPlannerRequestRef.current !== requestId) return;
-            setOllamaPlannerError(
-                "The spreadsheet planner could not be prepared right now. Check again to refresh the local status, then try again."
-            );
+            setOllamaPlannerError(OLLAMA_PLANNER_PREP_ERROR);
         } finally {
             if (ollamaPlannerRequestRef.current === requestId) {
                 ollamaPlannerBusyRef.current = false;
@@ -994,9 +1001,29 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                                 </p>
                                             )}
                                             {ollamaPlannerError && (
-                                                <p className="text-xs text-destructive" role="alert">
-                                                    {ollamaPlannerError}
-                                                </p>
+                                                <div
+                                                    className="space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+                                                    role="alert"
+                                                >
+                                                    <p>{ollamaPlannerError}</p>
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            onClick={handleContinueWithSample}
+                                                            disabled={ollamaPlannerPreparing || ollamaConnecting}
+                                                        >
+                                                            Continue without a model
+                                                        </Button>
+                                                        <a
+                                                            href={`#${API_PROVIDER_SECTION_ID}`}
+                                                            onClick={focusApiProviderSection}
+                                                            className="inline-flex items-center text-purple-600 hover:underline dark:text-purple-400"
+                                                        >
+                                                            Use an approved API provider
+                                                        </a>
+                                                    </div>
+                                                </div>
                                             )}
                                         </div>
                                     )}
@@ -1082,7 +1109,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                             </div>
 
                             {/* Card B: Enter an API key */}
-                            <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-4">
+                            <div
+                                id={API_PROVIDER_SECTION_ID}
+                                tabIndex={-1}
+                                className="rounded-lg border border-gray-200 dark:border-gray-800 p-4 focus:outline-none"
+                            >
                                 <div className="flex items-start gap-3">
                                     <FaKey className="w-5 h-5 text-blue-600 mt-0.5" />
                                     <div className="flex-1">
