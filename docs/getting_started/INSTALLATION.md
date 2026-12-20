@@ -68,18 +68,25 @@ In a **fresh** checkout only, prepare the private root configuration:
 cp .env.example .env
 ```
 
-Generate the required signing/encryption keys once using the configuration's
-instructions, and configure the authorized provider or local model. Retain the
-file and volumes across restart. Then, from the repository root:
+Generate the required signing and encryption keys once using the configuration's
+instructions. Set `NEXTAUTH_URL=http://localhost:3001` in the root `.env`, then
+generate the web session key from the repository root:
+
+```bash
+python3 scripts/setup_web_auth.py --env-file .env
+```
+
+Configure the authorized provider or local model. Retain the environment file
+and volumes across restarts. Then, from the repository root:
 
 ```bash
 docker compose -f docker-compose-personal.yml up -d --build
 ```
 
-This command builds images and starts services. The declarations are reference
-material, not a claim that this document's Docker path was replayed end to end.
-A complete deployment still needs its own configuration, connectivity,
-authenticated first-use, persistence and operator verification.
+Once the services are healthy, open [Atom sign-in](http://localhost:3001/login)
+and sign in with the account configured for this installation. Refresh the page
+and confirm the session stays signed in before connecting a provider or loading
+work data.
 
 ## Other Compose and host configurations
 
