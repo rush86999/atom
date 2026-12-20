@@ -21,7 +21,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { GettingStartedCard } from "@/components/Onboarding/GettingStartedCard";
-import { listGoalRuns, listGoals, GoalRun } from "@/lib/goal-run-api";
+import { listGoalRuns, listGoals, Goal, GoalRun } from "@/lib/goal-run-api";
 import {
   Activity,
   ArrowRight,
@@ -50,14 +50,66 @@ type RecentCanvas = {
   last_updated?: string | null;
 };
 
-const asList = (payload: any): any[] => {
+const asList = (payload: any): any[] | null => {
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload?.data)) return payload.data;
   if (Array.isArray(payload?.canvases)) return payload.canvases;
   if (Array.isArray(payload?.items)) return payload.items;
   if (Array.isArray(payload?.agents)) return payload.agents;
-  return [];
+  return null;
 };
+
+const loadCollection = async (
+  response: Response | null
+): Promise<{ items: any[]; unavailable: boolean }> => {
+  if (!response?.ok) return { items: [], unavailable: true };
+  try {
+    const items = asList(await response.json());
+    return items ? { items, unavailable: false } : { items: [], unavailable: true };
+  } catch {
+    return { items: [], unavailable: true };
+  }
+};
+
+type CollectionResult<T> =
+  | { status: "fulfilled"; value: T[] }
+  | { status: "rejected" };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const isGoalRunList = (payload: unknown): payload is GoalRun[] =>
+  Array.isArray(payload) &&
+  payload.every(
+    (run) =>
+      isRecord(run) &&
+      typeof run.id === "string" &&
+      typeof run.goal_id === "string" &&
+      typeof run.status === "string"
+  );
+
+const isGoalList = (payload: unknown): payload is Goal[] =>
+  Array.isArray(payload) &&
+  payload.every(
+    (goal) =>
+      isRecord(goal) &&
+      typeof goal.id === "string" &&
+      typeof goal.title === "string"
+  );
+
+async function settleCollection<T>(
+  request: Promise<T[]>,
+  isCollection: (value: unknown) => value is T[]
+): Promise<CollectionResult<T>> {
+  try {
+    const payload: unknown = await request;
+    return isCollection(payload)
+      ? { status: "fulfilled", value: payload }
+      : { status: "rejected" };
+  } catch {
+    return { status: "rejected" };
+  }
+}
 
 const fmtDate = (value?: string | null) => {
   if (!value) return "";
@@ -72,12 +124,20 @@ const DashboardPage: React.FC = () => {
   const [documents, setDocuments] = useState<RecentDocument[]>([]);
   const [canvases, setCanvases] = useState<RecentCanvas[]>([]);
   const [agents, setAgents] = useState<any[]>([]);
+  const [documentsUnavailable, setDocumentsUnavailable] = useState(false);
+  const [canvasesUnavailable, setCanvasesUnavailable] = useState(false);
+  const [agentsUnavailable, setAgentsUnavailable] = useState(false);
   const [runs, setRuns] = useState<GoalRun[]>([]);
   const [goalTitles, setGoalTitles] = useState<Record<string, string>>({});
+  const [runsAvailable, setRunsAvailable] = useState(true);
+  const [goalsAvailable, setGoalsAvailable] = useState(true);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
+    setDocumentsUnavailable(false);
+    setCanvasesUnavailable(false);
+    setAgentsUnavailable(false);
     const token =
       typeof window !== "undefined"
         ? localStorage.getItem("auth_token") || localStorage.getItem("token")
@@ -89,35 +149,31 @@ const DashboardPage: React.FC = () => {
       fetch(url, { headers }).catch((): null => null);
 
     try {
-      const [docsRes, canvasesRes, agentsRes, runsResult, goalsResult] = await Promise.all([
-        get("/api/documents"),
-        get("/api/canvas/"),
-        get("/api/agents/"),
-        listGoalRuns({ includeTerminal: true }).catch((): GoalRun[] => []),
-        listGoals({ includeTerminal: true }).catch((): any[] => []),
+      const [docs, canvasesData, agentsData, runsResult, goalsResult] = await Promise.all([
+        get("/api/documents").then(loadCollection),
+        get("/api/canvas/").then(loadCollection),
+        get("/api/agents/").then(loadCollection),
+        settleCollection(listGoalRuns({ includeTerminal: true }), isGoalRunList),
+        settleCollection(listGoals({ includeTerminal: true }), isGoalList),
       ]);
 
-      if (docsRes && docsRes.ok) {
-        const payload = await docsRes.json().catch((): null => null);
-        setDocuments(asList(payload));
-      }
-      if (canvasesRes && canvasesRes.ok) {
-        const payload = await canvasesRes.json().catch((): null => null);
-        setCanvases(asList(payload));
-      }
-      if (agentsRes && agentsRes.ok) {
-        const payload = await agentsRes.json().catch((): null => null);
-        setAgents(asList(payload));
-      }
-      setRuns(Array.isArray(runsResult) ? runsResult : []);
+      setDocuments(docs.items);
+      setDocumentsUnavailable(docs.unavailable);
+      setCanvases(canvasesData.items);
+      setCanvasesUnavailable(canvasesData.unavailable);
+      setAgents(agentsData.items);
+      setAgentsUnavailable(agentsData.unavailable);
+      setRunsAvailable(runsResult.status === "fulfilled");
+      setRuns(runsResult.status === "fulfilled" ? runsResult.value : []);
+      setGoalsAvailable(goalsResult.status === "fulfilled");
       setGoalTitles(
-        Object.fromEntries(
-          (Array.isArray(goalsResult) ? goalsResult : []).map((g: any) => [g.id, g.title])
-        )
+        goalsResult.status === "fulfilled"
+          ? Object.fromEntries(goalsResult.value.map((g) => [g.id, g.title]))
+          : {}
       );
 
-      if (!docsRes?.ok && !canvasesRes?.ok && !agentsRes?.ok) {
-        throw new Error("The workspace data endpoints did not respond.");
+      if (docs.unavailable || canvasesData.unavailable || agentsData.unavailable) {
+        setLoadError("Some workspace data could not be loaded.");
       }
     } catch (error) {
       setLoadError(
@@ -143,32 +199,33 @@ const DashboardPage: React.FC = () => {
   const stats = [
     {
       label: "Records",
-      value: documents.length,
-      detail: "documents available to read",
+      value: documentsUnavailable ? "Unavailable" : documents.length,
+      detail: documentsUnavailable ? "records unavailable" : "documents available to read",
       href: "/documents",
       icon: FileText,
     },
     {
       label: "Workspace",
-      value: canvases.length,
-      detail: "drafts and deliverables",
+      value: canvasesUnavailable ? "Unavailable" : canvases.length,
+      detail: canvasesUnavailable ? "workspace unavailable" : "drafts and deliverables",
       href: "/canvas",
       icon: Layout,
     },
     {
       label: "Agents",
-      value: agents.length,
-      detail: "agents you can teach",
+      value: agentsUnavailable ? "Unavailable" : agents.length,
+      detail: agentsUnavailable ? "agents unavailable" : "agents you can teach",
       href: "/agents",
       icon: Bot,
     },
     {
       label: "Unfinished work",
-      value: activeRuns.length + failedRuns.length,
-      detail:
-        failedRuns.length > 0
+      value: runsAvailable ? activeRuns.length + failedRuns.length : "Unavailable",
+      detail: runsAvailable
+        ? failedRuns.length > 0
           ? `${failedRuns.length} failed · ${activeRuns.length} in progress`
-          : `${activeRuns.length} in progress`,
+          : `${activeRuns.length} in progress`
+        : "Activity data could not be loaded",
       href: "/goal-runs",
       icon: Activity,
     },
@@ -202,6 +259,22 @@ const DashboardPage: React.FC = () => {
             Could not load the workspace: {loadError}{" "}
             <button className="underline" onClick={refresh}>
               retry
+            </button>
+          </div>
+        )}
+
+        {!loading && !loadError && (!runsAvailable || !goalsAvailable) && (
+          <div
+            role="alert"
+            data-testid="dashboard-goal-data-unavailable"
+            className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100"
+          >
+            {!runsAvailable
+              ? "Recent activity and unfinished work are unavailable right now."
+              : "Goal titles are unavailable right now; activity is labelled by goal ID."}{" "}
+            Available workspace data is still shown.{" "}
+            <button type="button" className="underline" onClick={refresh}>
+              Retry
             </button>
           </div>
         )}
@@ -262,6 +335,11 @@ const DashboardPage: React.FC = () => {
               </Link>
             </CardHeader>
             <CardContent className="space-y-3">
+              {documentsUnavailable && (
+                <p className="text-sm text-muted-foreground">
+                  Records are unavailable.
+                </p>
+              )}
               {recentDocuments.map((doc) => (
                 <button
                   key={doc.id}
@@ -279,7 +357,7 @@ const DashboardPage: React.FC = () => {
                   </p>
                 </button>
               ))}
-              {!loading && recentDocuments.length === 0 && (
+              {!loading && !documentsUnavailable && recentDocuments.length === 0 && (
                 <p className="text-sm text-muted-foreground">
                   No records yet. Upload a text, CSV or XLSX file to begin.
                 </p>
@@ -298,6 +376,11 @@ const DashboardPage: React.FC = () => {
               </Link>
             </CardHeader>
             <CardContent className="space-y-3">
+              {canvasesUnavailable && (
+                <p className="text-sm text-muted-foreground">
+                  Results are unavailable.
+                </p>
+              )}
               {recentCanvases.map((canvas) => (
                 <button
                   key={canvas.canvas_id}
@@ -312,7 +395,7 @@ const DashboardPage: React.FC = () => {
                   </p>
                 </button>
               ))}
-              {!loading && recentCanvases.length === 0 && (
+              {!loading && !canvasesUnavailable && recentCanvases.length === 0 && (
                 <p className="text-sm text-muted-foreground">
                   No results yet. Ask an agent to produce a canvas.
                 </p>
@@ -351,7 +434,12 @@ const DashboardPage: React.FC = () => {
                 </Badge>
               </button>
             ))}
-            {!loading && recentRuns.length === 0 && (
+            {!loading && !runsAvailable && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Recent activity is unavailable. Use Retry to reload.
+              </p>
+            )}
+            {!loading && runsAvailable && recentRuns.length === 0 && (
               <p className="text-sm text-muted-foreground">
                 No runs recorded yet. Ask an agent to do a piece of work and it
                 will appear here with its final state.

@@ -1,21 +1,24 @@
 /**
  * pages/dashboard.tsx tests
  *
- * Covers the main ATOM dashboard page (OAuth-driven integration grid):
- * - Financial + sales intelligence cards
- * - Integration cards derived from the real OAuth grant store
- *   (GET /api/v1/auth/oauth/tokens → {integrations: [{provider, status}]}),
- *   "Connected" for active grants / "Expired" otherwise
- * - Quick action / navigation flows, Sync Now re-refresh
- * - JSON parse fallbacks in safeParseJson + empty state
+ * Covers the workspace home:
+ * - Workspace summary cards and recent records/results/activity
+ * - Navigation from recent items and Start here actions
+ * - Refresh re-runs the workspace load
+ * - Failed/rejecting/malformed responses fall back safely
+ *
+ * Request boundaries:
+ * - /api/documents, /api/canvas/, /api/agents/ use global fetch
+ * - goal runs/goals use @/lib/goal-run-api (apiClient/axios), not global fetch
  *
  * Source: pages/dashboard.tsx
  */
 
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import DashboardPage from "@/pages/dashboard";
+import { listGoalRuns, listGoals } from "@/lib/goal-run-api";
 
 const mockPush = jest.fn();
 jest.mock("next/router", () => ({
@@ -31,6 +34,14 @@ jest.mock("@/components/ui/use-toast", () => ({
   }),
 }));
 
+jest.mock("@/lib/goal-run-api", () => ({
+  listGoalRuns: jest.fn(),
+  listGoals: jest.fn(),
+}));
+
+const mockListGoalRuns = listGoalRuns as jest.Mock;
+const mockListGoals = listGoals as jest.Mock;
+
 const okJson = (body: any) => ({
   ok: true,
   headers: { get: () => "application/json" },
@@ -42,184 +53,147 @@ const failing = (): { ok: boolean; headers: { get: () => null } } => ({
   headers: { get: () => null },
 });
 
-// 13 granted providers, 3 active — drives the Connected/Expired split.
-const ACTIVE = new Set(["box", "slack", "github"]);
-const OAUTH_PROVIDERS = [
-  "box", "slack", "github",
-  "zoho", "microsoft", "outlook", "google", "gmail",
-  "notion", "dropbox", "trello", "asana", "stripe",
+const DOCUMENTS = {
+  data: [
+    { id: "doc-1", title: "Q4 planning notes", text_preview: "Renewal risks", created_at: "2026-12-01T00:00:00Z" },
+  ],
+};
+
+const CANVASES = {
+  canvases: [
+    { canvas_id: "canvas-1", display_title: "Launch brief", canvas_type: "brief", last_updated: "2026-12-02T00:00:00Z" },
+  ],
+};
+
+const AGENTS = { agents: [{ id: "agent-1", name: "Research analyst" }] };
+const GOALS = [{ id: "goal-1", title: "Prepare launch", status: "active" }];
+const RUNS = [
+  { id: "run-1", goal_id: "goal-1", status: "planning", created_at: "2026-12-03T00:00:00Z" },
 ];
-const OAUTH_INTEGRATIONS: Array<{
-  provider: string;
-  status: string;
-  expires_at: null | string;
-}> = OAUTH_PROVIDERS.map(
-  (provider): { provider: string; status: string; expires_at: null | string } => ({
-    provider,
-    status: ACTIVE.has(provider) ? "active" : "inactive",
-    expires_at: null,
-  }),
-);
-
-const FINANCIALS = {
-  total_cash: 125000,
-  runway_months: 18,
-  accounts_payable: 5000,
-  accounts_receivable: 8000,
-};
-
-const SALES = {
-  pipeline_value: 400000,
-  weighted_forecast: 250000,
-  active_deals_count: 12,
-  high_risk_deals_count: 2,
-  conversion_rate: 34,
-};
 
 describe("pages/dashboard", () => {
   const mockFetch = jest.fn();
   let errorSpy: jest.SpyInstance;
-  let warnSpy: jest.SpyInstance;
 
   const setupDefault = () => {
     mockFetch.mockImplementation((url: string) => {
-      if (url.includes("/auth/oauth/tokens")) {
-        return Promise.resolve(okJson({ integrations: OAUTH_INTEGRATIONS }));
-      }
-      if (url.includes("/accounting/dashboard/summary")) {
-        return Promise.resolve(okJson(FINANCIALS));
-      }
-      if (url.includes("/sales/dashboard/summary")) {
-        return Promise.resolve(okJson(SALES));
-      }
+      if (url.includes("/api/documents")) return Promise.resolve(okJson(DOCUMENTS));
+      if (url.includes("/api/canvas/")) return Promise.resolve(okJson(CANVASES));
+      if (url.includes("/api/agents/")) return Promise.resolve(okJson(AGENTS));
       return Promise.resolve(failing());
     });
+    mockListGoalRuns.mockResolvedValue(RUNS);
+    mockListGoals.mockResolvedValue(GOALS);
   };
+
+  const statValue = (label: string) =>
+    within(screen.getByText(label).closest("a") as HTMLElement);
 
   beforeEach(() => {
     jest.clearAllMocks();
     global.fetch = mockFetch as any;
     setupDefault();
     errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
-    warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
   });
 
-  test("renders intelligence cards from financial and sales summaries", async () => {
+  test("renders workspace summary cards and recent items", async () => {
     render(<DashboardPage />);
 
-    expect(await screen.findByText("$125,000")).toBeInTheDocument();
-    expect(screen.getByText("18 months")).toBeInTheDocument();
-    expect(screen.getByText("$400,000")).toBeInTheDocument();
-    expect(screen.getByText("$250,000")).toBeInTheDocument();
-    expect(screen.getByText("12")).toBeInTheDocument();
-    expect(screen.getByText("2 at risk")).toBeInTheDocument();
-    expect(screen.getByText("34%")).toBeInTheDocument();
-    expect(screen.getByText("$5,000")).toBeInTheDocument();
-    expect(screen.getByText("$8,000")).toBeInTheDocument();
+    expect(await screen.findByText("Q4 planning notes")).toBeInTheDocument();
+    expect(statValue("Records").getByText("1")).toBeInTheDocument();
+    expect(statValue("Workspace").getByText("1")).toBeInTheDocument();
+    expect(statValue("Agents").getByText("1")).toBeInTheDocument();
+    expect(statValue("Unfinished work").getByText("1")).toBeInTheDocument();
+    expect(screen.getByText("Launch brief")).toBeInTheDocument();
+    expect(screen.getByText("Prepare launch")).toBeInTheDocument();
+    expect(screen.getByText("planning")).toBeInTheDocument();
   });
 
-  test("renders the integration grid from the OAuth store with mixed health", async () => {
+  test("navigates from recent records, results, and activity", async () => {
     render(<DashboardPage />);
 
-    expect(await screen.findByText("Box")).toBeInTheDocument();
-    expect(screen.getByText("Slack")).toBeInTheDocument();
-    expect(screen.getByText("GitHub")).toBeInTheDocument();
-    expect(screen.getByText("Asana")).toBeInTheDocument();
-    // 3 of 13 grants are active
-    expect(screen.getAllByText("Connected").length).toBe(3);
-    expect(screen.getAllByText("Expired").length).toBe(10);
-    expect(screen.getAllByText("healthy").length).toBe(3);
-    expect(screen.getAllByText("error").length).toBe(10);
-  });
+    await screen.findByText("Q4 planning notes");
+    fireEvent.click(screen.getByText("Q4 planning notes"));
+    expect(mockPush).toHaveBeenCalledWith("/documents/doc-1");
 
-  test("navigates when an integration card is clicked", async () => {
-    render(<DashboardPage />);
+    fireEvent.click(screen.getByText("Launch brief"));
+    expect(mockPush).toHaveBeenCalledWith("/canvas/canvas-1");
 
-    const boxCard = (await screen.findByText("Box")).closest(
-      ".cursor-pointer",
-    ) as HTMLElement;
-    fireEvent.click(boxCard);
-    expect(mockPush).toHaveBeenCalledWith("/integrations/box");
+    fireEvent.click(screen.getByText("Prepare launch"));
+    expect(mockPush).toHaveBeenCalledWith("/goal-runs/run-1");
   });
 
   test("quick action buttons navigate", async () => {
     render(<DashboardPage />);
-    await screen.findByText("Box");
+    await screen.findByText("Q4 planning notes");
 
-    fireEvent.click(screen.getByRole("button", { name: /process invoice/i }));
-    expect(mockPush).toHaveBeenCalledWith("/accounting/bills/upload");
+    fireEvent.click(screen.getByRole("button", { name: /add data/i }));
+    expect(mockPush).toHaveBeenCalledWith("/documents");
 
-    // Exact match: the getting-started card's "Configure AI" CTA also
-    // matches /config/i.
-    fireEvent.click(screen.getByRole("button", { name: "Config" }));
-    expect(mockPush).toHaveBeenCalledWith("/integrations");
+    fireEvent.click(screen.getByRole("button", { name: /ask an agent/i }));
+    expect(mockPush).toHaveBeenCalledWith("/chat");
 
-    fireEvent.click(screen.getByRole("button", { name: /view all/i }));
-    expect(mockPush).toHaveBeenCalledWith("/integrations");
+    fireEvent.click(screen.getByRole("button", { name: /teach an agent/i }));
+    expect(mockPush).toHaveBeenCalledWith("/agents");
+
+    fireEvent.click(screen.getByRole("button", { name: /settings/i }));
+    expect(mockPush).toHaveBeenCalledWith("/settings");
   });
 
-  test("Sync Now re-runs the dashboard refresh", async () => {
+  test("Refresh re-runs the workspace refresh", async () => {
     render(<DashboardPage />);
-    await screen.findByText("Box");
+    await screen.findByText("Q4 planning notes");
 
-    const tokenCallsBefore = mockFetch.mock.calls.filter(([u]: [string]) =>
-      String(u).includes("/auth/oauth/tokens"),
+    const docCallsBefore = mockFetch.mock.calls.filter(([u]: [string]) =>
+      String(u).includes("/api/documents"),
     ).length;
-    fireEvent.click(screen.getByRole("button", { name: /sync now/i }));
+    const runCallsBefore = mockListGoalRuns.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
     await waitFor(() => {
-      const after = mockFetch.mock.calls.filter(([u]: [string]) =>
-        String(u).includes("/auth/oauth/tokens"),
+      const docCallsAfter = mockFetch.mock.calls.filter(([u]: [string]) =>
+        String(u).includes("/api/documents"),
       ).length;
-      expect(after).toBeGreaterThan(tokenCallsBefore);
+      expect(docCallsAfter).toBeGreaterThan(docCallsBefore);
+      expect(mockListGoalRuns.mock.calls.length).toBeGreaterThan(runCallsBefore);
     });
   });
 
-  test("falls back to nulls when summaries are not ok", async () => {
-    mockFetch.mockImplementation((url: string) => {
-      if (url.includes("/auth/oauth/tokens")) {
-        // grants exist but none active
-        return Promise.resolve(
-          okJson({
-            integrations: OAUTH_INTEGRATIONS.map((i) => ({
-              ...i,
-              status: "inactive",
-            })),
-          }),
-        );
-      }
-      return Promise.resolve(failing());
-    });
+  test("shows an error and unavailable records when data endpoints are not ok", async () => {
+    mockFetch.mockImplementation(() => Promise.resolve(failing()));
+    mockListGoalRuns.mockResolvedValue([]);
+    mockListGoals.mockResolvedValue([]);
 
     render(<DashboardPage />);
 
-    expect(await screen.findByText("Box")).toBeInTheDocument();
-    expect(screen.getAllByText("$0").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Expired").length).toBe(13);
-    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Could not load the workspace: Some workspace data could not be loaded.",
+      );
+    });
+    expect(statValue("Records").getByText("Unavailable")).toBeInTheDocument();
+    expect(screen.queryByText(/No records yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No results yet/)).not.toBeInTheDocument();
+    expect(screen.getByText(/No runs recorded yet/)).toBeInTheDocument();
   });
 
-  test("tolerates rejecting token and summary fetches", async () => {
-    mockFetch.mockImplementation(() =>
-      Promise.reject(new Error("network down")),
-    );
+  test("tolerates rejecting endpoint and goal fetches", async () => {
+    mockFetch.mockImplementation(() => Promise.reject(new Error("network down")));
+    mockListGoalRuns.mockRejectedValue(new Error("runs down"));
+    mockListGoals.mockRejectedValue(new Error("goals down"));
 
     render(<DashboardPage />);
 
-    // The tokens fetch rejects → the page falls back to an empty grant
-    // list (empty state) instead of crashing.
     await waitFor(() => {
-      expect(
-        screen.getByText("No integrations connected yet"),
-      ).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Could not load the workspace: Some workspace data could not be loaded.",
+      );
     });
-    await waitFor(() => {
-      expect(screen.getAllByText("$0").length).toBeGreaterThan(0);
-    });
+    expect(statValue("Records").getByText("Unavailable")).toBeInTheDocument();
     expect(errorSpy).not.toHaveBeenCalled();
     expect(mockToast).not.toHaveBeenCalled();
   });
 
-  test("shows a refresh-failed toast when fetch throws synchronously", async () => {
+  test("shows an inline error when fetch throws synchronously", async () => {
     mockFetch.mockImplementation(() => {
       throw new Error("fetch is broken");
     });
@@ -227,41 +201,73 @@ describe("pages/dashboard", () => {
     render(<DashboardPage />);
 
     await waitFor(() => {
-      expect(errorSpy).toHaveBeenCalledWith(
-        "Dashboard refresh failed:",
-        expect.anything(),
-      );
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "Refresh failed" }),
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Could not load the workspace: fetch is broken",
       );
     });
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(mockToast).not.toHaveBeenCalled();
   });
 
-  test("warns when a summary response has invalid JSON", async () => {
+  test("shows unavailable data when a successful response has invalid JSON", async () => {
     mockFetch.mockImplementation((url: string) => {
-      if (url.includes("/auth/oauth/tokens")) {
-        return Promise.resolve(
-          okJson({ integrations: [OAUTH_INTEGRATIONS[0]] }),
-        );
+      if (url.includes("/api/documents") || url.includes("/api/canvas/") || url.includes("/api/agents/")) {
+        return Promise.resolve({
+          ok: true,
+          headers: { get: () => "application/json" },
+          json: async () => {
+            throw new Error("bad json");
+          },
+        });
       }
-      return Promise.resolve({
-        ok: true,
-        headers: { get: () => "application/json" },
-        json: async () => {
-          throw new Error("bad json");
-        },
-      });
+      return Promise.resolve(failing());
     });
+    mockListGoalRuns.mockResolvedValue([]);
+    mockListGoals.mockResolvedValue([]);
 
     render(<DashboardPage />);
 
-    await screen.findByText("Box");
-    await waitFor(() => {
-      expect(warnSpy).toHaveBeenCalledWith(
-        "JSON parse error:",
-        expect.anything(),
-      );
-    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Some workspace data could not be loaded/);
+    expect(screen.queryByText(/No records yet/)).not.toBeInTheDocument();
+    expect(statValue("Records").getByText("Unavailable")).toBeInTheDocument();
     expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  test("retains available records without claiming goal activity is empty after a request failure", async () => {
+    mockListGoalRuns.mockRejectedValue(new Error("Synthetic goal activity outage"));
+    render(<DashboardPage />);
+    expect(await screen.findByText("Q4 planning notes")).toBeInTheDocument();
+    expect(screen.queryByText(/No runs recorded yet/)).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
+  test("shows the ordinary empty message when all requests succeed with empty lists", async () => {
+    mockFetch.mockResolvedValue(okJson([]));
+    mockListGoalRuns.mockResolvedValue([]);
+    mockListGoals.mockResolvedValue([]);
+    render(<DashboardPage />);
+    expect(await screen.findByText(/No runs recorded yet/)).toBeInTheDocument();
+    expect(screen.getByText(/No records yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  test("does not interpret a malformed records payload as a successful empty list", async () => {
+    mockFetch.mockImplementation((url: string) =>
+      Promise.resolve(okJson(url === "/api/documents" ? { unknown: 1 } : []))
+    );
+    render(<DashboardPage />);
+    expect(await screen.findByText("Prepare launch")).toBeInTheDocument();
+    expect(screen.queryByText(/No records yet/)).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
+  test("retries the load and clears unavailability once goal activity returns", async () => {
+    mockListGoalRuns.mockRejectedValueOnce(new Error("Synthetic run outage"));
+    render(<DashboardPage />);
+    expect(await screen.findByText("Q4 planning notes")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Prepare launch")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(mockListGoalRuns).toHaveBeenCalledTimes(2);
   });
 });
