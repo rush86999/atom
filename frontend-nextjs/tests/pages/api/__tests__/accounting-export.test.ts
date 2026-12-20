@@ -85,12 +85,12 @@ describe("pages/api/accounting/export", () => {
     expect(res._getStatusCode()).toBe(200);
     expect(res.getHeader("Content-Type")).toBe("text/csv");
     expect(res.getHeader("Content-Disposition")).toBe(
-      "attachment; filename=general_ledger_default.csv",
+      "attachment; filename=general_ledger.csv",
     );
     // node-mocks-http keeps a Buffer passed to send() in _data verbatim.
     expect(res._getData().toString()).toBe("header");
     expect(mockFetch).toHaveBeenCalledWith(
-      "http://127.0.0.1:8000/api/ai-accounting/export/gl?workspace_id=default",
+      "http://127.0.0.1:8000/api/ai-accounting/export/ledger/gl",
       { headers: { Authorization: "Bearer tok" } },
     );
   });
@@ -103,13 +103,13 @@ describe("pages/api/accounting/export", () => {
     expect(res._getStatusCode()).toBe(200);
     expect(res.getHeader("Content-Type")).toBe("application/json");
     expect(res.getHeader("Content-Disposition")).toBe(
-      "attachment; filename=trial_balance_default.json",
+      "attachment; filename=trial_balance.json",
     );
     expect(res._getData()).toBe(
       JSON.stringify({ accounts: [{ name: "Cash", balance: 10 }] }, null, 2),
     );
     expect(mockFetch.mock.calls[0][0]).toBe(
-      "http://127.0.0.1:8000/api/ai-accounting/export/trial-balance?workspace_id=default",
+      "http://127.0.0.1:8000/api/ai-accounting/export/ledger/trial-balance",
     );
   });
 

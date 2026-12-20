@@ -8,8 +8,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const authHeader = req.headers.authorization;
-    // Hardcode default workspace for now as in the rest of the application
-    const workspaceId = 'default';
     const { type } = req.query;
 
     if (!type || (type !== 'gl' && type !== 'tb')) {
@@ -17,8 +15,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     try {
-        const endpoint = type === 'gl' ? '/api/ai-accounting/export/gl' : '/api/ai-accounting/export/trial-balance';
-        const url = `${BACKEND_URL}${endpoint}?workspace_id=${workspaceId}`;
+        const endpoint = type === 'gl' ? '/api/ai-accounting/export/ledger/gl' : '/api/ai-accounting/export/ledger/trial-balance';
+        const url = `${BACKEND_URL}${endpoint}`;
 
         const response = await fetch(url, {
             headers: {
@@ -39,14 +37,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             const buffer = Buffer.from(arrayBuffer);
 
             res.setHeader('Content-Type', 'text/csv');
-            res.setHeader('Content-Disposition', `attachment; filename=general_ledger_${workspaceId}.csv`);
+            res.setHeader('Content-Disposition', 'attachment; filename=general_ledger.csv');
             return res.status(200).send(buffer);
         } else {
             // JSON Response
             const data = await response.json();
             
             res.setHeader('Content-Type', 'application/json');
-            res.setHeader('Content-Disposition', `attachment; filename=trial_balance_${workspaceId}.json`);
+            res.setHeader('Content-Disposition', 'attachment; filename=trial_balance.json');
             // Send as pretty-printed JSON
             return res.status(200).send(JSON.stringify(data, null, 2));
         }
