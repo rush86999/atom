@@ -32,7 +32,7 @@ python -m build
 - **npm**: 10.x (verify with `npm --version`)
 
 #### Backend
-- **Python**: 3.11+ (tested with 3.11, 3.14) - verify with `python3 --version`
+- **Python** 3.11–3.13. Follow the [quick start](../getting_started/quick-start.md) for macOS architecture-specific guidance.
 - **pip**: Latest version - verify with `pip --version`
 - **build**: Python build tool - install with `pip install build`
 - **virtualenv** (optional but recommended): `pip install virtualenv`
