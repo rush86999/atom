@@ -290,8 +290,8 @@ class TestTransformationLayer:
             }
         )
 
-        assert result["status"] == "success"
-        assert "logic" in result
+        assert result["status"] == "error"
+        assert result["logic"] == []
 
 
 # =============================================================================

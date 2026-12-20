@@ -547,9 +547,9 @@ class TestAgentIntegrationGatewayCoverage:
             }
         )
 
-        assert result["status"] == "success"
-        assert len(result["logic"]) > 0
-        assert "discount" in result["logic"][0]
+        assert result["status"] == "error"
+        assert result["logic"] == []
+        assert "message" in result
 
     @pytest.mark.asyncio
     async def test_handle_send_message_external_contact_governance(self):

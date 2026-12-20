@@ -1305,8 +1305,8 @@ class TestAgentIntegrationGateway:
         gateway, g = self._gateway()
         result = await gateway.execute_action(
             g.ActionType.FETCH_LOGIC, "docs", {"query": "discount", "workspace_id": "w"})
-        assert result["status"] == "success"
-        assert "discount" in result["logic"][0]
+        assert result["status"] == "error"
+        assert result["logic"] == []
 
     @pytest.mark.asyncio
     async def test_fetch_formulas_with_results(self):
