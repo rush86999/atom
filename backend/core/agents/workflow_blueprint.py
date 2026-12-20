@@ -389,12 +389,15 @@ def compile_blueprint(
                 "A generated qualified classifier can only run alone or after "
                 "one recurring trigger, without additional integrations.")
         if mode == "recurring_automation":
-            schedule = triggers[0]["metadata"].get("schedule")
-            if not isinstance(schedule, str) or not schedule.strip():
+            metadata = triggers[0]["metadata"]
+            schedule = metadata.get("schedule")
+            event = metadata.get("trigger_event")
+            has_schedule = isinstance(schedule, str) and bool(schedule.strip())
+            has_event = isinstance(event, str) and bool(event.strip())
+            if has_schedule == has_event:
                 raise BlueprintValidationError(
                     "workflow_qualification_unsupported",
-                    "Select a schedule for the generated qualified classifier. "
-                    "Connected event triggers require an explicit workflow binding.")
+                    "Select one schedule or event for the generated qualified classifier.")
 
     # A trigger is a design-time start marker. Any model-supplied action on it
     # is not an executable effect and must not create a spurious HITL gate.

@@ -17,6 +17,7 @@ from core.workflow_qualification_preference import (
 import uuid
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Response
 from pydantic import BaseModel
+from core.workflow_generated_event_binding import GeneratedEventBindingRequest
 from sqlalchemy.orm import Session
 
 from core.database import get_db
@@ -2116,7 +2117,16 @@ async def deploy_generated_workflow(
             "error": "malformed_generated_entry",
             "message": "The generated classifier definition is malformed.",
         }) from exc
-    input_contract = {"input_fields": ["message"]} if classifier_graph is not None else {}
+    def deployment_controls(row):
+        if classifier_graph is None:
+            return {}
+        from core.workflow_generated_event_binding import generated_event_setup
+
+        controls = {"input_fields": ["message"]}
+        setup = generated_event_setup(view, row)
+        if setup is not None:
+            controls["event_setup"] = setup
+        return controls
 
     provenance = view.get("provenance") or {}
     recorded_agent = str(
@@ -2188,7 +2198,7 @@ async def deploy_generated_workflow(
             })
         return {
             "status": "already_deployed",
-            **input_contract,
+            **deployment_controls(existing),
             "workflow_id": workflow_id,
             "definition_digest": stored_digest,
             "execution_mode": view.get("execution_mode") or "one_off",
@@ -2386,7 +2396,7 @@ async def deploy_generated_workflow(
             })
         return {
             "status": "already_deployed",
-            **input_contract,
+            **deployment_controls(concurrent),
             "workflow_id": workflow_id,
             "definition_digest": stored_digest,
             "execution_mode": view.get("execution_mode") or "one_off",
@@ -2473,7 +2483,7 @@ async def deploy_generated_workflow(
 
     return {
         "status": "deployed",
-        **input_contract,
+        **deployment_controls(persisted_row),
         "workflow_id": workflow_id,
         "definition_digest": stored_digest,
         "execution_mode": view.get("execution_mode") or "one_off",
@@ -2486,6 +2496,18 @@ async def deploy_generated_workflow(
         "message": "Saved and manually runnable. No run or schedule was "
                    "started.",
     }
+
+
+@router.post("/workflows/{workflow_id}/generated-event-binding")
+def update_generated_event_binding(
+    workflow_id: str,
+    request: GeneratedEventBindingRequest,
+    user: User = Depends(require_permission(Permission.WORKFLOW_MANAGE)),
+    db: Session = Depends(get_db),
+):
+    from core.workflow_generated_event_binding import set_generated_event_binding
+
+    return set_generated_event_binding(workflow_id, request, user, db)
 
 
 def _commit_workflow_edit(
