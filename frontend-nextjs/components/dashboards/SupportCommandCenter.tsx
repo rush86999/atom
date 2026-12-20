@@ -21,7 +21,8 @@ export const SupportCommandCenter: React.FC = () => {
     const [showSearchResults, setShowSearchResults] = useState(false);
 
     // Unified Search
-    const { results: searchResults, isSearching, searchMemory, clearSearch } = useMemorySearch({ tag: 'support' });
+    const { results: searchResults, isSearching, error, searchError: searchErrorMessage, searchMemory, clearSearch } = useMemorySearch({ tag: 'support' });
+    const searchError = error ?? searchErrorMessage;
 
     // Real-time refreshes, driven by the socket's `onMessage` listener rather
     // than the `lastMessage` state slot. That slot is ONE slot: a burst of
@@ -113,6 +114,11 @@ export const SupportCommandCenter: React.FC = () => {
                     </div>
                     {isSearching ? (
                         <div className="flex items-center gap-2 text-muted-foreground"><Clock className="w-4 h-4 animate-spin" /> Searching support memory...</div>
+                    ) : searchError ? (
+                        <div role="alert" aria-live="assertive" className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500 dark:text-red-400">
+                            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>{searchError}</span>
+                        </div>
                     ) : searchResults.length > 0 ? (
                         <div className="grid grid-cols-1 gap-4">
                             {searchResults.map((result: any) => (

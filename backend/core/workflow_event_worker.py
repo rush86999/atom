@@ -160,6 +160,11 @@ async def _validate_definition(
 async def dispatch_preflight(execution_id, state, workflow):
     """Recheck current owner and current definition; dispatch only frozen work."""
     from core import workflow_endpoints
+    from core.workspace_table_trigger_dispatch import (
+        WORKSPACE_TABLE_TRIGGER_SOURCE,
+        WorkspaceTableTriggerRefusal,
+        preflight_workspace_table_trigger_event,
+    )
     identity = frozen_execution_identity(state.get("input_data"))
     admission = state.get("context", {}).get("_atom_event_admission", {})
     if (any(not identity.get(k) for k in ("user_id", "tenant_id", "workspace_id"))
@@ -176,6 +181,24 @@ async def dispatch_preflight(execution_id, state, workflow):
             raise _PermanentRefusal("scope_mismatch")
         if not _actor_has_run_permission(actor):
             raise _PermanentRefusal(FAILURE_AUTHORIZATION_REVOKED)
+        if admission.get("source") == WORKSPACE_TABLE_TRIGGER_SOURCE:
+            current = _load_current_workflow(db, state["workflow_id"], actor)
+            if current is None:
+                raise _PermanentRefusal(FAILURE_WORKFLOW_NOT_FOUND)
+            try:
+                await preflight_workspace_table_trigger_event(
+                    db,
+                    execution_id=execution_id,
+                    state=state,
+                    admission=admission,
+                    identity=identity,
+                    actor=actor,
+                    workflow=current,
+                )
+            except WorkspaceTableTriggerRefusal as exc:
+                raise _PermanentRefusal(exc.failure_code, exc.detail) from exc
+            await _validate_definition(db, actor, state["workflow_id"], current)
+            return True
         from core.connection_service import ConnectionService
         if ConnectionService.get_scoped_connection_metadata(
                 db, user_id=identity["user_id"], tenant_id=getattr(actor, "tenant_id", None),
@@ -238,6 +261,8 @@ SOURCE_LEASE_BATCH_LIMIT = 25
 SOURCE_LEASE_SOURCE_TIMEOUT_SECONDS = 15.0
 SOURCE_LEASE_INTERVAL_SECONDS = 60.0
 EVENT_POLL_INTERVAL_SECONDS = 2.0
+WORKSPACE_TABLE_TRIGGER_PASS_LIMIT = 25
+WORKSPACE_TABLE_TRIGGER_PASS_TIMEOUT_SECONDS = 5.0
 
 
 def _source_reference(row):
@@ -347,6 +372,24 @@ async def workflow_event_worker_loop():
             if (not _worker_stop.is_set() and _maintenance_task is None
                     and loop.time() >= next_maintenance):
                 _maintenance_task = asyncio.create_task(maintain_source_leases_once(after_id=cursor))
+            # One bounded internal Tables intent pass. Failures are isolated
+            # from both the pending event drain above and the independent
+            # external source maintenance task already scheduled here.
+            try:
+                from core.workspace_table_trigger_dispatch import (
+                    dispatch_workspace_table_trigger_intents_once,
+                )
+                await asyncio.wait_for(
+                    dispatch_workspace_table_trigger_intents_once(
+                        limit=WORKSPACE_TABLE_TRIGGER_PASS_LIMIT),
+                    timeout=WORKSPACE_TABLE_TRIGGER_PASS_TIMEOUT_SECONDS,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning(
+                    'Workspace table trigger dispatch deferred (%s)',
+                    type(exc).__name__)
             try:
                 await asyncio.wait_for(_worker_stop.wait(), timeout=EVENT_POLL_INTERVAL_SECONDS)
             except asyncio.TimeoutError:

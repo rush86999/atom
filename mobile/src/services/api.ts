@@ -14,6 +14,60 @@ import { getApiOrigin } from '../config/backendOrigin';
 // API base URL - resolved once, shared by every REST/socket client.
 const API_BASE_URL = getApiOrigin();
 
+/**
+ * Extract a safe, readable message from an API error detail.
+ * FastAPI validation errors arrive as arrays of typed objects, while other
+ * endpoints may return a typed object or a simple string. Never stringify
+ * arbitrary objects or include validation `input` values.
+ */
+function normalizeApiErrorDetail(detail: unknown): string | null {
+  if (typeof detail === 'string') {
+    return detail.trim() ? detail : null;
+  }
+
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((entry) => {
+        if (typeof entry === 'string') {
+          return entry.trim() ? entry : null;
+        }
+        if (entry && typeof entry === 'object') {
+          const candidate = entry as Record<string, unknown>;
+          for (const key of ['msg', 'message']) {
+            const value = candidate[key];
+            if (typeof value === 'string' && value.trim()) {
+              return value;
+            }
+          }
+        }
+        return null;
+      })
+      .filter((message): message is string => message !== null);
+
+    return messages.length > 0 ? messages.join('; ') : null;
+  }
+
+  if (detail && typeof detail === 'object') {
+    const candidate = detail as Record<string, unknown>;
+    for (const key of ['message', 'msg', 'error']) {
+      const value = candidate[key];
+      if (typeof value === 'string' && value.trim()) {
+        return value;
+      }
+    }
+  }
+
+  return null;
+}
+
+function getApiErrorMessage(error: any): string {
+  const detailMessage = normalizeApiErrorDetail(error?.response?.data?.detail);
+  if (detailMessage) {
+    return detailMessage;
+  }
+  return error?.message || 'Request failed';
+}
+
 class ApiService {
   private client: AxiosInstance;
   private token: string | null = null;
@@ -135,7 +189,7 @@ class ApiService {
     } catch (error: any) {
       return {
         success: false,
-        error: error.response?.data?.detail || error.message || 'Request failed',
+        error: getApiErrorMessage(error),
       };
     }
   }
@@ -150,7 +204,7 @@ class ApiService {
     } catch (error: any) {
       return {
         success: false,
-        error: error.response?.data?.detail || error.message || 'Request failed',
+        error: getApiErrorMessage(error),
       };
     }
   }
@@ -165,7 +219,7 @@ class ApiService {
     } catch (error: any) {
       return {
         success: false,
-        error: error.response?.data?.detail || error.message || 'Request failed',
+        error: getApiErrorMessage(error),
       };
     }
   }
@@ -180,7 +234,7 @@ class ApiService {
     } catch (error: any) {
       return {
         success: false,
-        error: error.response?.data?.detail || error.message || 'Request failed',
+        error: getApiErrorMessage(error),
       };
     }
   }

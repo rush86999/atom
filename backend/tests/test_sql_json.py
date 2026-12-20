@@ -7,7 +7,8 @@ branch now renders:
 
 * SQLite: CASE-guarded ``json_extract`` (corrupt rows skipped, statement
   never aborts) — the original live fix, unchanged.
-* PostgreSQL: ``json_extract_path_text(col, 'a', 'b')`` (JSONB-native).
+* PostgreSQL: ``jsonb_extract_path_text(CAST(col AS JSONB), 'a', 'b')``
+  (``json_extract_path_text`` does not accept a JSONB column on PG 15).
 * Anything else (or a path the dialect cannot express): raises
   ``NotImplementedError`` instead of emitting SQL that only compiles.
 """
@@ -19,6 +20,7 @@ import pytest
 from sqlalchemy import (
     Column, Integer, JSON, MetaData, Table, create_engine, select, text,
 )
+from sqlalchemy.dialects import postgresql as pg_dialect
 from sqlalchemy.orm import Session
 
 os.environ.setdefault("TESTING", "1")
@@ -87,15 +89,19 @@ class TestGeneratedExpressions:
         assert "json_valid" in sql and "json_extract" in sql
         assert "CASE" in sql
 
-    def test_postgresql_form_uses_extract_path_text(self):
+    def test_postgresql_form_uses_jsonb_extract_path_text_with_cast(self):
         from core.models import AgentExecution
 
         db = _FakeDB("postgresql")
         expr = json_field_equals(
             db, AgentExecution.metadata_json, "$.a.b", "v")
-        sql = str(expr.compile(compile_kwargs={"literal_binds": True}))
-        assert "json_extract_path_text" in sql
+        sql = str(expr.compile(
+            dialect=pg_dialect.dialect(),
+            compile_kwargs={"literal_binds": True}))
+        assert "jsonb_extract_path_text(CAST(" in sql
+        assert "AS JSONB)" in sql
         assert "'a'" in sql and "'b'" in sql
+        assert "json_extract_path_text" not in sql  # PG 15 rejects this on JSONB
         assert "json_extract(" not in sql  # the SQLite-only function is gone
         assert "json_valid" not in sql      # no SQLite guard on PG
 

@@ -56,7 +56,9 @@ describe('useCommunicationSearch Hook', () => {
       });
 
       expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('query=' + encodeURIComponent('test query'))
+        expect.stringContaining(
+          '/api/memory/communications/search?query=' + encodeURIComponent('test query')
+        )
       );
     });
 
@@ -259,7 +261,8 @@ describe('useCommunicationSearch Hook', () => {
       expect(result.current.results).toEqual([]);
     });
 
-    test('clears results when API returns success false', async () => {
+    test('surfaces shared error when API returns success false', async () => {
+      const { toast } = require('sonner');
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -275,6 +278,8 @@ describe('useCommunicationSearch Hook', () => {
       });
 
       expect(result.current.results).toEqual([]);
+      expect(result.current.error).toBe('Failed to search historical data');
+      expect(toast.error).toHaveBeenCalledWith('Failed to search historical data');
     });
   });
 
@@ -290,9 +295,10 @@ describe('useCommunicationSearch Hook', () => {
 
       expect(result.current.results).toEqual([]);
       expect(result.current.isSearching).toBe(false);
+      expect(result.current.error).toBe('Error searching historical data');
     });
 
-    test('shows toast error on fetch failure', async () => {
+    test('shows shared toast and error on fetch failure', async () => {
       const { toast } = require('sonner');
       mockFetch.mockRejectedValueOnce(new Error('Network error'));
 
@@ -302,10 +308,11 @@ describe('useCommunicationSearch Hook', () => {
         await result.current.searchMessages('test');
       });
 
-      expect(toast.error).toHaveBeenCalledWith('Error searching messages');
+      expect(toast.error).toHaveBeenCalledWith('Error searching historical data');
+      expect(result.current.error).toBe('Error searching historical data');
     });
 
-    test('shows toast error on API error response', async () => {
+    test('shows shared toast and error on API error response', async () => {
       const { toast } = require('sonner');
       mockFetch.mockResolvedValueOnce({
         ok: false,
@@ -318,7 +325,9 @@ describe('useCommunicationSearch Hook', () => {
         await result.current.searchMessages('test');
       });
 
-      expect(toast.error).toHaveBeenCalledWith('Failed to search messages');
+      expect(toast.error).toHaveBeenCalledWith('Failed to search historical data');
+      expect(result.current.error).toBe('Failed to search historical data');
+      expect(result.current.results).toEqual([]);
     });
 
     test('sets isSearching to false on error', async () => {
@@ -331,11 +340,39 @@ describe('useCommunicationSearch Hook', () => {
       });
 
       expect(result.current.isSearching).toBe(false);
+      expect(result.current.error).toBe('Error searching historical data');
+    });
+
+    test('clears error after a subsequent successful search', async () => {
+      mockFetch
+        .mockRejectedValueOnce(new Error('Network error'))
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            success: true,
+            results: [{ id: 'msg-1', content: 'Recovered', sender: 'test', timestamp: '2026-03-04T10:00:00Z', app_type: 'slack' }],
+          }),
+        });
+
+      const { result } = renderHook(() => useCommunicationSearch());
+
+      await act(async () => {
+        await result.current.searchMessages('failing');
+      });
+      expect(result.current.error).toBe('Error searching historical data');
+
+      await act(async () => {
+        await result.current.searchMessages('recovered');
+      });
+
+      expect(result.current.error).toBeNull();
+      expect(result.current.results).toHaveLength(1);
+      expect(result.current.results[0].content).toBe('Recovered');
     });
   });
 
   describe('5. API URL Construction Tests', () => {
-    test('uses correct endpoint /api/atom/communication/memory/search', async () => {
+    test('uses correct endpoint /api/memory/communications/search without a tag', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({ success: true, results: [] }),
@@ -347,9 +384,11 @@ describe('useCommunicationSearch Hook', () => {
         await result.current.searchMessages('test');
       });
 
+      expect(mockFetch).toHaveBeenCalledTimes(1);
       expect(mockFetch).toHaveBeenCalledWith(
-        '/api/atom/communication/memory/search?query=test&limit=20'
+        '/api/memory/communications/search?query=test&limit=20'
       );
+      expect(mockFetch.mock.calls[0][0]).not.toContain('tag=');
     });
 
     test('encodes query parameter correctly', async () => {
@@ -365,7 +404,7 @@ describe('useCommunicationSearch Hook', () => {
       });
 
       expect(mockFetch).toHaveBeenCalledWith(
-        '/api/atom/communication/memory/search?query=' +
+        '/api/memory/communications/search?query=' +
           encodeURIComponent('test query with spaces') +
           '&limit=20'
       );
@@ -470,6 +509,63 @@ describe('useCommunicationSearch Hook', () => {
 
       expect(result.current.results.length).toBe(1);
       expect(result.current.results[0].content).toBe('New');
+    });
+  });
+
+  describe('7. Clear Search Tests', () => {
+    test('clearSearch resets results and error', async () => {
+      mockFetch.mockRejectedValueOnce(new Error('Network error'));
+
+      const { result } = renderHook(() => useCommunicationSearch());
+
+      await act(async () => {
+        await result.current.searchMessages('test');
+      });
+
+      expect(result.current.error).toBe('Error searching historical data');
+
+      act(() => {
+        result.current.clearSearch();
+      });
+
+      expect(result.current.results).toEqual([]);
+      expect(result.current.error).toBeNull();
+      expect(result.current.isSearching).toBe(false);
+    });
+
+    test('clearSearch resets pending search so a late response is ignored', async () => {
+      let resolveFetch: (value: any) => void;
+      const fetchPromise = new Promise((resolve) => {
+        resolveFetch = resolve;
+      });
+      mockFetch.mockReturnValueOnce(fetchPromise);
+
+      const { result } = renderHook(() => useCommunicationSearch());
+
+      act(() => {
+        result.current.searchMessages('test');
+      });
+      expect(result.current.isSearching).toBe(true);
+
+      act(() => {
+        result.current.clearSearch();
+      });
+      expect(result.current.isSearching).toBe(false);
+
+      await act(async () => {
+        resolveFetch!({
+          ok: true,
+          json: async () => ({
+            success: true,
+            results: [{ id: 'late', content: 'Late', sender: 'test', timestamp: '2026-03-04T10:00:00Z', app_type: 'slack' }],
+          }),
+        });
+        await fetchPromise;
+      });
+
+      expect(result.current.results).toEqual([]);
+      expect(result.current.error).toBeNull();
+      expect(result.current.isSearching).toBe(false);
     });
   });
 });

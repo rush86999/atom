@@ -265,6 +265,23 @@ def mutate_workflows(mutator):
         return value
 
 
+# Internal Tables event workflows are server-owned catalog rows. A node opts
+# into that ownership only through the exact trigger config object below; the
+# marker is persisted separately from the external event-binding version so
+# existing event triggers and ordinary legacy graphs keep their behavior.
+WORKSPACE_TABLE_TRIGGER_CONFIG_KEY = "workspace_table_trigger"
+WORKSPACE_TABLE_BINDING_MARKER = "workspace_table_binding_version"
+_WORKSPACE_TABLE_SCOPE_FIELDS = ("created_by", "tenant_id", "workspace_id")
+_WORKSPACE_TABLE_ROW_EVENT_TYPES = frozenset({
+    "row_created",
+    "row_updated",
+    "row_deleted",
+    "row.created",
+    "row.updated",
+    "row.deleted",
+})
+
+
 class WorkflowNode(BaseModel):
     id: str
     type: str
@@ -295,6 +312,10 @@ class WorkflowDefinition(BaseModel):
     workspace_id: Optional[str] = None
     created_by: Optional[str] = None
     event_binding_version: Optional[int] = None
+    # Server-owned marker for internal Tables event workflows. Public
+    # create/update inputs cannot set or clear it; it is accepted as Any here
+    # only so caller-supplied values can be stripped instead of validated.
+    workspace_table_binding_version: Optional[Any] = None
     # Server-owned cutoffs; editor-supplied activation cannot authorize backfill.
     event_activation: Optional[Dict[str, Any]] = None
     enabled: bool
@@ -719,6 +740,74 @@ def _validate_workflow_dag(workflow: Dict[str, Any]) -> None:
         raise HTTPException(status_code=400, detail=str(e))
 
 
+def _workspace_table_triggers(material: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Validate and return explicitly authored internal Tables trigger nodes.
+
+    Only a trigger node whose config carries the exact
+    ``workspace_table_trigger`` object with a concrete server ``table_id`` and
+    a supported row ``event_type`` qualifies. A malformed declaration is
+    refused instead of being silently downgraded to a legacy graph.
+    """
+    triggers: List[Dict[str, str]] = []
+    nodes = material.get("nodes") if isinstance(material, dict) else None
+    if not isinstance(nodes, list):
+        return triggers
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        config = node.get("config")
+        if (not isinstance(config, dict)
+                or WORKSPACE_TABLE_TRIGGER_CONFIG_KEY not in config):
+            continue
+        node_id = node.get("id")
+        trigger = config.get(WORKSPACE_TABLE_TRIGGER_CONFIG_KEY)
+        if (node.get("type") != "trigger"
+                or not isinstance(node_id, str) or not node_id.strip()
+                or not isinstance(trigger, dict)):
+            raise HTTPException(
+                status_code=400, detail="Invalid workspace table trigger")
+        table_id = trigger.get("table_id")
+        event_type = trigger.get("event_type")
+        if (not isinstance(table_id, str)
+                or not table_id
+                or table_id != table_id.strip()
+                or "*" in table_id or "?" in table_id
+                or not isinstance(event_type, str)
+                or event_type not in _WORKSPACE_TABLE_ROW_EVENT_TYPES):
+            raise HTTPException(
+                status_code=400, detail="Invalid workspace table trigger")
+        triggers.append({
+            "node_id": node_id,
+            "table_id": table_id,
+            "event_type": event_type,
+        })
+    return triggers
+
+
+def _workspace_table_claim_conflict() -> HTTPException:
+    return HTTPException(status_code=409, detail={
+        "error": "workspace_table_trigger_claim_conflict",
+        "message": "A workspace table trigger can only be authored on a newly "
+                   "saved workflow; an existing unscoped workflow cannot be "
+                   "claimed.",
+        "possible_effect": False,
+    })
+
+
+def _preserve_workspace_table_authority(
+    material: Dict[str, Any], baseline: Dict[str, Any],
+) -> None:
+    """Copy server-owned table identity from an already-scoped row."""
+    if not baseline.get(WORKSPACE_TABLE_BINDING_MARKER):
+        return
+    for field in _WORKSPACE_TABLE_SCOPE_FIELDS + (
+            WORKSPACE_TABLE_BINDING_MARKER,):
+        if field in baseline:
+            material[field] = copy.deepcopy(baseline[field])
+        else:
+            material.pop(field, None)
+
+
 # ---------------------------------------------------------------------------
 # Generated-blueprint handoff helpers
 # ---------------------------------------------------------------------------
@@ -738,9 +827,11 @@ def _is_visible_to_user(workflow: Dict[str, Any], user: User) -> bool:
     A row with server-owned deployment metadata is only visible inside its
     recorded tenant/workspace. A row without that metadata is a legacy row:
     it stays visible (A7), and its global catalog limitation is not certified
-    or silently rewritten.
+    or silently rewritten. Rows carrying the dedicated internal Tables
+    binding marker use exact actor/tenant/workspace scope whenever it is set.
     """
-    if workflow.get("event_binding_version") == 1:
+    if (workflow.get("event_binding_version") == 1
+            or workflow.get(WORKSPACE_TABLE_BINDING_MARKER)):
         scope = _caller_scope(user)
         if (workflow.get("created_by") != scope["user_id"]
                 or workflow.get("tenant_id") != scope["tenant_id"]
@@ -1689,8 +1780,13 @@ async def create_workflow(workflow: WorkflowDefinition, user: User = Depends(req
     # GET-only derived hint; never trust a caller-supplied value even if a
     # request model config ever admits extra fields.
     workflow_dict.pop("can_edit", None)
-    for identity_field in ("tenant_id", "workspace_id", "created_by", "event_binding_version", "event_activation"):
+    for identity_field in (
+            "tenant_id", "workspace_id", "created_by",
+            "event_binding_version", "event_activation",
+            WORKSPACE_TABLE_BINDING_MARKER):
         workflow_dict.pop(identity_field, None)
+    table_triggers = _workspace_table_triggers(workflow_dict)
+    has_table_trigger = bool(table_triggers)
     subscriptions_provided = ("event_subscriptions" in workflow.model_fields_set
                               and workflow.event_subscriptions is not None)
     subscriptions = _reconcile_graph_event_subscriptions(
@@ -1722,10 +1818,20 @@ async def create_workflow(workflow: WorkflowDefinition, user: User = Depends(req
                 raise HTTPException(status_code=404, detail="Workflow not found")
             if subscriptions_provided or prior.get("event_binding_version") == 1:
                 raise HTTPException(status_code=409, detail="Use the revision-bound workflow save to change event workflows")
+            if (has_table_trigger
+                    and not prior.get(WORKSPACE_TABLE_BINDING_MARKER)):
+                raise _workspace_table_claim_conflict()
             if not subscriptions_provided:
-                for field in ("event_subscriptions", "tenant_id", "workspace_id", "created_by", "event_binding_version"):
+                for field in (
+                        "event_subscriptions", "tenant_id", "workspace_id",
+                        "created_by", "event_binding_version",
+                        WORKSPACE_TABLE_BINDING_MARKER):
                     if field in prior:
                         workflow_dict[field] = copy.deepcopy(prior[field])
+            # A scoped internal Tables row keeps its server-owned authority
+            # on every same-ID edit, including edits that remove or change
+            # the trigger or attempt to spoof owner fields.
+            _preserve_workspace_table_authority(workflow_dict, prior)
             if isinstance(prior.get("deployment"), dict):
                 workflow_dict["deployment"] = prior["deployment"]
             # A retained same-ID legacy write replaces the editor material but
@@ -1738,6 +1844,14 @@ async def create_workflow(workflow: WorkflowDefinition, user: User = Depends(req
                     prior["corrections"])
             workflows[existing_index] = workflow_dict
         else:
+            if has_table_trigger:
+                scope = _caller_scope(user)
+                workflow_dict.update(
+                    created_by=scope["user_id"],
+                    tenant_id=scope["tenant_id"],
+                    workspace_id=scope["workspace_id"],
+                )
+                workflow_dict[WORKSPACE_TABLE_BINDING_MARKER] = 1
             workflows.append(workflow_dict)
         if workflow_dict.get("event_binding_version") == 1:
             from core.workflow_event_activation import bind_activation
@@ -1906,6 +2020,600 @@ def _commit_structured_workflow_save(
         return {"status": "locked"}
 
 
+# Historical snapshots may be full active-definition material or the older
+# get_workflow_data() envelope (definition fields under metadata). Only these
+# definition fields are restorable; owner, activation, revision, deployment and
+# correction/audit fields always remain with the current active row.
+_SNAPSHOT_DEFINITION_FIELDS = (
+    "name", "description", "version", "nodes", "connections", "triggers",
+    "enabled", "steps", "event_subscriptions",
+)
+
+
+def _snapshot_definition_fields(snapshot: Dict[str, Any]) -> Dict[str, Any]:
+    """Extract restorable definition fields from one historical snapshot."""
+    if not isinstance(snapshot, dict):
+        raise HTTPException(status_code=400, detail="Invalid workflow snapshot")
+    fields: Dict[str, Any] = {}
+    for key in _SNAPSHOT_DEFINITION_FIELDS:
+        if key in snapshot:
+            fields[key] = copy.deepcopy(snapshot[key])
+    metadata = snapshot.get("metadata")
+    if isinstance(metadata, dict):
+        for key in ("name", "description"):
+            if key not in fields and key in metadata:
+                fields[key] = copy.deepcopy(metadata[key])
+        for key in ("nodes", "connections"):
+            if key not in fields and key in metadata:
+                fields[key] = copy.deepcopy(metadata[key])
+    return fields
+
+
+def prepare_event_bound_workflow_restore(
+    snapshot: Dict[str, Any],
+    *,
+    baseline: Dict[str, Any],
+    user: User,
+    db: Session,
+) -> Dict[str, Any]:
+    """Build current-authority active material from a historical snapshot.
+
+    This is the shared event-binding validation path used by active rollback.
+    It reuses the structured save's graph projection, reconciliation and
+    scoped connection binding against the current actor/session. Stored
+    activation metadata from the snapshot is never copied or trusted; the
+    active commit recomputes activation from the current baseline after this
+    validation succeeds.
+    """
+    fields = _snapshot_definition_fields(snapshot)
+    candidate = copy.deepcopy(baseline)
+    for key, value in fields.items():
+        candidate[key] = value
+
+    has_graph = "nodes" in fields and isinstance(fields.get("nodes"), list)
+    graph_nodes = fields.get("nodes") if has_graph else None
+    graph_nonempty = bool(has_graph and graph_nodes)
+    explicit_subscriptions = "event_subscriptions" in fields
+    raw_subscriptions = fields.get("event_subscriptions")
+    if (explicit_subscriptions and raw_subscriptions is not None
+            and not isinstance(raw_subscriptions, list)):
+        raise HTTPException(status_code=400, detail="Invalid event subscription")
+
+    baseline_subscriptions = baseline.get("event_subscriptions")
+    baseline_event_bound = bool(
+        _graph_event_subscriptions(baseline) is not None
+        or baseline.get("event_binding_version") == 1
+        or baseline.get("event_activation") is not None
+        or (isinstance(baseline_subscriptions, list) and baseline_subscriptions)
+    )
+    snapshot_event_metadata = bool(
+        snapshot.get("event_binding_version") not in (None, "")
+        or snapshot.get("event_activation") is not None
+    )
+    if not graph_nonempty and not explicit_subscriptions:
+        if baseline_event_bound or snapshot_event_metadata:
+            raise HTTPException(status_code=409, detail={
+                "error": "event_snapshot_incomplete",
+                "message": (
+                    "the target snapshot does not contain enough event-binding "
+                    "or trigger-graph detail to restore this event-bound "
+                    "workflow safely; no active or historical write was "
+                    "attempted"
+                ),
+                "possible_effect": False,
+            })
+
+    # Never carry activation metadata from the snapshot (or stale current
+    # activation for a now non-event row). bind_activation in the active commit
+    # rebuilds it from the current baseline and current owner scope.
+    candidate.pop("event_activation", None)
+
+    if explicit_subscriptions:
+        if raw_subscriptions is None:
+            # An explicit null means no event subscriptions. Only bind the
+            # empty projection when current authority actually has event state
+            # to clear; ordinary legacy rows keep their existing shape.
+            provided = [] if baseline_event_bound else None
+        else:
+            provided = copy.deepcopy(raw_subscriptions)
+    else:
+        provided = None
+        if (graph_nonempty and baseline_event_bound
+                and _graph_event_subscriptions(candidate) is None):
+            # A complete target graph with no event trigger owns the removal
+            # of the last registration, matching the structured save path.
+            provided = []
+    try:
+        subscriptions = _reconcile_graph_event_subscriptions(
+            candidate, provided, baseline)
+    except HTTPException as exc:
+        derived = _graph_event_subscriptions(candidate)
+        if derived is None or provided is None:
+            raise
+        # A full-row snapshot stores the normalized subscription projection
+        # while the trigger graph stores the raw binding. Accept them only when
+        # both canonicalize to the same shared subscription contract; any real
+        # binding difference still refuses with the reconcile error.
+        try:
+            from dataclasses import asdict
+            from core.workflow_event_admission import _subscription
+
+            def _canonical(items):
+                if not isinstance(items, list):
+                    return None
+                canonical = []
+                for raw in items:
+                    if not isinstance(raw, dict):
+                        return None
+                    subscription = _subscription(raw)
+                    if subscription is None:
+                        return None
+                    canonical.append(asdict(subscription))
+                return canonical
+
+            same_projection = _canonical(provided) == _canonical(derived)
+        except Exception:
+            raise exc
+        if not same_projection:
+            raise exc
+        subscriptions = derived
+    if subscriptions is not None:
+        _bind_event_subscriptions(candidate, subscriptions, user, db)
+    return candidate
+
+
+# ---------------------------------------------------------------------------
+# Active-catalog rollback authority
+# ---------------------------------------------------------------------------
+
+
+def _rollback_snapshot_metadata(snapshot: Dict[str, Any]):
+    """Return the legacy version-projection metadata wrapper, if present."""
+    metadata = snapshot.get("metadata")
+    if isinstance(metadata, dict):
+        return metadata
+    return None
+
+
+def _snapshot_lookup(snapshot: Dict[str, Any], key: str):
+    """Prefer direct row fields, falling back to the legacy projection wrapper."""
+    if key in snapshot:
+        return True, snapshot[key]
+    metadata = _rollback_snapshot_metadata(snapshot)
+    if metadata is not None and key in metadata:
+        return True, metadata[key]
+    return False, None
+
+
+def _steps_are_node_projection(
+    steps: Any, nodes: List[Dict[str, Any]],
+) -> bool:
+    """True when a projection's steps merely mirror its node graph.
+
+    Historical snapshots created by ``get_workflow_data`` synthesize one step
+    per node in insertion order. Storing that synthesized list back would make
+    the graph's canonical topological linearization stale, so it is dropped
+    and re-derived on read instead.
+    """
+    if not isinstance(steps, list) or not isinstance(nodes, list):
+        return False
+    if len(steps) != len(nodes):
+        return False
+    nodes_by_id = {
+        node.get("id"): node for node in nodes if isinstance(node, dict)
+    }
+    if len(nodes_by_id) != len(steps):
+        return False
+    for step in steps:
+        if not isinstance(step, dict):
+            return False
+        node = nodes_by_id.get(step.get("id"))
+        if not isinstance(node, dict):
+            return False
+        config = node.get("config")
+        if not isinstance(config, dict):
+            config = {}
+        if (step.get("name") != node.get("title", node.get("id"))
+                or step.get("service") != config.get("service", "default")
+                or step.get("action") != config.get("action", "default")
+                or step.get("parameters", {}) != config.get("parameters", {})):
+            return False
+    return True
+
+
+def _rollback_snapshot_event_material(snapshot: Dict[str, Any]) -> bool:
+    """Detect event-bound workflow material in a historical snapshot."""
+    if not isinstance(snapshot, dict):
+        return False
+    if snapshot.get("event_binding_version") is not None:
+        return True
+    direct_subscriptions = snapshot.get("event_subscriptions")
+    if isinstance(direct_subscriptions, list) and direct_subscriptions:
+        return True
+    metadata = _rollback_snapshot_metadata(snapshot)
+    if metadata is not None:
+        legacy_subscriptions = metadata.get("event_subscriptions")
+        if isinstance(legacy_subscriptions, list) and legacy_subscriptions:
+            return True
+    nodes = snapshot.get("nodes")
+    if not isinstance(nodes, list) and metadata is not None:
+        nodes = metadata.get("nodes")
+    for node in nodes or []:
+        if not isinstance(node, dict):
+            continue
+        config = node.get("config")
+        if isinstance(config, dict) and "event_subscription" in config:
+            return True
+    return False
+
+
+def rollback_event_authority_conflict(
+    current: Dict[str, Any], snapshot: Dict[str, Any],
+) -> bool:
+    """Detect event-bound material that must use event-binding authority.
+
+    Restoring a graph with registered event triggers requires binding exact
+    current connections/owner scope through the shared event preparation
+    path. The history-first coordinator routes material detected here through
+    that preparation instead of reviving stale bindings or bypassing the
+    admission gate.
+    """
+    if current.get("event_binding_version") == 1:
+        return True
+    if current.get("event_subscriptions"):
+        return True
+    try:
+        if _graph_event_subscriptions(current) is not None:
+            return True
+    except HTTPException:
+        return True
+    return _rollback_snapshot_event_material(snapshot)
+
+
+def _rollback_requires_event_preparation(
+    current: Dict[str, Any], snapshot: Dict[str, Any],
+) -> bool:
+    """True when rollback material carries event state needing preparation."""
+    if current.get("event_activation") is not None:
+        return True
+    if isinstance(snapshot, dict):
+        if snapshot.get("event_activation") is not None:
+            return True
+        if "event_subscriptions" in snapshot:
+            raw_subscriptions = snapshot.get("event_subscriptions")
+            if (raw_subscriptions is not None
+                    and not isinstance(raw_subscriptions, list)):
+                # Malformed historical subscription input is still
+                # event-binding material; shared preparation refuses it
+                # explicitly.
+                return True
+    return rollback_event_authority_conflict(current, snapshot)
+
+
+def _prepare_event_rollback_candidate(
+    current: Dict[str, Any],
+    snapshot: Dict[str, Any],
+    *,
+    user: User,
+    db: Session,
+) -> Dict[str, Any]:
+    """Run shared current-owner event preparation for a rollback candidate.
+
+    Historical subscription material is only input to graph reconciliation
+    and current-owner scope binding; it is never trusted as current authority.
+    The returned candidate carries no snapshot activation metadata and has
+    not been activated yet; the active commit recomputes activation from the
+    current baseline only after this preparation and definition validation
+    succeed.
+    """
+    try:
+        candidate = prepare_event_bound_workflow_restore(
+            snapshot, baseline=current, user=user, db=db)
+    except HTTPException as exc:
+        # Preserve the shared event-validation refusal detail for callers;
+        # the route re-raises marked refusals without rewriting them.
+        try:
+            exc._event_binding_refusal = True
+        except Exception:
+            pass
+        raise
+    candidate.pop("steps_count", None)
+    candidate.pop("can_edit", None)
+    _validate_restored_workflow_definition(candidate)
+    return candidate
+
+
+def _rollback_revision_without_activation(row: Dict[str, Any]) -> str:
+    """Revision of a row with server-owned activation metadata excluded."""
+    material = copy.deepcopy(row)
+    material.pop("event_activation", None)
+    return _workflow_revision(material)
+
+
+_ROLLBACK_DB_UNSET = object()
+
+
+def build_workflow_rollback_candidate(
+    current: Dict[str, Any], snapshot: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Project a historical snapshot onto the current authoritative row.
+
+    Only editor-owned definition material is restored. Identity, scope,
+    deployment bindings, event activation cutoffs, top-level editor-neutral
+    metadata, unknown legacy fields, creation timestamps, revision and the
+    correction audit are preserved from the current row.
+    """
+    if not isinstance(snapshot, dict):
+        raise HTTPException(
+            status_code=422,
+            detail="Target version does not contain a workflow definition",
+        )
+    candidate = copy.deepcopy(current)
+
+    for field in ("name", "description", "version", "enabled", "triggers"):
+        present, value = _snapshot_lookup(snapshot, field)
+        if present and value is not None:
+            candidate[field] = copy.deepcopy(value)
+
+    nodes_present, nodes_value = _snapshot_lookup(snapshot, "nodes")
+    connections_present, connections_value = _snapshot_lookup(
+        snapshot, "connections")
+    if nodes_present and nodes_value is not None:
+        candidate["nodes"] = copy.deepcopy(nodes_value)
+    if connections_present and connections_value is not None:
+        candidate["connections"] = copy.deepcopy(connections_value)
+
+    steps_present, steps_value = _snapshot_lookup(snapshot, "steps")
+    graph_has_content = bool(candidate.get("nodes"))
+    if steps_present:
+        if steps_value is None:
+            if nodes_present:
+                candidate.pop("steps", None)
+        elif isinstance(steps_value, list):
+            if (nodes_present and graph_has_content
+                    and _steps_are_node_projection(
+                        steps_value, candidate.get("nodes") or [])):
+                candidate.pop("steps", None)
+            else:
+                candidate["steps"] = copy.deepcopy(steps_value)
+        else:
+            candidate["steps"] = copy.deepcopy(steps_value)
+    elif nodes_present and graph_has_content:
+        # A graph snapshot without a step projection replaced the graph;
+        # never keep the old definition's cached/stored steps.
+        candidate.pop("steps", None)
+    candidate.pop("steps_count", None)
+    candidate.pop("can_edit", None)
+
+    if "parameters" in snapshot:
+        if snapshot.get("parameters") or "parameters" in current:
+            candidate["parameters"] = copy.deepcopy(
+                snapshot.get("parameters") or {})
+    if "dependencies" in snapshot:
+        if snapshot.get("dependencies") or "dependencies" in current:
+            candidate["dependencies"] = copy.deepcopy(
+                snapshot.get("dependencies"))
+
+    # These are explicitly current-authority material. Even a full-row
+    # historical snapshot cannot rewrite them through rollback.
+    for field in (
+        "id", "workflow_id", "tenant_id", "workspace_id", "created_by",
+        "event_binding_version", "event_activation", "deployment",
+        "metadata", "revision", "corrections", "createdAt", "created_at",
+    ):
+        if field in current:
+            candidate[field] = copy.deepcopy(current[field])
+        else:
+            candidate.pop(field, None)
+    return candidate
+
+
+def _validate_restored_workflow_definition(candidate: Dict[str, Any]) -> None:
+    _validate_workflow_dag(candidate)
+    if candidate.get("enabled"):
+        _validate_required_action_inputs(candidate)
+
+
+def preview_workflow_rollback(
+    current: Dict[str, Any], snapshot: Dict[str, Any],
+    user: Optional[User] = None, db: Optional[Session] = None,
+) -> Dict[str, Any]:
+    """Validate a rollback against the current row without mutating anything.
+
+    Event-bound material is prepared through the shared current-owner
+    validation path when the acting user and database session are supplied.
+    Preparation never activates the candidate; activation belongs to the
+    active commit after validation succeeds.
+    """
+    if _is_canonical_generated_workflow(current):
+        return {"status": "canonical"}
+    current_revision = _workflow_revision(current)
+    event_prepared = False
+    if _rollback_requires_event_preparation(current, snapshot):
+        if user is None:
+            return {"status": "event_bound"}
+        candidate = _prepare_event_rollback_candidate(
+            current, snapshot, user=user, db=db)
+        event_prepared = True
+    else:
+        candidate = build_workflow_rollback_candidate(current, snapshot)
+        _validate_restored_workflow_definition(candidate)
+    if event_prepared:
+        already_current = (
+            _rollback_revision_without_activation(candidate)
+            == _rollback_revision_without_activation(current)
+        )
+    else:
+        already_current = _workflow_revision(candidate) == current_revision
+    if already_current:
+        return {
+            "status": "already_current",
+            "revision": current_revision,
+            "workflow": current,
+        }
+    return {
+        "status": "changes",
+        "current_revision": current_revision,
+        "candidate": candidate,
+    }
+
+
+def workflow_row_has_rollback_operation(
+    row: Optional[Dict[str, Any]], operation_id: str,
+) -> bool:
+    if not row or not operation_id:
+        return False
+    corrections = row.get("corrections")
+    if not isinstance(corrections, list):
+        return False
+    return any(
+        isinstance(record, dict)
+        and record.get("kind") == "rollback"
+        and record.get("operation_id") == operation_id
+        for record in corrections
+    )
+
+
+def commit_workflow_rollback(
+    workflow_id: str,
+    baseline: Dict[str, Any],
+    snapshot: Dict[str, Any],
+    *,
+    user: User,
+    expected_revision: str,
+    actor_id: str,
+    reason: str,
+    target_version: str,
+    history_version: str,
+    operation_id: str,
+    db: Any = _ROLLBACK_DB_UNSET,
+) -> Dict[str, Any]:
+    """Commit one active rollback under the shared catalog RMW.
+
+    No historical write happens here: the caller records history first, then
+    this function performs the single active transition (or refuses without
+    touching the catalog). Event-bound material is revalidated through the
+    shared current-owner event preparation path against the exact row read
+    under the lock, and activation is recomputed from that current baseline
+    only after validation succeeds. The correction record is appended in the
+    same row and atomic replace, carrying the rollback operation identity so
+    retries and post-restart reconciliation can tie the active transition to
+    its history.
+    """
+    committed: Optional[Dict[str, Any]] = None
+
+    def mutator(rows: List[Dict]):
+        nonlocal committed
+        index = next(
+            (i for i, row in enumerate(rows)
+             if row.get('id') == workflow_id
+             or row.get('workflow_id') == workflow_id), -1)
+        if index < 0:
+            return False, {"status": "missing"}
+        current = rows[index]
+        if not _is_visible_to_user(current, user):
+            return False, {"status": "missing"}
+        current_revision = _workflow_revision(current)
+        if current != baseline:
+            return False, {
+                "status": "stale",
+                "current_revision": current_revision,
+            }
+        if expected_revision and current_revision != expected_revision:
+            return False, {
+                "status": "stale",
+                "current_revision": current_revision,
+            }
+        if _is_canonical_generated_workflow(current):
+            return False, {"status": "canonical"}
+        event_prepared = False
+        if _rollback_requires_event_preparation(current, snapshot):
+            if db is _ROLLBACK_DB_UNSET:
+                # No session was supplied, so current-owner connections
+                # cannot be validated; refuse without touching the catalog.
+                return False, {"status": "event_bound"}
+            candidate = _prepare_event_rollback_candidate(
+                current, snapshot, user=user, db=db)
+            event_prepared = True
+        else:
+            candidate = build_workflow_rollback_candidate(current, snapshot)
+            _validate_restored_workflow_definition(candidate)
+        if event_prepared:
+            already_current = (
+                _rollback_revision_without_activation(candidate)
+                == _rollback_revision_without_activation(current)
+            )
+        else:
+            already_current = _workflow_revision(candidate) == current_revision
+        if already_current:
+            return False, {
+                "status": "already_current",
+                "revision": current_revision,
+                "workflow": current,
+            }
+
+        now = datetime.now().isoformat()
+        candidate["updatedAt"] = now
+        if "updated_at" in current:
+            candidate["updated_at"] = now
+        candidate.pop("can_edit", None)
+        if event_prepared and candidate.get("event_binding_version") == 1:
+            # Server-owned activation is recomputed from the current baseline
+            # only after event preparation and definition validation succeed.
+            from core.workflow_event_activation import bind_activation
+            bind_activation(candidate, current)
+        after_revision = _workflow_revision(candidate)
+        record = {
+            "who": str(actor_id or ""),
+            "when": now,
+            "reason": str(reason or ""),
+            "before_revision": current_revision,
+            "after_revision": after_revision,
+            "kind": "rollback",
+            "operation_id": operation_id,
+            "target_version": target_version,
+            "history_version": history_version,
+            "source": "workflow_version_rollback",
+        }
+        history = candidate.get("corrections")
+        history = list(history) if isinstance(history, list) else []
+        history.append(record)
+        candidate["corrections"] = history
+        candidate["revision"] = after_revision
+        rows[index] = candidate
+        committed = {
+            "status": "committed",
+            "workflow": candidate,
+            "revision": after_revision,
+            "before_revision": current_revision,
+            "correction": record,
+            "operation_id": operation_id,
+            "history_version": history_version,
+            "target_version": target_version,
+        }
+        return True, committed
+
+    try:
+        result = mutate_workflows(mutator)
+    except HTTPException:
+        raise
+    except WorkflowStoreUnreadable as exc:
+        logger.error("Workflow rollback refused unreadable catalog: %s", exc)
+        return {"status": "unreadable"}
+    except WorkflowStoreLockError as exc:
+        logger.error("Workflow rollback refused unavailable lock: %s", exc)
+        return {"status": "locked"}
+    except Exception as exc:  # noqa: BLE001 — reconcile; never claim rollback
+        logger.error("Workflow rollback catalog write failed: %s", exc)
+        if committed is not None:
+            result = dict(committed)
+            result["status"] = "write_error"
+            result["error"] = str(exc)
+            return result
+        return {"status": "write_error", "error": str(exc)}
+    return result
+
+
 @router.put("/workflows/{workflow_id}", response_model=WorkflowDefinition)
 async def save_structured_workflow(
     workflow_id: str,
@@ -1973,10 +2681,19 @@ async def save_structured_workflow(
     for field in _EDITOR_OWNED_FIELDS:
         if field in provided:
             modified[field] = copy.deepcopy(provided[field])
+    table_triggers = _workspace_table_triggers(modified)
+    baseline_table_scoped = bool(baseline.get(WORKSPACE_TABLE_BINDING_MARKER))
+    if table_triggers and not baseline_table_scoped:
+        # A legacy row cannot be turned into a scoped Tables workflow by a
+        # revision-bound save; only a newly authored graph gets that identity.
+        raise _workspace_table_claim_conflict()
     subscriptions = _reconcile_graph_event_subscriptions(
         modified, provided.get("event_subscriptions"), baseline)
     if subscriptions is not None:
         _bind_event_subscriptions(modified, subscriptions, user, db)
+    # Preserve the original server-owned identity when an existing Tables row
+    # is edited, even if the trigger was removed or changed in the graph.
+    _preserve_workspace_table_authority(modified, baseline)
     # A graph save clears the cached/derived step projection unless the caller
     # changed steps too, so GET re-linearizes the new nodes instead of
     # returning a stale step list. Step-based rows also carry ``nodes: []`` in
@@ -2532,6 +3249,10 @@ def _commit_workflow_edit(
             return False, {"status": "stale"}
         if _is_canonical_generated_workflow(current):
             return False, {"status": "canonical"}
+        if current.get(WORKSPACE_TABLE_BINDING_MARKER):
+            _preserve_workspace_table_authority(modified, current)
+        elif _workspace_table_triggers(modified):
+            return False, {"status": "claim_conflict"}
         modified.pop("can_edit", None)
         rows[index] = modified
         return True, {"status": "committed"}
@@ -2555,6 +3276,9 @@ def _edit_refusal(response: WorkflowEditResponse, status: str) -> WorkflowEditRe
         "canonical": (
             "Generated workflows keep their canonical design; this editor "
             "does not change execution. Nothing was overwritten."),
+        "claim_conflict": (
+            "A workspace table trigger cannot be added to an existing "
+            "unscoped workflow; nothing was overwritten."),
         "unreadable": (
             "The workflow catalog is unreadable; nothing was overwritten."),
         "locked": (
@@ -2709,6 +3433,8 @@ async def edit_workflow_natural_language(
     workflow = next((w for w in workflows if w.get('id') == workflow_id or w.get('workflow_id') == workflow_id), None)
     if not workflow:
         raise HTTPException(status_code=404, detail="Workflow not found")
+    if not _is_visible_to_user(workflow, user):
+        raise HTTPException(status_code=404, detail="Workflow not found")
     if _is_canonical_generated_workflow(workflow):
         return _edit_refusal(WorkflowEditResponse(
             success=False, message="", modified_workflow=None, changes=[]),
@@ -2720,6 +3446,11 @@ async def edit_workflow_natural_language(
     changes = []
 
     def commit_or_refuse(modified_workflow, message, change_list=None):
+        table_triggers = _workspace_table_triggers(modified_workflow)
+        if (table_triggers
+                and not baseline.get(WORKSPACE_TABLE_BINDING_MARKER)):
+            raise _workspace_table_claim_conflict()
+        _preserve_workspace_table_authority(modified_workflow, baseline)
         commit = _commit_workflow_edit(
             workflow_id, baseline, modified_workflow)
         if commit.get("status") != "committed":
@@ -2804,6 +3535,8 @@ async def edit_workflow_natural_language(
                     change_list=result.changes)
             return result
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error editing workflow with AI: {e}")
         # Fallback to rule-based parsing on error
@@ -2815,6 +3548,8 @@ async def edit_workflow_natural_language(
                     result.modified_workflow, result.message,
                     change_list=result.changes)
             return result
+        except HTTPException:
+            raise
         except Exception as fallback_error:
             logger.error(f"Fallback parsing also failed: {fallback_error}")
             return WorkflowEditResponse(
@@ -4096,11 +4831,19 @@ def _export_event_receipt_contract(row: Any) -> Dict[str, Any]:
             "the frozen workflow snapshot is not digestible",
         )
 
+    from core.workflow_manual_graph_receipt import project_classifier_model_outcomes
+
+    classifier_steps = [
+        step_id for step_id, node in node_by_id.items()
+        if isinstance(config := node.get("config"), dict)
+        and config.get("service") == "ai" and config.get("action") == "classify_text"
+    ]
     return {
         "snapshot_digest": snapshot_digest,
         "triggered_root": root_id,
         "steps": steps,
         "provider_outcomes": _event_provider_outcomes(raw_steps, node_by_id),
+        "model_outcomes": project_classifier_model_outcomes(raw_steps, classifier_steps),
         "branch_decisions": _event_branch_decisions(
             context, connections, node_by_id, raw_steps, root_id),
     }
@@ -4197,6 +4940,8 @@ async def export_execution_result(
         }
         if event_contract["provider_outcomes"]:
             document["provider_outcomes"] = event_contract["provider_outcomes"]
+        if event_contract["model_outcomes"]:
+            document["model_outcomes"] = event_contract["model_outcomes"]
         if event_contract["branch_decisions"]:
             document["branch_decisions"] = event_contract["branch_decisions"]
         return _export_attachment(

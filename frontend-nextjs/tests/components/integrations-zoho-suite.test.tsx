@@ -67,7 +67,7 @@ describe("ZohoIntegrationDetail", () => {
     fireEvent.click(screen.getByTestId("zoho-connect-link"));
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith(
-        expect.stringContaining("/api/v1/auth/oauth/zoho/initiate?format=json"),
+        expect.stringContaining("/api/v1/auth/oauth/zoho/initiate?format=json&prompt=consent"),
         expect.anything(),
       );
     });

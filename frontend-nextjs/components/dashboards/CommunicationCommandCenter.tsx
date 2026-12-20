@@ -35,7 +35,7 @@ export const CommunicationCommandCenter: React.FC = () => {
     // Parallel Pipeline: Live Data Hooks
     const { data: session } = useSession();
     const { messages: liveMessages } = useLiveCommunication();
-    const { results: searchResults, isSearching, searchMessages } = useCommunicationSearch();
+    const { results: searchResults, isSearching, error: searchError, searchMessages, clearSearch } = useCommunicationSearch();
     const { contacts: recentContacts, loading: loadingContacts } = useLiveContacts();
 
     const [stats, setStats] = useState({
@@ -66,6 +66,12 @@ export const CommunicationCommandCenter: React.FC = () => {
         } else {
             setShowSearchResults(false);
         }
+    };
+
+    const handleClearSearch = () => {
+        clearSearch();
+        setSearchQuery('');
+        setShowSearchResults(false);
     };
 
     useEffect(() => onMessage((msg: any) => {
@@ -180,7 +186,7 @@ export const CommunicationCommandCenter: React.FC = () => {
                         />
                         {searchQuery && (
                             <button
-                                onClick={() => { setSearchQuery(''); setShowSearchResults(false); }}
+                                onClick={handleClearSearch}
                                 className="absolute right-3 top-1/2 -translate-y-1/2"
                             >
                                 <X className="w-4 h-4 text-muted-foreground hover:text-gray-900 dark:text-white" />
@@ -197,10 +203,15 @@ export const CommunicationCommandCenter: React.FC = () => {
                 <div className="space-y-4">
                     <div className="flex items-center justify-between">
                         <h2 className="text-xl font-semibold text-gray-900 dark:text-white">Search Results for &quot;{searchQuery}&quot;</h2>
-                        <button onClick={() => setShowSearchResults(false)} className="text-sm text-primary hover:underline">Clear Search</button>
+                        <button onClick={handleClearSearch} className="text-sm text-primary hover:underline">Clear Search</button>
                     </div>
                     {isSearching ? (
                         <div className="flex items-center gap-2 text-muted-foreground"><Clock className="w-4 h-4 animate-spin" /> Searching...</div>
+                    ) : searchError ? (
+                        <div role="alert" className="flex items-center justify-center gap-2 text-center py-12 text-red-500 border border-dashed border-red-500/30 rounded-xl">
+                            <AlertCircle className="w-4 h-4" />
+                            <span>{searchError}</span>
+                        </div>
                     ) : searchResults.length > 0 ? (
                         <div className="grid grid-cols-1 gap-4">
                             {searchResults.map((result: any) => (

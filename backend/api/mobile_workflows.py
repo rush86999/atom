@@ -3,6 +3,7 @@ Mobile Workflow API Endpoints
 Mobile-optimized endpoints for workflow access on mobile devices
 """
 
+import asyncio
 from datetime import datetime, timedelta
 import logging
 from typing import Any, Dict, List, Optional
@@ -14,6 +15,8 @@ from core.base_routes import BaseAPIRouter
 from core.auth import get_current_user, User
 from core.database import get_db
 from core.models import Workflow, WorkflowExecution, WorkflowExecutionLog
+from core.personal_scope import resolve_execution_scope
+from core.workflow_endpoints import _resolve_workflow_steps
 from core.workflow_security import require_workflow_executor
 from core.security_dependencies import require_permission
 from core.rbac_service import Permission
@@ -21,6 +24,21 @@ from core.rbac_service import Permission
 logger = logging.getLogger(__name__)
 
 router = BaseAPIRouter(prefix="/api/mobile/workflows", tags=["mobile-workflows"])
+
+_SYNC_WAIT_TIMEOUT_SECONDS = 300.0
+_SYNC_WAIT_POLL_INTERVAL_SECONDS = 0.1
+_TERMINAL_EXECUTION_STATUSES = frozenset({
+    "completed",
+    "failed",
+    "cancelled",
+    "partial",
+})
+_TERMINAL_EXECUTION_MESSAGES = {
+    "completed": "Workflow completed",
+    "failed": "Workflow failed",
+    "cancelled": "Workflow cancelled",
+    "partial": "Workflow partially completed",
+}
 
 
 # Request/Response Models
@@ -288,7 +306,7 @@ async def get_mobile_workflow_details(
 async def trigger_workflow_mobile(
     request: TriggerRequest,
     background_tasks: BackgroundTasks,
-    user_id: str = Query(..., description="User ID triggering the workflow"),
+    user_id: Optional[str] = Query(None, description="User ID triggering the workflow"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -313,86 +331,59 @@ async def trigger_workflow_mobile(
             )
 
         # R68: critical MCP steps require WORKFLOW_MANAGE — members get 403
-        # before the engine's _run_execution starts.
-        await require_workflow_executor(current_user, workflow_dict.get("steps") or [])
+        # before the engine starts.
+        await require_workflow_executor(current_user, _resolve_workflow_steps(workflow_dict))
 
-        # Create execution record (fields must match the WorkflowExecution
-        # model — this latent route was constructing with non-existent columns).
-        execution = WorkflowExecution(
-            execution_id=f"exec_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}",
-            workflow_id=request.workflow_id,
-            # R68: never trust the spoofable Query user_id — attribute to the caller.
-            user_id=current_user.id,
-            status='running',
-            input_data=str(request.parameters) if request.parameters else None
+        from core.workflow_engine import get_workflow_engine
+
+        engine = get_workflow_engine()
+        # Never trust the spoofable Query user_id — identity comes from the
+        # authenticated caller and is passed through the engine's scope.
+        scope = resolve_execution_scope(current_user)
+
+        execution_id = await engine.start_workflow(
+            workflow_dict,
+            request.parameters,
+            background_tasks=None if request.synchronous else background_tasks,
+            scope=scope,
         )
 
-        db.add(execution)
-        db.commit()
-        db.refresh(execution)
+        if not request.synchronous:
+            logger.info(f"Mobile trigger: workflow={request.workflow_id}, execution={execution_id}")
+            return TriggerResponse(
+                execution_id=execution_id,
+                status="started",
+                message="Workflow execution started",
+                workflow_id=request.workflow_id
+            )
 
-        # Start workflow in background (non-blocking)
-        if request.synchronous:
-            # Run synchronously (wait for completion)
-            import asyncio
+        async def _wait_for_terminal_state() -> str:
+            while True:
+                state = await engine.state_manager.get_execution_state(execution_id)
+                status = str((state or {}).get("status") or "").strip().lower()
+                if status in _TERMINAL_EXECUTION_STATUSES:
+                    return status
+                await asyncio.sleep(_SYNC_WAIT_POLL_INTERVAL_SECONDS)
 
-            from core.workflow_engine import get_workflow_engine
+        try:
+            final_status = await asyncio.wait_for(
+                _wait_for_terminal_state(),
+                timeout=_SYNC_WAIT_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            # Leave workflow cancellation to the dedicated cancel endpoint.
+            return TriggerResponse(
+                execution_id=execution_id,
+                status="timeout",
+                message="Workflow execution timed out",
+                workflow_id=request.workflow_id
+            )
 
-            engine = get_workflow_engine()
-
-            if not workflow_dict:
-                raise router.not_found_error("Workflow", request.workflow_id)
-
-            # Create completion event
-            completion_event = asyncio.Event()
-
-            async def run_with_completion():
-                try:
-                    await engine._run_execution(execution.execution_id, workflow_dict)
-                finally:
-                    completion_event.set()
-
-            # Start execution
-            asyncio.create_task(run_with_completion())
-
-            # Wait for completion (5 min timeout)
-            try:
-                await asyncio.wait_for(completion_event.wait(), timeout=300.0)
-                db.refresh(execution)
-                return TriggerResponse(
-                    execution_id=execution.execution_id,
-                    status="completed" if execution.status == "completed" else execution.status,
-                    message="Workflow completed",
-                    workflow_id=request.workflow_id
-                )
-            except asyncio.TimeoutError:
-                return TriggerResponse(
-                    execution_id=execution.execution_id,
-                    status="timeout",
-                    message="Workflow execution timed out",
-                    workflow_id=request.workflow_id
-                )
-        else:
-            # Run asynchronously using background task
-            from core.workflow_engine import get_workflow_engine
-
-            engine = get_workflow_engine()
-
-            if workflow_dict:
-                background_tasks.add_task(
-                    engine._run_execution,
-                    execution.execution_id,
-                    workflow_dict
-                )
-            else:
-                raise router.not_found_error("Workflow", request.workflow_id)
-
-        logger.info(f"Mobile trigger: workflow={request.workflow_id}, execution={execution.execution_id}")
-
+        logger.info(f"Mobile trigger: workflow={request.workflow_id}, execution={execution_id}")
         return TriggerResponse(
-            execution_id=execution.execution_id,
-            status="started",
-            message="Workflow execution started",
+            execution_id=execution_id,
+            status=final_status,
+            message=_TERMINAL_EXECUTION_MESSAGES.get(final_status, f"Workflow {final_status}"),
             workflow_id=request.workflow_id
         )
 

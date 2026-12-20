@@ -526,6 +526,49 @@ async def create_user(
     if not first_name:
         first_name = data.email.split("@")[0]
 
+    actor = db.query(User).filter(User.id == current_user.id).first()
+    if actor is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    allowed_workspace_ids = set()
+    actor_primary_workspace_id = getattr(actor, "workspace_id", None)
+    if actor_primary_workspace_id:
+        allowed_workspace_ids.add(actor_primary_workspace_id)
+    actor_workspaces = list(getattr(actor, "workspaces", None) or [])
+    for actor_workspace in actor_workspaces:
+        actor_workspace_id = getattr(actor_workspace, "id", None)
+        if actor_workspace_id:
+            allowed_workspace_ids.add(actor_workspace_id)
+
+    requested_workspace_id = (data.workspace_id or "").strip() or None
+    if requested_workspace_id is not None:
+        target_workspace_id = requested_workspace_id
+    else:
+        target_workspace_id = actor_primary_workspace_id
+        if not target_workspace_id and actor_workspaces:
+            target_workspace_id = actor_workspaces[0].id
+
+    workspace = None
+    if target_workspace_id:
+        workspace = db.query(Workspace).filter(Workspace.id == target_workspace_id).first()
+        if workspace is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Workspace not found",
+            )
+        actor_tenant_id = getattr(actor, "tenant_id", None)
+        workspace_tenant_id = getattr(workspace, "tenant_id", None)
+        if actor_tenant_id is not None and workspace_tenant_id != actor_tenant_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot create users in a workspace outside your tenant",
+            )
+        if requested_workspace_id is not None and workspace.id not in allowed_workspace_ids:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot create users in a workspace you do not have access to",
+            )
+
     import uuid as _uuid
 
     user = User(
@@ -537,9 +580,12 @@ async def create_user(
         role=role_value,
         status=UserStatus.ACTIVE.value,
         is_active=True,
-        workspace_id=data.workspace_id,
+        workspace_id=workspace.id if workspace is not None else None,
+        tenant_id=workspace.tenant_id if workspace is not None else None,
     )
     db.add(user)
+    if workspace is not None:
+        user.workspaces.append(workspace)
     db.commit()
     db.refresh(user)
 

@@ -271,24 +271,48 @@ _MS_TENANT = os.getenv("MICROSOFT_TENANT_ID", "common")
 _MS_AUTHORITY = os.getenv(
     "MICROSOFT_AUTHORITY_BASE", "https://login.microsoftonline.com"
 ).rstrip("/")
+_MICROSOFT_DEFAULT_SCOPES = [
+    "https://graph.microsoft.com/Calendars.ReadWrite",
+    "https://graph.microsoft.com/Mail.ReadWrite",
+    # Mail.Send is a SEPARATE Graph permission from Mail.ReadWrite —
+    # without it /me/sendMail returns 403 notAllowed even though the
+    # token can read and draft mail.
+    "https://graph.microsoft.com/Mail.Send",
+    "https://graph.microsoft.com/Files.ReadWrite",
+    "https://graph.microsoft.com/Contacts.Read",
+    "https://graph.microsoft.com/User.Read",
+    "offline_access",
+]
+# MICROSOFT_OAUTH_SCOPES opts a deployment into an explicit grant
+# (comma/space separated, order preserved), e.g. a dedicated app registration
+# limited to "Mail.Read User.Read". Unset keeps the legacy broad defaults.
+# An explicitly blank value is rejected instead of falling back to those
+# defaults: silently widening a least-privilege deployment would be unsafe.
+_microsoft_scopes_env = os.environ.get("MICROSOFT_OAUTH_SCOPES")
+if _microsoft_scopes_env is None:
+    _microsoft_env_scopes = None
+else:
+    _microsoft_env_scopes = [
+        s.strip()
+        for s in _microsoft_scopes_env.replace(",", " ").split()
+        if s.strip()
+    ]
+    if not _microsoft_env_scopes:
+        raise ValueError(
+            "MICROSOFT_OAUTH_SCOPES is set but contains no scopes; "
+            "refusing to fall back to the broad Microsoft defaults"
+        )
 MICROSOFT_OAUTH_CONFIG = OAuthConfig(
     client_id_env="MICROSOFT_CLIENT_ID",
     client_secret_env="MICROSOFT_CLIENT_SECRET",
     redirect_uri_env="MICROSOFT_REDIRECT_URI",
     auth_url=f"{_MS_AUTHORITY}/{_MS_TENANT}/oauth2/v2.0/authorize",
     token_url=f"{_MS_AUTHORITY}/{_MS_TENANT}/oauth2/v2.0/token",
-    scopes=[
-        "https://graph.microsoft.com/Calendars.ReadWrite",
-        "https://graph.microsoft.com/Mail.ReadWrite",
-        # Mail.Send is a SEPARATE Graph permission from Mail.ReadWrite —
-        # without it /me/sendMail returns 403 notAllowed even though the
-        # token can read and draft mail.
-        "https://graph.microsoft.com/Mail.Send",
-        "https://graph.microsoft.com/Files.ReadWrite",
-        "https://graph.microsoft.com/Contacts.Read",
-        "https://graph.microsoft.com/User.Read",
-        "offline_access",
-    ]
+    scopes=(
+        _microsoft_env_scopes
+        if _microsoft_env_scopes is not None
+        else _MICROSOFT_DEFAULT_SCOPES
+    ),
 )
 
 SALESFORCE_OAUTH_CONFIG = OAuthConfig(

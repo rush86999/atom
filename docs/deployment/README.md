@@ -22,18 +22,7 @@ Production deployment, monitoring, and operations guides.
 ## 🚀 Quick Start
 
 ### Docker Deployment
-```bash
-# Clone and setup
-git clone https://github.com/rush86999/atom.git
-cd atom
-cp .env.example .env
-
-# Start with Docker Compose
-docker compose -f docker-compose-personal.yml up -d
-
-# Check health
-curl http://localhost:8001/health/live
-```
+See [Start the Personal configuration](DOCKER_DEPLOYMENT.md#start-the-personal-configuration) for the Personal Compose startup commands. After startup, complete its browser sign-in check: sign in with a test account, open Settings, and reload to confirm Settings remains open under the same account.
 
 ### Cloud Deployment
 - **DigitalOcean**: [1-Click Deploy](https://cloud.digitalocean.com/apps/new?repo=https://github.com/rush86999/atom/tree/main&config=deploy/digitalocean/app.yaml)
@@ -61,12 +50,7 @@ curl http://localhost:8001/health/live
 - **[Troubleshooting](../operations/TROUBLESHOOTING.md)** - Common issues and solutions
 
 ### Rollback Procedure
-```bash
-# Rollback to previous version
-git log --oneline -n 10
-git checkout <previous-commit>
-docker compose -f docker-compose-personal.yml up -d --build
-```
+Follow the [Rollback Procedure](DEPLOYMENT_RUNBOOK.md#rollback-procedure) in the deployment runbook. After restoring, complete [Inspect restored schedules before they run](DOCKER_DEPLOYMENT.md#inspect-restored-schedules-before-they-run) before allowing restored work to execute.
 
 ## 📖 Related Documentation
 

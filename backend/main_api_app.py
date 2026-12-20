@@ -159,6 +159,17 @@ except (ImportError, TypeError) as e:
     sys.exit(1)
 
 try:
+    # Register durable Automation Tables models on the shared Base before
+    # lifespan's create_all / model inspection runs.
+    from core import workspace_table_models as _workspace_table_models  # noqa: F401
+
+    startup_logger.info("✓ core.workspace_table_models imported")
+except (ImportError, TypeError) as e:
+    startup_logger.error(f"✗ Failed to import core.workspace_table_models: {e}")
+    startup_logger.error(traceback.format_exc())
+    sys.exit(1)
+
+try:
     from core import models_registration
 
     startup_logger.info("✓ core.models_registration imported")
@@ -2342,6 +2353,9 @@ app.include_router(user_templates_router)
 # so every /api/boards call from the frontend Kanban page 404'd.
 board_router = safe_import_router("api.board_routes")
 app.include_router(board_router)
+# Durable Automation Tables API (workspace/tenant scoped via authenticated actor).
+workspace_table_router = safe_import_router("api.workspace_table_routes")
+app.include_router(workspace_table_router)
 # Board comments + decompose: the drawers/API clients call these paths, but
 # only the board CRUD router was mounted, so every comment post and every
 # "Decompose" action 404'd. Include the real routers at their declared roots.

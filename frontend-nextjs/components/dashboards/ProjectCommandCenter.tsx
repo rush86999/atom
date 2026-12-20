@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { CheckCircle2, Circle, Clock, Layout, ListTodo, Plus, Search, X, RefreshCw } from 'lucide-react';
+import { CheckCircle2, Circle, Clock, Layout, ListTodo, Plus, Search, X, RefreshCw, AlertCircle } from 'lucide-react';
 import { useRouter } from 'next/router';
 import { toast } from 'sonner';
 import { CommentSection } from '@/components/shared/CommentSection';
@@ -59,7 +59,8 @@ export const ProjectCommandCenter: React.FC = () => {
     // Unified Search
     const [searchQuery, setSearchQuery] = useState('');
     const [showSearchResults, setShowSearchResults] = useState(false);
-    const { results: searchResults, isSearching, searchMemory, clearSearch } = useMemorySearch({ tag: 'project' });
+    const { results: searchResults, isSearching, error, searchError: searchErrorMessage, searchMemory, clearSearch } = useMemorySearch({ tag: 'project' });
+    const searchError = error ?? searchErrorMessage;
 
     // Map unified tasks to component expected format
     const tasks: Task[] = liveTasks.map(t => ({
@@ -259,6 +260,11 @@ export const ProjectCommandCenter: React.FC = () => {
                     </div>
                     {isSearching ? (
                         <div className="flex items-center gap-2 text-muted-foreground"><Clock className="w-4 h-4 animate-spin" /> Searching memory...</div>
+                    ) : searchError ? (
+                        <div role="alert" aria-live="assertive" className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>{searchError}</span>
+                        </div>
                     ) : searchResults.length > 0 ? (
                         <div className="grid grid-cols-1 gap-4">
                             {searchResults.map((result) => (

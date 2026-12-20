@@ -15,6 +15,10 @@ from core.database import Base
 # 2. Import all models to ensure they are registered with the Base
 import core.models
 import core.auto_dev.models
+# User preference store (defines the user_preferences table and its service).
+# Required in every environment, including fresh hosted schemas and tests, so
+# it must stay outside the optional/testing-gated imports below.
+import core.user_preference_service  # noqa: F401
 # Durable Canvas grading run store (the startup worker imports this module).
 # Imported here so the shared Base.metadata sees canvas_grade_runs before the
 # application's startup create_all / metadata consumers run.

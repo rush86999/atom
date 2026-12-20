@@ -170,7 +170,7 @@ export default function ZohoWorkDriveIngestion() {
         // pattern as ZohoIntegrationDetail. A bare navigation 401'd with
         // "Could not validate credentials".
         try {
-            const response = await fetch('/api/v1/auth/oauth/zoho/initiate?format=json', {
+            const response = await fetch('/api/v1/auth/oauth/zoho/initiate?format=json&prompt=consent', {
                 headers: { Authorization: `Bearer ${getAuthToken() || ''}` },
             });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);

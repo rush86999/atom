@@ -22,6 +22,7 @@ from enum import Enum
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
 import sqlite3
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -119,9 +120,77 @@ class WorkflowVersioningSystem:
     - Performance monitoring for version operations
     """
 
-    def __init__(self, db_path: str = "workflow_versions.db"):
-        self.db_path = db_path
+    def __init__(self, db_path: Optional[str] = None):
+        if db_path is None:
+            self.db_path = self._resolve_default_db_path()
+        else:
+            self.db_path = db_path
         self._init_database()
+
+    def _resolve_default_db_path(self) -> str:
+        if os.environ.get("ATOM_WORKFLOW_CATALOG_DIR") is None:
+            return "workflow_versions.db"
+
+        try:
+            from .workflow_catalog_path import workflow_catalog_path
+        except ImportError:
+            from core.workflow_catalog_path import workflow_catalog_path
+
+        configured_db_path = os.path.join(
+            os.path.dirname(workflow_catalog_path()), "workflow_versions.db"
+        )
+        if not os.path.exists(configured_db_path):
+            self._preflight_legacy_history(configured_db_path)
+        return configured_db_path
+
+    def _preflight_legacy_history(self, configured_db_path: str) -> None:
+        legacy_db_path = os.path.abspath("workflow_versions.db")
+        if os.path.realpath(configured_db_path) == os.path.realpath(legacy_db_path):
+            return
+        if not os.path.exists(legacy_db_path):
+            return
+
+        try:
+            has_saved_versions = self._legacy_has_saved_versions(legacy_db_path)
+        except Exception as exc:
+            raise RuntimeError(
+                f"Refusing to initialize empty workflow version storage at "
+                f"{configured_db_path!r}: legacy database at {legacy_db_path!r} "
+                f"cannot be safely read ({exc}). While the legacy database is still "
+                f"available, pre-copy it with SQLite's backup API "
+                f"(sqlite3.Connection.backup), then restart."
+            ) from exc
+
+        if has_saved_versions:
+            raise RuntimeError(
+                f"Refusing to initialize empty workflow version storage at "
+                f"{configured_db_path!r}: legacy database at {legacy_db_path!r} "
+                f"contains saved versions. While the legacy database is still "
+                f"available, pre-copy it with SQLite's backup API "
+                f"(sqlite3.Connection.backup), then restart."
+            )
+
+    @staticmethod
+    def _legacy_has_saved_versions(legacy_db_path: str) -> bool:
+        wal_path = f"{legacy_db_path}-wal"
+        if os.path.getsize(legacy_db_path) == 0 and not (
+            os.path.exists(wal_path) and os.path.getsize(wal_path) > 0
+        ):
+            return False
+
+        uri = Path(legacy_db_path).as_uri() + "?mode=ro"
+        conn = sqlite3.connect(uri, uri=True)
+        try:
+            cursor = conn.cursor()
+            try:
+                cursor.execute("SELECT 1 FROM workflow_versions LIMIT 1")
+            except sqlite3.OperationalError as exc:
+                if "no such table" in str(exc).lower():
+                    return False
+                raise
+            return cursor.fetchone() is not None
+        finally:
+            conn.close()
 
     def _init_database(self):
         """Initialize the version control database"""
@@ -374,7 +443,8 @@ class WorkflowVersioningSystem:
         created_by: str,
         commit_message: str,
         tags: List[str] = None,
-        branch_name: str = "main"
+        branch_name: str = "main",
+        extra_metadata: Optional[Dict[str, Any]] = None,
     ) -> WorkflowVersion:
         """
         Create a new version of a workflow
@@ -469,7 +539,16 @@ class WorkflowVersioningSystem:
             while new_version in taken:
                 new_version = self._bump_version(new_version, VersionType.MINOR)
 
-            # Create version object
+            # Create version object. Extra metadata is opt-in and additive so
+            # history-only callers keep the exact existing metadata contract.
+            version_metadata = {
+                'change_type': change_type.value,
+                'parent_version': latest_version,
+                'auto_bumped': True
+            }
+            if extra_metadata:
+                version_metadata.update(json.loads(json.dumps(
+                    extra_metadata, default=str)))
             workflow_version = WorkflowVersion(
                 workflow_id=workflow_id,
                 version=new_version,
@@ -483,11 +562,7 @@ class WorkflowVersioningSystem:
                 parent_version=latest_version if previous_data else None,
                 branch_name=branch_name,
                 checksum=checksum,
-                metadata={
-                    'change_type': change_type.value,
-                    'parent_version': latest_version,
-                    'auto_bumped': True
-                }
+                metadata=version_metadata
             )
 
             # Insert into database
@@ -653,7 +728,8 @@ class WorkflowVersioningSystem:
         workflow_id: str,
         target_version: str,
         created_by: str,
-        rollback_reason: str
+        rollback_reason: str,
+        extra_metadata: Optional[Dict[str, Any]] = None,
     ) -> WorkflowVersion:
         """
         Rollback a workflow to a previous version
@@ -683,7 +759,8 @@ class WorkflowVersioningSystem:
                 version_type=VersionType.HOTFIX,
                 created_by=created_by,
                 commit_message=rollback_message,
-                tags=rollback_tags
+                tags=rollback_tags,
+                extra_metadata=extra_metadata,
             )
 
             logger.info(f"Rolled back workflow {workflow_id} to version {target_version}")
@@ -692,6 +769,126 @@ class WorkflowVersioningSystem:
         except Exception as e:
             logger.error(f"Error rolling back to version {target_version}: {str(e)}")
             raise
+
+    def update_version_metadata(
+        self,
+        workflow_id: str,
+        version: str,
+        updates: Dict[str, Any],
+    ) -> bool:
+        """Merge additive server bookkeeping into one version's metadata row.
+
+        Used by the active-catalog rollback protocol to record the outcome of
+        the separate active transition after the historical revision exists.
+        Returns False on any storage/read failure; callers must report the
+        unfinalized state instead of assuming the update committed.
+        """
+        conn = None
+        try:
+            conn = sqlite3.connect(self.db_path)
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT metadata FROM workflow_versions
+                WHERE workflow_id = ? AND version = ?
+            """, (workflow_id, version))
+            result = cursor.fetchone()
+            if not result:
+                return False
+            try:
+                metadata = json.loads(result[0]) if result[0] else {}
+            except (TypeError, ValueError):
+                metadata = {}
+            if not isinstance(metadata, dict):
+                metadata = {}
+            metadata.update(json.loads(json.dumps(updates, default=str)))
+            cursor.execute("""
+                UPDATE workflow_versions
+                SET metadata = ?
+                WHERE workflow_id = ? AND version = ?
+            """, (json.dumps(metadata), workflow_id, version))
+            if cursor.rowcount == 0:
+                return False
+            conn.commit()
+            return True
+        except Exception as e:
+            logger.error(
+                f"Error updating metadata for version {version}: {str(e)}")
+            return False
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+    async def list_rollback_versions(
+        self,
+        workflow_id: str,
+        target_version: Optional[str] = None,
+        limit: int = 200,
+    ) -> List[WorkflowVersion]:
+        """List historical rollback revisions carrying rollback-operation metadata.
+
+        Ordered by insert id (newest first), matching create_version/latest
+        semantics even when timestamps tie within one second.
+        """
+        conn = None
+        try:
+            conn = sqlite3.connect(self.db_path)
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT workflow_id, version, version_type, change_type,
+                       created_at, created_by, commit_message, tags,
+                       workflow_data, parent_version, branch_name,
+                       is_active, checksum, metadata
+                FROM workflow_versions
+                WHERE workflow_id = ?
+                ORDER BY id DESC
+                LIMIT ?
+            """, (workflow_id, limit))
+            results = cursor.fetchall()
+        except Exception as e:
+            logger.error(
+                f"Error listing rollback versions for {workflow_id}: {str(e)}")
+            return []
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        versions = []
+        for result in results:
+            try:
+                metadata = json.loads(result[13]) if result[13] else {}
+            except (TypeError, ValueError):
+                metadata = {}
+            if not isinstance(metadata, dict):
+                continue
+            operation = metadata.get("rollback_operation")
+            if not isinstance(operation, dict):
+                continue
+            if (target_version is not None
+                    and str(operation.get("target_version"))
+                    != str(target_version)):
+                continue
+            versions.append(WorkflowVersion(
+                workflow_id=result[0],
+                version=result[1],
+                version_type=VersionType(result[2]),
+                change_type=ChangeType(result[3]),
+                created_at=datetime.fromisoformat(result[4]),
+                created_by=result[5],
+                commit_message=result[6],
+                tags=json.loads(result[7]),
+                workflow_data=json.loads(result[8]),
+                parent_version=result[9],
+                branch_name=result[10],
+                is_active=bool(result[11]),
+                checksum=result[12],
+                metadata=metadata,
+            ))
+        return versions
 
     async def compare_versions(
         self,
@@ -1256,8 +1453,8 @@ class WorkflowVersioningSystem:
 class WorkflowVersionManager:
     """High-level workflow version management interface"""
 
-    def __init__(self):
-        self.versioning_system = WorkflowVersioningSystem()
+    def __init__(self, versioning_system: Optional[WorkflowVersioningSystem] = None):
+        self.versioning_system = versioning_system or WorkflowVersioningSystem()
 
     async def create_workflow_version(
         self,
@@ -1319,15 +1516,23 @@ class WorkflowVersionManager:
         workflow_id: str,
         target_version: str,
         user_id: str,
-        reason: str
+        reason: str,
+        extra_metadata: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """Rollback workflow to a previous version"""
+        """Record a historical rollback revision (existing history contract).
+
+        This method only owns history. When called by the active rollback
+        endpoint, ``extra_metadata`` records the pending active-transition
+        operation; the endpoint updates it once active restore succeeds or
+        truthfully records that active restore did not happen.
+        """
 
         rollback_version = await self.versioning_system.rollback_to_version(
             workflow_id=workflow_id,
             target_version=target_version,
             created_by=user_id,
-            rollback_reason=reason
+            rollback_reason=reason,
+            extra_metadata=extra_metadata,
         )
 
         return {

@@ -32,6 +32,7 @@ mock db. Precision lives in the member/denied assertions (== 403).
 
 import asyncio
 from contextlib import contextmanager
+from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -243,6 +244,44 @@ def _seed_user(db, id, email, role="member"):
     return u
 
 
+def _seed_persisted_tenant(db, tenant_id):
+    """Insert a real Tenant row, filling whichever required columns this
+    schema declares without assuming a single tenant column layout."""
+    from core.models import Tenant
+
+    values = {}
+    for column in Tenant.__table__.columns:
+        if column.name == "id":
+            values[column.name] = tenant_id
+            continue
+        if column.nullable is not False:
+            continue
+        if column.default is not None or column.server_default is not None:
+            continue
+        try:
+            python_type = column.type.python_type
+        except (AttributeError, NotImplementedError):
+            python_type = str
+        if python_type is str:
+            values[column.name] = f"eum-{column.name}"
+        elif python_type is bool:
+            values[column.name] = True
+        elif python_type is int:
+            values[column.name] = 1
+        elif python_type is float:
+            values[column.name] = 1.0
+        elif python_type is datetime:
+            values[column.name] = datetime.utcnow()
+        elif python_type is dict:
+            values[column.name] = {}
+        else:
+            values[column.name] = f"eum-{column.name}"
+    tenant = Tenant(**values)
+    db.add(tenant)
+    db.flush()
+    return tenant
+
+
 @pytest.fixture()
 def eum_env():
     """Real sqlite scratch db with an actor + a target user; TestClient on
@@ -267,6 +306,58 @@ def eum_env():
     app.dependency_overrides[get_db] = lambda: db
     client = TestClient(app, raise_server_exceptions=False)
     return client, db, actor
+
+
+@pytest.fixture()
+def eum_workspace_env():
+    """Real sqlite db with a persisted tenant, workspace, and workspace-admin
+    actor whose primary workspace is that workspace."""
+    from core.enterprise_user_management import router as eum_router
+    from core.models import Workspace, WorkspaceStatus
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+
+    tenant_id = "tenant-eum-1"
+    _seed_persisted_tenant(db, tenant_id)
+    workspace = Workspace(
+        name="EUM Workspace",
+        description="workspace for enterprise user provisioning tests",
+        plan_tier="standard",
+        status=WorkspaceStatus.ACTIVE.value,
+        tenant_id=tenant_id,
+    )
+    db.add(workspace)
+    db.flush()
+    actor = User(
+        id="ws-actor-1",
+        email="ws.actor@example.com",
+        hashed_password="x",
+        first_name="Workspace",
+        last_name="Admin",
+        role=UserRole.WORKSPACE_ADMIN.value,
+        status="active",
+        is_active=True,
+        tenant_id=tenant_id,
+        workspace_id=workspace.id,
+    )
+    db.add(actor)
+    db.flush()
+    actor.workspaces.append(workspace)
+    db.commit()
+
+    workspace_id = workspace.id
+    app = FastAPI()
+    app.include_router(eum_router)
+    app.dependency_overrides[auth_get_current_user] = lambda: actor
+    app.dependency_overrides[get_db] = lambda: db
+    client = TestClient(app, raise_server_exceptions=False)
+    return client, db, actor, workspace_id, tenant_id
 
 
 class TestEnterpriseUserManagementAuthz:
@@ -369,6 +460,82 @@ class TestEnterpriseUserManagementAuthz:
         assert resp.status_code == 200
         names = {r["name"] for r in resp.json()}
         assert names == {r.value for r in UserRole}
+
+
+class TestEnterpriseUserManagementWorkspaceProvisioning:
+    def _assert_created_in_workspace(self, db, email, workspace_id, tenant_id):
+        db.expire_all()
+        created = db.query(User).filter(User.email == email).first()
+        assert created is not None
+        assert created.workspace_id == workspace_id
+        assert created.tenant_id == tenant_id
+        assert workspace_id in {w.id for w in created.workspaces}
+
+    def test_create_user_omitted_workspace_id_uses_actor_workspace(
+        self, eum_workspace_env
+    ):
+        client, db, _, workspace_id, tenant_id = eum_workspace_env
+        resp = client.post(
+            "/api/enterprise/users",
+            json={
+                "email": "default.ws@example.com",
+                "password": "s3cret-password",
+                "full_name": "Default Workspace",
+                "role": "member",
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        self._assert_created_in_workspace(
+            db, "default.ws@example.com", workspace_id, tenant_id
+        )
+
+    def test_create_user_matching_workspace_id_uses_actor_workspace(
+        self, eum_workspace_env
+    ):
+        client, db, _, workspace_id, tenant_id = eum_workspace_env
+        resp = client.post(
+            "/api/enterprise/users",
+            json={
+                "email": "explicit.ws@example.com",
+                "password": "s3cret-password",
+                "full_name": "Explicit Workspace",
+                "role": "member",
+                "workspace_id": workspace_id,
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        self._assert_created_in_workspace(
+            db, "explicit.ws@example.com", workspace_id, tenant_id
+        )
+
+    def test_create_user_rejects_unrelated_workspace(self, eum_workspace_env):
+        from core.models import Workspace, WorkspaceStatus
+
+        client, db, _, _, tenant_id = eum_workspace_env
+        other_workspace = Workspace(
+            name="Other Workspace",
+            description="not the actor's workspace",
+            plan_tier="standard",
+            status=WorkspaceStatus.ACTIVE.value,
+            tenant_id=tenant_id,
+        )
+        db.add(other_workspace)
+        db.commit()
+        resp = client.post(
+            "/api/enterprise/users",
+            json={
+                "email": "foreign.ws@example.com",
+                "password": "s3cret-password",
+                "full_name": "Foreign Workspace",
+                "role": "member",
+                "workspace_id": other_workspace.id,
+            },
+        )
+        assert resp.status_code == 403, resp.text
+        assert (
+            db.query(User).filter(User.email == "foreign.ws@example.com").first()
+            is None
+        )
 
 
 # ============================================================================

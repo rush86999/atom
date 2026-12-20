@@ -220,7 +220,7 @@ def test_discovery_query_uses_existing_json_mechanism_for_both_supported_dialect
         with Session(bind=engine) as db:
             sql=str(_candidate_query(db,actor,'work-canvas').statement.compile(dialect=engine.dialect))
         if dialect=='sqlite':assert 'json_valid' in sql and 'json_extract(' in sql and 'AS JSON' not in sql
-        else:assert 'json_extract_path_text' in sql and 'AS JSON' in sql and 'json_valid' not in sql
+        else:assert 'jsonb_extract_path_text' in sql and 'AS JSON' in sql and 'AS JSONB' in sql and 'json_valid' not in sql
 
 
 def test_pending_finalization_is_unverified_navigation_not_permission_for_a_new_copy(real_env,monkeypatch):

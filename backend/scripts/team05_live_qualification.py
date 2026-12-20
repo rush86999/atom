@@ -680,7 +680,11 @@ def classify_observations(obs: Dict[str, Any]) -> Dict[str, Any]:
     row_states = sorted({str(r.get("state")) for r in rows})
     flag_values = findings.get("flag_values") or {}
 
-    if evidence_complete and green:
+    material_violations = sweep.get("material_violations")
+    material_violation_blocked = bool(material_violations)
+    expected_refusal_reason = "material_violations"
+
+    if evidence_complete and green and not material_violation_blocked:
         expected_keys = sorted(findings.get("expected_flag_keys") or [])
         add("findings.pending_approval_rows",
             "pass" if row_keys == expected_keys else "fail",
@@ -704,6 +708,29 @@ def classify_observations(obs: Dict[str, Any]) -> Dict[str, Any]:
         notifications = set(findings.get("notifications") or [])
         flag("findings.consent_requested_not_assumed",
              notifications == {"approval_needed"}, sorted(notifications))
+    elif evidence_complete and green and material_violation_blocked:
+        # A complete green sweep with material policy violations must refuse
+        # all new escalation. That verified refusal is an honest NEGATIVE,
+        # never qualified; admitting any finding/notification or enabling a
+        # flag, or omitting the expected reason, is a failure.
+        flag("sweep.material_violation_refusal_reason",
+             sweep.get("qualification_reason") == expected_refusal_reason,
+             {"qualification_reason": sweep.get("qualification_reason"),
+              "expected": expected_refusal_reason,
+              "material_violations": material_violations})
+        flag("findings.no_rows_on_material_violations",
+             rows == [], row_keys)
+        pending_view = findings.get("pending_view_count")
+        flag("findings.pending_view_zero_on_material_violations",
+             pending_view is None or pending_view == 0,
+             {"pending_view": pending_view, "rows": len(rows)})
+        notifications = set(findings.get("notifications") or [])
+        flag("findings.no_consent_on_material_violations",
+             not notifications, sorted(notifications))
+        flag("findings.flags_still_off",
+             not flag_values
+             or not any(bool(v) for v in flag_values.values()),
+             flag_values)
     elif sweep.get("ran") is True:
         # Non-certifiable evidence MUST NOT create consent rows or notifications.
         flag("findings.no_rows_on_incomplete_evidence", rows == [], row_keys)
@@ -781,7 +808,7 @@ def classify_observations(obs: Dict[str, Any]) -> Dict[str, Any]:
         and control_states.get(approved) == "applied" \
         and sum(1 for state in control_states.values()
                 if state == "approval") == max(0, len(control_states) - 1)
-    if evidence_complete and green:
+    if evidence_complete and green and not material_violation_blocked:
         # A green, certifiable sweep MUST be matched by a working decision
         # write-back; a regression there is a failure, not a footnote.
         flag("approval_control.ran", control.get("ran") is True,
@@ -814,7 +841,7 @@ def classify_observations(obs: Dict[str, Any]) -> Dict[str, Any]:
     failed = [c for c in checks if c["state"] == "fail"]
     if failed:
         verdict, code = "failed", EXIT_FAILED
-    elif not evidence_complete or not green:
+    elif not evidence_complete or not green or material_violation_blocked:
         verdict, code = "negative", EXIT_NEGATIVE
     else:
         verdict, code = "qualified", EXIT_QUALIFIED
@@ -2350,6 +2377,64 @@ def _self_test() -> int:
     expect("classify: complete green -> qualified",
            qualified["verdict"] == "qualified" and qualified["exit_code"] == 0)
 
+    clean_positive = json.loads(json.dumps(base))
+    clean_positive["sweep"].update(
+        material_violations=[],
+        qualification_reason=None,
+    )
+    result = classify_observations(clean_positive)
+    expect("classify: clean positive -> qualified",
+           result["verdict"] == "qualified"
+           and result["exit_code"] == EXIT_QUALIFIED
+           and not result["failed"])
+
+    blocked = json.loads(json.dumps(base))
+    blocked["sweep"].update(
+        material_violations=[{"rule": "provider_policy"}],
+        qualification_reason="material_violations",
+    )
+    blocked["findings"].update(
+        rows=[], notifications=[], pending_view_count=0,
+        flag_values={"skill_trust": False, "allocator_integrity": False,
+                     "org_privileges": False},
+    )
+    blocked["approval_control"] = {
+        "ran": False,
+        "skip_reason": "no pending rows to decide",
+    }
+    result = classify_observations(blocked)
+    expect("classify: blocked complete green -> negative",
+           result["verdict"] == "negative"
+           and result["exit_code"] == EXIT_NEGATIVE
+           and not result["failed"])
+
+    blocked_missing_reason = json.loads(json.dumps(blocked))
+    blocked_missing_reason["sweep"].pop("qualification_reason", None)
+    result = classify_observations(blocked_missing_reason)
+    expect("classify: material violation without refusal reason -> failed",
+           result["verdict"] == "failed"
+           and result["exit_code"] == EXIT_FAILED
+           and "sweep.material_violation_refusal_reason" in result["failed"])
+
+    improper_finding = json.loads(json.dumps(blocked))
+    improper_finding["findings"]["rows"] = base["findings"]["rows"]
+    improper_finding["findings"]["notifications"] = ["approval_needed"]
+    improper_finding["findings"]["pending_view_count"] = 3
+    result = classify_observations(improper_finding)
+    expect("classify: finding admitted despite blocked sweep -> failed",
+           result["verdict"] == "failed"
+           and result["exit_code"] == EXIT_FAILED
+           and "findings.no_rows_on_material_violations"
+           in result["failed"])
+
+    improper_enable = json.loads(json.dumps(blocked))
+    improper_enable["findings"]["flag_values"]["org_privileges"] = True
+    result = classify_observations(improper_enable)
+    expect("classify: flag enabled despite blocked sweep -> failed",
+           result["verdict"] == "failed"
+           and result["exit_code"] == EXIT_FAILED
+           and "findings.flags_still_off" in result["failed"])
+
     negative = json.loads(json.dumps(base))
     negative["sweep"].update(green=False, evidence_complete=False,
                              invalid_judgments=[{"key": "x"}])
@@ -2863,6 +2948,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         # Secondary read of the loop's own last_run view.
         last_run = dict(getattr(automation, "_last_run", {}) or {})
         sweep_view = dict(last_run.get("sweep") or {})
+        observed_material_violations = sweep_result.get(
+            "material_violations")
+        if not observed_material_violations:
+            observed_material_violations = sweep_view.get(
+                "material_violations", observed_material_violations)
+        observed_qualification_reason = sweep_view.get(
+            "qualification_reason", sweep_result.get("qualification_reason"))
         sweep = {
             "ran": bool(sweep_result.get("ran", sweep_view.get("ran"))),
             "green": bool(sweep_result.get("green", sweep_view.get("green"))),
@@ -2877,6 +2969,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "scores": sweep_result.get("scores"),
             "score_count": len(sweep_result.get("scores") or {}),
             "expected_score_count": seams.expected // 2,
+            # Preserve the production refusal evidence verbatim: observed
+            # material violations (from certify/alignment) and the loop's
+            # qualification_reason (from last_run.sweep).
+            "material_violations": observed_material_violations,
+            "qualification_reason": observed_qualification_reason,
         }
 
         # A fresh engine reads the durable rows.

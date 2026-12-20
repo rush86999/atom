@@ -60,6 +60,17 @@ unmatched path to a person who can split the work. A model can still choose
 the wrong category, so check **Step Results** and keep approval on for
 consequential actions.
 
+### Route a missing field to review
+
+Add a connection to an in-app review step with the condition
+```text
+is_missing(${classify.result.response_model_identity})
+```
+This connection runs when the field is absent or null. An explicit
+`missing` identity status is present and needs its own review condition.
+Use the Step Results to check the category and model before continuing.
+This branch handles missing data regardless of the connector or topic.
+
 ### Run a local workflow-topic benchmark
 
 Start with an installed local model that is loaded with a context window

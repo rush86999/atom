@@ -64,7 +64,8 @@
       "Run Meta approved-material consumption controls",
       "Run explicit workflow event contract upgrade controls",
       "Run complete admitted-agent output recovery controls",
-      "Run tight prompt context budget controls"
+      "Run tight prompt context budget controls",
+      "Run accountant ledger export regressions"
     ],
     "backend-core-extra": [
       "Run admitted governance tier and BPE actor controls",
@@ -211,7 +212,8 @@
       "Run explicit workflow event contract upgrade controls",
       "Run Canvas current-authority and original-receipt contracts",
       "Run complete admitted-agent output recovery controls",
-      "Run tight prompt context budget controls"
+      "Run tight prompt context budget controls",
+      "Run accountant ledger export regressions"
     ],
     "backend-core-extra": [
       "Run admitted governance tier and BPE actor controls",

@@ -1258,18 +1258,30 @@ def _accepted_text_return(
         effective_max_tokens=effective_max_tokens)
     if sink is not None:
         try:
-            from core.llm.graduation_route import validate_served_identity
+            from core.llm.graduation_route import (
+                IDENTITY_VERIFIED,
+                is_concrete_model_build,
+                response_build_identity,
+                validate_served_identity,
+            )
             from core.llm.model_provenance import accepted_transport_call
 
             transport = accepted_transport_call()
             if transport is not None:
+                attribution = {
+                    "served_route": transport["served_route"],
+                    "transport": transport,
+                }
                 verdict = validate_served_identity(
-                    (provider, model),
-                    {
-                        "served_route": transport["served_route"],
-                        "transport": transport,
-                    })
+                    (provider, model), attribution)
                 sink["response_model_identity"] = verdict
+                # Only a verified accepted call's provider echo can supply the
+                # optional build, and only when it is concrete build proof.
+                # Route labels and aliases are never promoted to a build.
+                if verdict == IDENTITY_VERIFIED:
+                    build = response_build_identity(attribution)
+                    if is_concrete_model_build(build):
+                        sink["response_model_build"] = build
         except Exception:  # noqa: BLE001 — identity must never gate generation
             pass
     return text
