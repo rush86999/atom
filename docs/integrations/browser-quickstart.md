@@ -10,7 +10,9 @@ pip install playwright
 playwright install chromium
 ```
 
-2. **Run Database Migration**:
+2. **Run Database Migration**
+
+For a fresh PostgreSQL database, follow the [deployment runbook](../deployment/DEPLOYMENT_RUNBOOK.md#step-2-run-database-migrations) to initialize the schema. For an existing deployment, follow the runbook's upgrade procedure.
 
 ```bash
 alembic upgrade heads

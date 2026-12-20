@@ -9,7 +9,7 @@ This guide provides step-by-step instructions for running the end-to-end tests f
 ### 1. Install Dependencies
 
 ```bash
-cd /Users/rushiparikh/projects/atom/backend
+cd backend
 
 # Install pytest and plugins
 pip install pytest pytest-asyncio pytest-cov pytest-benchmark pytest-xdist
@@ -39,11 +39,12 @@ export ATOM_DATABASE_URL="sqlite:///:memory:"
 
 ## Running Tests
 
+Run the commands below from the `backend` directory opened above.
+
 ### Run All E2E Scenarios
 
 ```bash
-cd /Users/rushiparikh/projects/atom/backend
-PYTHONPATH=/Users/rushiparikh/projects/atom/backend pytest tests/e2e/ -v -m e2e
+PYTHONPATH=. TESTING=1 python -m pytest tests/e2e/ -v -m e2e
 ```
 
 ### Run Individual Scenario
