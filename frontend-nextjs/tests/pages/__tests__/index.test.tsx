@@ -269,7 +269,9 @@ describe("Home landing page (pages/index.tsx)", () => {
     fireEvent.click(screen.getByRole("button", { name: /next/i })); // step 2
     fireEvent.click(screen.getByRole("button", { name: /next/i })); // step 3
 
-    expect(screen.getByText("You're Ready!")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Workspace ready" })
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /start automating/i }));
 
     await waitFor(() =>
