@@ -644,3 +644,7 @@ def test_canvas_prompt_requires_specific_gap_clarifications(
         "record must stay under review.\"]"
         in system)
     assert "`unresolved_requirements`: []." in system
+    assert (
+        "preserve the exact stated values, comparison operators, and "
+        "endpoints; never round or stretch a band to cover a value outside "
+        "it" in system)
