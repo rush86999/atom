@@ -3161,6 +3161,18 @@ class WorkflowEngine:
             return ConditionOutcome.MATCHED  # No condition means always execute
 
         try:
+            condition_text = condition.strip()
+            if condition_text.startswith("is_missing"):
+                match = re.fullmatch(
+                    r"is_missing\(\$\{([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\}\)",
+                    condition_text,
+                )
+                if match is None:
+                    return ConditionOutcome.UNAVAILABLE
+                if self._get_value_from_path(match.group(1), state) is None:
+                    return ConditionOutcome.MATCHED
+                return ConditionOutcome.NOT_MATCHED
+
             # First, replace all variable references with their values
             # We'll build a new expression with values substituted
             expr = condition
