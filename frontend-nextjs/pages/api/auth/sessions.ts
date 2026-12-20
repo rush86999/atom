@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { getServerSession } from 'next-auth';
 import { authOptions } from './[...nextauth]';
+import { resolveConfiguredBackend } from '../../../lib/web-auth-config';
 
 /**
  * WA-075 — Active Sessions proxy.
@@ -18,6 +19,10 @@ const API_BASE_URL =
   'http://127.0.0.1:8000';
 const BACKEND_TIMEOUT_MS = 10_000;
 
+function resolveBackendUrl(): string {
+  return process.env.BACKEND_URL ? resolveConfiguredBackend() : API_BASE_URL;
+}
+
 type BackendResult = { status: number; body: any };
 
 async function callBackend(
@@ -28,7 +33,7 @@ async function callBackend(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), BACKEND_TIMEOUT_MS);
   try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
+    const response = await fetch(`${resolveBackendUrl()}${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${backendToken}`,
