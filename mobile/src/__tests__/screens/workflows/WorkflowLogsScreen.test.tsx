@@ -149,6 +149,42 @@ describe('WorkflowLogsScreen', () => {
       });
     });
 
+    it('renders synthetic log with null level and message without dropping history', async () => {
+      const syntheticLog = {
+        id: 'log-synthetic',
+        level: null,
+        message: null,
+        timestamp: '2024-01-01T10:00:30Z',
+      };
+      getExecutionLogs.mockResolvedValue([...logs, syntheticLog]);
+      getExecutionById.mockResolvedValue(execution);
+
+      render(<WorkflowLogsScreen />);
+
+      await waitFor(() => {
+        expect(getByText('UNKNOWN')).toBeTruthy();
+        expect(getByText('No message')).toBeTruthy();
+        expect(getByText(new Date(syntheticLog.timestamp).toLocaleTimeString())).toBeTruthy();
+        expect(getByText('Showing 4 of 4 logs')).toBeTruthy();
+        expect(getByText('Workflow started')).toBeTruthy();
+        expect(getByText('Step failed')).toBeTruthy();
+      });
+
+      // Null severity is only shown under All, not a specific level filter.
+      fireEvent.press(getByText('Info'));
+      await waitFor(() => {
+        expect(getByText('Workflow started')).toBeTruthy();
+        expect(getByText('Showing 1 of 4 logs')).toBeTruthy();
+        expect(queryByText('UNKNOWN')).toBeNull();
+      });
+
+      fireEvent.press(getByText('All'));
+      await waitFor(() => {
+        expect(getByText('UNKNOWN')).toBeTruthy();
+        expect(getByText('Showing 4 of 4 logs')).toBeTruthy();
+      });
+    });
+
     it('omits metadata section when log has empty metadata', async () => {
       getExecutionLogs.mockResolvedValue([{ ...logs[0], metadata: {} }]);
       getExecutionById.mockResolvedValue(execution);
