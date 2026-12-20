@@ -247,7 +247,10 @@ export async function listGoalRuns(opts?: {
   const res = await fetchJson(`/api/goal-runs${qs.size ? `?${qs.toString()}` : ''}`);
   if (!res.ok) throw new Error(`Failed to load goal runs (${res.status})`);
   const body = await res.json();
-  return (body.runs ?? []).map(runFromRow);
+  if (!Array.isArray(body?.runs)) {
+    throw new Error('Failed to load goal runs: unexpected response format');
+  }
+  return body.runs.map(runFromRow);
 }
 
 export async function getGoalRun(id: string): Promise<GoalRun> {
@@ -268,7 +271,10 @@ export async function listGoals(opts?: {
   const res = await fetchJson(`/api/goals${qs.size ? `?${qs.toString()}` : ''}`);
   if (!res.ok) throw new Error(`Failed to load goals (${res.status})`);
   const body = await res.json();
-  return (body.goals ?? []) as Goal[];
+  if (!Array.isArray(body?.goals)) {
+    throw new Error('Failed to load goals: unexpected response format');
+  }
+  return body.goals as Goal[];
 }
 
 export async function getGoal(id: string): Promise<Goal> {
