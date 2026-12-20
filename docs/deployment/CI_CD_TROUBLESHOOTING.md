@@ -1,5 +1,7 @@
 # CI/CD Troubleshooting Guide
 
+> This February 2026 guide records an earlier CI and deployment design. Check [the current repository workflow](../../.github/workflows/ci.yml) and the run for your commit when troubleshooting a PR. Use the [Docker Compose guide](DOCKER_DEPLOYMENT.md) for the supported self-hosted setup. The Kubernetes examples apply to installations that supply that infrastructure.
+
 **Purpose**: Common CI/CD failures and solutions
 **Last Updated**: 2026-02-20
 **Audience**: DevOps engineers, developers
