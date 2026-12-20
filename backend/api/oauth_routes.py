@@ -71,6 +71,26 @@ _TOKEN_FANOUT: Dict[str, list] = {
     ],
 }
 
+# Alias provider rows are fanned out by their canonical grant. They are
+# implementation detail of that grant, not separate connections: listing
+# exposes the canonical row once, and revoking any alias revokes the family.
+_PROVIDER_ALIASES: Dict[str, str] = {
+    alias: canonical
+    for canonical, aliases in _TOKEN_FANOUT.items()
+    for alias in aliases
+    if alias != canonical
+}
+
+
+def _provider_family(provider: str) -> list:
+    """Return the canonical provider plus all of its fan-out aliases."""
+    if provider in _TOKEN_FANOUT:
+        return list(_TOKEN_FANOUT[provider])
+    canonical = _PROVIDER_ALIASES.get(provider)
+    if canonical:
+        return list(_TOKEN_FANOUT[canonical])
+    return [provider]
+
 
 def _state_hmac_key() -> bytes:
     """HMAC key for signing OAuth state tokens — derived from the JWT secret.
@@ -254,6 +274,12 @@ async def _handle_callback_logic(provider: str, code: str, config: Any, request:
             OAuthToken.client_id == f"{provider}_client"
         ).first()
 
+        # External provider credentials live in IntegrationToken. The legacy
+        # OAuthToken table is tied by FK to the marketplace OAuthClient store,
+        # which has no entry for external provider callbacks (e.g. zoho_client);
+        # inserting a synthetic legacy row fails the FK on commit. Keep updating
+        # a legacy row that already exists for backwards compatibility, but do
+        # not create new ones here.
         if existing_token:
             existing_token.access_token_hash = _access_hash
             if _refresh_hash:
@@ -261,21 +287,8 @@ async def _handle_callback_logic(provider: str, code: str, config: Any, request:
             existing_token.scope = " ".join(scopes) if scopes else ""
             existing_token.access_token_expires_at = expires_at
             existing_token.is_active = True
-        else:
-            new_token = OAuthToken(
-                id=str(uuid.uuid4()),
-                client_id=f"{provider}_client",
-                tenant_id=current_user.tenant_id or "default",
-                user_id=current_user.id,
-                access_token_hash=_access_hash,
-                refresh_token_hash=_refresh_hash,
-                scope=" ".join(scopes) if scopes else "",
-                access_token_expires_at=expires_at,
-                is_active=True
-            )
-            db.add(new_token)
 
-        # Also populate IntegrationToken for services like OutlookService
+        # Populate the external provider credential store used by services.
         try:
             from core.models import IntegrationToken
             from core.privsec.token_encryption import encrypt_token
@@ -381,7 +394,12 @@ async def _handle_callback_logic(provider: str, code: str, config: Any, request:
                         db.add(new_integration)
                         logger.info(f"Created IntegrationToken for provider={p_key}, user={target_uid}")
         except Exception as it_err:
+            # Provider credentials are the real persistence target; failing to
+            # store them must fail the connect and roll back any partial writes,
+            # never commit a half-written/legacy-only success.
+            db.rollback()
             logger.error(f"Failed to populate IntegrationToken record: {it_err}", exc_info=True)
+            raise
 
         db.commit()
 
@@ -454,6 +472,10 @@ async def _handle_callback_logic(provider: str, code: str, config: Any, request:
     except HTTPException:
         raise
     except Exception as e:
+        try:
+            db.rollback()
+        except Exception:
+            pass
         logger.error(f"OAuth callback failed for {provider}: {e}", exc_info=True)
         # R88: keep str(e) server-side — provider/client errors previously
         # flowed to the client in the detail field.
@@ -667,7 +689,7 @@ async def oauth_callback(
 _ZOHO_GRANT_EXPIRY_GRACE_SECONDS = 15 * 60
 
 
-def _zoho_grant_health(db) -> Optional[Dict[str, Any]]:
+def _zoho_grant_health(db, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Live health of the shared Zoho OAuth grant from integration_tokens.
 
     The legacy OAuthToken row only records that a connect once happened
@@ -680,6 +702,9 @@ def _zoho_grant_health(db) -> Optional[Dict[str, Any]]:
     row is fresh the grant works; if EVERY row is expired past the grace
     window the grant is dead and the user must reconnect.
 
+    When ``user_id`` is supplied only that user's rows are considered, so one
+    user's connect/disconnect state never colours another user's list.
+
     Returns None when no zoho-family integration rows exist (connected but
     never synced — the legacy flag is all there is), else
     {"status": "active"|"expired", "expires_at": iso-or-None}.
@@ -687,10 +712,13 @@ def _zoho_grant_health(db) -> Optional[Dict[str, Any]]:
     try:
         from core.models import IntegrationToken
 
-        rows = db.query(IntegrationToken).filter(
+        query = db.query(IntegrationToken).filter(
             IntegrationToken.provider.like("zoho%"),
             IntegrationToken.status == "active",
-        ).all()
+        )
+        if user_id is not None:
+            query = query.filter(IntegrationToken.user_id == user_id)
+        rows = query.all()
         if not rows:
             return None
         newest = None
@@ -719,48 +747,95 @@ async def list_oauth_tokens(
 ):
     """List all connected OAuth integrations for the current user.
 
-    B15: OAuthToken has no provider/status/expires_at/last_used columns. The
-    integration name is stored on client_id as ``{provider}_client`` (see
-    _handle_callback_logic); liveness is is_active; expiry is
-    access_token_expires_at; last-use is last_used_at."""
+    The canonical credential store is IntegrationToken. Legacy OAuthToken rows
+    are still listed (with their original late-bound fields: provider encoded
+    in client_id as ``{provider}_client``, liveness in is_active, expiry in
+    access_token_expires_at, last-use in last_used_at), and a canonical
+    IntegrationToken grant is added when no legacy row already represents that
+    provider. Fan-out alias rows are collapsed into their canonical grant."""
     current_user = await get_current_user(request, db)
-    query = db.query(OAuthToken).filter(OAuthToken.user_id == current_user.id)
-
+    legacy_query = db.query(OAuthToken).filter(
+        OAuthToken.user_id == current_user.id
+    )
     if provider:
-        query = query.filter(OAuthToken.client_id == f"{provider}_client")
+        legacy_query = legacy_query.filter(
+            OAuthToken.client_id == f"{provider}_client"
+        )
+    tokens = legacy_query.all()
 
-    tokens = query.all()
     # One shared Zoho grant backs the whole suite; compute its live health
-    # once (the legacy rows below cannot express "provider refuses").
-    zoho_health = _zoho_grant_health(db)
-    return {
-        "integrations": [
-            {
-                # client_id is stored as "{provider}_client" at callback time.
-                "provider": t.client_id[:-len("_client")] if t.client_id and t.client_id.endswith("_client") else t.client_id,
-                # Zoho: the legacy is_active flag says "connected once and
-                # never disconnected" — it stayed green while every provider
-                # call failed. Override with the live grant health when the
-                # integration rows exist; "expired" keeps the connect button
-                # honest instead of silently claiming Connected.
-                "status": (
-                    (zoho_health or {}).get("status")
-                    if (t.is_active and t.client_id and t.client_id.startswith("zoho"))
-                    else ("active" if t.is_active else "revoked")
-                ),
-                "expires_at": (
-                    (zoho_health or {}).get("expires_at")
-                    if (t.is_active and t.client_id and t.client_id.startswith("zoho") and zoho_health)
-                    else (t.access_token_expires_at.isoformat() if t.access_token_expires_at else None)
-                ),
-                "last_used": t.last_used_at.isoformat() if t.last_used_at else None,
-                # Consent grant scope — lets the UI detect missing permissions
-                # (e.g. Mail.Send added to the request after the token was
-                # minted; refreshes never expand scopes).
-                "scope": getattr(t, "scope", "") or "",
-            } for t in tokens
-        ]
-    }
+    # once per user (legacy rows cannot express "provider refuses"). Never
+    # fall back to an unscoped query: that would let another user's fresh
+    # grant mask this user's expired or revoked status.
+    zoho_health = _zoho_grant_health(db, user_id=current_user.id)
+
+    integrations = []
+    legacy_providers = set()
+    for t in tokens:
+        t_provider = (
+            t.client_id[:-len("_client")]
+            if t.client_id and t.client_id.endswith("_client")
+            else t.client_id
+        )
+        legacy_providers.add(t_provider)
+        integrations.append({
+            # client_id is stored as "{provider}_client" at callback time.
+            "provider": t_provider,
+            # Zoho: the legacy is_active flag says "connected once and
+            # never disconnected" — it stayed green while every provider
+            # call failed. Override with the live grant health when the
+            # integration rows exist; "expired" keeps the connect button
+            # honest instead of silently claiming Connected.
+            "status": (
+                (zoho_health or {}).get("status")
+                if (t.is_active and t.client_id and t.client_id.startswith("zoho"))
+                else ("active" if t.is_active else "revoked")
+            ),
+            "expires_at": (
+                (zoho_health or {}).get("expires_at")
+                if (t.is_active and t.client_id and t.client_id.startswith("zoho") and zoho_health)
+                else (t.access_token_expires_at.isoformat() if t.access_token_expires_at else None)
+            ),
+            "last_used": t.last_used_at.isoformat() if t.last_used_at else None,
+            # Consent grant scope — lets the UI detect missing permissions
+            # (e.g. Mail.Send added to the request after the token was
+            # minted; refreshes never expand scopes).
+            "scope": getattr(t, "scope", "") or "",
+        })
+
+    integration_query = db.query(IntegrationToken).filter(
+        IntegrationToken.user_id == current_user.id,
+        ~IntegrationToken.provider.in_(list(_PROVIDER_ALIASES.keys())),
+    )
+    if provider:
+        integration_query = integration_query.filter(
+            IntegrationToken.provider == provider
+        )
+    for row in integration_query.all():
+        row_provider = row.provider
+        if row_provider in legacy_providers:
+            continue
+        is_active = row.status == "active"
+        row_expires_at = getattr(row, "expires_at", None)
+        is_zoho = bool(
+            is_active and row_provider and row_provider.startswith("zoho")
+        )
+        if is_zoho and zoho_health:
+            status = zoho_health.get("status")
+            expires_at = zoho_health.get("expires_at")
+        else:
+            status = "active" if is_active else (row.status or "revoked")
+            expires_at = row_expires_at.isoformat() if row_expires_at else None
+        last_used_at = getattr(row, "last_used_at", None)
+        integrations.append({
+            "provider": row_provider,
+            "status": status,
+            "expires_at": expires_at,
+            "last_used": last_used_at.isoformat() if last_used_at else None,
+            "scope": getattr(row, "scope", "") or "",
+        })
+
+    return {"integrations": integrations}
 
 @router.delete("/tokens/{provider}")
 async def revoke_oauth_token(
@@ -771,32 +846,35 @@ async def revoke_oauth_token(
 ):
     """Revoke an OAuth integration.
 
-    B15: OAuthToken has no provider/status columns. Filter on client_id
-    (stored as ``{provider}_client``); revocation sets is_active=False."""
+    The legacy OAuthToken row (if one exists) is deactivated and every
+    IntegrationToken row in this user's provider family (canonical + aliases)
+    is marked revoked. A canonical IntegrationToken-only grant — with no
+    legacy row — is still revocable; only when neither store has a row for
+    this user is it a 404."""
     current_user = await get_current_user(request, db)
-    token = db.query(OAuthToken).filter(
+    provider_keys = _provider_family(provider)
+    client_ids = [f"{p}_client" for p in provider_keys]
+
+    legacy_tokens = db.query(OAuthToken).filter(
         OAuthToken.user_id == current_user.id,
-        OAuthToken.client_id == f"{provider}_client"
-    ).first()
-
-    if not token:
-        raise HTTPException(status_code=404, detail=f"No integration found for {provider}")
-
-    token.is_active = False
+        OAuthToken.client_id.in_(client_ids),
+    ).all()
+    for token in legacy_tokens:
+        token.is_active = False
 
     # Propagate to the IntegrationToken rows the services actually read:
     # /api/integrations/connection-status and every data route resolve
     # credentials from these, not from the legacy OAuthToken page above.
     # Skipping this left the hub showing "connected" — and every data route
-    # working — after the user disconnected the integration.
-    if provider in _TOKEN_FANOUT:
-        provider_keys = _TOKEN_FANOUT[provider]
-    else:
-        provider_keys = [provider]
-    db.query(IntegrationToken).filter(
+    # working — after the user disconnected the integration. Scope by user_id
+    # and cover the whole alias family so no alias survives a disconnect.
+    integration_updates = db.query(IntegrationToken).filter(
         IntegrationToken.user_id == current_user.id,
         IntegrationToken.provider.in_(provider_keys),
     ).update({IntegrationToken.status: "revoked"}, synchronize_session=False)
+
+    if not legacy_tokens and not integration_updates:
+        raise HTTPException(status_code=404, detail=f"No integration found for {provider}")
 
     db.commit()
     return {"status": "success", "message": f"Revoked {provider} integration"}
