@@ -905,7 +905,8 @@ export default function ApprovalsPage() {
         }
         return;
       }
-      const body = await res.json().catch(() => null);
+      const body: { recheck?: { status?: string } } | null =
+        await res.json().catch((): null => null);
       setNotice(decision === "recheck" ? recheckNotice(body?.recheck) : "Run stopped.");
       load();
     } catch (e) {
