@@ -190,7 +190,7 @@ const MarketingDashboard: React.FC = () => {
                                         </div>
                                     </div>
                                 ))}
-                                {!summary?.high_intent_leads?.length && !loading && (
+                                {!summary?.high_intent_leads?.length && !loading && !loadError && (
                                     <p className="text-center py-8 text-gray-500 dark:text-gray-400">No high-intent leads detected yet.</p>
                                 )}
                             </CardContent>
