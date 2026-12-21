@@ -16,6 +16,7 @@ from core.assignment_quote import (
     _parse_quote_component_overlap_answer,
     _quote_calculate,
     _quote_component_overlap_decision,
+    validate_quote_component_overlap_answer,
 )
 
 
@@ -536,3 +537,264 @@ def test_overlap_included_and_separate_recalculate_once(monkeypatch):
                 "40.00", "USD")
         again = asyncio.run(_quote_calculate(inputs, resolved_context))
         assert again["value"] == total
+
+
+def _patch_manual_quote_terms(monkeypatch):
+    def fake_validate(
+            receipt, currency, freight, tax, validation_context=None, *,
+            gross_margin=None, freight_guidance_out=None):
+        if freight_guidance_out is not None:
+            freight_guidance_out["refs"] = []
+        return receipt
+
+    monkeypatch.setattr(
+        assignment_quote, "_validate_term_receipt", fake_validate)
+    monkeypatch.setattr(
+        assignment_quote, "_reviewed_freight_guidance",
+        lambda refs, amount, currency: None)
+
+
+def _manual_catalog_fixture(
+        monkeypatch, *, cells=None, freight="40",
+        schema=None, row=None, include_proof=True):
+    _patch_manual_quote_terms(monkeypatch)
+    monkeypatch.setattr(
+        assignment_quote, "_apply_verified_price_lookup",
+        lambda inputs, context: [_line_item()])
+    proof = _proof_for_freight(cells or {
+        "A2": 100,
+        "B2": "=20+20",
+        "C2": "=SUM(A2,SUM(B2:B2))",
+    })
+    schema = schema or ["Item", "Freight", "Price"]
+    row = row or {
+        "__sheet_row": 2,
+        "Item": "SKU1",
+        "Freight": 40,
+        "Price": 140,
+    }
+    source_result = _source_result(proof, schema, row)
+    source_result.update({
+        "truncated": False,
+        "coverage": {"complete": True},
+        "matched_count": 1,
+    })
+    if not include_proof:
+        source_result.pop("formula_proof", None)
+    price_lookup = {
+        "item_column": "Item",
+        "price_column": "Price",
+        "resource_id": "res-1",
+        "source_version": "rev-1",
+        "confirmed_price_currency": "USD",
+    }
+    source_binding = {
+        "resource_id": "res-1",
+        "source_version": "rev-1",
+        "sheet": "Sheet1",
+    }
+    tax = {"basis": "rate", "rate": "0.1"}
+    assignment = {
+        "assignment_id": "asg-manual",
+        "steps": [
+            {
+                "step_id": "source",
+                "adapter": "dataset.read",
+                "status": "applied",
+                "result": source_result,
+            },
+            {
+                "step_id": "quote-total",
+                "adapter": "quote.calculate",
+                "status": "pending",
+                "inputs": {
+                    "line_items": [_line_item()],
+                    "currency": "USD",
+                    "freight": freight,
+                    "tax": tax,
+                    "term_receipt": {"marker": "manual-receipt"},
+                    "price_lookup": price_lookup,
+                    "source_binding": source_binding,
+                },
+            },
+        ],
+    }
+    step = assignment["steps"][1]
+    context = {
+        "run_id": "run-1",
+        "assignment_id": "asg-manual",
+        "assignment": assignment,
+        "step": step,
+        "provenance": {
+            "started_from": "employee_objective",
+            "requester_id": "alice",
+        },
+        "task_revision": {"authorization": "approved"},
+    }
+    inputs = {
+        "line_items": [_line_item()],
+        "currency": "USD",
+        "freight": freight,
+        "tax": tax,
+        "term_receipt": {"marker": "manual-receipt"},
+        "price_lookup": price_lookup,
+        "source_binding": source_binding,
+    }
+    return context, inputs
+
+
+def test_manual_catalog_freight_overlap_requires_business_decision(monkeypatch):
+    context, inputs = _manual_catalog_fixture(monkeypatch)
+    with pytest.raises(NeedsContext) as caught:
+        asyncio.run(_quote_calculate(inputs, context))
+    gap = caught.value.gap
+    assert gap["concept"] == "quote_component_overlap"
+    assert gap["kind"] == "business_decision"
+    binding = gap["inputs"]["quote_component_overlap"]
+    assert binding["price_cell"] == "Sheet1!C2"
+    assert binding["freight_cell"] == "Sheet1!B2"
+    assert binding["price_status"] == "dependent"
+    assert binding["amount"] == "40.00"
+    assert binding["currency"] == "USD"
+    assert binding["source_step_id"] == "source"
+    assert binding["resource_id"] == "res-1"
+    assert binding["workbook_revision"] == "rev-1"
+    assert binding["lesson_id"] == ""
+    assert binding["lesson_revision"] == ""
+    assert binding["freight_status"] == ""
+    assert "include" in gap["question"].lower()
+    assert "separate" in gap["question"].lower()
+
+
+def test_manual_catalog_overlap_choice_recalculates_and_binds(monkeypatch):
+    context, inputs = _manual_catalog_fixture(monkeypatch)
+    with pytest.raises(NeedsContext) as caught:
+        asyncio.run(_quote_calculate(inputs, context))
+    gap = caught.value.gap
+    binding = gap["inputs"]["quote_component_overlap"]
+    record = {"assignment": context["assignment"], "run_id": "run-1"}
+    for choice, freight, total, added in (
+            ("included", "0.00", "154.00", "0.00"),
+            ("separate", "40.00", "194.00", "40.00")):
+        resolved_context = dict(context)
+        resolved_context["resolved_gaps"] = [{
+            "status": "resolved",
+            "concept": "quote_component_overlap",
+            "step_id": "quote-total",
+            "question_id": "q-manual-overlap",
+            "resolution": f"{choice} [by alice]",
+            "resolution_value": choice,
+            "resolved_by": "alice",
+            "inputs": gap["inputs"],
+        }]
+        result = asyncio.run(_quote_calculate(inputs, resolved_context))
+        receipt = result["calculation_receipt"]
+        assert receipt["freight"] == freight
+        assert receipt["subtotal"] == "140.00"
+        assert receipt["total"] == total
+        assert result["term_receipt"] == {"marker": "manual-receipt"}
+        assert "source_refs" not in result["term_receipt"]
+        guidance = result["freight_guidance_receipt"]
+        assert guidance["decision"] == choice
+        assert guidance["actor"] == "alice"
+        assert guidance["lesson_id"] == ""
+        assert guidance["lesson_revision"] == ""
+        assert guidance["original_amount"] == "40.00"
+        assert guidance["amount_added"] == added
+        assert guidance["price_cell"] == "Sheet1!C2"
+        assert guidance["freight_cell"] == "Sheet1!B2"
+        assert validate_quote_component_overlap_answer(
+            record, gap, context["step"], choice, "run-1") == choice
+        stale_gap = {
+            "inputs": dict(gap["inputs"], quote_component_overlap=dict(
+                binding, amount="41.00")),
+        }
+        with pytest.raises(QuoteInputError):
+            validate_quote_component_overlap_answer(
+                record, stale_gap, context["step"], choice, "run-1")
+
+
+def test_manual_catalog_overlap_does_not_infer_from_equal_amount(monkeypatch):
+    context, inputs = _manual_catalog_fixture(
+        monkeypatch,
+        cells={"A2": 100, "B2": "=20+20", "C2": "=SUM(A2,B2)"},
+        freight="55",
+        row={
+            "__sheet_row": 2,
+            "Item": "SKU1",
+            "Freight": 40,
+            "Price": 140,
+        },
+    )
+    with pytest.raises(NeedsContext) as caught:
+        asyncio.run(_quote_calculate(inputs, context))
+    gap = caught.value.gap
+    binding = gap["inputs"]["quote_component_overlap"]
+    assert binding["amount"] == "55.00"
+    assert binding["price_status"] == "dependent"
+    resolved_context = dict(context)
+    resolved_context["resolved_gaps"] = [{
+        "status": "resolved",
+        "concept": "quote_component_overlap",
+        "step_id": "quote-total",
+        "question_id": "q-manual-55",
+        "resolution": "separate [by alice]",
+        "resolution_value": "separate",
+        "resolved_by": "alice",
+        "inputs": gap["inputs"],
+    }]
+    result = asyncio.run(_quote_calculate(inputs, resolved_context))
+    assert result["calculation_receipt"]["freight"] == "55.00"
+    assert result["calculation_receipt"]["total"] == "209.00"
+
+
+def test_manual_catalog_arbitrary_dependent_column_is_not_flagged(monkeypatch):
+    context, inputs = _manual_catalog_fixture(
+        monkeypatch,
+        cells={
+            "A2": 100,
+            "B2": "=20+20",
+            "C2": "=B2",
+            "D2": 140,
+        },
+        schema=["Item", "Freight", "Charge", "Price"],
+        row={
+            "__sheet_row": 2,
+            "Item": "SKU1",
+            "Freight": 40,
+            "Charge": 40,
+            "Price": 140,
+        },
+    )
+    result = asyncio.run(_quote_calculate(inputs, context))
+    assert result["calculation_receipt"]["freight"] == "40.00"
+    assert result["calculation_receipt"]["total"] == "194.00"
+    assert "freight_guidance_receipt" not in result
+
+
+def test_manual_catalog_independent_price_with_proof_still_quotes(monkeypatch):
+    context, inputs = _manual_catalog_fixture(
+        monkeypatch,
+        cells={"A2": 100, "B2": "=20+20", "C2": 140},
+    )
+    result = asyncio.run(_quote_calculate(inputs, context))
+    assert result["calculation_receipt"]["freight"] == "40.00"
+    assert result["calculation_receipt"]["total"] == "194.00"
+    assert "freight_guidance_receipt" not in result
+
+
+def test_manual_catalog_zero_freight_with_dependent_price_still_quotes(monkeypatch):
+    context, inputs = _manual_catalog_fixture(monkeypatch, freight="0")
+    result = asyncio.run(_quote_calculate(inputs, context))
+    assert result["calculation_receipt"]["freight"] == "0.00"
+    assert result["calculation_receipt"]["total"] == "154.00"
+    assert "freight_guidance_receipt" not in result
+
+
+def test_manual_catalog_without_selected_formula_still_quotes(monkeypatch):
+    context, inputs = _manual_catalog_fixture(
+        monkeypatch, include_proof=False)
+    result = asyncio.run(_quote_calculate(inputs, context))
+    assert result["calculation_receipt"]["freight"] == "40.00"
+    assert result["calculation_receipt"]["total"] == "194.00"
+    assert "freight_guidance_receipt" not in result
