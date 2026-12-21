@@ -232,6 +232,129 @@ function isStaleTeachingPointError(error: unknown): boolean {
     && /\bstale\b|409|changed since/i.test(candidate.message);
 }
 
+// Stable serialization used to compare a point captured when an edit/withdraw
+// opened with the point in the latest refresh. Positional ids such as log:0
+// carry no revision, so their content/identity snapshot is what detects a
+// different lesson occupying the same slot.
+function canonicalPointValue(value: unknown): string {
+  if (value === undefined) return "undefined";
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "undefined";
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalPointValue(item)).join(",")}]`;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record)
+    .filter((key) => record[key] !== undefined)
+    .sort();
+  return `{${keys
+    .map((key) => `${JSON.stringify(key)}:${canonicalPointValue(record[key])}`)
+    .join(",")}}`;
+}
+
+function teachingPointFingerprint(point: TeachingPoint): string {
+  return canonicalPointValue(point);
+}
+
+function snapshotTeachingPoint(point: TeachingPoint): TeachingPoint {
+  try {
+    return JSON.parse(JSON.stringify(point)) as TeachingPoint;
+  } catch {
+    return { ...point };
+  }
+}
+
+type PointOrigin = {
+  id: string;
+  revision: number | undefined;
+  fingerprint: string;
+  point: TeachingPoint;
+};
+
+type PointOriginState =
+  | { status: "ok"; current: TeachingPoint }
+  | { status: "changed"; current: TeachingPoint }
+  | { status: "missing" };
+
+function createPointOrigin(point: TeachingPoint): PointOrigin {
+  return {
+    id: point.id,
+    revision: pointExpectedRevision(point),
+    fingerprint: teachingPointFingerprint(point),
+    point: snapshotTeachingPoint(point),
+  };
+}
+
+function inspectPointOrigin(
+  origin: PointOrigin,
+  points: TeachingPoint[] | undefined
+): PointOriginState {
+  const current = (points ?? []).find((point) => point.id === origin.id);
+  if (!current) return { status: "missing" };
+  if (
+    teachingPointFingerprint(current) !== origin.fingerprint
+    || pointExpectedRevision(current) !== origin.revision
+  ) {
+    return { status: "changed", current };
+  }
+  return { status: "ok", current };
+}
+
+function pointEditDraftCopyText(
+  draft: { text: string; topic: string },
+  formatDraft: PointFormatDraft,
+  originalPoint: TeachingPoint,
+  reason: string
+): string {
+  const parts: string[] = [];
+  if (draft.text) parts.push(draft.text);
+  if (originalPoint.source !== "observation") {
+    const originalTopic = originalPoint.topic === "general" ? "" : originalPoint.topic;
+    if (draft.topic.trim() && draft.topic.trim() !== originalTopic.trim()) {
+      parts.push(`Topic: ${draft.topic.trim()}`);
+    }
+    const originalSpec =
+      originalPoint.format_spec
+      && typeof originalPoint.format_spec === "object"
+      && !Array.isArray(originalPoint.format_spec)
+        ? (originalPoint.format_spec as Record<string, unknown>)
+        : {};
+    for (const key of pointFormatKeys(originalPoint)) {
+      if (pointFormatValueUnchanged(key, formatDraft[key], originalSpec[key])) continue;
+      const value = formatDraft[key].trim();
+      if (value) parts.push(`${POINT_FORMAT_LABELS[key]}: ${value}`);
+    }
+  }
+  if (reason.trim()) parts.push(`Reason: ${reason.trim()}`);
+  return parts.join("\n");
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to the legacy copy path when the Clipboard API rejects.
+  }
+  if (typeof document === "undefined") return false;
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.select();
+    const copied = typeof document.execCommand === "function"
+      && document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return copied;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Training panel for the canvas page — the supervisor (or any teacher)
  * trains the agent ON the canvas they are co-editing:
@@ -353,6 +476,13 @@ export function TrainingPanel({
   // and a distinct confirm step so a stray click never removes a lesson.
   const [withdrawPointId, setWithdrawPointId] = useState<string | null>(null);
   const [withdrawReason, setWithdrawReason] = useState("");
+  // The point (identity + revision + content) captured when the editor or
+  // withdrawal opened. Refreshes compare against this snapshot so a save never
+  // silently retargets guidance another mentor already changed.
+  const [editOrigin, setEditOrigin] = useState<PointOrigin | null>(null);
+  const [withdrawOrigin, setWithdrawOrigin] = useState<PointOrigin | null>(null);
+  const [editCopyFeedback, setEditCopyFeedback] = useState<"idle" | "copied" | "failed">("idle");
+  const [withdrawCopyFeedback, setWithdrawCopyFeedback] = useState<"idle" | "copied" | "failed">("idle");
 
   const load = useCallback(async () => {
     setError(null);
@@ -394,6 +524,18 @@ export function TrainingPanel({
   const agent = ctx?.agent ?? null;
   const agentId = agent?.id ?? null;
   const isSupervisor = ctx?.viewer_is_supervisor ?? false;
+  const editOriginState = editOrigin
+    ? inspectPointOrigin(editOrigin, ctx?.teaching_points)
+    : null;
+  const editConflict = editOriginState && editOriginState.status !== "ok"
+    ? editOriginState
+    : null;
+  const withdrawOriginState = withdrawOrigin
+    ? inspectPointOrigin(withdrawOrigin, ctx?.teaching_points)
+    : null;
+  const withdrawConflict = withdrawOriginState && withdrawOriginState.status !== "ok"
+    ? withdrawOriginState
+    : null;
 
   const loadTeachingHistory = useCallback(async (targetAgentId: string) => {
     if (historyAgentRef.current !== null && historyAgentRef.current !== targetAgentId) return;
@@ -429,10 +571,14 @@ export function TrainingPanel({
     setHistoryLoading(false);
     setHistoryOpen(false);
     setEditingPointId(null);
+    setEditOrigin(null);
+    setEditCopyFeedback("idle");
     setPointDraft({ text: "", topic: "" });
     setPointFormatDraft({ ...EMPTY_POINT_FORMAT_DRAFT });
     setPointReason("");
     setWithdrawPointId(null);
+    setWithdrawOrigin(null);
+    setWithdrawCopyFeedback("idle");
     setWithdrawReason("");
   }, [agentId]);
 
@@ -578,7 +724,11 @@ export function TrainingPanel({
   // alternative is teaching around a bad rule forever.
   const startPointEdit = (point: TeachingPoint) => {
     setEditingPointId(point.id);
+    setEditOrigin(createPointOrigin(point));
+    setEditCopyFeedback("idle");
     setWithdrawPointId(null);
+    setWithdrawOrigin(null);
+    setWithdrawCopyFeedback("idle");
     setWithdrawReason("");
     setPointDraft({
       text: point.text,
@@ -595,6 +745,8 @@ export function TrainingPanel({
 
   const cancelPointEdit = () => {
     setEditingPointId(null);
+    setEditOrigin(null);
+    setEditCopyFeedback("idle");
     setPointDraft({ text: "", topic: "" });
     setPointFormatDraft({ ...EMPTY_POINT_FORMAT_DRAFT });
     setPointReason("");
@@ -602,6 +754,8 @@ export function TrainingPanel({
 
   const startWithdrawPoint = (point: TeachingPoint) => {
     setWithdrawPointId(point.id);
+    setWithdrawOrigin(createPointOrigin(point));
+    setWithdrawCopyFeedback("idle");
     setWithdrawReason("");
     setError(null);
     setNotice(null);
@@ -609,20 +763,23 @@ export function TrainingPanel({
 
   const cancelWithdrawPoint = () => {
     setWithdrawPointId(null);
+    setWithdrawOrigin(null);
+    setWithdrawCopyFeedback("idle");
     setWithdrawReason("");
   };
 
   const handleSavePointEdit = async () => {
-    if (!agent || !editingPointId) return;
+    if (!agent || !editingPointId || !editOrigin || editOrigin.id !== editingPointId) return;
+    if (editConflict || pointBusy) return;
     const text = pointDraft.text.trim();
     if (!text) return;
-    const point = (ctx?.teaching_points ?? []).find((p) => p.id === editingPointId);
-    const isReviewedFormula = point?.reviewed_formula === true;
+    const point = editOrigin.point;
+    const isReviewedFormula = point.reviewed_formula === true;
     // An observation's "topic" is its classification (human_correction IS
     // standing guidance) — text is the only editable field there.
-    const topic = point && point.source !== "observation" ? pointDraft.topic.trim() : "";
+    const topic = point.source !== "observation" ? pointDraft.topic.trim() : "";
     const format: { spec?: Record<string, unknown>; error?: string } =
-      point && point.source !== "observation"
+      point.source !== "observation"
         ? pointFormatPatch(pointFormatDraft, point.format_spec)
         : {};
     if (format.error) {
@@ -630,12 +787,14 @@ export function TrainingPanel({
       return;
     }
     const reason = pointReason.trim();
-    const revision = pointExpectedRevision(point);
+    // Always submit the revision captured when the editor opened, never the
+    // one from a later refresh (which may belong to another mentor's update).
+    const revision = editOrigin.revision;
     setPointBusy(true);
     setError(null);
     setNotice(null);
     try {
-      await updateTeachingPoint(agent.id, editingPointId, {
+      await updateTeachingPoint(agent.id, editOrigin.id, {
         text,
         ...(topic ? { topic } : {}),
         // Only changed keys: the backend merges this partial spec, so unknown
@@ -667,10 +826,14 @@ export function TrainingPanel({
     }
   };
 
-  const handleWithdrawPoint = async (point: TeachingPoint) => {
-    if (!agent || withdrawPointId !== point.id) return;
+  const handleWithdrawPoint = async () => {
+    if (!agent || !withdrawOrigin || withdrawPointId !== withdrawOrigin.id) return;
+    if (withdrawConflict || pointBusy) return;
+    const targetPointId = withdrawOrigin.id;
     const reason = withdrawReason.trim();
-    const revision = pointExpectedRevision(point);
+    // Preserve the revision captured when withdrawal opened, not the refreshed
+    // point's revision.
+    const revision = withdrawOrigin.revision;
     const options: { reason?: string; expected_revision?: number } = {};
     if (reason) options.reason = reason;
     if (revision !== undefined) options.expected_revision = revision;
@@ -679,12 +842,12 @@ export function TrainingPanel({
     setNotice(null);
     try {
       if (Object.keys(options).length > 0) {
-        await deleteTeachingPoint(agent.id, point.id, options);
+        await deleteTeachingPoint(agent.id, targetPointId, options);
       } else {
-        await deleteTeachingPoint(agent.id, point.id);
+        await deleteTeachingPoint(agent.id, targetPointId);
       }
       setNotice("Teaching point removed.");
-      if (editingPointId === point.id) cancelPointEdit();
+      if (editingPointId === targetPointId) cancelPointEdit();
       cancelWithdrawPoint();
       await load();
       await refreshTeachingHistoryIfLoaded(agent.id);
@@ -920,6 +1083,296 @@ export function TrainingPanel({
   const assessmentNextAction = assessment?.next_action?.next_action
     || assessment?.message
     || null;
+
+  const editConflictText = editConflict
+    ? editConflict.status === "changed"
+      ? "This teaching point changed after you opened it. Saving against the original revision is blocked so you do not overwrite the other mentor's update. Copy your draft, then reopen the latest version."
+      : "This teaching point is missing after refresh. Saving is blocked so you do not write against a removed lesson. Copy your draft before closing this editor."
+    : null;
+  const withdrawConflictText = withdrawConflict
+    ? withdrawConflict.status === "changed"
+      ? "This teaching point changed after you opened the withdrawal. Confirming against the original revision is blocked so you do not remove the other mentor's update. Copy your draft before reopening the latest version."
+      : "This teaching point is missing after refresh. Withdrawal is blocked. Copy your draft before closing this panel."
+    : null;
+
+  const handleCopyEditDraft = async () => {
+    if (!editOrigin) return;
+    const copied = await copyTextToClipboard(
+      pointEditDraftCopyText(pointDraft, pointFormatDraft, editOrigin.point, pointReason)
+    );
+    setEditCopyFeedback(copied ? "copied" : "failed");
+  };
+
+  const handleCopyWithdrawDraft = async () => {
+    const copied = await copyTextToClipboard(withdrawReason);
+    setWithdrawCopyFeedback(copied ? "copied" : "failed");
+  };
+
+  const reopenPointEdit = () => {
+    if (editOriginState?.status === "changed") {
+      startPointEdit(editOriginState.current);
+    }
+  };
+
+  const reopenWithdrawPoint = () => {
+    if (withdrawOriginState?.status === "changed") {
+      startWithdrawPoint(withdrawOriginState.current);
+    }
+  };
+
+  const renderPointEditor = (point: TeachingPoint) => (
+    <div className="space-y-1.5 pt-1" data-testid="teaching-point-editor">
+      {editConflict && (
+        <div
+          className="min-w-0 space-y-1.5 rounded border border-amber-300 dark:border-amber-700 bg-amber-50/70 dark:bg-amber-900/20 p-1.5"
+          data-testid="teaching-point-edit-conflict"
+        >
+          <p
+            role="alert"
+            className="text-[11px] font-medium text-amber-800 dark:text-amber-300 break-words"
+            data-testid="teaching-point-conflict-message"
+          >
+            {editConflictText}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 text-[11px]"
+              onClick={() => void handleCopyEditDraft()}
+              data-testid="teaching-point-copy-draft"
+            >
+              Copy draft
+            </Button>
+            {editOriginState?.status === "changed" && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-6 text-[11px]"
+                onClick={reopenPointEdit}
+                data-testid="teaching-point-reopen"
+              >
+                Reopen latest
+              </Button>
+            )}
+          </div>
+          {editCopyFeedback === "copied" && (
+            <p
+              className="text-[10px] text-green-700 dark:text-green-400 break-words"
+              aria-live="polite"
+              data-testid="teaching-point-copy-status"
+            >
+              Draft copied to clipboard.
+            </p>
+          )}
+          {editCopyFeedback === "failed" && (
+            <p
+              className="text-[10px] text-red-700 dark:text-red-400 break-words"
+              aria-live="polite"
+              data-testid="teaching-point-copy-status"
+            >
+              Could not copy draft. Copy it manually before reopening.
+            </p>
+          )}
+        </div>
+      )}
+      <textarea
+        value={pointDraft.text}
+        onChange={(e) => setPointDraft((d) => ({ ...d, text: e.target.value }))}
+        rows={3}
+        className="w-full border rounded-md px-2 py-1 text-[11px] bg-background"
+        aria-label="Teaching point text"
+        data-testid="teaching-point-text-input"
+      />
+      {point.source !== "observation" && (
+        <Input
+          value={pointDraft.topic}
+          onChange={(e) => setPointDraft((d) => ({ ...d, topic: e.target.value }))}
+          placeholder="Topic (optional)"
+          className="h-7 text-xs"
+          aria-label="Teaching point topic"
+          data-testid="teaching-point-topic-input"
+        />
+      )}
+      {point.source !== "observation" && pointFormatKeys(point).length > 0 && (
+        <div
+          className="space-y-1 rounded border bg-muted/20 p-1.5"
+          data-testid="teaching-point-format-editor"
+        >
+          <p className="text-[10px] font-medium">Applied format</p>
+          <div className="grid grid-cols-2 gap-1">
+            {pointFormatKeys(point).map((key) => (
+              <label
+                key={key}
+                htmlFor={`teaching-point-${key}`}
+                className="text-[10px] text-muted-foreground"
+              >
+                {POINT_FORMAT_LABELS[key]}
+                <Input
+                  id={`teaching-point-${key}`}
+                  value={pointFormatDraft[key]}
+                  onChange={(e) =>
+                    setPointFormatDraft((draft) => {
+                      const next: PointFormatDraft = { ...draft };
+                      next[key] = e.target.value;
+                      return next;
+                    })
+                  }
+                  placeholder={POINT_FORMAT_PLACEHOLDERS[key]}
+                  inputMode={key === "font_size" ? "numeric" : undefined}
+                  className="mt-0.5 h-7 text-xs"
+                  aria-label={POINT_FORMAT_ARIA_LABELS[key]}
+                  aria-invalid={
+                    key === "font_size"
+                    && !!pointFormatDraft.font_size.trim()
+                    && (!/^\d+$/.test(pointFormatDraft.font_size.trim())
+                      || Number(pointFormatDraft.font_size.trim()) < 8
+                      || Number(pointFormatDraft.font_size.trim()) > 32)
+                  }
+                  data-testid={`teaching-point-${key}`}
+                />
+              </label>
+            ))}
+          </div>
+          <p className="text-[10px] text-muted-foreground">
+            Editing the text alone does not change the applied format. Format
+            changes apply to future work.
+          </p>
+        </div>
+      )}
+      <Input
+        value={pointReason}
+        onChange={(e) => setPointReason(e.target.value)}
+        placeholder="Reason for correction (optional)"
+        maxLength={500}
+        className="h-7 text-xs"
+        aria-label="Correction reason (optional)"
+        data-testid="teaching-point-reason-input"
+      />
+      <div className="flex gap-1.5">
+        <Button
+          size="sm"
+          className="h-6 text-[11px]"
+          onClick={handleSavePointEdit}
+          disabled={pointBusy || Boolean(editConflict) || !pointDraft.text.trim()}
+          data-testid="teaching-point-save"
+        >
+          {pointBusy ? "Saving…" : "Save"}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 text-[11px]"
+          onClick={cancelPointEdit}
+          disabled={pointBusy}
+          data-testid="teaching-point-cancel"
+        >
+          Cancel
+        </Button>
+      </div>
+      <p className="text-[10px] text-muted-foreground">
+        Corrections explain what should change for future work.
+      </p>
+    </div>
+  );
+
+  const renderWithdrawPanel = () => (
+    <div
+      className="mt-1 min-w-0 space-y-1.5 rounded border border-red-300 dark:border-red-700 bg-red-50/70 dark:bg-red-900/20 p-1.5"
+      data-testid="teaching-point-withdraw-panel"
+    >
+      <p className="text-[11px] font-medium text-red-800 dark:text-red-300 break-words">
+        Withdraw this teaching point?
+      </p>
+      <p className="text-[10px] text-muted-foreground break-words">
+        {agent?.name ?? "This agent"} stops using it from the next turn on. The withdrawal stays in teaching history for supervisors.
+      </p>
+      {withdrawConflict && (
+        <div
+          className="min-w-0 space-y-1.5 rounded border border-amber-300 dark:border-amber-700 bg-amber-50/70 dark:bg-amber-900/20 p-1.5"
+          data-testid="teaching-point-withdraw-conflict"
+        >
+          <p
+            role="alert"
+            className="text-[11px] font-medium text-amber-800 dark:text-amber-300 break-words"
+            data-testid="teaching-point-conflict-message"
+          >
+            {withdrawConflictText}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 text-[11px]"
+              onClick={() => void handleCopyWithdrawDraft()}
+              data-testid="teaching-point-withdraw-copy-draft"
+            >
+              Copy draft
+            </Button>
+            {withdrawOriginState?.status === "changed" && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-6 text-[11px]"
+                onClick={reopenWithdrawPoint}
+                data-testid="teaching-point-withdraw-reopen"
+              >
+                Reopen latest
+              </Button>
+            )}
+          </div>
+          {withdrawCopyFeedback === "copied" && (
+            <p
+              className="text-[10px] text-green-700 dark:text-green-400 break-words"
+              aria-live="polite"
+              data-testid="teaching-point-withdraw-copy-status"
+            >
+              Draft copied to clipboard.
+            </p>
+          )}
+          {withdrawCopyFeedback === "failed" && (
+            <p
+              className="text-[10px] text-red-700 dark:text-red-400 break-words"
+              aria-live="polite"
+              data-testid="teaching-point-withdraw-copy-status"
+            >
+              Could not copy draft. Copy the reason manually before reopening.
+            </p>
+          )}
+        </div>
+      )}
+      <Input
+        value={withdrawReason}
+        onChange={(e) => setWithdrawReason(e.target.value)}
+        placeholder="Reason for withdrawal (optional)"
+        maxLength={500}
+        className="h-7 text-xs bg-background"
+        aria-label="Withdrawal reason (optional)"
+        data-testid="teaching-point-withdraw-reason-input"
+      />
+      <div className="flex flex-wrap gap-1.5">
+        <Button
+          size="sm"
+          className="h-6 text-[11px] bg-red-600 hover:bg-red-500 text-white"
+          onClick={() => void handleWithdrawPoint()}
+          disabled={pointBusy || Boolean(withdrawConflict)}
+          data-testid="teaching-point-withdraw-confirm"
+        >
+          {pointBusy ? "Withdrawing…" : "Confirm withdrawal"}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 text-[11px]"
+          onClick={cancelWithdrawPoint}
+          disabled={pointBusy}
+          data-testid="teaching-point-withdraw-cancel"
+        >
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="flex-1 overflow-y-auto p-3 space-y-4 text-sm" data-testid="training-panel">
@@ -1348,7 +1801,7 @@ export function TrainingPanel({
 
           {/* Teaching points — the journal of everything the hire was given:
               mentor lessons (the Teach form above) and absorbed observations. */}
-          {agent && ((ctx?.teaching_points?.length ?? 0) > 0 || isSupervisor) && (
+          {agent && ((ctx?.teaching_points?.length ?? 0) > 0 || isSupervisor || editingPointId !== null || withdrawPointId !== null) && (
             <div className="border rounded-lg p-2.5 space-y-2 min-w-0" data-testid="teaching-points-section">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <p className="text-xs font-medium">Teaching points</p>
@@ -1553,50 +2006,8 @@ export function TrainingPanel({
                       </button>
                     )}
                   </div>
-                  {isSupervisor && withdrawPointId === tp.id && (
-                    <div
-                      className="mt-1 min-w-0 space-y-1.5 rounded border border-red-300 dark:border-red-700 bg-red-50/70 dark:bg-red-900/20 p-1.5"
-                      data-testid="teaching-point-withdraw-panel"
-                    >
-                      <p className="text-[11px] font-medium text-red-800 dark:text-red-300 break-words">
-                        Withdraw this teaching point?
-                      </p>
-                      <p className="text-[10px] text-muted-foreground break-words">
-                        {agent.name ?? "This agent"} stops using it from the next turn on. The withdrawal stays in teaching history for supervisors.
-                      </p>
-                      <Input
-                        value={withdrawReason}
-                        onChange={(e) => setWithdrawReason(e.target.value)}
-                        placeholder="Reason for withdrawal (optional)"
-                        maxLength={500}
-                        className="h-7 text-xs bg-background"
-                        aria-label="Withdrawal reason (optional)"
-                        data-testid="teaching-point-withdraw-reason-input"
-                      />
-                      <div className="flex flex-wrap gap-1.5">
-                        <Button
-                          size="sm"
-                          className="h-6 text-[11px] bg-red-600 hover:bg-red-500 text-white"
-                          onClick={() => handleWithdrawPoint(tp)}
-                          disabled={pointBusy}
-                          data-testid="teaching-point-withdraw-confirm"
-                        >
-                          {pointBusy ? "Withdrawing…" : "Confirm withdrawal"}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 text-[11px]"
-                          onClick={cancelWithdrawPoint}
-                          disabled={pointBusy}
-                          data-testid="teaching-point-withdraw-cancel"
-                        >
-                          Cancel
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                  {editingPointId === tp.id && tp.reviewed_formula && (
+                  {isSupervisor && withdrawPointId === tp.id && renderWithdrawPanel()}
+                  {editingPointId === tp.id && (editOrigin?.point ?? tp).reviewed_formula && (
                     <p
                       className="text-[10px] text-amber-700 dark:text-amber-400 break-words"
                       data-testid="teaching-point-formula-warning"
@@ -1659,105 +2070,7 @@ export function TrainingPanel({
                     </div>
                   ) : null}
                   {editingPointId === tp.id ? (
-                    <div className="space-y-1.5 pt-1" data-testid="teaching-point-editor">
-                      <textarea
-                        value={pointDraft.text}
-                        onChange={(e) => setPointDraft((d) => ({ ...d, text: e.target.value }))}
-                        rows={3}
-                        className="w-full border rounded-md px-2 py-1 text-[11px] bg-background"
-                        aria-label="Teaching point text"
-                        data-testid="teaching-point-text-input"
-                      />
-                      {tp.source !== "observation" && (
-                        <Input
-                          value={pointDraft.topic}
-                          onChange={(e) => setPointDraft((d) => ({ ...d, topic: e.target.value }))}
-                          placeholder="Topic (optional)"
-                          className="h-7 text-xs"
-                          aria-label="Teaching point topic"
-                          data-testid="teaching-point-topic-input"
-                        />
-                      )}
-                      {tp.source !== "observation" && pointFormatKeys(tp).length > 0 && (
-                        <div
-                          className="space-y-1 rounded border bg-muted/20 p-1.5"
-                          data-testid="teaching-point-format-editor"
-                        >
-                          <p className="text-[10px] font-medium">Applied format</p>
-                          <div className="grid grid-cols-2 gap-1">
-                            {pointFormatKeys(tp).map((key) => (
-                              <label
-                                key={key}
-                                htmlFor={`teaching-point-${key}`}
-                                className="text-[10px] text-muted-foreground"
-                              >
-                                {POINT_FORMAT_LABELS[key]}
-                                <Input
-                                  id={`teaching-point-${key}`}
-                                  value={pointFormatDraft[key]}
-                                  onChange={(e) =>
-                                    setPointFormatDraft((draft) => {
-                                      const next: PointFormatDraft = { ...draft };
-                                      next[key] = e.target.value;
-                                      return next;
-                                    })
-                                  }
-                                  placeholder={POINT_FORMAT_PLACEHOLDERS[key]}
-                                  inputMode={key === "font_size" ? "numeric" : undefined}
-                                  className="mt-0.5 h-7 text-xs"
-                                  aria-label={POINT_FORMAT_ARIA_LABELS[key]}
-                                  aria-invalid={
-                                    key === "font_size"
-                                    && !!pointFormatDraft.font_size.trim()
-                                    && (!/^\d+$/.test(pointFormatDraft.font_size.trim())
-                                      || Number(pointFormatDraft.font_size.trim()) < 8
-                                      || Number(pointFormatDraft.font_size.trim()) > 32)
-                                  }
-                                  data-testid={`teaching-point-${key}`}
-                                />
-                              </label>
-                            ))}
-                          </div>
-                          <p className="text-[10px] text-muted-foreground">
-                            Editing the text alone does not change the applied format. Format
-                            changes apply to future work.
-                          </p>
-                        </div>
-                      )}
-                      <Input
-                        value={pointReason}
-                        onChange={(e) => setPointReason(e.target.value)}
-                        placeholder="Reason for correction (optional)"
-                        maxLength={500}
-                        className="h-7 text-xs"
-                        aria-label="Correction reason (optional)"
-                        data-testid="teaching-point-reason-input"
-                      />
-                      <div className="flex gap-1.5">
-                        <Button
-                          size="sm"
-                          className="h-6 text-[11px]"
-                          onClick={handleSavePointEdit}
-                          disabled={pointBusy || !pointDraft.text.trim()}
-                          data-testid="teaching-point-save"
-                        >
-                          {pointBusy ? "Saving…" : "Save"}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 text-[11px]"
-                          onClick={cancelPointEdit}
-                          disabled={pointBusy}
-                          data-testid="teaching-point-cancel"
-                        >
-                          Cancel
-                        </Button>
-                      </div>
-                      <p className="text-[10px] text-muted-foreground">
-                        Corrections explain what should change for future work.
-                      </p>
-                    </div>
+                    renderPointEditor(editOrigin?.point ?? tp)
                   ) : (
                     <p className="text-[11px] whitespace-pre-line break-words">
                       {tp.text.length > 280 ? `${tp.text.slice(0, 280)}…` : tp.text}
@@ -1771,6 +2084,24 @@ export function TrainingPanel({
                   )}
                 </div>
               ))}
+              {editingPointId && editOrigin && editConflict?.status === "missing"
+                && !(ctx?.teaching_points ?? []).some((point) => point.id === editOrigin.id) && (
+                <div
+                  className="min-w-0 space-y-1 rounded border border-amber-300 dark:border-amber-700 px-2 py-1.5"
+                  data-testid="teaching-point-missing-editor"
+                >
+                  {renderPointEditor(editOrigin.point)}
+                </div>
+              )}
+              {isSupervisor && withdrawPointId && withdrawOrigin && withdrawConflict?.status === "missing"
+                && !(ctx?.teaching_points ?? []).some((point) => point.id === withdrawOrigin.id) && (
+                <div
+                  className="min-w-0 space-y-1 rounded border border-amber-300 dark:border-amber-700 px-2 py-1.5"
+                  data-testid="teaching-point-missing-withdraw"
+                >
+                  {renderWithdrawPanel()}
+                </div>
+              )}
               {(ctx?.teaching_points?.length ?? 0) > TEACHING_PREVIEW_COUNT && (
                 <Button
                   variant="ghost"

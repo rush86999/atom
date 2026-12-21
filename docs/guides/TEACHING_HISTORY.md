@@ -27,3 +27,14 @@ the teaching point API. It does not reconstruct changes made before this
 feature was installed. It lists structured fields that changed without
 copying their full contents. Reasons are optional. Automated updates through
 other services and original approval records are outside this view.
+
+## Keep your draft when guidance changes
+
+If a training refresh shows that the lesson changed while you were editing
+or preparing a withdrawal, Atom blocks the action. Choose **Copy draft**
+before **Reopen latest**. Compare your draft with the latest guidance and
+apply only the changes that still belong. If copying fails, select and copy
+your text manually before reopening.
+
+If the lesson disappeared, copy your draft before closing the editor.
+Check **History** for a withdrawal before creating a replacement.
