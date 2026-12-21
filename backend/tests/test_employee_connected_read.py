@@ -1225,6 +1225,205 @@ def test_failed_rechecks_stop_before_exhaustion(
     assert route_env["calls"]["send"] == 0
 
 
+def _shift_read_clock(route_env, monkeypatch, seconds):
+    from datetime import datetime as real_datetime, timedelta
+    from core import assignment_executor
+
+    executor = route_env["executor"]
+    original_clock = executor.clock
+    offset = [float(seconds)]
+    monkeypatch.setattr(
+        executor, "clock", lambda: original_clock() + offset[0])
+
+    from api import assignment_routes
+    real_factory = assignment_routes._executor
+
+    def shifted_factory(run):
+        fresh = real_factory(run)
+        fresh.clock = executor.clock
+        return fresh
+
+    monkeypatch.setattr(
+        assignment_routes, "_executor", shifted_factory)
+
+    class ShiftedDateTime(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return real_datetime.now(tz) + timedelta(seconds=offset[0])
+
+    monkeypatch.setattr(
+        assignment_executor, "datetime", ShiftedDateTime)
+    return offset
+
+
+def _failed_unlinked_read(route_env, monkeypatch):
+    from core import assignment_invoice
+    from core import zoho_supplier_review
+
+    bill, order = _unlinked_note_sources("valid_plain")
+    reads = _patch_reads(monkeypatch, bill=bill, order=order,
+                         receipts={"11": _receipt()})
+    monkeypatch.setattr(zoho_supplier_review, "normalize_supplier_evidence",
+                        lambda *args, **kwargs: {})
+
+    reconcile_calls = []
+
+    async def reconcile(*args, **kwargs):
+        reconcile_calls.append(1)
+        if len(reconcile_calls) == 1:
+            raise ValueError("missing or malformed bill line 2 item_id")
+        return {"status": "applied", "summary": "Reconciled",
+                "data": {"total": "125.00", "currency": "USD"}}
+
+    monkeypatch.setattr(assignment_invoice, "_invoice_reconcile", reconcile)
+
+    async def propose(context, **kwargs):
+        return {"proposal": _proposal(ARGS), "source": "controlled_proposal",
+                "technical_fallback": False, "errors": []}
+
+    monkeypatch.setattr("api.assignment_routes._employee_llm",
+                        lambda *args: object())
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    start = client.post("/api/assignments/from-objective", json=_request())
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+    step, = start.json()["assignment"]["assignment"]["steps"]
+    assert step["status"] == "failed"
+    state = route_env["lifecycle"].get_task(run_id)
+    failed_op = next(op for op in state["operations"]
+                     if op["operation_id"] == step["operation_id"])
+    assert failed_op["status"] == "failed"
+    assert failed_op["receipt"]["review_code"] == "bill_item_unlinked"
+    return client, run_id, step, failed_op, reads
+
+
+def test_delayed_recheck_credits_only_proven_idle_gap(
+        route_env, monkeypatch):
+    client, run_id, step, failed_op, reads = _failed_unlinked_read(
+        route_env, monkeypatch)
+    offset = _shift_read_clock(route_env, monkeypatch, 0)
+    original_receipt = copy.deepcopy(failed_op["receipt"])
+    offset[0] = 62 * 3600.0
+
+    retry = client.post(
+        f"/api/assignments/{run_id}/retry/{step['step_id']}",
+        json={"reason": "Corrected item link after delayed review",
+              "expected_operation_id": step["operation_id"],
+              "correction_note": "Delayed correction after 62 hours."})
+    assert retry.status_code == 200, retry.text
+    assignment = retry.json()["assignment"]
+    assert assignment["status"] == "completed"
+    updated, = assignment["steps"]
+    assert updated["attempts"] == step["attempts"] + 1
+    assert updated["operation_id"] != step["operation_id"]
+    assert len(reads) == 6
+
+    state = route_env["lifecycle"].get_task(run_id)
+    stored = {op["operation_id"]: op for op in state["operations"]}
+    retained = stored[step["operation_id"]]
+    assert retained["status"] == "failed"
+    assert retained["receipt"] == original_receipt
+    assert retained["receipt"]["review_code"] == "bill_item_unlinked"
+    assert retained["correction_note"]["text"] == (
+        "Delayed correction after 62 hours.")
+    budget = state["assignment"]["budget"]
+    assert budget["paused_seconds"] >= 62 * 3600.0
+    assert budget["max_wall_seconds"] == 900
+    executor = route_env["executor"]
+    assert executor._effective_wall_elapsed(budget) <= 900
+    interval = budget["idle_intervals"][
+        f"failed-read-idle:{step['operation_id']}"]
+    assert interval["started_at"] == original_receipt["at"]
+    assert interval["ended_at"]
+    assert executor._effective_wall_elapsed(assignment["budget"]) < 900
+
+
+def test_delayed_recheck_preserves_receipt_in_public_history(
+        route_env, monkeypatch):
+    client, run_id, step, failed_op, reads = _failed_unlinked_read(
+        route_env, monkeypatch)
+    offset = _shift_read_clock(route_env, monkeypatch, 0)
+    offset[0] = 62 * 3600.0
+    retry = client.post(
+        f"/api/assignments/{run_id}/retry/{step['step_id']}",
+        json={"reason": "Corrected item link after delayed review",
+              "expected_operation_id": step["operation_id"]})
+    assert retry.status_code == 200, retry.text
+    updated, = retry.json()["assignment"]["steps"]
+    latest = client.get(f"/api/assignments/{run_id}")
+    assert latest.status_code == 200
+    public = [op for op in latest.json()["operations"]
+              if op["step_id"] == step["step_id"]
+              and op["type"] == "retrieve"]
+    assert [op["operation_id"] for op in public] == [
+        step["operation_id"], updated["operation_id"]]
+    assert public[0]["status"] == "failed"
+    assert public[0]["review_code"] == "bill_item_unlinked"
+    assert public[0]["review_arithmetic"] == VALID_UNLINKED_NOTE
+    assert "review_arithmetic" not in public[1]
+    stored = route_env["lifecycle"].get_task(run_id)
+    failed = next(op for op in stored["operations"]
+                  if op["operation_id"] == step["operation_id"])
+    assert failed["receipt"] == failed_op["receipt"]
+    assert len(reads) == 6
+    assert route_env["calls"]["send"] == 0
+
+
+def test_genuinely_exhausted_delayed_recheck_rejects_without_mutation(
+        route_env, monkeypatch):
+    client, run_id, step, failed_op, reads = _failed_unlinked_read(
+        route_env, monkeypatch)
+    disposition = client.post(
+        f"/api/assignments/{run_id}/disposition/{step['step_id']}",
+        json={"expected_operation_id": step["operation_id"],
+              "disposition": "request_source_fix",
+              "note": "Keep the failed review while the budget is checked."})
+    assert disposition.status_code == 200, disposition.text
+    lifecycle = route_env["lifecycle"]
+    before = lifecycle.get_task(run_id)
+    plan = copy.deepcopy(before["assignment"])
+    from datetime import datetime, timedelta
+    terminal = datetime.fromisoformat(failed_op["receipt"]["at"])
+    plan["budget"]["started_at"] = (
+        terminal - timedelta(seconds=1200)).isoformat()
+    plan["budget"]["max_wall_seconds"] = 900
+    lifecycle.put_assignment(
+        run_id, plan, rationale="test genuinely exhausted active wall budget")
+    before = lifecycle.get_task(run_id)
+    original_step = copy.deepcopy(before["assignment"]["steps"][0])
+    original_op = copy.deepcopy(next(
+        op for op in before["operations"]
+        if op["operation_id"] == step["operation_id"]))
+    original_budget = copy.deepcopy(before["assignment"]["budget"])
+    offset = _shift_read_clock(route_env, monkeypatch, 0)
+    offset[0] = 62 * 3600.0
+
+    denied = client.post(
+        f"/api/assignments/{run_id}/retry/{step['step_id']}",
+        json={"reason": "Delayed recheck with genuinely exhausted budget",
+              "expected_operation_id": step["operation_id"],
+              "correction_note": "This correction must never be recorded."})
+    assert denied.status_code == 409, denied.text
+    assert "exhausted" in denied.text.lower()
+    after = lifecycle.get_task(run_id)
+    assert after["task_version"] == before["task_version"]
+    assert after["assignment"]["status"] == "failed"
+    assert after["assignment"]["budget"] == original_budget
+    assert after["assignment"]["steps"][0] == original_step
+    stored = next(op for op in after["operations"]
+                  if op["operation_id"] == step["operation_id"])
+    assert stored == original_op
+    assert stored["receipt"] == failed_op["receipt"]
+    assert stored["disposition"]["decision"] == "request_source_fix"
+    assert all("correction_note" not in op or
+               op["correction_note"]["text"] !=
+               "This correction must never be recorded."
+               for op in after["operations"])
+    assert len(reads) == 3
+    assert route_env["calls"]["send"] == 0
+
+
 UNLINKED_LINE_TWO_MESSAGE = (
     "Bill line 2 has no usable item link. Ask your mentor whether this is a "
     "separate charge such as freight, or whether the merchandise needs an "

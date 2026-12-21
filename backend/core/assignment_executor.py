@@ -7065,6 +7065,48 @@ class AssignmentExecutor:
                 elif attempts >= int(step.get("max_attempts") or 3):
                     raise AssignmentError(
                         f"step {step_id} exhausted its attempt budget")
+            prior_operation = None
+            recheck_budget = None
+            explicit_recheck = (
+                recheckable
+                and not budget_blocked
+                and expected_operation_id is not None
+                and operation_id == expected_operation_id
+            )
+            if explicit_recheck:
+                prior_operation = next(
+                    (
+                        operation for operation in (
+                            record.get("operations") or [])
+                        if operation.get("operation_id") == operation_id
+                        and operation.get("step_id") == step_id
+                        and operation.get("operation_type") == "retrieve"
+                        and operation.get("status") == "failed"
+                    ),
+                    None,
+                )
+                if prior_operation is None:
+                    raise AssignmentError(
+                        "The reviewed operation no longer matches "
+                        "the failed step. Refresh the review before retrying."
+                    )
+                # Credit only the proven idle interval since the persisted
+                # terminal failure receipt. If the genuinely active budget is
+                # still exhausted, refuse before mutating the failed step,
+                # recording a correction note or attaching any idle credit.
+                recheck_budget = self._failed_read_recheck_budget(
+                    assignment, step, prior_operation)
+                probe_step = dict(step)
+                probe_step["attempts"] = attempts + 1
+                probe_step["pre_dispatch_budget_refusal"] = False
+                probe_step.pop("accepted_wait_continuation", None)
+                probe_assignment = dict(assignment)
+                probe_assignment["budget"] = recheck_budget
+                probe_assignment["status"] = "planned"
+                if not self._budget_allows(probe_assignment, probe_step):
+                    raise AssignmentError(
+                        "assignment_budget_exhausted: the assignment budget "
+                        "is exhausted; the failed read was left unchanged.")
             note = (correction_note or "").strip()
             if note:
                 if not expected_operation_id or not reviewer_id:
@@ -7072,16 +7114,19 @@ class AssignmentExecutor:
                         "A correction note requires the reviewed operation "
                         "and reviewer."
                     )
-                prior_operation = next(
-                    (
-                        operation for operation in (record.get("operations") or [])
-                        if operation.get("operation_id") == expected_operation_id
-                        and operation.get("step_id") == step_id
-                        and operation.get("operation_type") == "retrieve"
-                        and operation.get("status") == "failed"
-                    ),
-                    None,
-                )
+                if prior_operation is None:
+                    prior_operation = next(
+                        (
+                            operation for operation in (
+                                record.get("operations") or [])
+                            if operation.get("operation_id")
+                            == expected_operation_id
+                            and operation.get("step_id") == step_id
+                            and operation.get("operation_type") == "retrieve"
+                            and operation.get("status") == "failed"
+                        ),
+                        None,
+                    )
                 if prior_operation is None:
                     raise AssignmentError(
                         "The reviewed operation no longer matches "
@@ -7124,6 +7169,8 @@ class AssignmentExecutor:
                 if operation_id and not step.get("wait_operation_id"):
                     step["wait_operation_id"] = operation_id
                 assignment["budget"] = budget
+            if recheck_budget is not None:
+                assignment["budget"] = recheck_budget
             step["status"] = "pending"
             if budget_blocked:
                 # A pre-dispatch refusal did not execute; keep the real
@@ -8098,6 +8145,74 @@ class AssignmentExecutor:
         if not active or str(active.get("id")) == str(wait_id):
             budget["active_wait"] = None
             budget.pop("waiting_since", None)
+
+    def _failed_read_recheck_budget(
+        self,
+        assignment: Dict[str, Any],
+        step: Dict[str, Any],
+        operation: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Exclude a proven idle gap before an explicit matching recheck.
+
+        Only the interval between the persisted terminal failure receipt of
+        the single registered read and this explicit recheck is credited. The
+        interval is recorded as a closed idle-ledger entry keyed by the failed
+        operation, so a replay cannot credit it twice. Work time, cost, steps
+        and attempt counters are never reset.
+        """
+        budget = copy.deepcopy(dict(assignment.get("budget") or {}))
+        if budget.get("idle_ledger_schema") != IDLE_LEDGER_SCHEMA:
+            migrated = self._ensure_idle_ledger(assignment)
+            budget = copy.deepcopy(dict(migrated.get("budget") or {}))
+        operation_id = str(step.get("operation_id") or "")
+        if (not isinstance(operation, Mapping)
+                or str(operation.get("operation_type") or "") != "retrieve"
+                or str(operation.get("step_id") or "") != str(
+                    step.get("step_id") or "")
+                or str(operation.get("operation_id") or "") != operation_id
+                or str(operation.get("status") or "") != "failed"):
+            return budget
+        receipt = operation.get("receipt")
+        if not isinstance(receipt, Mapping):
+            return budget
+        if (str(receipt.get("operation_id") or "") != operation_id
+                or str(receipt.get("observed_status") or "") not in (
+                    "failed_before_effect", "unavailable")):
+            return budget
+        terminal_ts = self._parse_clock(receipt.get("at"))
+        now = float(self.clock())
+        if terminal_ts is None:
+            return budget
+        started_ts = self._parse_clock(budget.get("started_at"))
+        if started_ts is not None:
+            terminal_ts = max(terminal_ts, started_ts)
+        if budget.get("idle_open"):
+            return budget
+        intervals = dict(budget.get("idle_intervals") or {})
+        credit_id = f"failed-read-idle:{operation_id}"
+        if credit_id in intervals:
+            return budget
+        for existing in intervals.values():
+            if not isinstance(existing, Mapping):
+                continue
+            ended = self._parse_clock(existing.get("ended_at"))
+            if ended is not None and ended > terminal_ts:
+                terminal_ts = ended
+        if terminal_ts >= now:
+            return budget
+        budget["paused_seconds"] = (
+            float(budget.get("paused_seconds") or 0.0)
+            + (now - terminal_ts))
+        intervals[credit_id] = {
+            "started_at": self._clock_iso(terminal_ts),
+            "ended_at": self._clock_iso(now),
+            "reason": "failed registered read awaiting explicit recheck",
+            "closed_by": "explicit matching read recheck",
+        }
+        if len(intervals) > 200:
+            intervals = dict(list(intervals.items())[-200:])
+        budget["idle_intervals"] = intervals
+        return budget
 
     def _credit_wait_once(
         self, budget: Dict[str, Any], *,
