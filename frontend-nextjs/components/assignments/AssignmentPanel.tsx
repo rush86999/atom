@@ -6192,7 +6192,7 @@ export function AssignmentPanel({
                           </dd>
                           {manualOverlap ? (
                             <>
-                              <dt className="font-medium">
+                              <dt className="max-w-28 font-medium sm:max-w-none">
                                 Manually entered amount
                               </dt>
                               <dd className="min-w-0 break-all font-mono [overflow-wrap:anywhere]">
