@@ -86,6 +86,33 @@ _MAX_CHAIN_DEPTH = 32  # dependency chains deeper than this are refused
 
 _ENGINE_PRECISION = 34
 
+#: Upper bound on the TOTAL number of cells a formula evaluation may
+#: expand from ranges. Checked before any cell list is allocated so a
+#: huge or repeated range is refused cheaply and deterministically.
+_MAX_RANGE_CELLS = 10000
+
+_MAX_COLUMN = 16384      # XFD
+_MAX_ROW = 1048576
+
+_CELL_PATTERN = r"\$?[A-Za-z]{1,3}\$?\d+"
+
+_RANGE_RE = re.compile(
+    rf"(?<![A-Za-z0-9_])({_CELL_PATTERN})\s*:\s*"
+    rf"({_CELL_PATTERN})(?![A-Za-z0-9_])")
+
+_RANGE_FULL_RE = re.compile(
+    r"\s*\$?([A-Za-z]{1,3})\$?(\d+)\s*:\s*"
+    r"\$?([A-Za-z]{1,3})\$?(\d+)\s*")
+
+_SHEET_PREFIX = r"(?:'[^']+'|[A-Za-z_][A-Za-z0-9_ .&\-]*?)"
+
+_CROSS_SHEET_RANGE_RES = (
+    re.compile(rf"{_SHEET_PREFIX}\s*!\s*{_CELL_PATTERN}\s*:\s*"
+               rf"{_CELL_PATTERN}"),
+    re.compile(rf"{_CELL_PATTERN}\s*:\s*{_SHEET_PREFIX}\s*!\s*"
+               rf"{_CELL_PATTERN}"),
+)
+
 
 class FormulaInputError(ValueError):
     """A provided input failed validation (non-numeric, non-finite).
@@ -105,17 +132,62 @@ def col_letter(idx: int) -> str:
     return s
 
 
+class _CellValueMap(dict):
+    """Cell values keyed by Excel address that also carry the reader's
+    EXPLICIT typed metadata and sheet-completeness flag. It remains a
+    normal dict for existing callers; ``CellBook`` reads the attached
+    metadata when the caller passes this mapping directly."""
+
+    def __init__(self, *args: Any, cell_types: Optional[Dict[str, str]] = None,
+                 complete_sheet: bool = False, **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self.cell_types = cell_types
+        self.complete_sheet = bool(complete_sheet)
+
+
+def _new_grid_slot(complete_sheet: bool) -> Dict[str, Any]:
+    types: Dict[str, str] = {}
+    return {
+        "values": _CellValueMap(cell_types=types,
+                                complete_sheet=complete_sheet),
+        "formulas": {},
+        "formula_cells": set(),
+        "cell_types": types,
+        "complete_sheet": bool(complete_sheet),
+    }
+
+
 class CellBook:
     """One sheet's formulas plus resolvable values, with per-cell
     provenance. ``empty`` is the set of cells KNOWN blank — Excel's
     blank-operand rule applies there, while a cell with no value, no
-    formula and no blank record is MISSING (named, never zero)."""
+    formula and no blank record is MISSING (named, never zero).
+
+    ``cell_types`` is optional EXPLICIT typed metadata (e.g. 'number',
+    'text', 'error', 'boolean') for stored values. When present, SUM
+    range expansion accepts typed numeric literal cells, ignores typed
+    text/boolean cells (spreadsheet SUM semantics), and fails closed on
+    errors and uncertain/missing types. ``complete`` states that the
+    sheet snapshot is complete (the scoped workbook reader), allowing
+    omitted cells INSIDE SUM ranges to be treated as blanks; it never
+    changes scalar missing/blank behavior."""
 
     def __init__(self, name: str, formulas: Dict[str, str],
                  values: Dict[str, str], empty: Optional[Set[str]] = None,
                  source: str = "frame",
-                 formula_cells: Optional[Set[str]] = None):
+                 formula_cells: Optional[Set[str]] = None,
+                 cell_types: Optional[Dict[str, str]] = None,
+                 complete: Optional[bool] = None):
         self.name = name
+        if cell_types is None:
+            cell_types = getattr(values, "cell_types", None)
+        if complete is None:
+            complete = getattr(values, "complete_sheet", False)
+        self.cell_types = (
+            None if cell_types is None
+            else {str(k).upper(): str(v) for k, v in cell_types.items()})
+        self.complete = bool(complete)
+        self.complete_sheet = self.complete
         self.formulas = {k.upper(): v for k, v in (formulas or {}).items()}
         # Normalize: an empty-string value IS a blank (frames and raw
         # grids both materialize blanks that way) — it belongs in the
@@ -315,8 +387,7 @@ def _raw_xml_grid(content: bytes
             sheet_name = sheet_display.get(
                 sheet_path, sheet_path.rsplit("/", 1)[-1])
             key = " ".join(str(sheet_name).lower().split())
-            slot = out.setdefault(
-                key, {"values": {}, "formulas": {}, "formula_cells": set()})
+            slot = out.setdefault(key, _new_grid_slot(False))
             root = ET.fromstring(zf.read(sheet_path))
             cells = [c for c in root.iter() if _local(c.tag) == "c"]
             # Pass 1: shared-formula masters (the si group's body owner).
@@ -355,8 +426,18 @@ def _raw_xml_grid(content: bytes
                         slot["values"][ref] = shared_strings[int(v.text)]
                     except (ValueError, IndexError):
                         slot["values"][ref] = v.text
+                    slot["cell_types"][ref] = "text"
                 else:
                     slot["values"][ref] = v.text
+                    cell_type = c.get("t")
+                    if cell_type == "b":
+                        slot["cell_types"][ref] = "boolean"
+                    elif cell_type == "e":
+                        slot["cell_types"][ref] = "error"
+                    elif cell_type in ("str", "inlineStr"):
+                        slot["cell_types"][ref] = "text"
+                    else:
+                        slot["cell_types"][ref] = "number"
     return out
 
 
@@ -390,6 +471,30 @@ def workbook_grid_from_bytes(
         return _raw_xml_grid(content)
 
 
+def _openpyxl_cell_kind(cell: Any, value: Any) -> str:
+    """Explicit type of a stored worksheet cell from openpyxl's own
+    value type / data_type — never inferred from a numeric-looking
+    string."""
+    data_type = getattr(cell, "data_type", None)
+    if data_type == "e":
+        return "error"
+    if data_type == "b":
+        return "boolean"
+    if data_type == "d":
+        return "date"
+    if data_type in ("s", "str", "inlineStr"):
+        return "text"
+    if data_type == "n":
+        return "number"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, str):
+        return "text"
+    if isinstance(value, (int, float, Decimal)):
+        return "number"
+    return "other"
+
+
 def _openpyxl_grid_scoped(
         content: bytes, sheet_name: str
         ) -> Dict[str, Dict[str, Dict[str, Any]]]:
@@ -401,8 +506,9 @@ def _openpyxl_grid_scoped(
     walking the declared rectangle. Cells whose formula body is
     unavailable in read-only mode (notably shared-formula dependents)
     are recorded in ``formula_cells`` only — workbook metadata that
-    they are formula cells, never a literal observation.
-    """
+    they are formula cells, never a literal observation. Because this
+    scoped snapshot is COMPLETE for the one sheet, its slot carries
+    ``complete_sheet=True`` plus explicit per-cell type metadata."""
     import io
 
     from openpyxl import load_workbook
@@ -417,8 +523,7 @@ def _openpyxl_grid_scoped(
         ws = wbf[sheet_name]
         ws.reset_dimensions()
         key = " ".join(str(ws.title).lower().split())
-        slot = out.setdefault(
-            key, {"values": {}, "formulas": {}, "formula_cells": set()})
+        slot = out.setdefault(key, _new_grid_slot(True))
         for row in ws.iter_rows():
             for c in row:
                 value = c.value
@@ -443,14 +548,14 @@ def _openpyxl_grid_scoped(
         ws = wbv[sheet_name]
         ws.reset_dimensions()
         key = " ".join(str(ws.title).lower().split())
-        slot = out.setdefault(
-            key, {"values": {}, "formulas": {}, "formula_cells": set()})
+        slot = out.setdefault(key, _new_grid_slot(True))
         for row in ws.iter_rows():
             for c in row:
                 if c.value is None or str(c.value) == "":
                     continue
-                slot["values"][
-                    str(c.coordinate).upper()] = str(c.value)
+                ref = str(c.coordinate).upper()
+                slot["values"][ref] = str(c.value)
+                slot["cell_types"][ref] = _openpyxl_cell_kind(c, c.value)
     finally:
         wbv.close()
     return out
@@ -467,8 +572,7 @@ def _openpyxl_grid(content: bytes
     try:
         for ws in wbf.worksheets:
             key = " ".join(str(ws.title).lower().split())
-            slot = out.setdefault(
-                key, {"values": {}, "formulas": {}, "formula_cells": set()})
+            slot = out.setdefault(key, _new_grid_slot(False))
             for row in ws.iter_rows():
                 for c in row:
                     if isinstance(c.value, str) and c.value.startswith("="):
@@ -482,14 +586,14 @@ def _openpyxl_grid(content: bytes
     try:
         for ws in wbv.worksheets:
             key = " ".join(str(ws.title).lower().split())
-            slot = out.setdefault(
-                key, {"values": {}, "formulas": {}, "formula_cells": set()})
+            slot = out.setdefault(key, _new_grid_slot(False))
             for row in ws.iter_rows():
                 for c in row:
                     if c.value is None or str(c.value) == "":
                         continue
-                    slot["values"][
-                        str(c.coordinate).upper()] = str(c.value)
+                    ref = str(c.coordinate).upper()
+                    slot["values"][ref] = str(c.value)
+                    slot["cell_types"][ref] = _openpyxl_cell_kind(c, c.value)
     finally:
         wbv.close()
     return out
@@ -625,6 +729,7 @@ class FormulaEngine:
         self._seen: Set[Tuple[str, str]] = set()
         self._stack: Set[Tuple[str, str]] = set()
         self._depth = 0
+        self._range_cells_used = 0
 
     # -- book resolution ----------------------------------------------
 
@@ -814,9 +919,82 @@ class FormulaEngine:
         expr = expr.replace("$", "").replace("^", "**")
         return expr, tokens
 
+    def _normalize_for_workbook(
+            self, formula: str, where: str
+            ) -> Tuple[str, Dict[str, Tuple[str, str]], Dict[str, str]]:
+        """Workbook normalization plus DIRECT same-sheet A1 range
+        tokens. Cross-sheet ranges are refused explicitly; malformed
+        range syntax is left for the structural AST parser to reject.
+        Standalone expressions never take this path."""
+        expr = (formula or "").strip()
+        if expr.startswith("="):
+            expr = expr[1:]
+        for pattern in _CROSS_SHEET_RANGE_RES:
+            match = pattern.search(expr)
+            if match:
+                raise _Incomplete(
+                    unsupported=f"cross-sheet range {match.group(0)} in "
+                                f"{where} is not supported — only direct "
+                                f"same-sheet A1 ranges as SUM arguments "
+                                f"are supported")
+        range_raws: Dict[str, str] = {}
+
+        def _range_sub(m: "re.Match[str]") -> str:
+            if expr[:m.start()].rstrip().endswith("!"):
+                raise _Incomplete(
+                    unsupported=f"cross-sheet range {m.group(0)} in "
+                                f"{where} is not supported — only direct "
+                                f"same-sheet A1 ranges as SUM arguments "
+                                f"are supported")
+            tok = f"__RG{len(range_raws)}__"
+            range_raws[tok] = m.group(0)
+            return tok
+
+        expr = _RANGE_RE.sub(_range_sub, expr)
+        expr, tokens = self._normalize(expr)
+        return expr, tokens, range_raws
+
+    @staticmethod
+    def _parse_range_spec(
+            raw: str, where: str
+            ) -> Tuple[str, int, int, int, int, int]:
+        match = _RANGE_FULL_RE.fullmatch(raw)
+        if not match:
+            raise _Incomplete(
+                unsupported=f"the range {raw} in {where} is outside the "
+                            f"supported direct same-sheet A1 range syntax")
+        letters1, row_text1, letters2, row_text2 = match.groups()
+
+        def _col_index(letters: str) -> int:
+            value = 0
+            for ch in letters.upper():
+                value = value * 26 + (ord(ch) - 64)
+            return value
+
+        col1, row1 = _col_index(letters1), int(row_text1)
+        col2, row2 = _col_index(letters2), int(row_text2)
+        if not (1 <= col1 <= _MAX_COLUMN and 1 <= col2 <= _MAX_COLUMN
+                and 1 <= row1 <= _MAX_ROW and 1 <= row2 <= _MAX_ROW):
+            raise _Incomplete(
+                unsupported=f"the range {raw} in {where} is outside the "
+                            f"worksheet bounds")
+        if col1 > col2 or row1 > row2:
+            raise _Incomplete(
+                unsupported=f"the range {raw} in {where} is reversed — "
+                            f"only top-left:bottom-right rectangular "
+                            f"ranges are supported")
+        count = (col2 - col1 + 1) * (row2 - row1 + 1)
+        return (raw, col1, row1, col2, row2, count)
+
     def eval_formula(self, formula: str, book: Optional[CellBook],
                      cell: str) -> Decimal:
-        expr, tokens = self._normalize(formula)
+        where = f"{book.name}!{cell}" if book else cell
+        if book is not None:
+            expr, tokens, range_raws = self._normalize_for_workbook(
+                formula, where)
+        else:
+            expr, tokens = self._normalize(formula)
+            range_raws = {}
         try:
             node = ast.parse(expr, mode="eval").body
         except SyntaxError as exc:
@@ -825,12 +1003,142 @@ class FormulaEngine:
                             f"{(book.name + '!') if book else ''}{cell} "
                             f"uses syntax outside the supported "
                             f"language ({exc.msg})") from exc
+        range_specs: Dict[str, Tuple[str, int, int, int, int, int]] = {}
+        if range_raws:
+            total = 0
+            parsed: List[
+                Tuple[str, Tuple[str, int, int, int, int, int]]] = []
+            for tok, raw in range_raws.items():
+                spec = self._parse_range_spec(raw, where)
+                parsed.append((tok, spec))
+                total += spec[5]
+            if self._range_cells_used + total > _MAX_RANGE_CELLS:
+                raise _Incomplete(
+                    unsupported=f"the ranges "
+                                f"{', '.join(range_raws.values())} in "
+                                f"{where} expand to {total} cells, "
+                                f"exceeding the per-evaluation limit of "
+                                f"{_MAX_RANGE_CELLS} cells")
+            self._range_cells_used += total
+            range_specs = dict(parsed)
         with localcontext() as ctx:
             ctx.prec = _ENGINE_PRECISION
-            return self._eval(node, book, cell, tokens)
+            return self._eval(node, book, cell, tokens, range_specs)
+
+    def _eval_sum_range(
+            self, spec: Tuple[str, int, int, int, int, int],
+            book: Optional[CellBook], where: str) -> List[Decimal]:
+        if book is None:
+            raise _Incomplete(
+                unsupported=f"the range {spec[0]} in {where} is only "
+                            f"supported in a workbook cell context")
+        _raw, col1, row1, col2, row2, _count = spec
+        values: List[Decimal] = []
+        for row in range(row1, row2 + 1):
+            for col in range(col1, col2 + 1):
+                key = f"{col_letter(col - 1)}{row}"
+                values.append(self._range_cell_value(book, key))
+        return values
+
+    def _range_cell_value(self, book: CellBook, key: str) -> Decimal:
+        key = key.upper()
+        formula = book.formulas.get(key)
+        if formula:
+            return self.value_of(book.name, key)
+        if book.formula_cells is not None and key in book.formula_cells:
+            dep = ReferenceDependency(
+                sheet=book.name, cell=key,
+                role=self._role_for(book.name, key, True),
+                formula="", source=book.cell_source(key),
+                note=("this cell is a formula cell (workbook metadata) "
+                      "whose body is unavailable — it cannot be treated "
+                      "as a blank or zero in a SUM range"))
+            self._record(dep)
+            raise _Incomplete(
+                missing=f"{book.name}!{key} is a formula cell (workbook "
+                        f"metadata) but its formula body is unavailable "
+                        f"from the current sources — it cannot be "
+                        f"treated as blank or zero in a SUM range",
+                references=[(book.name, key)])
+        if key in book.values:
+            if book.cell_types is not None:
+                cell_type = book.cell_types.get(key)
+                if cell_type is None:
+                    dep = ReferenceDependency(
+                        sheet=book.name, cell=key,
+                        role=self._role_for(book.name, key, False),
+                        source=book.cell_source(key),
+                        note=("no typed value metadata for this cell in "
+                              "a SUM range — refusing to guess whether "
+                              "it is numeric"))
+                    self._record(dep)
+                    raise _Incomplete(
+                        unsupported=f"{book.name}!{key} has no typed "
+                                    f"value metadata in a SUM range — "
+                                    f"the cell's type is uncertain and "
+                                    f"cannot be coerced")
+                if cell_type in ("text", "boolean"):
+                    dep = ReferenceDependency(
+                        sheet=book.name, cell=key,
+                        role=self._role_for(book.name, key, False),
+                        value="0", source=book.cell_source(key),
+                        note=(f"typed {cell_type} cell in a SUM range — "
+                              f"explicitly ignored, not converted "
+                              f"(spreadsheet SUM ignores {cell_type} "
+                              f"values in range references)"))
+                    self._record(dep)
+                    return Decimal(0)
+                if cell_type == "error":
+                    dep = ReferenceDependency(
+                        sheet=book.name, cell=key,
+                        role=self._role_for(book.name, key, False),
+                        source=book.cell_source(key),
+                        note=("typed error value in a SUM range — fail "
+                              "closed; errors are never ignored, "
+                              "converted or summed"))
+                    self._record(dep)
+                    raise FormulaInputError(
+                        f"{book.name}!{key} holds a typed error value "
+                        f"({book.values[key]!r}) in a SUM range — "
+                        f"errors fail closed and are never ignored or "
+                        f"coerced")
+                if cell_type != "number":
+                    dep = ReferenceDependency(
+                        sheet=book.name, cell=key,
+                        role=self._role_for(book.name, key, False),
+                        source=book.cell_source(key),
+                        note=(f"typed {cell_type} value in a SUM range — "
+                              f"the cell's type is uncertain for "
+                              f"summation; fail closed"))
+                    self._record(dep)
+                    raise _Incomplete(
+                        unsupported=f"{book.name}!{key} has uncertain "
+                                    f"typed {cell_type} metadata in a "
+                                    f"SUM range — it is neither a typed "
+                                    f"number nor a typed text/boolean "
+                                    f"value that SUM ignores")
+            return self.value_of(book.name, key)
+        if key in book.empty:
+            return self.value_of(book.name, key)
+        if (book.complete and book.formula_cells is not None
+                and book.cell_types is not None):
+            dep = ReferenceDependency(
+                sheet=book.name, cell=key,
+                role=self._role_for(book.name, key, False),
+                value="0", source=book.cell_source(key),
+                note=("blank cell omitted from the complete worksheet "
+                      "inside a SUM range — treated as 0"))
+            self._record(dep)
+            return Decimal(0)
+        return self.value_of(book.name, key)
 
     def _eval(self, node: ast.AST, book: Optional[CellBook], cell: str,
-              tokens: Dict[str, Tuple[str, str]]) -> Decimal:
+              tokens: Dict[str, Tuple[str, str]],
+              ranges: Optional[
+                  Dict[str, Tuple[str, int, int, int, int, int]]] = None
+              ) -> Decimal:
+        if ranges is None:
+            ranges = {}
         where = f"{book.name}!{cell}" if book else cell
         if isinstance(node, ast.Constant):
             if isinstance(node.value, bool) or not isinstance(
@@ -841,6 +1149,11 @@ class FormulaEngine:
             return Decimal(str(node.value))
         if isinstance(node, ast.Name):
             tok = node.id
+            if tok in ranges:
+                raise _Incomplete(
+                    unsupported=f"the range {ranges[tok][0]} in {where} "
+                                f"is only supported as a direct argument "
+                                f"to SUM()")
             if tok in tokens:
                 sheet, tcell = tokens[tok]
                 return self.value_of(sheet, tcell)
@@ -855,15 +1168,15 @@ class FormulaEngine:
                     f"source is attached to this evaluation"))
             return self.input_value(tok)
         if isinstance(node, ast.UnaryOp):
-            operand = self._eval(node.operand, book, cell, tokens)
+            operand = self._eval(node.operand, book, cell, tokens, ranges)
             if isinstance(node.op, ast.USub):
                 return -operand
             if isinstance(node.op, ast.UAdd):
                 return operand
             raise _Incomplete(unsupported=f"unary operator in {where}")
         if isinstance(node, ast.BinOp):
-            left = self._eval(node.left, book, cell, tokens)
-            right = self._eval(node.right, book, cell, tokens)
+            left = self._eval(node.left, book, cell, tokens, ranges)
+            right = self._eval(node.right, book, cell, tokens, ranges)
             op_name = {ast.Add: "add", ast.Sub: "subtract",
                        ast.Mult: "multiply", ast.Div: "divide",
                        ast.Pow: "power"}.get(type(node.op))
@@ -914,7 +1227,19 @@ class FormulaEngine:
                                 f"not in the supported function set — "
                                 f"the result is incomplete rather than "
                                 f"approximated")
-            args = [self._eval(a, book, cell, tokens) for a in node.args]
+            if fname == "SUM":
+                args: List[Decimal] = []
+                for arg_node in node.args:
+                    if isinstance(arg_node, ast.Name) \
+                            and arg_node.id in ranges:
+                        args.extend(self._eval_sum_range(
+                            ranges[arg_node.id], book, where))
+                    else:
+                        args.append(self._eval(
+                            arg_node, book, cell, tokens, ranges))
+            else:
+                args = [self._eval(a, book, cell, tokens, ranges)
+                        for a in node.args]
             if not args:
                 raise _Incomplete(
                     unsupported=f"{fname}() with no operands in {where}")

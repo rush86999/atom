@@ -168,3 +168,222 @@ def test_workbook_rejects_stale_cached_value():
         workbook_formula_evidence(
             _xlsx_with_cached("0.31"), "Sheet1", 1, 2, "revision-1"
         )
+
+
+def _xlsx_bytes(sheets):
+    workbook = Workbook()
+    first = True
+    for title, cells in sheets:
+        if first:
+            sheet = workbook.active
+            sheet.title = title
+            first = False
+        else:
+            sheet = workbook.create_sheet(title)
+        for coordinate, value in cells.items():
+            sheet[coordinate] = value
+    out = BytesIO()
+    workbook.save(out)
+    return out.getvalue()
+
+
+def _xlsx_with_cached_formulas(sheets, cached_by_sheet):
+    content = _xlsx_bytes(sheets)
+    out = BytesIO()
+    with ZipFile(BytesIO(content)) as source, ZipFile(
+        out, "w", ZIP_DEFLATED
+    ) as target:
+        for info in source.infolist():
+            data = source.read(info.filename)
+            if info.filename.startswith("xl/worksheets/sheet") and info.filename.endswith(".xml"):
+                index = int(info.filename[len("xl/worksheets/sheet"):-len(".xml")]) - 1
+                title = sheets[index][0]
+                for coordinate, cached in cached_by_sheet.get(title, {}).items():
+                    pattern = re.compile(
+                        rb'<c r="' + re.escape(coordinate.encode()) + rb'"[^>]*>.*?</c>',
+                        re.DOTALL,
+                    )
+
+                    def cache_value(match, cached=cached):
+                        cell_xml = re.sub(
+                            rb"<v>.*?</v>", b"", match.group(0), flags=re.DOTALL
+                        )
+                        return (
+                            cell_xml[:-4]
+                            + b"<v>"
+                            + str(cached).encode()
+                            + b"</v></c>"
+                        )
+
+                    data, count = pattern.subn(cache_value, data, count=1)
+                    assert count == 1, (title, coordinate)
+            target.writestr(info, data)
+    return out.getvalue()
+
+
+def test_cross_sheet_quoted_hyphenated_absolute_scalar_is_lazy_and_scoped():
+    content = _xlsx_bytes([
+        ("Summary", {"B2": "='Exchange-Index'!$H$4"}),
+        ("Exchange-Index", {"H4": 12.5}),
+        ("Unrelated-Tab", {"A1": 500}),
+    ])
+    with mock.patch.object(
+        evidence_module,
+        "workbook_grid_from_bytes",
+        wraps=evidence_module.workbook_grid_from_bytes,
+    ) as loader:
+        proof = workbook_formula_evidence(content, "Summary", 2, 2, "revision-1")
+    assert proof["cell"] == "Summary!B2"
+    assert proof["formula"] == "='Exchange-Index'!$H$4"
+    assert proof["computation"] == "12.5"
+    referenced = [
+        dep for dep in proof["dependencies"]
+        if dep["sheet"] == "Exchange-Index" and dep["cell"] == "H4"
+    ]
+    assert len(referenced) == 1
+    assert referenced[0]["role"] == "reference"
+    assert referenced[0]["value"] == "12.5"
+    assert [call.kwargs["sheet_name"] for call in loader.call_args_list] == [
+        "Summary",
+        "Exchange-Index",
+    ]
+    assert all(call.args == (content,) for call in loader.call_args_list)
+
+
+def test_repeated_cross_sheet_dependencies_share_one_cached_sheet_read():
+    content = _xlsx_bytes([
+        (
+            "Summary",
+            {"B2": "='Cost-Data'!$A$1+'Cost-Data'!$A$2+'Cost-Data'!$A$1"},
+        ),
+        ("Cost-Data", {"A1": 2, "A2": 3}),
+    ])
+    with mock.patch.object(
+        evidence_module,
+        "workbook_grid_from_bytes",
+        wraps=evidence_module.workbook_grid_from_bytes,
+    ) as loader:
+        proof = workbook_formula_evidence(content, "Summary", 2, 2, "revision-1")
+    assert proof["computation"] == "7"
+    assert [call.kwargs["sheet_name"] for call in loader.call_args_list] == [
+        "Summary",
+        "Cost-Data",
+    ]
+    dependencies = [
+        dep for dep in proof["dependencies"]
+        if dep["sheet"] == "Cost-Data"
+    ]
+    assert [(dep["cell"], dep["value"]) for dep in dependencies] == [
+        ("A1", "2"),
+        ("A2", "3"),
+    ]
+
+
+def test_same_cell_coordinate_on_different_sheets_stays_sheet_qualified():
+    content = _xlsx_bytes([
+        (
+            "Summary",
+            {
+                "B2": "='Input-Data'!$B$2",
+                "C2": "='Input-Data'!$D$2",
+                "D2": 100,
+            },
+        ),
+        ("Input-Data", {"B2": 2, "D2": 3}),
+    ])
+    same_coordinate = workbook_formula_evidence(
+        content, "Summary", 2, 2, "revision-1"
+    )
+    assert same_coordinate["computation"] == "2"
+    assert any(
+        dep["sheet"] == "Input-Data" and dep["cell"] == "B2"
+        and dep["value"] == "2"
+        for dep in same_coordinate["dependencies"]
+    )
+    shadowed_primary = workbook_formula_evidence(
+        content, "Summary", 2, 3, "revision-1"
+    )
+    assert shadowed_primary["computation"] == "3"
+    assert any(
+        dep["sheet"] == "Input-Data" and dep["cell"] == "D2"
+        and dep["value"] == "3"
+        for dep in shadowed_primary["dependencies"]
+    )
+
+
+def test_missing_cross_sheet_sheet_or_cell_has_no_stored_fallback():
+    missing_sheet = _xlsx_with_cached_formulas(
+        [("Summary", {"B2": "='Missing-Tab'!$A$1"})],
+        {"Summary": {"B2": "99"}},
+    )
+    with mock.patch.object(
+        evidence_module,
+        "workbook_grid_from_bytes",
+        wraps=evidence_module.workbook_grid_from_bytes,
+    ) as loader:
+        with pytest.raises(FormulaEvidenceError, match="could not be recomputed"):
+            workbook_formula_evidence(missing_sheet, "Summary", 2, 2, "revision-1")
+    assert [call.kwargs["sheet_name"] for call in loader.call_args_list] == [
+        "Summary",
+        "Missing-Tab",
+    ]
+
+    missing_cell = _xlsx_with_cached_formulas(
+        [
+            ("Summary", {"B2": "='Input-Data'!$Z$99"}),
+            ("Input-Data", {"A1": 1}),
+        ],
+        {"Summary": {"B2": "99"}},
+    )
+    with mock.patch.object(
+        evidence_module,
+        "workbook_grid_from_bytes",
+        wraps=evidence_module.workbook_grid_from_bytes,
+    ) as loader:
+        with pytest.raises(FormulaEvidenceError, match="could not be recomputed"):
+            workbook_formula_evidence(missing_cell, "Summary", 2, 2, "revision-1")
+    assert [call.kwargs["sheet_name"] for call in loader.call_args_list] == [
+        "Summary",
+        "Input-Data",
+    ]
+
+
+def test_cross_sheet_cycle_is_rejected_without_stored_fallback():
+    content = _xlsx_with_cached_formulas(
+        [
+            ("Summary", {"A1": "='Loop-Data'!$A$1"}),
+            ("Loop-Data", {"A1": "='Summary'!$A$1"}),
+        ],
+        {"Summary": {"A1": "99"}, "Loop-Data": {"A1": "99"}},
+    )
+    with mock.patch.object(
+        evidence_module,
+        "workbook_grid_from_bytes",
+        wraps=evidence_module.workbook_grid_from_bytes,
+    ) as loader:
+        with pytest.raises(FormulaEvidenceError, match="could not be recomputed"):
+            workbook_formula_evidence(content, "Summary", 1, 1, "revision-1")
+    assert [call.kwargs["sheet_name"] for call in loader.call_args_list] == [
+        "Summary",
+        "Loop-Data",
+    ]
+
+
+def test_external_workbook_reference_is_rejected_without_loading_other_sheets():
+    content = _xlsx_with_cached_formulas(
+        [
+            ("Summary", {"B2": "='[Other.xlsx]Exchange-Index'!$A$1"}),
+            ("Exchange-Index", {"A1": 5}),
+        ],
+        {"Summary": {"B2": "5"}},
+    )
+    with mock.patch.object(
+        evidence_module,
+        "workbook_grid_from_bytes",
+        wraps=evidence_module.workbook_grid_from_bytes,
+    ) as loader:
+        with pytest.raises(FormulaEvidenceError, match="could not be recomputed"):
+            workbook_formula_evidence(content, "Summary", 2, 2, "revision-1")
+    assert [call.kwargs["sheet_name"] for call in loader.call_args_list] == [
+        "Summary",
+    ]

@@ -19,6 +19,48 @@ class FormulaEvidenceError(ValueError):
 
 
 _APPROXIMATE_TOLERANCE = Decimal("1e-12")
+_MAX_REFERENCED_SHEETS = 32
+
+
+def _referenced_sheet_provider(content: bytes):
+    """Lazily materialize only directly referenced local worksheets."""
+    cache: Dict[str, Optional[CellBook]] = {}
+
+    def provide(sheet_name: str) -> Optional[CellBook]:
+        if not isinstance(sheet_name, str) or not sheet_name:
+            return None
+        if "[" in sheet_name or "]" in sheet_name:
+            return None
+        if sheet_name in cache:
+            return cache[sheet_name]
+        if len(cache) >= _MAX_REFERENCED_SHEETS:
+            return None
+        try:
+            grid = workbook_grid_from_bytes(content, sheet_name=sheet_name)
+            slot = grid.get(" ".join(sheet_name.lower().split()))
+            if slot is None:
+                book = None
+            else:
+                formulas = slot["formulas"]
+                formula_cells = slot.get("formula_cells")
+                # A formula cell whose body the scoped reader could not
+                # expose must stay incomplete: never publish its stored
+                # cache as a literal operand.
+                values = {
+                    key: value for key, value in slot["values"].items()
+                    if not formula_cells or key not in formula_cells
+                    or key in formulas
+                }
+                book = CellBook(
+                    sheet_name, formulas, values,
+                    source="workbook", formula_cells=formula_cells,
+                )
+        except Exception:  # noqa: BLE001 — a missing/invalid sheet is unresolved
+            book = None
+        cache[sheet_name] = book
+        return book
+
+    return provide
 
 
 def _finite_decimal(raw: Any) -> Optional[Decimal]:
@@ -79,9 +121,14 @@ def workbook_formula_evidence(
     book = CellBook(
         sheet, slot["formulas"], slot["values"],
         source="workbook", formula_cells=slot["formula_cells"],
+        cell_types=slot.get("cell_types"),
+        complete=bool(slot.get("complete_sheet", False)),
     )
     cached = slot["values"].get(cell)
-    result = evaluate_reference(sheet, cell, book, row_of_interest=row, cached_value=cached)
+    result = evaluate_reference(
+        sheet, cell, book, _referenced_sheet_provider(content),
+        row_of_interest=row, cached_value=cached,
+    )
     value = result.value
     if result.status != "computed" or value is None or not value.is_finite():
         raise FormulaEvidenceError("The formula could not be recomputed from its inputs.")
