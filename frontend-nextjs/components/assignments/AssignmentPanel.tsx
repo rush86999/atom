@@ -2319,6 +2319,9 @@ export function AssignmentPanel({
           task_context: taskContext,
           authorized_actions: authorizedActions,
           teaching_terms: parsedTeachingTerms,
+          ...(selectedCorrectsRunId
+            ? { corrects_run_id: selectedCorrectsRunId }
+            : {}),
           ...(catalogQuoteActive
             ? {
                 quote_lines: requesterQuoteLines.map((line) => ({
@@ -2936,7 +2939,7 @@ export function AssignmentPanel({
           aria-label="Assignment objective"
           data-testid="assignment-objective-input"
         />
-        {!startDraft.employeeDecides && correctionSummaries.length ? (
+        {correctionSummaries.length ? (
           <>
             <details className="rounded border bg-white p-1.5">
               <summary className="cursor-pointer text-[10px] font-medium">
@@ -3998,7 +4001,6 @@ export function AssignmentPanel({
                 guidedSourceChanged.current = false;
               }
               setConnectedRead("");
-              setCorrectsRunId("");
               setFormulaInventoryQuantity(false);
               setFormulaOutputUnit("");
               if (!checked) setCatalogQuoteEnabled(false);

@@ -264,3 +264,193 @@ def test_waiting_hold_requires_owned_scope_for_correction(
         routes._validate_corrects_run_id("prior-run", _user())
 
     assert exc.value.status_code == 404
+
+
+@pytest.mark.parametrize("idempotency_key", [None, "launch-key"])
+@pytest.mark.parametrize("corrects_run_id", [None, "  prior-run  "])
+def test_employee_objective_persists_validated_corrects_run_id(
+    monkeypatch, idempotency_key, corrects_run_id
+):
+    user = _user()
+    validation_calls = []
+    captured = {}
+
+    def fake_validate(value, current_user):
+        validation_calls.append((value, current_user))
+        return value.strip() if isinstance(value, str) else None
+
+    monkeypatch.setattr(routes, "_validate_corrects_run_id", fake_validate)
+    monkeypatch.setattr(routes, "_employee_action_views", lambda actions: [])
+    monkeypatch.setattr(
+        routes, "_resolve_objective_sources", lambda *args, **kwargs: [{"source": "one"}]
+    )
+    monkeypatch.setattr(
+        routes, "_teaching_snapshot_for_start",
+        lambda *args, **kwargs: {"revision": "untrained"},
+    )
+    monkeypatch.setattr(
+        routes, "_resolve_employee_teaching_terms",
+        lambda teaching, **kwargs: teaching,
+    )
+    monkeypatch.setattr(routes, "build_employee_context", lambda **kwargs: {})
+    monkeypatch.setattr(routes, "_employee_llm", lambda *args: object())
+    monkeypatch.setattr(routes, "_employee_provider_model", lambda: None)
+
+    async def fake_propose(*args, **kwargs):
+        return {
+            "proposal": {"proposal_kind": "work"},
+            "source": "model",
+            "technical_fallback": False,
+            "errors": [],
+        }
+
+    monkeypatch.setattr(routes, "propose_employee_work", fake_propose)
+    monkeypatch.setattr(
+        routes, "validate_employee_proposal",
+        lambda proposal, context: {"valid": True, "proposal": proposal},
+    )
+    monkeypatch.setattr(
+        routes, "compile_employee_proposal",
+        lambda proposal, context, **kwargs: {
+            "valid": True,
+            "plan_kwargs": {"sources": [], "actions": [], "facts": []},
+        },
+    )
+    monkeypatch.setattr(routes, "source_fingerprint", lambda sources: "source-fp")
+    monkeypatch.setattr(routes, "objective_identity_hints", lambda objective: [])
+    monkeypatch.setattr(routes, "_registered_workload_scope", lambda *args: None)
+    monkeypatch.setattr(routes, "_bind_compiled_workload", lambda *args: None)
+
+    def fake_plan_assignment(**kwargs):
+        captured["provenance"] = kwargs["provenance"]
+        return {
+            "provenance": dict(kwargs["provenance"]),
+            "deliverables": [],
+            "completion_criteria": [],
+            "workload_scope": None,
+        }
+
+    monkeypatch.setattr(routes, "plan_assignment", fake_plan_assignment)
+    body = routes.EmployeeObjectiveStart(
+        objective="test",
+        idempotency_key=idempotency_key,
+        corrects_run_id=corrects_run_id,
+        sources=[{"dataset_name": "dataset", "sheet": "sheet"}],
+    )
+
+    prepared = asyncio.run(routes._prepare_employee_objective(body, user, None))
+
+    assert validation_calls == [(corrects_run_id, user)]
+    assert body.corrects_run_id == corrects_run_id
+    provenance = prepared["plan"]["provenance"]
+    assert provenance["requester_id"] == user.id
+    if corrects_run_id is None:
+        assert "corrects_run_id" not in provenance
+    else:
+        assert provenance["corrects_run_id"] == "prior-run"
+
+
+def test_employee_objective_rejects_foreign_correction_before_model_call(monkeypatch):
+    user = _user()
+    monkeypatch.setattr(
+        routes, "_scoped_run",
+        lambda run_id, current_user: _run(created_by="someone-else"),
+    )
+    monkeypatch.setattr(
+        routes, "_employee_llm",
+        lambda *args: pytest.fail("model should not be built for an invalid link"),
+    )
+    monkeypatch.setattr(
+        routes, "_resolve_objective_sources",
+        lambda *args, **kwargs: pytest.fail(
+            "sources should not be resolved for an invalid link"),
+    )
+
+    async def fail_propose(*args, **kwargs):
+        pytest.fail("model should not be called for an invalid link")
+
+    monkeypatch.setattr(routes, "propose_employee_work", fail_propose)
+    body = routes.EmployeeObjectiveStart(
+        objective="test",
+        corrects_run_id="foreign-run",
+        sources=[{"dataset_name": "dataset", "sheet": "sheet"}],
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(routes._prepare_employee_objective(body, user, None))
+
+    assert exc.value.status_code == 404
+    assert body.corrects_run_id == "foreign-run"
+
+
+def test_employee_original_payload_omits_null_corrects_run_id_and_binds_explicit_target(
+    monkeypatch,
+):
+    captured = []
+
+    async def fake_admit(
+        db, *, actor_user, key, payload, prepare, executor_factory, read_only,
+        cancel_only, expected_scope,
+    ):
+        captured.append(dict(payload))
+        return {"status": "rejected", "http_status": 409}
+
+    from core import assignment_launch_write_service
+
+    monkeypatch.setattr(assignment_launch_write_service, "admit_original_launch", fake_admit)
+    bodies = [
+        routes.EmployeeObjectiveStart(objective="test", idempotency_key="key-1"),
+        routes.EmployeeObjectiveStart(
+            objective="test", idempotency_key="key-1", corrects_run_id=None
+        ),
+        routes.EmployeeObjectiveStart(
+            objective="test", idempotency_key="key-1", corrects_run_id="prior-run"
+        ),
+    ]
+    for body in bodies:
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(routes._original_employee_objective(body, _user(), None))
+        assert exc.value.status_code == 409
+
+    assert "corrects_run_id" not in captured[0]
+    assert "corrects_run_id" not in captured[1]
+    assert captured[0] == captured[1]
+    assert captured[2]["corrects_run_id"] == "prior-run"
+    assert captured[2] != captured[0]
+
+
+@pytest.mark.parametrize(
+    "read_only, cancel_only, expected_flag",
+    [(True, False, "read_only"), (False, True, "cancel_only")],
+)
+def test_employee_reconcile_and_cancel_keep_legacy_payload_and_flags(
+    monkeypatch, read_only, cancel_only, expected_flag
+):
+    captured = []
+
+    async def fake_admit(
+        db, *, actor_user, key, payload, prepare, executor_factory, read_only,
+        cancel_only, expected_scope,
+    ):
+        captured.append({
+            "payload": dict(payload),
+            "read_only": read_only,
+            "cancel_only": cancel_only,
+        })
+        return {"status": "rejected", "http_status": 409}
+
+    from core import assignment_launch_write_service
+
+    monkeypatch.setattr(assignment_launch_write_service, "admit_original_launch", fake_admit)
+    body = routes.EmployeeObjectiveStart(
+        objective="test", idempotency_key="key-1", corrects_run_id=None
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(routes._original_employee_objective(
+            body, _user(), None, read_only=read_only, cancel_only=cancel_only
+        ))
+
+    assert exc.value.status_code == 409
+    assert captured[0][expected_flag] is True
+    assert "corrects_run_id" not in captured[0]["payload"]
