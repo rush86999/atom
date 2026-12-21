@@ -2619,6 +2619,87 @@ def test_no_proposals_means_a_missing_recommendation_stays_missing(world):
     assert result["final_synthesis"]["recommendations_relabelled"] is False
 
 
+def test_owner_absence_on_deliverable_line_is_not_rewritten_as_proposal():
+    content = (
+        "**REQUESTED DELIVERABLES:**\n"
+        "- Two prioritized corrective actions, each with an owner and "
+        "measurable next step: provided as proposals (not executed) below. "
+        "No specialist supplied corrective actions. An owner for either "
+        "action is not provided in the evidence and cannot be named.\n\n"
+        "**PROPOSED NEXT STEPS (NOT EXECUTED):**\n"
+        "1. Review each stalled deal with the sales lead.\n"
+        "2. Set a measurable next step for each slipped deal.\n"
+    )
+
+    reply, changed = FleetAdmiral._correct_recommendation_deliverables(
+        LIVE_TASK, content)
+
+    assert reply == content
+    assert changed is False
+    assert ("An owner for either action is not provided in the evidence and "
+            "cannot be named.") in reply
+
+
+def test_mixed_clauses_rewrite_only_recommendation_status():
+    content = (
+        "**REQUESTED DELIVERABLES:**\n"
+        "- List the highest-impact corrective actions: MISSING; owner: not "
+        "provided; deadline is not provided; evidence not supplied.\n"
+        "- An owner for either action is not provided; corrective actions: "
+        "MISSING.\n\n"
+        "**PROPOSED NEXT STEPS (NOT EXECUTED):**\n"
+        "1. Review each stalled deal with the sales lead.\n"
+    )
+    expected = (
+        "**REQUESTED DELIVERABLES:**\n"
+        "- List the highest-impact corrective actions: PROVIDED AS PROPOSALS "
+        "(NOT EXECUTED); owner: not provided; deadline is not provided; "
+        "evidence not supplied.\n"
+        "- An owner for either action is not provided; corrective actions: "
+        "PROVIDED AS PROPOSALS (NOT EXECUTED).\n\n"
+        "**PROPOSED NEXT STEPS (NOT EXECUTED):**\n"
+        "1. Review each stalled deal with the sales lead.\n"
+    )
+
+    reply, changed = FleetAdmiral._correct_recommendation_deliverables(
+        LIVE_TASK, content)
+
+    assert reply == expected
+    assert changed is True
+    assert "owner: not provided" in reply
+    assert "deadline is not provided" in reply
+    assert "evidence not supplied" in reply
+    assert ("An owner for either action is not provided;") in reply
+    # A second pass is a no-op and cannot drift the preserved gaps.
+    reply_again, changed_again = (
+        FleetAdmiral._correct_recommendation_deliverables(LIVE_TASK, reply))
+    assert reply_again == reply
+    assert changed_again is False
+
+
+def test_recommendation_status_with_required_owner_is_still_corrected():
+    content = (
+        "**REQUESTED DELIVERABLES:**\n"
+        "- Two prioritized corrective actions, each with an owner and "
+        "measurable next step: MISSING\n\n"
+        "**PROPOSED NEXT STEPS (NOT EXECUTED):**\n"
+        "1. Review each stalled deal with the sales lead.\n"
+    )
+    expected = content.replace(
+        "measurable next step: MISSING",
+        "measurable next step: PROVIDED AS PROPOSALS (NOT EXECUTED)")
+
+    reply, changed = FleetAdmiral._correct_recommendation_deliverables(
+        LIVE_TASK, content)
+
+    assert reply == expected
+    assert changed is True
+    reply_again, changed_again = (
+        FleetAdmiral._correct_recommendation_deliverables(LIVE_TASK, reply))
+    assert reply_again == reply
+    assert changed_again is False
+
+
 # Exact field failure: a plain "and" list inside the declared component group
 # was read as one label ("freight surcharges 7000 USD and overtime"), discarding
 # the first amount and computing a false 5,000 subtotal / 13,000 residual.
