@@ -548,6 +548,113 @@ class TestForcedCandidateProfileGate:
             for item in (receipt.get("excluded") or []))
 
 
+class TestStructuredDispatchCooldown:
+    """Behavioral control for cooldown enforcement on the structured path:
+    a configured but cooled route is skipped at dispatch (no client wrap,
+    no wire call) and a healthy route in the same forced pool is used."""
+
+    @pytest.mark.asyncio
+    async def test_cooldown_route_skipped_and_healthy_route_dispatched(
+            self, monkeypatch, ctrl_db):
+        import core.llm.byok_handler as bh
+        from core.provider_health_monitor import ProviderHealthMonitor
+
+        handler = _handler()
+        _seed_pool(handler, monkeypatch, with_local=True)
+        # Keep cooldown/failure state local to this test.
+        handler.health_monitor = ProviderHealthMonitor()
+
+        healthy_client = handler.clients[LOCAL_PROVIDER]
+        healthy_clone = MagicMock()
+        healthy_client.with_options.return_value = healthy_clone
+
+        cooled_provider = "local_cooled_ctrl"
+        cooled_model = "llama3.1:8b-cooled"
+        cooled_client = MagicMock()
+        cooled_clone = MagicMock()
+        cooled_client.with_options.return_value = cooled_clone
+        handler.clients[cooled_provider] = cooled_client
+        handler._local_routes[LOCAL_MODEL].update({
+            "context_window": 131072,
+            "max_output_tokens": 1024,
+            "supports_structured": True,
+            "supports_tools": True,
+        })
+        handler._local_routes[cooled_model] = {
+            **handler._local_routes[LOCAL_MODEL],
+            "provider_key": cooled_provider,
+            "provider_id": "prov-ctrl-cooled",
+        }
+
+        handler._bench_provider(
+            cooled_provider,
+            cause="quota_exhausted",
+            detail="synthetic cooldown control",
+            seconds=60,
+        )
+        assert handler._provider_cooldown_active(cooled_provider) is True
+
+        receipts = []
+        monkeypatch.setattr(
+            bh, "record_capability_decision",
+            lambda entry: receipts.append(dict(entry)))
+        monkeypatch.setattr(
+            bh, "load_feedback_evidence", lambda *a, **k: {})
+
+        plan = CanvasEditPlan(
+            wants_edit=True,
+            updated_content_json='"Valid until: 2026-12-31"')
+        create = MagicMock(return_value=plan)
+        wrapped_clients = []
+
+        def _fake_from_openai(client, **kwargs):
+            wrapped_clients.append(client)
+            return SimpleNamespace(
+                chat=SimpleNamespace(completions=SimpleNamespace(
+                    create=create)))
+
+        forced = [
+            (cooled_provider, cooled_model),
+            (LOCAL_PROVIDER, LOCAL_MODEL),
+        ]
+        with patch.object(bh.instructor, "from_openai", _fake_from_openai):
+            out = await handler.generate_structured_response(
+                prompt="update the valid until date",
+                system_instruction="You return only the requested JSON object.",
+                response_model=CanvasEditPlan,
+                task_type="planning",
+                capability_profile="extraction",
+                _force_candidates=forced,
+            )
+
+        assert isinstance(out, CanvasEditPlan) and out.wants_edit is True
+        assert create.call_count == 1, (
+            "the cooled route must not reach the wire; only the healthy "
+            f"route should dispatch; got {create.call_args_list!r}")
+        model_used = create.call_args.kwargs.get("model") or (
+            create.call_args.args and create.call_args.args[0])
+        assert model_used == LOCAL_MODEL, (
+            f"dispatch must use the healthy route {LOCAL_MODEL!r}; "
+            f"got {model_used!r}")
+        assert cooled_clone not in wrapped_clients
+        assert wrapped_clients == [healthy_clone], (
+            "only the healthy route's wrapped client should reach "
+            f"instructor.from_openai; got {wrapped_clients!r}")
+
+        forced_receipts = [
+            r for r in receipts if r.get("event") == "forced_candidates"]
+        assert len(forced_receipts) == 1
+        allowed = {
+            tuple(pair) for pair in forced_receipts[0].get("allowed") or []
+        }
+        assert allowed == {
+            (cooled_provider, cooled_model),
+            (LOCAL_PROVIDER, LOCAL_MODEL),
+        }, (
+            "both routes must pass capability selection so the cooled "
+            "route is skipped specifically by the dispatch cooldown gate")
+
+
 class TestControlBNoProviderNoDispatch:
     def test_zero_configured_providers_returns_none(self, monkeypatch):
         """No clients, no routes: generate_structured_response returns

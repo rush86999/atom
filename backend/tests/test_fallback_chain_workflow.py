@@ -558,19 +558,47 @@ class TestFormulaAvailability:
         }) is False
 
 
-def test_read_canvas_serves_draft_body_over_empty_shell():
+def test_read_canvas_serves_draft_body_over_empty_shell(monkeypatch):
     """Job step 7 (2026-10-03): save_draft audits carry an EMPTY content
     shell while the real body lives under details['draft']['body'] — the
     agent's canvas hydration saw 'an empty email draft' for a fully
-    seeded quote. The reader must serve the draft body when the shell is
-    blank (read-shape normalization, history untouched)."""
-    import inspect
+    seeded quote. The material path must normalize the legacy draft body
+    into what read serves (history untouched), while an explicit
+    canonical empty body stays authoritative."""
+    from types import SimpleNamespace
 
     from tools import canvas_crud_tool
 
-    src = inspect.getsource(canvas_crud_tool.read_canvas)
-    assert "EMAIL DRAFT-STATE READ" in src
-    assert 'details.get("draft")' in src
+    def _material(details):
+        latest = SimpleNamespace(
+            id=1,
+            action_type="save_draft",
+            canvas_type="email",
+            details_json=details,
+            created_at=None,
+        )
+        monkeypatch.setattr(
+            canvas_crud_tool,
+            "_latest_canvas_audit",
+            lambda db, canvas_id: latest,
+        )
+        return canvas_crud_tool.visible_canvas_material(object(), "canvas-1")
+
+    # Empty shell: no canonical body key, so the legacy draft body is served.
+    legacy = _material({
+        "content": {},
+        "draft": {"body": "<p>Seeded quote body</p>"},
+    })
+    assert legacy["success"] is True
+    assert legacy["content"]["body"] == "<p>Seeded quote body</p>"
+
+    # Explicit canonical empty body: stale nested draft data must not revive it.
+    explicit = _material({
+        "content": {"body": ""},
+        "draft": {"body": "<p>Stale draft body</p>"},
+    })
+    assert explicit["success"] is True
+    assert explicit["content"]["body"] == ""
 
 
 class TestCreditExhaustionRouting:
@@ -889,17 +917,6 @@ class TestSweepInjectionControls:
         block = m.group(1)
         assert "exclude_provider_model" in block, (
             "pin/fallback exclusion must be applied to injected candidates")
-
-    def test_injection_build_skips_cooldown_providers(self):
-        import inspect
-
-        import core.llm.byok_handler as bh
-
-        src = inspect.getsource(bh)
-        # The sweep-candidate builder skips cooldown-active providers.
-        assert "_sp in _attempted_set" in src
-        assert "self._provider_cooldown_active(_sp)" in src
-        assert "self._ranked_model_is_known_unserved(_sp, _sm)" in src
 
 
 def test_required_source_chaining_is_general():

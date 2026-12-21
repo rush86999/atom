@@ -33,7 +33,29 @@ def test_local_provider_still_serves_bare_model_names():
         "lmstudio", "qwen2.5-coder-7b-instruct") is True
 
 
-def test_gateways_still_serve_their_catalog():
+def test_gateways_still_serve_their_catalog(monkeypatch):
+    from core.llm import model_route_registry
+
+    class _Catalog:
+        _served = {
+            "openrouter": {"z-ai/glm-5.3-flash"},
+            "opencode-go": {"deepseek-v4-flash"},
+        }
+
+        def served(self, provider_id):
+            return self._served.get(provider_id)
+
+        def freshness(self, provider_id):
+            return "fresh" if provider_id in self._served else "unknown"
+
+    monkeypatch.setattr(
+        model_route_registry, "get_provider_model_catalog", lambda: _Catalog())
+
     h = _handler()
+    h.clients = {"openrouter": object(), "opencode-go": object()}
     assert h._provider_serves_model("openrouter", "z-ai/glm-5.3-flash") is True
     assert h._provider_serves_model("opencode-go", "deepseek-v4-flash") is True
+    assert h._provider_serves_model(
+        "openrouter", "z-ai/not-in-discovered-catalog") is False
+    assert h._provider_serves_model(
+        "opencode-go", "not-in/discovered-catalog") is False
