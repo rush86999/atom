@@ -871,6 +871,8 @@ interface WorkflowExecution {
   has_errors?: boolean;
   // Optional backend hint for non-event receipts, e.g. "manual_graph".
   receipt_kind?: string;
+  // Top-level hint for a failed event run that stopped after a possible effect.
+  requires_reconciliation?: boolean;
 }
 
 interface ServiceInfo {
@@ -2494,6 +2496,34 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                         </div>
                       </div>
                     </div >
+                    {execution.status === "failed" &&
+                      execution.requires_reconciliation === true && (
+                        <Alert
+                          role="alert"
+                          className="mt-4 w-full min-w-0 border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-50"
+                        >
+                          <AlertTriangle
+                            className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-300"
+                            aria-hidden="true"
+                          />
+                          <AlertTitle className="font-semibold">
+                            Action may already have occurred
+                          </AlertTitle>
+                          <AlertDescription className="min-w-0 space-y-2 break-words text-amber-900 dark:text-amber-100">
+                            <p>
+                              This failed event run stopped after a possible
+                              effect. Check the destination or activity history
+                              before retrying.
+                            </p>
+                            <p className="break-all font-mono text-xs">
+                              Execution ID:{" "}
+                              <span className="select-all">
+                                {execution.execution_id}
+                              </span>
+                            </p>
+                          </AlertDescription>
+                        </Alert>
+                      )}
                   </CardContent >
                 </Card >
               ))}

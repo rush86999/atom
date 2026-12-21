@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 import core.auth
 from core import workflow_ui_endpoints
 from core.personal_scope import resolve_execution_scope
+from core.workflow_endpoints import _db_execution_row_to_dict
 
 
 @pytest.fixture
@@ -249,3 +250,117 @@ def test_get_executions_dedupes_orchestrator_and_persisted(app):
     assert resp.status_code == 200
     data = resp.json()
     assert len(data["executions"]) == 1
+
+
+_UNCERTAIN_EVENT_RECOVERY = {
+    "event": True,
+    "crashed": True,
+    "requires_reconciliation": True,
+    "action_outcome_uncertain": True,
+    "action_outcome_status": "action-outcome-uncertain",
+    "internal_value": "do-not-project",
+}
+
+
+def _execution_row(
+    execution_id="evt_uncertain_1",
+    status="FAILED",
+    context=None,
+):
+    return SimpleNamespace(
+        execution_id=execution_id,
+        workflow_id="wf_1",
+        status=status,
+        input_data="{}",
+        steps="{}",
+        outputs="{}",
+        created_at=datetime.now(timezone.utc),
+        completed_at=None,
+        context=context,
+        error=None,
+        owner_id="u1",
+        user_id="u1",
+        tenant_id=None,
+    )
+
+
+def test_db_execution_row_projects_only_public_event_reconciliation_flag():
+    row = _execution_row(
+        context=json.dumps({"_atom_event_recovery": _UNCERTAIN_EVENT_RECOVERY}))
+    result = _db_execution_row_to_dict(row)
+
+    assert result["requires_reconciliation"] is True
+    assert "_atom_event_recovery" not in result
+    assert "do-not-project" not in json.dumps(result)
+
+
+@pytest.mark.parametrize(
+    "execution_id, status, context",
+    [
+        ("exec_uncertain_1", "FAILED",
+         json.dumps({"_atom_event_recovery": _UNCERTAIN_EVENT_RECOVERY})),
+        ("evt_uncertain_1", "COMPLETED",
+         json.dumps({"_atom_event_recovery": _UNCERTAIN_EVENT_RECOVERY})),
+        ("evt_uncertain_1", "FAILED", "{not-json"),
+        ("evt_uncertain_1", "FAILED",
+         json.dumps({"_atom_event_recovery": "not-a-dict"})),
+        ("evt_uncertain_1", "FAILED",
+         json.dumps({"_atom_event_recovery": {
+             **_UNCERTAIN_EVENT_RECOVERY, "crashed": False}})),
+        ("evt_uncertain_1", "FAILED",
+         json.dumps({"_atom_event_recovery": {
+             **_UNCERTAIN_EVENT_RECOVERY,
+             "action_outcome_status": "completed"}})),
+    ],
+)
+def test_db_execution_row_omits_reconciliation_for_other_or_malformed_rows(
+    execution_id, status, context
+):
+    result = _db_execution_row_to_dict(
+        _execution_row(execution_id=execution_id, status=status, context=context))
+
+    assert "requires_reconciliation" not in result
+    assert "_atom_event_recovery" not in result
+    assert "do-not-project" not in json.dumps(result)
+
+
+@pytest.mark.parametrize(
+    "execution_id, status, context, expected",
+    [
+        ("evt_uncertain_1", "FAILED",
+         json.dumps({"_atom_event_recovery": _UNCERTAIN_EVENT_RECOVERY}), True),
+        ("evt_uncertain_1", "FAILED", "{not-json", False),
+        ("evt_uncertain_1", "COMPLETED",
+         json.dumps({"_atom_event_recovery": _UNCERTAIN_EVENT_RECOVERY}), False),
+    ],
+)
+def test_get_executions_projects_reconciliation_and_preserves_omission(
+    app, execution_id, status, context, expected
+):
+    row = _execution_row(
+        execution_id=execution_id, status=status, context=context)
+    fake_db = MagicMock()
+    query_chain = (
+        fake_db.query.return_value.filter.return_value
+        .order_by.return_value.limit.return_value
+    )
+    query_chain.all.return_value = [row]
+    fake_db.close = MagicMock()
+
+    client = TestClient(app)
+    with (
+        patch("advanced_workflow_orchestrator.get_orchestrator",
+              return_value=SimpleNamespace(active_contexts={})),
+        patch.object(workflow_ui_endpoints, "get_db",
+                     return_value=iter([fake_db])),
+    ):
+        resp = client.get("/api/v1/workflow-ui/executions")
+
+    assert resp.status_code == 200
+    execution, = resp.json()["executions"]
+    assert "_atom_event_recovery" not in resp.text
+    assert "do-not-project" not in resp.text
+    if expected:
+        assert execution["requires_reconciliation"] is True
+    else:
+        assert "requires_reconciliation" not in execution

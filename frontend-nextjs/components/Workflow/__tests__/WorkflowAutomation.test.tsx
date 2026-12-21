@@ -2947,6 +2947,86 @@ describe('WorkflowAutomation', () => {
     });
   });
 
+  test('shows a reconciliation warning on flagged failed execution cards only', async () => {
+    server.use(
+      rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) => {
+        return res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            executions: [
+              {
+                execution_id: 'evt_reconcile_123',
+                workflow_id: 'w1',
+                status: 'failed',
+                start_time: '2024-01-01T00:00:00Z',
+                current_step: 2,
+                total_steps: 3,
+                requires_reconciliation: true,
+              },
+              {
+                execution_id: 'evt_normal_456',
+                workflow_id: 'w1',
+                status: 'failed',
+                start_time: '2024-01-01T00:00:00Z',
+                current_step: 1,
+                total_steps: 3,
+              },
+            ],
+          })
+        );
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+
+    const warning = await screen.findByRole('alert');
+    expect(warning).toHaveTextContent(/action may already have occurred/i);
+    expect(warning).toHaveTextContent(
+      /check the destination or activity history before retrying/i
+    );
+    expect(within(warning).getByText('evt_reconcile_123')).toHaveClass(
+      'select-all'
+    );
+    expect(warning).not.toHaveTextContent('evt_normal_456');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  test('does not show a reconciliation warning on a normal failed execution', async () => {
+    server.use(
+      rest.get('/api/v1/workflow-ui/executions', (req, res, ctx) => {
+        return res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            executions: [
+              {
+                execution_id: 'evt_normal_789',
+                workflow_id: 'w1',
+                status: 'failed',
+                start_time: '2024-01-01T00:00:00Z',
+                current_step: 2,
+                total_steps: 3,
+              },
+            ],
+          })
+        );
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'Executions' }));
+
+    await screen.findByText('failed');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/action may already have occurred/i)
+    ).not.toBeInTheDocument();
+  });
+
   // Test 32: execution details modal surfaces step errors
   test('shows execution errors in the details modal', async () => {
     server.use(
