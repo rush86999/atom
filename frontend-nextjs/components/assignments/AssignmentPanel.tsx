@@ -2458,6 +2458,9 @@ export function AssignmentPanel({
           task_context: taskContext,
           authorized_actions: authorizedActions,
           teaching_terms: parsedTeachingTerms,
+          ...(selectedCorrectsRunId
+            ? { corrects_run_id: selectedCorrectsRunId }
+            : {}),
           ...(catalogQuoteActive
             ? {
                 quote_lines: requesterQuoteLines.map((line) => ({
@@ -3077,7 +3080,7 @@ export function AssignmentPanel({
           aria-label="Assignment objective"
           data-testid="assignment-objective-input"
         />
-        {!startDraft.employeeDecides && correctionSummaries.length ? (
+        {correctionSummaries.length ? (
           <>
             <details className="rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
               <summary className="cursor-pointer text-[10px] font-medium">
@@ -4162,7 +4165,6 @@ export function AssignmentPanel({
                 guidedSourceChanged.current = false;
               }
               setConnectedRead("");
-              setCorrectsRunId("");
               setFormulaInventoryQuantity(false);
               setFormulaOutputUnit("");
               if (!checked) setCatalogQuoteEnabled(false);
@@ -4475,7 +4477,7 @@ export function AssignmentPanel({
             {detail.corrects_run_id ? (
               <p className="text-[10px] text-indigo-700 dark:text-indigo-300">
                 <a
-                  className="underline"
+                  className="order-1 inline-flex min-h-[44px] max-w-full items-center justify-center whitespace-normal break-words text-center text-sm font-medium text-indigo-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 dark:text-indigo-200 dark:focus-visible:outline-indigo-300 dark:focus-visible:ring-indigo-300 dark:focus-visible:ring-offset-slate-900"
                   data-testid="assignment-original-link"
                   href={`/assignments?run=${encodeURIComponent(
                     detail.corrects_run_id
@@ -4484,7 +4486,7 @@ export function AssignmentPanel({
                   Open original assignment
                 </a>
                 {" · Run "}
-                <span className="break-all font-mono">
+                <span className="order-2 min-w-0 max-w-full break-all font-mono text-xs font-normal text-slate-600 dark:text-slate-400">
                   {detail.corrects_run_id}
                 </span>
               </p>
@@ -4514,11 +4516,11 @@ export function AssignmentPanel({
                       >
                         {item.assignment.state}
                       </span>
-                      <span className="break-all font-mono">
+                      <span className="order-2 min-w-0 max-w-full break-all font-mono text-xs font-normal text-slate-600 dark:text-slate-400">
                         {item.run_id}
                       </span>
                       <a
-                        className="underline"
+                        className="order-1 inline-flex min-h-[44px] max-w-full items-center justify-center whitespace-normal break-words text-center text-sm font-medium text-indigo-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 dark:text-indigo-200 dark:focus-visible:outline-indigo-300 dark:focus-visible:ring-indigo-300 dark:focus-visible:ring-offset-slate-900"
                         data-testid={`assignment-linked-correction-link-${item.run_id}`}
                         href={`/assignments?run=${encodeURIComponent(
                           item.run_id

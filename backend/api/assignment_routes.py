@@ -222,6 +222,7 @@ class InvoiceCommitmentWrite(BaseModel):
 
 class EmployeeObjectiveStart(BaseModel):
     objective: str
+    corrects_run_id: Optional[str] = None
     idempotency_key: Optional[Any] = None
     original_scope: Optional[Any] = None
     conversation_id: Optional[str] = None
@@ -3410,6 +3411,8 @@ async def _original_employee_objective(body, current_user, db, *, read_only=Fals
         raise HTTPException(422, detail="Original idempotency_key is required")
     payload = {**body.model_dump(exclude={"idempotency_key", "original_scope"}),
                "launch_kind": "employee_objective"}
+    if payload.get("corrects_run_id") is None:
+        payload.pop("corrects_run_id", None)
     operation_id = 'assignment-launch:' + str(uuid.uuid5(uuid.NAMESPACE_URL,
         decisions._canonical([str(current_user.id), body.idempotency_key])))
     warm = {}
@@ -3462,6 +3465,7 @@ async def _original_employee_objective(body, current_user, db, *, read_only=Fals
 
 async def _prepare_employee_objective(body, current_user, db):
     """Existing proposal/compiler path; no task creation or executor dispatch."""
+    corrects_run_id = _validate_corrects_run_id(body.corrects_run_id, current_user)
     if not str(body.objective or "").strip():
         raise HTTPException(status_code=422, detail="objective is required")
     workspace_id = current_user.workspace_id or "default"
@@ -3717,6 +3721,8 @@ async def _prepare_employee_objective(body, current_user, db):
             "started_from": "employee_objective",
             "formula_scope": formula_scope((body.task_context or {}).get("formula_scope")),
             "requester_id": current_user.id,
+            **({"corrects_run_id": corrects_run_id}
+               if current_user.id and corrects_run_id else {}),
             "proposal_source": proposal_result.get("source"),
             "proposal_reason": proposal.get("reason"),
             "technical_fallback": proposal_result.get(
