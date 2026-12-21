@@ -626,6 +626,19 @@ async def oauth_callback(
     # Validate state and extract bound user_id from HMAC signature
     user_id = _get_user_id_from_state(state, provider)
     if not user_id:
+        accept = request.headers.get("accept", "") if request else ""
+        media_types = {
+            part.split(";", 1)[0].strip().lower()
+            for part in accept.split(",")
+        }
+        fetch_mode = (
+            request.headers.get("sec-fetch-mode", "") if request else ""
+        )
+        if "text/html" in media_types and fetch_mode.strip().lower() == "navigate":
+            frontend_url = os.getenv("FRONTEND_URL", "http://localhost:3000")
+            return RedirectResponse(
+                url=f"{frontend_url}/oauth/error?provider={provider}&reason=connection_expired"
+            )
         raise HTTPException(status_code=401, detail="Could not validate credentials")
 
     user = db.query(User).filter(User.id == user_id).first()
