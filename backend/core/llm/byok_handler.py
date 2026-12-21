@@ -2541,8 +2541,47 @@ def _dynamic_price_row_present(fetcher: Any, model: str) -> bool:
         return True
 
 
+def _pricing_cache_is_stale(fetcher: Any) -> bool:
+    """True when a fetcher's dynamic cache has expired under existing policy.
+
+    Reuses ``DynamicPricingFetcher._is_cache_valid`` (the 24h last_fetch
+    policy). Simple test doubles/static catalog objects without that contract
+    keep their historical behavior; a real fetcher lacking ``last_fetch``
+    (an uninitialized test scratch object) is also treated as static, while an
+    unreadable freshness check fails closed for present dynamic rows.
+    """
+    checker = getattr(fetcher, "_is_cache_valid", None)
+    if not callable(checker):
+        return False
+    try:
+        return not bool(checker())
+    except AttributeError:
+        # Hand-built/static catalog objects may omit last_fetch entirely;
+        # without the freshness contract they keep historical behavior.
+        return False
+    except Exception:
+        return True
+
+
+def _stale_dynamic_price_is_withheld(fetcher: Any, model: str) -> bool:
+    """True when stale dynamic evidence may not authorize a NEW reservation.
+
+    A fresh cache is unchanged. When stale, a present catalog row is withheld
+    as unknown (never masked by the static fallback); a provably absent row
+    keeps the static-catalog path. A stale fetcher without a row probe cannot
+    prove absence, so it also withholds rather than inventing static authority.
+    """
+    if not _pricing_cache_is_stale(fetcher):
+        return False
+    probe = getattr(fetcher, "get_model_price", None)
+    if not callable(probe):
+        return True
+    return _dynamic_price_row_present(fetcher, model)
+
+
 def _configured_audio_cost(
     fetcher: Any, model: str, audio_seconds: Optional[float],
+    *, require_fresh_dynamic: bool = False,
 ) -> Optional[float]:
     """Configured USD cost for ``audio_seconds`` of TIME-billed audio.
 
@@ -2554,6 +2593,11 @@ def _configured_audio_cost(
     per-minute) rate wins, a present-but-unusable row is unknown (never masked
     by a static/fallback price), and the static table is consulted only for
     its exact documented model identity.
+
+    With ``require_fresh_dynamic`` (new-reservation admission), a stale
+    dynamic audio row is withheld as unknown instead of falling through to the
+    static table. Display/settlement callers keep the default false so the
+    retained catalog still prices actual usage.
     """
     if audio_seconds is None or isinstance(audio_seconds, bool):
         return None
@@ -2565,6 +2609,9 @@ def _configured_audio_cost(
         return None
     if fetcher is None:
         return _valid_cost(get_llm_audio_cost(model, seconds))
+    if require_fresh_dynamic and _stale_dynamic_price_is_withheld(
+            fetcher, model):
+        return None
 
     audio_estimate = getattr(fetcher, "estimate_audio_cost", None)
     if callable(audio_estimate):
@@ -6134,6 +6181,11 @@ class BYOKHandler:
                     1, int(max_output_tokens
                            or _DEFAULT_COMPLETION_MAX_TOKENS))
             fetcher = get_pricing_fetcher()
+            if _stale_dynamic_price_is_withheld(fetcher, model):
+                # Expired fetched evidence keeps its catalog row for display/
+                # settlement, but cannot authorize a NEW reservation. Do not
+                # fall through to the static catalog and hide the stale row.
+                return None
             cost = fetcher.estimate_cost(
                 model, input_tokens_upper, output_tokens)
             if cost is None:
@@ -14249,7 +14301,8 @@ class BYOKHandler:
         attempt_id = f"{request_id}:1"
         if audio_rate_per_second is None:
             cost = _configured_audio_cost(
-                get_pricing_fetcher(), model, audio_seconds)
+                get_pricing_fetcher(), model, audio_seconds,
+                require_fresh_dynamic=True)
         else:
             cost = _route_audio_cost(audio_rate_per_second, audio_seconds)
         if cost is None:
