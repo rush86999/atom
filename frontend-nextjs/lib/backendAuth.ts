@@ -1,8 +1,50 @@
 import { signIn } from "next-auth/react";
 
-const API_BASE = typeof window !== "undefined"
-  ? (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")
-  : (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+const GENERIC_NETWORK_ERROR =
+  "Unable to connect to the server. Please check your internet connection and try again.";
+
+function getApiBase(): string {
+  return (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+}
+
+export function getNetworkErrorMessage(
+  pageUrl: URL | string | null | undefined,
+  apiBase: string | null | undefined
+): string {
+  if (!pageUrl) return GENERIC_NETWORK_ERROR;
+
+  let page: URL;
+  try {
+    page = pageUrl instanceof URL ? pageUrl : new URL(pageUrl);
+  } catch {
+    return GENERIC_NETWORK_ERROR;
+  }
+
+  let apiHostname: string | null = null;
+  if (apiBase) {
+    try {
+      apiHostname = new URL(apiBase, page.origin).hostname.toLowerCase();
+    } catch {
+      apiHostname = null;
+    }
+  }
+
+  const pageHostname = page.hostname.toLowerCase();
+
+  if (pageHostname === "127.0.0.1" && apiHostname === "localhost") {
+    // Build a safe origin from URL parts only: never echo credentials,
+    // query parameters, fragments, or any redirect target from the page URL.
+    const protocol = page.protocol === "https:" ? "https:" : "http:";
+    const port = page.port ? `:${page.port}` : "";
+    return `This app is open at 127.0.0.1 but the API uses localhost. Open ${protocol}//localhost${port} instead.`;
+  }
+
+  if (pageHostname === "localhost" && apiHostname === "localhost") {
+    return "Check your private connection and make sure the local app is running.";
+  }
+
+  return GENERIC_NETWORK_ERROR;
+}
 
 export type BackendLoginResponse = {
   access_token: string;
@@ -22,7 +64,7 @@ export async function loginWithBackend(
   // form renders this error in data-testid="login-error-message".
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}/api/auth/login`, {
+    response = await fetch(`${getApiBase()}/api/auth/login`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -35,9 +77,11 @@ export async function loginWithBackend(
       }),
     });
   } catch {
-    throw new Error(
-      "Unable to connect to the server. Please check your internet connection and try again."
-    );
+    const pageUrl =
+      typeof window !== "undefined" && window.location
+        ? window.location.href
+        : null;
+    throw new Error(getNetworkErrorMessage(pageUrl, getApiBase()));
   }
 
   const data = await response.json().catch(() => ({}));
