@@ -2448,6 +2448,94 @@ def test_hard_cost_budget_refuses_before_dispatch(env, tmp_path):
     assert budget["reserved_cost_usd"] == 0.0
 
 
+def _assert_invalid_adapter_bound_refused(env, tmp_path, monkeypatch, bound):
+    calls = {"count": 0}
+    run_id = _costed_assignment(
+        env, tmp_path, monkeypatch, bound=bound, actual=10.0,
+        budget={"max_steps": 20, "max_attempts_per_step": 3,
+                "max_wall_seconds": 600, "max_cost_usd": 100.0},
+        calls=calls)
+    _run(env["executor"].execute(run_id))
+    record = env["lifecycle"].get_task(run_id)
+    step = step_by_id(record["assignment"], "cost")
+    budget = record["assignment"]["budget"]
+    assert calls["count"] == 0
+    assert step["status"] == "failed"
+    assert budget["cost_usd"] == 0.0
+    assert budget["reserved_cost_usd"] == 0.0
+
+
+def test_negative_adapter_bound_is_refused(env, tmp_path, monkeypatch):
+    _assert_invalid_adapter_bound_refused(
+        env, tmp_path, monkeypatch, -1.0)
+
+
+def test_bool_true_adapter_bound_is_refused(env, tmp_path, monkeypatch):
+    _assert_invalid_adapter_bound_refused(
+        env, tmp_path, monkeypatch, True)
+
+
+def test_bool_false_adapter_bound_is_refused(env, tmp_path, monkeypatch):
+    _assert_invalid_adapter_bound_refused(
+        env, tmp_path, monkeypatch, False)
+
+
+def test_nan_string_adapter_bound_is_refused(env, tmp_path, monkeypatch):
+    _assert_invalid_adapter_bound_refused(
+        env, tmp_path, monkeypatch, "nan")
+
+
+def test_inf_string_adapter_bound_is_refused(env, tmp_path, monkeypatch):
+    _assert_invalid_adapter_bound_refused(
+        env, tmp_path, monkeypatch, "inf")
+
+
+def test_non_numeric_adapter_bound_is_refused(env, tmp_path, monkeypatch):
+    _assert_invalid_adapter_bound_refused(
+        env, tmp_path, monkeypatch, "not-a-number")
+
+
+def test_overflow_adapter_bound_is_refused(env, tmp_path, monkeypatch):
+    _assert_invalid_adapter_bound_refused(
+        env, tmp_path, monkeypatch, 10 ** 400)
+
+
+def test_step_cost_bound_uses_higher_adapter_bound(env):
+    class _Adapter:
+        metadata = {"max_cost_usd": 20.0}
+
+    assert env["executor"]._step_cost_bound(
+        {"max_cost_usd": 5.0}, _Adapter()) == 20.0
+
+
+def test_step_cost_bound_uses_higher_step_bound(env):
+    class _Adapter:
+        metadata = {"max_cost_usd": 5.0}
+
+    assert env["executor"]._step_cost_bound(
+        {"max_cost_usd": 20.0}, _Adapter()) == 20.0
+
+
+def test_step_cost_bound_allows_valid_zero(env):
+    class _Adapter:
+        metadata = {"max_cost_usd": 0.0}
+
+    assert env["executor"]._step_cost_bound(
+        {"max_cost_usd": 0}, _Adapter()) == 0.0
+    assert env["executor"]._step_cost_bound(
+        {"max_cost_usd": "0"}, _Adapter()) == 0.0
+
+
+def test_step_cost_bound_rejects_invalid_step_value(env):
+    class _Adapter:
+        metadata = {"max_cost_usd": 5.0}
+
+    for bad in (-1.0, True, False, "nan", "inf", "not-a-number",
+                10 ** 400):
+        assert env["executor"]._step_cost_bound(
+            {"max_cost_usd": bad}, _Adapter()) is None
+
+
 def test_reserved_cost_blocks_the_next_over_limit_step(env, tmp_path):
     calls = {"count": 0}
     run_id = _costed_assignment(
