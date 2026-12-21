@@ -63,6 +63,38 @@ describe("pages/api/auth/sessions", () => {
       );
     });
 
+    it("uses runtime BACKEND_URL instead of a conflicting build/public alias", async () => {
+      const previousBackendUrl = process.env.BACKEND_URL;
+      const previousPythonAlias = process.env.PYTHON_API_SERVICE_BASE_URL;
+      const previousPublicAlias = process.env.NEXT_PUBLIC_API_URL;
+      process.env.BACKEND_URL = "http://backend.internal:8000";
+      process.env.PYTHON_API_SERVICE_BASE_URL = "http://build-time.invalid";
+      process.env.NEXT_PUBLIC_API_URL = "http://public.invalid";
+      try {
+        mockFetch.mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => [{ id: "s1", is_current: true }],
+        });
+        const res = await invoke("GET");
+        expect(res._getStatusCode()).toBe(200);
+        expect(mockFetch).toHaveBeenCalledWith(
+          "http://backend.internal:8000/api/users/sessions",
+          expect.objectContaining({
+            method: "GET",
+            headers: expect.objectContaining({ Authorization: "Bearer bt-1" }),
+          }),
+        );
+      } finally {
+        if (previousBackendUrl === undefined) delete process.env.BACKEND_URL;
+        else process.env.BACKEND_URL = previousBackendUrl;
+        if (previousPythonAlias === undefined) delete process.env.PYTHON_API_SERVICE_BASE_URL;
+        else process.env.PYTHON_API_SERVICE_BASE_URL = previousPythonAlias;
+        if (previousPublicAlias === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+        else process.env.NEXT_PUBLIC_API_URL = previousPublicAlias;
+      }
+    });
+
     it.each([401, 403, 500])(
       "propagates backend status %s and never falls back to a direct DB read",
       async (status) => {

@@ -1,6 +1,11 @@
 import { NextApiRequest, NextApiResponse } from 'next';
+import { resolveConfiguredBackend } from '../../../lib/web-auth-config';
 
 const BACKEND_URL = process.env.PYTHON_API_SERVICE_BASE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+
+function resolveBackendUrl(): string {
+    return process.env.BACKEND_URL ? resolveConfiguredBackend() : BACKEND_URL;
+}
 
 export default async function handler(
     req: NextApiRequest,
@@ -17,7 +22,7 @@ export default async function handler(
     if (req.method === 'GET') {
         try {
             // Proxy to backend /api/auth/me to get user info
-            const meResponse = await fetch(`${BACKEND_URL}/api/auth/me`, {
+            const meResponse = await fetch(`${resolveBackendUrl()}/api/auth/me`, {
                 headers: {
                     'Authorization': `Bearer ${token}`,
                     'Content-Type': 'application/json',
