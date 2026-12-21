@@ -71,6 +71,7 @@ class WorkflowExecution(BaseModel):
     # Explicit backend-supplied receipt type for non-event runs (currently
     # "manual_graph"). Never inferred by the client.
     receipt_kind: Optional[str] = None
+    requires_reconciliation: Optional[bool] = None
 
 class ServiceInfo(BaseModel):
     name: str
@@ -941,7 +942,10 @@ def _merge_persisted_executions(
     the authenticated actor and tenant *before* the result limit is applied.
     """
     from core.models import WorkflowExecution as DBWorkflowExecution
-    from core.workflow_endpoints import _manual_graph_receipt_context
+    from core.workflow_endpoints import (
+        _event_recovery_reconciliation_projection,
+        _manual_graph_receipt_context,
+    )
 
     existing_ids = {getattr(e, "execution_id", None) for e in executions}
     db = next(get_db())
@@ -991,6 +995,11 @@ def _merge_persisted_executions(
             receipt_kind=(
                 "manual_graph"
                 if _manual_graph_receipt_context(row) else None
+            ),
+            requires_reconciliation=(
+                _event_recovery_reconciliation_projection(row).get(
+                    "requires_reconciliation"
+                )
             ),
         ))
         existing_ids.add(row.execution_id)
@@ -1108,6 +1117,8 @@ async def get_executions(current_user: User = Depends(get_current_user)):
         document = execution.model_dump()
         if execution.receipt_kind is None:
             document.pop("receipt_kind")
+        if execution.requires_reconciliation is None:
+            document.pop("requires_reconciliation")
         documents.append(document)
     return {"success": True, "executions": documents}
 

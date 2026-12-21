@@ -3948,6 +3948,34 @@ def _safe_json(text) -> Any:
         return {}
 
 
+def _event_recovery_reconciliation_projection(row) -> Dict[str, Any]:
+    """Project only the public reconciliation hint for uncertain failed events.
+
+    The raw ``_atom_event_recovery`` marker is internal state and is never
+    copied into a response. Malformed or incomplete markers omit the field.
+    """
+    if not str(getattr(row, "execution_id", "") or "").startswith("evt_"):
+        return {}
+    if str(getattr(row, "status", "") or "").strip().lower() != "failed":
+        return {}
+    raw_context = getattr(row, "context", None)
+    context = raw_context if isinstance(raw_context, dict) else _safe_json(raw_context)
+    if not isinstance(context, dict):
+        return {}
+    recovery = context.get("_atom_event_recovery")
+    if not isinstance(recovery, dict):
+        return {}
+    if (
+        recovery.get("event") is True
+        and recovery.get("crashed") is True
+        and recovery.get("requires_reconciliation") is True
+        and recovery.get("action_outcome_uncertain") is True
+        and recovery.get("action_outcome_status") == "action-outcome-uncertain"
+    ):
+        return {"requires_reconciliation": True}
+    return {}
+
+
 def _manual_graph_receipt_context(row) -> Optional[Dict[str, Any]]:
     if str(row.execution_id or "").startswith("evt_"):
         return None
@@ -4006,6 +4034,7 @@ def _db_execution_row_to_dict(row) -> Dict[str, Any]:
         "results": _safe_json(row.outputs),
         "duration_ms": duration_ms,
         **({"receipt_kind": "manual_graph"} if _manual_graph_receipt_context(row) else {}),
+        **_event_recovery_reconciliation_projection(row),
     }
 
 
