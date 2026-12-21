@@ -1449,7 +1449,7 @@ function FormulaGuidanceControl({
     "mb-1 block text-sm font-medium text-indigo-950 dark:text-indigo-100";
   return (
     <details
-      className="mt-1 rounded-md border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-950 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
+      className="mt-1 rounded-md border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-950 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-100"
       data-testid={`assignment-formula-guidance-${id}`}
       aria-label="Formula guidance"
     >
