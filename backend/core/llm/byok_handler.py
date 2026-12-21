@@ -2299,10 +2299,10 @@ COST_EFFICIENT_MODELS = {
         QueryComplexity.ADVANCED: "claude-mythos-5",
     },
     "deepseek": {
-        QueryComplexity.SIMPLE: "deepseek-chat",
-        QueryComplexity.MODERATE: "deepseek-chat",
-        QueryComplexity.COMPLEX: "deepseek-v3.2",
-        QueryComplexity.ADVANCED: "deepseek-v3.2-speciale", # User Feedback: Lower cost, frontier reasoning
+        QueryComplexity.SIMPLE: "deepseek-flash",
+        QueryComplexity.MODERATE: "deepseek-flash",
+        QueryComplexity.COMPLEX: "deepseek-flash",
+        QueryComplexity.ADVANCED: "deepseek-flash",
     },
     "gemini": {
         QueryComplexity.SIMPLE: "gemini-3.5-flash",

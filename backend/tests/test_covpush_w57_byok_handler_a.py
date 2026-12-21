@@ -443,7 +443,7 @@ class TestOptimalProvider:
             result = h.get_optimal_provider(QueryComplexity.SIMPLE)
         # The documented fallback walks CONFIGURED providers and returns
         # their tier default; the old hardcoded gpt-4o-mini is gone.
-        assert result == ("deepseek", "deepseek-chat")
+        assert result == ("deepseek", "deepseek-flash")
 
     def test_no_clients_raises(self):
         h = make_handler(clients={})
