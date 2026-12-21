@@ -922,6 +922,143 @@ def test_projected_reviewed_freight_omits_malformed_optional_guidance():
     ) == _LEGACY_FREIGHT_RECEIPT
 
 
+_MANUAL_FREIGHT_RECEIPT = {
+    "manual": True,
+    "amount": "42.50",
+    "currency": "CAD",
+    "source_step_id": "source-1",
+    "resource_id": "workbook-1",
+    "workbook_revision": "revision-1",
+    "actor": "operator-1",
+    "question_id": "q-manual",
+    "price_cell": "Prices!B7",
+    "freight_cell": "Shipping!C2",
+    "original_amount": "99.00",
+    "amount_added": "0.00",
+    "decision": "separate",
+}
+
+
+@pytest.mark.parametrize("decision", ["included", "separate"])
+def test_projected_manual_freight_projects_complete_contract(decision):
+    from core.assignment_plan import _projected_manual_freight
+
+    receipt = {**_MANUAL_FREIGHT_RECEIPT, "decision": decision}
+    assert _projected_manual_freight(
+        _freight_guidance_step(receipt)
+    ) == receipt
+    assert receipt["amount_added"] == "0.00"
+
+
+@pytest.mark.parametrize("field", sorted(_MANUAL_FREIGHT_RECEIPT))
+def test_projected_manual_freight_skips_incomplete_receipts(field):
+    from core.assignment_plan import _projected_manual_freight
+
+    receipt = dict(_MANUAL_FREIGHT_RECEIPT)
+    receipt.pop(field)
+    assert _projected_manual_freight(_freight_guidance_step(receipt)) is None
+
+
+@pytest.mark.parametrize("overrides", [
+    {"manual": False},
+    {"manual": "true"},
+    {"manual": 1},
+    {"decision": "maybe"},
+    {"decision": None},
+    {"decision": " separate"},
+    {"amount": "   "},
+    {"currency": 124},
+    {"actor": ""},
+    {"question_id": 7},
+    {"price_cell": None},
+    {"freight_cell": ["Shipping!C2"]},
+    {"original_amount": ""},
+    {"amount_added": {"value": "0.00"}},
+    {"lesson_id": "mentor-lesson-1"},
+    {"lesson_ids": ["mentor-lesson-1"]},
+    {"lesson_ids": []},
+    {"lesson_note": ""},
+    {"lesson_revision": "1"},
+])
+def test_projected_manual_freight_skips_malformed_or_lesson_linked(
+        overrides):
+    from core.assignment_plan import _projected_manual_freight
+
+    receipt = {**_MANUAL_FREIGHT_RECEIPT, **overrides}
+    assert _projected_manual_freight(_freight_guidance_step(receipt)) is None
+
+
+@pytest.mark.parametrize("empty_lesson_fields", [
+    {"lesson_id": ""},
+    {"lesson_revision": ""},
+    {"lesson_id": "", "lesson_revision": ""},
+])
+def test_projected_manual_freight_accepts_but_never_exposes_empty_lesson_fields(
+        empty_lesson_fields):
+    from core.assignment_plan import _projected_manual_freight, assignment_projection
+
+    receipt = {**_MANUAL_FREIGHT_RECEIPT, **empty_lesson_fields}
+    step = _freight_guidance_step(receipt)
+    projected = _projected_manual_freight(step)
+    assert projected == _MANUAL_FREIGHT_RECEIPT
+    assert not any(key.startswith("lesson_") for key in projected)
+    view, = assignment_projection(
+        {"steps": [{"step_id": "quote-1", **step}]})["steps"]
+    assert view["manual_freight"] == _MANUAL_FREIGHT_RECEIPT
+    assert not any(key.startswith("lesson_") for key in view["manual_freight"])
+
+
+@pytest.mark.parametrize("step_overrides", [
+    {"status": "waiting"},
+    {"adapter": "formula.calculate"},
+    {"result": None},
+])
+def test_projected_manual_freight_requires_applied_quote(step_overrides):
+    from core.assignment_plan import _projected_manual_freight
+
+    step = {**_freight_guidance_step(dict(_MANUAL_FREIGHT_RECEIPT)),
+            **step_overrides}
+    assert _projected_manual_freight(step) is None
+
+
+def test_projection_separates_manual_and_reviewed_freight():
+    from core.assignment_plan import assignment_projection
+
+    reviewed_receipt = dict(_LEGACY_FREIGHT_RECEIPT)
+    manual_receipt = dict(_MANUAL_FREIGHT_RECEIPT)
+    assignment = {"steps": [
+        {"step_id": "reviewed-1",
+         **_freight_guidance_step(reviewed_receipt)},
+        {"step_id": "manual-1",
+         **_freight_guidance_step(manual_receipt)},
+    ]}
+    reviewed_step, manual_step = assignment_projection(assignment)["steps"]
+    assert reviewed_step["reviewed_freight"] == reviewed_receipt
+    assert "manual_freight" not in reviewed_step
+    assert manual_step["manual_freight"] == manual_receipt
+    assert "reviewed_freight" not in manual_step
+
+
+def test_manual_receipt_with_reviewed_fields_is_never_reviewed():
+    from core.assignment_plan import (
+        _projected_manual_freight,
+        _projected_reviewed_freight,
+        assignment_projection,
+    )
+
+    receipt = {
+        **_LEGACY_FREIGHT_RECEIPT,
+        **_MANUAL_FREIGHT_RECEIPT,
+    }
+    step = _freight_guidance_step(receipt)
+    assert _projected_reviewed_freight(step) is None
+    assert _projected_manual_freight(step) is None
+    view, = assignment_projection(
+        {"steps": [{"step_id": "quote-1", **step}]})["steps"]
+    assert "reviewed_freight" not in view
+    assert "manual_freight" not in view
+
+
 def test_methodless_calculation_still_fails(route_env, tmp_path, monkeypatch):
     from core.assignment_planner import AssignmentPlanError, plan_assignment
 

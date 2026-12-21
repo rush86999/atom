@@ -1396,6 +1396,8 @@ def _projected_reviewed_freight(
         result, dict) else None
     if not isinstance(receipt, dict):
         return None
+    if "manual" in receipt and receipt.get("manual") is not False:
+        return None
     fields = (
         "lesson_id", "lesson_revision", "source_step_id", "resource_id",
         "workbook_revision", "amount", "currency")
@@ -1416,6 +1418,52 @@ def _projected_reviewed_freight(
         value = receipt.get(field)
         if _price_proof_text(value) is None:
             continue
+        projected[field] = _bounded(value, _PRICE_PROOF_LABEL_LIMIT)
+    return projected
+
+
+_MANUAL_FREIGHT_RECEIPT_FIELDS = (
+    "amount", "currency", "source_step_id", "resource_id",
+    "workbook_revision", "actor", "question_id", "price_cell",
+    "freight_cell", "original_amount", "amount_added", "decision",
+)
+
+
+def _projected_manual_freight(
+    step: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Selected scalar provenance for one applied manual freight quote.
+
+    Manual receipts are never lesson-backed. Every contracted field is
+    required, lesson-linked receipts are ambiguous and skipped, and the
+    explicit ``manual`` marker keeps them out of reviewed freight. An empty
+    ``lesson_id`` or ``lesson_revision`` on an actual calculator receipt is
+    tolerated but never projected; any populated or other lesson key skips
+    the receipt.
+    """
+    if not isinstance(step, dict):
+        return None
+    if step.get("adapter") != "quote.calculate" or step.get("status") != "applied":
+        return None
+    result = step.get("result")
+    receipt = result.get("freight_guidance_receipt") if isinstance(
+        result, dict) else None
+    if not isinstance(receipt, dict) or receipt.get("manual") is not True:
+        return None
+    for key, value in receipt.items():
+        if not (isinstance(key, str) and key.startswith("lesson_")):
+            continue
+        if key not in ("lesson_id", "lesson_revision"):
+            return None
+        if not (isinstance(value, str) and value == ""):
+            return None
+    if receipt.get("decision") not in ("included", "separate"):
+        return None
+    projected: Dict[str, Any] = {"manual": True}
+    for field in _MANUAL_FREIGHT_RECEIPT_FIELDS:
+        value = receipt.get(field)
+        if _price_proof_text(value) is None:
+            return None
         projected[field] = _bounded(value, _PRICE_PROOF_LABEL_LIMIT)
     return projected
 
@@ -1543,6 +1591,9 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
         reviewed_freight = _projected_reviewed_freight(step)
         if reviewed_freight is not None:
             step_view["reviewed_freight"] = reviewed_freight
+        manual_freight = _projected_manual_freight(step)
+        if manual_freight is not None:
+            step_view["manual_freight"] = manual_freight
         reviewed_quantity = _projected_reviewed_quantity(step)
         if reviewed_quantity is not None:
             step_view["reviewed_quantity"] = reviewed_quantity

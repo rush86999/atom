@@ -8,6 +8,22 @@ export interface AssignmentDisposition {
   at: string;
 }
 
+export interface ManualFreightReceipt {
+  manual: true;
+  amount: string;
+  currency: string;
+  source_step_id: string;
+  resource_id: string;
+  workbook_revision: string;
+  actor: string;
+  question_id: string;
+  price_cell: string;
+  freight_cell: string;
+  original_amount: string;
+  amount_added: string;
+  decision: "included" | "separate";
+}
+
 export interface AssignmentStep {
   step_id: string;
   title: string;
@@ -82,6 +98,7 @@ export interface AssignmentStep {
     original_amount?: string;
     amount_added?: string;
   };
+  manual_freight?: ManualFreightReceipt;
   reviewed_quantity?: {
     quantity?: string | number;
     unit?: string | number;
