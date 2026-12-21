@@ -6285,8 +6285,10 @@ def _formula_quote_world(
     version = binding["source_version"]
     result = read.setdefault("result", {})
     result["rows"] = [{
-        "__sheet_row": 2, "Item": "SC-1", "Qty": 2, "Price": 175, "Currency": "USD",
+        "__sheet_row": 2, "Item": "SC-1", "Qty": 2, "Price": 175,
+        "Currency": "USD", "Freight": 20,
     }]
+    result["schema"] = [*result.get("schema", []), {"column": "Freight"}]
     result["row_numbers"] = [2]
     verification = dict(result.get("verification") or {})
     verification.update({
@@ -6296,7 +6298,7 @@ def _formula_quote_world(
     })
     result["verification"] = verification
     result["formula_proof"] = {
-        "cell": "Sheet1!C2",
+        "cell": "Sheet1!E2",
         "workbook_revision": version,
         "formula": "=B2*10",
         "computation": "20.00",
@@ -6350,7 +6352,7 @@ def _formula_quote_world(
             "kind": "business_decision",
             "concept": "quote_freight",
             "question": (
-                "Does the workbook formula at Sheet1!C2 apply to freight "
+                "Does the workbook formula at Sheet1!E2 apply to freight "
                 "for this quote?"),
             "reason": "The quote has no authorized freight term.",
             "next_action": (
