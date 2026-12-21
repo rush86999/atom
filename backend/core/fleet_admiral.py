@@ -701,6 +701,27 @@ _RECOMMENDATION_DELIVERABLE_RE = re.compile(
 _MISSING_DELIVERABLE_RE = re.compile(
     r"(?i)\b(?:MISSING|NOT\s+PROVIDED|NOT\s+SUPPLIED|ABSENT|"
     r"NOT\s+AVAILABLE)\b")
+_REC_TERM = _RECOMMENDATION_DELIVERABLE_RE.pattern.replace("(?i)", "")
+_MISSING_TERM = _MISSING_DELIVERABLE_RE.pattern.replace("(?i)", "")
+_IMPERATIVE = (r"list|provide|identify|outline|describe|recommend|define|specify|"
+    r"detail|propose|suggest|include|give|state|prepare|develop|create|draft|"
+    r"prioritize|prioritise|name|share|document|present|supply|write|add|offer|"
+    r"ensure|summarize|summarise|enumerate|formulate|determine|select|choose|"
+    r"set|note|explain|report|highlight|flag|surface|compile|build|make|put|"
+    r"articulate|use|follow|show|assign|record|capture")
+_QUANTITY = (r"(?:top(?:\s+(?:\d+(?:\s*[-–—]\s*\d+)?|one|two|three|four|five|"
+    r"six|seven|eight|nine|ten))?|(?:\d+(?:\s*[-–—]\s*\d+)?|one|two|three|"
+    r"four|five|six|seven|eight|nine|ten|several|multiple|few|a\s+few))")
+_ADJECTIVES = (r"(?:[ \t]+(?!(?:for|of|with|by|from|to|in|on|at|about|and|or)\b)"
+    r"[A-Za-z][A-Za-z-]*){0,3}")
+_DESCRIPTOR = r"(?:,[ \t]+(?:each[ \t]+)?(?:with|including)[ \t]+[^:;.\n]+?)?"
+_SUBJECT = (rf"(?:{_REC_TERM}(?:[^:;\n]*{_REC_TERM})?{_DESCRIPTOR}|"
+    rf"(?:{_IMPERATIVE})\b[^:;\n]*?{_REC_TERM}{_DESCRIPTOR}|"
+    rf"{_QUANTITY}\b{_ADJECTIVES}[ \t]+{_REC_TERM}{_DESCRIPTOR})")
+_STATUS_LINE_RE = re.compile(
+    rf"(?P<head>(?:^[ \t]*(?:[-*•][ \t]+)?|[;.!?][ \t]+){_SUBJECT}[ \t]*"
+    rf"(?::[ \t]*|[ \t]+(?:--?|[-–—])[ \t]+)[ \t]*){_MISSING_TERM}"
+    r"(?=[ \t]*(?:[;,.\)\]:\(]|\r?$))", re.IGNORECASE)
 _PROPOSAL_ITEM_RE = re.compile(r"^(?:[-*•]|\d{1,2}[.)])\s+\S")
 
 _SYNTHESIS_SYSTEM_INSTRUCTION = (
@@ -4443,10 +4464,11 @@ Return JSON matching the TaskAnalysis schema."""
         lines = body.splitlines(keepends=True)
         changed = False
         for index, line in enumerate(lines):
-            if (_MISSING_DELIVERABLE_RE.search(line)
-                    and _RECOMMENDATION_DELIVERABLE_RE.search(line)):
-                lines[index] = _MISSING_DELIVERABLE_RE.sub(
-                    "PROVIDED AS PROPOSALS (NOT EXECUTED)", line)
+            updated = _STATUS_LINE_RE.sub(
+                lambda m: m.group("head") + "PROVIDED AS PROPOSALS (NOT EXECUTED)",
+                line)
+            if updated != line:
+                lines[index] = updated
                 changed = True
         if not changed:
             return content, False
