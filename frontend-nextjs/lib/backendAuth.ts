@@ -3,6 +3,20 @@ import { signIn } from "next-auth/react";
 const GENERIC_NETWORK_ERROR =
   "Unable to connect to the server. Please check your internet connection and try again.";
 
+const GENERIC_LOGIN_ERROR = "Invalid email or password";
+const INVALID_LOGIN_FORM_ERROR =
+  "Please check your sign-in details and try again.";
+
+function getLoginErrorMessage(detail: unknown): string {
+  if (typeof detail === "string") {
+    return detail.trim().length > 0 ? detail : GENERIC_LOGIN_ERROR;
+  }
+  if (Array.isArray(detail)) {
+    return INVALID_LOGIN_FORM_ERROR;
+  }
+  return GENERIC_LOGIN_ERROR;
+}
+
 function getApiBase(): string {
   return (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 }
@@ -87,7 +101,7 @@ export async function loginWithBackend(
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.detail || "Invalid email or password");
+    throw new Error(getLoginErrorMessage(data?.detail));
   }
 
   if (data.two_factor_required) {
