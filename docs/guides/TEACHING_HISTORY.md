@@ -38,3 +38,9 @@ your text manually before reopening.
 
 If the lesson disappeared, copy your draft before closing the editor.
 Check **History** for a withdrawal before creating a replacement.
+
+If Atom detects a conflict when you save or confirm a withdrawal, it keeps
+your draft open and blocks resubmission. Copy the draft before switching
+agents or leaving the page. If the latest guidance fails to load, use
+**Refresh** in Training. Once the lesson loads, **Reopen latest** lets you
+start from the current version. Atom never retries the change automatically.

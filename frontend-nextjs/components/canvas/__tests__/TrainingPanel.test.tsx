@@ -907,17 +907,23 @@ describe('TrainingPanel teaching point editing', () => {
     );
   });
 
-  it('handles a stale 409 correction by refreshing the journal and showing the error', async () => {
-    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
-      teaching_points: [{
-        id: 'tp-stale',
-        source: 'teacher',
-        topic: 'email tone',
-        text: 'Keep refund emails short.',
-        learned_at: '2026-08-30T10:00:00+00:00',
-        revision: 4,
-      }],
-    }));
+  it('keeps the correction draft on a stale 409 and reopens only after the refreshed point loads', async () => {
+    const original = {
+      id: 'tp-stale',
+      source: 'teacher',
+      topic: 'email tone',
+      text: 'Keep refund emails short.',
+      learned_at: '2026-08-30T10:00:00+00:00',
+      revision: 4,
+    };
+    const changed = {
+      ...original,
+      text: 'Keep refund emails brief and polite.',
+      revision: 5,
+    };
+    mockApi.getCanvasTrainingContext
+      .mockResolvedValueOnce(makeContext({ teaching_points: [original] }))
+      .mockResolvedValue(makeContext({ teaching_points: [changed] }));
     mockApi.updateTeachingPoint.mockRejectedValue(
       Object.assign(new Error('Revision changed elsewhere'), { status: 409, stale: true })
     );
@@ -931,23 +937,43 @@ describe('TrainingPanel teaching point editing', () => {
     fireEvent.click(screen.getByTestId('teaching-point-save'));
 
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('Revision changed elsewhere')
+      expect(screen.getByText('Revision changed elsewhere')).toBeInTheDocument()
     );
-    expect(screen.queryByTestId('teaching-point-editor')).not.toBeInTheDocument();
-    await waitFor(() => expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('teaching-point-edit-conflict')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-point-editor')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-point-text-input')).toHaveValue('Stale overwrite attempt.');
+    const save = screen.getByTestId('teaching-point-save');
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(mockApi.updateTeachingPoint).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledTimes(2)
+    );
+
+    fireEvent.click(await screen.findByTestId('teaching-point-reopen'));
+    expect(screen.getByTestId('teaching-point-text-input')).toHaveValue(
+      'Keep refund emails brief and polite.'
+    );
+    expect(screen.queryByTestId('teaching-point-edit-conflict')).not.toBeInTheDocument();
   });
 
-  it('handles a stale 409 withdrawal by refreshing the journal and closing confirmation', async () => {
-    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
-      teaching_points: [{
-        id: 'tp-stale-withdraw',
-        source: 'teacher',
-        topic: 'email tone',
-        text: 'Keep refund emails short.',
-        learned_at: '2026-08-30T10:00:00+00:00',
-        revision: 4,
-      }],
-    }));
+  it('keeps the withdrawal panel on a stale 409 and reopens only after the refreshed point loads', async () => {
+    const original = {
+      id: 'tp-stale-withdraw',
+      source: 'teacher',
+      topic: 'email tone',
+      text: 'Keep refund emails short.',
+      learned_at: '2026-08-30T10:00:00+00:00',
+      revision: 4,
+    };
+    const changed = {
+      ...original,
+      text: 'Keep refund emails brief and polite.',
+      revision: 5,
+    };
+    mockApi.getCanvasTrainingContext
+      .mockResolvedValueOnce(makeContext({ teaching_points: [original] }))
+      .mockResolvedValue(makeContext({ teaching_points: [changed] }));
     mockApi.deleteTeachingPoint.mockRejectedValue(
       Object.assign(new Error('This teaching point changed since it was loaded.'), { status: 409 })
     );
@@ -955,15 +981,31 @@ describe('TrainingPanel teaching point editing', () => {
     await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
 
     fireEvent.click(screen.getByTestId('teaching-point-delete'));
+    fireEvent.change(screen.getByTestId('teaching-point-withdraw-reason-input'), {
+      target: { value: 'Reason for the stale withdrawal.' },
+    });
     fireEvent.click(screen.getByTestId('teaching-point-withdraw-confirm'));
 
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent(
-        'This teaching point changed since it was loaded.'
-      )
+      expect(screen.getByText('This teaching point changed since it was loaded.')).toBeInTheDocument()
     );
-    expect(screen.queryByTestId('teaching-point-withdraw-panel')).not.toBeInTheDocument();
-    await waitFor(() => expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('teaching-point-withdraw-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-point-withdraw-conflict')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-point-withdraw-reason-input')).toHaveValue(
+      'Reason for the stale withdrawal.'
+    );
+    const confirm = screen.getByTestId('teaching-point-withdraw-confirm');
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(mockApi.deleteTeachingPoint).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledTimes(2)
+    );
+
+    fireEvent.click(await screen.findByTestId('teaching-point-withdraw-reopen'));
+    expect(screen.getByTestId('teaching-point-withdraw-reason-input')).toHaveValue('');
+    expect(screen.queryByTestId('teaching-point-withdraw-conflict')).not.toBeInTheDocument();
+    expect(screen.getByTestId('teaching-point-withdraw-confirm')).not.toBeDisabled();
   });
 
   it('an employee may edit but never sees the delete control', async () => {
@@ -1643,6 +1685,336 @@ describe('TrainingPanel teaching point refresh conflicts', () => {
     expect(screen.queryByTestId('teaching-point-edit-conflict')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(mockApi.updateTeachingPoint).not.toHaveBeenCalled();
+  });
+
+  it('keeps a 409 correction blocked after an unchanged refresh, preserving draft and reason for copy or cancel', async () => {
+    const writeText = mockClipboard();
+    const points = [{ ...ORIGINAL_POINT, revision: 3 }];
+    usePointList(() => points);
+    mockApi.updateTeachingPoint.mockRejectedValue(
+      Object.assign(new Error('Revision changed elsewhere'), { status: 409 })
+    );
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() =>
+      expect(screen.getByTestId('teaching-point')).toHaveTextContent('Keep refund emails short.')
+    );
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    fireEvent.change(screen.getByTestId('teaching-point-text-input'), {
+      target: { value: 'Draft against revision three.' },
+    });
+    fireEvent.change(screen.getByTestId('teaching-point-reason-input'), {
+      target: { value: 'Clarify refund policy.' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-save'));
+
+    await waitFor(() =>
+      expect(screen.getByText('Revision changed elsewhere')).toBeInTheDocument()
+    );
+    await waitFor(() =>
+      expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledTimes(2)
+    );
+    expect(screen.getByTestId('teaching-point-edit-conflict')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-point-text-input')).toHaveValue(
+      'Draft against revision three.'
+    );
+    expect(screen.getByTestId('teaching-point-reason-input')).toHaveValue(
+      'Clarify refund policy.'
+    );
+    const save = screen.getByTestId('teaching-point-save');
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(mockApi.updateTeachingPoint).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId('teaching-point-reopen')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('teaching-point-copy-draft'));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(
+        'Draft against revision three.\nReason: Clarify refund policy.'
+      );
+      expect(screen.getByTestId('teaching-point-copy-status')).toHaveTextContent(
+        'Draft copied to clipboard.'
+      );
+    });
+
+    fireEvent.click(screen.getByTestId('teaching-point-cancel'));
+    expect(screen.queryByTestId('teaching-point-editor')).not.toBeInTheDocument();
+    expect(mockApi.updateTeachingPoint).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a 409 correction blocked without reopen when refresh fails, then reopens after a later successful refresh', async () => {
+    mockApi.getCanvasTrainingContext
+      .mockResolvedValueOnce(makeContext({ teaching_points: [{ ...ORIGINAL_POINT }] }))
+      .mockRejectedValueOnce(new Error('Refresh unavailable'))
+      .mockResolvedValue(makeContext({ teaching_points: [{ ...CHANGED_POINT }] }));
+    mockApi.updateTeachingPoint.mockRejectedValue(
+      Object.assign(new Error('Revision changed elsewhere'), { status: 409 })
+    );
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() =>
+      expect(screen.getByTestId('teaching-point')).toHaveTextContent('Keep refund emails short.')
+    );
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    fireEvent.change(screen.getByTestId('teaching-point-text-input'), {
+      target: { value: 'Draft before a failed refresh.' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-save'));
+
+    await waitFor(() =>
+      expect(screen.getByText('Revision changed elsewhere')).toBeInTheDocument()
+    );
+    expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('teaching-point-edit-conflict')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-point-text-input')).toHaveValue(
+      'Draft before a failed refresh.'
+    );
+    const save = screen.getByTestId('teaching-point-save');
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(mockApi.updateTeachingPoint).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('teaching-point-reopen')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('training-refresh'));
+    await waitFor(() =>
+      expect(screen.getByTestId('teaching-point-reopen')).toBeInTheDocument()
+    );
+    expect(screen.getByTestId('teaching-point-text-input')).toHaveValue(
+      'Draft before a failed refresh.'
+    );
+    expect(screen.getByTestId('teaching-point-save')).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId('teaching-point-reopen'));
+    expect(screen.getByTestId('teaching-point-text-input')).toHaveValue(CHANGED_POINT.text);
+    expect(screen.queryByTestId('teaching-point-edit-conflict')).not.toBeInTheDocument();
+  });
+
+  it('keeps a 409 withdrawal blocked after an unchanged refresh, preserving the reason for copy and reopen', async () => {
+    const writeText = mockClipboard();
+    usePointList(() => [{ ...ORIGINAL_POINT, revision: 3 }]);
+    mockApi.deleteTeachingPoint.mockRejectedValue(
+      Object.assign(new Error('This teaching point changed since it was loaded.'), { status: 409 })
+    );
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() =>
+      expect(screen.getByTestId('teaching-point')).toHaveTextContent('Keep refund emails short.')
+    );
+
+    fireEvent.click(screen.getByTestId('teaching-point-delete'));
+    fireEvent.change(screen.getByTestId('teaching-point-withdraw-reason-input'), {
+      target: { value: 'Reason against revision three.' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-withdraw-confirm'));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('This teaching point changed since it was loaded.')
+      ).toBeInTheDocument()
+    );
+    await waitFor(() =>
+      expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledTimes(2)
+    );
+    expect(screen.getByTestId('teaching-point-withdraw-conflict')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-point-withdraw-reason-input')).toHaveValue(
+      'Reason against revision three.'
+    );
+    const confirm = screen.getByTestId('teaching-point-withdraw-confirm');
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(mockApi.deleteTeachingPoint).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId('teaching-point-withdraw-reopen')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('teaching-point-withdraw-copy-draft'));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('Reason against revision three.');
+      expect(screen.getByTestId('teaching-point-withdraw-copy-status')).toHaveTextContent(
+        'Draft copied to clipboard.'
+      );
+    });
+
+    fireEvent.click(screen.getByTestId('teaching-point-withdraw-reopen'));
+    expect(screen.getByTestId('teaching-point-withdraw-reason-input')).toHaveValue('');
+    expect(screen.queryByTestId('teaching-point-withdraw-conflict')).not.toBeInTheDocument();
+    expect(screen.getByTestId('teaching-point-withdraw-confirm')).not.toBeDisabled();
+  });
+
+  it('keeps a 409 withdrawal blocked without reopen when refresh fails, then reopens after a later successful refresh', async () => {
+    mockApi.getCanvasTrainingContext
+      .mockResolvedValueOnce(makeContext({ teaching_points: [{ ...ORIGINAL_POINT }] }))
+      .mockRejectedValueOnce(new Error('Refresh unavailable'))
+      .mockResolvedValue(makeContext({ teaching_points: [{ ...CHANGED_POINT }] }));
+    mockApi.deleteTeachingPoint.mockRejectedValue(
+      Object.assign(new Error('This teaching point changed since it was loaded.'), { status: 409 })
+    );
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() =>
+      expect(screen.getByTestId('teaching-point')).toHaveTextContent('Keep refund emails short.')
+    );
+
+    fireEvent.click(screen.getByTestId('teaching-point-delete'));
+    fireEvent.change(screen.getByTestId('teaching-point-withdraw-reason-input'), {
+      target: { value: 'Reason before a failed refresh.' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-withdraw-confirm'));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('This teaching point changed since it was loaded.')
+      ).toBeInTheDocument()
+    );
+    expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('teaching-point-withdraw-conflict')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-point-withdraw-reason-input')).toHaveValue(
+      'Reason before a failed refresh.'
+    );
+    const confirm = screen.getByTestId('teaching-point-withdraw-confirm');
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(mockApi.deleteTeachingPoint).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('teaching-point-withdraw-reopen')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('training-refresh'));
+    await waitFor(() =>
+      expect(screen.getByTestId('teaching-point-withdraw-reopen')).toBeInTheDocument()
+    );
+    expect(screen.getByTestId('teaching-point-withdraw-reason-input')).toHaveValue(
+      'Reason before a failed refresh.'
+    );
+    expect(screen.getByTestId('teaching-point-withdraw-confirm')).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId('teaching-point-withdraw-reopen'));
+    expect(screen.getByTestId('teaching-point-withdraw-reason-input')).toHaveValue('');
+    expect(screen.queryByTestId('teaching-point-withdraw-conflict')).not.toBeInTheDocument();
+    expect(screen.getByTestId('teaching-point-withdraw-confirm')).not.toBeDisabled();
+  });
+
+  it('ignores a late 409 correction rejection after the selected agent changes', async () => {
+    let rejectOldSave: (error: unknown) => void = () => {};
+    mockApi.getCanvasTrainingContext.mockImplementation((_canvasId: string, hint?: string) => {
+      if (hint === 'agent-2') {
+        return Promise.resolve(makeContext({
+          agent: { id: 'agent-2', name: 'Hire Two', tier: 'student', confidence: 0.4, domain: 'email' },
+          teaching_points: [{
+            id: 'tp-agent-2',
+            source: 'teacher',
+            topic: 'general',
+            text: 'Agent two lesson.',
+            learned_at: '2026-08-30T10:00:00+00:00',
+            revision: 1,
+          }],
+        }));
+      }
+      return Promise.resolve(makeContext({
+        teaching_points: [{ ...ORIGINAL_POINT }],
+      }));
+    });
+    mockApi.updateTeachingPoint.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectOldSave = reject;
+      })
+    );
+    const { rerender } = render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() =>
+      expect(screen.getByTestId('teaching-point')).toHaveTextContent('Keep refund emails short.')
+    );
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    fireEvent.change(screen.getByTestId('teaching-point-text-input'), {
+      target: { value: 'Draft for agent one only.' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-save'));
+    await waitFor(() => expect(mockApi.updateTeachingPoint).toHaveBeenCalledTimes(1));
+
+    rerender(<TrainingPanel canvasId="cv-1" agentIdHint="agent-2" />);
+    await waitFor(() =>
+      expect(screen.getByTestId('training-agent-name')).toHaveTextContent('Hire Two')
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('teaching-point')).toHaveTextContent('Agent two lesson.')
+    );
+
+    await act(async () => {
+      rejectOldSave(Object.assign(new Error('Revision changed elsewhere'), { status: 409 }));
+    });
+
+    expect(screen.getByTestId('training-agent-name')).toHaveTextContent('Hire Two');
+    expect(screen.getAllByTestId('teaching-point')).toHaveLength(1);
+    expect(screen.getByTestId('teaching-point')).toHaveTextContent('Agent two lesson.');
+    expect(screen.queryByText('Draft for agent one only.')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-point-editor')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-point-edit-conflict')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-point-reopen')).not.toBeInTheDocument();
+    expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a late conflict refresh for the previous agent after switching agents', async () => {
+    let resolveOldRefresh: (value: unknown) => void = () => {};
+    let agentOneLoads = 0;
+    mockApi.getCanvasTrainingContext.mockImplementation((_canvasId: string, hint?: string) => {
+      if (hint === 'agent-2') {
+        return Promise.resolve(makeContext({
+          agent: { id: 'agent-2', name: 'Hire Two', tier: 'student', confidence: 0.4, domain: 'email' },
+          teaching_points: [{
+            id: 'tp-agent-2',
+            source: 'teacher',
+            topic: 'general',
+            text: 'Agent two lesson.',
+            learned_at: '2026-08-30T10:00:00+00:00',
+            revision: 1,
+          }],
+        }));
+      }
+      agentOneLoads += 1;
+      if (agentOneLoads === 1) {
+        return Promise.resolve(makeContext({
+          teaching_points: [{ ...ORIGINAL_POINT }],
+        }));
+      }
+      return new Promise((resolve) => {
+        resolveOldRefresh = resolve;
+      });
+    });
+    mockApi.updateTeachingPoint.mockRejectedValue(
+      Object.assign(new Error('Revision changed elsewhere'), { status: 409 })
+    );
+    const { rerender } = render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() =>
+      expect(screen.getByTestId('teaching-point')).toHaveTextContent('Keep refund emails short.')
+    );
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    fireEvent.change(screen.getByTestId('teaching-point-text-input'), {
+      target: { value: 'Draft for agent one only.' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-save'));
+    await waitFor(() =>
+      expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledTimes(2)
+    );
+
+    rerender(<TrainingPanel canvasId="cv-1" agentIdHint="agent-2" />);
+    await waitFor(() =>
+      expect(screen.getByTestId('training-agent-name')).toHaveTextContent('Hire Two')
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('teaching-point')).toHaveTextContent('Agent two lesson.')
+    );
+
+    await act(async () => {
+      resolveOldRefresh(makeContext({
+        teaching_points: [{ ...CHANGED_POINT }],
+      }));
+    });
+
+    expect(screen.getByTestId('training-agent-name')).toHaveTextContent('Hire Two');
+    expect(screen.getAllByTestId('teaching-point')).toHaveLength(1);
+    expect(screen.getByTestId('teaching-point')).toHaveTextContent('Agent two lesson.');
+    expect(screen.queryByText(/Keep refund emails brief/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Draft for agent one only.')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-point-editor')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-point-edit-conflict')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-point-reopen')).not.toBeInTheDocument();
   });
 });
 

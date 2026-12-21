@@ -275,6 +275,10 @@ type PointOriginState =
   | { status: "changed"; current: TeachingPoint }
   | { status: "missing" };
 
+type PointConflictState =
+  | { status: "changed"; current: TeachingPoint }
+  | { status: "missing" };
+
 function createPointOrigin(point: TeachingPoint): PointOrigin {
   return {
     id: point.id,
@@ -481,20 +485,41 @@ export function TrainingPanel({
   // silently retargets guidance another mentor already changed.
   const [editOrigin, setEditOrigin] = useState<PointOrigin | null>(null);
   const [withdrawOrigin, setWithdrawOrigin] = useState<PointOrigin | null>(null);
+  // Set when the server rejects a correction/withdrawal as stale (409). The
+  // conflict stays blocked until an explicit reopen after a successful reload,
+  // even if a refresh returns the same revision or fails.
+  const [editConflictVersion, setEditConflictVersion] = useState<number | null>(null);
+  const [withdrawConflictVersion, setWithdrawConflictVersion] = useState<number | null>(null);
   const [editCopyFeedback, setEditCopyFeedback] = useState<"idle" | "copied" | "failed">("idle");
   const [withdrawCopyFeedback, setWithdrawCopyFeedback] = useState<"idle" | "copied" | "failed">("idle");
+  const contextReloadCountRef = useRef(0);
+  const [contextReloadCount, setContextReloadCount] = useState(0);
+  const loadRequestRef = useRef(0);
+  const agentEpochRef = useRef(0);
+  const scopeKey = `${canvasId}\u0000${agentIdHint ?? ""}`;
+  const scopeKeyRef = useRef(scopeKey);
+  scopeKeyRef.current = scopeKey;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<boolean> => {
+    const requestScopeKey = scopeKey;
+    if (requestScopeKey !== scopeKeyRef.current) return false;
+    const requestId = ++loadRequestRef.current;
+    const isCurrentLoad = () =>
+      requestScopeKey === scopeKeyRef.current && requestId === loadRequestRef.current;
     setError(null);
     try {
       const context = await getCanvasTrainingContext(canvasId, agentIdHint);
+      if (!isCurrentLoad()) return false;
       setCtx(context);
       onContextLoaded?.(context);
       if (context.agent) {
         // Best-effort: AGENT_VIEW-gated; non-viewers just lose the bar.
         try {
-          setProgress(await getAgentGraduationProgress(context.agent.id));
+          const progress = await getAgentGraduationProgress(context.agent.id);
+          if (!isCurrentLoad()) return false;
+          setProgress(progress);
         } catch {
+          if (!isCurrentLoad()) return false;
           setProgress(null);
         }
       } else {
@@ -503,19 +528,28 @@ export function TrainingPanel({
       // Self-directed evidence: only meaningful for STUDENT-tier hires.
       if (context.agent && (context.agent.tier || "").toLowerCase() === "student") {
         try {
-          setSelfDirected(await fetchSelfDirectedProgress(context.agent.id));
+          const selfDirectedProgress = await fetchSelfDirectedProgress(context.agent.id);
+          if (!isCurrentLoad()) return false;
+          setSelfDirected(selfDirectedProgress);
         } catch {
+          if (!isCurrentLoad()) return false;
           setSelfDirected(null);
         }
       } else {
         setSelfDirected(null);
       }
+      if (!isCurrentLoad()) return false;
+      contextReloadCountRef.current += 1;
+      setContextReloadCount(contextReloadCountRef.current);
+      return true;
     } catch (e) {
+      if (!isCurrentLoad()) return false;
       setError(e instanceof Error ? e.message : String(e));
+      return false;
     } finally {
-      setLoading(false);
+      if (isCurrentLoad()) setLoading(false);
     }
-  }, [canvasId, agentIdHint, onContextLoaded]);
+  }, [canvasId, agentIdHint, onContextLoaded, scopeKey]);
 
   useEffect(() => {
     load();
@@ -527,15 +561,39 @@ export function TrainingPanel({
   const editOriginState = editOrigin
     ? inspectPointOrigin(editOrigin, ctx?.teaching_points)
     : null;
-  const editConflict = editOriginState && editOriginState.status !== "ok"
-    ? editOriginState
-    : null;
+  const editReloaded =
+    editConflictVersion !== null && contextReloadCount > editConflictVersion;
+  const editConflict: PointConflictState | null =
+    editOrigin && editOriginState
+      ? editOriginState.status !== "ok"
+        ? editOriginState
+        : editConflictVersion !== null
+          ? { status: "changed", current: editOriginState.current }
+          : null
+      : null;
+  const editCanReopen =
+    editConflict !== null
+    && editOriginState !== null
+    && editOriginState.status !== "missing"
+    && (editConflictVersion === null || editReloaded);
   const withdrawOriginState = withdrawOrigin
     ? inspectPointOrigin(withdrawOrigin, ctx?.teaching_points)
     : null;
-  const withdrawConflict = withdrawOriginState && withdrawOriginState.status !== "ok"
-    ? withdrawOriginState
-    : null;
+  const withdrawReloaded =
+    withdrawConflictVersion !== null && contextReloadCount > withdrawConflictVersion;
+  const withdrawConflict: PointConflictState | null =
+    withdrawOrigin && withdrawOriginState
+      ? withdrawOriginState.status !== "ok"
+        ? withdrawOriginState
+        : withdrawConflictVersion !== null
+          ? { status: "changed", current: withdrawOriginState.current }
+          : null
+      : null;
+  const withdrawCanReopen =
+    withdrawConflict !== null
+    && withdrawOriginState !== null
+    && withdrawOriginState.status !== "missing"
+    && (withdrawConflictVersion === null || withdrawReloaded);
 
   const loadTeachingHistory = useCallback(async (targetAgentId: string) => {
     if (historyAgentRef.current !== null && historyAgentRef.current !== targetAgentId) return;
@@ -561,6 +619,12 @@ export function TrainingPanel({
     historyRequestRef.current += 1;
   }, []);
 
+  // Any in-flight correction/withdrawal belongs to the agent/scope it started
+  // under. Switching scope or agent makes its late responses inert.
+  useEffect(() => {
+    agentEpochRef.current += 1;
+  }, [canvasId, agentIdHint, agentId]);
+
   // A different agent gets a fresh, collapsed history/editor state; any
   // in-flight history read for the previous agent is ignored on arrival.
   useEffect(() => {
@@ -572,14 +636,17 @@ export function TrainingPanel({
     setHistoryOpen(false);
     setEditingPointId(null);
     setEditOrigin(null);
+    setEditConflictVersion(null);
     setEditCopyFeedback("idle");
     setPointDraft({ text: "", topic: "" });
     setPointFormatDraft({ ...EMPTY_POINT_FORMAT_DRAFT });
     setPointReason("");
     setWithdrawPointId(null);
     setWithdrawOrigin(null);
+    setWithdrawConflictVersion(null);
     setWithdrawCopyFeedback("idle");
     setWithdrawReason("");
+    setPointBusy(false);
   }, [agentId]);
 
   const toggleTeachingHistory = () => {
@@ -725,9 +792,11 @@ export function TrainingPanel({
   const startPointEdit = (point: TeachingPoint) => {
     setEditingPointId(point.id);
     setEditOrigin(createPointOrigin(point));
+    setEditConflictVersion(null);
     setEditCopyFeedback("idle");
     setWithdrawPointId(null);
     setWithdrawOrigin(null);
+    setWithdrawConflictVersion(null);
     setWithdrawCopyFeedback("idle");
     setWithdrawReason("");
     setPointDraft({
@@ -746,6 +815,7 @@ export function TrainingPanel({
   const cancelPointEdit = () => {
     setEditingPointId(null);
     setEditOrigin(null);
+    setEditConflictVersion(null);
     setEditCopyFeedback("idle");
     setPointDraft({ text: "", topic: "" });
     setPointFormatDraft({ ...EMPTY_POINT_FORMAT_DRAFT });
@@ -755,6 +825,7 @@ export function TrainingPanel({
   const startWithdrawPoint = (point: TeachingPoint) => {
     setWithdrawPointId(point.id);
     setWithdrawOrigin(createPointOrigin(point));
+    setWithdrawConflictVersion(null);
     setWithdrawCopyFeedback("idle");
     setWithdrawReason("");
     setError(null);
@@ -764,6 +835,7 @@ export function TrainingPanel({
   const cancelWithdrawPoint = () => {
     setWithdrawPointId(null);
     setWithdrawOrigin(null);
+    setWithdrawConflictVersion(null);
     setWithdrawCopyFeedback("idle");
     setWithdrawReason("");
   };
@@ -790,6 +862,7 @@ export function TrainingPanel({
     // Always submit the revision captured when the editor opened, never the
     // one from a later refresh (which may belong to another mentor's update).
     const revision = editOrigin.revision;
+    const requestEpoch = agentEpochRef.current;
     setPointBusy(true);
     setError(null);
     setNotice(null);
@@ -803,6 +876,7 @@ export function TrainingPanel({
         ...(reason ? { reason } : {}),
         ...(revision !== undefined ? { expected_revision: revision } : {}),
       });
+      if (agentEpochRef.current !== requestEpoch) return;
       setNotice(
         isReviewedFormula
           ? "Formula correction saved. A mentor must approve the formula again before reuse."
@@ -810,19 +884,26 @@ export function TrainingPanel({
       );
       cancelPointEdit();
       await load();
+      if (agentEpochRef.current !== requestEpoch) return;
       await refreshTeachingHistoryIfLoaded(agent.id);
     } catch (e) {
+      if (agentEpochRef.current !== requestEpoch) return;
       const message = e instanceof Error ? e.message : String(e);
       if (isStaleTeachingPointError(e)) {
-        cancelPointEdit();
-        await load();
-        await refreshTeachingHistoryIfLoaded(agent.id);
+        setEditConflictVersion(contextReloadCountRef.current);
         setError(message);
+        const reloaded = await load();
+        if (agentEpochRef.current !== requestEpoch) return;
+        setError(message);
+        if (reloaded) {
+          await refreshTeachingHistoryIfLoaded(agent.id);
+          if (agentEpochRef.current !== requestEpoch) return;
+        }
       } else {
         setError(message);
       }
     } finally {
-      setPointBusy(false);
+      if (agentEpochRef.current === requestEpoch) setPointBusy(false);
     }
   };
 
@@ -837,6 +918,7 @@ export function TrainingPanel({
     const options: { reason?: string; expected_revision?: number } = {};
     if (reason) options.reason = reason;
     if (revision !== undefined) options.expected_revision = revision;
+    const requestEpoch = agentEpochRef.current;
     setPointBusy(true);
     setError(null);
     setNotice(null);
@@ -846,23 +928,31 @@ export function TrainingPanel({
       } else {
         await deleteTeachingPoint(agent.id, targetPointId);
       }
+      if (agentEpochRef.current !== requestEpoch) return;
       setNotice("Teaching point removed.");
       if (editingPointId === targetPointId) cancelPointEdit();
       cancelWithdrawPoint();
       await load();
+      if (agentEpochRef.current !== requestEpoch) return;
       await refreshTeachingHistoryIfLoaded(agent.id);
     } catch (e) {
+      if (agentEpochRef.current !== requestEpoch) return;
       const message = e instanceof Error ? e.message : String(e);
       if (isStaleTeachingPointError(e)) {
-        cancelWithdrawPoint();
-        await load();
-        await refreshTeachingHistoryIfLoaded(agent.id);
+        setWithdrawConflictVersion(contextReloadCountRef.current);
         setError(message);
+        const reloaded = await load();
+        if (agentEpochRef.current !== requestEpoch) return;
+        setError(message);
+        if (reloaded) {
+          await refreshTeachingHistoryIfLoaded(agent.id);
+          if (agentEpochRef.current !== requestEpoch) return;
+        }
       } else {
         setError(message);
       }
     } finally {
-      setPointBusy(false);
+      if (agentEpochRef.current === requestEpoch) setPointBusy(false);
     }
   };
 
@@ -1109,15 +1199,13 @@ export function TrainingPanel({
   };
 
   const reopenPointEdit = () => {
-    if (editOriginState?.status === "changed") {
-      startPointEdit(editOriginState.current);
-    }
+    if (!editOriginState || !editCanReopen) return;
+    startPointEdit(editOriginState.current);
   };
 
   const reopenWithdrawPoint = () => {
-    if (withdrawOriginState?.status === "changed") {
-      startWithdrawPoint(withdrawOriginState.current);
-    }
+    if (!withdrawOriginState || !withdrawCanReopen) return;
+    startWithdrawPoint(withdrawOriginState.current);
   };
 
   const renderPointEditor = (point: TeachingPoint) => (
@@ -1144,7 +1232,7 @@ export function TrainingPanel({
             >
               Copy draft
             </Button>
-            {editOriginState?.status === "changed" && (
+            {editCanReopen && (
               <Button
                 size="sm"
                 variant="outline"
@@ -1309,7 +1397,7 @@ export function TrainingPanel({
             >
               Copy draft
             </Button>
-            {withdrawOriginState?.status === "changed" && (
+            {withdrawCanReopen && (
               <Button
                 size="sm"
                 variant="outline"
