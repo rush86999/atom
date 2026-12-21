@@ -35,6 +35,16 @@ describe('lib/backendAuth', () => {
     json: async () => data,
   });
 
+  const captureLoginError = async (data: any): Promise<string> => {
+    mockFetch.mockResolvedValue(jsonResponse(false, data, 422));
+    try {
+      await loginWithBackend('a@b.c', 'pw');
+    } catch (error) {
+      return (error as Error).message;
+    }
+    throw new Error('Expected loginWithBackend to reject');
+  };
+
   it('logs in and returns the response with access_token', async () => {
     mockFetch.mockResolvedValue(jsonResponse(true, { access_token: 'at-1', token_type: 'bearer' }));
     const result = await loginWithBackend('a@b.c', 'pw');
@@ -67,6 +77,81 @@ describe('lib/backendAuth', () => {
     mockFetch.mockResolvedValue(jsonResponse(false, { detail: 'Invalid email or password' }));
     await expect(loginWithBackend('a@b.c', 'wrong')).rejects.toThrow('Invalid email or password');
   });
+
+  it('preserves a nonblank string backend detail', async () => {
+    const detail = 'Account is temporarily locked';
+    mockFetch.mockResolvedValue(jsonResponse(false, { detail }));
+    await expect(loginWithBackend('a@b.c', 'wrong')).rejects.toThrow(detail);
+  });
+
+  it('maps a 422 FastAPI validation array to a friendly sign-in form message without leaking input', async () => {
+    const message = await captureLoginError({
+      detail: [
+        {
+          loc: ['body', 'username'],
+          msg: 'Please enter a valid email address',
+          type: 'value_error',
+          input: 'secret-email@example.com',
+        },
+        {
+          loc: ['body', 'password'],
+          msg: 'Password must be 8–128 characters',
+          type: 'string_too_short',
+          input: 'secret-password',
+        },
+      ],
+    });
+    expect(message).toBe('Please check your sign-in details and try again.');
+    expect(message).not.toContain('[object Object]');
+    expect(message).not.toContain('secret-email@example.com');
+    expect(message).not.toContain('secret-password');
+    expect(message).not.toContain('Password must');
+    expect(message).not.toContain('8–128');
+    expect(message).not.toContain('Please enter a valid email address');
+  });
+
+  it.each([
+    ['empty array', []],
+    [
+      'array with malformed entries',
+      [
+        null,
+        'secret-raw-string',
+        { msg: { nested: 'secret-message' }, loc: 'not-an-array', input: 'secret-input' },
+        { loc: ['body', 'password'], msg: 12345, input: ['secret-array-input'] },
+      ],
+    ],
+  ])('maps a 422 %s to the same friendly sign-in form message', async (_label, detail) => {
+    const message = await captureLoginError({ detail });
+    expect(message).toBe('Please check your sign-in details and try again.');
+    expect(message).not.toContain('[object Object]');
+    expect(message).not.toContain('secret-raw-string');
+    expect(message).not.toContain('secret-message');
+    expect(message).not.toContain('secret-input');
+    expect(message).not.toContain('secret-array-input');
+  });
+
+  it.each([
+    ['arbitrary object', { msg: 'secret-message', input: 'secret-input' }],
+    ['nested object', { detail: { nested: { message: 'secret-message' }, input: 'secret-input' } }],
+    ['null', null],
+    ['number', 422],
+    ['boolean', true],
+  ])('falls back to the generic error for a failed login with %s detail', async (_label, detail) => {
+    const message = await captureLoginError({ detail });
+    expect(message).toBe('Invalid email or password');
+    expect(message).not.toContain('[object Object]');
+    expect(message).not.toContain('secret-message');
+    expect(message).not.toContain('secret-input');
+  });
+
+  it.each(['', '   ', '\n\t ', '\u00a0'])(
+    'falls back to the generic error for blank string detail %j',
+    async (detail) => {
+      const message = await captureLoginError({ detail });
+      expect(message).toBe('Invalid email or password');
+    },
+  );
 
   it('throws a generic message when the failed login has no detail', async () => {
     mockFetch.mockResolvedValue({ ok: false, status: 401, json: async () => ({}) });
