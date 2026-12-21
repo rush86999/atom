@@ -1443,49 +1443,77 @@ function FormulaGuidanceControl({
       setSubmitting(false);
     }
   };
+  const fieldClass =
+    "w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400 dark:focus:border-indigo-400";
+  const labelClass =
+    "mb-1 block text-sm font-medium text-indigo-950 dark:text-indigo-100";
   return (
     <details
-      className="mt-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+      className="mt-1 rounded-md border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-950 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
       data-testid={`assignment-formula-guidance-${id}`}
       aria-label="Formula guidance"
     >
-      <summary className="cursor-pointer font-medium">
+      <summary className="cursor-pointer text-sm font-semibold">
         {completed ? "Teach formula guidance" : "Mentor formula approval"}
       </summary>
-      <div className="mt-1 space-y-1">
-        <p>
-          Record the task and measurement guidance for this formula. This is
-          approval only; no reply is sent.
-        </p>
-        {fields.map(([key, label, testId]) => (
-          <input
-            key={key}
-            value={draft[key]}
-            onChange={(event) => update(key, event.target.value)}
-            placeholder={label}
-            inputMode={key === "maximum" ? "decimal" : undefined}
-            maxLength={key === "output_currency" ? 3 : undefined}
-            className={`w-full rounded border px-1.5 py-1${
-              key === "measurement_cell" ? " font-mono" : ""
-            }`}
-            aria-label={label}
-            data-testid={`assignment-formula-guidance-${testId}-${id}`}
-          />
-        ))}
-        <select
-          value={draft.output_role}
-          onChange={(event) => update("output_role", event.target.value)}
-          className="w-full rounded border px-1.5 py-1"
-          aria-label="Output role"
-          data-testid={`assignment-formula-guidance-role-${id}`}
-        >
-          <option value="freight_amount">Freight amount</option>
-          <option value="replenishment_quantity">Replenishment quantity</option>
-        </select>
+      <div className="mt-2 space-y-3">
+        <div className="space-y-1 text-sm leading-5">
+          <p>
+            Approve this formula for similar tasks. No reply is sent.
+          </p>
+          <p className="text-indigo-900 dark:text-indigo-200">
+            Atom can reuse this rule for the same task, category and unit when the
+            workbook revision, formula pattern and fixed values match. The
+            measurement must be above zero and below the maximum.
+          </p>
+        </div>
+        {fields.map(([key, label, testId]) => {
+          const inputId = `formula-guidance-${id}-${key}`;
+          return (
+            <div key={key}>
+              <label htmlFor={inputId} className={labelClass}>
+                {label}
+              </label>
+              <input
+                id={inputId}
+                value={draft[key]}
+                onChange={(event) => update(key, event.target.value)}
+                placeholder={label}
+                inputMode={key === "maximum" ? "decimal" : undefined}
+                maxLength={key === "output_currency" ? 3 : undefined}
+                className={`${fieldClass}${
+                  key === "measurement_cell" ? " font-mono" : ""
+                }`}
+                aria-label={label}
+                data-testid={`assignment-formula-guidance-${testId}-${id}`}
+              />
+            </div>
+          );
+        })}
+        <div>
+          <label
+            htmlFor={`formula-guidance-${id}-output_role`}
+            className={labelClass}
+          >
+            Output role
+          </label>
+          <select
+            id={`formula-guidance-${id}-output_role`}
+            value={draft.output_role}
+            onChange={(event) => update("output_role", event.target.value)}
+            className={fieldClass}
+            aria-label="Output role"
+            data-testid={`assignment-formula-guidance-role-${id}`}
+          >
+            <option value="freight_amount">Freight amount</option>
+            <option value="replenishment_quantity">Replenishment quantity</option>
+          </select>
+        </div>
         {!replenishmentQuantity && (
-          <label className="flex items-center gap-1.5 text-xs">
+          <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
+              className="h-4 w-4 accent-indigo-600"
               checked={labelFreightEstimate}
               onChange={(event) => setLabelFreightEstimate(event.target.checked)}
             />
