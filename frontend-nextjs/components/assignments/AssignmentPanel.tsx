@@ -238,14 +238,14 @@ function exactExcelRow(value: string): number | null {
 }
 
 const STATE_STYLES: Record<string, string> = {
-  completed: "bg-emerald-100 text-emerald-800",
-  running: "bg-indigo-100 text-indigo-800",
-  waiting: "bg-amber-100 text-amber-800",
-  blocked: "bg-rose-100 text-rose-800",
-  partial: "bg-orange-100 text-orange-800",
-  failed: "bg-rose-100 text-rose-800",
-  cancelled: "bg-slate-200 text-slate-700",
-  planned: "bg-slate-100 text-slate-700",
+  completed: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200",
+  running: "bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200",
+  waiting: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200",
+  blocked: "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-200",
+  partial: "bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-200",
+  failed: "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-200",
+  cancelled: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
+  planned: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
 };
 
 function currentStep(detail: AssignmentDetail): AssignmentStep | undefined {
@@ -351,7 +351,7 @@ function QuoteLinesEditor({
       {lines.map((line, index) => (
         <div
           key={index}
-          className="space-y-1 rounded border border-indigo-200 bg-white p-1"
+          className="space-y-1 rounded border border-indigo-200 bg-white p-1 text-slate-900 dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-100"
           data-testid={`assignment-quote-line-${index}`}
         >
           <div className="flex items-center justify-between gap-1">
@@ -361,7 +361,7 @@ function QuoteLinesEditor({
             {lines.length > 1 ? (
               <button
                 type="button"
-                className="text-[10px] text-rose-700 underline"
+                className="text-[10px] text-rose-700 underline dark:text-rose-300"
                 onClick={() =>
                   setLines((current) =>
                     current.filter(
@@ -383,7 +383,7 @@ function QuoteLinesEditor({
                       ? { ...entry, item_id: e.target.value }
                       : entry))}
               placeholder="Item ID"
-              className="w-full rounded border px-1.5 py-1"
+              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label={`Item ID for line ${index + 1}`}
               data-testid={`assignment-quote-item-id-${index}`}
             />
@@ -397,7 +397,7 @@ function QuoteLinesEditor({
                       : entry))}
               placeholder="Quantity"
               inputMode="decimal"
-              className="w-full rounded border px-1.5 py-1"
+              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label={`Quantity for line ${index + 1}`}
               data-testid={`assignment-quote-quantity-${index}`}
             />
@@ -410,7 +410,7 @@ function QuoteLinesEditor({
                       ? { ...entry, unit: e.target.value }
                       : entry))}
               placeholder="Unit (for example each)"
-              className="w-full rounded border px-1.5 py-1"
+              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label={`Unit for line ${index + 1}`}
               data-testid={`assignment-quote-unit-${index}`}
             />
@@ -425,7 +425,7 @@ function QuoteLinesEditor({
                         : entry))}
                 placeholder="Unit price per single unit"
                 inputMode="decimal"
-                className="w-full rounded border px-1.5 py-1"
+                className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label={`Unit price for line ${index + 1}`}
                 data-testid={`assignment-quote-unit-price-${index}`}
               />
@@ -438,7 +438,7 @@ function QuoteLinesEditor({
                     lineIndex === index
                       ? { ...entry, price_basis: e.target.value }
                       : entry))}
-              className="w-full rounded border px-1.5 py-1"
+              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label={`Price basis for line ${index + 1}`}
               data-testid={`assignment-quote-price-basis-${index}`}
               required
@@ -805,7 +805,7 @@ function SavedPriceWarning({ steps }: { steps: AssignmentStep[] }) {
       aria-live="polite"
       aria-atomic="true"
       aria-label="Saved price warning"
-      className="mb-1 space-y-0.5 rounded border border-amber-300 bg-amber-50 p-2 text-[10px] text-amber-800"
+      className="mb-1 space-y-0.5 rounded border border-amber-300 bg-amber-50 p-2 text-[10px] text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
       data-testid="assignment-saved-price-warning"
     >
       <p className="flex items-center gap-1 font-medium">
@@ -914,7 +914,7 @@ function EvidenceField({
   return (
     <>
       <dt className="min-w-0 text-xs text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 select-all break-all font-mono text-xs">
+      <dd className="min-w-0 max-w-full select-all break-all font-mono text-xs text-foreground [overflow-wrap:anywhere]">
         {value}
       </dd>
     </>
@@ -1098,7 +1098,7 @@ function RecordedReview({
 }) {
   return (
     <div
-      className="mt-0.5 break-words rounded border border-slate-200 bg-slate-50 p-1 text-[11px] text-slate-700"
+      className="mt-0.5 break-words rounded border border-slate-200 bg-slate-50 p-1 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
       data-testid={`assignment-read-disposition-${operationId}`}
     >
       <p className="font-medium">
@@ -1106,7 +1106,7 @@ function RecordedReview({
       </p>
       <p className="whitespace-pre-wrap">{disposition.note}</p>
       {disposition.reviewer_id || disposition.at ? (
-        <p className="text-[10px] text-slate-500">
+        <p className="text-[10px] text-slate-500 dark:text-slate-300">
           {disposition.reviewer_id && (
             <>Reviewer: <span>{disposition.reviewer_id}</span></>
           )}
@@ -1170,7 +1170,7 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
 
   return (
     <details
-      className="rounded border bg-white p-1.5 text-xs"
+      className="rounded border bg-white p-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
       data-testid="assignment-review-evidence"
     >
       <summary className="cursor-pointer font-medium">Review evidence</summary>
@@ -1273,7 +1273,7 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
               {sources.map((source, index) => (
                 <li
                   key={`${source.kind || "source"}:${index}`}
-                  className="rounded bg-slate-50 p-1"
+                  className="rounded bg-slate-50 p-1 text-slate-900 dark:bg-slate-950/60 dark:text-slate-100"
                 >
                   <dl className="grid grid-cols-1 gap-x-2 gap-y-1 sm:grid-cols-[auto,minmax(0,1fr)]">
                     {source.kind ? (
@@ -1328,7 +1328,7 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
               {deliverables.map((deliverable) => (
                 <li
                   key={deliverable.id}
-                  className="space-y-0.5 rounded bg-slate-50 p-1"
+                  className="space-y-0.5 rounded bg-slate-50 p-1 text-slate-900 dark:bg-slate-950/60 dark:text-slate-100"
                 >
                   <dl className="grid grid-cols-1 gap-y-1">
                     <EvidenceField label="ID" value={deliverable.id} />
@@ -2812,9 +2812,9 @@ export function AssignmentPanel({
   const ComposerContainer = linkedRunId ? "details" : "div";
 
   return (
-    <div className={`space-y-3 text-xs ${className}`} data-testid="assignment-panel">
+    <div className={`space-y-3 text-xs text-foreground dark:[color-scheme:dark] ${className}`} data-testid="assignment-panel">
       {pendingLaunch && (
-        <div role="status" className="rounded border border-amber-300 bg-amber-50 p-3 space-y-2">
+        <div role="status" className="rounded border border-amber-300 bg-amber-50 p-3 space-y-2 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
           <p className="font-medium">An original task submission needs confirmation</p>
           <p>{String(pendingLaunch.request.objective)}</p>
           <p>Check it before starting another task. Discarding checks whether it already started.</p>
@@ -2840,7 +2840,7 @@ export function AssignmentPanel({
       </div>
 
       {error ? (
-        <div className="rounded border border-rose-200 bg-rose-50 p-2 text-rose-700">
+        <div className="rounded border border-rose-200 bg-rose-50 p-2 text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
           {error}
         </div>
       ) : null}
@@ -2848,7 +2848,7 @@ export function AssignmentPanel({
         <div
           data-testid="assignment-notice"
           role="status"
-          className="[overflow-wrap:anywhere] rounded border border-amber-200 bg-amber-50 p-2 text-amber-800"
+          className="[overflow-wrap:anywhere] rounded border border-amber-200 bg-amber-50 p-2 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
         >
           {typeof notice === "string"
             ? notice
@@ -2864,7 +2864,7 @@ export function AssignmentPanel({
         {linkedRunId ? (
           <summary className="cursor-pointer font-medium">Start a new assignment</summary>
         ) : null}
-      <div className="space-y-1.5 rounded border bg-slate-50 p-2" data-testid="assignment-start">
+      <div className="space-y-1.5 rounded border bg-slate-50 p-2 text-slate-900 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-100" data-testid="assignment-start">
         <div className="flex items-center justify-between gap-2">
           <p className="font-medium">Start durable work</p>
           <div className="flex items-center gap-2">
@@ -2879,13 +2879,13 @@ export function AssignmentPanel({
                 value={sourceQuery}
                 onChange={(event) => setSourceQuery(event.target.value)}
                 placeholder="Find a file or sheet"
-                className="w-28 rounded border px-1.5 py-1 text-[10px]"
+                className="w-28 rounded border px-1.5 py-1 text-[10px] dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Find data sources"
                 data-testid="assignment-source-query"
               />
               <button
                 type="submit"
-                className="text-[10px] text-indigo-600 underline disabled:opacity-50"
+                className="text-[10px] text-indigo-600 underline disabled:opacity-50 dark:text-indigo-300"
                 disabled={!sourceQuery.trim()}
                 data-testid="assignment-source-search"
               >
@@ -2894,7 +2894,7 @@ export function AssignmentPanel({
             </form>
             <button
               type="button"
-              className="text-[10px] text-indigo-600 underline"
+              className="text-[10px] text-indigo-600 underline dark:text-indigo-300"
               onClick={refreshSources}
               disabled={sourcesLoading}
             >
@@ -2919,7 +2919,7 @@ export function AssignmentPanel({
         ) : null}
         {sourceSearchError ? (
           <p
-            className="text-[10px] text-rose-700"
+            className="text-[10px] text-rose-700 dark:text-rose-300"
             data-testid="assignment-source-search-error"
           >
             {sourceSearchError}
@@ -2932,13 +2932,13 @@ export function AssignmentPanel({
           }
           placeholder="What should the employee do?"
           rows={2}
-          className="w-full rounded border px-1.5 py-1"
+          className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
           aria-label="Assignment objective"
           data-testid="assignment-objective-input"
         />
         {!startDraft.employeeDecides && correctionSummaries.length ? (
           <>
-            <details className="rounded border bg-white p-1.5">
+            <details className="rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
               <summary className="cursor-pointer text-[10px] font-medium">
                 Link a correction
               </summary>
@@ -2946,7 +2946,7 @@ export function AssignmentPanel({
                 <select
                   value={selectedCorrectsRunId}
                   onChange={(e) => setCorrectsRunId(e.target.value)}
-                  className="w-full rounded border px-1.5 py-1"
+                  className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                   aria-label="Corrects assignment"
                   data-testid="assignment-correction-select"
                   disabled={busy || pendingLaunch !== null}
@@ -2970,7 +2970,7 @@ export function AssignmentPanel({
             </details>
             {selectedCorrectsRunId ? (
               <p
-                className="rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+                className="rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
                 data-testid="assignment-correction-reminder"
               >
                 This correction will link to run{" "}
@@ -2988,7 +2988,7 @@ export function AssignmentPanel({
         <select
           value={selectedAgentId}
           onChange={(e) => setSelectedAgentId(e.target.value)}
-          className="w-full rounded border px-1.5 py-1"
+          className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
           aria-label="Employee"
           data-testid="assignment-agent-select"
         >
@@ -3022,12 +3022,12 @@ export function AssignmentPanel({
                 event.target.value = "";
               }
             }}
-            className="min-w-0 flex-1 text-[10px]"
+            className="min-w-0 flex-1 text-[10px] text-slate-900 dark:text-slate-100"
           />
         </div>
         {startDraft.employeeDecides && !startDraft.discover ? (
           <div
-            className="max-h-28 space-y-1 overflow-auto rounded border bg-white p-1"
+            className="max-h-28 space-y-1 overflow-auto rounded border bg-white p-1 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             data-testid="assignment-source-checklist"
             aria-label="Authorized data sources"
           >
@@ -3062,7 +3062,7 @@ export function AssignmentPanel({
               );
             })}
             {hasStaleSelectedSources ? (
-              <p className="text-[10px] text-amber-700">
+              <p className="text-[10px] text-amber-700 dark:text-amber-300">
                 Some selected sources are no longer available. Reselect to
                 continue.
               </p>
@@ -3080,7 +3080,7 @@ export function AssignmentPanel({
             setSelectedSourceKey(nextSourceKey);
             setMeasure("");
           }}
-          className="w-full min-w-0 max-w-full rounded border px-1.5 py-1"
+          className="w-full min-w-0 max-w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
           aria-label="Authorized data source"
           data-testid="assignment-source-select"
           disabled={startDraft.discover || sourcesLoading || !sources.length}
@@ -3116,7 +3116,7 @@ export function AssignmentPanel({
         ) : null}
         {formulaSource ? (
           <details
-            className="rounded border bg-white p-1.5"
+            className="rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             data-testid="assignment-formula-setup"
             aria-label="Quote freight workbook formula"
           >
@@ -3136,7 +3136,7 @@ export function AssignmentPanel({
               <select
                 value={formulaColumn}
                 onChange={(e) => setFormulaColumn(e.target.value)}
-                className="w-full rounded border px-1.5 py-1"
+                className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Formula column"
                 data-testid="assignment-formula-column-select"
               >
@@ -3156,7 +3156,7 @@ export function AssignmentPanel({
                 max={EXCEL_MAX_ROW}
                 step={1}
                 placeholder="Original Excel row (1-1048576)"
-                className="w-full rounded border px-1.5 py-1"
+                className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Formula row"
                 data-testid="assignment-formula-row-input"
               />
@@ -3165,7 +3165,7 @@ export function AssignmentPanel({
                   value={formulaCategory}
                   onChange={(e) => setFormulaCategory(e.target.value)}
                   placeholder="Category"
-                  className="w-full rounded border px-1.5 py-1"
+                  className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                   aria-label="Formula category"
                   data-testid="assignment-formula-category-input"
                 />
@@ -3173,14 +3173,14 @@ export function AssignmentPanel({
                   value={formulaUnit}
                   onChange={(e) => setFormulaUnit(e.target.value)}
                   placeholder="Measurement unit"
-                  className="w-full rounded border px-1.5 py-1"
+                  className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                   aria-label="Formula measurement unit"
                   data-testid="assignment-formula-unit-input"
                 />
               </div>
               {inventoryQuantityChoiceAvailable ? (
                 <div
-                  className="space-y-1 rounded border border-emerald-200 bg-emerald-50 p-1"
+                  className="space-y-1 rounded border border-emerald-200 bg-emerald-50 p-1 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100"
                   data-testid="assignment-formula-inventory-quantity-choice"
                 >
                   <label className="flex items-start gap-1">
@@ -3223,7 +3223,7 @@ export function AssignmentPanel({
                           value={formulaOutputUnit}
                           onChange={(e) => setFormulaOutputUnit(e.target.value)}
                           placeholder="For example: ea"
-                          className="w-full rounded border px-1.5 py-1"
+                          className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                           aria-label="Reviewed output unit"
                           data-testid="assignment-formula-output-unit"
                         />
@@ -3234,7 +3234,7 @@ export function AssignmentPanel({
               ) : null}
               {formulaIncomplete ? (
                 <p
-                  className="text-[10px] text-rose-700"
+                  className="text-[10px] text-rose-700 dark:text-rose-300"
                   data-testid="assignment-formula-incomplete"
                 >
                   {manualInventoryQuantityChosen
@@ -3256,13 +3256,13 @@ export function AssignmentPanel({
         {!sourcesLoading && !sources.length ? (
           <p className="text-[10px] text-muted-foreground" data-testid="assignment-empty-source-notice">
             {startDraft.employeeDecides ? "When available, upload a CSV or workbook in " : "Upload a CSV or workbook in "}
-            <a className="text-indigo-600 underline" href="/documents">
+            <a className="text-indigo-600 underline dark:text-indigo-300" href="/documents">
               Data
             </a>{startDraft.employeeDecides ? "" : " first"}
             {connectorsEnabled ? (
               <>
                 , or connect a source in{" "}
-                <a className="text-indigo-600 underline" href="/integrations">
+                <a className="text-indigo-600 underline dark:text-indigo-300" href="/integrations">
                   Integrations
                 </a>
                 .
@@ -3318,7 +3318,7 @@ export function AssignmentPanel({
                 setCustomMeasure("");
               }
             }}
-            className="min-w-0 flex-1 rounded border px-1.5 py-1"
+            className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
             aria-label="Deliverable kind"
             data-testid="assignment-deliverable-kind"
           >
@@ -3344,7 +3344,7 @@ export function AssignmentPanel({
                   setMeasurementUnitColumn("");
                   setMeasurementUnit("");
                 }}
-                className="min-w-0 flex-1 rounded border px-1.5 py-1"
+                className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Total source"
                 data-testid="assignment-quote-mode-select"
               >
@@ -3359,7 +3359,7 @@ export function AssignmentPanel({
             <select
               value={measure}
               onChange={(e) => setMeasure(e.target.value)}
-              className="min-w-0 flex-1 rounded border px-1.5 py-1"
+              className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label="Calculation"
               data-testid="assignment-measure-select"
             >
@@ -3386,7 +3386,7 @@ export function AssignmentPanel({
                 setMeasurementUnitColumn("");
                 setMeasurementUnit("");
               }}
-              className="w-full rounded border px-1.5 py-1"
+              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label="Calculation"
               data-testid="assignment-measure-select"
             >
@@ -3406,7 +3406,7 @@ export function AssignmentPanel({
                 <select
                   value={measurementUnitColumn}
                   onChange={(e) => setMeasurementUnitColumn(e.target.value)}
-                  className="w-full rounded border px-1.5 py-1"
+                  className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                   aria-label="Unit column"
                   data-testid="assignment-unit-column-select"
                 >
@@ -3422,7 +3422,7 @@ export function AssignmentPanel({
                 <input
                   value={measurementUnit}
                   onChange={(e) => setMeasurementUnit(e.target.value)}
-                  className="w-full rounded border px-1.5 py-1"
+                  className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                   placeholder="Expected unit, e.g. kWh"
                   aria-label="Expected unit"
                   data-testid="assignment-expected-unit-input"
@@ -3436,7 +3436,7 @@ export function AssignmentPanel({
             value={customMeasure}
             onChange={(e) => setCustomMeasure(e.target.value)}
             placeholder="Name the measure the business uses (for example Price)"
-            className="w-full rounded border px-1.5 py-1"
+            className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
             aria-label="Custom measure concept"
             data-testid="assignment-custom-measure-input"
             disabled={isDocumentReply}
@@ -3444,7 +3444,7 @@ export function AssignmentPanel({
         ) : null}
         {rowScopeApplies ? (
           <div
-            className="space-y-1 rounded border bg-white p-1.5"
+            className="space-y-1 rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             data-testid="assignment-row-scope"
           >
             <div className="flex gap-1">
@@ -3454,7 +3454,7 @@ export function AssignmentPanel({
                   setRowFilterColumn(e.target.value);
                   setRowFilterValue("");
                 }}
-                className="min-w-0 flex-1 rounded border px-1.5 py-1"
+                className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Exact row scope column"
                 data-testid="assignment-row-scope-column"
               >
@@ -3470,7 +3470,7 @@ export function AssignmentPanel({
                   value={rowFilterValue}
                   onChange={(e) => setRowFilterValue(e.target.value)}
                   placeholder="Exact value (case-sensitive)"
-                  className="min-w-0 flex-1 rounded border px-1.5 py-1"
+                  className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                   aria-label="Exact row scope value"
                   data-testid="assignment-row-scope-value"
                 />
@@ -3481,7 +3481,7 @@ export function AssignmentPanel({
                 <select
                   value={rowLabelColumn}
                   onChange={(e) => setRowLabelColumn(e.target.value)}
-                  className="w-full rounded border px-1.5 py-1"
+                  className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                   aria-label="Row label column"
                   data-testid="assignment-row-label-column"
                 >
@@ -3507,7 +3507,7 @@ export function AssignmentPanel({
                 : "All rows in this source are included."}
             </p>
             {rowScopeIncomplete ? (
-              <p className="text-[10px] text-rose-700">
+              <p className="text-[10px] text-rose-700 dark:text-rose-300">
                 Enter an exact value or choose all rows.
               </p>
             ) : null}
@@ -3515,7 +3515,7 @@ export function AssignmentPanel({
         ) : null}
         {isDocumentReply ? (
           <div
-            className="space-y-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+            className="space-y-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
             data-testid="assignment-document-reply-note"
           >
             <p>
@@ -3549,7 +3549,7 @@ export function AssignmentPanel({
                 </label>
                 {quoteUseSourcePrices ? (
                   <div
-                    className="space-y-1 rounded border border-indigo-200 bg-white p-1"
+                    className="space-y-1 rounded border border-indigo-200 bg-white p-1 text-slate-900 dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-100"
                     data-testid="assignment-quote-price-lookup"
                   >
                     <p>
@@ -3573,7 +3573,7 @@ export function AssignmentPanel({
                           ...mapping,
                           item_column: e.target.value,
                         }))}
-                      className="w-full rounded border px-1.5 py-1"
+                      className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                       aria-label="Price lookup item column"
                       data-testid="assignment-quote-price-lookup-item-column"
                     >
@@ -3592,7 +3592,7 @@ export function AssignmentPanel({
                           ...mapping,
                           price_column: e.target.value,
                         }))}
-                      className="w-full rounded border px-1.5 py-1"
+                      className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                       aria-label="Price lookup price column"
                       data-testid="assignment-quote-price-lookup-price-column"
                     >
@@ -3617,7 +3617,7 @@ export function AssignmentPanel({
                             ...mapping,
                             currency_column: e.target.value,
                           }))}
-                        className="w-full rounded border px-1.5 py-1"
+                        className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                         aria-label="Price lookup currency column"
                         data-testid="assignment-quote-price-lookup-currency-column"
                       >
@@ -3678,7 +3678,7 @@ export function AssignmentPanel({
                     ) : null}
                     {quotePriceMappingInvalid ? (
                       <p
-                        className="text-rose-700"
+                        className="text-rose-700 dark:text-rose-300"
                         data-testid="assignment-quote-price-lookup-invalid"
                       >
                         {quotePriceModeConfirmed
@@ -3700,7 +3700,7 @@ export function AssignmentPanel({
                     onChange={(e) => setQuoteCurrency(e.target.value)}
                     placeholder="Currency (3 letters)"
                     maxLength={3}
-                    className="w-full rounded border px-1.5 py-1"
+                    className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                     aria-label="Quote currency"
                     data-testid="assignment-quote-currency"
                   />
@@ -3709,7 +3709,7 @@ export function AssignmentPanel({
                     onChange={(e) => setQuoteFreight(e.target.value)}
                     placeholder="Freight amount"
                     inputMode="decimal"
-                    className="w-full rounded border px-1.5 py-1"
+                    className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                     aria-label="Quote freight amount"
                     data-testid="assignment-quote-freight"
                   />
@@ -3718,7 +3718,7 @@ export function AssignmentPanel({
                     onChange={(e) => setQuoteTax(e.target.value)}
                     placeholder="Tax amount"
                     inputMode="decimal"
-                    className="w-full rounded border px-1.5 py-1"
+                    className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                     aria-label="Quote tax amount"
                     data-testid="assignment-quote-tax"
                   />
@@ -3766,7 +3766,7 @@ export function AssignmentPanel({
           && !startDraft.discover
           && !employeeInventoryQuantityChosen ? (
           <div
-            className="space-y-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+            className="space-y-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
             data-testid="assignment-catalog-quote"
           >
             <label className="flex items-center gap-1">
@@ -3794,7 +3794,7 @@ export function AssignmentPanel({
             </p>
             {catalogQuoteEnabled ? (
               <div
-                className="space-y-1 rounded border border-indigo-200 bg-white p-1"
+                className="space-y-1 rounded border border-indigo-200 bg-white p-1 text-slate-900 dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-100"
                 data-testid="assignment-catalog-quote-lines"
                 aria-label="Exact requester line entries"
               >
@@ -3815,7 +3815,7 @@ export function AssignmentPanel({
                   onChange={(e) => setRequesterQuoteCurrency(e.target.value)}
                   placeholder="Currency (3 letters)"
                   maxLength={3}
-                  className="w-full rounded border px-1.5 py-1"
+                  className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                   aria-label="Quote currency"
                   data-testid="assignment-quote-currency"
                 />
@@ -3857,14 +3857,14 @@ export function AssignmentPanel({
                         onChange={(e) =>
                           setRequesterQuoteFreight(e.target.value)}
                         placeholder="Freight amount (optional)"
-                        className="w-full rounded border px-1.5 py-1"
+                        className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                         aria-label="Confirmed freight amount"
                         data-testid="assignment-catalog-quote-freight"
                       />
                     </label>
                     {!catalogQuoteFreightReady ? (
                       <p
-                        className="text-rose-700"
+                        className="text-rose-700 dark:text-rose-300"
                         role="alert"
                         data-testid="assignment-catalog-quote-freight-error"
                       >
@@ -3888,7 +3888,7 @@ export function AssignmentPanel({
                 ) : null}
                 {!catalogQuoteHasOneSource ? (
                   <p
-                    className="text-rose-700"
+                    className="text-rose-700 dark:text-rose-300"
                     data-testid="assignment-catalog-quote-source-error"
                   >
                     Select exactly one source for a catalog quote.
@@ -3896,7 +3896,7 @@ export function AssignmentPanel({
                 ) : null}
                 {!catalogQuoteLinesUnique ? (
                   <p
-                    className="text-rose-700"
+                    className="text-rose-700 dark:text-rose-300"
                     data-testid="assignment-catalog-quote-duplicate-error"
                   >
                     Use a unique item ID for each requester quote line.
@@ -3905,7 +3905,7 @@ export function AssignmentPanel({
                 {!catalogQuoteLinesComplete
                   || !catalogQuoteCurrencyReady ? (
                   <p
-                    className="text-rose-700"
+                    className="text-rose-700 dark:text-rose-300"
                     data-testid="assignment-catalog-quote-lines-error"
                   >
                     Complete item ID, quantity, unit, and price basis for every
@@ -3920,7 +3920,7 @@ export function AssignmentPanel({
           value={businessContext}
           onChange={(e) => setBusinessContext(e.target.value)}
           placeholder="Business context (optional, for example: sales)"
-          className="w-full rounded border px-1.5 py-1"
+          className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
           aria-label="Business context"
           data-testid="assignment-context-input"
         />
@@ -3937,7 +3937,7 @@ export function AssignmentPanel({
               onChange={(e) => setTeachingTerms(e.target.value)}
               placeholder='Taught terms JSON (optional, e.g. {"currency":"USD","freight":"20.00","tax_basis":"none"})'
               rows={2}
-              className="w-full rounded border px-1.5 py-1"
+              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label="Teaching terms"
               data-testid="assignment-teaching-terms-input"
             />
@@ -3948,14 +3948,14 @@ export function AssignmentPanel({
             onChange={(e) => setTeachingTerms(e.target.value)}
             placeholder='Taught terms JSON (optional, e.g. {"currency":"USD","freight":"20.00","tax_basis":"none"})'
             rows={2}
-            className="w-full rounded border px-1.5 py-1"
+            className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
             aria-label="Teaching terms"
             data-testid="assignment-teaching-terms-input"
           />
         )}
         {catalogQuoteActive && catalogQuoteTermsMixed ? (
           <p
-            className="text-rose-700"
+            className="text-rose-700 dark:text-rose-300"
             role="alert"
             data-testid="assignment-guided-terms-mix-error"
           >
@@ -3968,7 +3968,7 @@ export function AssignmentPanel({
             value={qualification}
             onChange={(e) => setQualification(e.target.value)}
             placeholder="Required qualification"
-            className="w-full rounded border px-1.5 py-1"
+            className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
             aria-label="Required qualification"
             data-testid="assignment-qualification-input"
           />
@@ -3976,7 +3976,7 @@ export function AssignmentPanel({
             value={taskScope}
             onChange={(e) => setTaskScope(e.target.value)}
             placeholder="Task scope (exception match)"
-            className="w-full rounded border px-1.5 py-1"
+            className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
             aria-label="Task scope"
             data-testid="assignment-task-scope-input"
           />
@@ -4038,12 +4038,12 @@ export function AssignmentPanel({
               setStartDraft((d) => ({ ...d, scopeQuery: e.target.value }))
             }
             placeholder="Permitted source scope (for example: price list)"
-            className="w-full rounded border px-1.5 py-1"
+            className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
             aria-label="Permitted source scope"
             data-testid="assignment-scope-input"
           />
         ) : null}
-        <details className="rounded border bg-white p-1.5">
+        <details className="rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
           <summary className="cursor-pointer text-[10px] font-medium">
             Advanced (optional)
           </summary>
@@ -4055,7 +4055,7 @@ export function AssignmentPanel({
               }
               placeholder="Artifact content (optional when results supply it)"
               rows={2}
-              className="w-full rounded border px-1.5 py-1"
+              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label="Artifact content"
               disabled={isDocumentReply}
             />
@@ -4065,7 +4065,7 @@ export function AssignmentPanel({
                 setStartDraft((d) => ({ ...d, expression: e.target.value }))
               }
               placeholder="Formula expression (advanced; ignored when a measure is selected)"
-              className="w-full rounded border px-1.5 py-1"
+              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label="Calculation expression"
               disabled={isDocumentReply}
             />
@@ -4083,7 +4083,7 @@ export function AssignmentPanel({
                   + '"freight":"20.00","tax":{"basis":"amount","amount":"0"}}'
                 }
                 rows={3}
-                className="w-full rounded border px-1.5 py-1 font-mono text-[10px]"
+                className="w-full rounded border px-1.5 py-1 font-mono text-[10px] dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Quote calculation JSON"
                 data-testid="assignment-line-items-input"
               />
@@ -4094,7 +4094,7 @@ export function AssignmentPanel({
                 setStartDraft((d) => ({ ...d, recipient: e.target.value }))
               }
               placeholder="Prepare a send approval for this recipient (optional)"
-              className="w-full rounded border px-1.5 py-1"
+              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label="Send recipient"
               data-testid="assignment-recipient-input"
               disabled={isDocumentReply}
@@ -4105,7 +4105,7 @@ export function AssignmentPanel({
                 setStartDraft((d) => ({ ...d, correlation: e.target.value }))
               }
               placeholder="Correlation id for an external-fact wait (optional)"
-              className="w-full rounded border px-1.5 py-1"
+              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label="Correlation id"
               data-testid="assignment-correlation-input"
               disabled={isDocumentReply}
@@ -4114,7 +4114,7 @@ export function AssignmentPanel({
               value={missingFact}
               onChange={(e) => setMissingFact(e.target.value)}
               placeholder="Missing fact (for example delivery_term)"
-              className="w-full rounded border px-1.5 py-1"
+              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label="Missing fact"
               data-testid="assignment-missing-fact-input"
               disabled={isDocumentReply}
@@ -4124,7 +4124,7 @@ export function AssignmentPanel({
                 value={standingRecipients}
                 onChange={(e) => setStandingRecipients(e.target.value)}
                 placeholder="Standing authority recipients"
-                className="w-full rounded border px-1.5 py-1"
+                className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Standing authority recipients"
                 data-testid="assignment-standing-recipients"
                 disabled={isDocumentReply}
@@ -4134,7 +4134,7 @@ export function AssignmentPanel({
                 onChange={(e) => setStandingMax(e.target.value)}
                 placeholder="Max sends"
                 inputMode="numeric"
-                className="w-full rounded border px-1.5 py-1"
+                className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Standing authority max sends"
                 data-testid="assignment-standing-max"
                 disabled={isDocumentReply}
@@ -4230,7 +4230,9 @@ export function AssignmentPanel({
                 data-testid={`assignment-summary-${item.run_id}`}
                 onClick={() => setSelected(item.run_id)}
                 className={`w-full rounded border px-2 py-1.5 text-left ${
-                  selected === item.run_id ? "border-indigo-400 bg-indigo-50" : ""
+                  selected === item.run_id
+                    ? "border-indigo-400 bg-indigo-50 text-slate-900 dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-50"
+                    : "text-slate-900 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-100"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -4247,7 +4249,7 @@ export function AssignmentPanel({
                 </div>
                 {repeats ? (
                   <p
-                    className="mt-0.5 truncate text-[10px] text-muted-foreground"
+                    className="mt-0.5 truncate text-[10px] text-slate-600 dark:text-slate-300"
                     data-testid={`assignment-summary-identity-${item.run_id}`}
                   >
                     {timestamp ? (
@@ -4262,13 +4264,13 @@ export function AssignmentPanel({
                   </p>
                 ) : null}
                 {item.assignment.current_action ? (
-                  <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                  <p className="mt-0.5 truncate text-[10px] text-slate-600 dark:text-slate-300">
                     Current: {item.assignment.current_action}
                   </p>
                 ) : null}
                 {item.assignment.progress ? (
                   <p
-                    className="mt-0.5 text-[10px] text-muted-foreground"
+                    className="mt-0.5 text-[10px] text-slate-600 dark:text-slate-300"
                     data-testid="assignment-list-progress"
                   >
                     {item.assignment.progress.completed_steps}/
@@ -4285,7 +4287,7 @@ export function AssignmentPanel({
       )}
 
       {detail ? (
-        <div className="space-y-3 rounded border p-2" data-testid="assignment-detail">
+        <div className="space-y-3 rounded border border-border bg-card p-2 text-card-foreground" data-testid="assignment-detail">
           <div>
             <div className="flex items-center justify-between gap-2">
               <p className="font-semibold" data-testid="assignment-detail-objective">
@@ -4307,7 +4309,7 @@ export function AssignmentPanel({
                 : ""}
             </p>
             {detail.corrects_run_id ? (
-              <p className="text-[10px] text-indigo-700">
+              <p className="text-[10px] text-indigo-700 dark:text-indigo-300">
                 <a
                   className="underline"
                   data-testid="assignment-original-link"
@@ -4325,7 +4327,7 @@ export function AssignmentPanel({
             ) : null}
             {recentLinkedCorrections.length ? (
               <div
-                className="mt-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800"
+                className="mt-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
                 data-testid="assignment-linked-corrections"
               >
                 <p className="font-medium">Recent linked corrections</p>
@@ -4368,7 +4370,7 @@ export function AssignmentPanel({
             ) : null}
             {detail.employee_job ? (
               <div
-                className="mt-1 rounded bg-slate-50 px-2 py-1 text-[10px]"
+                className="mt-1 rounded bg-slate-50 px-2 py-1 text-[10px] text-slate-900 dark:bg-slate-950/60 dark:text-slate-100"
                 data-testid="assignment-employee-job"
               >
                 <p>
@@ -4412,7 +4414,7 @@ export function AssignmentPanel({
                 ) : null}
                 {detail.employee_job.routing_notice ? (
                   <div
-                    className="mt-1 rounded border border-rose-300 bg-rose-50 px-2 py-1 text-[10px] text-rose-800"
+                    className="mt-1 rounded border border-rose-300 bg-rose-50 px-2 py-1 text-[10px] text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-100"
                     data-testid="assignment-routing-notice"
                   >
                     <p className="font-medium">
@@ -4426,7 +4428,7 @@ export function AssignmentPanel({
                   .map((item) => (
                     <div
                       key={item.requirement_id || item.operation}
-                      className="mt-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] text-amber-800"
+                      className="mt-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
                       data-testid="assignment-result-requirement"
                     >
                       <p className="font-medium">
@@ -4447,7 +4449,7 @@ export function AssignmentPanel({
                     );
                   return blockers.length ? (
                     <p
-                      className="text-amber-700"
+                      className="text-amber-700 dark:text-amber-300"
                       data-testid="assignment-readiness-reasons"
                     >
                       Waiting for:{" "}
@@ -4462,7 +4464,7 @@ export function AssignmentPanel({
                   ) : null;
                 })()}
                 {detail.employee_job.open_obligations?.length ? (
-                  <div className="space-y-1 text-amber-700">
+                  <div className="space-y-1 text-amber-700 dark:text-amber-300">
                     <p>
                       Open question:{" "}
                       {detail.employee_job.open_obligations[0]?.question}
@@ -4502,7 +4504,7 @@ export function AssignmentPanel({
                           [answerScopeKey]: key,
                         }));
                       }}
-                      className="w-full min-w-0 max-w-full rounded border px-1.5 py-1"
+                      className="w-full min-w-0 max-w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                       aria-label="Source that answers the open question"
                       data-testid="assignment-answer-source-select"
                     >
@@ -4533,7 +4535,7 @@ export function AssignmentPanel({
                     {businessDecisionGap ? null : pricePinnedGap ? (
                       <>
                         <p
-                          className="rounded border border-amber-300 bg-amber-50 p-1.5 text-[10px]"
+                          className="rounded border border-amber-300 bg-amber-50 p-1.5 text-[10px] text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
                           data-testid="assignment-verified-price-lookup-guidance"
                         >
                           This quote uses the original price sheet. To use a
@@ -4659,7 +4661,7 @@ export function AssignmentPanel({
                     paused
                   </span>
                 </div>
-                <div className="h-1.5 overflow-hidden rounded bg-slate-200">
+                <div className="h-1.5 overflow-hidden rounded bg-slate-200 dark:bg-slate-700">
                   <div
                     className="h-full bg-emerald-500"
                     style={{
@@ -4678,7 +4680,7 @@ export function AssignmentPanel({
                 </div>
                 {detail.assignment.progress.waiting_steps ||
                 detail.assignment.progress.open_gap_count ? (
-                  <p className="text-[10px] text-amber-700">
+                  <p className="text-[10px] text-amber-700 dark:text-amber-300">
                     {detail.assignment.progress.waiting_steps} waiting ·{" "}
                     {detail.assignment.progress.open_gap_count} open question(s)
                   </p>
@@ -4705,7 +4707,7 @@ export function AssignmentPanel({
             ) : null}
             {detail.assignment.standing_authority ? (
               <p
-                className="text-[10px] text-emerald-700"
+                className="text-[10px] text-emerald-700 dark:text-emerald-300"
                 data-testid="assignment-standing-authority"
               >
                 Standing authority:{" "}
@@ -4729,7 +4731,7 @@ export function AssignmentPanel({
           </div>
 
           {step ? (
-            <div className="rounded bg-slate-50 p-2">
+            <div className="rounded bg-slate-50 p-2 text-slate-900 dark:bg-slate-950/60 dark:text-slate-100">
               <p className="font-medium">
                 {step.status === "awaiting_approval"
                   ? "Awaiting approval"
@@ -4739,13 +4741,13 @@ export function AssignmentPanel({
                 : {step.title}
               </p>
               {waitingParty ? (
-                <p className="text-[10px] text-amber-700">
+                <p className="text-[10px] text-amber-700 dark:text-amber-300">
                   Waiting for {waitingParty}
                 </p>
               ) : null}
               {step?.standing_authority_receipt?.grant_id ? (
                 <p
-                  className="text-[10px] text-emerald-700"
+                  className="text-[10px] text-emerald-700 dark:text-emerald-300"
                   data-testid="assignment-standing-receipt"
                 >
                   Covered by bounded standing authority · use{" "}
@@ -4757,7 +4759,7 @@ export function AssignmentPanel({
           ) : null}
 
           {step?.status === "waiting" && step.waiting.correlation_id ? (
-            <div className="rounded border border-amber-300 bg-amber-50 p-2">
+            <div className="rounded border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
               <p className="font-medium">Correlated response</p>
               <p className="text-[10px]">
                 Waiting for{" "}
@@ -4771,7 +4773,7 @@ export function AssignmentPanel({
                   ? ` This blocks ${String(step.waiting.blocks)}.`
                   : ""}
               </p>
-              <p className="text-[10px] text-slate-600">
+              <p className="text-[10px] text-slate-600 dark:text-slate-300">
                 {detail.employee_job.ready_work?.length
                   ? `Work that can continue: ${detail.employee_job.ready_work
                       .map((item) => item.label || item.operation)
@@ -4794,7 +4796,7 @@ export function AssignmentPanel({
                   value={responseDraft}
                   onChange={(e) => setResponseDraft(e.target.value)}
                   placeholder="Authorized response"
-                  className="w-full rounded border px-1.5 py-1"
+                  className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                   aria-label="Correlated response"
                 />
                 <div className="flex gap-1">
@@ -4802,7 +4804,7 @@ export function AssignmentPanel({
                   value={resolutionValue}
                   onChange={(e) => setResolutionValue(e.target.value)}
                   placeholder="Exact value (optional, for agreeing with an established fact)"
-                  className="min-w-0 flex-1 rounded border px-1.5 py-1"
+                  className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                   aria-label="Exact resolution value"
                   data-testid="assignment-resolution-value"
                 />
@@ -5257,10 +5259,10 @@ export function AssignmentPanel({
                         const reviewerId = typeof note.reviewer_id === 'string' ? note.reviewer_id.trim() : '';
                         const at = typeof note.at === 'string' ? note.at.trim() : '';
                         return (
-                          <div className="mt-0.5 break-words text-[11px] text-slate-600">
+                          <div className="mt-0.5 break-words text-[11px] text-slate-600 dark:text-slate-300">
                             <p className="whitespace-pre-wrap">{text}</p>
                             {(reviewerId || at) && (
-                              <p className="text-[10px] text-slate-500">
+                              <p className="text-[10px] text-slate-500 dark:text-slate-300">
                                 {reviewerId && <>Reviewer: <span>{reviewerId}</span></>}
                                 {reviewerId && at && ' · '}
                                 {at && <>Time: <time dateTime={at}>{at}</time></>}
@@ -5293,7 +5295,7 @@ export function AssignmentPanel({
                     {s.historical_result ? (
                       <CheckCircle2 className="h-3 w-3 text-muted-foreground" />
                     ) : (
-                      <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                      <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                     )}
                     <span
                       className={s.historical_result ? "text-muted-foreground" : undefined}
@@ -5323,7 +5325,7 @@ export function AssignmentPanel({
                     <li
                       key={`${s.step_id}-result`}
                       data-testid={`assignment-result-${s.step_id}`}
-                      className="text-xs"
+                      className="min-w-0 break-words text-xs text-foreground [overflow-wrap:anywhere]"
                     >
                       {s.result_value ? (
                         <span className="font-medium">
@@ -5393,7 +5395,7 @@ export function AssignmentPanel({
                               </summary>
                               <textarea
                                 aria-label="Accountant review draft"
-                                className="mt-1 w-full resize-none rounded border bg-background p-2 font-mono text-xs leading-tight"
+                                className="mt-1 w-full resize-none rounded border bg-background p-2 font-mono text-xs leading-tight text-foreground dark:border-slate-600"
                                 readOnly
                                 rows={8}
                                 value={[
@@ -5712,7 +5714,7 @@ export function AssignmentPanel({
                         : d.artifact_path) ? (
                         <button
                           type="button"
-                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 text-[10px] text-indigo-600 underline sm:min-h-0 sm:w-auto"
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 text-[10px] text-indigo-600 underline sm:min-h-0 sm:w-auto dark:text-indigo-300"
                           disabled={busy}
                           onClick={() => downloadArtifact(d.deliverable_id)}
                           data-testid={`assignment-download-${testIdPart(d.deliverable_id)}`}
@@ -5808,7 +5810,7 @@ export function AssignmentPanel({
                         </label>
                         <select
                           data-testid="mapping-correction-column"
-                          className="w-full rounded border px-2 py-1 text-xs"
+                          className="w-full rounded border px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                           value={correction.column}
                           onChange={(e) =>
                             setCorrection({
@@ -5832,7 +5834,7 @@ export function AssignmentPanel({
                             <label className="block">Unit</label>
                             <input
                               data-testid="mapping-correction-unit"
-                              className="w-full rounded border px-2 py-1 text-xs"
+                              className="w-full rounded border px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                               value={correction.unit}
                               onChange={(e) =>
                                 setCorrection({
@@ -6030,7 +6032,7 @@ export function AssignmentPanel({
                         <span className="block">Workspace member email</span>
                         <input
                           type="email"
-                          className="rounded border px-2 py-1"
+                          className="rounded border px-2 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                           value={recipientDrafts[gap.question_id] || ""}
                           onChange={(event) =>
                             setRecipientDrafts((current) => ({
@@ -6096,7 +6098,7 @@ export function AssignmentPanel({
                         <div className="space-y-1">
                           <p
                             data-testid="mapping-unit-unresolved"
-                            className="text-[10px] text-amber-700"
+                            className="text-[10px] text-amber-700 dark:text-amber-300"
                           >
                             Unit is unresolved. Required:{" "}
                             {mapping.required_unit}. Confirm the unit
@@ -6112,7 +6114,7 @@ export function AssignmentPanel({
                               }))
                             }
                             placeholder={`Confirm unit (required: ${mapping.required_unit})`}
-                            className="w-full rounded border px-2 py-1 text-xs"
+                            className="w-full rounded border px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                             aria-label="Mapping unit"
                           />
                         </div>
@@ -6220,7 +6222,7 @@ export function AssignmentPanel({
                         }
                         aria-describedby={`effective-date-help-${gap.question_id}`}
                         aria-invalid={draft ? !validDate : undefined}
-                        className="min-w-0 flex-1 rounded border px-1.5 py-1"
+                        className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                       />
                       <p
                         id={`effective-date-help-${gap.question_id}`}
@@ -6229,7 +6231,7 @@ export function AssignmentPanel({
                         Enter a calendar date in YYYY-MM-DD format.
                       </p>
                       {draft && !validDate && (
-                        <p role="alert" className="text-[10px] text-red-600">
+                        <p role="alert" className="text-[10px] text-red-600 dark:text-red-400">
                           Enter a valid calendar date.
                         </p>
                       )}
@@ -6264,7 +6266,7 @@ export function AssignmentPanel({
                           }))
                         }
                         placeholder="Answer"
-                        className="min-w-0 flex-1 rounded border px-1.5 py-1"
+                        className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                         aria-label="Gap answer"
                       />
                       <Button
@@ -6294,12 +6296,12 @@ export function AssignmentPanel({
           ) : null}
 
           {step?.status === "awaiting_approval" ? (
-            <div className="rounded border border-amber-300 bg-amber-50 p-2">
+            <div className="rounded border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
               <p className="font-medium">Approval required</p>
               <p className="text-[10px]">
                 Purpose: {String(step.approval_request.purpose || step.title)}
               </p>
-              <p className="break-all text-[10px] text-muted-foreground">
+              <p className="break-all text-[10px] text-muted-foreground dark:text-amber-200">
                 Payload {String(step.approval_request.payload_sha256 || "").slice(0, 16)}
                 {step.approval_request.artifact_revision
                   ? ` · artifact ${String(step.approval_request.artifact_revision)}`
@@ -6324,8 +6326,8 @@ export function AssignmentPanel({
 
 
           {uncertain ? (
-            <div className="rounded border border-rose-300 bg-rose-50 p-2">
-              <p className="flex items-center gap-1 font-medium text-rose-800">
+            <div className="rounded border border-rose-300 bg-rose-50 p-2 text-rose-900 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-100">
+              <p className="flex items-center gap-1 font-medium text-rose-800 dark:text-rose-100">
                 <AlertTriangle className="h-3.5 w-3.5" />
                 External outcome uncertain
               </p>
@@ -6367,7 +6369,7 @@ export function AssignmentPanel({
                 value={reconcileEvidence}
                 onChange={(e) => setReconcileEvidence(e.target.value)}
                 placeholder="Evidence (provider receipt, audit row, or absence proof)"
-                className="mt-1 w-full rounded border px-1.5 py-1"
+                className="mt-1 w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Reconciliation evidence"
                 data-testid="assignment-reconcile-evidence"
               />
@@ -6375,7 +6377,7 @@ export function AssignmentPanel({
                 value={reconcileProviderRef}
                 onChange={(e) => setReconcileProviderRef(e.target.value)}
                 placeholder="Provider reference or remote id (required for applied)"
-                className="mt-1 w-full rounded border px-1.5 py-1"
+                className="mt-1 w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Provider reference"
                 data-testid="assignment-reconcile-provider-ref"
               />

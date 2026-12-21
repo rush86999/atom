@@ -8479,3 +8479,266 @@ test("employee catalog quote clears guided freight and before-tax fields on sour
   expect(screen.getByTestId("assignment-catalog-quote-before-tax"))
     .not.toBeChecked();
 });
+
+test("assignment summary selection and start surfaces keep dark theme contrast", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    {
+      run_id: "run-1",
+      status: "waiting",
+      assignment: {
+        assignment_id: "asg-1",
+        objective: "Prepare the controlled response",
+        state: "waiting",
+        plan_revision: 1,
+        current_action: "Send response",
+        progress: {
+          completed_steps: 1,
+          required_steps: 2,
+          waiting_steps: 1,
+        },
+      },
+    },
+    {
+      run_id: "run-2",
+      status: "completed",
+      assignment: {
+        assignment_id: "asg-2",
+        objective: "Completed audit",
+        state: "completed",
+        plan_revision: 1,
+        current_action: null,
+      },
+    },
+  ]);
+
+  render(<AssignmentPanel />);
+
+  const selected = await screen.findByTestId("assignment-summary-run-1");
+  const other = screen.getByTestId("assignment-summary-run-2");
+  await waitFor(() => expect(selected).toHaveClass("bg-indigo-50"));
+  expect(selected).toHaveClass(
+    "border-indigo-400",
+    "bg-indigo-50",
+    "text-slate-900",
+    "dark:border-indigo-500",
+    "dark:bg-indigo-950/60",
+    "dark:text-indigo-50",
+  );
+  expect(other).toHaveClass(
+    "text-slate-900",
+    "dark:border-slate-700",
+    "dark:bg-slate-900/60",
+    "dark:text-slate-100",
+  );
+  expect(within(selected).getByText("waiting")).toHaveClass(
+    "bg-amber-100",
+    "text-amber-800",
+    "dark:bg-amber-950/60",
+    "dark:text-amber-200",
+  );
+  expect(within(other).getByText("completed")).toHaveClass(
+    "bg-emerald-100",
+    "text-emerald-800",
+    "dark:bg-emerald-950/60",
+    "dark:text-emerald-200",
+  );
+  expect(within(selected).getByText("Current: Send response")).toHaveClass(
+    "text-slate-600",
+    "dark:text-slate-300",
+  );
+  expect(within(selected).getByTestId("assignment-list-progress")).toHaveClass(
+    "text-slate-600",
+    "dark:text-slate-300",
+  );
+
+  const start = screen.getByTestId("assignment-start");
+  expect(start).toHaveClass(
+    "bg-slate-50",
+    "text-slate-900",
+    "dark:border-slate-700",
+    "dark:bg-slate-900/60",
+    "dark:text-slate-100",
+  );
+  expect(screen.getByTestId("assignment-panel")).toHaveClass(
+    "text-foreground",
+    "dark:[color-scheme:dark]",
+  );
+  for (const testId of [
+    "assignment-objective-input",
+    "assignment-agent-select",
+    "assignment-source-select",
+    "assignment-deliverable-kind",
+    "assignment-teaching-terms-input",
+  ]) {
+    expect(screen.getByTestId(testId)).toHaveClass(
+      "dark:border-slate-600",
+      "dark:bg-slate-950",
+      "dark:text-slate-100",
+    );
+  }
+});
+
+test("document reply start panels and controls keep dark theme contrast", async () => {
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+
+  expect(screen.getByTestId("assignment-document-reply-note")).toHaveClass(
+    "border-indigo-200",
+    "bg-indigo-50",
+    "text-indigo-800",
+    "dark:border-indigo-800",
+    "dark:bg-indigo-950/40",
+    "dark:text-indigo-100",
+  );
+  expect(screen.getByTestId("assignment-quote-line-0")).toHaveClass(
+    "bg-white",
+    "text-slate-900",
+    "dark:border-indigo-800",
+    "dark:bg-slate-900",
+    "dark:text-slate-100",
+  );
+  expect(screen.getByTestId("assignment-quote-item-id-0")).toHaveClass(
+    "dark:border-slate-600",
+    "dark:bg-slate-950",
+    "dark:text-slate-100",
+  );
+  expect(screen.getByTestId("assignment-quote-currency")).toHaveClass(
+    "dark:border-slate-600",
+    "dark:bg-slate-950",
+    "dark:text-slate-100",
+  );
+
+  fireEvent.click(screen.getByTestId("assignment-quote-price-lookup-enabled"));
+  expect(screen.getByTestId("assignment-quote-price-lookup")).toHaveClass(
+    "bg-white",
+    "text-slate-900",
+    "dark:border-indigo-800",
+    "dark:bg-slate-900",
+    "dark:text-slate-100",
+  );
+  expect(
+    screen.getByTestId("assignment-quote-price-lookup-item-column"),
+  ).toHaveClass(
+    "dark:border-slate-600",
+    "dark:bg-slate-950",
+    "dark:text-slate-100",
+  );
+});
+
+test("expanded review evidence, source cards and results expose dark surfaces and wrapping hashes", async () => {
+  const fingerprint = `fp-${"a".repeat(128)}`;
+  const sourceVersion = `version-${"b".repeat(96)}`;
+  const artifactId = `artifact-${"c".repeat(64)}`;
+  const artifactRevision = `revision-${"d".repeat(64)}`;
+  const sha256 = "e".repeat(64);
+  const workbookRevision = `workbook-${"f".repeat(96)}`;
+  const audited = JSON.parse(JSON.stringify(detail));
+  audited.assignment.teaching_fingerprint = fingerprint;
+  audited.assignment.sources = [{
+    kind: "workbook",
+    binding: {
+      original_file_name: "supplier-invoices.xlsx",
+      dataset_name: "supplier-invoices",
+      sheet: "Invoices",
+      source: "onedrive",
+      external_id: "invoice-drive-1",
+      source_version: sourceVersion,
+      row_count: 12,
+    },
+  }];
+  audited.assignment.deliverables = [{
+    deliverable_id: artifactId,
+    kind: "document",
+    artifact_revision: artifactRevision,
+    sha256,
+  }];
+  audited.assignment.steps[0].result_value = "42";
+  audited.assignment.steps[0].result_unit = "USD";
+  audited.assignment.steps[0].result_measure = "Total";
+  audited.assignment.steps[0].reviewed_freight = {
+    amount: "99.00",
+    currency: "USD",
+    lesson_id: "mentor-lesson-1",
+    lesson_revision: "1",
+    source_step_id: "source-1",
+    resource_id: "workbook-1",
+    workbook_revision: workbookRevision,
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(audited);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const detailSurface = await screen.findByTestId("assignment-detail");
+  expect(detailSurface).toHaveClass(
+    "border-border",
+    "bg-card",
+    "text-card-foreground",
+  );
+
+  const evidence = screen.getByTestId("assignment-review-evidence");
+  expect(evidence).toHaveClass(
+    "bg-white",
+    "text-slate-900",
+    "dark:border-slate-700",
+    "dark:bg-slate-900",
+    "dark:text-slate-100",
+  );
+  fireEvent.click(within(evidence).getByText("Review evidence"));
+
+  const sourceCard = within(evidence).getByText("Original file").closest("li");
+  expect(sourceCard).toHaveClass(
+    "bg-slate-50",
+    "text-slate-900",
+    "dark:bg-slate-950/60",
+    "dark:text-slate-100",
+  );
+  const fingerprintValue = within(evidence).getByText(fingerprint);
+  expect(fingerprintValue).toHaveClass(
+    "max-w-full",
+    "break-all",
+    "text-foreground",
+    "[overflow-wrap:anywhere]",
+  );
+  const sourceVersionValue = within(evidence).getByText(sourceVersion);
+  expect(sourceVersionValue).toHaveClass("break-all", "text-foreground");
+  const artifactCard = within(evidence).getByText(sha256).closest("li");
+  expect(artifactCard).toHaveClass(
+    "bg-slate-50",
+    "text-slate-900",
+    "dark:bg-slate-950/60",
+    "dark:text-slate-100",
+  );
+  expect(within(evidence).getByText(sha256)).toHaveClass(
+    "break-all",
+    "text-foreground",
+  );
+  expect(within(evidence).getByText(artifactId)).toHaveClass(
+    "break-all",
+    "text-foreground",
+  );
+
+  const result = screen.getByTestId("assignment-result-doc");
+  expect(result).toHaveClass(
+    "min-w-0",
+    "break-words",
+    "text-foreground",
+    "[overflow-wrap:anywhere]",
+  );
+  const freightAudit = within(result).getByTestId(
+    "assignment-freight-guidance-doc",
+  );
+  expect(freightAudit).toHaveClass("text-muted-foreground");
+  fireEvent.click(within(freightAudit).getByText(/freight guidance/i));
+  expect(within(freightAudit).getByText(/mentor-lesson-1/)).toHaveClass(
+    "break-all",
+    "text-foreground",
+  );
+  expect(within(freightAudit).getByText(workbookRevision)).toHaveClass(
+    "break-all",
+    "text-foreground",
+  );
+});
