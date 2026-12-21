@@ -1,14 +1,16 @@
 """OpenCode / OpenCode Go must be first-class API Keys page providers.
 
-The BYOK handler has routed provider id "opencode-go" (env OPENCODE_API_KEY,
-Zen gateway) with quota accounting and model maps since the OpenCode Go
-integration — but neither provider catalog listed it, so the API Keys page
-had no card for it and store_tenant_api_key raised ValueError for those
-ids. These tests pin catalog presence in BOTH catalogs (the UI's
-/api/ai/providers iterates api.byok_routes' manager; core.byok_endpoints
-serves other surfaces), the storable-key path, and the handler client
-base_url for the "opencode" alias (same gateway — without it a UI-stored
-key would build a client against the OpenAI default URL).
+The BYOK handler has routed provider id "opencode-go" (env OPENCODE_API_KEY)
+with quota accounting and model maps since the OpenCode Go integration — but
+neither provider catalog listed it, so the API Keys page had no card for it
+and store_tenant_api_key raised ValueError for those ids. These tests pin
+catalog presence in BOTH catalogs (the UI's /api/ai/providers iterates
+api.byok_routes' manager; core.byok_endpoints serves other surfaces), the
+storable-key path, and the handler client base_url for the "opencode" alias
+(its own Zen endpoint — without it a UI-stored key would build a client
+against the OpenAI default URL). Each provider has its own endpoint:
+"opencode" uses https://opencode.ai/zen/v1 and "opencode-go" uses
+https://opencode.ai/inference/go/openai/v1.
 """
 import os
 os.environ.setdefault("TESTING", "1")
@@ -16,15 +18,36 @@ os.environ.setdefault("TESTING", "1")
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def isolate_byok_storage(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+
+    from api import byok_routes
+    from core import byok_endpoints
+
+    config_file = tmp_path / "byok_config.json"
+    keys_file = tmp_path / "byok_keys.json"
+    enc_key_file = tmp_path / "byok_enc_key"
+
+    for module in (byok_routes, byok_endpoints):
+        monkeypatch.setattr(module, "BYOK_CONFIG_FILE", config_file)
+        monkeypatch.setattr(module, "BYOK_KEYS_FILE", keys_file)
+        monkeypatch.setattr(module, "BYOK_ENC_KEY_FILE", enc_key_file)
+
+
 def test_byok_routes_catalog_lists_opencode():
     from api.byok_routes import BYOKManager
 
     mgr = BYOKManager()
-    for pid in ("opencode", "opencode-go"):
+    expected_base_urls = {
+        "opencode": "https://opencode.ai/zen/v1",
+        "opencode-go": "https://opencode.ai/inference/go/openai/v1",
+    }
+    for pid, expected_base_url in expected_base_urls.items():
         assert pid in mgr.providers, f"{pid} missing from api.byok_routes catalog"
         cfg = mgr.providers[pid]
         assert cfg.api_key_env_var == "OPENCODE_API_KEY"
-        assert (cfg.base_url or "").startswith("https://opencode.ai/zen/")
+        assert cfg.base_url == expected_base_url
 
 
 def test_byok_endpoints_catalog_lists_opencode():
