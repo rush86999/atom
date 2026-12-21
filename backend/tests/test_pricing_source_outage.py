@@ -164,6 +164,131 @@ def isolated_pricing(tmp_path, monkeypatch):
     return cache_path, stats_path
 
 
+def _lazy_call(path, *, auto_refresh=True, force_refresh=False):
+    if path == "async":
+        return asyncio.run(
+            dpf.get_pricing_fetcher_initialized(
+                auto_refresh=auto_refresh, force_refresh=force_refresh
+            )
+        )
+    return dpf.get_pricing_fetcher_initialized_sync(
+        auto_refresh=auto_refresh, force_refresh=force_refresh
+    )
+
+
+@pytest.mark.parametrize("path", ["async", "sync"])
+def test_lazy_fresh_cache_does_no_work(isolated_pricing, monkeypatch, path):
+    sources = FakeSources(
+        litellm=RECOVERED_LITELLM,
+        openrouter=RECOVERED_OPENROUTER,
+        opencode=OPENCODE_RECOVERED,
+    ).install(monkeypatch)
+
+    fetcher = _lazy_call(path)
+    assert dpf._pricing_initialized is True
+    assert sources.calls == {"litellm": 1, "openrouter": 1, "opencode": 1}
+
+    again = _lazy_call(path)
+    assert again is fetcher
+    assert sources.calls == {"litellm": 1, "openrouter": 1, "opencode": 1}
+
+
+@pytest.mark.parametrize("path", ["async", "sync"])
+def test_lazy_auto_refresh_opt_out_and_force_refresh(
+    isolated_pricing, monkeypatch, path
+):
+    sources = FakeSources(
+        litellm=RECOVERED_LITELLM,
+        openrouter=RECOVERED_OPENROUTER,
+        opencode=OPENCODE_RECOVERED,
+    ).install(monkeypatch)
+    fetcher = _lazy_call(path)
+    stale_time = datetime.now() - timedelta(hours=48)
+    fetcher.last_fetch = stale_time
+
+    unchanged = _lazy_call(path, auto_refresh=False)
+    assert unchanged is fetcher
+    assert fetcher.last_fetch == stale_time
+    assert sources.calls == {"litellm": 1, "openrouter": 1, "opencode": 1}
+
+    forced = _lazy_call(path, auto_refresh=False, force_refresh=True)
+    assert forced is fetcher
+    assert fetcher.last_fetch > stale_time
+    assert sources.calls == {"litellm": 2, "openrouter": 2, "opencode": 2}
+
+
+@pytest.mark.parametrize("path", ["async", "sync"])
+def test_lazy_natural_expiry_refreshes_then_fresh_does_no_work(
+    isolated_pricing, monkeypatch, path
+):
+    sources = FakeSources(
+        litellm=RECOVERED_LITELLM,
+        openrouter=RECOVERED_OPENROUTER,
+        opencode=OPENCODE_RECOVERED,
+    ).install(monkeypatch)
+    fetcher = _lazy_call(path)
+    stale_time = datetime.now() - timedelta(hours=25)
+    fetcher.last_fetch = stale_time
+
+    sources.responses.update(litellm=PREVIOUS_CATALOG, openrouter={}, opencode={})
+    refreshed = _lazy_call(path)
+    assert refreshed is fetcher
+    assert set(fetcher.pricing_cache) == set(PREVIOUS_CATALOG)
+    assert fetcher.last_fetch > stale_time
+    refreshed_at = fetcher.last_fetch
+    assert sources.calls == {"litellm": 2, "openrouter": 2, "opencode": 2}
+
+    fresh = _lazy_call(path)
+    assert fresh is fetcher
+    assert fetcher.last_fetch == refreshed_at
+    assert sources.calls == {"litellm": 2, "openrouter": 2, "opencode": 2}
+
+
+@pytest.mark.parametrize("path", ["async", "sync"])
+def test_lazy_expired_cache_outage_respects_cooldown(
+    isolated_pricing, monkeypatch, path
+):
+    sources = FakeSources(
+        litellm=RECOVERED_LITELLM,
+        openrouter=RECOVERED_OPENROUTER,
+        opencode=OPENCODE_RECOVERED,
+    ).install(monkeypatch)
+    fetcher = _lazy_call(path)
+    stale_time = datetime.now() - timedelta(hours=48)
+    fetcher.last_fetch = stale_time
+    sources.responses.update(
+        litellm={}, openrouter={}, opencode=OPENCODE_FALLBACK
+    )
+
+    # One immediate retry is allowed, then the circuit opens until cooldown.
+    for _ in range(4):
+        assert _lazy_call(path) is fetcher
+        assert "gpt-recovered" in fetcher.pricing_cache
+        assert fetcher.last_fetch == stale_time
+    assert sources.calls == {"litellm": 3, "openrouter": 3, "opencode": 3}
+
+    fetcher._last_outage_at = datetime.now() - timedelta(
+        seconds=dpf.PRICING_OUTAGE_RETRY_SECONDS + 1
+    )
+    sources.responses.update(
+        litellm=RECOVERED_LITELLM,
+        openrouter=RECOVERED_OPENROUTER,
+        opencode=OPENCODE_RECOVERED,
+    )
+    recovered = _lazy_call(path)
+    assert recovered is fetcher
+    assert fetcher.last_fetch > stale_time
+    assert set(fetcher.pricing_cache) == {
+        "gpt-recovered",
+        "vendor/recovered",
+        "opencode-live",
+    }
+    assert sources.calls == {"litellm": 4, "openrouter": 4, "opencode": 4}
+
+    assert _lazy_call(path) is fetcher
+    assert sources.calls == {"litellm": 4, "openrouter": 4, "opencode": 4}
+
+
 def test_explicit_refresh_outage_preserves_catalog_and_timestamp_on_disk(
     isolated_pricing, monkeypatch
 ):

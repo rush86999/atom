@@ -1190,7 +1190,7 @@ async def get_pricing_fetcher_initialized(
     (subject to the outage retry gate).
 
     Args:
-        auto_refresh: If True, automatically refresh cache if empty
+        auto_refresh: If True, automatically refresh cache if empty or stale
         force_refresh: If True, force refresh even if cache exists
 
     Returns:
@@ -1208,11 +1208,9 @@ async def get_pricing_fetcher_initialized(
     needs_init = (
         not _pricing_initialized or
         force_refresh or
-        (auto_refresh and not fetcher.pricing_cache) or
         (
             auto_refresh
-            and fetcher._last_outage_at is not None
-            and not fetcher._is_cache_valid()
+            and (not fetcher.pricing_cache or not fetcher._is_cache_valid())
         )
     )
 
@@ -1255,11 +1253,9 @@ def get_pricing_fetcher_initialized_sync(
     needs_init = (
         not _pricing_initialized or
         force_refresh or
-        (auto_refresh and not fetcher.pricing_cache) or
         (
             auto_refresh
-            and fetcher._last_outage_at is not None
-            and not fetcher._is_cache_valid()
+            and (not fetcher.pricing_cache or not fetcher._is_cache_valid())
         )
     )
 
