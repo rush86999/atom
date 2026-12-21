@@ -21,25 +21,9 @@ Development setup, coding standards, and contribution guidelines.
 
 ## 🛠️ Development Setup
 
-```bash
-# Clone repository
-git clone https://github.com/rush86999/atom.git
-cd atom
-
-# Backend setup
-cd backend
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-
-# Frontend setup
-cd frontend-nextjs
-npm install
-
-# Start development servers
-# Backend: cd backend && python -m uvicorn minimal_app:app --reload
-# Frontend: cd frontend-nextjs && npm run dev
-```
+Follow the [local quick start](../getting_started/quick-start.md) for supported
+versions, setup, and sign-in. From the repository root, use the documented
+`make setup` and `make dev` commands to run the full development app.
 
 ## 📝 Coding Standards
 
@@ -65,11 +49,8 @@ pytest backend/tests/e2e_ui/ -v
 
 ## 📖 Related Documentation
 
-- **[Development (lowercase)](../development/README.md)** - Additional development docs
 - **API Documentation** - API reference
 - **[Testing](../testing/README.md)** - Testing guides
-
-> **Note**: This folder contains uppercase development documentation. Additional development docs are in the `development/` (lowercase) folder.
 
 ---
 
