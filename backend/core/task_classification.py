@@ -58,6 +58,10 @@ class TaskProfile:
     #: task that happens to reuse the same context dict, owner, or rule ids.
     #: Never serialized into prompts or accepted from caller/model material.
     task_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    #: All server-detected business domains, primary first (same task text
+    #: only; never caller-provided signals). Kept after existing fields so
+    #: positional construction and task identity remain compatible.
+    domains: tuple = ()
 
     def as_dict(self) -> Dict[str, Any]:
         data = {
@@ -69,6 +73,22 @@ class TaskProfile:
         }
         if self.owner_user_id:
             data["owner_user_id"] = self.owner_user_id
+        all_domains: list = []
+        if self.domain:
+            primary = str(self.domain).strip().lower()
+            if primary:
+                all_domains.append(primary)
+        extra_domains = self.domains or ()
+        if isinstance(extra_domains, str):
+            extra_domains = (extra_domains,)
+        for value in extra_domains:
+            candidate = str(value or "").strip().lower()
+            if candidate and candidate not in all_domains:
+                all_domains.append(candidate)
+        # Mixed profiles expose the full set for auditability; single-domain
+        # serialization remains byte-compatible with the existing shape.
+        if len(all_domains) > 1:
+            data["domains"] = all_domains
         return data
 
     def missing_dimensions(self) -> tuple:
@@ -161,6 +181,23 @@ def _classify_domain(text: str) -> Optional[str]:
         return None
 
 
+def _classify_domains(text: str) -> tuple:
+    if not text:
+        return ()
+    try:
+        from core.domain_attribution import resolve_domains
+
+        out = []
+        for value in resolve_domains(text):
+            slug = str(value or "").strip().lower()
+            if slug and _DOMAIN_SLUG.match(slug) and slug not in out:
+                out.append(slug)
+        return tuple(out)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("task domains classification skipped: %s", exc)
+        return ()
+
+
 def build_task_profile(
     objective: Any,
     *,
@@ -181,6 +218,11 @@ def build_task_profile(
     difficulty = _classify_difficulty(combined, task_type)
     category = _classify_category(combined)
     domain = _classify_domain(combined)
+    detected_domains = _classify_domains(combined)
+    domains = tuple(dict.fromkeys(
+        ([domain] if domain else [])
+        + [value for value in detected_domains if value != domain]
+    ))
     signals = {}
     if difficulty:
         signals["difficulty_source"] = "query_complexity"
@@ -194,6 +236,7 @@ def build_task_profile(
         domain=domain,
         signals=signals,
         owner_user_id=str(user_id).strip() if user_id else None,
+        domains=domains,
     )
 
 

@@ -47,6 +47,9 @@ NEAR_MATCH_TEXT = (
 )
 FINANCE_TEXT = "Reconcile the finance invoice billing expense and accounting records"
 CODE_TEXT = "Debug and refactor the python function api endpoint module"
+MIXED_DOMAIN_TEXT = (
+    "Reconcile the supplier invoice against the inventory receipt"
+)
 
 
 @pytest.fixture()
@@ -181,6 +184,128 @@ def test_near_neighbour_nonmatch_is_unaffected(store):
     # difficulty=simple contradicts advanced -> nonmatch
     assert decision["outcome"] == ap.NEVER_OUTCOME_UNAFFECTED
     ap.delete_never_rule(db, "u1", contradiction["id"])
+
+
+def test_mixed_business_domains_are_retained_and_match(store):
+    _, db = store
+    profile = build_task_profile(MIXED_DOMAIN_TEXT, user_id="u1")
+    assert profile.domain == "operations"
+    assert profile.domains == ("operations", "finance")
+    assert profile.as_dict()["domain"] == "operations"
+    assert profile.as_dict()["domains"] == ["operations", "finance"]
+    assert profile.task_id
+
+    finance_rule = ap.create_never_rule(
+        db, "u1", name="mixed finance", match={"domain": ["finance"]})
+    operations_rule = ap.create_never_rule(
+        db, "u1", name="mixed operations", match={"domain": ["operations"]})
+    decision = ap.evaluate_never_autonomous(db, "u1", profile)
+    assert decision["outcome"] == ap.NEVER_OUTCOME_REVIEW
+    assert set(decision["rule_ids"]) == {
+        finance_rule["id"], operations_rule["id"]}
+
+    # Incidental substrings ("lead" in leadership, "tax" in taxi) must not add
+    # sales/finance domains on top of real inventory evidence.
+    substring_profile = build_task_profile(
+        "Leadership notes for the taxi inventory", user_id="u1")
+    assert substring_profile.domain == "operations"
+    assert substring_profile.domains == ("operations",)
+
+
+def test_secondary_domain_evidence_matches_plurals_and_hyphens(store):
+    _, db = store
+
+    invoice_plural = build_task_profile(
+        "Compare inventory with supplier invoices", user_id="u1")
+    assert invoice_plural.domain == "operations"
+    assert invoice_plural.domains == ("operations", "finance")
+
+    quote_plural = build_task_profile(
+        "Compare quotes to invoices", user_id="u1")
+    assert quote_plural.domain == "finance"
+    assert quote_plural.domains == ("finance", "sales")
+
+    hyphenated = build_task_profile(
+        "Inventory and invoice-related records", user_id="u1")
+    assert hyphenated.domain == "operations"
+    assert hyphenated.domains == ("operations", "finance")
+
+    # The existing hyphenated keyword must survive hyphen token separation.
+    follow_up = build_task_profile(
+        "Send a follow-up email to the prospect", user_id="u1")
+    assert follow_up.domain == "sales"
+    assert follow_up.domains == ("sales",)
+
+    # Incidental substrings must not become secondary evidence through plural
+    # or hyphen splitting either.
+    incidental = build_task_profile(
+        "Leadership notes for the taxi inventory", user_id="u1")
+    assert incidental.domains == ("operations",)
+
+
+def test_single_and_unknown_domain_controls(store):
+    _, db = store
+    single = build_task_profile(FINANCE_TEXT, user_id="u1")
+    assert single.domain == "finance"
+    assert single.domains == ("finance",)
+    assert "domains" not in single.as_dict()
+
+    rule = ap.create_never_rule(
+        db, "u1", name="finance only", match={"domain": ["finance"]})
+    decision = ap.evaluate_never_autonomous(db, "u1", single)
+    assert decision["outcome"] == ap.NEVER_OUTCOME_REVIEW
+    assert decision["rule_ids"] == [rule["id"]]
+
+    unknown = build_task_profile(
+        "Summarize the weather forecast for tomorrow", user_id="u1")
+    assert unknown.domain is None
+    assert unknown.domains == ()
+    unknown_decision = ap.evaluate_never_autonomous(db, "u1", unknown)
+    assert unknown_decision["outcome"] == ap.NEVER_OUTCOME_REVIEW
+    assert unknown_decision["potential"] is True
+
+
+def test_mixed_domain_matches_only_when_other_dimensions_match(store):
+    _, db = store
+    profile = build_task_profile(MIXED_DOMAIN_TEXT, user_id="u1")
+    assert profile.difficulty is not None
+    other_difficulty = (
+        "advanced" if profile.difficulty != "advanced" else "simple")
+    rule = ap.create_never_rule(
+        db, "u1", name="finance advanced",
+        match={"domain": ["finance"], "difficulty": [other_difficulty]})
+    decision = ap.evaluate_never_autonomous(db, "u1", profile)
+    assert decision["outcome"] == ap.NEVER_OUTCOME_UNAFFECTED
+    assert decision["matched"] is False
+    assert rule["id"] not in decision["rule_ids"]
+
+
+def test_single_finance_rule_alone_matches_operations_primary(store):
+    _, db = store
+    profile = build_task_profile(MIXED_DOMAIN_TEXT, user_id="u1")
+    assert profile.domain == "operations"
+    rule = ap.create_never_rule(
+        db, "u1", name="finance rule alone", match={"domain": ["finance"]})
+    decision = ap.evaluate_never_autonomous(db, "u1", profile)
+    assert decision["outcome"] == ap.NEVER_OUTCOME_REVIEW
+    assert decision["matched"] is True
+    assert decision["rule_ids"] == [rule["id"]]
+    assert decision["rule_bindings"] == [
+        {"id": rule["id"], "revision": rule["revision"]}]
+    assert decision["profile"]["domain"] == "operations"
+    assert decision["profile"]["domains"] == ["operations", "finance"]
+
+
+def test_disabled_domain_rule_does_not_match_mixed_profile(store):
+    _, db = store
+    profile = build_task_profile(MIXED_DOMAIN_TEXT, user_id="u1")
+    ap.create_never_rule(
+        db, "u1", name="disabled finance", match={"domain": ["finance"]},
+        enabled=False)
+    decision = ap.evaluate_never_autonomous(db, "u1", profile)
+    assert decision["outcome"] == ap.NEVER_OUTCOME_UNAFFECTED
+    assert decision["matched"] is False
+    assert decision["rule_ids"] == []
 
 
 # ---------------------------------------------------------------------------

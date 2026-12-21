@@ -44,6 +44,9 @@ DOMAIN_KEYWORDS = {
 }
 
 _WORD = re.compile(r"[a-z0-9-]+")
+# Secondary-evidence tokens split hyphenated compounds ("invoice-related",
+# "follow-up") into whole alphanumeric tokens.
+_EVIDENCE_WORD = re.compile(r"[a-z0-9]+")
 
 # Tokens too common to be discriminative when mining learned vocabulary.
 _STOPWORDS = {
@@ -168,6 +171,71 @@ def resolve_domain(text: Optional[str], vocabulary: Optional[dict] = None) -> Op
         if score > best_hits or (score == best_hits and rarity > best_len):
             best_domain, best_hits, best_len = domain, score, rarity
     return best_domain
+
+
+def _regular_plural_forms(token: str) -> set[str]:
+    """Exact token plus its conservative regular English plural form."""
+    forms = {token}
+    if not token:
+        return forms
+    if token.endswith(("s", "x", "z", "ch", "sh")):
+        forms.add(token + "es")
+    elif len(token) > 1 and token.endswith("y") and token[-2] not in "aeiou":
+        forms.add(token[:-1] + "ies")
+    else:
+        forms.add(token + "s")
+    return forms
+
+
+def _keyword_evidence(keyword: str, tokens: list[str],
+                      token_set: set[str]) -> bool:
+    """Whole-token keyword match (avoids 'lead' in 'leadership' / 'tax' in
+    'taxi'). Hyphens separate tokens, and singular keyword tokens also match
+    their conservative regular plural forms. Multi-word keywords match
+    contiguous tokens."""
+    parts = _EVIDENCE_WORD.findall(str(keyword or "").lower())
+    if not parts:
+        return False
+    forms = [_regular_plural_forms(part) for part in parts]
+    if any(token_set.isdisjoint(part_forms) for part_forms in forms):
+        return False
+    width = len(parts)
+    if width == 1:
+        return True
+    return any(
+        all(token in part_forms
+            for token, part_forms in zip(tokens[index:index + width], forms))
+        for index in range(len(tokens) - width + 1)
+    )
+
+
+def resolve_domains(text: Optional[str]) -> list[str]:
+    """All static business domains with whole-token keyword evidence.
+
+    Keeps ``resolve_domain``'s ranking/learning contract intact and reuses its
+    ``DOMAIN_KEYWORDS`` table without duplicating it. Ranking mirrors the
+    static pass (hit count, then longest matched keyword, then table order),
+    so the original primary domain stays first when it has static evidence.
+    """
+    if not text:
+        return []
+    tokens = _EVIDENCE_WORD.findall((text or "").lower())
+    if not tokens:
+        return []
+    token_set = set(tokens)
+    matches: list[tuple[int, int, int, str]] = []
+    for order, (domain, keywords) in enumerate(DOMAIN_KEYWORDS.items()):
+        hits = [
+            keyword for keyword in keywords
+            if _keyword_evidence(keyword, tokens, token_set)
+        ]
+        if not hits:
+            continue
+        matches.append(
+            (len(hits), max(len(keyword) for keyword in hits), order, domain)
+        )
+    matches.sort(key=lambda item: (-item[0], -item[1], item[2]))
+    return [item[3] for item in matches]
 
 
 def record_domain_outcome(db, agent_id: str, domain: Optional[str],
