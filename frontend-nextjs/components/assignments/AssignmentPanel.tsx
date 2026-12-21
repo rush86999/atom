@@ -973,12 +973,34 @@ function FreightGuidanceAudit({
   freight?: AssignmentStep["reviewed_freight"];
   steps?: AssignmentStep[];
 }) {
-  if (!freight || Object.values(freight).some(
-    (value) => typeof value !== "string" || !value.trim()
-  )) return null;
+  if (!freight) return null;
+  const required = [
+    freight.amount,
+    freight.currency,
+    freight.lesson_id,
+    freight.lesson_revision,
+    freight.source_step_id,
+    freight.resource_id,
+    freight.workbook_revision,
+  ];
+  if (required.some((value) => typeof value !== "string" || !value.trim())) {
+    return null;
+  }
+  const optionalText = (value: unknown): string | null => {
+    if (typeof value === "string") return value.trim() ? value : null;
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+    return null;
+  };
+  const decision = optionalText(freight.decision);
+  const actor = optionalText(freight.actor);
+  const questionId = optionalText(freight.question_id);
+  const priceCell = optionalText(freight.price_cell);
+  const freightCell = optionalText(freight.freight_cell);
+  const originalAmount = optionalText(freight.original_amount);
+  const amountAdded = optionalText(freight.amount_added);
   return (
     <details
-      className="ml-1 mt-0.5 inline-block text-[10px] text-muted-foreground"
+      className="ml-1 mt-0.5 inline-block max-w-full text-[10px] text-muted-foreground"
       data-testid={`assignment-freight-guidance-${stepId}`}
       aria-label="Applied freight guidance"
     >
@@ -988,8 +1010,30 @@ function FreightGuidanceAudit({
         {freight.freight_status === "estimate" && (
           <>{" "}· Estimated freight</>
         )}
+        {amountAdded !== null && (
+          <>{" "}· Extra charged{" "}
+            <span className="font-mono">{amountAdded} {freight.currency}</span>
+          </>
+        )}
       </summary>
       <dl className="mt-0.5 grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[auto,minmax(0,1fr)]">
+        {decision ? <EvidenceField label="Decision" value={decision} /> : null}
+        {actor ? <EvidenceField label="Actor" value={actor} /> : null}
+        {questionId ? (
+          <EvidenceField label="Question" value={questionId} />
+        ) : null}
+        {priceCell ? (
+          <EvidenceField label="Price cell" value={priceCell} />
+        ) : null}
+        {freightCell ? (
+          <EvidenceField label="Freight cell" value={freightCell} />
+        ) : null}
+        {originalAmount ? (
+          <EvidenceField label="Original amount" value={originalAmount} />
+        ) : null}
+        {amountAdded !== null ? (
+          <EvidenceField label="Extra charged" value={amountAdded} />
+        ) : null}
         <EvidenceField label="Lesson"
           value={`${freight.lesson_id} · revision ${freight.lesson_revision}`} />
         <EvidenceField label="Workbook revision" value={freight.workbook_revision} />
@@ -1532,6 +1576,59 @@ function FormulaGuidanceControl({
       </div>
     </details>
   );
+}
+
+type QuoteComponentOverlapDetails = {
+  itemId: string;
+  priceCell: string;
+  freightCell: string;
+  currency: string;
+  amount: string;
+  priceStatus: "dependent" | "same_cell" | "unresolved";
+};
+
+function quoteComponentOverlapDetails(
+  value: unknown,
+): QuoteComponentOverlapDetails | null {
+  const raw = recordValue(value);
+  if (!raw) return null;
+  const itemId = textValue(raw.item_id);
+  const priceCell = textValue(raw.price_cell);
+  const freightCell = textValue(raw.freight_cell);
+  const currency = textValue(raw.currency);
+  const amount = textValue(raw.amount);
+  const priceStatus = textValue(raw.price_status);
+  if (
+    !itemId ||
+    !priceCell ||
+    !freightCell ||
+    !currency ||
+    !isThreeLetterCurrency(currency) ||
+    !amount ||
+    !isPlainNonNegativeAmount(amount)
+  ) {
+    return null;
+  }
+  if (
+    priceStatus !== "dependent" &&
+    priceStatus !== "same_cell" &&
+    priceStatus !== "unresolved"
+  ) {
+    return null;
+  }
+  return { itemId, priceCell, freightCell, currency, amount, priceStatus };
+}
+
+function overlapPriceStatusReason(
+  priceStatus: QuoteComponentOverlapDetails["priceStatus"],
+): string {
+  if (priceStatus === "dependent") {
+    return "The price formula already uses this freight estimate. Adding it again could count freight twice.";
+  }
+  if (priceStatus === "same_cell") {
+    return "The price and freight point to the same cell. Check the source before choosing.";
+  }
+  return "Atom could not verify whether the price includes freight. Check the source before choosing.";
 }
 
 export function AssignmentPanel({
@@ -5916,6 +6013,98 @@ export function AssignmentPanel({
                   ? mapping.candidates
                   : [];
                 const pinnedPriceGap = isVerifiedPriceLookupGap(gap);
+                const overlapChoiceGap =
+                  gap?.inputs?.answer_contract ===
+                  "guided_quote_component_overlap_choice_v1";
+                const overlapDetails = overlapChoiceGap
+                  ? quoteComponentOverlapDetails(
+                      gap?.inputs?.quote_component_overlap
+                    )
+                  : null;
+                if (overlapDetails) {
+                  const headingId =
+                    `assignment-overlap-choice-heading-${gap.question_id}`;
+                  return (
+                    <div
+                      key={gap.question_id}
+                      id={`assignment-question-${gap.question_id}`}
+                      tabIndex={-1}
+                      className="min-w-0 max-w-full"
+                    >
+                      <section
+                        aria-labelledby={headingId}
+                        className="min-w-0 max-w-full space-y-2 overflow-hidden rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+                        data-testid="assignment-overlap-choice-card"
+                      >
+                        <h3
+                          id={headingId}
+                          className="break-words text-sm font-semibold [overflow-wrap:anywhere]"
+                        >
+                          Does the price include freight?
+                        </h3>
+                        <p className="break-words [overflow-wrap:anywhere]">
+                          {overlapPriceStatusReason(overlapDetails.priceStatus)}
+                        </p>
+                        <dl className="grid min-w-0 grid-cols-[auto,minmax(0,1fr)] gap-x-3 gap-y-1">
+                          <dt className="font-medium">Item</dt>
+                          <dd className="min-w-0 break-all font-mono [overflow-wrap:anywhere]">
+                            {overlapDetails.itemId}
+                          </dd>
+                          <dt className="font-medium">Price cell</dt>
+                          <dd className="min-w-0 break-all font-mono [overflow-wrap:anywhere]">
+                            {overlapDetails.priceCell}
+                          </dd>
+                          <dt className="font-medium">Freight cell</dt>
+                          <dd className="min-w-0 break-all font-mono [overflow-wrap:anywhere]">
+                            {overlapDetails.freightCell}
+                          </dd>
+                          <dt className="font-medium">Freight</dt>
+                          <dd className="min-w-0 break-all font-mono [overflow-wrap:anywhere]">
+                            {`${overlapDetails.currency} ${overlapDetails.amount}`}
+                          </dd>
+                        </dl>
+                        <ul className="list-disc space-y-1 pl-5">
+                          <li>Included adds nothing.</li>
+                          <li>{`Separate adds ${overlapDetails.currency} ${overlapDetails.amount}.`}</li>
+                        </ul>
+                        <p className="break-words text-amber-800 dark:text-amber-200 [overflow-wrap:anywhere]">
+                          This applies only to this quote. Leave it unanswered
+                          to keep the quote on hold.
+                        </p>
+                        <div
+                          className="flex min-w-0 max-w-full flex-wrap gap-2"
+                          role="group"
+                          aria-label="Freight treatment choice"
+                        >
+                          {(["included", "separate"] as const).map((choice) => (
+                            <Button
+                              key={choice}
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="min-h-[44px] min-w-[44px] max-w-full whitespace-normal border-amber-400 bg-white px-4 text-sm text-amber-900 hover:bg-amber-100 dark:border-amber-600 dark:bg-amber-950/30 dark:text-amber-100 dark:hover:bg-amber-900/50"
+                              disabled={busy}
+                              data-testid={`assignment-overlap-choice-${choice}`}
+                              onClick={() =>
+                                act(
+                                  () =>
+                                    resolveAssignmentGap(
+                                      detail.run_id,
+                                      gap.question_id,
+                                      choice
+                                    ),
+                                  detail.run_id
+                                )
+                              }
+                            >
+                              {choice === "included" ? "Included" : "Separate"}
+                            </Button>
+                          ))}
+                        </div>
+                      </section>
+                    </div>
+                  );
+                }
                 const discount = gap?.inputs?.quote_discount;
                 const scopeDateGap =
                   discount?.mode === "scope" &&
@@ -6072,7 +6261,44 @@ export function AssignmentPanel({
                       replySourceBound={gap.verified_reply_source_bound}
                     />
                   ) : null}
-                  {pinnedPriceGap ? null : mapping && candidates.length ? (
+                  {pinnedPriceGap ? null : overlapChoiceGap ? (
+                    <div
+                      className="mt-2 space-y-1"
+                      role="group"
+                      aria-label="Freight treatment choice"
+                    >
+                      <p className="text-[10px] text-muted-foreground">
+                        Is freight already included in the item price, or
+                        charged separately?
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {(["included", "separate"] as const).map((choice) => (
+                          <Button
+                            key={choice}
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="min-h-[44px] sm:min-h-0"
+                            disabled={busy}
+                            data-testid={`assignment-overlap-choice-${choice}`}
+                            onClick={() =>
+                              act(
+                                () =>
+                                  resolveAssignmentGap(
+                                    detail.run_id,
+                                    gap.question_id,
+                                    choice
+                                  ),
+                                detail.run_id
+                              )
+                            }
+                          >
+                            {choice === "included" ? "Included" : "Separate"}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : mapping && candidates.length ? (
                     <div className="mt-2 space-y-1" data-testid="mapping-candidates">
                       <p className="text-[10px] text-muted-foreground">
                         Concept: {String(mapping.concept || "")} · Sheet:{" "}

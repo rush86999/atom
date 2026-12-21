@@ -7608,6 +7608,409 @@ test("the resulting quote identifies the saved mentor guidance", async () => {
   expect(within(result).getByText(/revision-1/)).toBeVisible();
 });
 
+test("freight receipt shows overlap guidance including a zero extra charge", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  const step = reviewed.assignment.steps[0];
+  step.status = "applied";
+  step.result_value = "159.00";
+  step.result_unit = "USD";
+  step.reviewed_freight = {
+    amount: "99.00",
+    currency: "USD",
+    lesson_id: "mentor-lesson-1",
+    lesson_revision: "1",
+    source_step_id: "source-1",
+    resource_id: "workbook-1",
+    workbook_revision: "revision-1",
+    freight_status: "estimate",
+    decision: "included",
+    actor: "reviewer-1",
+    question_id: "q-overlap",
+    price_cell: "Prices!B7",
+    freight_cell: "Shipping!C2",
+    original_amount: "99.00",
+    amount_added: "0.00",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const audit = within(result).getByTestId(
+    "assignment-freight-guidance-doc");
+  const summary = within(audit).getByText(/freight guidance/i);
+  expect(summary).toHaveTextContent("99.00 USD");
+  expect(summary).toHaveTextContent("Estimated freight");
+  expect(summary).toHaveTextContent("Extra charged");
+  expect(summary).toHaveTextContent("0.00 USD");
+  fireEvent.click(summary);
+  expect(within(audit).getByText("Decision")).toBeVisible();
+  expect(within(audit).getByText("included")).toBeVisible();
+  expect(within(audit).getByText("Actor")).toBeVisible();
+  expect(within(audit).getByText("reviewer-1")).toBeVisible();
+  expect(within(audit).getByText("q-overlap")).toBeVisible();
+  expect(within(audit).getByText("Price cell")).toBeVisible();
+  expect(within(audit).getByText("Prices!B7")).toBeVisible();
+  expect(within(audit).getByText("Freight cell")).toBeVisible();
+  expect(within(audit).getByText("Shipping!C2")).toBeVisible();
+  expect(within(audit).getByText("Original amount")).toBeVisible();
+  expect(within(audit).getByText("Extra charged", {
+    selector: "dt",
+  })).toBeVisible();
+  expect(within(audit).getByText("0.00")).toBeVisible();
+});
+
+test("legacy freight receipt keeps its compact summary without overlap fields", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  const step = reviewed.assignment.steps[0];
+  step.status = "applied";
+  step.result_value = "159.00";
+  step.result_unit = "USD";
+  step.reviewed_freight = {
+    amount: "99.00",
+    currency: "USD",
+    lesson_id: "mentor-lesson-1",
+    lesson_revision: "1",
+    source_step_id: "source-1",
+    resource_id: "workbook-1",
+    workbook_revision: "revision-1",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const audit = within(result).getByTestId(
+    "assignment-freight-guidance-doc");
+  const summary = within(audit).getByText(/freight guidance/i);
+  expect(summary).toHaveTextContent("99.00 USD");
+  expect(summary).not.toHaveTextContent("Extra charged");
+  fireEvent.click(summary);
+  expect(within(audit).queryByText("Decision")).not.toBeInTheDocument();
+  expect(within(audit).queryByText("Actor")).not.toBeInTheDocument();
+  expect(within(audit).getByText(/mentor-lesson-1/)).toBeVisible();
+});
+
+test.each([
+  ["included", "Included"],
+  ["separate", "Separate"],
+] as const)(
+  "overlap choice sends exact %s without preselecting or autosubmitting",
+  async (answer, label) => {
+    const gapped = JSON.parse(JSON.stringify(detail));
+    gapped.open_gaps = [{
+      question_id: "q-1",
+      question: "Is freight included in the item price or charged separately?",
+      reason: "quote component overlap",
+      inputs: {
+        answer_contract: "guided_quote_component_overlap_choice_v1",
+      },
+    }];
+    (getAssignment as jest.Mock).mockResolvedValue(gapped);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+    await screen.findByText(
+      "Is freight included in the item price or charged separately?");
+    const gap = document.getElementById(
+      "assignment-question-q-1") as HTMLElement;
+    expect(gap).not.toBeNull();
+    expect(within(gap).queryByLabelText("Gap answer"))
+      .not.toBeInTheDocument();
+    const group = within(gap).getByRole("group", {
+      name: /freight treatment choice/i,
+    });
+    const included = within(group).getByRole("button", {
+      name: "Included",
+    });
+    const separate = within(group).getByRole("button", {
+      name: "Separate",
+    });
+    expect(included).not.toHaveAttribute("aria-pressed", "true");
+    expect(separate).not.toHaveAttribute("aria-pressed", "true");
+    expect(resolveAssignmentGap).not.toHaveBeenCalled();
+    fireEvent.click(label === "Included" ? included : separate);
+    await waitFor(() => expect(resolveAssignmentGap).toHaveBeenCalledWith(
+      "run-1", "q-1", answer,
+    ));
+    expect(resolveAssignmentGap).toHaveBeenCalledTimes(1);
+  },
+);
+
+const overlapRealExample = {
+  item_id: "HL-M145",
+  price_cell: "Machine Quotes!O13",
+  freight_cell: "Machine Quotes!R13",
+  currency: "CAD",
+  amount: "104.40",
+  price_status: "dependent",
+} as const;
+const MISSING_OVERLAP = Symbol("missing-overlap");
+const OVERLAP_RAW_QUESTION =
+  "Synthetic overlap question: reply with the internal token INCLUDED or SEPARATE.";
+const OVERLAP_REASONS = {
+  dependent:
+    "The price formula already uses this freight estimate. Adding it again could count freight twice.",
+  same_cell:
+    "The price and freight point to the same cell. Check the source before choosing.",
+  unresolved:
+    "Atom could not verify whether the price includes freight. Check the source before choosing.",
+} as const;
+
+function overlapGapDetail(quoteComponentOverlap: unknown = MISSING_OVERLAP) {
+  const gapped = JSON.parse(JSON.stringify(detail));
+  const inputs: Record<string, unknown> = {
+    answer_contract: "guided_quote_component_overlap_choice_v1",
+  };
+  if (quoteComponentOverlap !== MISSING_OVERLAP) {
+    inputs.quote_component_overlap = quoteComponentOverlap;
+  }
+  gapped.open_gaps = [{
+    question_id: "q-1",
+    question: OVERLAP_RAW_QUESTION,
+    reason: "quote_component_overlap technical reason",
+    next_retrieval: "Ask the machine for the next reply token",
+    resolver: "machine-resolver",
+    inputs,
+  }];
+  return gapped;
+}
+
+test("valid overlap details render one 14px card with exact quote facts and consequences", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue(
+    overlapGapDetail(overlapRealExample),
+  );
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const card = await screen.findByTestId("assignment-overlap-choice-card");
+  const gap = document.getElementById("assignment-question-q-1") as HTMLElement;
+  expect(gap).not.toBeNull();
+  expect(gap).toContainElement(card);
+  expect(card).toHaveClass("text-sm");
+  const heading = within(card).getByRole("heading", {
+    level: 3,
+    name: "Does the price include freight?",
+  });
+  expect(heading).toBeVisible();
+  expect(card).not.toHaveTextContent(
+    "Is freight already included in the item price or charged separately?",
+  );
+  const reason = within(card).getByText(OVERLAP_REASONS.dependent);
+  expect(reason).toBeVisible();
+  expect(heading.nextElementSibling).toBe(reason);
+
+  const facts = card.querySelector("dl") as HTMLElement;
+  expect(facts).not.toBeNull();
+  expect(facts).toHaveClass(
+    "grid",
+    "min-w-0",
+    "grid-cols-[auto,minmax(0,1fr)]",
+  );
+  expect(facts).not.toHaveClass("grid-cols-1");
+  expect(Array.from(facts.querySelectorAll("dt")).map((node) => node.textContent))
+    .toEqual(["Item", "Price cell", "Freight cell", "Freight"]);
+  expect(Array.from(facts.querySelectorAll("dd")).map((node) => node.textContent))
+    .toEqual([
+      "HL-M145",
+      "Machine Quotes!O13",
+      "Machine Quotes!R13",
+      "CAD 104.40",
+    ]);
+  expect(within(facts).getByText("CAD 104.40")).toHaveClass(
+    "min-w-0",
+    "break-all",
+    "[overflow-wrap:anywhere]",
+  );
+  expect(within(facts).queryByText("Amount")).not.toBeInTheDocument();
+  expect(within(facts).queryByText("Currency")).not.toBeInTheDocument();
+
+  for (const forbidden of [
+    "Why flagged",
+    "price_status",
+    "same_cell",
+    "dependent",
+    "item_id",
+    "price_cell",
+    "freight_cell",
+    "quote_component_overlap",
+  ]) {
+    expect(card).not.toHaveTextContent(forbidden);
+  }
+  expect(within(card).getByText("Included adds nothing.")).toBeVisible();
+  expect(within(card).getByText("Separate adds CAD 104.40.")).toBeVisible();
+  expect(
+    within(card).getByText(
+      "This applies only to this quote. Leave it unanswered to keep the quote on hold.",
+    ),
+  ).toBeVisible();
+  expect(card).not.toHaveTextContent("Leaving it unanswered keeps it waiting.");
+  expect(gap).not.toHaveTextContent("Synthetic overlap question");
+  expect(gap).not.toHaveTextContent("internal token");
+  expect(gap).not.toHaveTextContent("quote_component_overlap technical reason");
+  expect(gap).not.toHaveTextContent("next reply token");
+  expect(gap).not.toHaveTextContent("machine-resolver");
+  expect(within(gap).queryByLabelText("Gap answer")).not.toBeInTheDocument();
+
+  const group = within(card).getByRole("group", {
+    name: /freight treatment choice/i,
+  });
+  const included = within(group).getByRole("button", { name: "Included" });
+  const separate = within(group).getByRole("button", { name: "Separate" });
+  expect(included).toHaveAttribute(
+    "data-testid",
+    "assignment-overlap-choice-included",
+  );
+  expect(separate).toHaveAttribute(
+    "data-testid",
+    "assignment-overlap-choice-separate",
+  );
+  expect(included).toHaveClass("min-h-[44px]");
+  expect(separate).toHaveClass("min-h-[44px]");
+  expect(included).not.toHaveAttribute("aria-pressed");
+  expect(separate).not.toHaveAttribute("aria-pressed");
+  expect(included).toBeEnabled();
+  expect(separate).toBeEnabled();
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["included", "Included"],
+  ["separate", "Separate"],
+] as const)(
+  "valid overlap card sends exact %s without preselecting or autosubmitting",
+  async (answer, label) => {
+    (getAssignment as jest.Mock).mockResolvedValue(
+      overlapGapDetail(overlapRealExample),
+    );
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const card = await screen.findByTestId("assignment-overlap-choice-card");
+    const group = within(card).getByRole("group", {
+      name: /freight treatment choice/i,
+    });
+    const included = within(group).getByRole("button", { name: "Included" });
+    const separate = within(group).getByRole("button", { name: "Separate" });
+    expect(included).not.toHaveAttribute("aria-pressed", "true");
+    expect(separate).not.toHaveAttribute("aria-pressed", "true");
+    expect(resolveAssignmentGap).not.toHaveBeenCalled();
+
+    fireEvent.click(label === "Included" ? included : separate);
+    await waitFor(() => expect(resolveAssignmentGap).toHaveBeenCalledWith(
+      "run-1", "q-1", answer,
+    ));
+    expect(resolveAssignmentGap).toHaveBeenCalledTimes(1);
+  },
+);
+
+test.each([
+  ["dependent", OVERLAP_REASONS.dependent],
+  ["same_cell", OVERLAP_REASONS.same_cell],
+  ["unresolved", OVERLAP_REASONS.unresolved],
+] as const)(
+  "valid overlap card explains the %s price status without leaking internals or inferring totals",
+  async (priceStatus, explanation) => {
+    (getAssignment as jest.Mock).mockResolvedValue(
+      overlapGapDetail({ ...overlapRealExample, price_status: priceStatus }),
+    );
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const card = await screen.findByTestId("assignment-overlap-choice-card");
+    const heading = within(card).getByRole("heading", {
+      level: 3,
+      name: "Does the price include freight?",
+    });
+    const reason = within(card).getByText(explanation);
+    expect(reason).toBeVisible();
+    expect(heading.nextElementSibling).toBe(reason);
+    expect(card).not.toHaveTextContent("Why flagged");
+    for (const internal of [
+      "price_status",
+      "same_cell",
+      "dependent",
+      "unresolved",
+    ]) {
+      expect(card).not.toHaveTextContent(internal);
+    }
+    expect(card).toHaveTextContent("Separate adds CAD 104.40.");
+    expect(card).not.toHaveTextContent("104.40 CAD");
+    expect(card).not.toHaveTextContent("Synthetic overlap question");
+    expect(resolveAssignmentGap).not.toHaveBeenCalled();
+  },
+);
+
+test("valid overlap card wraps long references and keeps theme-aware horizontal containment", async () => {
+  const longRef = `'Very Long Workbook Name With Spaces'!${"A".repeat(120)}`;
+  const overlap = {
+    ...overlapRealExample,
+    item_id: `ITEM-${"9".repeat(120)}`,
+    price_cell: longRef,
+    freight_cell: `${longRef}B`,
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(overlapGapDetail(overlap));
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const card = await screen.findByTestId("assignment-overlap-choice-card");
+  expect(card).toHaveClass(
+    "min-w-0",
+    "max-w-full",
+    "overflow-hidden",
+    "bg-amber-50",
+    "dark:bg-amber-950/40",
+  );
+  const facts = card.querySelector("dl") as HTMLElement;
+  expect(facts).not.toBeNull();
+  expect(facts).toHaveClass(
+    "grid",
+    "min-w-0",
+    "grid-cols-[auto,minmax(0,1fr)]",
+  );
+  expect(facts).not.toHaveClass("grid-cols-1");
+  expect(within(card).getByText(overlap.item_id)).toHaveClass(
+    "break-all",
+    "[overflow-wrap:anywhere]",
+  );
+  expect(within(card).getByText(longRef)).toHaveClass(
+    "break-all",
+    "[overflow-wrap:anywhere]",
+  );
+  expect(within(facts).getByText("CAD 104.40")).toHaveClass(
+    "min-w-0",
+    "break-all",
+    "[overflow-wrap:anywhere]",
+  );
+  const group = within(card).getByRole("group", {
+    name: /freight treatment choice/i,
+  });
+  expect(group).toHaveClass("flex-wrap", "min-w-0", "max-w-full");
+});
+
+test.each([
+  ["missing", MISSING_OVERLAP],
+  ["null", null],
+  ["a string", "not an object"],
+  ["an array", []],
+  ["a blank item", { ...overlapRealExample, item_id: "   " }],
+  ["a missing price cell", { ...overlapRealExample, price_cell: "" }],
+  ["a missing freight cell", { ...overlapRealExample, freight_cell: null }],
+  ["an invalid currency", { ...overlapRealExample, currency: "C$" }],
+  ["an invalid amount", { ...overlapRealExample, amount: "104.40 + tax" }],
+  ["an unknown price status", { ...overlapRealExample, price_status: "guessed" }],
+] as const)(
+  "overlap choice preserves the original question and fallback when quote details are %s",
+  async (_label, overlap) => {
+    (getAssignment as jest.Mock).mockResolvedValue(overlapGapDetail(overlap));
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    expect(await screen.findByText(OVERLAP_RAW_QUESTION)).toBeInTheDocument();
+    expect(screen.queryByTestId("assignment-overlap-choice-card"))
+      .not.toBeInTheDocument();
+    const gap = document.getElementById("assignment-question-q-1") as HTMLElement;
+    expect(gap).toHaveTextContent("quote_component_overlap technical reason");
+    expect(within(gap).queryByLabelText("Gap answer")).not.toBeInTheDocument();
+    const group = within(gap).getByRole("group", {
+      name: /freight treatment choice/i,
+    });
+    expect(within(group).getByRole("button", { name: "Included" }))
+      .toBeInTheDocument();
+    expect(within(group).getByRole("button", { name: "Separate" }))
+      .toBeInTheDocument();
+  },
+);
+
 type GuidanceTestProofStep = {
   step_id: string;
   status?: string;

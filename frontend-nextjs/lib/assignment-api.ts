@@ -74,6 +74,13 @@ export interface AssignmentStep {
     resource_id: string;
     workbook_revision: string;
     freight_status?: "estimate";
+    decision?: "included" | "separate";
+    actor?: string;
+    question_id?: string;
+    price_cell?: string;
+    freight_cell?: string;
+    original_amount?: string;
+    amount_added?: string;
   };
   reviewed_quantity?: {
     quantity?: string | number;

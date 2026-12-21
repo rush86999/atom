@@ -258,10 +258,19 @@ class TestReferenceFormat:
         assert "circular" in r.unsupported
 
     def test_range_syntax_unsupported(self):
+        # A direct same-sheet range is no longer a syntax error, but
+        # missing cells in a partial book are never treated as zero.
         r = evaluate_reference("Main", "G2", self._book(), None,
                                row_of_interest=2)
         assert r.status == "incomplete"
-        assert "SUM(H2:J2)" in r.unsupported
+        assert "H2" in r.missing
+        assert r.value is None
+        # Cross-sheet ranges remain unsupported.
+        cross = CellBook("Main", {"G2": "=SUM(Other!H2:J2)"}, {})
+        rc = evaluate_reference("Main", "G2", cross, None,
+                                row_of_interest=2)
+        assert rc.status == "incomplete"
+        assert "cross-sheet range" in rc.unsupported
 
     def test_output_result_types_are_structural(self):
         """A missing OUTPUT formula never yields a computed result:
@@ -328,6 +337,314 @@ class TestReferenceFormat:
         r = evaluate_expression(
             "1 + 1", origin={"source": "lesson:L9", "version": "v3"})
         assert r.origin == {"source": "lesson:L9", "version": "v3"}
+
+
+class TestSumRangeSupport:
+    """Direct same-sheet rectangular A1 ranges as SUM arguments in
+    workbook formulas: exact decimals, per-cell audit, formulas in
+    ranges, explicit blanks only from complete scoped workbooks, typed
+    text/boolean ignored per SUM semantics, errors/uncertain types fail
+    closed, and bounded expansion."""
+
+    def test_multiple_terms_absolute_refs_and_formula_in_range(self):
+        book = CellBook(
+            "Main",
+            {
+                "E4": "=B4+1",
+                "G4": "=SUM($B$4:$C$4, D4:E4, 1)",
+            },
+            {"B4": "10", "C4": "20.5", "D4": "0.25"},
+            empty=set(),
+        )
+        r = evaluate_reference("Main", "G4", book, row_of_interest=4)
+        assert r.status == "computed", (r.missing, r.unsupported)
+        # 10 + 20.5 + 0.25 + (10 + 1) + 1 = 42.75 exact
+        assert r.value == Decimal("42.75")
+        by = {d.cell: d for d in r.dependencies}
+        for cell in ("B4", "C4", "D4", "E4"):
+            assert cell in by
+        assert by["B4"].role == "input"
+        assert by["E4"].role == "intermediate"
+        assert by["E4"].source == "computed"
+        assert by["E4"].formula == "=B4+1"
+        assert by["E4"].value == "11"
+
+    def test_roundup_sum_range_actual_xlsx_with_omitted_cells(self, tmp_path):
+        from openpyxl import Workbook
+
+        from core.formula_engine import workbook_grid_from_bytes
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Rates"
+        ws["B4"] = 100
+        ws["C4"] = "=B4*0.1"          # formula -> 10
+        # D4 and E4 are omitted entirely from the worksheet
+        ws["F4"] = "=B4+C4"           # formula -> 110
+        ws["G4"] = "=ROUNDUP(SUM(B4:F4)*1.1,0)"
+        path = tmp_path / "range.xlsx"
+        wb.save(path)
+        wb.close()
+        content = path.read_bytes()
+        grid = workbook_grid_from_bytes(content, sheet_name="Rates")
+        slot = grid["rates"]
+        assert slot["complete_sheet"] is True
+        book = CellBook(
+            "Rates", slot["formulas"], slot["values"],
+            formula_cells=slot["formula_cells"],
+            cell_types=slot["cell_types"],
+            complete=slot["complete_sheet"],
+        )
+        r = evaluate_reference("Rates", "G4", book, row_of_interest=4)
+        assert r.status == "computed", (r.missing, r.unsupported)
+        # 100 + 10 + blank(0) + blank(0) + 110 = 220; * 1.1 = 242
+        assert r.value == Decimal("242")
+        by = {d.cell: d for d in r.dependencies}
+        for cell in ("B4", "C4", "D4", "E4", "F4"):
+            assert cell in by
+        assert by["B4"].value == "100"
+        assert by["C4"].source == "computed"
+        assert Decimal(by["C4"].value) == Decimal("10")
+        assert by["F4"].source == "computed"
+        assert Decimal(by["F4"].value) == Decimal("110")
+        assert by["D4"].value == "0"
+        assert "blank" in (by["D4"].note or "").lower()
+        assert by["E4"].value == "0"
+        assert "blank" in (by["E4"].note or "").lower()
+        assert any(s["op"] == "round_up" and s["output"] == "242"
+                   for s in r.steps)
+
+    def test_partial_data_range_missing_cells_are_not_zero(self):
+        book = CellBook("Main", {"G2": "=SUM(H2:J2)"}, {"H2": "1"})
+        r = evaluate_reference("Main", "G2", book, row_of_interest=2)
+        assert r.status == "incomplete"
+        assert "I2" in r.missing
+        assert ("Main", "I2") in r.missing_references
+        assert r.value is None
+
+    def test_unknown_formula_body_in_range_fails_closed(self):
+        book = CellBook(
+            "Main", {"G2": "=SUM(H2:J2)"},
+            {"H2": "1", "I2": "2", "J2": "99"},
+            formula_cells={"J2", "G2"},
+            cell_types={"H2": "number", "I2": "number", "J2": "number"},
+            complete=True,
+        )
+        r = evaluate_reference("Main", "G2", book, row_of_interest=2)
+        assert r.status == "incomplete"
+        assert "J2" in r.missing
+        assert "formula" in r.missing
+        assert r.value is None
+
+    def test_numeric_looking_text_in_range_is_not_coerced(self):
+        book = CellBook(
+            "Main", {"G2": "=SUM(H2:J2)"},
+            {"H2": "1", "I2": "2.5", "J2": "3"},
+            formula_cells={"G2"},
+            cell_types={"H2": "number", "I2": "text", "J2": "number"},
+            complete=True,
+        )
+        r = evaluate_reference("Main", "G2", book, row_of_interest=2)
+        assert r.status == "computed", (r.missing, r.unsupported)
+        assert r.value == Decimal("4")
+        by = {d.cell: d for d in r.dependencies}
+        assert by["I2"].value == "0"
+        note = (by["I2"].note or "").lower()
+        assert "ignored" in note
+        assert "text" in note
+        assert "not converted" in note
+
+    def test_boolean_in_range_is_ignored_not_converted(self):
+        book = CellBook(
+            "Main", {"G2": "=SUM(H2:J2)"},
+            {"H2": "1", "I2": "True", "J2": "2"},
+            formula_cells={"G2"},
+            cell_types={"H2": "number", "I2": "boolean",
+                        "J2": "number"},
+            complete=True,
+        )
+        r = evaluate_reference("Main", "G2", book, row_of_interest=2)
+        assert r.status == "computed", (r.missing, r.unsupported)
+        assert r.value == Decimal("3")
+        by = {d.cell: d for d in r.dependencies}
+        assert by["I2"].value == "0"
+        note = (by["I2"].note or "").lower()
+        assert "ignored" in note
+        assert "boolean" in note
+        assert "not converted" in note
+
+    def test_actual_xlsx_ignores_text_and_boolean_in_sum_range(
+            self, tmp_path):
+        from openpyxl import Workbook
+
+        from core.formula_engine import workbook_grid_from_bytes
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Rates"
+        ws["A1"] = 10
+        ws["B1"] = "2.5"       # numeric-looking text cell
+        ws["C1"] = True        # boolean cell
+        ws["D1"] = 4
+        ws["E1"] = "=SUM(A1:D1)"
+        path = tmp_path / "ignored.xlsx"
+        wb.save(path)
+        wb.close()
+        content = path.read_bytes()
+        grid = workbook_grid_from_bytes(content, sheet_name="Rates")
+        slot = grid["rates"]
+        assert slot["complete_sheet"] is True
+        assert slot["cell_types"]["B1"] == "text"
+        assert slot["cell_types"]["C1"] == "boolean"
+        book = CellBook(
+            "Rates", slot["formulas"], slot["values"],
+            formula_cells=slot["formula_cells"],
+            cell_types=slot["cell_types"],
+            complete=slot["complete_sheet"],
+        )
+        r = evaluate_reference("Rates", "E1", book, row_of_interest=1)
+        assert r.status == "computed", (r.missing, r.unsupported)
+        assert r.value == Decimal("14")  # 10 + 4; text/boolean ignored
+        by = {d.cell: d for d in r.dependencies}
+        assert by["A1"].value == "10"
+        assert by["D1"].value == "4"
+        for cell, kind in (("B1", "text"), ("C1", "boolean")):
+            assert by[cell].value == "0"
+            note = (by[cell].note or "").lower()
+            assert "ignored" in note
+            assert kind in note
+        full = workbook_grid_from_bytes(content)
+        assert full["rates"]["complete_sheet"] is False
+
+    def test_actual_xlsx_error_in_sum_range_fails_closed(self, tmp_path):
+        from openpyxl import Workbook
+
+        from core.formula_engine import workbook_grid_from_bytes
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Rates"
+        ws["A1"] = 10
+        ws["B1"] = "#DIV/0!"
+        ws["B1"].data_type = "e"
+        ws["C1"] = "=SUM(A1:B1)"
+        path = tmp_path / "error.xlsx"
+        wb.save(path)
+        wb.close()
+        content = path.read_bytes()
+        grid = workbook_grid_from_bytes(content, sheet_name="Rates")
+        slot = grid["rates"]
+        assert slot["cell_types"]["B1"] == "error"
+        book = CellBook(
+            "Rates", slot["formulas"], slot["values"],
+            formula_cells=slot["formula_cells"],
+            cell_types=slot["cell_types"],
+            complete=slot["complete_sheet"],
+        )
+        r = evaluate_reference("Rates", "C1", book, row_of_interest=1)
+        assert r.status == "incomplete"
+        assert r.value is None
+        assert "error" in (r.missing + " " + r.unsupported).lower()
+        by = {d.cell: d for d in r.dependencies}
+        assert "error" in (by["B1"].note or "").lower()
+
+    def test_raw_and_partial_grids_are_never_complete(self, tmp_path):
+        from openpyxl import Workbook
+
+        from core.formula_engine import _raw_xml_grid, \
+            workbook_grid_from_bytes
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Rates"
+        ws["A1"] = 10
+        ws["B1"] = 2
+        # C1 omitted entirely; D1 sums the range including C1.
+        ws["D1"] = "=SUM(A1:C1)"
+        path = tmp_path / "partial.xlsx"
+        wb.save(path)
+        wb.close()
+        content = path.read_bytes()
+        grids = (
+            workbook_grid_from_bytes(content),
+            _raw_xml_grid(content),
+        )
+        for grid in grids:
+            slot = grid["rates"]
+            assert slot["complete_sheet"] is False
+            assert slot["values"].complete_sheet is False
+            book = CellBook(
+                "Rates", slot["formulas"], slot["values"],
+                formula_cells=slot["formula_cells"],
+                cell_types=slot["cell_types"],
+            )
+            assert book.complete is False
+            r = evaluate_reference("Rates", "D1", book,
+                                   row_of_interest=1)
+            assert r.status == "incomplete"
+            assert "C1" in r.missing
+            assert r.value is None
+
+    def test_range_with_uncertain_type_metadata_fails_closed(self):
+        book = CellBook(
+            "Main", {"G2": "=SUM(H2:J2)"},
+            {"H2": "1", "I2": "2"},
+            formula_cells={"G2"},
+            cell_types={"H2": "number"},
+            complete=True,
+        )
+        r = evaluate_reference("Main", "G2", book, row_of_interest=2)
+        assert r.status == "incomplete"
+        assert "typed" in r.unsupported
+        assert r.value is None
+
+    def test_cross_sheet_and_misplaced_ranges_rejected(self):
+        cases = (
+            ("=SUM(Other!H2:J2)", "cross-sheet range"),
+            ("=SUM('Other Sheet'!H2:J2)", "cross-sheet range"),
+            ("=ROUNDUP(H2:J2,0)", "direct argument to SUM"),
+            ("=SUM(H2:J2*2)", "direct argument to SUM"),
+        )
+        for formula, needle in cases:
+            book = CellBook(
+                "Main", {"G2": formula}, {"H2": "1", "J2": "2"},
+                empty=set(),
+            )
+            r = evaluate_reference("Main", "G2", book,
+                                   row_of_interest=2)
+            assert r.status == "incomplete", formula
+            assert needle in r.unsupported, (formula, r.unsupported)
+
+    def test_range_expansion_bound_rejects_before_allocation(self):
+        book = CellBook("Main", {"G2": "=SUM(A1:A1048576)"}, {})
+        r = evaluate_reference("Main", "G2", book, row_of_interest=2)
+        assert r.status == "incomplete"
+        assert "limit" in r.unsupported
+        assert "1048576" in r.unsupported
+        book2 = CellBook(
+            "Main", {"G2": "=SUM(A1:A6000,B1:B6000)"}, {})
+        r2 = evaluate_reference("Main", "G2", book2, row_of_interest=2)
+        assert r2.status == "incomplete"
+        assert "limit" in r2.unsupported
+        assert r2.dependencies == []
+
+    def test_cycle_through_sum_range_detected(self):
+        book = CellBook(
+            "Main",
+            {"G2": "=ROUNDUP(SUM(H2:J2)*1.1,0)",
+             "I2": "=SUM(H2:I2)"},
+            {"H2": "1", "J2": "2"},
+            empty=set(),
+        )
+        r = evaluate_reference("Main", "G2", book, row_of_interest=2)
+        assert r.status == "incomplete"
+        assert "circular" in r.unsupported
+        assert r.value is None
+
+    def test_standalone_expression_range_behavior_unchanged(self):
+        r = evaluate_expression("SUM(A1:A9)")
+        assert r.status == "incomplete"
+        assert "syntax outside the supported language" in r.unsupported
 
 
 class TestSharedFormulaTranslation:
