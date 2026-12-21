@@ -16,6 +16,7 @@ const mockApi = {
   getCanvasTrainingContext: jest.fn(),
   getAgentGraduationProgress: jest.fn(),
   getGraduationReadiness: jest.fn(),
+  getTeachingHistory: jest.fn(),
   requestQualificationReview: jest.fn(),
   fetchSelfDirectedProgress: jest.fn(),
   teachAgent: jest.fn(),
@@ -603,7 +604,11 @@ describe('TrainingPanel teaching points', () => {
     mockApi.teachAgent.mockResolvedValue({ status: 'ok' });
     render(<TrainingPanel canvasId="cv-1" />);
     await waitFor(() => screen.getByTestId('teach-lesson-input'));
-    expect(screen.queryByTestId('teaching-points-section')).not.toBeInTheDocument();
+    // The journal shell (and supervisor History control) is present even
+    // before any current points exist; only the point card appears after teach.
+    expect(screen.getByTestId('teaching-points-section')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-points-count')).toHaveTextContent('0 recorded');
+    expect(screen.queryByTestId('teaching-point')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByTestId('teach-lesson-input'), {
       target: { value: 'Always cc the team lead on replies' },
@@ -611,9 +616,8 @@ describe('TrainingPanel teaching points', () => {
     fireEvent.click(screen.getByTestId('teach-submit'));
 
     await waitFor(() =>
-      expect(screen.getByTestId('teaching-points-section')).toBeInTheDocument()
+      expect(screen.getByTestId('teaching-point')).toHaveTextContent('Always cc the team lead on replies')
     );
-    expect(screen.getByTestId('teaching-point')).toHaveTextContent('Always cc the team lead on replies');
   });
 
   test('a context refresh does not clobber unsaved lesson-plan edits', async () => {
@@ -811,16 +815,155 @@ describe('TrainingPanel teaching point editing', () => {
     expect(screen.getAllByTestId('teaching-point')[0]).toHaveTextContent('Supervisor fixed the greeting.');
   });
 
-  it('a supervisor deletes a point after confirming', async () => {
-    window.confirm = jest.fn(() => true);
+  it('a supervisor withdraws a point through inline confirmation, not window.confirm', async () => {
+    const confirm = jest.fn(() => true);
+    window.confirm = confirm;
     await renderWithPoints();
 
+    const deleteButtons = screen.getAllByTestId('teaching-point-delete');
+    fireEvent.click(deleteButtons[1]);
+    // Opening the confirmation is not destructive by itself.
+    expect(mockApi.deleteTeachingPoint).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByTestId('teaching-point-withdraw-panel')).toHaveTextContent(
+      'Hire One stops using it from the next turn on.'
+    );
+    expect(screen.getByTestId('teaching-point-withdraw-reason-input')).toHaveAttribute('maxLength', '500');
+
+    fireEvent.click(screen.getByTestId('teaching-point-withdraw-cancel'));
+    expect(screen.queryByTestId('teaching-point-withdraw-panel')).not.toBeInTheDocument();
+    expect(mockApi.deleteTeachingPoint).not.toHaveBeenCalled();
+
+    // Cancel did not withdraw; reopening and confirming does.
     fireEvent.click(screen.getAllByTestId('teaching-point-delete')[1]);
+    fireEvent.click(screen.getByTestId('teaching-point-withdraw-confirm'));
 
     await waitFor(() =>
       expect(mockApi.deleteTeachingPoint).toHaveBeenCalledWith('agent-1', 'log:0')
     );
+    expect(confirm).not.toHaveBeenCalled();
     expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledTimes(2);
+  });
+
+  it('passes optional correction reason and expected revision when available', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [{
+        id: 'tp-1',
+        source: 'teacher',
+        topic: 'email tone',
+        text: 'Keep refund emails short.',
+        learned_at: '2026-08-30T10:00:00+00:00',
+        revision: 3,
+      }],
+    }));
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    expect(screen.getByTestId('teaching-point-reason-input')).toHaveAttribute('maxLength', '500');
+    fireEvent.change(screen.getByTestId('teaching-point-text-input'), {
+      target: { value: 'Keep refund emails short and polite.' },
+    });
+    fireEvent.change(screen.getByTestId('teaching-point-reason-input'), {
+      target: { value: '  Tone was too abrupt  ' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-save'));
+
+    await waitFor(() =>
+      expect(mockApi.updateTeachingPoint).toHaveBeenCalledWith('agent-1', 'tp-1', {
+        text: 'Keep refund emails short and polite.',
+        topic: 'email tone',
+        reason: 'Tone was too abrupt',
+        expected_revision: 3,
+      })
+    );
+  });
+
+  it('passes optional withdrawal reason and expected revision when available', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [{
+        id: 'tp-2',
+        source: 'teacher',
+        topic: 'email tone',
+        text: 'Keep refund emails short.',
+        learned_at: '2026-08-30T10:00:00+00:00',
+        revision: 2,
+      }],
+    }));
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId('teaching-point-delete'));
+    fireEvent.change(screen.getByTestId('teaching-point-withdraw-reason-input'), {
+      target: { value: '  Superseded by new policy  ' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-withdraw-confirm'));
+
+    await waitFor(() =>
+      expect(mockApi.deleteTeachingPoint).toHaveBeenCalledWith('agent-1', 'tp-2', {
+        reason: 'Superseded by new policy',
+        expected_revision: 2,
+      })
+    );
+  });
+
+  it('handles a stale 409 correction by refreshing the journal and showing the error', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [{
+        id: 'tp-stale',
+        source: 'teacher',
+        topic: 'email tone',
+        text: 'Keep refund emails short.',
+        learned_at: '2026-08-30T10:00:00+00:00',
+        revision: 4,
+      }],
+    }));
+    mockApi.updateTeachingPoint.mockRejectedValue(
+      Object.assign(new Error('Revision changed elsewhere'), { status: 409, stale: true })
+    );
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    fireEvent.change(screen.getByTestId('teaching-point-text-input'), {
+      target: { value: 'Stale overwrite attempt.' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-save'));
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('Revision changed elsewhere')
+    );
+    expect(screen.queryByTestId('teaching-point-editor')).not.toBeInTheDocument();
+    await waitFor(() => expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledTimes(2));
+  });
+
+  it('handles a stale 409 withdrawal by refreshing the journal and closing confirmation', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [{
+        id: 'tp-stale-withdraw',
+        source: 'teacher',
+        topic: 'email tone',
+        text: 'Keep refund emails short.',
+        learned_at: '2026-08-30T10:00:00+00:00',
+        revision: 4,
+      }],
+    }));
+    mockApi.deleteTeachingPoint.mockRejectedValue(
+      Object.assign(new Error('This teaching point changed since it was loaded.'), { status: 409 })
+    );
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId('teaching-point-delete'));
+    fireEvent.click(screen.getByTestId('teaching-point-withdraw-confirm'));
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'This teaching point changed since it was loaded.'
+      )
+    );
+    expect(screen.queryByTestId('teaching-point-withdraw-panel')).not.toBeInTheDocument();
+    await waitFor(() => expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledTimes(2));
   });
 
   it('an employee may edit but never sees the delete control', async () => {
@@ -1069,6 +1212,244 @@ describe('TrainingPanel teaching point editing', () => {
     expect(screen.getByTestId('teaching-point-font_name')).toHaveValue('Georgia');
     expect(screen.getByTestId('teaching-point-font_size')).toHaveValue('14');
     expect(mockApi.updateTeachingPoint).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('TrainingPanel teaching history', () => {
+  const HISTORY_EVENTS = [
+    {
+      id: 'evt-2',
+      point_id: 'log:0',
+      action: 'withdrawn' as const,
+      actor_id: 'supervisor-9',
+      at: '2026-09-02T12:30:00+00:00',
+      reason: null,
+      from_revision: 2,
+      to_revision: null,
+      before_text: 'Keep refund emails short.',
+      after_text: null,
+      source_run_id: 'run-1',
+      changed_fields: [],
+    },
+    {
+      id: 'evt-1',
+      point_id: 'log:0',
+      action: 'corrected' as const,
+      actor_id: 'supervisor-7',
+      at: '2026-09-01T09:15:00+00:00',
+      reason: 'Tone was too abrupt',
+      from_revision: 1,
+      to_revision: 2,
+      before_text: 'Never refund.',
+      after_text: 'Refund under $20 without approval.',
+      source_run_id: null,
+      changed_fields: ['text', 'reason'],
+    },
+  ];
+
+  const POINTS = {
+    teaching_points: [
+      {
+        id: 'tp-1',
+        source: 'teacher',
+        topic: 'email tone',
+        text: 'Keep refund emails short.',
+        learned_at: '2026-08-30T10:00:00+00:00',
+        revision: 1,
+      },
+    ],
+  };
+
+  it('shows a collapsed History button for supervisors even with no current points and loads on demand', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({ teaching_points: [] }));
+    mockApi.getTeachingHistory.mockResolvedValue(HISTORY_EVENTS);
+    render(<TrainingPanel canvasId="cv-1" />);
+
+    const toggle = await screen.findByTestId('teaching-history-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('teaching-points-count')).toHaveTextContent('0 recorded');
+    expect(screen.queryByTestId('teaching-history-panel')).not.toBeInTheDocument();
+    expect(mockApi.getTeachingHistory).not.toHaveBeenCalled();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(mockApi.getTeachingHistory).toHaveBeenCalledWith('agent-1');
+    await waitFor(() => expect(screen.getAllByTestId('teaching-history-event')).toHaveLength(2));
+
+    const events = screen.getAllByTestId('teaching-history-event');
+    expect(events[0]).toHaveTextContent('Withdrawn');
+    expect(events[0]).toHaveTextContent('Revision 2 → withdrawn');
+    expect(events[0]).toHaveTextContent('By supervisor-9');
+    expect(events[0]).toHaveTextContent('Why: no reason provided');
+    expect(events[0]).toHaveTextContent('Before: Keep refund emails short.');
+    expect(events[0]).not.toHaveTextContent('After:');
+    expect(within(events[0]).getByTestId('teaching-history-at')).toHaveAttribute(
+      'datetime',
+      '2026-09-02T12:30:00+00:00'
+    );
+    expect(within(events[0]).getByTestId('teaching-history-action').className).toMatch(/dark:/);
+
+    expect(events[1]).toHaveTextContent('Corrected');
+    expect(events[1]).toHaveTextContent('Revision 1 → 2');
+    expect(events[1]).toHaveTextContent('By supervisor-7');
+    expect(events[1]).toHaveTextContent('Why: Tone was too abrupt');
+    expect(events[1]).toHaveTextContent('Before: Never refund.');
+    expect(events[1]).toHaveTextContent('After: Refund under $20 without approval.');
+    expect(events[1]).toHaveTextContent('Changed: text, reason');
+    expect(events[1]).toHaveClass('min-w-0');
+
+    // Collapsing hides the panel without discarding the loaded history.
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('teaching-history-panel')).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(await screen.findByTestId('teaching-history-panel')).toBeInTheDocument();
+    expect(mockApi.getTeachingHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('links the source assignment with an encoded run id and keeps the point id under lesson details', async () => {
+    const runId = 'run/2026 09';
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({ teaching_points: [] }));
+    mockApi.getTeachingHistory.mockResolvedValue([
+      {
+        ...HISTORY_EVENTS[0],
+        id: 'evt-3',
+        point_id: 'log:0',
+        source_run_id: runId,
+      },
+      HISTORY_EVENTS[1],
+    ]);
+    render(<TrainingPanel canvasId="cv-1" />);
+
+    fireEvent.click(await screen.findByTestId('teaching-history-toggle'));
+    await waitFor(() =>
+      expect(screen.getAllByTestId('teaching-history-event')).toHaveLength(2)
+    );
+
+    const events = screen.getAllByTestId('teaching-history-event');
+    expect(events[0].className).toContain('text-xs');
+    expect(events[0].className).not.toContain('text-[10px]');
+
+    const link = within(events[0]).getByRole('link', { name: 'Open source assignment' });
+    expect(link).toHaveAttribute('href', `/assignments?run=${encodeURIComponent(runId)}`);
+    expect(link).toHaveAttribute('href', '/assignments?run=run%2F2026%2009');
+    expect(link.className).toContain('focus-visible:');
+
+    expect(
+      within(events[1]).queryByRole('link', { name: 'Open source assignment' })
+    ).not.toBeInTheDocument();
+
+    const details = within(events[0]).getByText('Lesson details').closest('details');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+    expect(within(details as HTMLElement).getByTestId('teaching-history-point-id')).toHaveTextContent(
+      'Lesson ID: log:0'
+    );
+  });
+
+  it('renders an empty-history state and retries after a load failure', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({ teaching_points: [] }));
+    mockApi.getTeachingHistory
+      .mockRejectedValueOnce(new Error('History unavailable'))
+      .mockResolvedValueOnce([]);
+    render(<TrainingPanel canvasId="cv-1" />);
+
+    fireEvent.click(await screen.findByTestId('teaching-history-toggle'));
+    expect(await screen.findByTestId('teaching-history-error')).toHaveTextContent('History unavailable');
+
+    fireEvent.click(screen.getByTestId('teaching-history-retry'));
+    await waitFor(() =>
+      expect(screen.getByTestId('teaching-history-empty')).toHaveTextContent(
+        'No corrections or withdrawals recorded yet.'
+      )
+    );
+    expect(mockApi.getTeachingHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not show history controls to non-supervisors', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(
+      makeContext({ ...POINTS, viewer_is_supervisor: false })
+    );
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
+    expect(screen.queryByTestId('teaching-history-toggle')).not.toBeInTheDocument();
+    expect(mockApi.getTeachingHistory).not.toHaveBeenCalled();
+  });
+
+  it('refreshes loaded history after a correction', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext(POINTS));
+    mockApi.getTeachingHistory.mockResolvedValue([HISTORY_EVENTS[1]]);
+    mockApi.updateTeachingPoint.mockResolvedValue(undefined);
+    render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(screen.getAllByTestId('teaching-point')).toHaveLength(1));
+    expect(mockApi.getTeachingHistory).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('teaching-history-toggle'));
+    await waitFor(() => expect(screen.getByTestId('teaching-history-event')).toBeInTheDocument());
+    expect(mockApi.getTeachingHistory).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('teaching-point-edit'));
+    fireEvent.change(screen.getByTestId('teaching-point-text-input'), {
+      target: { value: 'Keep refund emails short and kind.' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-point-save'));
+
+    await waitFor(() =>
+      expect(mockApi.updateTeachingPoint).toHaveBeenCalledWith('agent-1', 'tp-1', {
+        text: 'Keep refund emails short and kind.',
+        topic: 'email tone',
+        expected_revision: 1,
+      })
+    );
+    await waitFor(() => expect(mockApi.getTeachingHistory).toHaveBeenCalledTimes(2));
+  });
+
+  it('clears and ignores stale history when the agent changes mid-request', async () => {
+    let resolveOld: (value: unknown) => void = () => {};
+    mockApi.getCanvasTrainingContext.mockImplementation((_canvasId: string, hint?: string) =>
+      Promise.resolve(
+        hint === 'agent-2'
+          ? makeContext({
+            agent: { id: 'agent-2', name: 'Hire Two', tier: 'student', confidence: 0.4, domain: 'email' },
+          })
+          : makeContext()
+      )
+    );
+    mockApi.getTeachingHistory.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveOld = resolve;
+      })
+    );
+    const { rerender } = render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() =>
+      expect(screen.getByTestId('training-agent-name')).toHaveTextContent('Hire One')
+    );
+
+    fireEvent.click(screen.getByTestId('teaching-history-toggle'));
+    await waitFor(() => expect(mockApi.getTeachingHistory).toHaveBeenCalledWith('agent-1'));
+    expect(screen.getByTestId('teaching-history-loading')).toBeInTheDocument();
+
+    rerender(<TrainingPanel canvasId="cv-1" agentIdHint="agent-2" />);
+    await waitFor(() =>
+      expect(screen.getByTestId('training-agent-name')).toHaveTextContent('Hire Two')
+    );
+    expect(screen.queryByTestId('teaching-history-panel')).not.toBeInTheDocument();
+    expect(screen.getByTestId('teaching-history-toggle')).toHaveAttribute('aria-expanded', 'false');
+
+    mockApi.getTeachingHistory.mockResolvedValue([HISTORY_EVENTS[1]]);
+    fireEvent.click(screen.getByTestId('teaching-history-toggle'));
+    await waitFor(() => expect(mockApi.getTeachingHistory).toHaveBeenLastCalledWith('agent-2'));
+    await waitFor(() =>
+      expect(screen.getByTestId('teaching-history-event')).toHaveTextContent('supervisor-7')
+    );
+
+    // The old agent's late response must not replace the new agent's history.
+    await act(async () => {
+      resolveOld({ events: [HISTORY_EVENTS[0]] });
+    });
+    expect(screen.queryByText(/supervisor-9/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('teaching-history-event')).toHaveTextContent('supervisor-7');
   });
 });
 

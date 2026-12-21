@@ -440,6 +440,78 @@ export async function teachAgent(
   return body;
 }
 
+export interface TeachingHistoryEvent {
+  id: string;
+  point_id: string;
+  action: "corrected" | "withdrawn";
+  actor_id: string;
+  at: string;
+  reason: string | null;
+  from_revision: number;
+  to_revision: number | null;
+  before_text: string;
+  after_text: string | null;
+  source_run_id: string | null;
+  changed_fields: string[];
+}
+
+export interface TeachingPointMutationOptions {
+  /** Optional human reason, capped at 500 characters by the backend. */
+  reason?: string;
+  /** Optimistic concurrency guard: rejects with 409 when stale. */
+  expected_revision?: number;
+}
+
+const STALE_TEACHING_POINT_MESSAGE =
+  "This teaching point changed since it was loaded. Refresh and try again.";
+
+function teachingPointErrorDetail(body: unknown): string | null {
+  if (!body || typeof body !== "object") return null;
+  const record = body as Record<string, unknown>;
+  const detail = record.detail;
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (detail && typeof detail === "object") {
+    const detailRecord = detail as Record<string, unknown>;
+    if (typeof detailRecord.message === "string" && detailRecord.message.trim()) {
+      return detailRecord.message;
+    }
+    const nested = detailRecord.error;
+    if (
+      nested && typeof nested === "object"
+      && typeof (nested as Record<string, unknown>).message === "string"
+      && String((nested as Record<string, unknown>).message).trim()
+    ) {
+      return String((nested as Record<string, unknown>).message);
+    }
+  }
+  if (typeof record.message === "string" && record.message.trim()) return record.message;
+  return null;
+}
+
+function teachingPointError(message: string, status: number): Error {
+  return Object.assign(new Error(message), {
+    status,
+    stale: status === 409,
+  });
+}
+
+/** Supervisor-only audit trail for an agent's teaching journal, newest first. */
+export async function getTeachingHistory(
+  agentId: string
+): Promise<TeachingHistoryEvent[]> {
+  const res = await fetchJson(
+    `/api/maturity/agents/${encodeURIComponent(agentId)}/teaching-history`
+  );
+  if (!res.ok) {
+    if (res.status === 403) {
+      throw teachingPointError("Only supervisors can view teaching history", 403);
+    }
+    throw teachingPointError(`Teaching history fetch failed (${res.status})`, res.status);
+  }
+  const body = await res.json();
+  return Array.isArray(body?.events) ? (body.events as TeachingHistoryEvent[]) : [];
+}
+
 /** Correct ONE teaching point in the agent's journal, in place.
  *
  * Learning grows the log; this fixes it. The lesson is permanent guidance
@@ -455,6 +527,8 @@ export async function updateTeachingPoint(
     format_spec?: Record<string, unknown>;
     conditions?: Record<string, unknown>;
     context?: Record<string, unknown>;
+    reason?: string;
+    expected_revision?: number;
   }
 ): Promise<void> {
   const res = await fetchJson(
@@ -466,31 +540,65 @@ export async function updateTeachingPoint(
     }
   );
   if (!res.ok) {
-    let message = `Teaching point update failed (${res.status})`;
+    let detail: string | null = null;
     try {
-      const body = await res.json();
-      if (typeof body?.detail === 'string') message = body.detail;
+      detail = teachingPointErrorDetail(await res.json());
     } catch {
-      // non-JSON error body — keep the generic message
+      // non-JSON error body — keep the fallback message
     }
-    throw new Error(message);
+    const message = detail
+      ?? (res.status === 409
+        ? STALE_TEACHING_POINT_MESSAGE
+        : `Teaching point update failed (${res.status})`);
+    throw teachingPointError(message, res.status);
   }
 }
 
 /** Remove one teaching point (supervisor-only on the backend). */
 export async function deleteTeachingPoint(
   agentId: string,
-  pointId: string
+  pointId: string,
+  options?: TeachingPointMutationOptions
 ): Promise<void> {
+  const body: TeachingPointMutationOptions = {};
+  const reason = typeof options?.reason === 'string' ? options.reason.trim() : '';
+  if (reason) body.reason = reason;
+  if (
+    typeof options?.expected_revision === 'number'
+    && Number.isInteger(options.expected_revision)
+    && options.expected_revision >= 1
+  ) {
+    body.expected_revision = options.expected_revision;
+  }
+  const hasBody = Object.keys(body).length > 0;
   const res = await fetchJson(
     `/api/maturity/agents/${agentId}/teaching-points/${encodeURIComponent(pointId)}`,
-    { method: 'DELETE' }
+    {
+      method: 'DELETE',
+      ...(hasBody
+        ? {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }
+        : {}),
+    }
   );
   if (!res.ok) {
     if (res.status === 403) {
-      throw new Error('Only supervisors can delete a teaching point');
+      throw teachingPointError('Only supervisors can delete a teaching point', 403);
     }
-    throw new Error(`Teaching point delete failed (${res.status})`);
+    let detail: string | null = null;
+    if (res.status === 409) {
+      try {
+        detail = teachingPointErrorDetail(await res.json());
+      } catch {
+        // non-JSON error body — keep the stale fallback message
+      }
+    }
+    const message = res.status === 409
+      ? (detail ?? STALE_TEACHING_POINT_MESSAGE)
+      : `Teaching point delete failed (${res.status})`;
+    throw teachingPointError(message, res.status);
   }
 }
 

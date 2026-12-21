@@ -2,6 +2,8 @@
 
 ## Start with a working employee
 
+[Correct a lesson and review its history](guides/TEACHING_HISTORY.md)
+
 [Install and run the sample](getting_started/quick-start.md) →
 [teach, correct and resume work](demo/VERIFIED_WORKFLOWS.md) →
 [check tested scope](acceptance/VERIFIER_ACCEPTANCE_2026-11-01.md).

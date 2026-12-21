@@ -167,6 +167,15 @@ class TeachingPointUpdate(BaseModel):
     format_spec: Optional[Dict[str, Any]] = None
     conditions: Optional[Dict[str, Any]] = None
     context: Optional[Dict[str, Any]] = None
+    reason: Optional[str] = Field(None, max_length=500)
+    expected_revision: Optional[int] = Field(None, ge=1)
+
+
+class TeachingPointDelete(BaseModel):
+    """Optional body for withdrawing one teaching point."""
+
+    reason: Optional[str] = Field(None, max_length=500)
+    expected_revision: Optional[int] = Field(None, ge=1)
 
 
 # ============================================================================
@@ -900,7 +909,12 @@ def _scoped_agent(db: Session, agent_id: str, current_user: User) -> Any:
     from core.models import AgentRegistry
 
     agent = db.query(AgentRegistry).filter(AgentRegistry.id == agent_id).first()
-    if agent is None or (agent.tenant_id or "default") != resolve_tenant_id(current_user):
+    if (
+        agent is None
+        or (agent.tenant_id or "default") != resolve_tenant_id(current_user)
+        or (agent.workspace_id or "default")
+        != (getattr(current_user, "workspace_id", None) or "default")
+    ):
         raise HTTPException(status_code=404, detail=f"Agent {agent_id} not found")
     return agent
 
@@ -968,11 +982,22 @@ async def update_agent_teaching_point(
         db, agent.id, point_id, text=request.text, topic=request.topic,
         applies_to=request.applies_to, format_spec=request.format_spec,
         conditions=request.conditions, context=request.context,
+        reason=request.reason, expected_revision=request.expected_revision,
+        actor_id=str(current_user.id),
+        tenant_id=resolve_tenant_id(current_user),
+        workspace_id=getattr(current_user, "workspace_id", None) or "default",
     )
     if result.get("status") != "ok":
         reason = result.get("reason")
-        if reason == "point_not_found":
+        if reason in {"point_not_found", "agent_not_found"}:
+            if reason == "agent_not_found":
+                raise HTTPException(status_code=404, detail=f"Agent {agent_id} not found")
             raise HTTPException(status_code=404, detail=f"Teaching point {point_id} not found")
+        if reason == "stale_revision":
+            raise HTTPException(
+                status_code=409,
+                detail="Teaching point changed; refresh and retry",
+            )
         if reason == "topic_not_editable":
             raise HTTPException(
                 status_code=400,
@@ -994,6 +1019,7 @@ async def update_agent_teaching_point(
 async def delete_agent_teaching_point(
     agent_id: str,
     point_id: str,
+    request: Optional[TeachingPointDelete] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -1007,10 +1033,45 @@ async def delete_agent_teaching_point(
 
     from core.student_learning_service import delete_teaching_point
 
-    result = delete_teaching_point(db, agent.id, point_id)
+    result = delete_teaching_point(
+        db, agent.id, point_id,
+        reason=request.reason if request is not None else None,
+        expected_revision=(
+            request.expected_revision if request is not None else None
+        ),
+        actor_id=str(current_user.id),
+        tenant_id=resolve_tenant_id(current_user),
+        workspace_id=getattr(current_user, "workspace_id", None) or "default",
+    )
     if result.get("status") != "ok":
+        if result.get("reason") == "stale_revision":
+            raise HTTPException(
+                status_code=409,
+                detail="Teaching point changed; refresh and retry",
+            )
         raise HTTPException(status_code=404, detail=f"Teaching point {point_id} not found")
     return {"status": "ok", "point_id": result.get("point_id")}
+
+
+@router.get("/agents/{agent_id}/teaching-history")
+async def get_agent_teaching_history(
+    agent_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Supervisor-only audit history of teaching-point corrections/withdrawals."""
+    _require_supervisor(db, current_user)
+    agent = _scoped_agent(db, agent_id, current_user)
+    from core.student_learning_service import get_teaching_history
+
+    return {
+        "events": get_teaching_history(
+            db, agent.id,
+            tenant_id=agent.tenant_id,
+            workspace_id=agent.workspace_id,
+            limit=100,
+        )
+    }
 
 
 @router.get("/agents/{agent_id}/training-history")

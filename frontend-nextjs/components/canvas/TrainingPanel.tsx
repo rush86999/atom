@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import {
   deleteTeachingPoint,
   getAgentGraduationProgress,
   getCanvasTrainingContext,
+  getTeachingHistory,
   fetchSelfDirectedProgress,
   getGraduationReadiness,
   GraduationProgress,
@@ -25,6 +26,7 @@ import {
   SelfDirectedAgentProgress,
   rejectTrainingProposal,
   teachAgent,
+  TeachingHistoryEvent,
   TeachingPoint,
   updateTeachingPoint,
   updateTrainingGuidance,
@@ -203,6 +205,33 @@ function formatPointDate(iso: string): string {
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
+function formatHistoryTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function pointExpectedRevision(point: TeachingPoint | undefined): number | undefined {
+  const revision = point?.revision;
+  return typeof revision === "number" && Number.isInteger(revision) && revision >= 1
+    ? revision
+    : undefined;
+}
+
+function isStaleTeachingPointError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { stale?: unknown; status?: unknown; message?: unknown };
+  if (candidate.stale === true || candidate.status === 409) return true;
+  return typeof candidate.message === "string"
+    && /\bstale\b|409|changed since/i.test(candidate.message);
+}
+
 /**
  * Training panel for the canvas page — the supervisor (or any teacher)
  * trains the agent ON the canvas they are co-editing:
@@ -302,6 +331,14 @@ export function TrainingPanel({
 
   // Teaching points journal (collapsible when long)
   const [showAllTeaching, setShowAllTeaching] = useState(false);
+  // Supervisor-only audit trail, loaded on demand and scoped to the current agent.
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyEvents, setHistoryEvents] = useState<TeachingHistoryEvent[] | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const historyPanelId = useId();
+  const historyRequestRef = useRef(0);
+  const historyAgentRef = useRef<string | null>(null);
   // Inline correction of ONE journal entry. A lesson is permanent guidance
   // injected at work time, so a wrong/duplicated/superseded point must be
   // fixable in place rather than re-taught around.
@@ -310,7 +347,12 @@ export function TrainingPanel({
   const [pointFormatDraft, setPointFormatDraft] = useState<PointFormatDraft>({
     ...EMPTY_POINT_FORMAT_DRAFT,
   });
+  const [pointReason, setPointReason] = useState("");
   const [pointBusy, setPointBusy] = useState(false);
+  // Inline withdrawal confirmation (replaces window.confirm): explicit reason
+  // and a distinct confirm step so a stray click never removes a lesson.
+  const [withdrawPointId, setWithdrawPointId] = useState<string | null>(null);
+  const [withdrawReason, setWithdrawReason] = useState("");
 
   const load = useCallback(async () => {
     setError(null);
@@ -352,6 +394,64 @@ export function TrainingPanel({
   const agent = ctx?.agent ?? null;
   const agentId = agent?.id ?? null;
   const isSupervisor = ctx?.viewer_is_supervisor ?? false;
+
+  const loadTeachingHistory = useCallback(async (targetAgentId: string) => {
+    if (historyAgentRef.current !== null && historyAgentRef.current !== targetAgentId) return;
+    const requestId = ++historyRequestRef.current;
+    historyAgentRef.current = targetAgentId;
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const events = await getTeachingHistory(targetAgentId);
+      if (requestId !== historyRequestRef.current || historyAgentRef.current !== targetAgentId) return;
+      setHistoryEvents(events);
+    } catch (e) {
+      if (requestId !== historyRequestRef.current || historyAgentRef.current !== targetAgentId) return;
+      setHistoryError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (requestId === historyRequestRef.current && historyAgentRef.current === targetAgentId) {
+        setHistoryLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => () => {
+    historyRequestRef.current += 1;
+  }, []);
+
+  // A different agent gets a fresh, collapsed history/editor state; any
+  // in-flight history read for the previous agent is ignored on arrival.
+  useEffect(() => {
+    historyRequestRef.current += 1;
+    historyAgentRef.current = agentId;
+    setHistoryEvents(null);
+    setHistoryError(null);
+    setHistoryLoading(false);
+    setHistoryOpen(false);
+    setEditingPointId(null);
+    setPointDraft({ text: "", topic: "" });
+    setPointFormatDraft({ ...EMPTY_POINT_FORMAT_DRAFT });
+    setPointReason("");
+    setWithdrawPointId(null);
+    setWithdrawReason("");
+  }, [agentId]);
+
+  const toggleTeachingHistory = () => {
+    if (!agentId) return;
+    if (historyOpen) {
+      setHistoryOpen(false);
+      return;
+    }
+    setHistoryOpen(true);
+    if (historyEvents === null && !historyLoading) {
+      void loadTeachingHistory(agentId);
+    }
+  };
+
+  const refreshTeachingHistoryIfLoaded = async (targetAgentId: string) => {
+    if (historyEvents === null && !historyOpen) return;
+    await loadTeachingHistory(targetAgentId);
+  };
   const session = ctx?.linked_session ?? null;
   const sessionActive =
     !!session && ACTIVE_STATUSES.includes((session.status || "").toLowerCase());
@@ -478,6 +578,8 @@ export function TrainingPanel({
   // alternative is teaching around a bad rule forever.
   const startPointEdit = (point: TeachingPoint) => {
     setEditingPointId(point.id);
+    setWithdrawPointId(null);
+    setWithdrawReason("");
     setPointDraft({
       text: point.text,
       // "general" is the absence of a topic, not a topic to retype.
@@ -486,6 +588,7 @@ export function TrainingPanel({
     // Always rebuild from THIS point so switching editors cannot leak the
     // previous draft's format values.
     setPointFormatDraft(pointFormatDraftFromSpec(point.format_spec));
+    setPointReason("");
     setError(null);
     setNotice(null);
   };
@@ -494,6 +597,19 @@ export function TrainingPanel({
     setEditingPointId(null);
     setPointDraft({ text: "", topic: "" });
     setPointFormatDraft({ ...EMPTY_POINT_FORMAT_DRAFT });
+    setPointReason("");
+  };
+
+  const startWithdrawPoint = (point: TeachingPoint) => {
+    setWithdrawPointId(point.id);
+    setWithdrawReason("");
+    setError(null);
+    setNotice(null);
+  };
+
+  const cancelWithdrawPoint = () => {
+    setWithdrawPointId(null);
+    setWithdrawReason("");
   };
 
   const handleSavePointEdit = async () => {
@@ -513,6 +629,8 @@ export function TrainingPanel({
       setError(format.error);
       return;
     }
+    const reason = pointReason.trim();
+    const revision = pointExpectedRevision(point);
     setPointBusy(true);
     setError(null);
     setNotice(null);
@@ -523,6 +641,8 @@ export function TrainingPanel({
         // Only changed keys: the backend merges this partial spec, so unknown
         // and untouched settings keep their existing values.
         ...(format.spec ? { format_spec: format.spec } : {}),
+        ...(reason ? { reason } : {}),
+        ...(revision !== undefined ? { expected_revision: revision } : {}),
       });
       setNotice(
         isReviewedFormula
@@ -531,28 +651,53 @@ export function TrainingPanel({
       );
       cancelPointEdit();
       await load();
+      await refreshTeachingHistoryIfLoaded(agent.id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const message = e instanceof Error ? e.message : String(e);
+      if (isStaleTeachingPointError(e)) {
+        cancelPointEdit();
+        await load();
+        await refreshTeachingHistoryIfLoaded(agent.id);
+        setError(message);
+      } else {
+        setError(message);
+      }
     } finally {
       setPointBusy(false);
     }
   };
 
-  const handleDeletePoint = async (point: TeachingPoint) => {
-    if (!agent) return;
-    if (!window.confirm(
-      `Delete this teaching point? ${agent.name} stops using it from the next turn on.`
-    )) return;
+  const handleWithdrawPoint = async (point: TeachingPoint) => {
+    if (!agent || withdrawPointId !== point.id) return;
+    const reason = withdrawReason.trim();
+    const revision = pointExpectedRevision(point);
+    const options: { reason?: string; expected_revision?: number } = {};
+    if (reason) options.reason = reason;
+    if (revision !== undefined) options.expected_revision = revision;
     setPointBusy(true);
     setError(null);
     setNotice(null);
     try {
-      await deleteTeachingPoint(agent.id, point.id);
+      if (Object.keys(options).length > 0) {
+        await deleteTeachingPoint(agent.id, point.id, options);
+      } else {
+        await deleteTeachingPoint(agent.id, point.id);
+      }
       setNotice("Teaching point removed.");
       if (editingPointId === point.id) cancelPointEdit();
+      cancelWithdrawPoint();
       await load();
+      await refreshTeachingHistoryIfLoaded(agent.id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const message = e instanceof Error ? e.message : String(e);
+      if (isStaleTeachingPointError(e)) {
+        cancelWithdrawPoint();
+        await load();
+        await refreshTeachingHistoryIfLoaded(agent.id);
+        setError(message);
+      } else {
+        setError(message);
+      }
     } finally {
       setPointBusy(false);
     }
@@ -1203,14 +1348,159 @@ export function TrainingPanel({
 
           {/* Teaching points — the journal of everything the hire was given:
               mentor lessons (the Teach form above) and absorbed observations. */}
-          {agent && (ctx?.teaching_points?.length ?? 0) > 0 && (
-            <div className="border rounded-lg p-2.5 space-y-2" data-testid="teaching-points-section">
-              <div className="flex items-center justify-between">
+          {agent && ((ctx?.teaching_points?.length ?? 0) > 0 || isSupervisor) && (
+            <div className="border rounded-lg p-2.5 space-y-2 min-w-0" data-testid="teaching-points-section">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <p className="text-xs font-medium">Teaching points</p>
-                <span className="text-[10px] text-muted-foreground" data-testid="teaching-points-count">
-                  {ctx?.teaching_points?.length} recorded
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-muted-foreground" data-testid="teaching-points-count">
+                    {ctx?.teaching_points?.length ?? 0} recorded
+                  </span>
+                  {isSupervisor && (
+                    <button
+                      type="button"
+                      onClick={toggleTeachingHistory}
+                      aria-expanded={historyOpen}
+                      aria-controls={historyPanelId}
+                      title={historyOpen ? "Hide teaching history" : "Show teaching history"}
+                      className="shrink-0 rounded border px-1.5 py-0.5 text-xs font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      data-testid="teaching-history-toggle"
+                    >
+                      History
+                    </button>
+                  )}
+                </div>
               </div>
+              {isSupervisor && historyOpen && (
+                <div
+                  id={historyPanelId}
+                  role="region"
+                  aria-label="Teaching history"
+                  className="min-w-0 space-y-2 rounded border bg-muted/20 p-2.5"
+                  data-testid="teaching-history-panel"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-medium">History</p>
+                    {historyEvents !== null && !historyLoading && (
+                      <button
+                        type="button"
+                        onClick={() => agentId && void loadTeachingHistory(agentId)}
+                        className="rounded-sm text-xs underline text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        data-testid="teaching-history-refresh"
+                      >
+                        Refresh
+                      </button>
+                    )}
+                  </div>
+                  {historyLoading && (
+                    <p role="status" className="text-xs text-muted-foreground" data-testid="teaching-history-loading">
+                      Loading history…
+                    </p>
+                  )}
+                  {historyError && (
+                    <div role="alert" className="space-y-1 break-words text-xs text-red-600 dark:text-red-400">
+                      <p data-testid="teaching-history-error">{historyError}</p>
+                      {agentId && (
+                        <button
+                          type="button"
+                          onClick={() => void loadTeachingHistory(agentId)}
+                          className="rounded-sm underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          data-testid="teaching-history-retry"
+                        >
+                          Try again
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {!historyLoading && !historyError && historyEvents !== null && historyEvents.length === 0 && (
+                    <p className="text-xs text-muted-foreground" data-testid="teaching-history-empty">
+                      No corrections or withdrawals recorded yet.
+                    </p>
+                  )}
+                  {historyEvents !== null && historyEvents.length > 0 && (
+                    <ol className="space-y-2">
+                      {historyEvents.map((event) => {
+                        const corrected = event.action === "corrected";
+                        return (
+                          <li
+                            key={event.id}
+                            className="min-w-0 space-y-1 rounded border bg-background p-2 text-xs leading-relaxed"
+                            data-testid="teaching-history-event"
+                          >
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span
+                                className={`shrink-0 rounded px-1 font-medium ${
+                                  corrected
+                                    ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+                                    : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300"
+                                }`}
+                                data-testid="teaching-history-action"
+                              >
+                                {corrected ? "Corrected" : "Withdrawn"}
+                              </span>
+                              <span className="text-muted-foreground" data-testid="teaching-history-revision">
+                                {event.to_revision === null
+                                  ? `Revision ${event.from_revision} → withdrawn`
+                                  : `Revision ${event.from_revision} → ${event.to_revision}`}
+                              </span>
+                              <time
+                                dateTime={event.at}
+                                className="ml-auto shrink-0 text-muted-foreground"
+                                data-testid="teaching-history-at"
+                                title={event.at}
+                              >
+                                {formatHistoryTimestamp(event.at)}
+                              </time>
+                            </div>
+                            <p className="break-all text-muted-foreground" data-testid="teaching-history-actor">
+                              By {event.actor_id}
+                            </p>
+                            <p className="break-words text-muted-foreground" data-testid="teaching-history-reason">
+                              {event.reason?.trim() ? `Why: ${event.reason}` : "Why: no reason provided"}
+                            </p>
+                            {!!event.changed_fields?.length && (
+                              <p className="break-words text-muted-foreground" data-testid="teaching-history-changed-fields">
+                                Changed: {event.changed_fields.join(", ")}
+                              </p>
+                            )}
+                            <div className="min-w-0 space-y-1">
+                              <p className="whitespace-pre-wrap break-words">
+                                <span className="text-muted-foreground">Before: </span>
+                                {event.before_text}
+                              </p>
+                              {event.after_text !== null && (
+                                <p className="whitespace-pre-wrap break-words">
+                                  <span className="text-muted-foreground">After: </span>
+                                  {event.after_text}
+                                </p>
+                              )}
+                            </div>
+                            {event.source_run_id && (
+                              <p className="min-w-0">
+                                <a
+                                  href={`/assignments?run=${encodeURIComponent(event.source_run_id)}`}
+                                  className="rounded-sm font-medium text-blue-700 underline underline-offset-2 hover:text-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-blue-400 dark:hover:text-blue-300"
+                                  data-testid="teaching-history-source-run"
+                                >
+                                  Open source assignment
+                                </a>
+                              </p>
+                            )}
+                            <details className="min-w-0 text-muted-foreground">
+                              <summary className="cursor-pointer select-none rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+                                Lesson details
+                              </summary>
+                              <p className="mt-1 break-all" data-testid="teaching-history-point-id">
+                                Lesson ID: {event.point_id}
+                              </p>
+                            </details>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
+                </div>
+              )}
               {(showAllTeaching
                 ? ctx?.teaching_points ?? []
                 : (ctx?.teaching_points ?? []).slice(0, TEACHING_PREVIEW_COUNT)
@@ -1237,7 +1527,7 @@ export function TrainingPanel({
                       </span>
                     )}
                     {tp.learned_at && <span className="ml-auto shrink-0">{formatPointDate(tp.learned_at)}</span>}
-                    {editingPointId !== tp.id && (
+                    {editingPointId !== tp.id && withdrawPointId !== tp.id && (
                       <button
                         type="button"
                         onClick={() => startPointEdit(tp)}
@@ -1249,13 +1539,13 @@ export function TrainingPanel({
                         <Pencil className="h-3 w-3" />
                       </button>
                     )}
-                    {isSupervisor && editingPointId !== tp.id && (
+                    {isSupervisor && editingPointId !== tp.id && withdrawPointId !== tp.id && (
                       <button
                         type="button"
-                        onClick={() => handleDeletePoint(tp)}
+                        onClick={() => startWithdrawPoint(tp)}
                         disabled={pointBusy}
-                        aria-label="Delete teaching point"
-                        title="Delete this teaching point"
+                        aria-label="Withdraw teaching point"
+                        title="Withdraw this teaching point"
                         className="shrink-0 p-0.5 rounded hover:bg-muted text-red-600 dark:text-red-400"
                         data-testid="teaching-point-delete"
                       >
@@ -1263,6 +1553,49 @@ export function TrainingPanel({
                       </button>
                     )}
                   </div>
+                  {isSupervisor && withdrawPointId === tp.id && (
+                    <div
+                      className="mt-1 min-w-0 space-y-1.5 rounded border border-red-300 dark:border-red-700 bg-red-50/70 dark:bg-red-900/20 p-1.5"
+                      data-testid="teaching-point-withdraw-panel"
+                    >
+                      <p className="text-[11px] font-medium text-red-800 dark:text-red-300 break-words">
+                        Withdraw this teaching point?
+                      </p>
+                      <p className="text-[10px] text-muted-foreground break-words">
+                        {agent.name ?? "This agent"} stops using it from the next turn on. The withdrawal stays in teaching history for supervisors.
+                      </p>
+                      <Input
+                        value={withdrawReason}
+                        onChange={(e) => setWithdrawReason(e.target.value)}
+                        placeholder="Reason for withdrawal (optional)"
+                        maxLength={500}
+                        className="h-7 text-xs bg-background"
+                        aria-label="Withdrawal reason (optional)"
+                        data-testid="teaching-point-withdraw-reason-input"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        <Button
+                          size="sm"
+                          className="h-6 text-[11px] bg-red-600 hover:bg-red-500 text-white"
+                          onClick={() => handleWithdrawPoint(tp)}
+                          disabled={pointBusy}
+                          data-testid="teaching-point-withdraw-confirm"
+                        >
+                          {pointBusy ? "Withdrawing…" : "Confirm withdrawal"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 text-[11px]"
+                          onClick={cancelWithdrawPoint}
+                          disabled={pointBusy}
+                          data-testid="teaching-point-withdraw-cancel"
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                   {editingPointId === tp.id && tp.reviewed_formula && (
                     <p
                       className="text-[10px] text-amber-700 dark:text-amber-400 break-words"
@@ -1391,6 +1724,15 @@ export function TrainingPanel({
                           </p>
                         </div>
                       )}
+                      <Input
+                        value={pointReason}
+                        onChange={(e) => setPointReason(e.target.value)}
+                        placeholder="Reason for correction (optional)"
+                        maxLength={500}
+                        className="h-7 text-xs"
+                        aria-label="Correction reason (optional)"
+                        data-testid="teaching-point-reason-input"
+                      />
                       <div className="flex gap-1.5">
                         <Button
                           size="sm"

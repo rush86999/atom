@@ -20,10 +20,11 @@ from fastapi.testclient import TestClient
 from api.agent_maturity_routes import router
 from core.auth import get_current_user
 from core.database import get_db as _get_db
-from core.models import AgentRegistry, AgentStatus, Canvas, CanvasAudit, User, UserRole
+from core.models import AgentRegistry, AgentStatus, AuditLog, Canvas, CanvasAudit, User, UserRole
 from core.student_learning_service import (
     delete_teaching_point,
     get_agent_lessons,
+    get_teaching_history,
     update_teaching_point,
 )
 
@@ -224,6 +225,83 @@ class TestTeachingPointService:
         assert len(log) == 1
         assert log[0]["observation_type"] == "human_correction"
 
+    def test_preflushed_caller_work_survives_edit(self, db_session):
+        """Serialization must not roll back changes the caller already
+        flushed in the same transaction before this service call."""
+        agent = _agent(db_session)
+        db_session.add(Canvas(
+            id="cv-preflush", tenant_id="t-a", workspace_id="ws-a",
+            created_by="tp-lead", name="Preflush", canvas_type="document",
+            content={"type": "doc"}, status="active",
+        ))
+        db_session.flush()
+        assert not db_session.new
+        assert not db_session.dirty
+        assert not db_session.deleted
+
+        result = update_teaching_point(
+            db_session, agent.id, "log:0",
+            text="Edited after caller flush.",
+        )
+
+        assert result["status"] == "ok"
+        db_session.expire_all()
+        assert db_session.query(Canvas).filter_by(id="cv-preflush").first() is not None
+        assert _log(db_session)[0]["lesson"] == "Edited after caller flush."
+
+    def test_actor_scope_is_enforced_at_locked_read(self, db_session):
+        agent = _agent(db_session)
+        agent_id = agent.id
+
+        assert update_teaching_point(
+            db_session, agent_id, "log:0", text="Cross tenant.",
+            tenant_id="other-tenant", workspace_id="ws-a",
+        )["reason"] == "agent_not_found"
+        assert update_teaching_point(
+            db_session, agent_id, "log:0", text="Cross workspace.",
+            tenant_id="t-a", workspace_id="ws-other",
+        )["reason"] == "agent_not_found"
+        assert delete_teaching_point(
+            db_session, agent_id, "log:0",
+            tenant_id="other-tenant", workspace_id="ws-a",
+        )["reason"] == "agent_not_found"
+        assert _log(db_session, agent_id)[0]["lesson"] == "Keep refund emails short."
+
+    def test_history_captures_provenance_source_run_id_with_priority(self, db_session):
+        log = [{
+            "source": "teacher",
+            "teacher_agent_id": "human_supervisor",
+            "topic": "formula",
+            "lesson": "Use the reviewed formula.",
+            "provenance": {
+                "kind": "reviewed_formula",
+                "source_run_id": "run-provenance",
+            },
+            "source_run_id": "run-entry",
+            "details": {"source_run_id": "run-details"},
+        }]
+        agent = _agent(db_session, log=log)
+
+        updated = update_teaching_point(
+            db_session, agent.id, "log:0",
+            text="Use the corrected formula.",
+            actor_id="tp-lead", reason="formula fix",
+        )
+        assert updated["status"] == "ok"
+        withdrawn = delete_teaching_point(
+            db_session, agent.id, updated["point_id"],
+            actor_id="tp-lead", reason="withdraw formula",
+        )
+        assert withdrawn["status"] == "ok"
+
+        events = get_teaching_history(
+            db_session, agent.id, tenant_id="t-a", workspace_id="ws-a",
+        )
+        assert [event["action"] for event in events] == ["withdrawn", "corrected"]
+        assert [event["source_run_id"] for event in events] == [
+            "run-provenance", "run-provenance",
+        ]
+
 
 # ============================================================================
 # API routes
@@ -405,3 +483,171 @@ class TestTeachingPointRoutes:
             f"/api/maturity/agents/{agent.id}/teaching-points/log:0", json={},
         )
         assert empty.status_code == 400
+
+
+class TestTeachingPointHistory:
+    def _history(self, client, agent_id):
+        resp = client.get(f"/api/maturity/agents/{agent_id}/teaching-history")
+        assert resp.status_code == 200
+        return resp.json()["events"]
+
+    def test_two_corrections_newest_first(self, supervisor_client, db_session):
+        agent = _agent(db_session)
+
+        first = supervisor_client.patch(
+            f"/api/maturity/agents/{agent.id}/teaching-points/log:0",
+            json={"text": "First correction.", "reason": "clarify"},
+        )
+        assert first.status_code == 200
+        point_id = first.json()["teaching_point"]["id"]
+        second = supervisor_client.patch(
+            f"/api/maturity/agents/{agent.id}/teaching-points/{point_id}",
+            json={
+                "text": "Second correction.",
+                "reason": "tighten",
+                "expected_revision": 2,
+            },
+        )
+        assert second.status_code == 200
+
+        events = self._history(supervisor_client, agent.id)
+        assert [e["action"] for e in events] == ["corrected", "corrected"]
+        latest, earlier = events
+        assert latest["point_id"] == point_id
+        assert latest["actor_id"] == "tp-lead"
+        assert latest["at"]
+        assert latest["reason"] == "tighten"
+        assert latest["from_revision"] == 2
+        assert latest["to_revision"] == 3
+        assert latest["before_text"] == "First correction."
+        assert latest["after_text"] == "Second correction."
+        assert latest["changed_fields"] == ["text"]
+        assert latest["source_run_id"] is None
+        assert earlier["point_id"] == point_id
+        assert earlier["from_revision"] == 1
+        assert earlier["to_revision"] == 2
+        assert earlier["before_text"] == "Keep refund emails short."
+        assert earlier["after_text"] == "First correction."
+        assert earlier["reason"] == "clarify"
+        assert earlier["changed_fields"] == ["text"]
+
+    def test_withdrawal_persists_history_after_delete(self, supervisor_client, db_session):
+        agent = _agent(db_session)
+
+        resp = supervisor_client.request(
+            "DELETE",
+            f"/api/maturity/agents/{agent.id}/teaching-points/log:0",
+            json={"reason": "obsolete", "expected_revision": 1},
+        )
+        assert resp.status_code == 200
+        assert len(_log(db_session)) == 1
+
+        events = self._history(supervisor_client, agent.id)
+        assert len(events) == 1
+        event = events[0]
+        assert event["action"] == "withdrawn"
+        assert event["point_id"] == "log:0"
+        assert event["actor_id"] == "tp-lead"
+        assert event["reason"] == "obsolete"
+        assert event["from_revision"] == 1
+        assert event["to_revision"] is None
+        assert event["before_text"] == "Keep refund emails short."
+        assert event["after_text"] is None
+        assert event["changed_fields"] == []
+        main_agent = db_session.query(AgentRegistry).filter_by(id=agent.id).first()
+        config_json = repr(main_agent.configuration)
+        assert "obsolete" not in config_json
+
+    def test_stale_edit_and_delete_conflict_without_commit(self, supervisor_client, db_session):
+        agent = _agent(db_session)
+        first = supervisor_client.patch(
+            f"/api/maturity/agents/{agent.id}/teaching-points/log:0",
+            json={"text": "Accepted correction.", "reason": "ok"},
+        )
+        assert first.status_code == 200
+        point_id = first.json()["teaching_point"]["id"]
+
+        stale_edit = supervisor_client.patch(
+            f"/api/maturity/agents/{agent.id}/teaching-points/{point_id}",
+            json={"text": "Lost update.", "expected_revision": 1},
+        )
+        assert stale_edit.status_code == 409
+        log = _log(db_session)
+        assert log[0]["lesson"] == "Accepted correction."
+        assert log[0]["revision"] == 2
+
+        stale_delete = supervisor_client.request(
+            "DELETE",
+            f"/api/maturity/agents/{agent.id}/teaching-points/{point_id}",
+            json={"expected_revision": 1},
+        )
+        assert stale_delete.status_code == 409
+        assert len(_log(db_session)) == 2
+        assert len(self._history(supervisor_client, agent.id)) == 1
+
+    def test_history_role_and_workspace_scope(self, supervisor_client, member_client, db_session):
+        agent = _agent(db_session)
+
+        denied = member_client.get(
+            f"/api/maturity/agents/{agent.id}/teaching-history"
+        )
+        assert denied.status_code == 403
+
+        agent.workspace_id = "ws-b"
+        db_session.commit()
+        cross_edit = supervisor_client.patch(
+            f"/api/maturity/agents/{agent.id}/teaching-points/log:0",
+            json={"text": "Cross-workspace edit."},
+        )
+        assert cross_edit.status_code == 404
+        cross_delete = supervisor_client.request(
+            "DELETE",
+            f"/api/maturity/agents/{agent.id}/teaching-points/log:0",
+            json={"reason": "cross"},
+        )
+        assert cross_delete.status_code == 404
+        cross_history = supervisor_client.get(
+            f"/api/maturity/agents/{agent.id}/teaching-history"
+        )
+        assert cross_history.status_code == 404
+        assert _log(db_session)[0]["lesson"] == "Keep refund emails short."
+
+    def test_failed_commit_rolls_back_edit_and_event(self, db_session, monkeypatch):
+        import core.student_learning_service as service
+
+        agent = _agent(db_session)
+        seen_event_before_commit = []
+
+        def failing_commit(db, target_agent, log):
+            seen_event_before_commit.append(
+                any(isinstance(obj, AuditLog) for obj in db.new)
+            )
+            raise RuntimeError("commit failed")
+
+        monkeypatch.setattr(service, "_commit_log", failing_commit)
+        with pytest.raises(RuntimeError):
+            service.update_teaching_point(
+                db_session, agent.id, "log:0",
+                text="Must not persist.", reason="rollback",
+                actor_id="tp-lead",
+            )
+
+        assert seen_event_before_commit == [True]
+        db_session.expire_all()
+        row = db_session.query(AgentRegistry).filter_by(id=agent.id).first()
+        assert row.configuration["learning"]["log"][0]["lesson"] == (
+            "Keep refund emails short."
+        )
+        assert db_session.query(AuditLog).count() == 0
+
+        with pytest.raises(RuntimeError):
+            service.delete_teaching_point(
+                db_session, agent.id, "log:0",
+                reason="rollback", actor_id="tp-lead",
+            )
+        db_session.expire_all()
+        assert len(
+            db_session.query(AgentRegistry).filter_by(id=agent.id).first()
+            .configuration["learning"]["log"]
+        ) == 2
+        assert db_session.query(AuditLog).count() == 0
