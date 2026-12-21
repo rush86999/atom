@@ -53,12 +53,56 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || "";
 // api/byok_routes.py) when the user reaches step 2, so it stays in sync with
 // what the backend can actually store — it used to be hardcoded and was
 // missing OpenRouter and others. This list remains as the offline fallback.
-const API_KEY_PROVIDERS = [
-    { id: "openai", label: "OpenAI", placeholder: "sk-..." },
-    { id: "openrouter", label: "OpenRouter", placeholder: "sk-or-..." },
-    { id: "anthropic", label: "Anthropic", placeholder: "sk-ant-..." },
-    { id: "deepseek", label: "DeepSeek", placeholder: "sk-..." },
-    { id: "glm", label: "GLM (z.ai)", placeholder: "..." },
+interface ProviderOption {
+    id: string;
+    label: string;
+    placeholder: string;
+    model: string | null;
+}
+
+// Placeholder selector values used by some registry entries; they are not
+// concrete model IDs and must never be shown as the configured model.
+// Match exact lowercased names only — never prefix-match real model IDs.
+const PLACEHOLDER_MODEL_NAMES = new Set([
+    "auto",
+    "automatic",
+    "default",
+    "any",
+    "*",
+    "latest",
+    "current",
+    "router",
+    "smart",
+    "none",
+    "null",
+    "default_model",
+    "unknown",
+    "undefined",
+    "n/a",
+    "na",
+    "placeholder",
+    "model",
+    "default-model",
+    "auto/default",
+    "auto_model",
+]);
+
+const readConfiguredModel = (value: unknown): string | null => {
+    if (typeof value !== "string") return null;
+    const model = value.trim();
+    if (!model) return null;
+    if (/[\u0000-\u001f\u007f]/.test(model)) return null;
+    if (!/[a-z0-9]/i.test(model)) return null;
+    if (PLACEHOLDER_MODEL_NAMES.has(model.toLowerCase())) return null;
+    return model;
+};
+
+const API_KEY_PROVIDERS: ProviderOption[] = [
+    { id: "openai", label: "OpenAI", placeholder: "sk-...", model: null },
+    { id: "openrouter", label: "OpenRouter", placeholder: "sk-or-...", model: null },
+    { id: "anthropic", label: "Anthropic", placeholder: "sk-ant-...", model: null },
+    { id: "deepseek", label: "DeepSeek", placeholder: "sk-...", model: null },
+    { id: "glm", label: "GLM (z.ai)", placeholder: "...", model: null },
 ];
 
 // The bundled local sample works without a model. This points at the
@@ -114,7 +158,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     const [apiKeyProvider, setApiKeyProvider] = useState<string>("openai");
     const [apiKeyValue, setApiKeyValue] = useState<string>("");
     const [apiKeySaving, setApiKeySaving] = useState(false);
-    const [providerOptions, setProviderOptions] = useState(API_KEY_PROVIDERS);
+    const [providerOptions, setProviderOptions] =
+        useState<ProviderOption[]>(API_KEY_PROVIDERS);
 
     // Ready-step provider verification. Saving only stores a provider; the
     // explicit "Check provider" action asks the catalogue endpoint whether the
@@ -422,6 +467,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                         id: r.provider.id as string,
                         label: r.provider.name as string,
                         placeholder: "API key",
+                        model: readConfiguredModel(r.provider.model),
                     }));
                 if (!cancelled && dynamic.length > 0) {
                     setProviderOptions(dynamic);
@@ -804,6 +850,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         starterResult !== null &&
         starterResult.kind !== "passed" &&
         starterResult.kind !== "wrong_answer";
+    const selectedProviderModel =
+        providerOptions.find((provider) => provider.id === apiKeyProvider)
+            ?.model ?? null;
 
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
@@ -1128,25 +1177,67 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                     </div>
                                 </div>
                                 <div className="mt-3 grid grid-cols-1 sm:grid-cols-[140px_1fr] gap-2">
-                                    <select
-                                        className="h-9 rounded-md border border-gray-200 dark:border-gray-800 bg-transparent px-2 text-sm"
-                                        value={apiKeyProvider}
-                                        onChange={(e) => {
-                                            resetProviderCheck();
-                                            setApiKeyProvider(e.target.value);
-                                        }}
-                                    >
-                                        {providerOptions.map((p) => (
-                                            <option key={p.id} value={p.id}>{p.label}</option>
-                                        ))}
-                                    </select>
-                                    <Input
-                                        type="password"
-                                        placeholder={providerOptions.find(p => p.id === apiKeyProvider)?.placeholder || "API key"}
-                                        value={apiKeyValue}
-                                        onChange={(e) => setApiKeyValue(e.target.value)}
-                                    />
+                                    <div className="flex min-w-0 flex-col gap-1">
+                                        <Label
+                                            htmlFor="onboarding-api-provider"
+                                            className="text-xs text-gray-600 dark:text-gray-300"
+                                        >
+                                            Provider
+                                        </Label>
+                                        <select
+                                            id="onboarding-api-provider"
+                                            aria-describedby={
+                                                selectedProviderModel
+                                                    ? "onboarding-configured-model"
+                                                    : undefined
+                                            }
+                                            className="h-9 w-full min-w-0 rounded-md border border-gray-200 dark:border-gray-800 bg-transparent px-2 text-sm text-gray-900 dark:text-gray-100"
+                                            value={apiKeyProvider}
+                                            onChange={(e) => {
+                                                resetProviderCheck();
+                                                setApiKeyProvider(e.target.value);
+                                            }}
+                                        >
+                                            {providerOptions.map((p) => (
+                                                <option key={p.id} value={p.id}>{p.label}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div className="flex min-w-0 flex-col gap-1">
+                                        <Label
+                                            htmlFor="onboarding-api-key"
+                                            className="text-xs text-gray-600 dark:text-gray-300"
+                                        >
+                                            API key
+                                        </Label>
+                                        <Input
+                                            id="onboarding-api-key"
+                                            type="password"
+                                            placeholder={providerOptions.find(p => p.id === apiKeyProvider)?.placeholder || "API key"}
+                                            value={apiKeyValue}
+                                            onChange={(e) => setApiKeyValue(e.target.value)}
+                                        />
+                                    </div>
                                 </div>
+                                {selectedProviderModel && (
+                                    <p
+                                        id="onboarding-configured-model"
+                                        data-testid="onboarding-configured-model"
+                                        role="status"
+                                        aria-live="polite"
+                                        className="mt-2 min-w-0 break-words text-xs text-gray-600 dark:text-gray-300"
+                                    >
+                                        <span className="font-medium">
+                                            Configured model:
+                                        </span>{" "}
+                                        <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-[11px] text-gray-900 break-all dark:bg-gray-800 dark:text-gray-100">
+                                            {selectedProviderModel}
+                                        </code>{" "}
+                                        <span>
+                                            Check availability after saving.
+                                        </span>
+                                    </p>
+                                )}
                                 <ProviderUsageNote providerId={apiKeyProvider} />
                                 <div className="mt-3 flex justify-end">
                                     <Button

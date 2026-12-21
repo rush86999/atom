@@ -2433,6 +2433,205 @@ describe('OnboardingWizard', () => {
     );
   });
 
+  it('shows the selected configured model for any registry provider and updates it on switch', async () => {
+    const LONG_MODEL =
+      'provider/very-long-configured-model-identifier-that-must-wrap-on-mobile-screens';
+    mockFetch([
+      {
+        match: '/api/onboarding/probe-ollama',
+        res: () => ({ ok: true, json: { data: { reachable: false } } }),
+      },
+      {
+        match: '/api/ai/providers',
+        res: () => ({
+          ok: true,
+          json: {
+            success: true,
+            data: {
+              providers: [
+                {
+                  provider: { id: 'openai', name: 'OpenAI', model: 'gpt-4o-mini' },
+                  has_api_keys: true,
+                  status: 'active',
+                },
+                {
+                  provider: { id: 'deepseek', name: 'DeepSeek', model: 'deepseek-flash' },
+                  has_api_keys: false,
+                  status: 'inactive',
+                },
+                {
+                  provider: { id: 'custom', name: 'Custom Provider', model: LONG_MODEL },
+                  has_api_keys: false,
+                  status: 'inactive',
+                },
+                {
+                  provider: { id: 'ollama', name: 'Ollama', model: 'llama3' },
+                  has_api_keys: false,
+                  status: 'inactive',
+                },
+              ],
+              total_providers: 4,
+            },
+          },
+        }),
+      },
+    ]);
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    const select = await screen.findByRole('combobox', { name: /^provider$/i });
+    expect(screen.getByLabelText(/^api key$/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText('gpt-4o-mini')).toBeInTheDocument();
+    });
+    const fetchMock = global.fetch as jest.Mock;
+    const callsBeforeSwitch = fetchMock.mock.calls.length;
+
+    const modelNote = screen.getByTestId('onboarding-configured-model');
+    expect(modelNote).toHaveTextContent(
+      'Configured model: gpt-4o-mini Check availability after saving.'
+    );
+    expect(modelNote).not.toHaveTextContent(/\bready\b|\brouted\b|\bverified\b/i);
+
+    fireEvent.change(select, { target: { value: 'deepseek' } });
+    await waitFor(() => {
+      expect(screen.getByText('deepseek-flash')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('gpt-4o-mini')).not.toBeInTheDocument();
+    expect(screen.getByTestId('onboarding-configured-model')).toHaveTextContent(
+      'Check availability after saving.'
+    );
+
+    fireEvent.change(select, { target: { value: 'custom' } });
+    const longModel = await screen.findByText(LONG_MODEL);
+    expect(longModel.className).toContain('break-all');
+    expect(longModel.parentElement?.className).toContain('break-words');
+    expect(screen.queryByText('deepseek-flash')).not.toBeInTheDocument();
+
+    // Switching providers only re-renders from the already-fetched registry.
+    expect(fetchMock.mock.calls).toHaveLength(callsBeforeSwitch);
+    expect(
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes('/api/ai/providers')
+      )
+    ).toHaveLength(1);
+  });
+
+  it.each([
+    ['absent', '__OMIT__'],
+    ['null', null],
+    ['numeric', 42],
+    ['object', { id: 'default' }],
+    ['blank', '   '],
+    ['default', 'default'],
+    ['latest', 'latest'],
+    ['router', 'router'],
+    ['mixed-case default variant', 'Default-Model'],
+    ['auto slash default', 'auto/default'],
+    ['auto model variant', 'AUTO_MODEL'],
+    ['punctuation only', '---'],
+  ])(
+    'hides an absent, invalid or placeholder configured model (%s)',
+    async (_label, model) => {
+      const hiddenProvider: any = { id: 'hidden', name: 'Hidden Provider' };
+      if (model !== '__OMIT__') hiddenProvider.model = model;
+
+      mockFetch([
+        {
+          match: '/api/onboarding/probe-ollama',
+          res: () => ({ ok: true, json: { data: { reachable: false } } }),
+        },
+        {
+          match: '/api/ai/providers',
+          res: () => ({
+            ok: true,
+            json: {
+              success: true,
+              data: {
+                providers: [
+                  {
+                    provider: { id: 'deepseek', name: 'DeepSeek', model: 'deepseek-flash' },
+                    has_api_keys: false,
+                    status: 'inactive',
+                  },
+                  { provider: hiddenProvider, has_api_keys: false, status: 'inactive' },
+                ],
+                total_providers: 2,
+              },
+            },
+          }),
+        },
+      ]);
+      renderWizard();
+      fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+      const select = await screen.findByRole('combobox', { name: /^provider$/i });
+      await waitFor(() => {
+        expect(screen.getByText('deepseek-flash')).toBeInTheDocument();
+        expect(
+          Array.from(select.querySelectorAll('option')).map((o) => o.value)
+        ).toContain('hidden');
+      });
+
+      fireEvent.change(select, { target: { value: 'hidden' } });
+      await waitFor(() => {
+        expect(screen.queryByText('deepseek-flash')).not.toBeInTheDocument();
+      });
+      expect(
+        screen.queryByTestId('onboarding-configured-model')
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(/check availability after saving/i)
+      ).not.toBeInTheDocument();
+    }
+  );
+
+  it('keeps the offline seed fallback without a model display or extra requests', async () => {
+    (global.fetch as jest.Mock) = jest.fn((url: string) => {
+      if (String(url).includes('/api/onboarding/probe-ollama')) {
+        return Promise.resolve({ ok: false, status: 200, json: async () => ({}) });
+      }
+      if (String(url).includes('/api/ai/providers')) {
+        return Promise.reject(new Error('offline'));
+      }
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+
+    const select = await screen.findByRole('combobox', { name: /^provider$/i });
+    expect(screen.getByLabelText(/^api key$/i)).toBeInTheDocument();
+    expect(
+      Array.from(select.querySelectorAll('option')).map((o) => o.value)
+    ).toEqual(expect.arrayContaining(['openai', 'openrouter', 'anthropic', 'deepseek', 'glm']));
+
+    const fetchMock = global.fetch as jest.Mock;
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(([url]) =>
+          String(url).includes('/api/ai/providers')
+        )
+      ).toHaveLength(1);
+    });
+    expect(
+      screen.queryByTestId('onboarding-configured-model')
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: 'deepseek' } });
+    expect(
+      screen.queryByTestId('onboarding-configured-model')
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/check availability after saving/i)
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/usage may incur provider costs/i)).toBeInTheDocument();
+    expect(fetchMock.mock.calls).toHaveLength(2);
+  });
+
   const goToReadyWithoutProvider = () => {
     renderWizard();
     fireEvent.click(screen.getByRole('button', { name: /Next/i }));
