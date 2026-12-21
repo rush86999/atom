@@ -7874,6 +7874,201 @@ test("keeps the failed read and arithmetic visible when recording a review fails
     .not.toMatch(/reconcil|\bwrite\b/i);
 });
 
+test("records an explicit separate-charge bill review as charge_outside_po and shows readable history without retry", async () => {
+  const failed = failedRegisteredReadDetail();
+  const reviewed = JSON.parse(JSON.stringify(failed));
+  const reviewerNote = "Freight charge documented outside the purchase order.";
+  reviewed.operations[0].disposition = {
+    decision: "charge_outside_po",
+    note: reviewerNote,
+    reviewer_id: "reviewer-11",
+    operation_id: "attempt-one",
+    at: "2026-12-21T08:15:00Z",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  (recordAssignmentDisposition as jest.Mock).mockResolvedValue({
+    ...reviewed,
+    disposition: reviewed.operations[0].disposition,
+    status: "recorded",
+  });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const card = await screen.findByTestId("assignment-supplier-review-focus");
+  const checkbox = within(card).getByRole("checkbox", {
+    name: /Document as a separate charge outside the purchase order/i,
+  });
+  expect(checkbox).toBeVisible();
+  expect(checkbox).not.toBeChecked();
+  expect(checkbox).toHaveAttribute(
+    "aria-describedby",
+    "review-charge-outside-po-help-review",
+  );
+  expect(within(card).getByTestId("assignment-review-charge-outside-po-help-review"))
+    .toHaveTextContent(
+      "The mismatch stays open. This note does not approve or post the charge and creates no future rule.",
+    );
+  const submit = within(card).getByRole("button", { name: "Record reviewer decision" });
+  const note = within(card).getByLabelText("Review note (required)");
+  const user = userEvent.setup();
+  expect(submit).toBeDisabled();
+  await user.type(note, reviewerNote);
+  expect(submit).toBeEnabled();
+  expect(recordAssignmentDisposition).not.toHaveBeenCalled();
+  await user.click(checkbox);
+  expect(checkbox).toBeChecked();
+  await user.click(submit);
+
+  await waitFor(() => expect(recordAssignmentDisposition).toHaveBeenCalledTimes(1));
+  expect(recordAssignmentDisposition).toHaveBeenCalledWith(
+    "run-1",
+    "review",
+    "attempt-one",
+    reviewerNote,
+    "charge_outside_po",
+  );
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
+  expect(resumeAssignment).not.toHaveBeenCalled();
+  expect(reconcileAssignmentStep).not.toHaveBeenCalled();
+  expect(reassessAssignment).not.toHaveBeenCalled();
+  expect(cancelAssignment).not.toHaveBeenCalled();
+  expect(advanceAssignment).not.toHaveBeenCalled();
+  await waitFor(() => expect(
+    within(screen.getByTestId("assignment-supplier-review-focus")).queryByRole("checkbox"),
+  ).not.toBeInTheDocument());
+  const historySummary = await screen.findByText(/Read history \(1\)/);
+  await user.click(historySummary);
+  const history = historySummary.closest("details")!;
+  const recorded = within(history).getByTestId("assignment-read-disposition-attempt-one");
+  expect(recorded).toBeVisible();
+  expect(recorded).toHaveTextContent(
+    "Review recorded · Decision: Separate charge outside purchase order",
+  );
+  expect(recorded).toHaveTextContent(reviewerNote);
+  expect(recorded).toHaveTextContent("reviewer-11");
+  expect(recorded).not.toHaveTextContent("charge_outside_po");
+  expect(history).toHaveTextContent("Failed");
+  expect(within(history).getByText(
+    "Source totals (USD): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.",
+  )).toBeVisible();
+});
+
+test("keeps accept_failure and the original four-argument call shape unless the separate-charge checkbox is chosen", async () => {
+  const failed = failedRegisteredReadDetail();
+  const reviewed = JSON.parse(JSON.stringify(failed));
+  const reviewerNote = "Freight charge outside the PO; accepted as a failed read.";
+  reviewed.operations[0].disposition = {
+    decision: "accept_failure",
+    note: reviewerNote,
+    reviewer_id: "reviewer-12",
+    operation_id: "attempt-one",
+    at: "2026-12-21T08:30:00Z",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  (recordAssignmentDisposition as jest.Mock).mockResolvedValue({
+    ...reviewed,
+    disposition: reviewed.operations[0].disposition,
+    status: "recorded",
+  });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const card = await screen.findByTestId("assignment-supplier-review-focus");
+  const checkbox = within(card).getByRole("checkbox", {
+    name: /separate charge outside the purchase order/i,
+  });
+  const note = within(card).getByLabelText("Review note (required)");
+  const submit = within(card).getByRole("button", { name: "Record reviewer decision" });
+  const user = userEvent.setup();
+  expect(checkbox).not.toBeChecked();
+  await user.type(note, reviewerNote);
+  expect(checkbox).not.toBeChecked();
+  expect(submit).toBeEnabled();
+  await user.click(submit);
+
+  await waitFor(() => expect(recordAssignmentDisposition).toHaveBeenCalledTimes(1));
+  expect(recordAssignmentDisposition).toHaveBeenCalledWith(
+    "run-1",
+    "review",
+    "attempt-one",
+    reviewerNote,
+  );
+  expect((recordAssignmentDisposition as jest.Mock).mock.calls[0]).toHaveLength(4);
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
+  expect(resumeAssignment).not.toHaveBeenCalled();
+  expect(reconcileAssignmentStep).not.toHaveBeenCalled();
+  await waitFor(() => expect(
+    within(screen.getByTestId("assignment-supplier-review-focus")).queryByRole("checkbox"),
+  ).not.toBeInTheDocument());
+  const historySummary = await screen.findByText(/Read history \(1\)/);
+  await user.click(historySummary);
+  const history = historySummary.closest("details")!;
+  const recorded = within(history).getByTestId("assignment-read-disposition-attempt-one");
+  expect(recorded).toHaveTextContent("Review recorded · Decision: Failure accepted");
+  expect(recorded).toHaveTextContent(reviewerNote);
+});
+
+test("does not carry the separate-charge opt-in to a new bill read operation", async () => {
+  const first = failedRegisteredReadDetail();
+  const second = JSON.parse(JSON.stringify(first));
+  second.assignment.steps[0].operation_id = "attempt-two";
+  second.operations = [{
+    ...first.operations[0],
+    operation_id: "attempt-two",
+  }];
+  let currentDetail = first;
+  (getAssignment as jest.Mock).mockImplementation(async () => currentDetail);
+  (recheckAssignmentRead as jest.Mock).mockImplementation(async () => {
+    currentDetail = second;
+    return second;
+  });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const card = await screen.findByTestId("assignment-supplier-review-focus");
+  const user = userEvent.setup();
+  const checkbox = within(card).getByRole("checkbox", {
+    name: /separate charge outside the purchase order/i,
+  });
+  await user.click(checkbox);
+  expect(checkbox).toBeChecked();
+  await user.click(within(card).getByRole("button", { name: "Recheck records" }));
+
+  await waitFor(() => expect(recheckAssignmentRead).toHaveBeenCalledWith(
+    "run-1",
+    "review",
+    "attempt-one",
+  ));
+  await waitFor(() => {
+    const nextCard = screen.getByTestId("assignment-supplier-review-focus");
+    expect(within(nextCard).getByRole("checkbox", {
+      name: /separate charge outside the purchase order/i,
+    })).not.toBeChecked();
+  });
+  expect(recordAssignmentDisposition).not.toHaveBeenCalled();
+});
+
+test("shows no separate-charge opt-in on other failed reads", async () => {
+  const other = failedRegisteredReadDetail();
+  other.operations = [{
+    step_id: "review",
+    type: "retrieve",
+    operation_id: "attempt-one",
+    status: "failed",
+    review_code: "bill_total_mismatch",
+    review_arithmetic: other.operations[0].review_arithmetic,
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(other);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const submit = await screen.findByRole("button", { name: "Record review" });
+  expect(submit).toBeVisible();
+  expect(screen.queryByTestId("assignment-supplier-review-focus")).toBeNull();
+  expect(screen.queryByRole("checkbox", {
+    name: /separate charge outside the purchase order/i,
+  })).toBeNull();
+  expect(screen.queryByText(/Document as a separate charge outside the purchase order/i)).toBeNull();
+  expect(screen.queryByText(/no future rule/i)).toBeNull();
+  expect(screen.getByText("Check source records")).toBeVisible();
+});
+
 test("assignment review shows the workbook formula and inputs", async () => {
   const reviewed = JSON.parse(JSON.stringify(detail));
   reviewed.assignment.steps[0].formula_proof = {
