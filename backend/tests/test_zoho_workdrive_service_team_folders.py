@@ -232,23 +232,43 @@ async def test_download_file_returns_none_on_failure():
     assert content is None
 
 
-async def test_full_sync_unscoped_walks_private_and_team_folders():
+@pytest.mark.parametrize(
+    ("mode", "expected_ingested"),
+    [
+        ("full", 1),
+        ("hybrid", 0),
+        ("list_only", 0),
+    ],
+)
+async def test_full_sync_unscoped_walks_private_and_team_folders(
+    mode, expected_ingested
+):
     """Unscoped /full-sync must walk the private workspace AND all team
     folders (walk_files with no root_ids) — not just the private root.
     Greptile P1: removing the walker entirely left team-folder documents
     unsynchronized."""
+    from unittest.mock import ANY
+
     svc, _client = _service([])
     svc.walk_files = AsyncMock(return_value=[{"id": "f1", "name": "a.pdf", "path": "/private", "type": "file"}])
     svc.list_files = AsyncMock(return_value=[{"id": "wrong", "name": "x.pdf", "type": "file"}])
     svc.ingest_file_to_memory = AsyncMock(return_value={"success": True, "result": {"status": "ingested"}})
     svc.sync_to_postgres_cache = AsyncMock(return_value={"success": True, "metrics_synced": 0})
 
-    res = await svc.full_sync("u1")
+    res = await svc.full_sync("u1", content_mode=mode)
 
     svc.walk_files.assert_awaited_once()
     svc.list_files.assert_not_awaited()
     assert res["files_found"] == 1
-    assert res["files_ingested"] == 1
+    assert res["files_ingested"] == expected_ingested
+    svc.sync_to_postgres_cache.assert_awaited_once()
+
+    if mode == "full":
+        svc.ingest_file_to_memory.assert_awaited_once_with(
+            "u1", "f1", extra_metadata=ANY, explicit=False
+        )
+    else:
+        svc.ingest_file_to_memory.assert_not_awaited()
 
 
 async def test_full_sync_scoped_uses_list_files_not_walk_files():
