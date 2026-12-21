@@ -29398,14 +29398,27 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             max_tokens=extra_kwargs.get("max_tokens"),
                         ))
                     if _structured_review_answer:
-                        _structured_provider = (
-                            getattr(self.llm_service.handler,
-                                    "_last_used_provider", None)
-                            or "structured")
-                        _structured_model = (
-                            getattr(self.llm_service.handler,
-                                    "_last_used_model", None)
-                            or "structured")
+                        from core.review_result import (
+                            LAST_STRUCTURED_REVIEW,
+                            _complete_route_pair,
+                        )
+
+                        _structured_review_snapshot = dict(
+                            LAST_STRUCTURED_REVIEW)
+                        _structured_provider, _structured_model = (
+                            _complete_route_pair(
+                                _structured_review_snapshot.get(
+                                    "served_provider"),
+                                _structured_review_snapshot.get(
+                                    "served_model"),
+                            ))
+                        (
+                            _structured_requested_provider,
+                            _structured_requested_model,
+                        ) = _complete_route_pair(
+                            _structured_review_snapshot.get("provider"),
+                            _structured_review_snapshot.get("model"),
+                        )
                         _streamed = _structured_review_answer
                         _stream_route = (
                             _structured_provider, _structured_model)
@@ -29419,8 +29432,9 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             "content": _structured_review_answer,
                             "model": _structured_model,
                             "provider": _structured_provider,
-                            "requested_model": _structured_model,
-                            "requested_provider": _structured_provider,
+                            "requested_model": _structured_requested_model,
+                            "requested_provider": (
+                                _structured_requested_provider),
                             "structured_review": True,
                         }
                         logger.info(

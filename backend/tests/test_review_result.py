@@ -1045,3 +1045,62 @@ def test_json_fence_is_accepted_for_review_schema_only():
     # Two schema-shaped blocks are ambiguous, not silently chosen.
     two = good + "\n" + good
     assert parse_review_payload(two) is None
+
+
+def test_concurrent_reviews_keep_served_routes_isolated(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from core.llm.model_provenance import set_served_route
+    from core.review_result import LAST_STRUCTURED_REVIEW, ReviewPayloadModel, _review_request_sha, generate_structured_review
+
+    monkeypatch.delenv("ATOM_REVIEW_MODEL", raising=False)
+    monkeypatch.delenv("ATOM_REVIEW_PROVIDER", raising=False)
+
+    async def main():
+        first, second = asyncio.Event(), asyncio.Event()
+
+        class Fake:
+            def _get_handler(self, **kw):
+                return SimpleNamespace(_last_used_provider="unrelated", _last_used_model="stale")
+
+            async def generate_structured_response(self, **kw):
+                tag = kw["workspace_id"]
+                if tag in {"a", "b"}:
+                    set_served_route(f"provider-{tag}", f"model-{tag}")
+                if tag == "a":
+                    first.set()
+                    await second.wait()
+                elif tag == "b":
+                    await first.wait()
+                    second.set()
+                return ReviewPayloadModel(
+                    explanation="approved",
+                    assessments=[dict(subject_id="S1", decision="Process", evidence_ids=["ev1"],
+                                      policy_ids=["pol1"], basis=["matches"], unresolved_requirements=[])],
+                )
+
+        async def one(tag):
+            msgs = [
+                {"role": "system", "content": "Synthetic review"},
+                {"role": "user", "content": "Review " + tag},
+            ]
+            result = await generate_structured_review(Fake(), messages=msgs, llm_scope={"workspace_id": tag})
+            assert result
+            await asyncio.sleep(0)
+            info = dict(LAST_STRUCTURED_REVIEW)
+            return (
+                info["request_sha256"] == _review_request_sha(msgs),
+                info["served_provider"],
+                info["served_model"],
+            )
+
+        got = await asyncio.wait_for(asyncio.gather(one("a"), one("b")), 5)
+        assert got == [
+            (True, "provider-a", "model-a"),
+            (True, "provider-b", "model-b"),
+        ], got
+        set_served_route("stale-provider", "stale-model")
+        assert await one("no-route") == (True, None, None)
+
+    asyncio.run(main())
