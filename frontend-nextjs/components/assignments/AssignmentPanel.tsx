@@ -907,14 +907,17 @@ function reviewDeliverables(value: unknown): ReviewDeliverable[] {
 function EvidenceField({
   label,
   value,
+  large = false,
 }: {
   label: string;
   value: string | number;
+  large?: boolean;
 }) {
+  const textSize = large ? "text-sm" : "text-xs";
   return (
     <>
-      <dt className="min-w-0 text-xs text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 max-w-full select-all break-all font-mono text-xs text-foreground [overflow-wrap:anywhere]">
+      <dt className={`min-w-0 ${textSize} text-muted-foreground`}>{label}</dt>
+      <dd className={`min-w-0 max-w-full select-all break-all font-mono ${textSize} text-foreground [overflow-wrap:anywhere]`}>
         {value}
       </dd>
     </>
@@ -929,10 +932,12 @@ function SourceFormulaEvidence({
   steps,
   sourceStepId,
   workbookRevision,
+  large = false,
 }: {
   steps: AssignmentStep[];
   sourceStepId?: unknown;
   workbookRevision?: unknown;
+  large?: boolean;
 }) {
   if (
     !isNonblankFormulaProof(sourceStepId) ||
@@ -957,9 +962,9 @@ function SourceFormulaEvidence({
   ) return null;
   return (
     <>
-      <EvidenceField label="Source cell" value={proof.cell} />
-      <EvidenceField label="Workbook formula" value={proof.formula} />
-      <EvidenceField label="Calculated value" value={proof.computation} />
+      <EvidenceField large={large} label="Source cell" value={proof.cell} />
+      <EvidenceField large={large} label="Workbook formula" value={proof.formula} />
+      <EvidenceField large={large} label="Calculated value" value={proof.computation} />
     </>
   );
 }
@@ -1044,6 +1049,83 @@ function FreightGuidanceAudit({
         />
       </dl>
     </details>
+  );
+}
+
+function ManualFreightAudit({
+  stepId,
+  freight,
+  steps = [],
+}: {
+  stepId: string;
+  freight?: AssignmentStep["manual_freight"];
+  steps?: AssignmentStep[];
+}) {
+  if (!freight || freight.manual !== true) return null;
+  const required = [
+    freight.amount,
+    freight.currency,
+    freight.source_step_id,
+    freight.resource_id,
+    freight.workbook_revision,
+    freight.actor,
+    freight.question_id,
+    freight.price_cell,
+    freight.freight_cell,
+    freight.original_amount,
+    freight.amount_added,
+  ];
+  if (required.some((value) => typeof value !== "string" || !value.trim())) {
+    return null;
+  }
+  if (freight.decision !== "included" && freight.decision !== "separate") {
+    return null;
+  }
+  return (
+    <div
+      className="block min-w-0 max-w-full text-sm text-muted-foreground"
+      data-testid={`assignment-manual-freight-history-${stepId}`}
+    >
+      <details
+        className="ml-1 mt-0.5 block min-w-0 max-w-full text-sm text-muted-foreground"
+        data-testid={`assignment-manual-freight-${stepId}`}
+        aria-label="Manual freight decision history"
+      >
+        <summary className="min-h-[24px] cursor-pointer break-words py-0.5 text-sm font-medium [overflow-wrap:anywhere]">
+          Manual freight decision history ·{" "}
+          <span className="font-mono">
+            {freight.amount} {freight.currency}
+          </span>
+          {" "}· Added{" "}
+          <span className="font-mono">
+            {freight.amount_added} {freight.currency}
+          </span>
+        </summary>
+        <dl className="mt-0.5 grid min-w-0 max-w-full grid-cols-1 gap-x-2 gap-y-0.5 text-sm sm:grid-cols-[auto,minmax(0,1fr)]">
+          <EvidenceField large label="Decision" value={freight.decision} />
+          <EvidenceField large label="Entered amount" value={freight.original_amount} />
+          <EvidenceField large label="Amount added" value={freight.amount_added} />
+          <EvidenceField large label="Currency" value={freight.currency} />
+          <EvidenceField large label="Actor" value={freight.actor} />
+          <EvidenceField large label="Question" value={freight.question_id} />
+          <EvidenceField large label="Price cell" value={freight.price_cell} />
+          <EvidenceField large label="Freight cell" value={freight.freight_cell} />
+          <EvidenceField large label="Source step" value={freight.source_step_id} />
+          <EvidenceField large label="Resource" value={freight.resource_id} />
+          <EvidenceField
+            large
+            label="Workbook revision"
+            value={freight.workbook_revision}
+          />
+          <SourceFormulaEvidence
+            large
+            steps={steps}
+            sourceStepId={freight.source_step_id}
+            workbookRevision={freight.workbook_revision}
+          />
+        </dl>
+      </details>
+    </div>
   );
 }
 
@@ -1585,7 +1667,13 @@ type QuoteComponentOverlapDetails = {
   currency: string;
   amount: string;
   priceStatus: "dependent" | "same_cell" | "unresolved";
+  manual: boolean;
 };
+
+function plainOverlapAmount(value: unknown): string | null {
+  const text = textValue(value);
+  return text && isPlainNonNegativeAmount(text) ? text : null;
+}
 
 function quoteComponentOverlapDetails(
   value: unknown,
@@ -1596,7 +1684,7 @@ function quoteComponentOverlapDetails(
   const priceCell = textValue(raw.price_cell);
   const freightCell = textValue(raw.freight_cell);
   const currency = textValue(raw.currency);
-  const amount = textValue(raw.amount);
+  const amount = plainOverlapAmount(raw.amount);
   const priceStatus = textValue(raw.price_status);
   if (
     !itemId ||
@@ -1604,8 +1692,7 @@ function quoteComponentOverlapDetails(
     !freightCell ||
     !currency ||
     !isThreeLetterCurrency(currency) ||
-    !amount ||
-    !isPlainNonNegativeAmount(amount)
+    !amount
   ) {
     return null;
   }
@@ -1616,7 +1703,15 @@ function quoteComponentOverlapDetails(
   ) {
     return null;
   }
-  return { itemId, priceCell, freightCell, currency, amount, priceStatus };
+  return {
+    itemId,
+    priceCell,
+    freightCell,
+    currency,
+    amount,
+    priceStatus,
+    manual: raw.manual === true,
+  };
 }
 
 function overlapPriceStatusReason(
@@ -5412,12 +5507,14 @@ export function AssignmentPanel({
             </ul>
             {detail.assignment.steps.some(
               (s) => s.status === "applied"
-                && (s.result_value || s.formula_proof || s.reviewed_quantity)
+                && (s.result_value || s.formula_proof || s.reviewed_quantity
+                  || s.manual_freight)
             ) ? (
               <ul className="mt-1 space-y-0.5" data-testid="assignment-results">
                 {detail.assignment.steps
                   .filter((s) => s.status === "applied"
-                    && (s.result_value || s.formula_proof || s.reviewed_quantity))
+                    && (s.result_value || s.formula_proof || s.reviewed_quantity
+                      || s.manual_freight))
                   .map((s) => (
                     <li
                       key={`${s.step_id}-result`}
@@ -5433,6 +5530,11 @@ export function AssignmentPanel({
                       <FreightGuidanceAudit
                         stepId={s.step_id}
                         freight={s.reviewed_freight}
+                        steps={s.historical_result ? [] : detail.assignment.steps}
+                      />
+                      <ManualFreightAudit
+                        stepId={s.step_id}
+                        freight={s.manual_freight}
                         steps={s.historical_result ? [] : detail.assignment.steps}
                       />
                       <QuantityGuidanceAudit
@@ -6020,12 +6122,15 @@ export function AssignmentPanel({
                   "guided_quote_component_overlap_choice_v1";
                 const overlapDetails = overlapChoiceGap
                   ? quoteComponentOverlapDetails(
-                      gap?.inputs?.quote_component_overlap
+                      gap?.inputs?.quote_component_overlap,
                     )
                   : null;
                 if (overlapDetails) {
                   const headingId =
                     `assignment-overlap-choice-heading-${gap.question_id}`;
+                  const manualOverlap = overlapDetails.manual;
+                  const amountText =
+                    `${overlapDetails.currency} ${overlapDetails.amount}`;
                   return (
                     <div
                       key={gap.question_id}
@@ -6042,7 +6147,9 @@ export function AssignmentPanel({
                           id={headingId}
                           className="break-words text-sm font-semibold [overflow-wrap:anywhere]"
                         >
-                          Does the price include freight?
+                          {manualOverlap
+                            ? "Is the manually entered amount an additional charge?"
+                            : "Does the price include freight?"}
                         </h3>
                         <p className="break-words [overflow-wrap:anywhere]">
                           {overlapPriceStatusReason(overlapDetails.priceStatus)}
@@ -6060,15 +6167,41 @@ export function AssignmentPanel({
                           <dd className="min-w-0 break-all font-mono [overflow-wrap:anywhere]">
                             {overlapDetails.freightCell}
                           </dd>
-                          <dt className="font-medium">Freight</dt>
-                          <dd className="min-w-0 break-all font-mono [overflow-wrap:anywhere]">
-                            {`${overlapDetails.currency} ${overlapDetails.amount}`}
-                          </dd>
+                          {manualOverlap ? (
+                            <>
+                              <dt className="font-medium">
+                                Manually entered amount
+                              </dt>
+                              <dd className="min-w-0 break-all font-mono [overflow-wrap:anywhere]">
+                                {amountText}
+                              </dd>
+                            </>
+                          ) : (
+                            <>
+                              <dt className="font-medium">Freight</dt>
+                              <dd className="min-w-0 break-all font-mono [overflow-wrap:anywhere]">
+                                {amountText}
+                              </dd>
+                            </>
+                          )}
                         </dl>
                         <ul className="list-disc space-y-1 pl-5">
                           <li>Included adds nothing.</li>
-                          <li>{`Separate adds ${overlapDetails.currency} ${overlapDetails.amount}.`}</li>
+                          <li>{`Separate adds ${amountText}.`}</li>
                         </ul>
+                        {manualOverlap ? (
+                          <>
+                            <p className="break-words text-amber-800 dark:text-amber-200 [overflow-wrap:anywhere]">
+                              The selected worksheet component may already be
+                              included in the price. Confirm whether the manual
+                              amount is an additional charge.
+                            </p>
+                            <p className="break-words text-amber-800 dark:text-amber-200 [overflow-wrap:anywhere]">
+                              Separate uses the manually entered amount, not the
+                              selected worksheet component.
+                            </p>
+                          </>
+                        ) : null}
                         <p className="break-words text-amber-800 dark:text-amber-200 [overflow-wrap:anywhere]">
                           This applies only to this quote. Leave it unanswered
                           to keep the quote on hold.

@@ -13165,6 +13165,8 @@ def _paired_quote_estimated_freight(result):
         return None
     if guidance.get("freight_status") != "estimate":
         return None
+    if guidance.get("decision") == "included":
+        return None
     freight = calculation.get("freight")
     currency = calculation.get("currency")
     if not isinstance(freight, str) or re.fullmatch(r"\d+(?:\.\d+)?", freight) is None:
@@ -13176,6 +13178,74 @@ def _paired_quote_estimated_freight(result):
     return freight, currency
 
 
+_PAIRED_QUOTE_INCLUDED_FREIGHT_SENTENCE = (
+    "Freight is included in the quoted price. "
+    "No additional freight has been added."
+)
+
+
+def _freight_guidance_text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _freight_guidance_blank(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _freight_guidance_provenance_valid(guidance: Dict[str, Any]) -> bool:
+    manual = guidance.get("manual")
+    lesson_id = guidance.get("lesson_id")
+    lesson_revision = guidance.get("lesson_revision")
+    if manual is True:
+        return (_freight_guidance_blank(lesson_id)
+                and _freight_guidance_blank(lesson_revision))
+    if manual is None or manual is False:
+        return (_freight_guidance_text(lesson_id)
+                and _freight_guidance_text(lesson_revision))
+    return False
+
+
+def _paired_quote_included_freight(result: Any) -> bool:
+    """Whether a verified overlap decision included freight in the price."""
+    if not isinstance(result, dict):
+        return False
+    guidance = result.get("freight_guidance_receipt")
+    calculation = result.get("calculation_receipt")
+    if not isinstance(guidance, dict) or not isinstance(calculation, dict):
+        return False
+    if guidance.get("decision") != "included":
+        return False
+    freight_status = guidance.get("freight_status")
+    if freight_status not in (None, ""):
+        if (not isinstance(freight_status, str)
+                or freight_status.strip().lower() in {
+                    "separate", "excluded", "not_included",
+                    "added", "additional",
+                }):
+            return False
+    if not _freight_guidance_text(guidance.get("actor")):
+        return False
+    if not _freight_guidance_text(guidance.get("question_id")):
+        return False
+    if not _freight_guidance_provenance_valid(guidance):
+        return False
+    amount_added = _quote_receipt_amount(guidance.get("amount_added"))
+    original_amount = _quote_receipt_amount(guidance.get("original_amount"))
+    amount = _quote_receipt_amount(guidance.get("amount"))
+    freight = _quote_receipt_amount(calculation.get("freight"))
+    currency = _quote_currency_code(calculation.get("currency"))
+    if None in (amount_added, original_amount, amount, freight, currency):
+        return False
+    guidance_currency = _quote_currency_code(guidance.get("currency"))
+    if guidance_currency is None or guidance_currency != currency:
+        return False
+    if freight != 0 or amount_added != 0:
+        return False
+    if original_amount <= 0 or amount <= 0 or original_amount != amount:
+        return False
+    return True
+
+
 def _quote_summary_table_lines(
     subtotal_text: str,
     freight_text: str,
@@ -13183,9 +13253,13 @@ def _quote_summary_table_lines(
     total_text: str,
     currency: str,
     estimated_freight: bool = False,
+    included_freight: bool = False,
 ) -> List[str]:
     """The shared summary table for verified quote receipt projections."""
-    freight_label = "Estimated freight" if estimated_freight else "Freight"
+    if included_freight:
+        freight_label = "Additional freight"
+    else:
+        freight_label = "Estimated freight" if estimated_freight else "Freight"
     total_label = "Estimated total" if estimated_freight else "Total"
     return [
         "| Summary | Amount |",
@@ -13343,9 +13417,14 @@ def _verified_quote_receipt_summary_lines(
     total_text = _quote_money_text(total, scale)
     if None in (subtotal_text, freight_text, tax_text, total_text):
         return None
-    return _quote_summary_table_lines(
+    estimated_freight = _paired_quote_estimated_freight(result) is not None
+    included_freight = _paired_quote_included_freight(result)
+    summary = _quote_summary_table_lines(
         subtotal_text, freight_text, tax_text, total_text, currency,
-        _paired_quote_estimated_freight(result) is not None)
+        estimated_freight, included_freight)
+    if included_freight:
+        summary.extend(["", _PAIRED_QUOTE_INCLUDED_FREIGHT_SENTENCE])
+    return summary
 
 
 def _document_quote_receipt_summaries(
@@ -13524,6 +13603,8 @@ def _compose_paired_reply_quote_content(
         item_separator = "|---|---|---|---|"
 
     no_tax_sentence = _paired_quote_no_tax_sentence(result)
+    estimated_freight = _paired_quote_estimated_freight(result) is not None
+    included_freight = _paired_quote_included_freight(result)
     lines = [
         "# Quote",
         "",
@@ -13533,8 +13614,10 @@ def _compose_paired_reply_quote_content(
         "",
         *_quote_summary_table_lines(
             subtotal_text, freight_text, tax_text, total_text, currency,
-            _paired_quote_estimated_freight(result) is not None),
+            estimated_freight, included_freight),
     ]
+    if included_freight:
+        lines.extend(["", _PAIRED_QUOTE_INCLUDED_FREIGHT_SENTENCE])
     if no_tax_sentence is not None:
         lines.extend(["", no_tax_sentence])
     return "\n".join(lines)
@@ -14114,6 +14197,10 @@ def _compose_reply_total_body(
             _paired_quote_estimated_freight(result)
             if isinstance(result, dict) else None
         )
+        included_freight = (
+            isinstance(result, dict)
+            and _paired_quote_included_freight(result)
+        )
         if estimated_freight is not None:
             freight_amount, freight_currency = estimated_freight
             total_line = (
@@ -14123,6 +14210,11 @@ def _compose_reply_total_body(
             )
         else:
             total_line = f"The total for your quote is {total} {currency}."
+            if included_freight:
+                total_line = (
+                    f"{total_line} "
+                    f"{_PAIRED_QUOTE_INCLUDED_FREIGHT_SENTENCE}"
+                )
         if isinstance(result, dict):
             no_tax_sentence = _paired_quote_no_tax_sentence(result)
             if no_tax_sentence is not None:

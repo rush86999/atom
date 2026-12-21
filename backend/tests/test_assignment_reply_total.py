@@ -6,6 +6,8 @@ line-item total, single-currency sum or explicit row count.
 """
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from core.assignment_executor import (
@@ -13,8 +15,10 @@ from core.assignment_executor import (
     _compose_email_draft,
     _compose_paired_reply_quote_content,
     _compose_reply_total_body,
+    _paired_quote_estimated_freight,
     _paired_reply_quote_step,
     _validated_reply_total,
+    _verified_quote_receipt_summary_lines,
 )
 from core.assignment_planner import AssignmentPlanError, plan_assignment
 from core.assignment_quote import calculate_line_items
@@ -842,6 +846,47 @@ def test_reply_body_labels_estimate_with_matching_guidance():
         "The total for your quote is 788.40 USD.", estimated_line)
 
 
+def test_estimated_freight_accepts_separate_decision():
+    result = {
+        "calculation_receipt": {"freight": "40.00", "currency": "USD"},
+        "freight_guidance_receipt": {
+            "decision": "separate",
+            "freight_status": "estimate",
+            "amount": "40.00",
+            "currency": "USD",
+        },
+    }
+    assert _paired_quote_estimated_freight(result) == ("40.00", "USD")
+    result["freight_guidance_receipt"]["decision"] = "included"
+    assert _paired_quote_estimated_freight(result) is None
+
+
+def test_separate_estimate_guidance_labels_document_and_email():
+    context = _paired_quote_context()
+    result = context["previous_results"]["calculate"]
+    result["freight_guidance_receipt"] = {
+        "decision": "separate",
+        "freight_status": "estimate",
+        "amount": "8.40",
+        "currency": "USD",
+    }
+    content = _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    draft = _compose_email_draft(_reply_inputs(), context)
+    estimated_line = (
+        "The estimated total for your quote is 788.40 USD, "
+        "including estimated freight of 8.40 USD."
+    )
+    assert "| Estimated freight | 8.40 USD |" in content
+    assert "| Estimated total | 788.40 USD |" in content
+    assert "| Freight | 8.40 USD |" not in content
+    assert "| Total | 788.40 USD |" not in content
+    assert estimated_line in body
+    assert estimated_line in draft["body"]
+    assert draft["draft_only"] is True
+    assert draft["send_performed"] is False
+
+
 @pytest.mark.parametrize(
     "guidance",
     [
@@ -872,6 +917,197 @@ def test_estimate_labels_require_matching_guidance_provenance(guidance):
     assert "Estimated freight" not in content
     assert "Estimated total" not in content
     assert "The estimated total for your quote" not in body
+
+
+_INCLUDED_FREIGHT_SENTENCE = (
+    "Freight is included in the quoted price. "
+    "No additional freight has been added."
+)
+
+
+def _included_freight_guidance(**overrides):
+    guidance = {
+        "decision": "included",
+        "actor": "requester-1",
+        "question_id": "freight-overlap-1",
+        "amount_added": "0.00",
+        "original_amount": "55.00",
+        "amount": "55.00",
+        "currency": "USD",
+        "manual": True,
+        "lesson_id": "",
+        "lesson_revision": "",
+    }
+    guidance.update(overrides)
+    return guidance
+
+
+def _included_freight_context(guidance=None, *, include_guidance=True):
+    context = _paired_quote_context()
+    result = context["previous_results"]["calculate"]
+    receipt = result["calculation_receipt"]
+    receipt["freight"] = "0.00"
+    receipt["tax"] = {"basis": "amount", "amount": "108.40"}
+    if include_guidance:
+        result["freight_guidance_receipt"] = (
+            _included_freight_guidance() if guidance is None else guidance)
+    return context
+
+
+def test_included_freight_shared_summary_uses_additional_freight_label():
+    result = _included_freight_context()["previous_results"]["calculate"]
+    summary = _verified_quote_receipt_summary_lines(result)
+    assert "| Additional freight | 0.00 USD |" in summary
+    assert "| Freight | 0.00 USD |" not in summary
+    assert "| Estimated freight |" not in "\n".join(summary)
+    assert "| Total | 788.40 USD |" in summary
+    assert _INCLUDED_FREIGHT_SENTENCE in summary
+    assert not any("55.00" in line for line in summary)
+
+
+def test_included_freight_paired_document_and_email_use_verified_decision():
+    context = _included_freight_context()
+    content = _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    draft = _compose_email_draft(_reply_inputs(), context)
+    assert "| Additional freight | 0.00 USD |" in content
+    assert "| Freight | 0.00 USD |" not in content
+    assert "| Estimated freight |" not in content
+    assert "| Total | 788.40 USD |" in content
+    assert _INCLUDED_FREIGHT_SENTENCE in content
+    assert _INCLUDED_FREIGHT_SENTENCE in body
+    assert _INCLUDED_FREIGHT_SENTENCE in draft["body"]
+    assert "The total for your quote is 788.40 USD." in body
+    assert "estimated total" not in body.lower()
+    assert draft["draft_only"] is True
+    assert draft["send_performed"] is False
+    for rendered in (content, body, draft["body"]):
+        assert "55.00" not in rendered
+        assert "original_amount" not in rendered
+        assert "question_id" not in rendered
+
+
+def test_included_freight_reviewed_estimate_decision_document_and_email():
+    guidance = {
+        "freight_status": "estimate",
+        "decision": "included",
+        "lesson_id": "freight-lesson",
+        "lesson_revision": "r1",
+        "amount": "40.00",
+        "original_amount": "40.00",
+        "amount_added": "0.00",
+        "currency": "USD",
+        "actor": "alice",
+        "question_id": "q-overlap",
+    }
+    context = _included_freight_context(guidance)
+    content = _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    draft = _compose_email_draft(_reply_inputs(), context)
+    assert "| Additional freight | 0.00 USD |" in content
+    assert "| Freight | 0.00 USD |" not in content
+    assert "| Estimated freight |" not in content
+    assert "| Total | 788.40 USD |" in content
+    assert _INCLUDED_FREIGHT_SENTENCE in content
+    assert _INCLUDED_FREIGHT_SENTENCE in body
+    assert _INCLUDED_FREIGHT_SENTENCE in draft["body"]
+    assert "The total for your quote is 788.40 USD." in body
+    assert "estimated total" not in body.lower()
+    assert draft["draft_only"] is True
+    assert draft["send_performed"] is False
+    for rendered in (content, body, draft["body"]):
+        assert re.search(r"\b40\.00\b", rendered) is None
+        assert "original_amount" not in rendered
+        assert "question_id" not in rendered
+
+
+@pytest.mark.parametrize("provenance,omit_manual", [
+    ({"manual": True, "lesson_id": "", "lesson_revision": ""}, False),
+    ({"lesson_id": "lesson-1", "lesson_revision": "1"}, True),
+])
+def test_included_freight_accepts_manual_and_reviewed_provenance(
+    provenance, omit_manual
+):
+    guidance = _included_freight_guidance(**provenance)
+    if omit_manual:
+        guidance.pop("manual", None)
+    context = _included_freight_context(guidance)
+    content = _compose_paired_reply_quote_content({}, context)
+    assert "| Additional freight | 0.00 USD |" in content
+    assert _INCLUDED_FREIGHT_SENTENCE in content
+
+
+def test_plain_zero_freight_without_included_decision_keeps_default_wording():
+    context = _included_freight_context(include_guidance=False)
+    content = _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "| Freight | 0.00 USD |" in content
+    assert "| Additional freight |" not in content
+    assert _INCLUDED_FREIGHT_SENTENCE not in content
+    assert _INCLUDED_FREIGHT_SENTENCE not in body
+
+
+@pytest.mark.parametrize("overrides", [
+    {"decision": "separate"},
+    {"decision": "excluded"},
+    {"decision": "included ", "actor": ""},
+    {"actor": ""},
+    {"question_id": ""},
+    {"amount_added": "1.00"},
+    {"amount_added": "NaN"},
+    {"original_amount": "54.99"},
+    {"amount": "56.00"},
+    {"original_amount": "0.00", "amount": "0.00"},
+    {"original_amount": "-55.00", "amount": "-55.00"},
+    {"amount": "55.00 USD"},
+    {"currency": "EUR"},
+    {"freight_status": "separate"},
+    {"manual": "yes"},
+    {"manual": True, "lesson_id": "lesson-1", "lesson_revision": "1"},
+])
+def test_included_freight_ignores_nonmatching_guidance(overrides):
+    baseline = _included_freight_context(include_guidance=False)
+    baseline_content = _compose_paired_reply_quote_content({}, baseline)
+    baseline_body = _compose_reply_total_body(_reply_inputs(), baseline)
+    context = _included_freight_context(
+        _included_freight_guidance(**overrides))
+    content = _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert content == baseline_content
+    assert body == baseline_body
+    assert "| Freight | 0.00 USD |" in content
+    assert "| Additional freight |" not in content
+    assert _INCLUDED_FREIGHT_SENTENCE not in content
+    assert _INCLUDED_FREIGHT_SENTENCE not in body
+
+
+@pytest.mark.parametrize("field", [
+    "decision", "actor", "question_id", "amount_added",
+    "original_amount", "amount", "currency", "manual",
+])
+def test_included_freight_guidance_requires_each_verified_field(field):
+    guidance = _included_freight_guidance()
+    guidance.pop(field)
+    context = _included_freight_context(guidance)
+    content = _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "| Freight | 0.00 USD |" in content
+    assert "| Additional freight |" not in content
+    assert _INCLUDED_FREIGHT_SENTENCE not in content
+    assert _INCLUDED_FREIGHT_SENTENCE not in body
+
+
+def test_included_freight_guidance_does_not_override_nonzero_freight():
+    context = _included_freight_context()
+    context["previous_results"]["calculate"]["calculation_receipt"]["freight"] = "8.40"
+    context["previous_results"]["calculate"]["calculation_receipt"]["tax"] = {
+        "basis": "amount", "amount": "100.00"}
+    content = _compose_paired_reply_quote_content({}, context)
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "| Freight | 8.40 USD |" in content
+    assert "| Additional freight |" not in content
+    assert _INCLUDED_FREIGHT_SENTENCE not in content
+    assert _INCLUDED_FREIGHT_SENTENCE not in body
 
 
 def test_reply_body_accepts_gross_margin_selling_subtotal():
