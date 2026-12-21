@@ -7541,6 +7541,99 @@ test("mentor replenishment quantity sends output unit without freight currency a
     .not.toHaveProperty("output_unit");
 });
 
+function reviewedFormulaDetail() {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.can_review_formula = true;
+  reviewed.task_version = 7;
+  reviewed.assignment.steps[0].formula_proof = {
+    cell: "Rates!R4", formula: "=$B$2*M4", computation: "99.0",
+    cached_value: "", workbook_revision: "revision-1",
+    dependencies: [{ sheet: "Rates", cell: "M4", role: "input", value: "165" }],
+  };
+  return reviewed;
+}
+
+async function submitFormulaGuidanceResponse(response: Record<string, any>) {
+  (getAssignment as jest.Mock).mockResolvedValue(reviewedFormulaDetail());
+  (approveFormulaGuidance as jest.Mock).mockResolvedValue(response);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const form = await screen.findByTestId("assignment-formula-guidance-doc");
+  fireEvent.click(within(form).getByText("Mentor formula approval"));
+  for (const [label, value] of [
+    ["Task label", "quote"], ["Item category", "machinery"],
+    ["Measurement unit", "lb"], ["Exclusive maximum", "500"],
+    ["Output currency", "CAD"],
+  ]) {
+    fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+  }
+  const approve = within(form).getByRole("button", { name: "Approve formula guidance" });
+  fireEvent.click(approve);
+  await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(approve).toBeEnabled());
+  return screen.findByTestId("assignment-notice");
+}
+
+async function expectNoticeSurvivesRefresh() {
+  const notice = screen.getByTestId("assignment-notice");
+  const text = notice.textContent;
+  const before = (getAssignment as jest.Mock).mock.calls.length;
+  fireEvent.click(screen.getByLabelText("Refresh assignments"));
+  await waitFor(() =>
+    expect((getAssignment as jest.Mock).mock.calls.length).toBeGreaterThan(before)
+  );
+  expect(screen.getByTestId("assignment-notice").textContent).toBe(text);
+}
+
+test("formula guidance refusal says saved but not applied without echoing server content", async () => {
+  const notice = await submitFormulaGuidanceResponse({
+    status: "ok",
+    follow_through: {
+      status: "refused",
+      reason: "server_reason_secret",
+      message: "server_message_secret",
+    },
+  });
+  expect(notice).toHaveTextContent("Formula guidance saved. Atom could not apply it to this quote.");
+  expect(notice).toHaveTextContent(/freight still needs review/i);
+  expect(notice).toHaveTextContent(/lesson scope and approved currency/i);
+  expect(notice.textContent).not.toMatch(/server_(reason|message)_secret/);
+  await expectNoticeSurvivesRefresh();
+});
+
+test("formula guidance resolution says applied to freight and checks remaining questions", async () => {
+  const notice = await submitFormulaGuidanceResponse({
+    status: "ok",
+    follow_through: {
+      status: "resolved",
+      message: "server_message_secret",
+    },
+  });
+  expect(notice).toHaveTextContent(/applied to freight/i);
+  expect(notice).toHaveTextContent(/remaining questions/i);
+  expect(notice).not.toHaveTextContent(/could not apply/);
+  expect(notice.textContent).not.toContain("server_message_secret");
+  await expectNoticeSurvivesRefresh();
+});
+
+test.each(["top-level", "follow_through"] as const)(
+  "formula guidance continuation_error asks to check assignment with no automatic retry (%s)",
+  async (location) => {
+    const raw = { message: "server_continuation_secret", retry: true };
+    const notice = await submitFormulaGuidanceResponse({
+      status: "ok",
+      follow_through: {
+        status: "resolved",
+        ...(location === "follow_through" ? { continuation_error: raw } : {}),
+      },
+      ...(location === "top-level" ? { continuation_error: raw } : {}),
+    });
+    expect(notice).toHaveTextContent(/check the assignment before continuing/i);
+    expect(notice).toHaveTextContent(/no automatic retry/i);
+    expect(notice.textContent).not.toContain("server_continuation_secret");
+    await expectNoticeSurvivesRefresh();
+  }
+);
+
 test("quote launch pins the exact WorkDrive formula cell and supplied scope", async () => {
   const source = {
     dataset_name: "rates", sheet: "Rates", kind: "workbook", file_name: "Rates.xlsx",
