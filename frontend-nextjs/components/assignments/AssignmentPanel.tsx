@@ -1550,6 +1550,59 @@ function FormulaGuidanceControl({
   );
 }
 
+type QuoteComponentOverlapDetails = {
+  itemId: string;
+  priceCell: string;
+  freightCell: string;
+  currency: string;
+  amount: string;
+  priceStatus: "dependent" | "same_cell" | "unresolved";
+};
+
+function quoteComponentOverlapDetails(
+  value: unknown,
+): QuoteComponentOverlapDetails | null {
+  const raw = recordValue(value);
+  if (!raw) return null;
+  const itemId = textValue(raw.item_id);
+  const priceCell = textValue(raw.price_cell);
+  const freightCell = textValue(raw.freight_cell);
+  const currency = textValue(raw.currency);
+  const amount = textValue(raw.amount);
+  const priceStatus = textValue(raw.price_status);
+  if (
+    !itemId ||
+    !priceCell ||
+    !freightCell ||
+    !currency ||
+    !isThreeLetterCurrency(currency) ||
+    !amount ||
+    !isPlainNonNegativeAmount(amount)
+  ) {
+    return null;
+  }
+  if (
+    priceStatus !== "dependent" &&
+    priceStatus !== "same_cell" &&
+    priceStatus !== "unresolved"
+  ) {
+    return null;
+  }
+  return { itemId, priceCell, freightCell, currency, amount, priceStatus };
+}
+
+function overlapPriceStatusReason(
+  priceStatus: QuoteComponentOverlapDetails["priceStatus"],
+): string {
+  if (priceStatus === "dependent") {
+    return "The price formula already uses this freight estimate. Adding it again could count freight twice.";
+  }
+  if (priceStatus === "same_cell") {
+    return "The price and freight point to the same cell. Check the source before choosing.";
+  }
+  return "Atom could not verify whether the price includes freight. Check the source before choosing.";
+}
+
 export function AssignmentPanel({
   className = "",
   agentId = null,
@@ -5935,6 +5988,95 @@ export function AssignmentPanel({
                 const overlapChoiceGap =
                   gap?.inputs?.answer_contract ===
                   "guided_quote_component_overlap_choice_v1";
+                const overlapDetails = overlapChoiceGap
+                  ? quoteComponentOverlapDetails(
+                      gap?.inputs?.quote_component_overlap
+                    )
+                  : null;
+                if (overlapDetails) {
+                  const headingId =
+                    `assignment-overlap-choice-heading-${gap.question_id}`;
+                  return (
+                    <div
+                      key={gap.question_id}
+                      id={`assignment-question-${gap.question_id}`}
+                      tabIndex={-1}
+                      className="min-w-0 max-w-full"
+                    >
+                      <section
+                        aria-labelledby={headingId}
+                        className="min-w-0 max-w-full space-y-2 overflow-hidden rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+                        data-testid="assignment-overlap-choice-card"
+                      >
+                        <h3
+                          id={headingId}
+                          className="break-words text-sm font-semibold [overflow-wrap:anywhere]"
+                        >
+                          Does the price include freight?
+                        </h3>
+                        <p className="break-words [overflow-wrap:anywhere]">
+                          {overlapPriceStatusReason(overlapDetails.priceStatus)}
+                        </p>
+                        <dl className="grid min-w-0 grid-cols-[auto,minmax(0,1fr)] gap-x-3 gap-y-1">
+                          <dt className="font-medium">Item</dt>
+                          <dd className="min-w-0 break-all font-mono [overflow-wrap:anywhere]">
+                            {overlapDetails.itemId}
+                          </dd>
+                          <dt className="font-medium">Price cell</dt>
+                          <dd className="min-w-0 break-all font-mono [overflow-wrap:anywhere]">
+                            {overlapDetails.priceCell}
+                          </dd>
+                          <dt className="font-medium">Freight cell</dt>
+                          <dd className="min-w-0 break-all font-mono [overflow-wrap:anywhere]">
+                            {overlapDetails.freightCell}
+                          </dd>
+                          <dt className="font-medium">Freight</dt>
+                          <dd className="min-w-0 break-all font-mono [overflow-wrap:anywhere]">
+                            {`${overlapDetails.currency} ${overlapDetails.amount}`}
+                          </dd>
+                        </dl>
+                        <ul className="list-disc space-y-1 pl-5">
+                          <li>Included adds nothing.</li>
+                          <li>{`Separate adds ${overlapDetails.currency} ${overlapDetails.amount}.`}</li>
+                        </ul>
+                        <p className="break-words text-amber-800 dark:text-amber-200 [overflow-wrap:anywhere]">
+                          This applies only to this quote. Leave it unanswered
+                          to keep the quote on hold.
+                        </p>
+                        <div
+                          className="flex min-w-0 max-w-full flex-wrap gap-2"
+                          role="group"
+                          aria-label="Freight treatment choice"
+                        >
+                          {(["included", "separate"] as const).map((choice) => (
+                            <Button
+                              key={choice}
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="min-h-[44px] min-w-[44px] max-w-full whitespace-normal border-amber-400 bg-white px-4 text-sm text-amber-900 hover:bg-amber-100 dark:border-amber-600 dark:bg-amber-950/30 dark:text-amber-100 dark:hover:bg-amber-900/50"
+                              disabled={busy}
+                              data-testid={`assignment-overlap-choice-${choice}`}
+                              onClick={() =>
+                                act(
+                                  () =>
+                                    resolveAssignmentGap(
+                                      detail.run_id,
+                                      gap.question_id,
+                                      choice
+                                    ),
+                                  detail.run_id
+                                )
+                              }
+                            >
+                              {choice === "included" ? "Included" : "Separate"}
+                            </Button>
+                          ))}
+                        </div>
+                      </section>
+                    </div>
+                  );
+                }
                 const discount = gap?.inputs?.quote_discount;
                 const scopeDateGap =
                   discount?.mode === "scope" &&
