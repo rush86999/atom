@@ -184,6 +184,141 @@ def load_blueprint(
     return _public_view(workflow, configuration)
 
 
+def _has_typed_classifier(compiled: Dict[str, Any]) -> bool:
+    return any(
+        isinstance(step, dict) and step.get("step_type") == "ai_classify_text"
+        for step in compiled.get("steps") or []
+    )
+
+
+def project_qualified_classifier_graph(
+    view: Dict[str, Any], *, event_binding: Optional[Dict[str, Any]] = None,
+    event_scope: Optional[Dict[str, str]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Map a verified canonical plan to the existing runner's graph."""
+    if not _has_typed_classifier(view):
+        return None
+
+    from core.workflow_engine import _validate_classify_text_categories
+
+    steps = view["steps"]
+    if not isinstance(steps, list) or not all(isinstance(step, dict) for step in steps):
+        raise ValueError("qualified classifier steps must be objects")
+    if not isinstance(view.get("workflow_id"), str) or not view["workflow_id"]:
+        raise ValueError("qualified classifier requires a workflow ID")
+    classifier = steps[-1]
+    step_id = classifier.get("step_id")
+    if (
+        classifier.get("step_type") != "ai_classify_text"
+        or not isinstance(step_id, str)
+        or not step_id
+        or classifier.get("next_steps") != []
+    ):
+        raise ValueError("typed classifier must be the final step")
+
+    event_material = {}
+    text = "${input.message}"
+    if view.get("execution_mode") == "recurring_automation":
+        trigger = steps[0]
+        trigger_params = trigger.get("parameters") or {}
+        if (
+            len(steps) != 2
+            or trigger.get("step_type") != "trigger"
+            or trigger.get("step_id") != view.get("start_step")
+            or trigger.get("next_steps") != [step_id]
+            or not isinstance(trigger_params, dict)
+        ):
+            raise ValueError("recurring classifier requires one preceding trigger")
+        schedule = trigger_params.get("schedule")
+        if event_binding is not None:
+            event_material, text = _project_classifier_event(
+                view, trigger, step_id, event_binding, event_scope)
+        elif not any(
+            isinstance(value, str) and value.strip() for value in (
+                schedule, trigger_params.get("trigger_event"),
+            )
+        ):
+            raise ValueError("recurring classifier requires a schedule or event")
+    elif (
+        view.get("execution_mode") != "one_off"
+        or len(steps) != 1
+        or view.get("start_step") != step_id
+        or event_binding is not None
+    ):
+        raise ValueError("one-off classifier requires one start step")
+
+    params = classifier.get("parameters")
+    if not isinstance(params, dict) or set(params) != {
+        "service", "action", "require_qualified_model", "categories",
+    }:
+        raise ValueError("malformed typed classifier parameters")
+    if (
+        params["service"] != "ai" or params["action"] != "classify_text"
+        or params["require_qualified_model"] is not True
+        or not isinstance(params["categories"], list)
+    ):
+        raise ValueError("malformed classifier action contract")
+    categories, error = _validate_classify_text_categories(params["categories"])
+    if error:
+        raise ValueError("invalid classifier categories")
+
+    nodes = event_material.pop("nodes", [])
+    nodes.append({
+        "id": step_id, "type": "action", "title": classifier.get("description") or step_id,
+        "config": {
+            "service": "ai", "action": "classify_text", "require_qualified_model": True,
+            "parameters": {"text": text, "categories": categories},
+        },
+    })
+    return {
+        "id": view["workflow_id"],
+        "name": view.get("architecture_name") or "Generated classifier",
+        "canonical_definition_digest": view.get("definition_digest"),
+        "nodes": nodes,
+        "connections": [],
+        **event_material,
+    }
+
+
+def _project_classifier_event(view, trigger, classifier_id, binding, scope):
+    """Project only a source binding confirmed by the server."""
+    import re
+
+    if not isinstance(binding, dict) or not isinstance(scope, dict):
+        raise ValueError("approved event binding and scope are required")
+    if (
+        binding.get("owner_id") != scope.get("user_id")
+        or binding.get("tenant_id") != scope.get("tenant_id")
+        or binding.get("workspace_id") != scope.get("workspace_id")
+        or binding.get("definition_digest") != view.get("definition_digest")
+        or not view.get("definition_digest")
+        or trigger["parameters"].get("schedule")
+        or binding.get("event_type") != trigger["parameters"].get("trigger_event")
+        or type(binding.get("enabled")) is not bool
+    ):
+        raise ValueError("event binding differs from the canonical plan")
+    for key in ("owner_id", "workspace_id", "tenant_id", "source", "connection_id", "event_type"):
+        if not isinstance(binding.get(key), str) or not binding[key].strip():
+            raise ValueError("event binding is incomplete")
+    text_field = binding.get("text_field")
+    if not isinstance(text_field, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", text_field):
+        raise ValueError("event text must be one payload field")
+
+    trigger_id = trigger["step_id"]
+    subscription = {key: binding[key] for key in ("connection_id", "source", "event_type", "enabled")}
+    return {
+        "event_binding_version": 1, "created_by": binding["owner_id"],
+        "tenant_id": binding["tenant_id"], "workspace_id": binding["workspace_id"],
+        "enabled": binding["enabled"],
+        "nodes": [{
+            "id": trigger_id, "type": "trigger",
+            "config": {"event_subscription": subscription},
+        }],
+        "connections": [{"id": f"{trigger_id}->{classifier_id}", "source": trigger_id, "target": classifier_id}],
+        "event_subscriptions": [{"id": trigger_id, **subscription}],
+    }, f"${{input.event.payload.{text_field}}}"
+
+
 def register_compiled_workflow(compiled: Dict[str, Any]) -> bool:
     """Register a manual-execution definition without activating triggers.
 
@@ -191,6 +326,8 @@ def register_compiled_workflow(compiled: Dict[str, Any]) -> bool:
     orchestrator entry intentionally carries no triggers, so generating a
     recurring blueprint cannot activate it.
     """
+    if _has_typed_classifier(compiled):
+        return False
     if not compiled.get("execution_ready", True):
         logger.info(
             "workflow blueprint %s is a reviewable design but is not "

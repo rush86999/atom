@@ -89,7 +89,11 @@ async def _validate_definition(
     deployment = definition.get("deployment")
     if isinstance(deployment, dict) and deployment.get(
             "canonical_workflow_id"):
-        from core.workflow_blueprint_service import load_blueprint
+        from core.workflow_blueprint_service import (
+            _has_typed_classifier,
+            load_blueprint,
+            project_qualified_classifier_graph,
+        )
 
         scope = workflow_endpoints._caller_scope(actor)
         view = load_blueprint(
@@ -124,7 +128,20 @@ async def _validate_definition(
                 FAILURE_EXECUTION_BLOCKED,
                 list(view.get("execution_blockers") or []),
             )
-        steps = list(view.get("steps") or [])
+        if _has_typed_classifier(view):
+            binding = workflow.get("generated_event_binding")
+            if not isinstance(binding, dict) or binding.get("enabled") is not True:
+                raise _PermanentRefusal(FAILURE_EXECUTION_BLOCKED, "generated event binding is inactive")
+            try:
+                projected = project_qualified_classifier_graph(view, event_binding=binding, event_scope=scope)
+            except ValueError as exc:
+                raise _PermanentRefusal(FAILURE_WORKFLOW_CHANGED, "generated event binding changed") from exc
+            keys = ("id", "canonical_definition_digest", "event_binding_version", "enabled",
+                    "created_by", "tenant_id", "workspace_id", "nodes", "connections", "event_subscriptions")
+            if projected is None or any(projected.get(key) != workflow.get(key) for key in keys):
+                raise _PermanentRefusal(FAILURE_WORKFLOW_CHANGED, "generated event graph changed")
+        else:
+            steps = list(view.get("steps") or [])
     elif definition.get("_template_catalog"):
         from core.workflow_template_preflight import preflight_template_steps
 

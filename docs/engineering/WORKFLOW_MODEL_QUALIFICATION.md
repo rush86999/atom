@@ -11,12 +11,18 @@ Use the execution ID from the paused review and the authorized provider’s conc
 ```bash
 cd backend
 python -m core.workflow_qualification_campaign_command \
-  --execution-id <paused-execution-id> \
-  --provider <provider-id> --model <model-id> \
-  --expected-build <concrete-served-build> \
-  --dataset <local-json-file> --campaign-id <stable-campaign-id>
+  --execution-id '<paused-execution-id>' \
+  --provider '<provider-id>' --model '<model-id>' \
+  --expected-build '<concrete-served-build>' \
+  --dataset '<local-json-file>' --campaign-id '<stable-campaign-id>'
 ```
 
 Append `--execute` when the preview matches the intended run. The command makes at most one attempt per case, uses the same classifier prompt as the workflow, and checks that the saved target, profile, and provider policy still match. It leaves the workflow paused. After evidence is issued, the original reviewer can select **Check again** in Approvals.
 
 The campaign ID enables exact replay without another set of model calls. An interrupted campaign can remain reserved for operator investigation. Successful passing evidence from this command expires after one day. Use synthetic cases or material that the provider is authorized to receive.
+
+## Run a generated classifier
+
+A generated design can use a single qualified text classifier on its own or after one scheduled or connected event trigger. Review and deploy the design before running it. Supply input as a JSON object with a non-empty `message` string. Scheduled runs use the message supplied with the schedule. Generation and deployment do not start a run. Open a deployed event design and select a connection and its matching event. Enter one source text field and select **Enable event**. Only future matching events are admitted. **Disable event** stops new event runs. You can still run the deployed workflow manually.
+
+A generated run pauses for evidence and appears in Approvals like a classifier saved in Workflow Builder. Preview the campaign using that execution ID. If the deployment changes while a reviewer is waiting, use the new deployment and its current qualification evidence.

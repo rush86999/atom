@@ -168,7 +168,7 @@ class WorkflowScheduler:
         """
         from core.database import get_db_session
         from core.workflow_blueprint_service import (
-            load_blueprint, register_compiled_workflow,
+            load_blueprint, project_qualified_classifier_graph, register_compiled_workflow,
         )
         from core.workflow_endpoints import (
             _compiled_from_view, _recompute_definition_digest,
@@ -207,6 +207,31 @@ class WorkflowScheduler:
             logger.warning(
                 "Skipping scheduled critical generated workflow %s "
                 "(schedule not authorized for WORKFLOW_MANAGE)", workflow_id)
+            return
+        try:
+            graph = project_qualified_classifier_graph(view)
+        except ValueError:
+            logger.warning("Scheduled classifier %s has a malformed definition", workflow_id)
+            return
+        if graph is not None:
+            message = (input_data or {}).get("message")
+            if not isinstance(message, str) or not message.strip():
+                logger.warning("Scheduled classifier %s needs a text message", workflow_id)
+                return
+            from core.rbac_service import Permission, RBACService
+            from core.workflow_endpoints import _current_read_actor
+            from core.workflow_engine import get_workflow_engine
+
+            scope = {
+                "tenant_id": tenant_id, "workspace_id": workspace_id,
+                "user_id": str(actor_user_id or ""),
+            }
+            with get_db_session() as db:
+                actor = _current_read_actor(db, scope) if actor_user_id else None
+                if actor is None or not RBACService.check_permission(actor, Permission.WORKFLOW_RUN):
+                    logger.warning("Scheduled classifier %s has no current run authority", workflow_id)
+                    return
+            await get_workflow_engine().start_workflow(graph, input_data, scope=scope)
             return
         if not register_compiled_workflow(_compiled_from_view(view)):
             logger.warning(
