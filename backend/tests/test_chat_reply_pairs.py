@@ -245,3 +245,37 @@ def test_registered_local_backup_does_not_change_primary_route():
 
     assert primary == ("provider-a", "model-a")
     assert fallbacks == [("local_ws", "local-model")]
+
+
+def test_accepted_reply_route_returns_stripped_provider_and_model_after_correction():
+    from integrations.chat_orchestrator import _accepted_reply_route
+
+    replies = [
+        {"provider": "anthropic", "model": "claude-sonnet-4"},
+        {"provider": "  openai  ", "model": "  gpt-5  "},
+        {"provider": "\tgoogle\n", "model": " gemini-2.5-pro "},
+    ]
+    for reply in replies:
+        assert _accepted_reply_route(reply) == (
+            reply["provider"].strip(),
+            reply["model"].strip(),
+        )
+
+
+def test_accepted_reply_route_rejects_invalid_or_requested_only_replies_after_correction():
+    from integrations.chat_orchestrator import _accepted_reply_route
+
+    planned_model = "planned-fallback-model"
+    invalid_replies = [
+        {"provider": "openai"},
+        {"model": "gpt-5"},
+        {"provider": "   ", "model": "gpt-5"},
+        {"provider": "openai", "model": "\t\n"},
+        {"provider": 123, "model": "gpt-5"},
+        {"provider": "openai", "model": None},
+        {"requested_provider": "openai", "requested_model": planned_model},
+        "provider=openai&model=gpt-5",
+        None,
+    ]
+    for reply in invalid_replies:
+        assert _accepted_reply_route(reply) == (None, None)

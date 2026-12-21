@@ -436,9 +436,13 @@ def test_stream_paid_substitution_gets_own_route_intent(
             {"raise": _insufficient_balance_error()},
             {"chunks": [_visible("PAID")]},
         ], calls)})
+    reasoning_sink = {}
     text = "".join(_stream(
-        handler, "deepseek-v4-flash-free", "opencode-go"))
+        handler, "deepseek-v4-flash-free", "opencode-go",
+        reasoning_sink=reasoning_sink))
     assert text == "PAID"
+    assert reasoning_sink.get("served_route") == (
+        "opencode-go", "deepseek-v4-flash"), reasoning_sink
     assert [c[1] for c in calls] == [
         "deepseek-v4-flash-free", "deepseek-v4-flash"], calls
     rows = _attempt_rows(host)
@@ -482,10 +486,14 @@ def test_stream_route_hop_has_unique_attempts_same_request(
             "deepseek": _StreamClient(
                 "deepseek", [{"chunks": [_visible("ROUTE")]}], calls),
         })
+    reasoning_sink = {}
     text = "".join(_stream(
         handler, "gpt-4o", "openai",
-        fallback_routes=[("deepseek", "deepseek-chat")]))
+        fallback_routes=[("deepseek", "deepseek-chat")],
+        reasoning_sink=reasoning_sink))
     assert text == "ROUTE"
+    assert reasoning_sink.get("served_route") == (
+        "deepseek", "deepseek-chat"), reasoning_sink
     assert len(calls) == 2
     rows = _attempt_rows(host)
     assert len(rows) == 2, [r.attempt_id for r in rows]
