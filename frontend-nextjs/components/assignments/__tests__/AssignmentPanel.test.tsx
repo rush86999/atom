@@ -5885,6 +5885,72 @@ test("legacy running assignment stopped by the work limit shows Stopped, keeps h
   expect(recheckAssignmentRead).not.toHaveBeenCalled();
 });
 
+test("legacy stopped assignment with a single generic failed retrieve receipt shows read history without arithmetic", async () => {
+  const stopped = JSON.parse(JSON.stringify(detail));
+  stopped.assignment.status = "running";
+  stopped.assignment.steps = [{
+    ...stopped.assignment.steps[0],
+    step_id: "review",
+    title: "Read supplier records",
+    status: "failed",
+    effect: "read_only",
+    adapter: "action.registry",
+    operation_type: "retrieve",
+    failure: { reason: "assignment_budget_exhausted" },
+  }];
+  delete stopped.assignment.steps[0].operation_id;
+  stopped.operations = [
+    { step_id: "review", type: "retrieve", operation_id: "attempt-generic", status: "failed" },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(stopped);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+  expect(within(panel).getByTestId("assignment-detail-status")).toHaveTextContent(/^Stopped$/);
+  expect(within(panel).getByTestId("assignment-stopped-notice")).toHaveTextContent(
+    "The work limit was reached before this read could start. Read history shows earlier attempts only. Start a new assignment to check the records again.",
+  );
+
+  const summary = within(panel).getByText(/Read history \(1\)/);
+  const history = summary.closest("details")!;
+  expect(history).not.toHaveAttribute("open");
+  await userEvent.setup().click(summary);
+  expect(within(history).getByText("attempt-generic")).toBeVisible();
+  expect(within(history).getByText("Failed")).toBeVisible();
+  expect(within(history).queryByText(/Source arithmetic/)).toBeNull();
+});
+
+test("legacy stopped assignment without a matching failed retrieve receipt omits the read history promise", async () => {
+  const stopped = JSON.parse(JSON.stringify(detail));
+  stopped.assignment.status = "running";
+  stopped.assignment.steps = [{
+    ...stopped.assignment.steps[0],
+    step_id: "review",
+    title: "Read supplier records",
+    status: "failed",
+    effect: "read_only",
+    adapter: "action.registry",
+    operation_type: "retrieve",
+    failure: { reason: "assignment_budget_exhausted" },
+  }];
+  delete stopped.assignment.steps[0].operation_id;
+  stopped.operations = [
+    { step_id: "review", type: "retrieve", operation_id: "attempt-applied", status: "applied" },
+    { step_id: "other", type: "retrieve", operation_id: "attempt-unrelated", status: "failed" },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(stopped);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+  expect(within(panel).getByTestId("assignment-detail-status")).toHaveTextContent(/^Stopped$/);
+  const notice = within(panel).getByTestId("assignment-stopped-notice");
+  expect(notice).toHaveTextContent(
+    "The work limit was reached before this read could start. Start a new assignment to check the records again.",
+  );
+  expect(notice).not.toHaveTextContent(/Read history shows earlier attempts only/);
+  expect(within(panel).queryByText(/Read history/)).not.toBeInTheDocument();
+});
+
 test("running assignment with a failed budget-exhausted read plus another running step keeps running status and controls", async () => {
   const running = JSON.parse(JSON.stringify(detail));
   running.assignment.status = "running";
