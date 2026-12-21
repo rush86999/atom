@@ -7608,6 +7608,129 @@ test("the resulting quote identifies the saved mentor guidance", async () => {
   expect(within(result).getByText(/revision-1/)).toBeVisible();
 });
 
+test("freight receipt shows overlap guidance including a zero extra charge", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  const step = reviewed.assignment.steps[0];
+  step.status = "applied";
+  step.result_value = "159.00";
+  step.result_unit = "USD";
+  step.reviewed_freight = {
+    amount: "99.00",
+    currency: "USD",
+    lesson_id: "mentor-lesson-1",
+    lesson_revision: "1",
+    source_step_id: "source-1",
+    resource_id: "workbook-1",
+    workbook_revision: "revision-1",
+    freight_status: "estimate",
+    decision: "included",
+    actor: "reviewer-1",
+    question_id: "q-overlap",
+    price_cell: "Prices!B7",
+    freight_cell: "Shipping!C2",
+    original_amount: "99.00",
+    amount_added: "0.00",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const audit = within(result).getByTestId(
+    "assignment-freight-guidance-doc");
+  const summary = within(audit).getByText(/freight guidance/i);
+  expect(summary).toHaveTextContent("99.00 USD");
+  expect(summary).toHaveTextContent("Estimated freight");
+  expect(summary).toHaveTextContent("Extra charged");
+  expect(summary).toHaveTextContent("0.00 USD");
+  fireEvent.click(summary);
+  expect(within(audit).getByText("Decision")).toBeVisible();
+  expect(within(audit).getByText("included")).toBeVisible();
+  expect(within(audit).getByText("Actor")).toBeVisible();
+  expect(within(audit).getByText("reviewer-1")).toBeVisible();
+  expect(within(audit).getByText("q-overlap")).toBeVisible();
+  expect(within(audit).getByText("Price cell")).toBeVisible();
+  expect(within(audit).getByText("Prices!B7")).toBeVisible();
+  expect(within(audit).getByText("Freight cell")).toBeVisible();
+  expect(within(audit).getByText("Shipping!C2")).toBeVisible();
+  expect(within(audit).getByText("Original amount")).toBeVisible();
+  expect(within(audit).getByText("Extra charged", {
+    selector: "dt",
+  })).toBeVisible();
+  expect(within(audit).getByText("0.00")).toBeVisible();
+});
+
+test("legacy freight receipt keeps its compact summary without overlap fields", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  const step = reviewed.assignment.steps[0];
+  step.status = "applied";
+  step.result_value = "159.00";
+  step.result_unit = "USD";
+  step.reviewed_freight = {
+    amount: "99.00",
+    currency: "USD",
+    lesson_id: "mentor-lesson-1",
+    lesson_revision: "1",
+    source_step_id: "source-1",
+    resource_id: "workbook-1",
+    workbook_revision: "revision-1",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const audit = within(result).getByTestId(
+    "assignment-freight-guidance-doc");
+  const summary = within(audit).getByText(/freight guidance/i);
+  expect(summary).toHaveTextContent("99.00 USD");
+  expect(summary).not.toHaveTextContent("Extra charged");
+  fireEvent.click(summary);
+  expect(within(audit).queryByText("Decision")).not.toBeInTheDocument();
+  expect(within(audit).queryByText("Actor")).not.toBeInTheDocument();
+  expect(within(audit).getByText(/mentor-lesson-1/)).toBeVisible();
+});
+
+test.each([
+  ["included", "Included"],
+  ["separate", "Separate"],
+] as const)(
+  "overlap choice sends exact %s without preselecting or autosubmitting",
+  async (answer, label) => {
+    const gapped = JSON.parse(JSON.stringify(detail));
+    gapped.open_gaps = [{
+      question_id: "q-1",
+      question: "Is freight included in the item price or charged separately?",
+      reason: "quote component overlap",
+      inputs: {
+        answer_contract: "guided_quote_component_overlap_choice_v1",
+      },
+    }];
+    (getAssignment as jest.Mock).mockResolvedValue(gapped);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+    await screen.findByText(
+      "Is freight included in the item price or charged separately?");
+    const gap = document.getElementById(
+      "assignment-question-q-1") as HTMLElement;
+    expect(gap).not.toBeNull();
+    expect(within(gap).queryByLabelText("Gap answer"))
+      .not.toBeInTheDocument();
+    const group = within(gap).getByRole("group", {
+      name: /freight treatment choice/i,
+    });
+    const included = within(group).getByRole("button", {
+      name: "Included",
+    });
+    const separate = within(group).getByRole("button", {
+      name: "Separate",
+    });
+    expect(included).not.toHaveAttribute("aria-pressed", "true");
+    expect(separate).not.toHaveAttribute("aria-pressed", "true");
+    expect(resolveAssignmentGap).not.toHaveBeenCalled();
+    fireEvent.click(label === "Included" ? included : separate);
+    await waitFor(() => expect(resolveAssignmentGap).toHaveBeenCalledWith(
+      "run-1", "q-1", answer,
+    ));
+    expect(resolveAssignmentGap).toHaveBeenCalledTimes(1);
+  },
+);
+
 type GuidanceTestProofStep = {
   step_id: string;
   status?: string;

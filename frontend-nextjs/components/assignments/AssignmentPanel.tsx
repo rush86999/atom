@@ -973,12 +973,34 @@ function FreightGuidanceAudit({
   freight?: AssignmentStep["reviewed_freight"];
   steps?: AssignmentStep[];
 }) {
-  if (!freight || Object.values(freight).some(
-    (value) => typeof value !== "string" || !value.trim()
-  )) return null;
+  if (!freight) return null;
+  const required = [
+    freight.amount,
+    freight.currency,
+    freight.lesson_id,
+    freight.lesson_revision,
+    freight.source_step_id,
+    freight.resource_id,
+    freight.workbook_revision,
+  ];
+  if (required.some((value) => typeof value !== "string" || !value.trim())) {
+    return null;
+  }
+  const optionalText = (value: unknown): string | null => {
+    if (typeof value === "string") return value.trim() ? value : null;
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+    return null;
+  };
+  const decision = optionalText(freight.decision);
+  const actor = optionalText(freight.actor);
+  const questionId = optionalText(freight.question_id);
+  const priceCell = optionalText(freight.price_cell);
+  const freightCell = optionalText(freight.freight_cell);
+  const originalAmount = optionalText(freight.original_amount);
+  const amountAdded = optionalText(freight.amount_added);
   return (
     <details
-      className="ml-1 mt-0.5 inline-block text-[10px] text-muted-foreground"
+      className="ml-1 mt-0.5 inline-block max-w-full text-[10px] text-muted-foreground"
       data-testid={`assignment-freight-guidance-${stepId}`}
       aria-label="Applied freight guidance"
     >
@@ -988,8 +1010,30 @@ function FreightGuidanceAudit({
         {freight.freight_status === "estimate" && (
           <>{" "}· Estimated freight</>
         )}
+        {amountAdded !== null && (
+          <>{" "}· Extra charged{" "}
+            <span className="font-mono">{amountAdded} {freight.currency}</span>
+          </>
+        )}
       </summary>
       <dl className="mt-0.5 grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[auto,minmax(0,1fr)]">
+        {decision ? <EvidenceField label="Decision" value={decision} /> : null}
+        {actor ? <EvidenceField label="Actor" value={actor} /> : null}
+        {questionId ? (
+          <EvidenceField label="Question" value={questionId} />
+        ) : null}
+        {priceCell ? (
+          <EvidenceField label="Price cell" value={priceCell} />
+        ) : null}
+        {freightCell ? (
+          <EvidenceField label="Freight cell" value={freightCell} />
+        ) : null}
+        {originalAmount ? (
+          <EvidenceField label="Original amount" value={originalAmount} />
+        ) : null}
+        {amountAdded !== null ? (
+          <EvidenceField label="Extra charged" value={amountAdded} />
+        ) : null}
         <EvidenceField label="Lesson"
           value={`${freight.lesson_id} · revision ${freight.lesson_revision}`} />
         <EvidenceField label="Workbook revision" value={freight.workbook_revision} />
@@ -5888,6 +5932,9 @@ export function AssignmentPanel({
                   ? mapping.candidates
                   : [];
                 const pinnedPriceGap = isVerifiedPriceLookupGap(gap);
+                const overlapChoiceGap =
+                  gap?.inputs?.answer_contract ===
+                  "guided_quote_component_overlap_choice_v1";
                 const discount = gap?.inputs?.quote_discount;
                 const scopeDateGap =
                   discount?.mode === "scope" &&
@@ -6044,7 +6091,44 @@ export function AssignmentPanel({
                       replySourceBound={gap.verified_reply_source_bound}
                     />
                   ) : null}
-                  {pinnedPriceGap ? null : mapping && candidates.length ? (
+                  {pinnedPriceGap ? null : overlapChoiceGap ? (
+                    <div
+                      className="mt-2 space-y-1"
+                      role="group"
+                      aria-label="Freight treatment choice"
+                    >
+                      <p className="text-[10px] text-muted-foreground">
+                        Is freight already included in the item price, or
+                        charged separately?
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {(["included", "separate"] as const).map((choice) => (
+                          <Button
+                            key={choice}
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="min-h-[44px] sm:min-h-0"
+                            disabled={busy}
+                            data-testid={`assignment-overlap-choice-${choice}`}
+                            onClick={() =>
+                              act(
+                                () =>
+                                  resolveAssignmentGap(
+                                    detail.run_id,
+                                    gap.question_id,
+                                    choice
+                                  ),
+                                detail.run_id
+                              )
+                            }
+                          >
+                            {choice === "included" ? "Included" : "Separate"}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : mapping && candidates.length ? (
                     <div className="mt-2 space-y-1" data-testid="mapping-candidates">
                       <p className="text-[10px] text-muted-foreground">
                         Concept: {String(mapping.concept || "")} · Sheet:{" "}

@@ -859,6 +859,69 @@ def test_reviewed_quantity_correction_requires_a_renewed_approval(
         renewed.json()["lesson_id"])
 
 
+_LEGACY_FREIGHT_RECEIPT = {
+    "lesson_id": "mentor-lesson-1",
+    "lesson_revision": "1",
+    "source_step_id": "source-1",
+    "resource_id": "workbook-1",
+    "workbook_revision": "revision-1",
+    "amount": "99.00",
+    "currency": "USD",
+}
+
+
+def _freight_guidance_step(receipt):
+    return {
+        "adapter": "quote.calculate",
+        "status": "applied",
+        "result": {"freight_guidance_receipt": receipt},
+    }
+
+
+def test_projected_reviewed_freight_keeps_legacy_shape():
+    from core.assignment_plan import _projected_reviewed_freight
+
+    assert _projected_reviewed_freight(
+        _freight_guidance_step(dict(_LEGACY_FREIGHT_RECEIPT))
+    ) == _LEGACY_FREIGHT_RECEIPT
+
+
+@pytest.mark.parametrize("decision", ["included", "separate"])
+def test_projected_reviewed_freight_projects_overlap_guidance(decision):
+    from core.assignment_plan import _projected_reviewed_freight
+
+    receipt = {
+        **_LEGACY_FREIGHT_RECEIPT,
+        "freight_status": "estimate",
+        "decision": decision,
+        "actor": "reviewer-1",
+        "question_id": "q-overlap",
+        "price_cell": "Prices!B7",
+        "freight_cell": "Shipping!C2",
+        "original_amount": "99.00",
+        "amount_added": "0.00",
+    }
+    assert _projected_reviewed_freight(_freight_guidance_step(receipt)) == receipt
+
+
+def test_projected_reviewed_freight_omits_malformed_optional_guidance():
+    from core.assignment_plan import _projected_reviewed_freight
+
+    receipt = {
+        **_LEGACY_FREIGHT_RECEIPT,
+        "decision": "maybe",
+        "actor": "   ",
+        "question_id": 7,
+        "price_cell": None,
+        "freight_cell": "",
+        "original_amount": ["99.00"],
+        "amount_added": {"value": "0.00"},
+    }
+    assert _projected_reviewed_freight(
+        _freight_guidance_step(receipt)
+    ) == _LEGACY_FREIGHT_RECEIPT
+
+
 def test_methodless_calculation_still_fails(route_env, tmp_path, monkeypatch):
     from core.assignment_planner import AssignmentPlanError, plan_assignment
 
