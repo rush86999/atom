@@ -307,11 +307,12 @@ class TestRefreshPricing:
         """Test that refresh fetches from both LiteLLM and OpenRouter."""
         with patch.object(pricing_fetcher, 'fetch_litellm_pricing', AsyncMock(return_value={"litellm_model": {}})) as mock_litellm:
             with patch.object(pricing_fetcher, 'fetch_openrouter_pricing', AsyncMock(return_value={"openrouter_model": {}})) as mock_openrouter:
-                
-                await pricing_fetcher.refresh_pricing(force=True)
-                
-                mock_litellm.assert_called_once()
-                mock_openrouter.assert_called_once()
+                with patch.object(pricing_fetcher, 'fetch_opencode_pricing', AsyncMock(return_value={})):
+
+                    await pricing_fetcher.refresh_pricing(force=True)
+
+                    mock_litellm.assert_called_once()
+                    mock_openrouter.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_refresh_pricing_merges_data(self, pricing_fetcher):
@@ -332,15 +333,23 @@ class TestRefreshPricing:
     async def test_refresh_pricing_updates_timestamp(self, pricing_fetcher):
         """Test that refresh updates the last_fetch timestamp."""
         before_fetch = datetime.now()
+        litellm_data = {
+            "gpt-4o": {
+                "input_cost_per_token": 0.000005,
+                "output_cost_per_token": 0.000015,
+                "source": "litellm"
+            }
+        }
         
-        with patch.object(pricing_fetcher, 'fetch_litellm_pricing', AsyncMock(return_value={})):
+        with patch.object(pricing_fetcher, 'fetch_litellm_pricing', AsyncMock(return_value=litellm_data)):
             with patch.object(pricing_fetcher, 'fetch_openrouter_pricing', AsyncMock(return_value={})):
-                
-                await pricing_fetcher.refresh_pricing(force=True)
-                
-                after_fetch = datetime.now()
-                assert pricing_fetcher.last_fetch is not None
-                assert before_fetch <= pricing_fetcher.last_fetch <= after_fetch
+                with patch.object(pricing_fetcher, 'fetch_opencode_pricing', AsyncMock(return_value={})):
+
+                    await pricing_fetcher.refresh_pricing(force=True)
+
+                    after_fetch = datetime.now()
+                    assert pricing_fetcher.last_fetch is not None
+                    assert before_fetch <= pricing_fetcher.last_fetch <= after_fetch
 
     @pytest.mark.asyncio
     async def test_refresh_pricing_uses_cache_when_valid(self, pricing_fetcher):
@@ -350,12 +359,14 @@ class TestRefreshPricing:
         
         with patch.object(pricing_fetcher, 'fetch_litellm_pricing') as mock_litellm:
             with patch.object(pricing_fetcher, 'fetch_openrouter_pricing') as mock_openrouter:
-                
-                result = await pricing_fetcher.refresh_pricing(force=False)
-                
-                mock_litellm.assert_not_called()
-                mock_openrouter.assert_not_called()
-                assert result == pricing_fetcher.pricing_cache
+                with patch.object(pricing_fetcher, 'fetch_opencode_pricing') as mock_opencode:
+
+                    result = await pricing_fetcher.refresh_pricing(force=False)
+
+                    mock_litellm.assert_not_called()
+                    mock_openrouter.assert_not_called()
+                    mock_opencode.assert_not_called()
+                    assert result == pricing_fetcher.pricing_cache
 
     @pytest.mark.asyncio
     async def test_refresh_pricing_force_ignores_cache(self, pricing_fetcher):
@@ -365,10 +376,11 @@ class TestRefreshPricing:
         
         with patch.object(pricing_fetcher, 'fetch_litellm_pricing', AsyncMock(return_value={"new_model": {}})):
             with patch.object(pricing_fetcher, 'fetch_openrouter_pricing', AsyncMock(return_value={})):
-                
-                await pricing_fetcher.refresh_pricing(force=True)
-                
-                assert "new_model" in pricing_fetcher.pricing_cache
+                with patch.object(pricing_fetcher, 'fetch_opencode_pricing', AsyncMock(return_value={})):
+
+                    await pricing_fetcher.refresh_pricing(force=True)
+
+                    assert "new_model" in pricing_fetcher.pricing_cache
 
 
 # ============================================================================
