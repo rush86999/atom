@@ -213,6 +213,12 @@ function isVerifiedPriceLookupGap(gap: any): boolean {
   return Boolean(gap) && gap.concept === "verified_price_lookup";
 }
 
+function requiresAuthorizedTaxTermsHold(gap: any): boolean {
+  return Boolean(gap)
+    && gap.concept === "quote_tax"
+    && gap?.inputs?.requires_authorized_tax_terms === true;
+}
+
 function realSourceColumns(source: AssignmentSource | null): string[] {
   return (source?.columns || []).filter(
     (column) => typeof column === "string" && column !== ""
@@ -1735,6 +1741,10 @@ export function AssignmentPanel({
   const [requesterQuoteCurrencyConfirmed, setRequesterQuoteCurrencyConfirmed] =
     useState(false);
   const [requesterQuoteFreight, setRequesterQuoteFreight] = useState("");
+  const [
+    requesterQuoteFreightCurrencyAuthorized,
+    setRequesterQuoteFreightCurrencyAuthorized,
+  ] = useState(false);
   const [requesterQuoteBeforeTax, setRequesterQuoteBeforeTax] =
     useState(false);
   const [quoteFreight, setQuoteFreight] = useState("");
@@ -2226,7 +2236,9 @@ export function AssignmentPanel({
   const catalogQuoteFreightReady = !catalogQuoteFreightValue
     || isPlainNonNegativeAmount(catalogQuoteFreightValue);
   const catalogQuoteGuidedTermsProvided =
-    Boolean(catalogQuoteFreightValue) || requesterQuoteBeforeTax;
+    Boolean(catalogQuoteFreightValue)
+    || requesterQuoteBeforeTax
+    || requesterQuoteFreightCurrencyAuthorized;
   const catalogQuoteTermsMixed = catalogQuoteActive
     && catalogQuoteGuidedTermsProvided
     && Boolean(teachingTerms.trim());
@@ -2268,6 +2280,21 @@ export function AssignmentPanel({
     startDraft.employeeDecides,
     startDraft.discover,
     employeeInventoryQuantityChosen,
+  ]);
+
+  useEffect(() => {
+    setRequesterQuoteFreightCurrencyAuthorized(false);
+  }, [
+    catalogQuoteEnabled,
+    catalogQuotePriceSourceKey,
+    catalogQuoteSelectedSourceKeys,
+    requesterQuoteCurrency,
+    startDraft.employeeDecides,
+    startDraft.discover,
+    startDraft.deliverableKind,
+    quoteMode,
+    employeeInventoryQuantityChosen,
+    requesterQuoteLines,
   ]);
 
   useEffect(() => {
@@ -2339,7 +2366,8 @@ export function AssignmentPanel({
                   ? "Enter freight as a nonnegative amount with up to two "
                     + "decimal places, or leave it blank."
                   : catalogQuoteTermsMixed
-                    ? "Clear either the guided freight/tax fields or the "
+                    ? "Clear either the guided freight, freight currency "
+                      + "authorization, or Quote before tax fields, or the "
                       + "Advanced teaching terms JSON before starting."
                     : "Confirm that the entered quote currency also applies to "
                       + "the selected price-list prices."
@@ -2516,6 +2544,7 @@ export function AssignmentPanel({
         setRequesterQuoteCurrency("");
         setRequesterQuoteCurrencyConfirmed(false);
         setRequesterQuoteFreight("");
+        setRequesterQuoteFreightCurrencyAuthorized(false);
         setRequesterQuoteBeforeTax(false);
         if (catalogQuoteActive) setTeachingTerms("");
         setSelected(result.run_id);
@@ -2782,6 +2811,7 @@ export function AssignmentPanel({
       setRequesterQuoteLines([emptyQuoteLine()]);
       setRequesterQuoteCurrency("");
       setRequesterQuoteCurrencyConfirmed(false);
+      setRequesterQuoteFreightCurrencyAuthorized(false);
       setQuoteFreight("");
       setQuoteTax("");
       setQuotePriceMapping({
@@ -3995,6 +4025,27 @@ export function AssignmentPanel({
                       />
                       <span>Quote before tax</span>
                     </label>
+                    <label className="flex items-start gap-1">
+                      <input
+                        type="checkbox"
+                        checked={requesterQuoteFreightCurrencyAuthorized}
+                        onChange={(e) =>
+                          setRequesterQuoteFreightCurrencyAuthorized(
+                            e.target.checked,
+                          )}
+                        aria-label="Authorize this quote currency for freight calculations in this quote only"
+                        data-testid="assignment-catalog-quote-freight-currency"
+                      />
+                      <span>
+                        Authorize this quote currency for freight calculations
+                        in this quote only
+                      </span>
+                    </label>
+                    <p className="text-muted-foreground">
+                      Optional. Applies only to workbook freight calculations
+                      for this quote. It does not confirm price-list prices or
+                      set tax treatment.
+                    </p>
                   </div>
                 ) : null}
                 {!catalogQuoteHasOneSource ? (
@@ -4039,9 +4090,10 @@ export function AssignmentPanel({
           <details className="rounded border px-1.5 py-1">
             <summary>Advanced terms (optional)</summary>
             <p>
-              Use custom teaching terms JSON instead of the guided freight and
-              Quote before tax fields. Do not combine both. Leave this blank to
-              omit unconfirmed freight or tax assumptions.
+              Use custom teaching terms JSON instead of the guided freight,
+              freight currency authorization, and Quote before tax fields. Do
+              not combine both. Leave this blank to omit unconfirmed freight,
+              currency, or tax assumptions.
             </p>
             <textarea
               value={teachingTerms}
@@ -4070,8 +4122,9 @@ export function AssignmentPanel({
             role="alert"
             data-testid="assignment-guided-terms-mix-error"
           >
-            Guided freight and Quote before tax cannot be combined with
-            Advanced teaching terms JSON. Clear one of them before starting.
+            Guided freight, freight currency authorization, and Quote before
+            tax cannot be combined with Advanced teaching terms JSON. Clear one
+            of them before starting.
           </p>
         ) : null}
         <div className="grid grid-cols-2 gap-1">
@@ -6024,6 +6077,33 @@ export function AssignmentPanel({
             <div className="space-y-2" data-testid="assignment-gaps">
               <p className="font-medium">Missing information</p>
               {openGaps.map((gap) => {
+                if (requiresAuthorizedTaxTermsHold(gap)) {
+                  return (
+                    <div
+                      key={gap.question_id}
+                      id={`assignment-question-${gap.question_id}`}
+                      tabIndex={-1}
+                      data-testid="assignment-quote-tax-hold-gap"
+                    >
+                      <div
+                        role="status"
+                        className="rounded border border-amber-300 bg-amber-50 p-3 text-sm leading-5 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+                        data-testid="assignment-quote-tax-hold-note"
+                      >
+                        <p className="font-medium">Quote on hold</p>
+                        <p className="mt-1">
+                          This quote needs approved tax instructions. A typed
+                          reply cannot change the calculation.
+                        </p>
+                        <p className="mt-1">
+                          For a before-tax estimate, start a new Catalog quote
+                          and select “Quote before tax”. If tax must be
+                          included, ask your mentor for approved teaching terms.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
                 const mapping = gap?.inputs?.mapping;
                 const candidates = Array.isArray(mapping?.candidates)
                   ? mapping.candidates

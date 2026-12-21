@@ -5921,6 +5921,136 @@ def test_quote_waits_for_owner_freight_and_resumes_original(
     assert lifecycle.get_assignment(run_id) == completed
 
 
+def test_catalog_quote_missing_tax_persists_actionable_clarification(
+        route_env, tmp_path, monkeypatch):
+    from core.task_lifecycle import open_unresolved_questions
+
+    _scotch_catalog(route_env, tmp_path, monkeypatch)
+    agent_id = _commercial_terms_agent(route_env)
+    _journal_commercial_terms(route_env, agent_id, {
+        "currency": {"value": "USD"},
+        "freight": {"value": "20.00", "currency": "USD"},
+    }, context={"customer": "Acme"})
+
+    async def discovery(context, **kwargs):
+        return {
+            "proposal": {
+                "proposal_kind": "evidence_read",
+                "reason": "Read the authorized price list.",
+                "evidence_reads": [{
+                    "step_id": "evidence-1",
+                    "title": "Read the price list",
+                    "source_id": context["sources"][0]["source_id"],
+                }],
+            },
+            "source": "model", "technical_fallback": False, "errors": [],
+        }
+
+    async def compact(_llm, *, response_model, **kwargs):
+        return response_model.model_validate({
+            "decision": "replan",
+            "work_request": {
+                "operation": "quote_calculation",
+                "source_step_id": "source-1",
+                "item_id": "Item Number",
+                "unit_price": "Unit Price",
+                "currency": "Currency",
+                "freight_ref": "freight",
+                "tax_basis": "none",
+            },
+        })
+
+    monkeypatch.setattr(
+        "api.assignment_routes.propose_employee_work", discovery)
+    monkeypatch.setattr(
+        "api.assignment_routes._employee_llm", lambda *_args, **_kwargs: object())
+    monkeypatch.setenv("ATOM_EMPLOYEE_PROVIDER_MODEL", "ollama:fixture")
+    monkeypatch.setattr(
+        "core.llm.pinned_planning.pinned_structured_call", compact)
+    client = route_env["client"]
+    lifecycle = route_env["lifecycle"]
+    response = client.post("/api/assignments/from-objective", json={
+        "objective": "Quote the reviewed customer request",
+        "agent_id": agent_id,
+        "sources": [{
+            "kind": "workbook",
+            "dataset_name": "scotch_parts_price_list",
+            "sheet": "US$ SCOTCH PARTS",
+        }],
+        "task_context": {"customer": "Acme"},
+        "authorized_actions": ["retrieve", "calculate"],
+        "use_model": True,
+        "quote_lines": [{
+            "item_id": "SC-1", "quantity": "2", "unit": "each",
+            "price_basis": "contract", "pack_size": 1, "currency": "USD",
+        }],
+    })
+    assert response.status_code == 200, response.text
+    run_id = response.json()["run_id"]
+    waiting = lifecycle.get_task(run_id)
+    question, = open_unresolved_questions(waiting)
+    assert question["concept"] == "quote_tax"
+    assert "Quote before tax" in question["question"]
+    assert "Quote before tax" in question["next_action"]
+    assert "teaching terms" in question["next_action"]
+    assert "checkbox" in question["next_action"]
+    assert "Catalog" in question["next_action"]
+    assert ";" not in question["question"]
+    assert ";" not in question["next_action"]
+    assert question["inputs"].get("requires_authorized_tax_terms") is True
+    assert "quote_tax_basis_v1" not in str(question.get("inputs"))
+    assignment = waiting["assignment"]
+    assert assignment["status"] == "blocked"
+    assert "tax_basis" not in assignment["teaching_snapshot"]["terms"]
+    assert not any(
+        str(fact.get("fact_id") or "") in ("tax_basis", "tax_rate", "tax_amount")
+        for fact in assignment.get("facts") or [])
+    assert not any(
+        step.get("adapter") == "quote.calculate"
+        for step in assignment.get("steps") or [])
+    before_terms = copy.deepcopy(assignment["teaching_snapshot"]["terms"])
+    before_facts = copy.deepcopy(assignment.get("facts") or [])
+    before_question_id = question["question_id"]
+
+    advanced = client.post(
+        f"/api/assignments/{run_id}/advance",
+        json={"use_model": False, "max_adaptations": 1,
+              "deadline_seconds": 10})
+    assert advanced.status_code == 200, advanced.text
+    assert [item["question_id"] for item in open_unresolved_questions(
+        lifecycle.get_task(run_id))] == [before_question_id]
+
+    url = f"/api/assignments/{run_id}/gaps/{before_question_id}/resolve"
+    refused = client.post(url, json={"resolution": "none"})
+    assert refused.status_code == 409, refused.text
+    assert "Quote before tax" in refused.text
+    assert "teaching terms" in refused.text
+    record = lifecycle.get_task(run_id)
+    assert [item["question_id"] for item in open_unresolved_questions(
+        record)] == [before_question_id]
+    after = record["assignment"]
+    assert after["teaching_snapshot"]["terms"] == before_terms
+    assert (after.get("facts") or []) == before_facts
+    assert not any(
+        step.get("adapter") == "quote.calculate"
+        for step in after.get("steps") or [])
+
+
+def test_quote_tax_question_requires_authorized_terms_not_generic_contract():
+    from api.assignment_routes import _quote_tax_question
+
+    question = _quote_tax_question()
+    assert question["kind"] == "business_decision"
+    assert question["concept"] == "quote_tax"
+    assert "Quote before tax" in question["next_action"]
+    assert "teaching terms" in question["next_action"]
+    assert question["inputs"] == {
+        "operation": "quote_calculation",
+        "missing": ["tax_basis"],
+        "requires_authorized_tax_terms": True,
+    }
+
+
 @pytest.mark.parametrize("peer_change", [False, True])
 def test_route_marker_does_not_invalidate_next_evidence_read(
         route_env, tmp_path, monkeypatch, peer_change):

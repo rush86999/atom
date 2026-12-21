@@ -75,6 +75,23 @@ AdapterPreparer = Callable[[Dict[str, Any], Dict[str, Any]], Any]
 
 logger = logging.getLogger(__name__)
 
+_QUOTE_TAX_CLARIFICATION_MESSAGE = (
+    "Tax treatment cannot be confirmed from a free-text reply. The existing "
+    "\"Quote before tax\" option is a checkbox when starting a new Catalog "
+    "quote and does not by itself establish the tax treatment. If tax must "
+    "be included, ask for the authorized teaching terms for the tax that "
+    "applies before retrying.")
+
+
+def _requires_authorized_quote_tax_terms(question: Any) -> bool:
+    """Whether a persisted quote-tax clarification requires real authority."""
+    return (
+        isinstance(question, Mapping)
+        and str(question.get("concept") or "") == "quote_tax"
+        and isinstance(question.get("inputs"), Mapping)
+        and question["inputs"].get("requires_authorized_tax_terms") is True
+    )
+
 #: Budget clock schema. Schema 2 credits assignment-level IDLE intervals
 #: (periods where no branch can progress) instead of summing per-branch
 #: waits. Overlapping waits therefore cannot inflate credited pause time.
@@ -5159,6 +5176,8 @@ class AssignmentExecutor:
             raise AssignmentError(
                 "This is an existing quote tied to the original price sheet; "
                 "start a new quote with corrected terms or a verified source.")
+        if _requires_authorized_quote_tax_terms(question):
+            raise AssignmentError(_QUOTE_TAX_CLARIFICATION_MESSAGE)
         mapping = dict((question.get("inputs") or {}).get("mapping") or {})
         plan: Dict[str, Any] = {
             "question_id": question_id,
@@ -6141,6 +6160,13 @@ class AssignmentExecutor:
         resolution_text = str(response or "")
         if not resolution_text.strip() and value not in (None, ""):
             resolution_text = str(value)
+        if _requires_authorized_quote_tax_terms(question):
+            raise _ExternalReplyStop({
+                "status": "unmatched",
+                "message": (
+                    _QUOTE_TAX_CLARIFICATION_MESSAGE
+                    + " The response was not used to resume work."),
+            })
         if str(question.get("concept") or "") == "verified_price_lookup":
             raise _ExternalReplyStop({
                 "status": "unmatched",

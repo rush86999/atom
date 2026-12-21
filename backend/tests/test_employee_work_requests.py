@@ -136,6 +136,44 @@ def test_quote_request_requires_tax(mode):
     assert exc_info.value.errors()[0]["loc"][0] == "tax"
 
 
+def test_missing_tax_authority_is_structural_not_an_unknown_key():
+    from core.employee_job_runner import quote_lacks_tax_authority
+    from core.employee_money_terms import has_declared_tax_authority
+
+    missing = {
+        "teaching_snapshot": {"terms": {"currency": "USD", "freight": "20.00"}},
+        "facts": [],
+    }
+    assert not has_declared_tax_authority(missing)
+    context = {
+        "objective": "Quote the requested quantities",
+        "ready_operations": ["quote_calculation"],
+        "missing_prerequisites": [],
+    }
+    assert quote_lacks_tax_authority(missing, context)
+
+    # Existing valid terms, facts or invalid metadata stay on the normal path.
+    for assignment in (
+        {"teaching_snapshot": {"terms": {"tax_basis": "none"}}},
+        {"teaching_snapshot": {"terms": {"tax_rate": "0.10"}}},
+        {"teaching_snapshot": {"terms": {"tax_amount": "5.00"}}},
+        {"teaching_snapshot": {"terms": {}},
+         "facts": [{"fact_id": "tax_basis", "field_id": "tax_basis",
+                    "evidence_state": "established", "value": "none"}]},
+        {"teaching_snapshot": {"terms": {
+            "tax_basis": {"value": "none", "role": "unknown_role"}}}},
+    ):
+        assert has_declared_tax_authority(assignment)
+        assert not quote_lacks_tax_authority(assignment, context)
+
+    assert not has_declared_tax_authority({
+        "teaching_snapshot": {"terms": {"currency": "USD", "tax": "none"}}})
+    assert not quote_lacks_tax_authority(missing, {
+        **context, "ready_operations": ["invoice_reconciliation"]})
+    assert not quote_lacks_tax_authority(missing, {
+        **context, "missing_prerequisites": [{"operation": "quote_calculation"}]})
+
+
 @pytest.mark.parametrize("margin, mixed_register, field, value", [
     (None, False, None, None), ("0.20", False, None, None),
     (None, True, None, None),
