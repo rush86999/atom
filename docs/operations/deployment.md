@@ -419,9 +419,32 @@ container.
    the backend user can read the file and write to its parent. If a different
    catalog already exists, preserve both and reconcile them before proceeding.
    Never replace an existing catalog with an empty file.
-3. Start the replacement with scheduled execution and delivery disabled.
+3. Preserve **version history** separately from the JSON catalog. Older
+   backends may keep `/app/backend/workflow_versions.db` in the container
+   even when the catalog is already on a volume. Check both that path and
+   the mounted catalog directory before removing the old container.
+   Preserve the database and any SQLite sidecar files together while writers
+   are stopped. If both locations contain history, keep both copies and
+   reconcile them before proceeding.
+4. When migrating legacy history, use SQLite's backup API on a consistent
+   working copy to create a new database beside the mounted catalog
+   (normally `/app/backend/data/workflow_versions.db`). Keep the original
+   checkpoint intact. Check database integrity, compare revision counts
+   and latest versions by workflow and branch, and confirm the backend
+   user can write to the database and its directory. A fresh container
+   cannot detect history stranded in the previous container.
+5. Start the replacement with scheduled execution and delivery disabled.
+   Reopen an older revision and the latest one for a known workflow.
    [Check the restored workflow and receipt](production-readiness.md#restore-a-scheduled-workflow)
    before resuming work or retiring the previous container.
+
+**Rolling back to a legacy image.** Check where that image reads history.
+If it uses the working directory, restoring the mounted catalog alone will
+leave history invisible. With writers stopped, restore the matching history
+from the chosen checkpoint to the legacy location before startup. Preserve
+newer revisions separately and verify compatibility on an isolated copy
+before carrying them back. Check both the workflow definition and its
+history before allowing edits.
 
 For a source checkout, leaving the variable unset preserves the original
 `backend/workflows.json` location. To move it, copy the file before starting
