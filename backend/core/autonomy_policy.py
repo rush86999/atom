@@ -1610,6 +1610,18 @@ def _match_rule_dimensions(
         if not task_value:
             missing.append(dimension)
             continue
+        if dimension == "domain":
+            candidates = [str(task_value).strip().lower()]
+            extra_domains = getattr(profile, "domains", None) or ()
+            if isinstance(extra_domains, str):
+                extra_domains = (extra_domains,)
+            for extra in extra_domains:
+                candidate = str(extra or "").strip().lower()
+                if candidate and candidate not in candidates:
+                    candidates.append(candidate)
+            if not any(candidate in alternatives for candidate in candidates):
+                return "nonmatch", missing
+            continue
         if str(task_value).strip().lower() not in alternatives:
             return "nonmatch", missing
     return ("potential" if missing else "match"), missing
